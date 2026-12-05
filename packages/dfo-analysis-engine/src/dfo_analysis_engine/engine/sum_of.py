@@ -13,16 +13,16 @@ that side's value there (`PeriodLeftOut`).
 Facets are where `sum_of` departs from `compare`. A sum across two datasets
 (reported bilateral flows plus modelled imputed shares, say) differs in
 `provenance` and `measurementMethod` by construction, so a facet axis the
-sides disagree on is a warning that names both values. The result carries a
+sides disagree on is a warning that names both values. The result includes a
 facet axis only when both sides declare the same value on it, and leaves any
 other axis unbound, since neither side's value describes the sum.
 
 `stat_var` on every result row is the caller-supplied `stat_var`, the
-operation's own ref (`dcid:<op_spec_hash>`, which `calls.call_verb` passes in),
+operation's ref (`dcid:<op_spec_hash>`, which `calls.call_verb` passes in),
 since the sum of two variables is a third. `left_stat_vars` and
 `right_stat_vars` keep what each side measured, `same_stat_var_cell_count`
-how many intersected periods carry one StatVar on both sides, and
-`left_entities` and `right_entities` the entities each side holds
+how many intersected periods include one `StatVar` on both sides, and
+`left_entities` and `right_entities` the entities each side has
 (`dfo_analysis_engine.engine.compare.held_entities`), for the digest's label.
 
 Each period's value is one IEEE-754 addition, which is already correctly
@@ -103,13 +103,13 @@ class PeriodLeftOut:
 class SumOfResult:
     """Everything `dfo_analysis_engine.calls.call_verb` needs to write the store and render the
     digest. `facet_selections` are the axes both sides agree on, the ones
-    the result carries; each side's own selections are kept for the trace.
+    the result includes. Each side's selections are kept for the trace.
     `reporters_summed` is the most overlapping reporters (`run_sum_of`'s
     `overlapping_reporters`) one period's two rows read, where two or more, else 0.
-    `summed_reporters` holds the distinct sets of them each period adding two or
+    `summed_reporters` has the distinct sets of them each period adding two or
     more adds (`columnar.summed_sets_of`), none when `reporters_summed` is 0.
-    `reporter_cells` holds, per row of `frame`, its reporter cell, which names
-    the overlapping reporters its value reads (`columnar.reported`) for a next verb;
+    `reporter_cells` contains one reporter cell per row of `frame`, which names
+    the overlapping reporters its value reads (`columnar.reported`) for a next verb.
     None when no cell names any beside the member it shows."""
 
     frame: Frame
@@ -155,7 +155,7 @@ def run_sum_of(
     intersected periods, labelling every result row `stat_var`. See the
     module docstring for the facet policy and `dfo_analysis_engine.engine.compare`
     for the refusals the pairing raises. A side whose resolved unit is
-    composed raises `ComposedUnitSumError`, after the pairing's own unit
+    composed raises `ComposedUnitSumError`, after the pairing's unit
     rules. `overlapping_reporters` names the member provenances whose accounts
     overlap, which `SumOfResult.reporters_summed` counts.
     """
@@ -251,7 +251,7 @@ def run_sum_of(
 def _left_out(
     left: SideSlice, right: SideSlice, intersected: Sequence[str]
 ) -> tuple[PeriodLeftOut, ...]:
-    """Every period one side alone reports, by period, with that side's own value there."""
+    """Every period one side alone reports, by period, with that side's value there."""
     left_out: list[PeriodLeftOut] = []
     for side, slice_ in (("left", left), ("right", right)):
         _, unmatched = slice_.matched(intersected)

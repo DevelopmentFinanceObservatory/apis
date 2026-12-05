@@ -2,7 +2,7 @@
 
 Nine verbs, closed at the `Verb` enum: `aggregate`, `compare`, `growth`,
 `rank`, `share_of`, `join`, `filter`, `sum_of`, and `quotient_of`. Each verb is
-its own pydantic model carrying `frame_ref` plus that verb's own keyword-only
+its pydantic model with `frame_ref` plus that verb's keyword-only
 parameters -- there is no single "parameters" bag a caller could stuff
 arbitrary keys into, because every model sets `extra="forbid"` and pydantic's
 own `BaseModel.__init__` already refuses positional arguments. `OpSpec` unions
@@ -12,7 +12,7 @@ reaching an engine.
 
 Per-verb parameter *content* is deliberately minimal here -- each verb's own
 correctness policy (aggregate's null-skip rule, share_of's coverage-match
-rule, and so on) belongs to that verb's own implementation, not to this
+rule, and so on) belongs to that verb's implementation, not to this
 schema. This schema locks the outer shape: the verb field, the
 keyword-only/no-positional/no-unknown-key discipline, and the one piece of
 parameter vocabulary shared across verbs today -- `filter`'s row-value
@@ -21,7 +21,7 @@ predicates, closed to `OrderedThresholdPredicate`, `CategoryMatchPredicate` and
 
 `frame_ref` is `dfo_analysis_engine.frame_ref.FrameRef`: one pair type,
 `{spec_id, content_version}`, naming either a Datasets snapshot or a prior
-toolkit result -- see that model's own docstring for the two families it
+toolkit result -- see that model's docstring for the two families it
 accepts.
 
 A period can be stated as rolling. The op-spec keeps the literal period
@@ -199,8 +199,8 @@ class PairingPopulation(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     # The advertised schema gives a side's populations as plain objects, since a
-    # recursive schema keeps every tool schema that holds a population from
-    # being inlined. The compiler writes the value, and validation holds its shape.
+    # recursive schema keeps every tool schema that has a population from
+    # being inlined. The compiler writes the value, and validation has its shape.
     pair: Annotated[
         tuple[Populations, Populations],
         WithJsonSchema(
@@ -251,7 +251,7 @@ def _canonical_populations(populations: tuple[Population, ...]) -> tuple[Populat
 # each root dataset of the recipe a rolling call belongs to, and one
 # `PairingPopulation` for each keyed verb whose two sides both count. The
 # caller builds it, since a call on one branch of a recipe cannot see the other
-# roots, and every rolling call of one recipe carries the same value.
+# roots, and every rolling call of one recipe includes the same value.
 # `_canonical_populations` gives it one spelling, so the same populations hash
 # the same however they were listed.
 Populations = Annotated[
@@ -353,7 +353,7 @@ class OrderedThresholdPredicate(BaseModel):
     @model_validator(mode="after")
     def _validate_value(self) -> OrderedThresholdPredicate:
         """A numeric operand must be finite. A string operand against
-        `time_period` must be a well-formed period string; a string operand
+        `time_period` must be a well-formed period string. A string operand
         against any other column passes through unchecked here."""
         if isinstance(self.value, str):
             if self.column == TIME_PERIOD_COLUMN:
@@ -405,7 +405,7 @@ class CategoryMatchPredicate(BaseModel):
         `category_match` verbatim against already-NFC cells, and
         `dfo_analysis_engine.identity` separately NFC-normalises this same field
         before hashing -- normalising here, at construction, is the one
-        place that feeds both, so an NFD- and an NFC-spelled predicate carry
+        place that feeds both, so an NFD- and an NFC-spelled predicate include
         identical values into each.
         """
         return tuple(unicodedata.normalize("NFC", value) for value in values)
@@ -433,7 +433,7 @@ class PlaceLevelPredicate(BaseModel):
 # The closed predicate vocabulary: a row-value predicate is one of these
 # shapes, discriminated on `kind`, and nothing else. Scope-narrowing
 # predicates (roles, windows, facet bindings) are out of this grammar
-# entirely. They are Datasets-door input, and a verb's own parameters
+# They are Datasets-door input, and a verb's parameters
 # cannot express them (see `FilterOpSpec`'s docstring).
 Predicate = Annotated[
     OrderedThresholdPredicate | CategoryMatchPredicate | PlaceLevelPredicate,
@@ -459,7 +459,7 @@ class ConvertedUnit(TypedDict):
 
 # A composed pin as a tool's input schema advertises it. A caller copies one
 # from a `unit_heterogeneous` refusal and never writes one, so the schema
-# states where the object comes from and `_parse_pinned_unit` holds its shape.
+# states where the object comes from and `_parse_pinned_unit` has its shape.
 _ComposedUnitPin = Annotated[
     dict[str, object],
     WithJsonSchema(
@@ -474,9 +474,9 @@ _ComposedUnitPin = Annotated[
 def _parse_pinned_unit(value: object) -> UnitCell:
     """A unit pin as the engines compare it against a frame's `unit` cells:
     a unit ref stays a string, a converted-unit object becomes the
-    `UnitRequest` a converted cell holds, and a composed-unit object the
-    `ComposedUnit` a composed cell holds. `unit_cell_from_json` decides
-    which objects are units, the same check a frame's own cells pass, so a
+    `UnitRequest` a converted cell has, and a composed-unit object the
+    `ComposedUnit` a composed cell has. `unit_cell_from_json` decides
+    which objects are units, the same check a frame's cells pass, so a
     pin and a cell can never disagree on the shape."""
     if isinstance(value, (UnitRequest, ComposedUnitCell)):
         return value
@@ -559,7 +559,7 @@ _Column = Annotated[str, Field(min_length=1, max_length=_MAX_COLUMN_NAME_CHARS)]
 
 
 def _pairing_mapping(value: object) -> object:
-    """`on` as a mapping: a list names each column on both sides, so it is the
+    """`on` as a mapping: a list identifies each column on both sides, so it is the
     mapping of each column to itself, and both spellings hash alike."""
     if not isinstance(value, list | tuple):
         return value
@@ -1004,7 +1004,7 @@ def with_anchor_key[T: GrowthOpSpec | RankOpSpec | FilterOpSpec](
 ) -> T:
     """`op_spec`, once `anchor_key` is checked against it.
 
-    An anchor key names the stored record of the latest period a rolling
+    An anchor key identifies the stored record of the latest period a rolling
     call's literals were written from. It is a handle beside the op-spec, so
     two calls that differ only in their key share one `ops_` id.
 

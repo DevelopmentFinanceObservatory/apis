@@ -5,9 +5,9 @@ as CSV, XLSX, or Parquet, bundled by default, through
 The route belongs to the components door: `build_components_door` registers it on its router, and
 it shares that door's executor, semaphore, timeout, and stores. The file of the card's shown values
 is bounded by the chart limits the release serves (`assembler.limits.chart_limits`): the series a
-component resolves, the points of each series, and a table's rows. A bundle of a card
-whose `select` lists the members of one dimension, when the frame holds one the card leaves out,
-also holds `data/<card-slug>-all-members.<format>`, the frame's rows at the periods the card shows
+component resolves, the points of each observation group, and a table's rows. A bundle of a card
+whose `select` lists the members of one dimension, when the frame has one the card leaves out,
+also has `data/<card-slug>-all-members.<format>`, the frame's rows at the periods the card shows
 for every member with a value there, totals included (`assembler.pipeline.export_component`). The
 frame bounds that file, since the frame store loads at most `PUBLISH_MAX_ROWS` (250,000) rows
 (`presentation_store.frame_store`). The route builds either file in memory and serves the bytes

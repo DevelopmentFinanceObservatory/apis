@@ -3,7 +3,7 @@ the client contract's `bound_result` gives from the full summary, over the cases
 analysis-mcp's fixtures were recorded from (`bounded_summary_cases`) and over seeded inputs
 whose measures tie at the cut, and built without serialising an entry it leaves out. The
 contract's table declares every field of every engine result, and a field it states whole
-holds no list.
+has no list.
 
 The full summary states every field of the engine result as `facts_json` gives it under
 `result`, read by running the call with `bounded_summary` swapped for that form.
@@ -163,7 +163,7 @@ def _two_sided(
     rng: random.Random, *, zeros: bool
 ) -> tuple[list[dict[str, object]], list[dict[str, object]]]:
     """Keyed numerator and denominator rows: matched keys over three years with one side's
-    extra years, keys that share no year, keys with no denominator, and with `zeros`
+    extra years, keys that do not share any year, keys with no denominator, and with `zeros`
     denominators that are zero."""
     numerator: list[dict[str, object]] = []
     denominator: list[dict[str, object]] = []
@@ -492,8 +492,8 @@ def _whole_fields(table: Sequence[FieldBound]) -> set[str]:
 @pytest.mark.parametrize("result_type", list(_RESULT_KINDS), ids=lambda kind: kind.__name__)
 def test_the_contract_declares_every_field_of_each_engine_result(result_type: type) -> None:
     """A field the table leaves undeclared is not stated, so a new field of an engine
-    result must be declared in the contract before a summary states it; and a field stated
-    whole holds no list at any depth, so the table bounds every list a summary states."""
+    result must be declared in the contract before a summary states it, and a field stated
+    whole has no list at any depth, so the table bounds every list a summary states."""
     table = SUMMARY_TABLE[_RESULT_KINDS[result_type]]
     fields = _stated_fields(result_type)
     objects = {bound.name: bound.fields for bound in table if bound.rule == "object"}

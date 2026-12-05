@@ -74,7 +74,7 @@ def test_golden_worked_join_matches_the_committed_fixture() -> None:
 
 
 def test_policy_unmatched_keys_are_dropped_and_counted_on_both_sides() -> None:
-    """The declared policy: inner join; report dropped-key counts on both
+    """The declared policy: inner join. Report dropped-key counts on both
     sides -- never a fabricated null for an unmatched key. Pinned so a
     switch to a left/right/full outer join fails this test."""
     left = _frame(
@@ -99,15 +99,15 @@ def test_policy_unmatched_keys_are_dropped_and_counted_on_both_sides() -> None:
     assert dict(matched.key) == {"reporter": "dcid:USA"}
     assert matched.left_value == pytest.approx(1.0)
     assert matched.right_value == pytest.approx(10.0)
-    # Every emitted row carries a real, finite value.
+    # Every emitted row includes a real, finite value.
     assert all(row[3] is not None for row in result.frame.rows)
 
 
 def test_unmatched_keys_on_each_side_are_reported_as_unmatched_key_exclusions() -> None:
-    """The dropped-key counts above are the summary; `result.exclusions`
-    carries the structured fact -- one `unmatched_key` record per side,
+    """The dropped-key counts above are the summary. `result.exclusions`
+    includes the structured fact -- one `unmatched_key` record per side,
     tagged `left`/`right`, naming which entity had no partner, and its own
-    `rows` count equals that side's own `left_dropped_key_count`/
+    `rows` count equals that side's `left_dropped_key_count`/
     `right_dropped_key_count`."""
     left = _frame(
         [
@@ -186,7 +186,7 @@ def test_time_period_as_an_explicit_join_key_refuses() -> None:
 
 def test_stat_var_as_an_explicit_join_key_refuses() -> None:
     """Naming `stat_var` as a join key would only ever match rows sharing
-    one StatVar, defeating the point of joining two different StatVars."""
+    one `StatVar`, defeating the point of joining two different statistical variables."""
     oda, gni = join_compatible_frame_pair()
     with pytest.raises(JoinUnknownKeyError):
         run_join(oda, gni, join_keys=("stat_var",))
@@ -194,11 +194,11 @@ def test_stat_var_as_an_explicit_join_key_refuses() -> None:
 
 def test_auto_detect_with_disjoint_role_columns_refuses() -> None:
     """Auto-detection (`join_keys` left empty) intersects the two frames'
-    own role columns *by name*: a left frame declaring `donor` and a right
-    frame declaring `recipient` share no column name at all, so the
+    role columns *by name*: a left frame declaring `donor` and a right
+    frame declaring `recipient` do not share any column name at all, so the
     auto-detected key list would be empty -- even though both sides do
     declare a role column. Falling through to matching on `time_period`
-    alone would silently pair every donor's own row against every
+    alone would silently pair every provider's row against every
     recipient's row that merely shares a year (a USA disbursement matched
     to an unrelated Kenya receipt that shares nothing but "2020"). Must
     refuse rather than proceed on time_period alone."""
@@ -260,11 +260,11 @@ def test_auto_detect_with_only_one_side_declaring_a_role_column_still_proceeds()
     one row per period on the role-less side to pair against the single row
     per period the other side already has, the identical relationship a
     role-less frame already has with time_period-only matching when it's
-    the only side in play. Reachable through the toolkit's own verbs --
+    the only side in play. Reachable through the toolkit's verbs --
     `run_aggregate(frame, group_by=(), aggregation="sum").frame` produces
     exactly the role-less shape. Must not raise `JoinNoCommonKeyColumnsError`
     (unlike `test_auto_detect_with_disjoint_role_columns_refuses` above,
-    where *both* sides declare a role column and share no name)."""
+    where *both* sides declare a role column and do not share any name)."""
     world_total = Frame.build(
         role_keys=[],
         rows=[
@@ -317,7 +317,7 @@ def _who_mortality(*, place: str = "dcid:country/KEN") -> Frame:
 
 
 def _crs_receipts(*, place: str = "dcid:country/KEN") -> Frame:
-    """A CRS-shaped series keyed on `destination`, already pooled over donors."""
+    """A CRS-shaped series keyed on `destination`, already pooled over providers."""
     return Frame.build(
         role_keys=["destination"],
         rows=[
@@ -416,36 +416,36 @@ def test_right_keys_that_leaves_a_join_key_out_refuses() -> None:
 def _row_mapping_with_reversed_key_order(
     frame: Frame, row: tuple[object, ...]
 ) -> dict[str, object]:
-    """`row`'s own cells, keyed by `frame.columns` but inserted in the
+    """`row`'s cells, keyed by `frame.columns` but inserted in the
     opposite order (`status` dropped -- reserved, never caller-supplied).
     `Frame.build` sorts the *list* of rows it's given, which absorbs any
-    perturbation to row order; it says nothing about a perturbation to one
-    row *mapping's* own key insertion order, which this builds instead."""
+    perturbation to row order. It says nothing about a perturbation to one
+    row *mapping's* key insertion order, which this builds instead."""
     pairs = [(key, value) for key, value in zip(frame.columns, row, strict=True) if key != "status"]
     return dict(reversed(pairs))
 
 
 def _matched_key(matched) -> tuple[object, ...]:
-    """`MatchedKey` equality with `key` order-insensitive -- `key`'s own
+    """`MatchedKey` equality with `key` order-insensitive -- `key`'s
     tuple order mirrors whatever order `join_keys` was called with
     (`run_join`'s `role_values = dict(zip(key_columns, ...))`), so two
-    calls differing only in `join_keys`'s column order produce genuinely
+    calls differing only in `join_keys`'s column order produce
     different `key` tuples describing the identical matched pair."""
     return (frozenset(matched.key), matched.time_period, matched.left_value, matched.right_value)
 
 
 def test_row_key_order_and_join_keys_order_perturbation_produce_an_equivalent_result() -> None:
-    """The two perturbations that actually reach this engine (row order
-    itself is absorbed by `Frame.build`'s own sort, so shuffling it proves
-    nothing): each row mapping's own key insertion order, and `join_keys`'s
+    """The two perturbations that reach this engine (row order
+    itself is absorbed by `Frame.build`'s sort, so shuffling it proves
+    nothing): each row mapping's key insertion order, and `join_keys`'s
     own column order. `join_keys` needs two role columns --
     `join_compatible_frame_pair`'s single shared role (`reporter`) can't
     exercise a real order permutation -- so a fresh two-role frame pair is
     built here instead. `run_join` never canonicalises an explicit
     `join_keys` itself (`_resolve_join_keys` returns `tuple(join_keys)`
-    verbatim when given one; `calls.call_verb` canonicalises before this
-    function ever runs), so `MatchedKey.key`'s own tuple order does move
-    with the perturbation; `_matched_key` is what makes the comparison
+    verbatim when given one. `calls.call_verb` canonicalises before this
+    function ever runs), so `MatchedKey.key`'s tuple order does move
+    with the perturbation. `_matched_key` is what makes the comparison
     honest about that instead of hiding it."""
     left_rows = [
         _row(reporter="dcid:USA", recipient="dcid:KEN", year="2020", value=10.0),

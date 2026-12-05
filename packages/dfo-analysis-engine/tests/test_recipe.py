@@ -181,7 +181,7 @@ def test_the_two_hashes_are_sha256_of_their_documented_preimages() -> None:
         )
         == f"rpk_{hashlib.sha256(replay_bytes).hexdigest()[:32]}"
     )
-    # Root order is part of the key: it says which root holds which version.
+    # Root order is part of the key: it says which root has which version.
     assert replay_key(
         normal_form_hash=hashed, root_datasets=roots[::-1], execution_identities=[_IDENTITY]
     ) != replay_key(normal_form_hash=hashed, root_datasets=roots, execution_identities=[_IDENTITY])

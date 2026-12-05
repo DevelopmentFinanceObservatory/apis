@@ -3,43 +3,43 @@ role columns plus `time_period`. `join` is an inner join that reports
 dropped-key counts on both sides.
 
 A joined pair of rows never collapses into one output row: `Frame` allows
-exactly one `value` column (`dfo_frame_grammar.frame.Frame.build`'s own
-required-column set has one `value` position, full stop), so a row carrying
-both sides' own values side by side is not a shape this grammar can
+exactly one `value` column (`dfo_frame_grammar.frame.Frame.build`'s
+required-column set has one `value` position, full stop), so a row with
+both sides' values side by side is not a shape this grammar can
 represent. The honest output is long-format instead -- one row per matched
-key *per side*, `stat_var` distinguishing which side a row's own value came
+key *per side*, `stat_var` distinguishing which side a row's value came
 from, exactly the shape `tests/frame_fixtures.py::join_compatible_frame_pair`'s
-own two frames (ODA disbursed, GNI) already model as two distinct StatVars
+two frames (ODA disbursed, GNI) already model as two distinct statistical variables
 sharing one `(reporter, time_period)` grain.
 
-This is a "proceed" instance of `dfo_analysis_engine.engine.common`'s own
+This is a "proceed" instance of `dfo_analysis_engine.engine.common`'s
 partial-overlap policy -- see that module's docstring for the reasoning.
 
 The join key is always `time_period` plus a set of role columns: either
 `join_keys` (validated against both frames, and against a small disallowed
 set -- `stat_var`/`time_period` may not be named explicitly, since the
-former would defeat the point of joining across two StatVars and the latter
+former would defeat the point of joining across two statistical variables and the latter
 is already matched implicitly), or, left empty, every role column both
 frames declare in common, auto-detected. `right_keys` names the right
-frame's own column for each `join_keys` column, so two columns under
+frame's column for each `join_keys` column, so two columns under
 different names (a WHO series on `observationAbout`, a CRS series on
 `destination`) pair by value; the output's key column takes the left side's
 name. Auto-detection pairs same-name columns only. A key value repeated
 within one side is ambiguous -- there is no single row to join for that key -- and
 refuses (`JoinAmbiguousKeyError`) rather than silently picking one or
-summing (unlike `share_of`, a join's own per-side value is never reduced).
+summing (unlike `share_of`, a join's per-side value is never reduced).
 
 Two output rows sharing a grain is refused too, before `Frame.build` ever
 sees them: if both sides resolve to the identical `stat_var`, unit, and
 facets, every matched key's two emitted rows would be indistinguishable
 (`JoinOutputCollisionError`) -- this can only happen when a caller joins a
-frame against a differently-scoped slice of the same StatVar, rather than
-the two-distinct-StatVars shape this engine is built for.
+frame against a differently-scoped slice of the same `StatVar`, rather than
+the two-distinct-statistical variables shape this engine is built for.
 
-`join` performs no reduction of its own -- every emitted `value` is copied
+`join` performs no separate reduction -- every emitted `value` is copied
 verbatim from an already-finite input cell (`Frame.build` guarantees that at
 construction) -- so this engine never calls `sums.summed_total`: single-op verbs
-need no reduction, and this one carries no non-finite refusal. Each
+do not need any reduction, and this one has no non-finite refusal. Each
 emitted `unit` is copied the same way, from the matched row, which after
 narrowing declares its side's resolved unit (a ref, a converted
 `grammar.UnitRequest`, a `grammar.ComposedUnit`, or none).
@@ -93,10 +93,10 @@ from dfo_analysis_engine.engine.common import (
 # same reasoning `dfo_analysis_engine.engine.aggregate._DISALLOWED_GROUP_BY_COLUMNS`
 # already applies), `unit` and the facet axes are resolved to a single value
 # before this engine runs, `stat_var` naming a join key would only ever match
-# rows sharing one StatVar (defeating the point of joining two different
-# StatVars together), and `time_period` is already matched implicitly by
+# rows sharing one `StatVar` (defeating the point of joining two different
+# statistical variables together), and `time_period` is already matched implicitly by
 # every join, never optionally. `reporting_organisation` names the member
-# that reported a row, an attribute each output row copies from its own side.
+# that reported a row, an attribute each output row copies from its side.
 _DISALLOWED_JOIN_KEY_COLUMNS = frozenset(
     {
         STAT_VAR_COLUMN,
@@ -109,7 +109,7 @@ _DISALLOWED_JOIN_KEY_COLUMNS = frozenset(
     | set(FACET_IDENTITY_COLUMNS)
 )
 
-# Row-position columns `run_join` carries through the key match. The match
+# Row-position columns `run_join` passes through the key match. The match
 # tables name their key columns by position (`_match_key_names`), so these
 # names never meet a role name.
 _LEFT_ROW = "left_row"
@@ -118,7 +118,7 @@ _RIGHT_ROW = "right_row"
 
 class JoinUnknownKeyError(Exception):
     """One or more `join_keys` (or `right_keys`) entries name a column the
-    frame they key has no grain for -- absent from that frame's own columns,
+    frame they key has no grain for -- absent from that frame's columns,
     or one of the disallowed reduction/reserved/implicit-match columns.
     `parameter` is the parameter at fault and `available` the columns it
     may name."""
@@ -156,19 +156,19 @@ class JoinAmbiguousKeyError(Exception):
 class JoinNoCommonKeyColumnsError(Exception):
     """`join_keys` was left empty (auto-detect), and the two frames declare
     no role column in common -- while *both* sides declare at least one
-    role column of their own. Proceeding would join on `time_period` alone,
+    separate role column. Proceeding would join on `time_period` alone,
     silently pairing every row on one side that shares a period with every
     row on the other, regardless of role (a USA disbursement matched to a
     Kenya receipt that merely shares a year). Asymmetric case (one side
     declares no role column at all): joining on `time_period` alone is safe
     there. A role-less side is typically already narrowed to one row per
-    period (a world total, or an already-single-entity aggregate), carrying
-    no role vocabulary for the other side's own role columns to conflict
-    with; `_resolve_join_keys` returns an empty key list there without
+    period (a world total, or an already-single-entity aggregate), including
+    no role vocabulary for the other side's role columns to conflict
+    with. `_resolve_join_keys` returns an empty key list there without
     raising. The role-less side's grain *is* `time_period` so `Frame.build`
     already refuses multi-row-per-period there, while the *other*, role-bearing
     side can still have multiple rows per period despite declaring a role
-    column; `run_join`'s own `JoinAmbiguousKeyError` catches that once
+    column. `run_join`'s `JoinAmbiguousKeyError` catches that once
     matching on `time_period` alone collapses duplicates onto one key.
     """
 
@@ -183,7 +183,7 @@ class JoinNoCommonKeyColumnsError(Exception):
 
 
 class JoinResultTooLargeError(Exception):
-    """The joined output would carry more rows than `max_output_rows`. Each
+    """The joined output would include more rows than `max_output_rows`. Each
     matched key emits one row per side, so the output has twice as many rows
     as there are matched keys, and inputs that each fit the ceiling can still
     produce a result over it. Raised once the matched count is known, before
@@ -199,7 +199,7 @@ class JoinOutputCollisionError(Exception):
     """Both sides resolved to the identical `stat_var`, unit, and facets --
     every matched key would then emit two output rows sharing one grain
     (every cell except `value` and `status`), which `Frame.build` cannot
-    represent. Distinct from `JoinAmbiguousKeyError`: each side's own row is
+    represent. Distinct from `JoinAmbiguousKeyError`: each side's row is
     unambiguous here, it's the *pairing* of the two sides that collides.
     """
 
@@ -214,7 +214,7 @@ class JoinOutputCollisionError(Exception):
 
 @dataclass(frozen=True, kw_only=True)
 class MatchedKey:
-    """One matched join key's own left/right values, addressed by its own
+    """One matched join key's left/right values, addressed by its
     key (role values plus `time_period`) -- the same "never trust row
     order" discipline every other engine result here follows."""
 
@@ -226,7 +226,7 @@ class MatchedKey:
 
 @dataclass(frozen=True, kw_only=True)
 class MatchedKeys:
-    """Every matched join key in match order, held as Arrow arrays of equal
+    """Every matched join key in match order, stored as Arrow arrays of equal
     length: `role_cells` maps each join key column to its values, beside the
     key's `time_periods` and both sides' values. `rows` converts only the
     positions it is given, so a digest that shows a few keys builds a
@@ -277,9 +277,9 @@ class JoinResult:
     side's (role columns, `time_period`) keys that matched nothing.
     `left_unmatched_entity_count` and `right_unmatched_entity_count` count
     each side's role-column values that matched in no period, the entities
-    the output holds no row for; 0 for a join on `time_period` alone.
-    `reporter_cells` holds, per row of `frame`, its reporter cell, which names
-    the overlapping reporters its value reads (`columnar.reported`) for a next verb;
+    the output has no row for. 0 for a join on `time_period` alone.
+    `reporter_cells` contains one reporter cell per row of `frame`, which names
+    the overlapping reporters its value reads (`columnar.reported`) for a next verb.
     None when no cell names any beside the member it shows.
     """
 
@@ -315,7 +315,7 @@ def _resolve_join_keys(
 
     Auto-detection (`join_keys` empty) refuses (`JoinNoCommonKeyColumnsError`)
     when the intersection it would return is empty *and both* sides
-    actually declare at least one role column -- see that exception's own
+    declare at least one role column -- see that exception's
     docstring for why an empty intersection is only sometimes the
     legitimate "at least one side has no role column at all" case.
     """
@@ -346,10 +346,10 @@ def _resolve_join_keys(
         return tuple(join_keys), tuple(join_keys)
     common = left_role_columns & right_role_columns
     # `and`, not `or`: refuse only the symmetric case (both sides declare
-    # their own role columns, but share no name -- donor vs recipient,
-    # genuinely nothing to auto-detect safely). The asymmetric case (one
+    # their role columns, but do not share any name -- provider vs recipient,
+    # nothing to auto-detect safely). The asymmetric case (one
     # side declares no role column at all) is not the same hazard --
-    # see `JoinNoCommonKeyColumnsError`'s own docstring for why a role-less
+    # see `JoinNoCommonKeyColumnsError`'s docstring for why a role-less
     # side has no role vocabulary to lose by matching on time_period alone.
     if not common and (left_role_columns and right_role_columns):
         raise JoinNoCommonKeyColumnsError(
@@ -374,7 +374,7 @@ def _keyed_table(
     `time_period`) that repeats.
     """
     # `exclude_unitless=True`: emitted rows copy this side's resolved unit
-    # onto matched values. A row leaving `unit` unbound is excluded; it would
+    # onto matched values. A row leaving `unit` unbound is excluded. It would
     # otherwise be mislabelled with a unit it never declared. Excluded rows
     # leave the other side's matching key with no partner.
     table, resolved, exclusions = narrow_and_resolve(
@@ -426,7 +426,7 @@ def run_join(
     that leaves a `join_keys` column out raises `JoinRightKeysPartialError`,
     which `JoinOpSpec` refuses first. See the module
     docstring for the long-format output shape and the key-resolution
-    rules; see each raised exception's own docstring for its refusal
+    rules. See each raised exception's docstring for its refusal
     condition. `max_output_rows`, when given, bounds the output frame's row
     count (`JoinResultTooLargeError`).
     """
@@ -464,8 +464,8 @@ def run_join(
         right_table=right_table,
     )
 
-    # Every key is unique on its side, so the key columns order the matches
-    # totally. Arrow compares strings by UTF-8 bytes, which is the code-point
+    # Every key is unique on its side, so the key columns order the matches.
+    # Arrow compares strings by UTF-8 bytes, which follows the code-point
     # order Python's `str` comparison uses.
     match_key = _match_key_names(len(key))
     matched = _match_table(left_table, key, row=_LEFT_ROW).join(
@@ -589,8 +589,8 @@ def _side_members(
     left_table: pa.Table, left_rows: pa.Array, right_table: pa.Table, right_rows: pa.Array
 ) -> pa.Array | None:
     """The reporter cells of the long-format output, its left rows then its right rows: each
-    copies its own matched row's cell, since a joined row reads one row of its side. A side
-    whose rows carry no such column holds null. None when neither does."""
+    copies its matched row's cell, since a joined row reads one row of its side. A side
+    whose rows have no such column has null. None when neither does."""
     left, right = row_cells(left_table, left_rows), row_cells(right_table, right_rows)
     if left is None and right is None:
         return None

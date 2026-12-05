@@ -1,70 +1,70 @@
 """Wire models for the deployment's schema: the document and the terms list.
 
-`SchemaDocument` holds `generation`, the graph generation token the document was built
+`SchemaDocument` has `generation`, the graph generation token the document was built
 from, null where the token is unknown, and `nodes`, one `SchemaNode` per member of the
 document, sorted by `ref`. A node, a term and a usage entry name a node by `ref`, its dcid,
-and `label`, its name, as the node route's envelope does. The document holds every Class and
+and `label`, its name, as the node route's envelope does. The document has every Class and
 Property DFO declares, every node those name in
-`subClassOf`, `subPropertyOf`, `domainIncludes` or `rangeIncludes`, every node a StatVar row
+`subClassOf`, `subPropertyOf`, `domainIncludes` or `rangeIncludes`, every node a `StatVar` row
 of the code index names, every listed instance of a Class, the `typeOf` targets of
 every node that is neither a Class nor a Property, and every `subClassOf` and
-`subPropertyOf` ancestor of all of these. A dcid the graph does not hold, such as the
+`subPropertyOf` ancestor of all of these. A dcid the graph does not have, such as the
 literal range `Number`, is not a node, and the arc that names it keeps the dcid.
 
-Members named after a Data Commons property carry that property's values in snake case:
+Members named after a Data Commons property include that property's values in snake case:
 `types` is `typeOf`, as on the node door's envelope, and `alternate_name`, `sub_class_of`,
 `sub_property_of`, `specialization_of`, `domain_includes`, `range_includes` and
 `classification_code` are the properties of the same names. Every list is sorted.
 
-`other_properties` holds every other outgoing property the graph holds on the node, keyed by the
-property's dcid. The ten named properties are a closed set and never appear in it; a property
+`other_properties` has every other outgoing property the graph has on the node, keyed by the
+property's dcid. The ten named properties are a closed set and never appear in it. A property
 promoted to a named member later leaves the map. Each value has exactly one member:
 `{"ref": <string>}` for a node of the graph or `{"value": <string>}` for a literal, kept as the
-string the graph holds and never parsed to a number or boolean. A value the graph repeats once
+string the graph has and never parsed to a number or boolean. A value the graph repeats once
 per declaring provenance appears once. Properties are sorted by dcid and values by their text, a
 node reference before a literal of the same text. A literal longer than 2,000 characters, such
 as a geometry, is left out, and a property keeps its first 100 values in that order. A node with
-no other property holds `{}`.
+no other property has `{}`.
 
 `label` is `dc_graph.display_name` over the node's `name` values: the greatest by code point,
 with a name equal to the dcid counting as no name, so the Graph surface names a node one way.
-A term's `label` follows the same rule over the names its listing entries carry.
+A term's `label` follows the same rule over the names its listing entries include.
 `description` is the smallest of the node's `description` values by code point.
 
-`provenances` holds the dcids of the Provenances that a node's `typeOf` targets carry, verbatim
-and sorted. A term's are those its listing entries carry. `declared_by` is the origin that
+`provenances` has the dcids of the Provenances that a node's `typeOf` targets include, verbatim
+and sorted. A term's are those its listing entries include. `declared_by` is the origin that
 declares the node, by `graph_api.schema_document.declared_by`: `"dfo"` when any of its
 provenances is DFO's, `"base"` when every one is base Data Commons', and `"un_system"`
 otherwise. It is null when the graph names no declaring Provenance, which happens when a node has no `typeOf` arc, when none of its `typeOf` targets
-carries one, or when a term's listing entries carry none. Its `provenances` is then empty.
+includes one, or when a term's listing entries include none. Its `provenances` is then empty.
 
 `instances` is set on a Class that lists the nodes typed by it or by any of its subclasses:
 every DFO-declared Class whose `subClassOf` chain reaches `Enumeration` or that the
 `rangeIncludes` of a DFO-declared Property names, every DFO-declared subclass of one, and every
 base Class whose chain reaches `Enumeration`. A DFO-declared Class lists, for itself and each
 DFO-declared subclass, the subjects its `<-typeOf` listing read, up to a cap, and a base Class
-or base subclass only the nodes StatVar rows use. `complete` is true only when every one of
+or base subclass only the nodes `StatVar` rows use. `complete` is true only when every one of
 those classes is DFO-declared and its listing read every subject, so `refs` is every instance
-the graph holds. A list where it is false holds some of them. `instances` is null on every
+the graph has. A list where it is false has some of them. `instances` is null on every
 other node, `Enumeration` and base ranges such as `Thing` included, and on a Class whose list
-holds no node and is not complete.
+has no node and is not complete.
 
-`SchemaTerms` holds `generation`, null where the token is unknown, and `terms`, every Class
+`SchemaTerms` has `generation`, null where the token is unknown, and `terms`, every Class
 and Property on the graph with its `ref`, `label`, `types` (`Class`, `Property` or both),
 `provenances` and `declared_by`, sorted by `ref`.
 
 `DatasetUsage` says how each Provenance of the code index uses the model
-(`graph_api.dataset_usage`): the label and description of its graph node, its StatVar count, the distinct
-patterns of its StatVar rows, the values each constraint property takes, and the facet facts of
+(`graph_api.dataset_usage`): the label and description of its graph node, its `StatVar` count, the distinct
+patterns of its `StatVar` rows, the values each constraint property takes, and the facet facts of
 its coverage series.
 
 `SchemaCheckRow` is a candidate StatisticalVariable definition and `SchemaFinding` one
-fault `graph_api.schema_check` finds in it. `SchemaCheckRequest` carries 1 to
+fault `graph_api.schema_check` finds in it. `SchemaCheckRequest` includes 1 to
 `CHECK_MAX_ROWS` rows to `POST /api/graph/schema/check`. Every string of a row is bounded at
 512 characters, and an empty string counts as absent. A row names at most
 `CHECK_MAX_CONSTRAINT_PROPERTIES` constraint properties and `CHECK_MAX_OBSERVATION_PROPERTIES`
 observation properties. A constraint value is a string, a finite number within plus or minus
-2**53, a boolean or null. The request model checks only these bounds; the check reports
+2**53, a boolean or null. The request model checks only these bounds. The check reports
 everything else about a row's content as a finding.
 
 `SchemaCheckResponse` answers with the generation the rows were checked against, null where

@@ -7,7 +7,7 @@ nodes. `child_places_batch` expands regions. `resolve_by_arc` and
 Provenance children through the reverse `isPartOf` arc. `node_arc_subjects`,
 `node_arc_subjects_many` and `node_arc_targets_many` read subjects and
 targets with their names, types and the provenances that declared each arc,
-which tell the instance's own terms from base Data Commons, and
+which tell the instance's terms from base Data Commons, and
 `node_all_arc_targets_many` reads every outgoing property's targets the same way. Each method
 accepts an absolute monotonic deadline.
 """
@@ -110,7 +110,7 @@ class GraphNodeReader(Protocol):
         deadline: float | None = None,
     ) -> dict[str, dict[str, tuple[ArcTarget, ...]] | None]:
         """Read selected arcs' targets with names, types and provenances, or `None` for an absent dcid.
-        The default budget 0 returns the first read's answer; any other budget probes an empty
+        The default budget 0 returns the first read's answer. Any other budget probes an empty
         answer as `node_arcs_many` does. `cached=False` leaves the client's arc-targets cache
         untouched."""
         ...

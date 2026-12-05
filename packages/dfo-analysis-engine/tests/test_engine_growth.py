@@ -98,7 +98,7 @@ _YEARS = tuple(str(year) for year in range(2016, 2024))
 
 
 def _donor_frame(missing: dict[str, set[str]]) -> Frame:
-    """77 donors over 2016-2023, each lacking the years `missing` names."""
+    """77 providers over 2016-2023, each lacking the years `missing` names."""
     return _frame(
         [
             _row(reporter=donor, year=year, value=float(index + 1) * (1 + int(year) - 2016))
@@ -110,8 +110,8 @@ def _donor_frame(missing: dict[str, set[str]]) -> Frame:
 
 
 def test_many_entities_compute_where_both_endpoints_exist_and_exclude_the_rest() -> None:
-    """Ten donors lack interior years, four lack 2016 and three lack 2023.
-    The 70 donors holding both endpoints are computed, and the seven others
+    """Ten providers lack interior years, four lack 2016 and three lack 2023.
+    The 70 providers with both endpoints are computed, and the seven others
     are listed as `endpoint_missing`."""
     missing = {donor: {"2018", "2020"} for donor in _DONORS[:10]}
     missing |= {donor: {"2016"} for donor in _DONORS[70:74]}
@@ -140,7 +140,7 @@ def test_many_entities_compute_where_both_endpoints_exist_and_exclude_the_rest()
 
 
 def _holding(years_by_donor: dict[str, set[str]]) -> dict[str, set[str]]:
-    """The `missing` map for donors holding only the years given."""
+    """The `missing` map for providers holding only the years given."""
     return {donor: set(_YEARS) - years for donor, years in years_by_donor.items()}
 
 
@@ -193,7 +193,7 @@ def test_no_entity_with_both_endpoints_refuses_counting_every_entity(
     window_start: str, missing: dict[str, set[str]], expected: tuple[object, ...]
 ) -> None:
     """The refusal counts every entity, including one with no row inside
-    the window, and suggests a window at least one entity holds both ends
+    the window, and suggests a window at least one entity has both ends
     of."""
     with pytest.raises(GrowthEndpointsMissingError) as exc_info:
         run_growth(
@@ -250,21 +250,21 @@ def test_every_output_row_carries_the_window_as_a_span() -> None:
 def _row_mapping_with_reversed_key_order(
     frame: Frame, row: tuple[object, ...]
 ) -> dict[str, object]:
-    """`row`'s own cells, keyed by `frame.columns` but inserted in the
+    """`row`'s cells, keyed by `frame.columns` but inserted in the
     opposite order (`status` dropped -- reserved, never caller-supplied).
     `Frame.build` sorts the *list* of rows it's given, which absorbs any
-    perturbation to row order; it says nothing about a perturbation to one
-    row *mapping's* own key insertion order, which this builds instead."""
+    perturbation to row order. It says nothing about a perturbation to one
+    row *mapping's* key insertion order, which this builds instead."""
     pairs = [(key, value) for key, value in zip(frame.columns, row, strict=True) if key != "status"]
     return dict(reversed(pairs))
 
 
 def _entity_key(entity) -> tuple[object, ...]:
     """`EntityGrowth` equality with `entity_key` order-insensitive --
-    `entity_key`'s own tuple order mirrors whatever order `entity_by` was
+    `entity_key`'s tuple order mirrors whatever order `entity_by` was
     called with (`run_growth`'s `entity_key_map = dict(zip(entity_by, key,
     ...))`), so two calls differing only in `entity_by`'s column order
-    produce genuinely different `entity_key` tuples describing the
+    produce different `entity_key` tuples describing the
     identical entity."""
     return (
         frozenset(entity.entity_key),
@@ -276,16 +276,16 @@ def _entity_key(entity) -> tuple[object, ...]:
 
 
 def test_row_key_order_and_entity_by_order_perturbation_produce_an_equivalent_result() -> None:
-    """The two perturbations that actually reach this engine (row order
-    itself is absorbed by `Frame.build`'s own sort, so shuffling it proves
-    nothing): each row mapping's own key insertion order, and `entity_by`'s
+    """The two perturbations that reach this engine (row order
+    itself is absorbed by `Frame.build`'s sort, so shuffling it proves
+    nothing): each row mapping's key insertion order, and `entity_by`'s
     own column order. `entity_by` needs two role columns -- facet-identity
     columns are disallowed as entity columns (`engine.common._DISALLOWED_
     ENTITY_COLUMNS`) -- so a fresh two-role, two-entity frame is built here
     instead of reusing `time_series_with_gap_year_frame`'s single reporter.
     `run_growth` never canonicalises `entity_by` itself (`calls.call_verb`
-    does, before this function ever runs), so `entity_key`'s own tuple
-    order does move with the perturbation; `_entity_key` is what makes the
+    does, before this function ever runs), so `entity_key`'s tuple
+    order does move with the perturbation. `_entity_key` is what makes the
     comparison honest about that instead of hiding it."""
     frame = _frame(
         [
@@ -343,9 +343,9 @@ def test_empty_entity_by_treats_the_whole_frame_as_one_entity() -> None:
 
 
 def test_rows_outside_the_window_are_reported_as_an_outside_window_exclusion() -> None:
-    """`time_series_with_gap_year_frame`'s own seven years (2017-2020,
+    """`time_series_with_gap_year_frame`'s seven years (2017-2020,
     2022-2024, 2021 missing): a window of 2022-2024 drops the four years
-    outside it (2017-2020), reported here, not just silently narrowed
+    outside it (2017-2020), reported here, not only silently narrowed
     away."""
     frame = time_series_with_gap_year_frame()
     result = run_growth(frame, window_start="2022", window_end="2024", entity_by=("reporter",))
@@ -458,11 +458,11 @@ def test_heterogeneous_unit_frame_refuses() -> None:
 
 
 def test_an_absolute_change_over_a_share_reads_in_points() -> None:
-    """The e2e recipe's own worked example: a dimensionless series (as a
+    """The e2e recipe's worked example: a dimensionless series (as a
     keyed `share_of` result would produce, `unit=None` on every row) moving
     0.10 -> 0.15 reads `absolute` as `0.05` (five percentage points, with
     `unit=None` since there was no unit to keep) and `relative` as `0.5`
-    (fifty percent) -- the two readings a user could mean by "how did the
+    (fifty per cent) -- the two readings a user could mean by "how did the
     share change" and the reason this slice exists."""
     frame = Frame.build(
         role_keys=[],
@@ -592,9 +592,9 @@ def test_pinned_unit_narrows_before_resolving_facets() -> None:
     must exclude those rows from facet resolution too, so GBR's own
     `measurementMethod=dcid:M2` never gets stamped onto (or refused
     against) a USD-scoped result whose own rows only ever declared M1.
-    `unit_disjoint_facet_leak_frame` is genuinely facet-heterogeneous at
+    `unit_disjoint_facet_leak_frame` is facet-heterogeneous at
     the whole-frame level (M1 vs M2) -- a resolver that lets GBR's own
-    rows leak into the pinned computation's own facet check would refuse
+    rows leak into the pinned computation's facet check would refuse
     `FacetHeterogeneousError` here, not merely mislabel the result, which
     a fixture with only one declared facet value could never catch."""
     frame = unit_disjoint_facet_leak_frame()

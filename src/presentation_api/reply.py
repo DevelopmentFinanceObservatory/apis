@@ -1,7 +1,7 @@
 """Serialise `WriteReply` for the components door. Undisclosed array/object changes emit only
 `field`, while scalar changes emit `prior` and `new`, including explicit nulls. Create replies
 add an `affordance` and the component's `write_token`, plus `composition_write_token` when
-it minted a composition. Revise replies carry none of these. `serialize_read_reply` gives a
+it minted a composition. Revise replies include none of these. `serialize_read_reply` gives a
 rendered revision the shape a component read has, less its `retention`.
 """
 
@@ -51,7 +51,7 @@ def serialize_create_reply(reply: WriteReply) -> dict[str, object]:
 def serialize_read_reply(
     reply: WriteReply, *, stored_intent: Mapping[str, object]
 ) -> dict[str, object]:
-    """A rendering of a stored revision as a component read states it: the revision's own
+    """A rendering of a stored revision as a component read states it: the revision's
     `stored_intent` beside the rendering's summary and envelope, and the period members
     (`assembler.rolling.period_fields`) of the stored intent and the rendered component."""
     component = cast("Mapping[str, object]", reply.resolved_payload["component"])

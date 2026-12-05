@@ -5,7 +5,7 @@ A case's engine arguments become the verb's op-spec (`pinned_unit` is `unit`,
 and so on). A case whose arguments state no valid op-spec, such as a growth
 window bound that is no calendar year, or whose input frame mixes time grains,
 which a verb refuses before its engine runs, has no tree and is left out.
-`compare` and `share_of` label their result with the op-spec's own `ops_` id,
+`compare` and `share_of` label their result with the op-spec's `ops_` id,
 so their frames are compared with the engine called under that label.
 """
 

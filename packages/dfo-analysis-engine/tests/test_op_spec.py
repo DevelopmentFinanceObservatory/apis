@@ -58,7 +58,7 @@ def test_every_verb_round_trips_through_the_adapter() -> None:
             payload["right_frame_ref"] = SNAPSHOT_REF
         op_spec = OpSpecAdapter.validate_python(payload)
         assert op_spec.verb == verb
-        # round-trips through JSON, not just the Python object
+        # round-trips through JSON, not only the Python object
         dumped = op_spec.model_dump(mode="json")
         assert OpSpecAdapter.validate_python(dumped) == op_spec
 
@@ -70,7 +70,7 @@ def test_aggregate_requires_the_aggregation_field() -> None:
 
 def test_aggregate_aggregation_is_not_schema_closed() -> None:
     """The vocabulary is closed at the engine, not the schema -- see
-    `AggregateOpSpec`'s own docstring for why."""
+    `AggregateOpSpec`'s docstring for why."""
     op_spec = AggregateOpSpec(frame_ref=SNAPSHOT_REF, aggregation="not_a_real_reduction")
     assert op_spec.aggregation == "not_a_real_reduction"
 
@@ -115,7 +115,7 @@ def test_a_unit_pin_is_a_ref_a_converted_unit_or_a_composed_unit(
 ) -> None:
     """Every verb's unit pin parses a converted-unit object into the
     `UnitRequest`, and a composed-unit object into the `ComposedUnit`, that
-    a frame's `unit` cell holds, so the engine compares the two by
+    a frame's `unit` cell has, so the engine compares the two by
     equality."""
     specs = [
         AggregateOpSpec(frame_ref=SNAPSHOT_REF, aggregation="sum", unit=pin),
@@ -137,7 +137,7 @@ def test_a_unit_pin_is_a_ref_a_converted_unit_or_a_composed_unit(
 
 
 def test_a_converted_pin_dumps_as_its_request_object() -> None:
-    """The op-spec's JSON, and so its identity preimage, carries a converted
+    """The op-spec's JSON, and so its identity preimage, includes a converted
     pin as the request object, with no `base_year` key at current prices."""
     current = AggregateOpSpec(
         frame_ref=SNAPSHOT_REF, aggregation="sum", unit={"currency": "USD", "prices": "current"}
@@ -293,7 +293,7 @@ def test_ordered_threshold_predicate_refuses_non_finite_numeric_values(value: fl
     "period",
     [
         pytest.param("2015-06", id="month"),
-        # The longest period the frame grammar accepts; the filter engine
+        # The longest period the frame grammar accepts. The filter engine
         # refuses it as an interval operand.
         pytest.param("2015-01-01/2016-12-31", id="day-span"),
     ],
@@ -311,7 +311,7 @@ def test_ordered_threshold_predicate_refuses_a_malformed_period_string(period: s
 
 def test_value_threshold_kind_is_refused_by_the_discriminator() -> None:
     """The `value_threshold` kind has no schema to parse against -- a spec
-    naming it fails on `Predicate`'s own discriminator, the same as any
+    naming it fails on `Predicate`'s discriminator, the same as any
     other unrecognised `kind`."""
     with pytest.raises(ValidationError):
         FilterOpSpec(
@@ -341,10 +341,10 @@ def test_compare_has_no_scope_narrowing_field_either() -> None:
 
 @pytest.mark.parametrize("field", ["window_start", "window_end"])
 def test_growth_year_window_refuses_non_ascii_digits(field: str) -> None:
-    """`\\d` matches any Unicode decimal digit, not just ASCII -- a
+    """`\\d` matches any Unicode decimal digit, not only ASCII -- a
     full-width digit string would otherwise pass this pattern. `int()` and
     `range()` handle Unicode decimal digits fine, so the string itself
-    wouldn't crash there; the actual failure is a `KeyError` once the
+    wouldn't crash there. The actual failure is a `KeyError` once the
     still-full-width string is used to look up an NFC-ASCII period key
     inside the engine (e.g. `growth.py`'s `bucket[window_start]`), rather
     than refusing here."""
@@ -431,7 +431,7 @@ def test_share_of_denominator_by_key_not_in_numerator_by_refuses() -> None:
 
 
 def test_share_of_denominator_by_may_leave_a_numerator_by_column_out_at_the_op_spec() -> None:
-    """A partial mapping (every `denominator_by` key names a real
+    """A partial mapping (every `denominator_by` key identifies a real
     `numerator_by` column, but not every `numerator_by` column has one) is
     schema-legal here -- the engine, not this class, refuses it
     (`ShareOfKeyUnknownError`), since "every numerator_by column has an
@@ -559,7 +559,7 @@ def _pairing(
     right: list[dict[str, object]] | None = None,
     keys: dict[str, str] | None = None,
 ) -> dict[str, object]:
-    """A pairing population over `left` and `right`, by default every series of
+    """A pairing population over `left` and `right`, by default every observation group of
     each root, paired on `keys`, by default `recipient` on both sides."""
     return {
         "pair": [

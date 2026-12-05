@@ -196,7 +196,7 @@ def _reporter_years(cells: list[tuple[str, str, float]], *, stat_var: str = "dci
 def test_each_step_of_a_chain_names_the_series_it_dropped_for_a_data_gap() -> None:
     """The `quotient_of` below drops FRA, which its denominator lacks, and GBR's 2021
     denominator, which its numerator lacks; the top `growth` then drops GBR, which lacks its
-    end year. Each step names its own drops by node."""
+    end year. Each step names its drops by node."""
     aid = _reporter_years(
         [
             (reporter, year, 10.0)
@@ -285,7 +285,7 @@ def test_an_inner_sum_over_overlapping_members_keeps_its_count_on_its_step(
     overlapping: frozenset[str], summed: int
 ) -> None:
     """The inner `aggregate` adds USA's rows, North's, to GBR's, South's, in each year; the
-    top `growth` adds nothing. Each step keeps its own count. The count grows with the policy:
+    top `growth` adds nothing. Each step keeps its count. The count grows with the policy:
     a policy naming one more reporter, whose rows the frame lacks, counts what the smaller
     policy counts, which the Datasets read of a stored run warning relies on
     (`datasets_api.derived.frame_warnings`)."""
@@ -366,7 +366,7 @@ def test_a_total_counts_the_overlapping_reporters_its_subtotals_add(
 ) -> None:
     """USA's subtotal adds North to East and the total then adds GBR's, South's: the total
     adds every reporter of the policy whether it sums the rows at once or the subtotals, and
-    names them as one set. The subtotal itself shows no member, since it adds two."""
+    names them as one set. The subtotal itself does not show any member, since it adds two."""
     evaluation = evaluate(
         tree,
         {0: RootFrame(ref=_ROOT, frame=_three_reporter_frame())},
@@ -453,9 +453,9 @@ _DIFFERENCE = _node(
 def test_a_sum_counts_the_reporters_of_the_rows_it_adds_together(
     tree: dict[str, Any], policy: frozenset[str], summed: set[frozenset[str]]
 ) -> None:
-    """A sum adding one row to a group adds no accounts, whatever the reporters that row read:
+    """A sum adding one row to a group does not add any accounts, whatever the reporters that row read:
     USA's mean reads North and East, and a 2020 ratio reads North and South. A ratio or a
-    difference carries the reporters of the figure it states, USA's, North's in 2020 and
+    difference includes the reporters of the figure it states, USA's, North's in 2020 and
     East's in 2021, and GBR's South only divides or is subtracted: summing the two years adds
     North to East."""
     evaluation = evaluate(
@@ -496,7 +496,7 @@ _ALL_THREE = frozenset({_NORTH, _SOUTH, _EAST})
 def test_a_step_names_the_overlapping_reporters_its_rows_set_side_by_side(
     tree: dict[str, Any], policy: frozenset[str], framed: set[str]
 ) -> None:
-    """A step's rows name the reporters they show and read; a difference states USA's figure
+    """A step's rows name the reporters they show and read. A difference states USA's figure
     against GBR's, so it reads South beside North and East though its rows name USA's."""
     evaluation = evaluate(
         tree,
@@ -599,7 +599,7 @@ def test_a_filter_keeping_a_two_sided_row_counts_both_sides_behind_it(
 def test_a_filter_on_the_member_reads_a_subtotal_as_it_shows(
     member: str, kept: list[tuple[str, str]]
 ) -> None:
-    """USA's subtotal adds North to East and shows no member, so no member names it; GBR's
+    """USA's subtotal adds North to East and does not show any member, so no member names it; GBR's
     adds South's rows alone and shows South."""
     tree = _node(
         "filter",
@@ -890,7 +890,7 @@ def test_rolling_branches_over_different_populations_are_refused_in_the_same_yea
             id="quotient-over-a-share",
         ),
         pytest.param(
-            # The op-spec names a right side the node gives no input for, so no
+            # The op-spec identifies a right side the node does not give any input for, so no
             # frame stands in for it.
             _node(
                 "compare",
@@ -916,7 +916,7 @@ def test_a_refused_node_refuses_the_tree(
 
 def _breakdown_frame() -> Frame:
     """Two recipients over 2020 to 2023, each year one of four purposes.
-    Every (recipient, year) holds a row, and a quarter of the (recipient, purpose,
+    Every (recipient, year) has a row, and a quarter of the (recipient, purpose,
     year) cells do."""
     return Frame.build(
         role_keys=["recipient", "stat_var_crsPurpose"],
@@ -1016,7 +1016,7 @@ def test_a_short_grid_without_a_breakdown_names_no_flag() -> None:
 def test_a_filter_on_a_breakdown_column_matching_no_row_names_its_labels(
     values: list[str], rows: int, unmatched: list[dict[str, object]] | None
 ) -> None:
-    """A value no row holds answers the empty result any filter gives, so the answer turns on
+    """A value no row has answers the empty result any filter gives, so the answer turns on
     the data alone as the execution identity does, with the column's labels beside it."""
     predicate = {"kind": "category_match", "column": "stat_var_crsPurpose", "values": values}
     tree = _node("filter", {"frame_ref": _root(0)}, predicates=[predicate])
@@ -1030,7 +1030,7 @@ def test_a_filter_on_a_breakdown_column_matching_no_row_names_its_labels(
 
 def test_allow_sparse_breakdowns_publishes_the_groups_and_periods_the_data_holds() -> None:
     """The relaxed grid decides the coverage floor alone: the aggregate's step counts the eight
-    (recipient, purpose) groups it wrote, and each ranked purpose holds the one year it has."""
+    (recipient, purpose) groups it wrote, and each ranked purpose has the one year it has."""
     frame = _breakdown_frame()
     aggregate = _node(
         "aggregate",
@@ -1056,7 +1056,7 @@ _REPORTERS = ("dcid:USA", "dcid:GBR", "dcid:FRA")
 
 
 def _facts_trees() -> dict[str, dict[str, Any]]:
-    """Trees whose verbs carry their roots' facts each way a `calls.CarryRule` reads them."""
+    """Trees whose verbs include their roots' facts each way a `calls.CarryRule` reads them."""
     keyed = {"numerator_by": ["reporter"], "denominator_by": {"reporter": "reporter"}}
     return {
         "aggregate": _node(
@@ -1137,7 +1137,7 @@ def test_a_results_facts_stand_under_new_root_facts_exactly_when_a_recompute_sta
     """A tree computed under one set of root facts gives the frame it gives under any other,
     and its move facts stand under the other set (`calls.facts_stand` over `carried_through`)
     exactly when the facts the tree computed under that set states are the same facts, so a
-    stored answer whose facts stand needs no recompute. The recomputed facts stand under the
+    stored answer whose facts stand does not need any recompute. The recomputed facts stand under the
     set they were computed under."""
     aid = _reporter_years([(r, y, 10.0) for r in _REPORTERS for y in _YEARS])
     income = _reporter_years(
@@ -1186,7 +1186,7 @@ def test_a_results_facts_stand_under_new_root_facts_exactly_when_a_recompute_sta
 def test_facts_stand_only_while_each_root_fact_reads_as_computed(
     member: str, computed_under: object, read_under: object
 ) -> None:
-    """Each of the three facts a result carries from its roots moving alone, either way,
+    """Each of the three facts a result includes from its roots moving alone, either way,
     leaves the stored facts standing only where the result's fact reads the same: a bound that
     is no time period reads as none, so it stands where the stored result was complete
     through none."""
@@ -1227,8 +1227,8 @@ _SHARE = _node("share_of", {"frame_ref": _root(0)}, numerator_by=["reporter"])
 
 def test_a_growth_rate_beside_a_share_refuses_a_compare_on_its_units() -> None:
     """A relative growth is in `RelativeChange` and a share in `Percent`, so subtracting one
-    from the other refuses, through any verb that carries the rows' units, such as a join and
-    a filter. The share is over the growth's own span, so the two sides share a period."""
+    from the other refuses, through any verb that includes the rows' units, such as a join and
+    a filter. The share is over the growth's span, so the two sides share a period."""
     oda = _reporter_years([("dcid:USA", "2020", 100.0), ("dcid:USA", "2021", 150.0)])
     gdp_growth = Frame.build(
         role_keys=["reporter"],
@@ -1276,7 +1276,7 @@ def test_a_share_of_growth_rates_refuses_as_a_quotient_of_them_does(
 ) -> None:
     """A growth rate is no amount to divide, so a share of it refuses
     `quotient_of_side_unit_unsupported`, read from the step's marker or, for a stored root that
-    carries none, from its unit."""
+    includes none, from its unit."""
     oda = _reporter_years([("dcid:USA", "2020", 100.0), ("dcid:USA", "2021", 150.0)])
     stored = Frame.build(
         role_keys=["reporter"],
@@ -1304,7 +1304,7 @@ def test_a_share_of_growth_rates_refuses_as_a_quotient_of_them_does(
 @pytest.mark.parametrize("verb", ["share_of", "quotient_of"])
 def test_a_row_the_unit_pin_leaves_out_does_not_veto_a_share_or_a_quotient(verb: str) -> None:
     """The guard reads the operands the step selects: a row in `RelativeChange` that the
-    `dcid:USDollar` pins leave out takes no part, so the step computes."""
+    `dcid:USDollar` pins leave out does not take any part, so the step computes."""
     frame = Frame.build(
         role_keys=["reporter"],
         rows=[

@@ -4,7 +4,7 @@ point (`2018`) and an interval (`2018/2022`) at one grain classify alike.
 `is_interval` tells the two apart, and `span_label` writes the one cell that
 covers a set of periods.
 
-A materialisation-time check, coercing an upstream artifact's own
+A materialisation-time check, coercing an upstream artefact's own
 `time_period` column, can reuse the identical classifier.
 """
 
@@ -20,7 +20,7 @@ _GRAIN_ORDER: tuple[TimeGrain, ...] = ("year", "month", "day")
 
 
 def time_grain(period: str) -> TimeGrain:
-    """`period`'s own grain.
+    """`period`'s grain.
 
     Raises:
         FrameError: `invalid_time_period` when `period` is not a grammar-valid
@@ -30,8 +30,8 @@ def time_grain(period: str) -> TimeGrain:
 
 
 def distinct_time_grains(periods: Iterable[str]) -> tuple[TimeGrain, ...]:
-    """Every distinct grain `periods` carries, in `year`/`month`/`day`
-    order. More than one entry means `periods` is not single-grain; empty
+    """Every distinct grain `periods` includes, in `year`/`month`/`day`
+    order. More than one entry means `periods` is not single-grain. Empty
     only when `periods` itself is empty.
     """
     found = {time_grain(period) for period in periods}

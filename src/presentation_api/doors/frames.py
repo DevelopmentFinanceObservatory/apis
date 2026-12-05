@@ -1,16 +1,16 @@
 """The frames door serves a structural frame view, one dimension's values, or values
 filtered by query. It checks `spec_id` and `content_version` formats before calling
-`assembler.pipeline.get_frame_view`. Frames are shared, so the door takes no caller or session.
+`assembler.pipeline.get_frame_view`. Frames are shared, so the door does not take any caller or session.
 
 `GET /api/presentation/frames/{spec_id}` names a dataset id alone and reads the version the
 analysis runner reads for a Spec root of that id
 (`presentation_api.newest_frames.resolve_bare_spec`), answering the pair route's body, read from
 that version's canonical frame, with the `spec_id` and `content_version` it resolved. Only a `spec_` id of 32 hex digits resolves. A
-derived `ops_` id names its version.
+derived `ops_` id identifies its version.
 
 Its executor and non-blocking semaphore are independent of the components door. Saturation
 returns retryable 503. Each permit covers the pipeline call and JSON encoding. The bare route
-can rebuild a dataset, so it runs on a smaller executor and semaphore of its own, shared with a
+can rebuild a dataset, so it runs on a smaller, dedicated executor and semaphore, shared with a
 component create's bare resolve, and bare reads of stale datasets refuse among themselves while
 pair reads keep their permits.
 """

@@ -4,7 +4,7 @@
 
 ---
 
-## Application Factory
+## Application factory
 
 The service exposes a zero-argument FastAPI factory at `dfo_apis.app:create_app`. Container entrypoints, dev runners, and test harnesses invoke this entrypoint:
 
@@ -21,7 +21,7 @@ uvicorn --factory dfo_apis.app:create_app --host 0.0.0.0 --port 8083
 
 ---
 
-## Surface Composition
+## Surface composition
 
 Surfaces are managed through two functions in `dfo_apis.app`:
 
@@ -32,7 +32,7 @@ Gated surface packages are imported lazily inside activation branches. Importing
 
 ---
 
-## Mounted Surfaces
+## Mounted surfaces
 
 | Surface | Mount Path | Gate Variable | Dependencies and Prerequisites |
 | :--- | :--- | :--- | :--- |
@@ -40,7 +40,7 @@ Gated surface packages are imported lazily inside activation branches. Importing
 | **Datasets** | `/api/datasets` | `DFO_DATASETS_SURFACE` | PostgreSQL (`dataset_store`), `DATASET_STORE_RUNTIME_DB_USER`, GCS storage (`ARTIFACT_STORE_BUCKET`) |
 | **Graph** | `/api/graph` | `DFO_GRAPH_SURFACE` | `resolvekit`, Data Commons Platform endpoint (`GRAPH_DCP_BASE_URL`) |
 | **Presentation** | `/api/presentation` | `DFO_PRESENTATION_SURFACE` | PostgreSQL (`presentation_store`, `dataset_store`), `PRESENTATION_STORE_RUNTIME_DB_USER`, `DATASET_STORE_RUNTIME_DB_USER`, catalogue release |
-| **Skills** | `/api/skills` | `DFO_SKILLS_SURFACE` | None of its own; acquires the process-wide shared skills index over Search's own graph client |
+| **Skills** | `/api/skills` | `DFO_SKILLS_SURFACE` | None. Acquires the process-wide shared skills index over Search's graph client |
 
 ---
 

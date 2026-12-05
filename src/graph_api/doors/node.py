@@ -1,25 +1,25 @@
 """Serve `GET /api/graph/node/{dcid}` and `POST /api/graph/nodes` as one envelope per node.
 
 Both routes make at most one job on the shared DCP-read executor: the allowlisted arc read,
-then the classification of every held node (`graph_api.kinds.classify`, over the code index and
+then the classification of every node found (`graph_api.kinds.classify`, over the code index and
 the membership policy), then one batched name read for the label targets the kinds show, skipped
 when none has a target. `GRAPH_NODE_TIMEOUT_SECONDS` bounds the client wait and the deadline
-both reads share; every worker busy refuses the read at once. The GET route checks
-`DCID_MAX_LENGTH` before reading and returns 400 for longer ids; the batch request model applies
+both reads share. Every worker busy refuses the read at once. The GET route checks
+`DCID_MAX_LENGTH` before reading and returns 400 for longer ids. The batch request model applies
 the same ceiling and caps the list at `NODES_MAX_DCIDS`. The allowlist excludes multi-kilobyte
 `geoJson` arcs.
 
 The single read is a batch of one: a missing node answers 404 `node_not_held`, and in a batch
-it is `{ref, status: "not_held"}`. A group or region the membership policy holds opens with or
-without a graph node, since the membership authority vouches for it until the graph carries it,
-as the members route and resolve hold it. A code row the code index holds opens the same way:
+it is `{ref, status: "not_held"}`. A group or region the membership policy has opens with or
+without a graph node, since the membership authority vouches for it until the graph includes it,
+as the members route and resolve have it. A code row the code index has opens the same way:
 a parent code DFO declares (`code_index.declarations.DeclaredParent`) is a row with no graph
 node until the graph enumerates one, and its envelope takes the row's name as the label and
-its definition as the description. A graph that holds the node serves its own name and
+its definition as the description. A graph that has the node serves its name and
 description.
 
 Labels skip names equal to the target dcid. A Provenance's label prefers its parent Dataset's
-name. A group, and a region the membership policy holds, take the membership authority's
+name. A group, and a region the membership policy has, take the membership authority's
 canonical name, as resolve labels them. The code index fills the code system and code blocks, the membership policy the group
 block and a region's membership, `unit_words` the unit block, and the origin catalogue a
 source family's `data_commons`. An organisation's or aggregate's roles come from the role
@@ -28,17 +28,17 @@ the code index's variables declare, under the deadline the availability read tak
 failing, refused by a busy or shut DCP-read executor, or due after the deadline leaves `roles`
 null with a transient gap.
 
-A variable's block holds its `definition`, built in the same job from the code index, the
+A variable's block has its `definition`, built in the same job from the code index, the
 measure index and at most two more batched reads (`graph_api.card_definition`), and its
 `availability` (`graph_api.availability`). After the job, every variable in the request takes
 one facet profile read awaited on the event loop, then one read of the names and place types its
 folds need and, once per graph generation, the national currencies (`graph_api.card_reads`),
-waiting until just before the request's deadline while those reads run on and fill their
-caches. A failed profile read leaves `availability` null with a transient gap; a surface with
+waiting until immediately before the request's deadline while those reads run on and fill their
+caches. A failed profile read leaves `availability` null with a transient gap. A surface with
 no profile cache leaves it null with the permanent gap `stat_var.availability.not_served`.
 
 `as_of` on the GET route dates a group's or region's membership. On an undated membership it
-refuses 400 `request_invalid` at `/as_of`; any other kind ignores it.
+refuses 400 `request_invalid` at `/as_of`. Any other kind ignores it.
 
 The GET route answers `public, max-age=300` with an `ETag` when every gap is permanent, and
 `no-store` when a gap comes from a failed read (`gapped_public_json`). The batch is a POST and
@@ -47,8 +47,8 @@ is not cached over HTTP.
 The batch keeps each envelope it builds with no transient gap in `GraphDeps.node_entries`
 (`graph_api.node_cache`), keyed by the generation stamp, the code index, origin catalogue,
 coverage and membership builds, and the dcid, and reads only the dcids it misses there, so a
-batch whose every node is held makes no graph read. The GET route reads and fills the same
-entries when it carries no `as_of`; a GET with `as_of` dates a membership and always reads.
+batch fully present in the cache skips the graph read. The GET route reads and fills the same
+entries when it has no `as_of`. A GET with `as_of` dates a membership and always reads.
 """
 
 from __future__ import annotations
@@ -168,7 +168,7 @@ _SOURCE_FAMILY: frozenset[Kind] = frozenset({"source", "dataset", "provenance"})
 _CURRENCY_TYPE = "Currency"
 
 _ADMISSION_STATE = "graph_node_admission"
-# A card stops waiting for its availability and role reads this long before the door's own
+# A card stops waiting for its availability and role reads this long before the door's
 # timeout, so it answers with their gaps instead of timing out.
 _ANSWER_MARGIN_SECONDS = 0.5
 _NODE_ADAPTER: TypeAdapter[NodeResponse] = TypeAdapter(NodeResponse)
@@ -223,9 +223,9 @@ class _Tables:
 
 @dataclass(frozen=True, slots=True)
 class _Read:
-    """The arcs of every node the read holds, its kind, the names of its label targets, and
-    each variable's definition. A group or region the membership policy holds without a graph
-    node has empty arcs, and a code row the graph holds no node of has empty arcs and is listed
+    """The arcs of every node the read has, its kind, the names of its label targets, and
+    each variable's definition. A group or region the membership policy has without a graph
+    node has empty arcs, and a code row the graph has no node of has empty arcs and is listed
     in `from_index`."""
 
     arcs: dict[str, Arcs]
@@ -257,7 +257,7 @@ def _label_targets(kind: Kind, dcid: str, arcs: Arcs, tables: _Tables) -> tuple[
 def _read_nodes_sync(
     graph: GraphNodeReader, dcids: list[str], tables: _Tables, *, deadline: float
 ) -> _Read:
-    """Read the allowlisted arcs of `dcids`, classify every held node, read the names of their
+    """Read the allowlisted arcs of `dcids`, classify each node found, read the names of their
     label targets in one batched second read, skipped when no node has a target, then build
     every variable's definition (`card_definition.build_definitions`). Runs on the DCP
     executor, so every read shares one worker and one deadline."""
@@ -356,7 +356,7 @@ class _NodeBuilder:
         return NodeRef(ref=dcid, label=_label(self._read.labels.get(dcid) or {}, dcid))
 
     async def build(self, dcid: str) -> tuple[NodeResponse, bool]:
-        """The envelope for a held `dcid`, and whether any of its gaps is transient."""
+        """The envelope for a `dcid` found in the graph, and whether any of its gaps is transient."""
         arcs = self._read.arcs[dcid]
         kind = self._read.kinds[dcid]
         built = _Built(built_from={"code_index": self._tables.code_index.stamp.content_hash})
@@ -648,8 +648,8 @@ async def _read_held(deps: GraphDeps, dcids: list[str], tables: _Tables) -> tupl
 
 
 async def holds_node(request: Request, deps: GraphDeps, dcid: str) -> bool:
-    """Whether the deployment holds `dcid`: a node the graph holds, or a group or region the
-    membership policy holds with or without a graph node, or a code row the code index holds."""
+    """Whether the deployment has `dcid`: a node the graph has, or a group or region the
+    membership policy has with or without a graph node, or a code row the code index has."""
     membership = published_membership(request)
     if membership is not None and dcid in membership:
         return True
@@ -663,7 +663,7 @@ async def holds_node(request: Request, deps: GraphDeps, dcid: str) -> bool:
 async def _read(
     request: Request, deps: GraphDeps, dcids: list[str], tables: _Tables, *, as_of: date | None
 ) -> tuple[_Read, _NodeBuilder]:
-    """The batch's hold read (`_read_held`) and a builder over it."""
+    """The result of `_read_held` for the batch and a builder for it."""
     read, deadline = await _read_held(deps, dcids, tables)
     code_index = tables.code_index
     answer_deadline = deadline - _ANSWER_MARGIN_SECONDS
@@ -725,7 +725,7 @@ async def _build_response(
     request: Request, deps: GraphDeps, dcid: str, as_of: date | None
 ) -> tuple[NodeResponse, bool]:
     """Build `dcid`'s envelope and whether it has a transient gap. Without `as_of` the read
-    goes through `deps.node_entries` as the batch's does; a dated read always reads."""
+    goes through `deps.node_entries` as the batch's does. A dated read always reads."""
     tables = _tables(request)
     key = _lookup_keys(deps, tables, [dcid])[dcid] if as_of is None else None
     if key is not None and (held := deps.node_entries.get(key)) is not None:
@@ -742,9 +742,9 @@ async def _build_response(
 async def _build_batch_response(
     request: Request, deps: GraphDeps, dcids: list[str]
 ) -> NodesResponse:
-    """Serve each envelope `deps.node_entries` holds, read only the rest, and store each one
-    built with no transient gap. The batch takes no `as_of`, so every envelope it builds is
-    one the cache can hold."""
+    """Serve envelopes cached in `deps.node_entries`, read only the rest, and store each one
+    built with no transient gap. The batch does not take any `as_of`, so every envelope it builds is
+    one the cache can have."""
     unique = list(dict.fromkeys(dcids))
     tables = _tables(request)
     keys = _lookup_keys(deps, tables, unique)
