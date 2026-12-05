@@ -15,7 +15,7 @@ from series_coverage.served_variables import VariableRow
 # Regenerate the SDK fixture with
 #   uv run python -m tests.graph_api.test_variables_table <sdk>/typescript/test/data/stat-var-table.parquet
 # and update the digest.
-_SDK_FIXTURE_SHA256 = "dacd395a9025dd536cd0f194cbca6d2d75e84c52cc749f796b8461c48afd22c9"
+_SDK_FIXTURE_SHA256 = "c2e0fc548fc4f68878fc5ca61d19bc161bb42a07810261fb1bc604837db7dbba"
 
 _ROWS = [
     VariableRow(

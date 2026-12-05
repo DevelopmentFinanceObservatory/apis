@@ -63,7 +63,7 @@ def _entities_key(entities: Mapping[str, Sequence[str]]) -> _EntitiesKey:
 
 
 def _time_period_key(time_period: RoleTimePeriod) -> _TimePeriodKey:
-    if time_period is None or time_period == "LATEST":
+    if time_period is None or isinstance(time_period, str):
         return time_period
     return tuple(sorted(set(time_period)))
 

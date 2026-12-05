@@ -26,7 +26,7 @@ from __future__ import annotations
 
 import json
 import logging
-from collections.abc import Iterable, Iterator, Mapping, Sequence
+from collections.abc import Generator, Iterable, Iterator, Mapping, Sequence
 from contextlib import AbstractContextManager, contextmanager
 from dataclasses import dataclass, field
 from functools import cached_property
@@ -804,7 +804,7 @@ class CompositeMint:
                 or axis not in counted
             ):
                 return warning
-            role = cast("RoleAxis", axis)
+            role = axis
             opposite: EntityRoleKey = "origin" if role == "destination" else "destination"
             member_count, residual_count = counted[role]
             message = role_scope_defaulted_message(
@@ -820,7 +820,7 @@ class CompositeMint:
         return tuple(map(stated, warnings))
 
     @contextmanager
-    def _reading(self) -> Iterator[None]:
+    def _reading(self) -> Generator[None]:
         """Binds `catalogue`, where one is given, for the body of the `with` block."""
         if self.catalogue is None:
             yield

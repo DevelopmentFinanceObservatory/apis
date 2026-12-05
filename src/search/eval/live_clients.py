@@ -8,7 +8,7 @@ one skills index build for the whole run.
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Generator
 from contextlib import contextmanager
 from dataclasses import dataclass
 
@@ -37,7 +37,7 @@ def bind_run_catalogue() -> None:
 
 
 @contextmanager
-def live_engine_clients() -> Iterator[tuple[LiveGraphClient, LiveSdmxClient]]:
+def live_engine_clients() -> Generator[tuple[LiveGraphClient, LiveSdmxClient]]:
     """Yield a (LiveGraphClient, LiveSdmxClient) pair, closing both on exit.
 
     Binds the process-wide catalogue service's loaded snapshot for the block, and the release
@@ -66,7 +66,7 @@ class ScoreClients:
 
 
 @contextmanager
-def score_clients() -> Iterator[ScoreClients]:
+def score_clients() -> Generator[ScoreClients]:
     """Yield the clients the checks read, closing the graph and SDMX clients on exit.
 
     The coverage service reads the graph release the caller binds around every read.

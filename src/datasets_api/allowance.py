@@ -71,7 +71,7 @@ from __future__ import annotations
 import contextlib
 import logging
 import math
-from collections.abc import Iterable, Iterator, Mapping, Sequence
+from collections.abc import Generator, Iterable, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta
@@ -200,7 +200,7 @@ class AllowanceLedger(Protocol):
 @contextmanager
 def spending(
     ledger: AllowanceLedger, caller: Caller, kind: AllowanceKind, now: datetime
-) -> Iterator[None]:
+) -> Generator[None]:
     """Spend one unit of `caller`'s `kind` allowance for the block, and give it back when the
     block raises, so a retry of a failed write spends one unit in all. A refund that fails is
     logged, and the block's own error propagates.
@@ -395,7 +395,7 @@ class LiveAllowanceLedger:
             self._spend_in(tx, [Spend(caller.key, kind)], now)
 
     @contextmanager
-    def _transaction(self, doing: str) -> Iterator[Transaction]:
+    def _transaction(self, doing: str) -> Generator[Transaction]:
         """A transaction whose store failure raises `DatasetsStoreUnavailable` after the handler
         exits, so the wrapped error has no `__context__`."""
         failure: str | None = None
@@ -456,7 +456,7 @@ class LiveAllowanceLedger:
         return SWEEP_INTERVAL_SECONDS
 
     @contextmanager
-    def _spending(self, doing: str) -> Iterator[Transaction]:
+    def _spending(self, doing: str) -> Generator[Transaction]:
         """A transaction whose block spends units with `_spend_in`, all or none.
 
         Raises:

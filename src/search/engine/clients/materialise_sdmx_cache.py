@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import threading
 import time
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Generator, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import Literal
@@ -140,7 +140,7 @@ class CachingMaterialiseSdmxClient(SdmxClient):
         max_rows: int | None = None,
         max_bytes: int | None = None,
         deadline: float | None = None,
-    ) -> Iterator[tuple[tuple[str, ...], Iterator[pa.RecordBatch]]]:
+    ) -> Generator[tuple[tuple[str, ...], Iterator[pa.RecordBatch]]]:
         """``SdmxClient.stream_data_batches``, served from the cache when an equal read
         completed under the current generation."""
         if self._max_bytes == 0:

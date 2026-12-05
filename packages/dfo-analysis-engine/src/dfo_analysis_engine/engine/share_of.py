@@ -80,7 +80,7 @@ together.
 
 from __future__ import annotations
 
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Generator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from typing import cast
@@ -429,7 +429,7 @@ def _one_sided_facet_warning(
 
 
 @contextmanager
-def _share_of_refusals() -> Iterator[None]:
+def _share_of_refusals() -> Generator[None]:
     """Re-raise `dfo_analysis_engine.engine.two_sided`'s own exceptions as the
     `share_of` exceptions carrying the same fields."""
     try:

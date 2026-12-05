@@ -134,7 +134,10 @@ def digest_document(*, role_columns: Sequence[str], rows: Sequence[Sequence[obje
     """The JCS bytes of the digest document over `rows`, each holding a frame row's `stat_var`,
     its cells in `role_columns`, then `time_period`, `value` and the unit cell in its JSON
     form."""
-    texts = sorted(rfc8785.dumps([*row[:-1], _without_recipe(row[-1])]) for row in rows)
+    texts = sorted(
+        rfc8785.dumps([*row[:-1], _without_recipe(row[-1])])  # ty: ignore[invalid-argument-type]  # rfc8785 checks values
+        for row in rows
+    )
     return _document(role_columns, b",".join(texts))
 
 

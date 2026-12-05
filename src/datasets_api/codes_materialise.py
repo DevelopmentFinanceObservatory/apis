@@ -182,7 +182,7 @@ class MemberNotResolvable(Refusal):
     issue_pointer = "/input/statvars"
 
     @property
-    def issues(self) -> tuple[ProblemIssue, ...]:
+    def issues(self) -> tuple[ProblemIssue, ...]:  # ty: ignore[incompatible-property-override]  # reads issue_pointer, which kinds.spec_id sets after construction
         return tuple(ProblemIssue(pointer=self.issue_pointer, member=m) for m in self.members)
 
     def __init__(

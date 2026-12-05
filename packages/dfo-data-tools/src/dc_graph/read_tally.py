@@ -25,7 +25,7 @@ inner tally hides no request from its caller's.
 from __future__ import annotations
 
 import contextvars
-from collections.abc import Iterable, Iterator
+from collections.abc import Generator, Iterable
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from threading import Lock
@@ -110,7 +110,7 @@ class ReadTally:
 
 
 @contextmanager
-def tallying_reads() -> Iterator[ReadTally]:
+def tallying_reads() -> Generator[ReadTally]:
     """Bind a fresh tally for the block and every task and thread its context reaches. A
     tally already bound keeps counting what the fresh one counts."""
     tally = ReadTally(_outer=_tally.get())

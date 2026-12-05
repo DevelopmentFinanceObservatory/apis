@@ -58,7 +58,7 @@ from __future__ import annotations
 
 import logging
 import time
-from collections.abc import Iterator, Mapping
+from collections.abc import Generator, Iterator, Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
@@ -119,7 +119,7 @@ def _bound_chain() -> Iterator[DegradedReads]:
 @contextmanager
 def recording_degraded_reads(
     *, detached: bool | None = None, into: DegradedReads | None = None
-) -> Iterator[DegradedReads]:
+) -> Generator[DegradedReads]:
     """Collect, for the body of the `with` block and the tasks and threads it starts, the
     reads it swallows. A record not `detached` passes each note on to the record bound around
     it as it is noted, so a note made after the block closed still reaches the outer record. A
@@ -269,7 +269,7 @@ def note_lost_read(read: str, exc: BaseException, *, cut: bool | None = None) ->
 @contextmanager
 def fail_open_reads(
     name: str, *, budget_s: float, about: Mapping[str, object] | None = None
-) -> Iterator[float]:
+) -> Generator[float]:
     """Bound every read made in the block, and swallow the one it loses.
 
     The block's reads run under `budget_s` from entry, or the bound request deadline when

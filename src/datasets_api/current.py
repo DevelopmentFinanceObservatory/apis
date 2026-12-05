@@ -81,7 +81,7 @@ import functools
 import hashlib
 import io
 import logging
-from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Generator, Iterable, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
@@ -1645,7 +1645,7 @@ class _HeldInMemory:
         self.objects: dict[str, bytes] = {}
 
     @contextmanager
-    def open_put(self, *, tier: Tier) -> Iterator[ArtifactSink]:
+    def open_put(self, *, tier: Tier) -> Generator[ArtifactSink]:
         sink = _MemorySink()
         yield sink
         data = sink.getvalue()

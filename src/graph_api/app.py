@@ -60,7 +60,7 @@ import asyncio
 import contextlib
 import functools
 import logging
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Generator
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager, contextmanager
 
@@ -639,7 +639,7 @@ def graph_surface(
             await _release_owned()
 
     @contextmanager
-    def request_scope() -> Iterator[None]:
+    def request_scope() -> Generator[None]:
         with bound_catalogue(catalogue.snapshot()), bound_served_release(release):
             yield
 

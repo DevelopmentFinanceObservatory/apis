@@ -585,7 +585,7 @@ def _joined_pairs(pairs: pa.Table, count: int) -> tuple[pa.Array, pa.Array]:
     """The names of each of `count` owners in `pairs`, distinct `owner` and `name` rows,
     sorted and joined by `REPORTER_SEPARATOR`, and how many each holds."""
     pairs = pairs.sort_by([("owner", "ascending"), ("name", "ascending")])
-    per_owner = pairs.group_by("owner", use_threads=False).aggregate([("name", "count")])  # ty: ignore[invalid-argument-type]  # pyarrow-stubs
+    per_owner = pairs.group_by("owner", use_threads=False).aggregate([("name", "count")])
     counts = array_kernel(
         "fill_null",
         per_owner.column("name_count")
@@ -631,7 +631,7 @@ def _combined(
     distinct = (
         pa.table({"owner": owners, "shown": shown})
         .group_by("owner", use_threads=False)
-        .aggregate([("shown", "count_distinct", pc.CountOptions(mode="all"))])  # ty: ignore[invalid-argument-type]  # pyarrow-stubs
+        .aggregate([("shown", "count_distinct", pc.CountOptions(mode="all"))])
         .sort_by("owner")
         .column("shown_count_distinct")
         .combine_chunks()
@@ -777,7 +777,7 @@ def _framed(
             }
         )
         .group_by(["owner", "name"], use_threads=False)
-        .aggregate([("known", "any")])  # ty: ignore[invalid-argument-type]  # pyarrow-stubs
+        .aggregate([("known", "any")])
     )
     beyond = pairs.filter(array_kernel("invert", pairs.column("known_any").combine_chunks()))
     return _joined_pairs(beyond.select(["owner", "name"]), count)

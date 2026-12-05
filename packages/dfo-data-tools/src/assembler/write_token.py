@@ -89,7 +89,7 @@ def request_digest(request: Mapping[str, object], *, pointer: str) -> bytes:
     represent, such as one holding an integer beyond 2**53 or a non-finite number, raises
     `CreateRequestInvalid` at `pointer`."""
     try:
-        canonical = rfc8785.dumps(dict(request))
+        canonical = rfc8785.dumps(dict(request))  # ty: ignore[invalid-argument-type]  # rfc8785 checks values
     except rfc8785.CanonicalizationError as exc:
         raise CreateRequestInvalid(
             pointer=pointer,

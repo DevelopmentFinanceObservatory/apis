@@ -300,7 +300,7 @@ class Ranking(Sequence[EntityRank]):
         """The entities the cells name, each once, in the order of its first cell."""
         encoded = array_kernel("dictionary_encode", self.entities)
         assert isinstance(encoded, pa.DictionaryArray)
-        return cast("list[int]", encoded.dictionary.to_pylist())  # ty: ignore[invalid-argument-type]  # pyarrow-stubs
+        return cast("list[int]", encoded.dictionary.to_pylist())
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -458,7 +458,7 @@ def _pooled_by_value(
             }
         )
         .group_by("group")
-        .aggregate([(role, "count_distinct") for role in roles])  # ty: ignore[invalid-argument-type]  # pyarrow-stubs
+        .aggregate([(role, "count_distinct") for role in roles])
     )
     # Each kept value's row in `counted`, in ranked order.
     at = array_kernel("index_in", kept_groups, value_set=counted.column("group").combine_chunks())

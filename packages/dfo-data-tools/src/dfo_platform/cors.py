@@ -11,7 +11,8 @@ to the same path, answers as `CORSMiddleware` does.
 
 Starlette replaces a response's `Access-Control-Expose-Headers` with the platform's list. This
 layer keeps the response's own names after the platform's, so a route that exposes its own
-headers, such as a share slot's `ETag` and freshness, stays readable to browser scripts.
+headers, such as a share slot's `ETag` and freshness, stays readable to browser scripts. It
+also names each `Vary` header once, since Starlette appends `Origin` to a route's own `Vary`.
 """
 
 from __future__ import annotations
@@ -106,19 +107,30 @@ class PlatformCORSMiddleware(CORSMiddleware):
             return
         message.setdefault("headers", [])
         own = MutableHeaders(scope=message).get(_EXPOSE)
-        if not own:
-            await super().send(message, send, request_headers)
-            return
 
         async def merged(start: Message) -> None:
             headers = MutableHeaders(scope=start)
-            names = _names(headers.get(_EXPOSE, ""))
-            seen = {name.lower() for name in names}
-            names += [name for name in _names(own) if name.lower() not in seen]
-            headers[_EXPOSE] = ", ".join(names)
+            if own:
+                names = _names(headers.get(_EXPOSE, ""))
+                seen = {name.lower() for name in names}
+                names += [name for name in _names(own) if name.lower() not in seen]
+                headers[_EXPOSE] = ", ".join(names)
+            _fold_vary(headers)
             await send(start)
 
         await super().send(message, merged, request_headers)
+
+
+def _fold_vary(headers: MutableHeaders) -> None:
+    """Fold the `Vary` lines into one naming each header once. `CORSMiddleware` appends
+    `Origin` to every reply to a request that sends one, beside the `Origin` a route names
+    for the replies to requests that send none."""
+    names: list[str] = []
+    for name in _names(",".join(headers.getlist("vary"))):
+        if name.lower() not in {seen.lower() for seen in names}:
+            names.append(name)
+    if names:
+        headers["Vary"] = ", ".join(names)
 
 
 def _allowing_any_origin(send: Send) -> Send:

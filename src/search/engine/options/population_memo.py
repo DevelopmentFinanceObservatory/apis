@@ -34,6 +34,7 @@ from concurrent.futures import ThreadPoolExecutor
 from typing import Final
 
 import rfc8785
+from pydantic import JsonValue
 
 import search.engine.config as config  # module-attribute access for runtime-resolved values
 from code_index.members import family_query_digest
@@ -68,7 +69,7 @@ def _population_key(identity: BaseIdentity) -> str:
     `options_population` reads. It deliberately excludes the entities bound under each role
     key (see the module docstring). It holds the bound release's content key
     (`served_content_key`), whose DFO variables a member walk reads."""
-    document: dict[str, object] = {
+    document: dict[str, JsonValue] = {
         "shape": identity.shape.model_dump(mode="json", exclude_none=True),
         "slots": [slot.model_dump(mode="json") for slot in identity.slots],
         "query": family_query_digest(identity_query(identity)).hex(),

@@ -979,7 +979,7 @@ class SdmxClient:
         max_bytes: int | None = None,
         deadline: float | None = None,
         _operation_active: bool = False,
-    ) -> Iterator[tuple[tuple[str, ...], Iterator[SdmxObservation]]]:
+    ) -> Generator[tuple[tuple[str, ...], Iterator[SdmxObservation]]]:
         """Yield `(roles, rows)` with roles resolved eagerly and rows parsed lazily.
 
         Callers may stop `rows` early. The open response closes when the
@@ -1084,7 +1084,7 @@ class SdmxClient:
         max_rows: int | None = None,
         max_bytes: int | None = None,
         deadline: float | None = None,
-    ) -> Iterator[tuple[tuple[str, ...], Iterator[pa.RecordBatch]]]:
+    ) -> Generator[tuple[tuple[str, ...], Iterator[pa.RecordBatch]]]:
         """Yield `(roles, batches)` with eager roles and lazy `RecordBatch` output.
 
         Shares `stream_data()`'s request planning, chunk order, parameters,
@@ -1250,7 +1250,7 @@ class SdmxClient:
         guard: _DeadlineGuard | None,
         slot: _TotalSlotLease | None = None,
         expected_roles: tuple[str, ...] | None = None,
-    ) -> Iterator[tuple[tuple[str, ...], Iterator[SdmxObservation], _CappedByteReader]]:
+    ) -> Generator[tuple[tuple[str, ...], Iterator[SdmxObservation], _CappedByteReader]]:
         """Open one `/data` chunk and resolve its header before returning `(roles, rows, reader)`.
 
         Header errors carry the response status. `reader.bytes_read` lets
@@ -1298,7 +1298,7 @@ class SdmxClient:
         max_bytes: int | None,
         guard: _DeadlineGuard | None,
         expected_roles: tuple[str, ...] | None = None,
-    ) -> Iterator[tuple[tuple[str, ...], Iterator[pa.RecordBatch], _CappedByteReader]]:
+    ) -> Generator[tuple[tuple[str, ...], Iterator[pa.RecordBatch], _CappedByteReader]]:
         """`_open_chunk_rows`'s batch-oriented counterpart. See its
         docstring, including `expected_roles`."""
         with self._open_data_response(
@@ -1517,7 +1517,7 @@ class SdmxClient:
     @contextmanager
     def _slot_lease(
         self, guard: _DeadlineGuard | None, slot: _TotalSlotLease | None
-    ) -> Iterator[_TotalSlotLease]:
+    ) -> Generator[_TotalSlotLease]:
         """`slot`, a coordinator's lease released when its worker settles, or else a lease on a
         slot acquired here (`_acquire_total_slot`) and released on exit. A read stopped while
         waiting for the slot raises `_ReadStoppedError`."""
@@ -1543,7 +1543,7 @@ class SdmxClient:
         max_bytes: int | None,
         guard: _DeadlineGuard | None,
         slot: _TotalSlotLease | None = None,
-    ) -> Iterator[httpx.Response]:
+    ) -> Generator[httpx.Response]:
         """Build and open one `/data` request, map errors, and check its content type.
 
         Callers validate variables and entities first. The caller owns a
@@ -1600,7 +1600,7 @@ class SdmxClient:
         timeout: float,
         guard: _DeadlineGuard | None,
         slot: _TotalSlotLease,
-    ) -> Iterator[httpx.Response]:
+    ) -> Generator[httpx.Response]:
         """Send one `/data` GET, hedged when the client has `hedge_after`, and close its
         response on exit. `slot` is the read's lease on its total-concurrency slot."""
 
@@ -1632,7 +1632,7 @@ class SdmxClient:
         timeout: float,
         guard: _DeadlineGuard | None,
         slot: _TotalSlotLease,
-    ) -> Iterator[httpx.Response]:
+    ) -> Generator[httpx.Response]:
         """`send()`'s deciding response: the request alone, or the request and one duplicate
         when it has no response after `self._hedge_after` seconds, the read's deadline has at
         least that long left, fewer than `_HEDGE_LOSER_CAP` losers are running, and fewer than

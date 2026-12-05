@@ -655,8 +655,8 @@ def _group_keys(
             "dictionary_encode", keys.column(column).combine_chunks(), null_encoding="encode"
         )
         assert isinstance(encoded, pa.DictionaryArray)
-        pairs = [(column, value) for value in encoded.dictionary.to_pylist()]  # ty: ignore[invalid-argument-type]  # pyarrow-stubs
-        codes = cast("list[int]", encoded.indices.to_pylist())  # ty: ignore[invalid-argument-type]  # pyarrow-stubs
+        pairs = [(column, value) for value in encoded.dictionary.to_pylist()]
+        codes = cast("list[int]", encoded.indices.to_pylist())
         per_column.append([pairs[code] for code in codes])
     return list(zip(*per_column, strict=True))
 

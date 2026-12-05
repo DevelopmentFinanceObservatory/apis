@@ -21,7 +21,7 @@ import json
 import logging
 import os
 import sys
-from collections.abc import Iterator
+from collections.abc import Generator
 from contextlib import contextmanager
 from contextvars import ContextVar
 from datetime import UTC, datetime
@@ -61,7 +61,7 @@ def end_replay_log_suppression() -> None:
 
 
 @contextmanager
-def suppress_replay_logs(*, enabled: bool) -> Iterator[None]:
+def suppress_replay_logs(*, enabled: bool) -> Generator[None]:
     """Drop the records the current context emits inside the block when ``enabled``
     (``ReplayLogFilter``)."""
     token = _SUPPRESS_REPLAY_LOGS.set(enabled)

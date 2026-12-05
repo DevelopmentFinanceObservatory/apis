@@ -1637,7 +1637,7 @@ async def _run_phases(state: ResolveState) -> RegionResult:
         with ExitStack() as reads:
             for phase in _PHASES:
                 # Every `_PHASES` entry is a plain function, but `Callable` hides its `__name__`.
-                name = phase.__name__.removeprefix("_phase_")  # ty: ignore[unresolved-attribute]
+                name = phase.__name__.removeprefix("_phase_")  # ty: ignore[missing-attribute]
                 enter_phase(name, pool=state.pool)
                 t0, booked_before = now_ms(), booked_ms(state)
                 try:

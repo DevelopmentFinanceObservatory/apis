@@ -79,7 +79,7 @@ class FrozenArcs(FrozenDict):
         pure function of the answer that returns an immutable value, since every reader of
         this answer receives the same one."""
         try:
-            return self._derived[read]  # ty: ignore[invalid-return-type]
+            return self._derived[read]  # ty: ignore[invalid-explicit-return]
         except KeyError:
             value = self._derived[read] = read(self)
             return value

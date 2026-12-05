@@ -38,7 +38,7 @@ import asyncio
 import dataclasses
 import logging
 import time
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Generator, Mapping, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
@@ -79,7 +79,7 @@ _RECORD: ContextVar[Fallbacks | None] = ContextVar("search_binder_fallbacks", de
 
 
 @contextmanager
-def recording_fallbacks() -> Iterator[Fallbacks]:
+def recording_fallbacks() -> Generator[Fallbacks]:
     """Collect, for the body of the `with` block and the tasks it starts, the reason of
     each call a `FallbackBinder` serves from its fallback."""
     record = Fallbacks()

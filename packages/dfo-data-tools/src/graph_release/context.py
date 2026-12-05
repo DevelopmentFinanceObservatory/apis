@@ -18,7 +18,7 @@ that names the release a value was read under (the description words' build,
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Generator
 from contextlib import AbstractContextManager, contextmanager
 from contextvars import ContextVar, Token
 from typing import TYPE_CHECKING
@@ -70,7 +70,7 @@ def unbind_release(token: Token[Release | None]) -> None:
 
 
 @contextmanager
-def bound_release(release: Release) -> Iterator[Release]:
+def bound_release(release: Release) -> Generator[Release]:
     """Binds `release` for the body of the `with` block."""
     token = _BOUND.set(release)
     try:

@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import asyncio
 import threading
-from collections.abc import AsyncIterator, Coroutine
+from collections.abc import AsyncGenerator, Coroutine
 from contextlib import asynccontextmanager
 from contextvars import ContextVar
 from typing import Any
@@ -68,7 +68,7 @@ _scope: ContextVar[RequestScope | None] = ContextVar("_search_concurrency_scope"
 
 
 @asynccontextmanager
-async def scoped_concurrency() -> AsyncIterator[RequestScope]:
+async def scoped_concurrency() -> AsyncGenerator[RequestScope]:
     """Bind a fresh request scope and cancel any unclaimed tasks on exit.
 
     Call ``cancel()`` before the first await, including during cancellation

@@ -1298,7 +1298,7 @@ _RAW_PROVENANCE_COLUMN: Final = "provenance"
 
 
 def _provenances(rows: pa.Table) -> list[str | None]:
-    return cast("list[str | None]", pc.unique(rows[_RAW_PROVENANCE_COLUMN]).to_pylist())
+    return pc.unique(rows[_RAW_PROVENANCE_COLUMN]).to_pylist()
 
 
 # Keeps every row a held-back cut judges, for rows read only to count a share.

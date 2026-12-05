@@ -19,6 +19,7 @@ from collections.abc import Sequence
 from typing import Literal, Self
 
 from pydantic import (
+    MISSING,
     AwareDatetime,
     Field,
     FiniteFloat,
@@ -26,7 +27,6 @@ from pydantic import (
     field_validator,
     model_validator,
 )
-from pydantic.experimental.missing_sentinel import MISSING
 
 from description.steps import ComposedUnit, SimpleUnit, Step, StepId, Unit
 from description.stored import (

@@ -173,7 +173,7 @@ import datetime
 import logging
 import threading
 import time
-from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
+from collections.abc import Callable, Collection, Generator, Iterator, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from contextvars import ContextVar
@@ -189,8 +189,7 @@ from dfo_frame_grammar import (
 from dfo_frame_grammar.grammar import (
     STAT_VAR_REF_PREFIX,
 )
-from pydantic import ValidationError
-from pydantic.experimental.missing_sentinel import MISSING
+from pydantic import MISSING, ValidationError
 
 from artifact_store import ArtifactStore, Tier
 from artifact_store.errors import ArtifactIntegrityError, ArtifactNotFoundError
@@ -381,7 +380,7 @@ class _ProbeSlots:
         self._free = slots
 
     @contextmanager
-    def budget(self) -> Iterator[int]:
+    def budget(self) -> Generator[int]:
         """The `individual_probe_budget` a read takes: the free slots divided among
         `_GRAPH_BACKENDS`, reserved for the block. 0 when too few are free, which sends no
         group retry and no probe, so the read leaves every dcid answered empty unread and
@@ -507,7 +506,7 @@ def _graph_deadline(seconds: float) -> float:
 
 
 @contextmanager
-def frame_reads_bounded_by(*, timeout_seconds: float) -> Iterator[None]:
+def frame_reads_bounded_by(*, timeout_seconds: float) -> Generator[None]:
     """Bound the graph reads of every `LiveFrameStore.load()` run in this context, or in a copy
     of it such as `dfo_platform.executor.submit_with_context` takes, to `timeout_seconds` from
     now, less the grace. A door enters it before it submits a job it waits `timeout_seconds`
@@ -580,7 +579,7 @@ _DECODE_RETRY_AFTER_S = 30
 
 
 @contextmanager
-def _decoding(location: StoredArtifactLocation) -> Iterator[None]:
+def _decoding(location: StoredArtifactLocation) -> Generator[None]:
     """Refuse what the block raises while it reads the content `location` names.
 
     The bytes are in memory and passed their digest check, so no failure to read them is a failed
@@ -1332,7 +1331,7 @@ class LiveFrameStore:
         )
 
     @contextmanager
-    def _refresh_turn(self, cache_key: tuple[str, str], *, deadline: float) -> Iterator[bool]:
+    def _refresh_turn(self, cache_key: tuple[str, str], *, deadline: float) -> Generator[bool]:
         """Run one refresh of a cached frame at a time: wait until no other load refreshes the
         frame under `cache_key`, then hold the turn for the body. Yields `False`, holding no
         turn, when the wait reaches the monotonic `deadline` first."""

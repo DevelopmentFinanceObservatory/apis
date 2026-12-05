@@ -19,7 +19,7 @@ from dataclasses import dataclass, field, replace
 from datetime import date
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
+from pydantic import BaseModel, ConfigDict, Field, JsonValue, ValidationError, field_validator
 
 from code_index.shared import get_index, get_measure_index
 from dfo_platform.trace import get_trace_id
@@ -133,7 +133,7 @@ _ENTITY_ROLE_DESCRIPTION = (
 )
 
 
-def _drop_closed_marker(schema: dict[str, object]) -> None:
+def _drop_closed_marker(schema: dict[str, JsonValue]) -> None:
     """Keep `extra="forbid"` out of the response schema. google-genai supports
     ``additionalProperties`` only on Vertex, and recorded fixtures are keyed by the schema
     without it."""

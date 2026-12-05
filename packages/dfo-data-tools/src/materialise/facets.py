@@ -18,7 +18,7 @@ aggregated by the pipeline.
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Generator, Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
@@ -1053,7 +1053,7 @@ def bound_variable_breadth(
     *,
     refuse_unread: bool,
     on_fallback: Callable[[], None] | None = None,
-) -> Iterator[None]:
+) -> Generator[None]:
     """Binds `reader` for the body of the `with` block, so a probe of one bound place carries
     its variable's whole breadth, read through it when a tie needs it
     (`read_variable_breadths`). A door binds its process-level reader around each request, as

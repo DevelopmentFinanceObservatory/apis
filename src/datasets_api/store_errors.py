@@ -17,7 +17,7 @@ through `stored_frame_rows`, or one column's distinct cells through `stored_fram
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Generator, Iterator
 from contextlib import contextmanager
 
 import pyarrow as pa
@@ -62,7 +62,7 @@ class StoredFrameUnreadable(Exception):
 
 
 @contextmanager
-def _decoding(digest: str) -> Iterator[None]:
+def _decoding(digest: str) -> Generator[None]:
     """Refuse a failure of the block to decode the stored frame at `digest` as
     `StoredFrameUnreadable`. `MemoryError`, which `pa.ArrowMemoryError` subclasses, says nothing
     about the bytes and propagates."""

@@ -32,6 +32,7 @@ from dfo_frame_grammar.grammar import (
     UnitRequest,
 )
 from pydantic import (
+    MISSING,
     AfterValidator,
     BaseModel,
     ConfigDict,
@@ -40,7 +41,6 @@ from pydantic import (
     StringConstraints,
     model_validator,
 )
-from pydantic.experimental.missing_sentinel import MISSING
 
 from dfo_analysis_engine.engine.common import ExclusionReason, Exclusions
 from dfo_analysis_engine.frame_ref import FrameRef

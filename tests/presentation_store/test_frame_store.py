@@ -24,7 +24,7 @@ import pyarrow.parquet as pq
 import pytest
 from dfo_frame_grammar import Frame, canonical_frame_bytes
 from dfo_frame_grammar.grammar import FrameError, derive_columns
-from pydantic.experimental.missing_sentinel import MISSING
+from pydantic import MISSING
 
 from artifact_store import ArtifactLocation, CopyBounds
 from artifact_store.errors import (

@@ -2896,7 +2896,7 @@ def run_backfill_within_sets(
                             id=subject_id,
                             content_version=content_version,
                             values={
-                                f"variables.dimensions.{position}.within_set": refs
+                                f"variables.dimensions.{position}.within_set": [*refs]
                                 for position, refs in found.fills.items()
                             },
                             arrived=now(),

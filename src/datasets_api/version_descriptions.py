@@ -34,8 +34,7 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import Final
 
-from pydantic import BaseModel, JsonValue
-from pydantic.experimental.missing_sentinel import MISSING
+from pydantic import MISSING, BaseModel, JsonValue
 
 from code_index.query import CodeIndex
 from code_index.shared import get_measure_index

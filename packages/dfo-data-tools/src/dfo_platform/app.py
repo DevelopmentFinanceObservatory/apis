@@ -10,7 +10,7 @@ import functools
 import logging
 import threading
 import time
-from collections.abc import AsyncIterator, Callable, Iterator, Mapping, Sequence
+from collections.abc import AsyncGenerator, Callable, Iterator, Mapping, Sequence
 from concurrent.futures import Executor
 from contextlib import (
     AbstractAsyncContextManager,
@@ -485,7 +485,7 @@ def _install_problem_details_openapi(app: FastAPI) -> None:
         app._openapi_routes_version = routes_version
         return app.openapi_schema
 
-    app.openapi = _openapi  # ty: ignore[invalid-assignment]
+    app.openapi = _openapi
 
 
 def _install_cors_outermost_middleware_stack(app: FastAPI, *, cors_kwargs: dict[str, Any]) -> None:
@@ -503,7 +503,7 @@ def _install_cors_outermost_middleware_stack(app: FastAPI, *, cors_kwargs: dict[
     def _build_middleware_stack() -> ASGIApp:
         return PlatformCORSMiddleware(base_build_middleware_stack(), **cors_kwargs)
 
-    app.build_middleware_stack = _build_middleware_stack  # ty: ignore[invalid-assignment]
+    app.build_middleware_stack = _build_middleware_stack
 
 
 def _install_trace_id_outermost_middleware_stack(
@@ -526,7 +526,7 @@ def _install_trace_id_outermost_middleware_stack(
             BaseHTTPMiddleware(base_build_middleware_stack(), dispatch=dispatch)
         )
 
-    app.build_middleware_stack = _build_middleware_stack  # ty: ignore[invalid-assignment]
+    app.build_middleware_stack = _build_middleware_stack
 
 
 def _is_shared_cacheable(response: Response) -> bool:
@@ -799,7 +799,7 @@ def _reject_default_executor_override(_new_executor: object) -> None:
 @asynccontextmanager
 async def _lifespan(
     _app: FastAPI, *, surfaces: Sequence[Surface], executor_max_workers: int | None
-) -> AsyncIterator[None]:
+) -> AsyncGenerator[None]:
     """Install the shared executor, enter surface lifespans, and verify executor ownership.
 
     Lifespans enter in surface order and unwind in reverse. Resolve
@@ -858,7 +858,7 @@ async def _lifespan(
                 del loop.set_default_executor
             # Assign directly. CPython rejects set_default_executor(None).
             # A prior None is valid, and run_in_executor creates a pool lazily.
-            loop._default_executor = prior_executor  # ty: ignore[unresolved-attribute]
+            loop._default_executor = prior_executor  # ty: ignore[missing-attribute]
         except AttributeError as exc:
             # Preserve the active exception and always reach executor shutdown.
             logger.warning(

@@ -51,7 +51,7 @@ from typing import cast
 import pyarrow as pa
 from dfo_frame_grammar import STAT_VAR_COLUMN, TIME_PERIOD_COLUMN, UNIT_COLUMN, DeflationBasis
 from dfo_frame_grammar.grammar import STAT_VAR_REF_PREFIX
-from pydantic.experimental.missing_sentinel import MISSING
+from pydantic import MISSING
 
 from assembler.bind import BoundSeries, role_columns
 from assembler.frame_view import dimension_columns

@@ -526,7 +526,35 @@ class SeriesStatisticsFacts:
 
 
 @dataclass(frozen=True)
-class BuiltVersion:
+class _BuildFacts:
+    """The members `BuiltVersion` and `LabelledVersion` share: every one but
+    `output_profile`, which `LabelledVersion` holds labelled."""
+
+    content_version: str
+    frame_sha256: str
+    trace: ManifestTrace
+    coverage: Coverage
+    warnings: tuple[MaterialisationWarning, ...]
+    series_statistics: SeriesStatisticsFacts
+    dependencies: Dependencies
+    series_conversions: Mapping[SeriesKey, SeriesConversion]
+    default_scope: tuple[str, ...]
+    probe_empty: bool
+    latest_years: Mapping[str, LatestYear]
+    year_members: Mapping[str, object]
+    read_series: Mapping[str, ReadSeries]
+    year_totals: Mapping[tuple[str | None, str], YearTotals]
+    held_runs: tuple[HeldRun, ...]
+    un_blocked: UnBlockedPlaces | None
+    component_runs: tuple[_ComponentRun, ...] | None
+    frame_record: ArtifactRecord
+    statistics_artifact: ArtifactEntryModel
+    inventory: tuple[InventoryEntry, ...]
+    reporter_policy_key: str
+
+
+@dataclass(frozen=True)
+class BuiltVersion(_BuildFacts):
     """What a build hands on once its canonical frame and series statistics are stored
     (`build_version`). It holds no frame, no table and no `MaterialisationResult`, so the build's
     reservation ends with the frame freed and the stages after it hold nothing.
@@ -547,28 +575,7 @@ class BuiltVersion:
     the build.
     """
 
-    content_version: str
-    frame_sha256: str
-    trace: ManifestTrace
-    coverage: Coverage
-    warnings: tuple[MaterialisationWarning, ...]
-    series_statistics: SeriesStatisticsFacts
     output_profile: MeasuredProfile
-    dependencies: Dependencies
-    series_conversions: Mapping[SeriesKey, SeriesConversion]
-    default_scope: tuple[str, ...]
-    probe_empty: bool
-    latest_years: Mapping[str, LatestYear]
-    year_members: Mapping[str, object]
-    read_series: Mapping[str, ReadSeries]
-    year_totals: Mapping[tuple[str | None, str], YearTotals]
-    held_runs: tuple[HeldRun, ...]
-    un_blocked: UnBlockedPlaces | None
-    component_runs: tuple[_ComponentRun, ...] | None
-    frame_record: ArtifactRecord
-    statistics_artifact: ArtifactEntryModel
-    inventory: tuple[InventoryEntry, ...]
-    reporter_policy_key: str
 
 
 class LabelsIncomplete(StrEnum):
@@ -624,7 +631,7 @@ def labelled_profile(
 
 
 @dataclass(frozen=True)
-class LabelledVersion(BuiltVersion):
+class LabelledVersion(_BuildFacts):
     """A built version whose output profile's labels are read (`_labelled`), the
     `manifest.MintFacts` the describe and record stages read. `labels_incomplete` says why the
     read failed, `None` when it did not (`labelled_profile`)."""
@@ -649,11 +656,7 @@ def _labelled(
         content_version=built.content_version,
         resolved_stat_vars=refs_from_resolved_stat_vars(built.trace.resolved_stat_vars),
     )
-    facts = {
-        member.name: getattr(built, member.name)
-        for member in fields(BuiltVersion)
-        if member.name != "output_profile"
-    }
+    facts = {member.name: getattr(built, member.name) for member in fields(_BuildFacts)}
     return LabelledVersion(**facts, output_profile=profile, labels_incomplete=labels_incomplete)
 
 

@@ -78,7 +78,7 @@ import asyncio
 import logging
 import sys
 import time
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Generator, Mapping, Sequence
 from contextlib import ExitStack, contextmanager
 from dataclasses import asdict
 from datetime import UTC, datetime
@@ -676,7 +676,7 @@ def _load_origin_catalogue(settings: JobSettings) -> CatalogueSnapshot:
 
 
 @contextmanager
-def _live_engine() -> Iterator[tuple[Resolve, PlaceNames]]:
+def _live_engine() -> Generator[tuple[Resolve, PlaceNames]]:
     """The live engine's buffered resolve with one set of clients for the
     run, and the graph's place names. Closes the clients on exit."""
     # The engine's imports are heavy and only a live run needs them.

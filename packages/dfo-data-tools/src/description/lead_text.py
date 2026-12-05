@@ -51,7 +51,7 @@ from typing import Final
 
 from dfo_frame_grammar import FACET_IDENTITY_COLUMNS, STAT_VAR_COLUMN, FrameError, parse_time_period
 from dfo_spec_kit.units import Rate, parse_unit
-from pydantic.experimental.missing_sentinel import MISSING
+from pydantic import MISSING
 
 from description.blocks import Words
 from description.facts import DrawnSeries, ReportedValue, SelectionFacts

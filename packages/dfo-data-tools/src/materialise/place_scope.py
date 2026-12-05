@@ -117,7 +117,7 @@ import threading
 import time
 import weakref
 from collections import deque
-from collections.abc import Collection, Iterable, Iterator, Mapping, Sequence
+from collections.abc import Collection, Generator, Iterable, Mapping, Sequence
 from concurrent.futures import Future, InvalidStateError, ThreadPoolExecutor, wait
 from dataclasses import dataclass, field, replace
 from enum import Enum
@@ -1011,7 +1011,7 @@ def _settle(
 
 
 @contextlib.contextmanager
-def waiting_once() -> Iterator[None]:
+def waiting_once() -> Generator[None]:
     """Bind a record of the reads one request has waited its window for, or keep the one bound,
     so a request waits `EVERY_PLACE_SECONDS` for each read at most once. While a read the
     record holds still runs, a later call of the request takes that StatVar's countries for the

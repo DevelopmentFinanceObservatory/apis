@@ -217,7 +217,7 @@ def _exclusions_document(
     as a table keys apart, since only the first warns."""
 
     def ordered(documents: list[dict[str, object]]) -> list[dict[str, object]]:
-        unique = {rfc8785.dumps(document): document for document in documents}
+        unique = {rfc8785.dumps(document): document for document in documents}  # ty: ignore[invalid-argument-type]  # rfc8785 checks values
         return [unique[key] for key in sorted(unique)]
 
     out: list[dict[str, list[dict[str, object]]]] = []

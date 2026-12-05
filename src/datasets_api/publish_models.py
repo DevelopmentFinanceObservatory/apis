@@ -82,6 +82,7 @@ from dfo_frame_grammar import (
     VALUE_COLUMN,
 )
 from pydantic import (
+    MISSING,
     BaseModel,
     ConfigDict,
     Discriminator,
@@ -92,7 +93,6 @@ from pydantic import (
     field_validator,
     model_validator,
 )
-from pydantic.experimental.missing_sentinel import MISSING
 from pydantic_core import InitErrorDetails, PydanticCustomError
 
 from datasets_api.models import _require_schema_version_int
@@ -156,7 +156,7 @@ def _row_cell_arm(value: object) -> str:
     return "composed_unit_cell" if _COMPOSED_UNIT_KEYS & value.keys() else "unit_request_cell"
 
 
-def _arms_as_any_of(schema: dict[str, object]) -> None:
+def _arms_as_any_of(schema: dict[str, JsonValue]) -> None:
     """Publishes a discriminated union as `anyOf`. Its mapping arms overlap, so the `oneOf`
     Pydantic writes for a discriminated union would refuse a value that parses."""
     schema["anyOf"] = schema.pop("oneOf")
@@ -579,14 +579,14 @@ class PostedRecipe(Recipe):
     posted `warnings` at `warnings`. Only `maintenance normalise-recipes --accept` writes
     `frozen`, so a posted recipe stating it is refused there."""
 
-    left_out: None = Field(
+    left_out: None = Field(  # ty: ignore[incompatible-mutable-override]  # a posted recipe states none
         default=None,
         description=(
             "null: the series a frame's steps dropped for a data gap are derived by the run "
             "that computes it, and a posted recipe that states them is refused"
         ),
     )
-    frozen: None = Field(
+    frozen: None = Field(  # ty: ignore[incompatible-mutable-override]  # a posted recipe states none
         default=None,
         description="null: only the migration writes the mark, so a posted recipe states none",
     )

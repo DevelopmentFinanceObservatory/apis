@@ -22,8 +22,7 @@ from dataclasses import dataclass
 from typing import Any
 
 import rfc8785
-from pydantic import JsonValue
-from pydantic.experimental.missing_sentinel import MISSING
+from pydantic import MISSING, JsonValue
 
 from dfo_analysis_engine.engine.aggregate import AggregateResult
 from dfo_analysis_engine.engine.compare import CompareResult

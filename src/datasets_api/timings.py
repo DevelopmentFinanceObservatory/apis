@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import logging
 import time
-from collections.abc import Iterator
+from collections.abc import Generator
 from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass
 
@@ -53,7 +53,7 @@ class DoorCall:
 
 
 @contextmanager
-def door_call(door: str, *, logger: logging.Logger, delivers: bool = False) -> Iterator[DoorCall]:
+def door_call(door: str, *, logger: logging.Logger, delivers: bool = False) -> Generator[DoorCall]:
     """Time a door call and log its outcome and phases.
 
     Read `call.timings` inside the block. Read `call.server_timing` after it

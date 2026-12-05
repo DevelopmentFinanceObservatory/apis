@@ -333,8 +333,8 @@ def _runs(column: pa.Array) -> list[tuple[Any, int, int]]:
         return []
     encoded = array_kernel("run_end_encode", column)
     assert isinstance(encoded, pa.RunEndEncodedArray)
-    ends = cast("list[int]", encoded.run_ends.to_pylist())  # ty: ignore[invalid-argument-type]  # pyarrow-stubs
-    values = encoded.values.to_pylist()  # ty: ignore[invalid-argument-type]  # pyarrow-stubs
+    ends = cast("list[int]", encoded.run_ends.to_pylist())
+    values = encoded.values.to_pylist()
     return list(zip(values, [0, *ends[:-1]], ends, strict=True))
 
 

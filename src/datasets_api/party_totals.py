@@ -137,7 +137,7 @@ class _EveryProvenance(Enum):
 
 EVERY_PROVENANCE = _EveryProvenance.EVERY
 
-type _Provenance = str | None | _EveryProvenance
+type _Provenance = str | _EveryProvenance | None
 
 type _Series = tuple[tuple[str, str | None], ...]
 """A series of a role: each column of the frame's grain but the role, `time_period` and
@@ -538,7 +538,7 @@ def _unit_text(cell: UnitCell | None) -> str | None:
     """The JCS text of the JSON form of the `unit` cell `cell` (`unit_cell_to_json`)."""
     if cell is None:
         return None
-    return rfc8785.dumps(unit_cell_to_json(cell)).decode()
+    return rfc8785.dumps(unit_cell_to_json(cell)).decode()  # ty: ignore[invalid-argument-type]  # rfc8785 checks values
 
 
 def _recorded_cells(recorded: Mapping[str, object]) -> Iterator[_Cell]:

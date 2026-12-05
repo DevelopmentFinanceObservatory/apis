@@ -12,7 +12,7 @@ import logging
 from collections.abc import Callable, Collection, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Final, cast
+from typing import TYPE_CHECKING, Final
 
 from code_index import LevelOption
 from code_index.members import offers_slot
@@ -157,7 +157,7 @@ def role_bindings(roles: EntityRoles) -> EntityRoleBindings:
     """Preserve every (dcid, role) pair while accepting legacy maps at seams."""
     if isinstance(roles, Mapping):
         # `isinstance` loses Mapping's generic arguments to ty.
-        return cast(EntityRoleBindings, list(roles.items()))
+        return list(roles.items())
     return roles
 
 

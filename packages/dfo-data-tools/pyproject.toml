@@ -5,7 +5,7 @@ description = "Materialisation pipeline, Data Commons SDMX client, and shared pl
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
-    "pydantic>=2.13",
+    "pydantic>=2.14.4",
     "pydantic-settings>=2.10",
     "dfo-spec-kit-frame-grammar[arrow]",
     "dfo-spec-kit-components",
@@ -18,7 +18,7 @@ dependencies = [
     # graph_generation's TLRU caches key their lifetime on the
     # captured GenerationStamp; cachetools.TLRUCache is the shared
     # implementation every generation-keyed cache in this repo builds on.
-    "cachetools>=7.2",
+    "cachetools>=8.0.3",
     # assembler.catalogue validates every payload/intent against the baked
     # bundle's JSON Schema files at runtime (draft 2020-12), not at test time
     # only -- a base dependency, not an extra. assembler is the one module
@@ -44,7 +44,7 @@ dependencies = [
 # also needing materialise's own pyarrow usage or vice versa in this repo.
 # dfo_platform.cloud_run_auth, which both clients send requests through, mints
 # Cloud Run ID tokens with google-auth over its requests transport.
-sdmx = ["httpx>=0.28.1", "pyarrow>=18", "google-auth[requests]>=2.55"]
+sdmx = ["httpx>=0.28.1", "pyarrow>=26.0.1", "google-auth[requests]>=2.55"]
 # materialise.formats's spreadsheet writer needs openpyxl on top of sdmx's
 # own pyarrow (every format writer reads the same pyarrow Table).
 formats = ["dfo-data-tools[sdmx]", "openpyxl>=3.1.5"]

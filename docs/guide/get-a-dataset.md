@@ -117,8 +117,7 @@ This page stores the Search response in `resolve.json`, the response to the crea
    artifact = next(
        item
        for item in manifest["artifacts"]
-       if item["rendering"].get("format") == "parquet"
-       and item["rendering"].get("bundle") is True
+       if item["rendering"].get("format") == "parquet" and item["rendering"].get("bundle") is True
    )
    response = httpx.get(os.environ["DFO_API"] + artifact["url"], timeout=120, follow_redirects=True)
    response.raise_for_status()

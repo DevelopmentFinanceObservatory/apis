@@ -86,7 +86,7 @@ import threading
 import time
 import weakref
 from collections import deque
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Generator
 from contextlib import contextmanager
 from contextvars import ContextVar, Token
 from dataclasses import dataclass, field
@@ -139,7 +139,7 @@ def caller_class() -> CallerClass:
 
 
 @contextmanager
-def admitting_as(caller: CallerClass) -> Iterator[None]:
+def admitting_as(caller: CallerClass) -> Generator[None]:
     """Bind `caller` as the class of the work started in the block."""
     token = _bound_class.set(caller)
     try:
@@ -472,7 +472,7 @@ class ByteLedger:
             return len(self._queue)
 
     @contextmanager
-    def _section(self) -> Iterator[None]:
+    def _section(self) -> Generator[None]:
         """A critical section that may wait for the lock: every operation but a give-back.
 
         Raises:
@@ -883,7 +883,7 @@ class ByteLedger:
             self._returns.put(granted._release_item())
 
     @contextmanager
-    def exclusive(self) -> Iterator[None]:
+    def exclusive(self) -> Generator[None]:
         """Hold the whole ledger empty, so no frame holder and no byte handed over overlaps
         the block. A graph release swap runs under it, since the old and new release's views
         are both resident while the new one loads, and the budget is the room they load in.

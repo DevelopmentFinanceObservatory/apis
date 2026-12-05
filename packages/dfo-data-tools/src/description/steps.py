@@ -19,8 +19,7 @@ from __future__ import annotations
 from typing import Annotated, Literal, Self
 
 from dfo_frame_grammar import DeflationBasis
-from pydantic import AfterValidator, Field, Strict, StringConstraints, model_validator
-from pydantic.experimental.missing_sentinel import MISSING
+from pydantic import MISSING, AfterValidator, Field, Strict, StringConstraints, model_validator
 
 from description.stored import (
     Canonical,

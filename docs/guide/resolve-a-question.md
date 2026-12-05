@@ -75,9 +75,7 @@ export DFO_API=https://developmentfinance.org
                "sentence": spec["resolved"]["rendered_sentence"],
            }
        )
-   print(
-       json.dumps(summary, indent=2)
-   )
+   print(json.dumps(summary, indent=2))
    ```
 
    :::

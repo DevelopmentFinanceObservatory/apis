@@ -26,7 +26,7 @@ response that trickles bytes can outlive the deadline by up to one read timeout.
 from __future__ import annotations
 
 import contextvars
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Generator
 from concurrent.futures import Executor, Future
 from contextlib import contextmanager
 
@@ -38,7 +38,7 @@ _deadline: contextvars.ContextVar[float | None] = contextvars.ContextVar(
 
 
 @contextmanager
-def request_deadline(deadline: float) -> Iterator[None]:
+def request_deadline(deadline: float) -> Generator[None]:
     """Bind `deadline`, an absolute `time.monotonic()` value, for reads made inside the block."""
     token = _deadline.set(deadline)
     try:

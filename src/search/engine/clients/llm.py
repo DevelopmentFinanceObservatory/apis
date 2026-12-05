@@ -21,7 +21,7 @@ import logging
 import re
 import struct
 import time
-from collections.abc import Callable, Coroutine, Iterator, Sequence
+from collections.abc import Callable, Coroutine, Generator, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
@@ -148,6 +148,9 @@ def _build_client(api_key: str, *, max_connections: int) -> genai.Client:
     bounds connect, read, write, and pool waits. Saturated pools raise
     ``httpx.PoolTimeout``, translated to ``LLMInfraError`` by the caller.
     ``max_connections`` caps each event loop's pool.
+
+    ``api_version`` names ``v1beta``: google-genai defaults to ``v1``, which lacks the
+    ``gemini-flash-latest`` and ``gemini-flash-lite-latest`` aliases the engine accepts.
     """
     try:
         from google import genai
@@ -167,6 +170,7 @@ def _build_client(api_key: str, *, max_connections: int) -> genai.Client:
     return genai.Client(
         api_key=api_key,
         http_options=HttpOptions(
+            api_version="v1beta",
             timeout=int(config.settings().llm_timeout_s * 1000),
             httpx_async_client=async_client,
         ),
@@ -762,7 +766,7 @@ _SPENT: ContextVar[SpentUsage | None] = ContextVar("llm_spent_usage", default=No
 
 
 @contextmanager
-def recording_llm_usage() -> Iterator[SpentUsage]:
+def recording_llm_usage() -> Generator[SpentUsage]:
     """Collect, for the body of the `with` block and the tasks it starts, the usage of every
     call `generate_structured_async` makes, a refused answer's included. An enclosing record
     gains them when the block closes."""
@@ -778,7 +782,7 @@ def recording_llm_usage() -> Iterator[SpentUsage]:
 
 
 @contextmanager
-def unrecorded_llm_usage() -> Iterator[None]:
+def unrecorded_llm_usage() -> Generator[None]:
     """Keep the usage of every call in the body of the `with` block out of the enclosing
     `recording_llm_usage` record: the calls of a detached comparison are not the answer's."""
     token = _SPENT.set(None)

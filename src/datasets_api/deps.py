@@ -27,7 +27,7 @@ from __future__ import annotations
 
 import asyncio
 import functools
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncGenerator, Callable
 from contextlib import AsyncExitStack, asynccontextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, replace
@@ -336,7 +336,7 @@ async def open_deps(
     settings: DatasetsBuildSettings,
     overrides: DepsOverrides,
     catalogue: CatalogueService | None,
-) -> AsyncIterator[Deps]:
+) -> AsyncGenerator[Deps]:
     """Build the surface's `Deps` and close what was built here when the context exits.
 
     `DatasetsSettings` is validated once a live graph, SDMX client, or artifact store is built.

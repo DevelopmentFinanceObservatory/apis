@@ -61,7 +61,8 @@ from datasets_api.mint_models import (
     FacetRefBinding,
     FacetUnitRequestBinding,
     Scope,
-    UnitRequestBindingBase,
+    UnitConstantPricesRequestBinding,
+    UnitCurrentPricesRequestBinding,
     WindowAll,
     WindowLatest,
     WindowRange,
@@ -354,14 +355,14 @@ def facets_to_identity(
 def _facet_to_identity(
     binding: FacetRefBinding | FacetUnitRequestBinding | FacetNationalCurrencyBinding,
 ) -> dict[str, object]:
-    if isinstance(binding, UnitRequestBindingBase):
+    if isinstance(binding, UnitConstantPricesRequestBinding | UnitCurrentPricesRequestBinding):
         return _unit_request_to_identity(binding)
     if isinstance(binding, FacetNationalCurrencyBinding):
         return {"state": "value", "national_currency": {"role": binding.national_currency.role}}
     return {"state": "value", "ref": binding.ref}
 
 
-def _unit_request_to_identity(binding: UnitRequestBindingBase) -> dict[str, object]:
+def _unit_request_to_identity(binding: FacetUnitRequestBinding) -> dict[str, object]:
     """Build the identity request.
 
     Preserve ISO or role currency and omit an unset base year.
