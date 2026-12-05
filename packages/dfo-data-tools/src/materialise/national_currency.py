@@ -71,7 +71,7 @@ class NationalCurrencyReader(Protocol):
 @dataclass(frozen=True)
 class CoverageGap:
     """The places of one role a national-currency binding serves no row at, for one
-    `reason`, in dcid order. A mint's trace carries them (`ManifestTrace.coverage_gaps`)."""
+    `reason`, in dcid order. A mint's trace includes them (`ManifestTrace.coverage_gaps`)."""
 
     role: str
     reason: GapReason
@@ -133,10 +133,10 @@ def narrow_to_national_currency(
 ) -> tuple[MemberProbe, tuple[CoverageGap, ...]]:
     """`probe` narrowed to each probed place's facets in its one national currency, read
     from the graph (`read_national_currency_codes`), and the places left with none, by
-    reason (`narrow_to_currencies`). A probe holding no place reads nothing.
+    reason (`narrow_to_currencies`). A probe with no place reads nothing.
 
     Raises `FacetBindingUnsupportedError`, before any read, for a role other than
-    `observationAbout` or a role-bearing probe, which holds no facets by place."""
+    `observationAbout` or a role-bearing probe, which has no facets by place."""
     _require_subject_probe(probe, national_currency)
     if not probe.by_place:
         return probe, ()
@@ -176,7 +176,7 @@ class NationalCurrencyHold:
     """A unit hold (`origin_catalogue.unit_hold.UnitHold`) keeping, at each place, the facets
     of `stat_vars` in its one national currency (`national_currency_facets`). `codes` is the
     ISO codes of the currencies whose `nationalCurrencyOf` names each place. The hold's key
-    carries a digest of `codes` and `stat_vars`, so a memo keyed on it never serves a read
+    includes a digest of `codes` and `stat_vars`, so a memo keyed on it never serves a read
     made under another map, as after a conversion catalogue reload."""
 
     codes: Mapping[str, frozenset[str]] = field(compare=False)
@@ -207,14 +207,14 @@ def narrow_to_currencies(
     """`probe` holding, at each probed place, only its facets in the one currency `codes`
     names for it (the ISO codes of the currencies whose `nationalCurrencyOf` names the
     place), `Currency<ISO>` units first (`facets.currency_native_matches`), and the places
-    left with none, by reason. The candidates, admission and series breadth are rebuilt
+    left with none, by reason. The candidates, admission and observation group breadth are rebuilt
     from the narrowed places (`facets.subject_probe`), so a row serves only at a place
-    whose currency its facet carries, and the election ranks each facet by the places it
+    whose currency its facet includes, and the election ranks each facet by the places it
     serves. A mint reads `codes` from the graph (`narrow_to_national_currency`), and a
     Search answer from its loaded conversion catalogue.
 
     Raises `FacetBindingUnsupportedError` for a role other than `observationAbout` or a
-    role-bearing probe, which holds no facets by place."""
+    role-bearing probe, which has no facets by place."""
     _require_subject_probe(probe, national_currency)
     if not probe.by_place:
         return probe, ()

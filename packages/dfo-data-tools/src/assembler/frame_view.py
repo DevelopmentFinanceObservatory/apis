@@ -1,8 +1,8 @@
-"""Builds the frame's structural view: dimensions, period grain, coverage, span, and series count.
+"""Builds the frame's structural view: dimensions, period grain, coverage, span, and observation groups count.
 
 Dimension names come from frame columns. Distinct values are capped, with
-full counts retained for truncated listings. A row's series is its `series_keys` key, which
-files the estimates continuing a series under that series."""
+full counts retained for truncated listings. A row's observation group is its `series_keys` key, which
+files the estimates continuing an observation group under that observation group."""
 
 from __future__ import annotations
 
@@ -41,7 +41,7 @@ __all__ = [
     "series_keys",
 ]
 
-# `reporting_organisation` is an attribute of each observation, so it splits no series.
+# `reporting_organisation` is an attribute of each observation, so it splits no observation group.
 _NON_DIMENSION_COLUMNS = frozenset(
     {TIME_PERIOD_COLUMN, VALUE_COLUMN, STATUS_COLUMN, REPORTING_ORGANISATION_COLUMN}
 )
@@ -53,20 +53,20 @@ def dimension_columns(*, columns: Sequence[str]) -> tuple[str, ...]:
 
 
 def facet_dimension_names() -> frozenset[str]:
-    """Facet dimensions that require binding when they split a series: `unit` and
+    """Facet dimensions that require binding when they split an observation group: `unit` and
     frame-grammar identity columns."""
     return frozenset({UNIT_COLUMN, *FACET_IDENTITY_COLUMNS})
 
 
 def frame_continuation(*, manifest: Mapping[str, object]) -> Continuation | None:
-    """The continuation of a frame's series, or `None` when nothing continues them.
+    """The continuation of a frame's observation group, or `None` when nothing continues them.
 
     A dataset version's manifest records its own (`trace.continuations`, written by
     `materialise.finish`), scoped to the selections its `trace.facets` name
     (`materialise.continued_series.continued_series_of_trace`). A computed version's manifest
-    holds the continuations it inherited from the versions it was computed from, stored when
+    has the continuations it inherited from the versions it was computed from, stored when
     it was published (`continuations`, `datasets_api.lineage_continuations`). Nothing else is
-    read, so a frame's series stay as they first loaded whatever description records arrive."""
+    read, so a frame's observation group stay as they first loaded whatever description records arrive."""
     trace = manifest.get("trace")
     series = (
         continued_series_of_trace(cast("Mapping[str, object]", trace))
@@ -78,7 +78,7 @@ def frame_continuation(*, manifest: Mapping[str, object]) -> Continuation | None
 
 def continuation_known(*, manifest: Mapping[str, object]) -> bool:
     """Whether `manifest` states its frame's continuation. A computed version recorded before
-    versions stored continuations holds `continuations: null` until the backfill fills it;
+    versions stored continuations has `continuations: null` until the backfill fills it.
     its `frame_continuation` reads as none meanwhile, and a reader that caches the frame reads
     the version again until it is known."""
     return "trace" in manifest or manifest.get("continuations", ()) is not None
@@ -90,15 +90,15 @@ def series_keys(
     rows: Sequence[Sequence[object]],
     continuation: Continuation | None,
 ) -> tuple[Coordinates, ...]:
-    """Each row's series key: its dimension cells by column name, sorted, rendered with
+    """Each row's observation group key: its dimension cells by column name, sorted, rendered with
     `hashable_cell`.
 
-    A row that `continuation` admits takes the key of the row whose series it continues
+    A row that `continuation` admits takes the key of the row whose observation group it continues
     (`materialise.continued_series.continuation_leads`): the first row, in frame order, holding
-    the same cells on every other dimension under the method it continues. So a series and the
-    estimates continuing it are one series, as the manifest and a description count them. A
-    continuing row with no such row keys a series of its own. With no continuation, or a frame
-    without a `measurementMethod` column, the key is the row's own cells."""
+    the same cells on every other dimension under the method it continues. So an observation group and the
+    estimates continuing it are one observation group, as the manifest and a description count them. A
+    continuing row with no such row keys an observation group of its own. With no continuation, or a frame
+    without a `measurementMethod` column, the key is the row's cells."""
     index = {column: position for position, column in enumerate(columns)}
     names = dimension_columns(columns=columns)
     keys = [
@@ -114,7 +114,7 @@ def series_keys(
     source = index.get(PROVENANCE_COLUMN)
     leads = continuation_leads(
         continuation.series,
-        # Each key without its method cell, the series identity a continuing row shares.
+        # Each key without its method cell, the observation group identity a continuing row shares.
         identities=[
             tuple(item for item in key if item[0] != MEASUREMENT_METHOD_COLUMN) for key in keys
         ],
@@ -128,9 +128,9 @@ def compute_structural_view(
     *, frame: Mapping[str, object], continuation: Continuation | None
 ) -> StructuralView:
     """`series_count` counts `series_keys` under `continuation`, the frame's
-    `frame_continuation`, and a dimension is `plural` when those series hold more than one
-    of its values. A continued series holds the method of the rows it continues, so its
-    continuing method neither counts a series nor makes the method axis plural, though the
+    `frame_continuation`, and a dimension is `plural` when those observation groups have more than one
+    of its values. A continued observation group has the method of the rows it continues, so its
+    continuing method neither counts an observation group nor makes the method axis plural, though the
     method stays listed as a value a select may bind.
 
     Raises:
@@ -189,7 +189,7 @@ def _dimension_view(
     *, name: str, index: int, rows: Sequence[Sequence[object]], series: Set[Coordinates]
 ) -> DimensionView:
     """`values`, `total_count` and `truncated` cover the bindable, non-null values of every
-    row, and `holds_null` says whether any row holds a null. `plural` counts the values
+    row, and `holds_null` says whether any row has a null. `plural` counts the values
     `series` hold, a null included, so `{USDollar, None}` is plural."""
     distinct = sorted({_cell_text(row[index]) for row in rows if row[index] is not None})
     total_count = len(distinct)
@@ -231,8 +231,8 @@ def _period_grain_and_span(*, periods: Sequence[str]) -> tuple[str, str | None]:
     A frame whose rows share one span is a single-period frame at its ends' grain. A span
     beside a point or a second span has no one period to bind, so it refuses
     `binding_invalid`. So do points of different grains: a window binds periods at one grain,
-    and a frame holding `2019` beside `2019-01` (an annual and a quarterly facet of one
-    series) would bind its other grain's points to nothing."""
+    and a frame with `2019` beside `2019-01` (an annual and a quarterly facet of one
+    observation group) would bind its other grain's points to nothing."""
     parsed = [parse_time_period(period) for period in periods]
     spans = [period for period, one in zip(periods, parsed, strict=True) if one.start != one.end]
     if spans and len(periods) > 1:

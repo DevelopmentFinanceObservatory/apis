@@ -3,9 +3,9 @@ reported value.
 
 `data/method_status.json` classes each known `measurementMethod`, lists the provenances
 whose method-less values are reported, and declares the methods each provenance uses only for
-years after its last actual one. One file holds all three, so one content hash covers the
+years after its last actual one. One file has all three, so one content hash covers the
 classification. `materialise.statistics` counts a version's estimated and provisional values
-from it, `materialise.facets` continues a reported series with an estimated one by it, and
+from it, `materialise.facets` continues a reported observation group with an estimated one by it, and
 `materialise.held_back` holds projected rows back by it, each through
 `materialise.member_folds`, which reads a dataset id's member provenances.
 """
@@ -88,13 +88,13 @@ def reported_provenances() -> frozenset[str]:
     """The provenances whose values with no `measurementMethod` count as reported.
 
     Each entry splits its estimates into a facet of their own: at every place its
-    method-less series ends the year before its `Estimated` series starts. IMF WEO's seven
-    corpus variables bear this out at all 1,472 place, unit and variable pairs holding both
-    series on the dev graph. World Bank IDS holds it by construction: the pipeline leaves the
+    method-less observation group ends the year before its `Estimated` observation group starts. IMF WEO's seven
+    corpus variables bear this out at all 1,472 place, unit and variable pairs with both
+    observation group on the dev graph. World Bank IDS has it by construction: the pipeline leaves the
     method of every year up to the last reported debt-stock year empty and marks every later
     year `dcid:Estimated` (`dfo-pipelines`, `int_ids_observations.sql`, its `last_reported`
     CTE). A method-less value under any other provenance has an unknown status. The file
-    keys each entry by a graph provenance, so a reader holding a dataset id reads it through
+    keys each entry by a graph provenance, so a reader with a dataset id reads it through
     `materialise.member_folds.reported_sources`.
     """
     return _method_status().reported_provenances
@@ -104,12 +104,12 @@ def declared_projection_methods(provenance: str) -> frozenset[str]:
     """The `measurementMethod`s the file declares `provenance` uses only for years after its
     last actual year, so every row under one is a projection. Empty for a provenance the file
     declares none for, whose estimates are actual rows. The file keys each entry by a graph
-    provenance, so a reader holding a dataset id reads it through
+    provenance, so a reader with a dataset id reads it through
     `materialise.member_folds.projection_methods`, which joins its members' entries.
 
     Each entry rests on the evidence its `reported_provenances` entry cites: IMF WEO's
-    `Estimated` series starts the year after its method-less series ends at all 1,472 pairs
-    holding both on the dev graph, and World Bank IDS marks `Estimated` exactly the years
+    `Estimated` observation group starts the year after its method-less observation group ends at all 1,472 pairs
+    with both on the dev graph, and World Bank IDS marks `Estimated` exactly the years
     after its last reported debt-stock year.
     """
     return _method_status().projection_methods.get(provenance, frozenset())

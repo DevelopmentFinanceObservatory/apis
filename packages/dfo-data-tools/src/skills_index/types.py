@@ -48,7 +48,7 @@ class ProvenanceAttachment:
     """The target is a Provenance node, declared on `skillAppliesToProvenance`.
 
     The arc alone sets this kind. The target reaches only itself, and a spec
-    matches it when the spec's selected provenance facet names the same dcid."""
+    matches it when the spec's selected provenance facet identifies the same dcid."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -98,7 +98,7 @@ class SkillReach:
     `nodes`, preventing a partial reach from understating skill coverage.
 
     `capped` is true when a hierarchy page stopped at its per-lead result bound,
-    so `nodes` may miss descendants the graph holds. An excluded reach is never
+    so `nodes` may miss descendants the graph has. An excluded reach is never
     capped."""
 
     skill_id: str
@@ -187,7 +187,7 @@ def index_may_omit_published_skills(
 class SkillIssue:
     """A corpus- or skill-level issue. Severity is derived from `code`. Rejections
     make a reach or resource unusable. Warnings report conditions and, for a skill
-    left out of the catalogue, why. `message` carries dcids and numbers.
+    left out of the catalogue, why. `message` includes dcids and numbers.
 
     `skill_id` is the id of a skill in the catalogue for an issue about that skill,
     the roster dcid of a skill left out of the catalogue, or `None` for an issue
@@ -217,15 +217,15 @@ class SkillFile:
 class SkillEntry:
     """A skill in the catalogue.
 
-    `front_matter` holds the skill's identity and content version. `frontmatter`
+    `front_matter` has the skill's identity and content version. `frontmatter`
     is the whole mapping parsed from the head of `content_text`, every key the
     author wrote. `url` is the skill node's `url` arc, the human-authored source
     directory, or `None` when absent. Attachments may be empty, and `reach`
-    combines their descendants. StatVar count may stop at
+    combines their descendants. `StatVar` count may stop at
     `SKILLS_BREADTH_COUNT_MAX_RESULTS`. `files` is the manifest: `SKILL.md` first,
     then each accepted reference in path order. `frontmatter_end` is the offset in
-    `content_text` just past the front matter block's closing `---` line and its
-    newline. The block is sliced from the retained content, so the entry holds no second
+    `content_text` only past the front matter block's closing `---` line and its
+    newline. The block is sliced from the retained content, so the entry has no second
     copy."""
 
     front_matter: SkillFrontMatter
@@ -258,7 +258,7 @@ class SkillEntry:
 
 @dataclass(frozen=True, slots=True)
 class SkillMatch:
-    """A node-to-skill match with hop distance and StatVar breadth. `breadth_truncated`
+    """A node-to-skill match with hop distance and `StatVar` breadth. `breadth_truncated`
     marks breadth as a lower bound. At equal hops, matching sorts exact counts
     first. `via_provenance` marks a node reached through a `ProvenanceAttachment`.
     A whole dataset is wider than any ontology node inside it, so matching ranks it

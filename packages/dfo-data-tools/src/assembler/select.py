@@ -29,7 +29,7 @@ def canonical_select(*, select: Mapping[str, object]) -> dict[str, object]:
     Two selects naming the same values the same way compare equal in this form whatever their
     key order, as a `jsonb` column returns them."""
     return {
-        # The intent schema holds a dimension's values as strings.
+        # The intent schema has a dimension's values as strings.
         dimension: sorted(set(cast("list[str]", value))) if isinstance(value, list) else value
         for dimension, value in select.items()
     }
@@ -46,7 +46,7 @@ def normalize_select(*, select: Mapping[str, object]) -> list[dict[str, object]]
 
 def check_select_nonempty(*, select: Mapping[str, object], view: StructuralView) -> None:
     """Requires at least one dimension. An empty map is schema-valid and would resolve to
-    every frame series. The refusal names each of the frame's dimensions (`view`) with the
+    every frame observation group. The refusal identifies each of the frame's dimensions (`view`) with the
     count of values it holds."""
     if not select:
         held = ", ".join(

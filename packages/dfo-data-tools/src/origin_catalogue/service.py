@@ -10,7 +10,7 @@ started by a request, because background loops starve under
 the last good snapshot serving. Each swap runs the `on_swap` callbacks.
 
 The recheck thread collects the replaced build's cycles and refreezes the heap
-(`dfo_platform.heap.refreeze_heap`) after its own swap and the `on_swap`
+(`dfo_platform.heap.refreeze_heap`) after its swap and the `on_swap`
 callbacks, and runs a refreeze that is due on each tick
 (`dfo_platform.heap.refreeze_if_due`). A swap through `snapshot_current`,
 which a request awaits, marks the refreeze due for the next tick
@@ -87,7 +87,7 @@ class _Loaded:
 
 
 class CatalogueService:
-    """Holds the loaded catalogue and refreshes it in the background.
+    """Has the loaded catalogue and refreshes it in the background.
 
     `recheck_seconds <= 0` disables refresh. `loader` defaults to
     `load_catalogue` under this service's memory budget and UN setting.
@@ -279,7 +279,7 @@ def get_catalogue_service() -> CatalogueService:
 
 
 def release_catalogue_service(service: CatalogueService) -> None:
-    """Gives back one hold `get_catalogue_service()` took. Raises `RuntimeError` for a service
+    """Gives back one have `get_catalogue_service()` took. Raises `RuntimeError` for a service
     it never returned or one released more often than acquired."""
     _singleton.release(service)
 

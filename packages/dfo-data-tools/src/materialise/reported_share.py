@@ -3,25 +3,24 @@
 A read records the share of its source's partial year reported so far on the frame's
 `held_back` run and, when its window opts in to the year, on its `incomplete_after` entry
 (`datasets_api.manifest_models.ReportedShare`). The mint folds the rows it read of that year
-and the year before, unconverted and before its window and held-back cuts
+and the year before, unconverted and before its window and exclusion filters
 (`fold_observations`), into `YearTotals` per `(provenance, stat_var)` pair and calendar year:
 
-- `value` basis: the summed value at the year over the summed value at the year before, each
-  over every series holding that year and totalled by the one sum rule
-  (`dfo_analysis_engine.sums.summed_total`), exactly over every read and pair it folds and
-  rounded once. It is 0 or more, and above 1 when the year already
-  exceeds the year before. A year before that sums to zero or below, or a year that sums
-  below zero (net flows can), states no share. Used when every folded row states one
-  currency unit with no denominator, whose values add (`dfo_spec_kit.units.parse_unit` reads
-  `Money` or `UnpricedMoney`), so no sum adds two currencies.
-- `series` basis: the series holding the year over the series holding the year before, for
-  any other rows.
+- `value` basis: the summed value at the year divided by the summed value at the year before,
+  Use `dfo_analysis_engine.sums.summed_total` over all applicable groups, reads and pairs.
+  Round each total once.
+  The result is 0 or greater, and can exceed 1 when the year exceeds the year before. A
+  non-positive prior total or a negative current total (net flows can be) has no share. This
+  basis applies when each folded row has one currency unit with no denominator, so its values
+  add (`dfo_spec_kit.units.parse_unit` reads `Money` or `UnpricedMoney`) without mixing currencies.
+- `series` basis: the number of distinct `(provenance, stat_var, unit, roles)` groups in the
+  year divided by the number in the year before, for other rows.
 
-A series is a row's variable, provenance, unit and role cells. Its `measurementMethod` is left
-out, so a series an estimate continues stays one series, and rows under a projection method
-(`member_folds.is_projection`) are left out, since they hold no reported value. Only annual
-periods count, so a frame of a finer grain states no share. A pair whose rows the mint let go
-past its row ceiling (`YearTotals.capped`) states no share.
+The grouping key is each row's `stat_var`, provenance, unit and role cells; `measurementMethod`
+  is excluded. An estimate that continues a reported row counts once. Projection rows
+  (`member_folds.is_projection`) are excluded because they have no reported value. Only annual
+  periods count, so a finer-grained frame has no share. A pair whose rows exceed the mint's
+  ceiling (`YearTotals.capped`) also has no share.
 """
 
 from __future__ import annotations
@@ -106,10 +105,10 @@ class ReportedShareFigure:
 
 @dataclass
 class YearTotals:
-    """One `(provenance, stat_var)` pair's sums per calendar year. `series[y]` counts the
-    series holding `y`; `value[y]` is the exact sum of the values at `y` over those series
+    """One `(provenance, stat_var)` pair's yearly count and sum. `series[y]` counts
+    distinct groups with data in `y`. `value[y]` sums their values exactly
     (`ExactTotal`), which `reported_share` rounds once. `additive`
-    is false once a row states a unit other than a currency, and `units` holds the currency
+    is false once a row states a unit other than a currency, and `units` has the currency
     units the rows state. `capped` is true when the mint let some of the pair's rows go
     uncounted past its row ceiling, so the sums are short and state no share."""
 
@@ -120,7 +119,9 @@ class YearTotals:
     capped: bool = False
 
     def add(self, other: YearTotals) -> None:
-        """Adds `other`'s series and sums to these, as two pairs whose series are distinct."""
+        """Merge the yearly counts, sums, units, and cap status from `other`.
+
+        The two sets of observation groups must be disjoint."""
         for year, count in other.series.items():
             self.series[year] = self.series.get(year, 0) + count
         for year, total in other.value.items():
@@ -132,7 +133,7 @@ class YearTotals:
 
 def reported_share(totals: Sequence[YearTotals], *, year: int) -> ReportedShareFigure | None:
     """The share of `year` reported against the year before, over `totals` together (module
-    docstring). `None` when any of `totals` is `capped`, when no series holds the year before,
+    docstring). `None` when any of `totals` is `capped`, when no observation group has the year before,
     or on the `value` basis when the year before sums to zero or below, the year sums below
     zero, either total is not finite (past the float range, or NaN), or the quotient is not
     finite. A share above 1 stands."""
@@ -158,7 +159,7 @@ def reported_share(totals: Sequence[YearTotals], *, year: int) -> ReportedShareF
 
 @dataclass
 class YearTotalsFold:
-    """Running `YearTotals` per pair over a read's canonical frame tables. A series never
+    """Running `YearTotals` per pair over a read's canonical frame tables. an observation group never
     spans two tables. `component_of` maps a composite member's bare variable to its
     component's provenance, the source its rows' projection methods are judged by."""
 
@@ -237,10 +238,12 @@ class YearTotalsFold:
 def fold_observations(
     rows: pa.Table, *, stat_var: str, roles: Sequence[str]
 ) -> dict[Pair, YearTotals]:
-    """The year sums of one member's `rows`, unconverted rows under
-    `dc_sdmx.results.observation_schema(roles)`, each named by `stat_var`. A series is its
-    role, provenance and unit cells; a row with no observed value counts nowhere. Rows past
-    `_MAX_FOLD_ROWS` mark each pair they state `capped`, which states no share."""
+    """Compute yearly totals and group counts from one member's unconverted `rows`.
+
+    Each `(provenance, stat_var)` pair has separate totals. Within a pair, the unit and
+    role cells distinguish the observation groups. `rows` follows
+    `dc_sdmx.results.observation_schema(roles)`, and rows without an observed value contribute
+    nothing. A frame beyond `_MAX_FOLD_ROWS` marks each represented pair `capped`."""
     if rows.num_rows == 0:
         return {}
     columns: dict[str, pa.Array | pa.ChunkedArray] = {
@@ -363,7 +366,7 @@ def _provenances(table: pa.Table) -> pa.Array | pa.ChunkedArray:
 
 
 def _series_codes(table: pa.Table, columns: Sequence[str]) -> pa.Array:
-    """One code per row, equal for rows of one series (`columns` all equal)."""
+    """One code per row, equal for rows of one observation group (`columns` all equal)."""
     keys: list[pa.Array] = []
     for name in columns:
         column = table[name]
@@ -384,8 +387,8 @@ def _series_codes(table: pa.Table, columns: Sequence[str]) -> pa.Array:
 
 
 def _series_pairs(codes: pa.Array, row_pairs: pa.Array) -> pa.Array:
-    """Each series code's pair position (`distinct_combinations` over `provenance` and
-    `stat_var`), indexed by series code. A series' rows share one pair, since both columns
+    """Each observation group code's pair position (`distinct_combinations` over `provenance` and
+    `stat_var`), indexed by observation group code. an observation group's rows share one pair, since both columns
     are among its key."""
     firsts = (
         pa.table({"series": codes, "pair": row_pairs})

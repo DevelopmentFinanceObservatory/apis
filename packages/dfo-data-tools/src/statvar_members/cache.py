@@ -1,8 +1,8 @@
-"""Process-level cache of resolved StatVar member groups.
+"""Process-level cache of resolved `StatVar` member groups.
 
 One `MemberEnumerator` serves every surface in a process (`shared_enumerator`), so the
 Datasets doors and Search's member walk read one group for one query, and a mint warms
-the resubmit that follows it. The instance holds no graph: each call passes its reader
+the resubmit that follows it. The instance has no graph: each call passes its reader
 and the key of the generation stamp its reads belong to (`GenerationStamp.key`). Entries key
 on the read identity of the call (`origin_catalogue.read_identity.ReadIdentity`: the reader's
 `source_key`, that stamp key, the bound catalogue's build id, and whether the build's walk
@@ -13,12 +13,12 @@ afresh, and an unknown generation keeps its entries for the shorter unknown life
 origin catalogue's walk table can answer a walk's reads in place of the graph
 (`origin_catalogue.graph`) only while the bound release comes from the ingestion the build
 read (`Catalogue.walk_current`), which a release serving the same views from another import
-changes, so the identity holds it beside the content key. The identity is built once per call.
+changes, so the identity has it beside the content key. The identity is built once per call.
 
 A call reads the request's graph release (`graph_release.context.current_release`), and
 raises when none is bound. A family the release holds
 (`graph_release.origin.ReleaseOrigin.holds_family`) walks the release's graph reader in place
-of the caller's, and every entry's key also holds the release's content key
+of the caller's, and every entry's key also has the release's content key
 (`graph_release.service.Release.content_key`), so a swap that changes a view walks afresh and a
 swap whose every view the new release takes over keeps every group. An enumerator following the
 process's release service (`MemberEnumerator.follow_swaps`, which `graph_release.service` sets
@@ -29,7 +29,7 @@ content key after it.
 Each entry weighs one plus its family size, the dcids of every confirmed candidate
 before antichain reduction, since a deep root's family runs to about 14,000 dcids.
 Concurrent misses on one key run one enumeration. The others wait, each bounded by its
-own deadline narrowed by the bound request deadline (`bounded_deadline`), then take the
+deadline narrowed by the bound request deadline (`bounded_deadline`), then take the
 group that walk returned, stored or not, or the refusal it stored, or, when it raised
 anything else, walk themselves. Settled `MemberGroup` values are stored for later calls,
 and so are the refusals that rest on arcs a read showed present (`_Refusal`), which later
@@ -48,21 +48,21 @@ and 80 arc chunks for `Count_Person`). Neither read depends on the query's recal
 readings or role keys, so a page keys on the read identity, the release's content key, the
 five-tuple, the `value` slot filters, the properties read and the candidate cap (`_page_key`),
 and serves every query of the family whatever it recalled. Readers of one stamp that read
-different backends share no page. A miss on the group cache runs `_enumerate_resolved` over a reader that serves a stored page in place of
+different backends do not share any page. A miss on the group cache runs `_enumerate_resolved` over a reader that serves a stored page in place of
 those two reads (`_PageReads`), so seeds, probe budgets, elections and refusals act as they
 do on a live read of the same page. A page is stored only after the walk that read it ended
 in an outcome the group cache stores (`_settles`), and dropped when a later walk over it
-ends in an outcome that rests on the page's own reads and that a fresh read of the page
+ends in an outcome that rests on the page's reads and that a fresh read of the page
 could change (`_impugns`), so an arc a read dropped stays rereadable. An outcome that rests
-on the call's own inputs, such as its seeds, readings or role keys, leaves the page as it
+on the call's inputs, such as its seeds, readings or role keys, leaves the page as it
 is. Concurrent misses on one page run one read (`_PageFlight`). The others wait, bounded by
-their own `deadline` narrowed by the bound request deadline, only until that read records
+their `deadline` narrowed by the bound request deadline, only until that read records
 its page, then walk over it while the reading walk runs on; when that walk ends without
 recording one, a waiter takes the next read in its place. A family the release holds reads
-the release's in-memory reader, which needs no page.
+the release's in-memory reader, which does not need any page.
 
 Each walk logs one INFO line, `statvar_members.walk`, whose `cache` field names how the
-call was served: `hit` (a stored group), `refusal-hit` (a stored refusal, with its StatVar
+call was served: `hit` (a stored group), `refusal-hit` (a stored refusal, with its `StatVar`
 and property), `flight` or `refusal-flight` (the group or refusal another call's walk of
 the same key returned while this call waited), `miss` (a live walk), `page-hit` (a walk
 over a stored page that served its page read) or `page-unserved` (a walk that found a
@@ -176,7 +176,7 @@ class _Refusal:
 def _settled_refusal(exc: Exception) -> _Refusal | None:
     """The `_Refusal` `exc` is, or `None` when a later read could settle the walk otherwise.
 
-    `_confirm_member` marks a candidate conflicted when a constraint arc holds two or more
+    `_confirm_member` marks a candidate conflicted when a constraint arc has two or more
     values and the binding admits any of them, whatever their order, and the walk decides
     the raise once, after its final election, from those conflicts and the elected group. The
     same reads under the same stamp so raise the same refusal, and the walk raises one only
@@ -232,10 +232,10 @@ def _impugns(
     - A group a later walk can settle otherwise (`MemberGroup.undismissed_rereadable`)
       impugns the page when one of its undismissed candidates is a page subject `reads` does
       not hold complete: its state rests on the page's batch read, which may have dropped an
-      arc. An undismissed seed is read live under its own probe budget.
+      arc. An undismissed seed is read live under its probe budget.
     - `MemberEnumerationTooLarge`, `MemberRoleDisagreement` and `NotAStatisticalVariable` do
       not. The first counts members confirmed on arcs a read showed present, and a read
-      cannot add an arc; the second rests on the roles of members whose roles the walk reads
+      cannot add an arc. The second rests on the roles of members whose roles the walk reads
       again live (`_reverify_antichain`, `_settle_role_absence`); the third on a trusted
       single-dcid re-read, which goes live. Which members reach these checks turns on the
       call's seeds, readings and role keys, which the page key leaves out.
@@ -384,7 +384,7 @@ def _page_weight(page: _Page) -> int:
 
 
 def _ttu[K: (_CacheKey, _PageKey)](key: K, value: object, now: float) -> float:
-    """The expiry of the generation stamp the key's read identity holds."""
+    """The expiry of the generation stamp the key's read identity has."""
     # Importing `graph_generation` loads httpx, which only the `sdmx` and `generation` extras
     # install. A walk reads a live graph client, which needs httpx too, so the import waits
     # for the first stored group and `statvar_members` imports without extras.
@@ -409,7 +409,7 @@ class _Flight:
 class _PageFlight:
     """One page key's read in flight. `released` is set once the reading walk records its
     page (`page`) or ends without one. `dropped` marks a recorded page that a waiter's walk
-    over it ended in an outcome that drops a stored page (`_impugns`); the reading walk then
+    over it ended in an outcome that drops a stored page (`_impugns`). The reading walk then
     does not store it, as if the waiter's walk had run after the store."""
 
     released: threading.Event = field(default_factory=threading.Event)
@@ -506,9 +506,9 @@ class MemberEnumerator:
         """Return the group `statvar_members.enumerate_members` resolves for the query,
         reading `graph` on a miss.
 
-        `stamp_key` is the `GenerationStamp.key` of `graph`'s reads. The cache key holds the read
+        `stamp_key` is the `GenerationStamp.key` of `graph`'s reads. The cache key has the read
         identity built from it and `graph`'s `source_key` (`_served_walk`), so readers of one
-        stamp that read different backends share no group, the bound release's content key, the
+        stamp that read different backends do not share any group, the bound release's content key, the
         five-tuple, slots, readings, `subject_ceiling`, extra candidates, and bound and open
         role keys. `deadline`
         bounds the walk's first page and `full_read_deadline`, which defaults to `deadline` and
@@ -521,7 +521,7 @@ class MemberEnumerator:
         and raised afresh to later calls. Other enumeration errors propagate uncached. A group
         a later walk can settle otherwise (`MemberGroup.undismissed_rereadable`) is returned
         uncached, so a call after its walk's flight ends reads its undismissed candidates
-        again; calls waiting on that flight take the group it returned. Any other group is
+        again. Calls waiting on that flight take the group it returned. Any other group is
         settled and stored, including one whose undismissed candidates a trusted read
         settled, since a fresh walk leaves them as they are. A miss walks over
         the family's stored page when there is one (`_Page`)."""
@@ -678,7 +678,7 @@ class MemberEnumerator:
         self, page_key: _PageKey, page: _Page, graph: MemberArcReader, walk: _Walk
     ) -> MemberGroup:
         """Walk over `page`, dropping it from the page cache when the walk ends in an outcome
-        that impugns the page's own reads (`_impugns`)."""
+        that impugns the page's reads (`_impugns`)."""
         reads = _PageReads(graph, page)
 
         def cache() -> str:
@@ -738,7 +738,7 @@ class MemberEnumerator:
         window: int,
         deadline: float | None,
     ) -> Iterator[_Flight]:
-        """Hold `key`'s walk lock, waiting at most until `deadline`, narrowed by the bound
+        """Have `key`'s walk lock, waiting at most until `deadline`, narrowed by the bound
         request deadline (`bounded_deadline`), for another call's walk, and yield its flight.
         The narrowing holds a caller to a nearer bound, such as a fail-open budget, whatever
         deadline it passes."""
@@ -871,7 +871,7 @@ def _served_walk(
     graph: KeyedArcReader, *, five_tuple: FiveTuple, stamp_key: str
 ) -> tuple[MemberArcReader, ReadIdentity, str, bool]:
     """The reader `five_tuple`'s walk reads, the read identity and content key its group and
-    page key on, and whether the release holds the family: the release's graph reader for a
+    page key on, and whether the release has the family: the release's graph reader for a
     family the release holds, else `graph`, the identity of `graph`'s reads under `stamp_key`
     (`origin_catalogue.read_identity`), and the bound release's content key
     (`graph_release.service.Release.content_key`). Raises

@@ -32,7 +32,7 @@ from series_coverage.schema import (
 
 
 class CoverageArtifactError(Exception):
-    """Raised when coverage rows fail a `checked_index` check: mask popcounts, unique series
+    """Raised when coverage rows fail a `checked_index` check: mask popcounts, unique observation group
     keys, complete facet metadata, or entities matching their variable's role names."""
 
 
@@ -98,8 +98,8 @@ def _check_observation_periods(facet_metadata: Mapping[str, FacetMetadata], *, l
 
 
 def _variables_by_absent_entity(table: pa.Table, column: str) -> tuple[set[str], set[str]]:
-    """The variables with at least one row holding `ABSENT_ENTITY` in `column`, and those
-    with at least one row holding another value, tested once per dictionary entry."""
+    """The variables with at least one row with `ABSENT_ENTITY` in `column`, and those
+    with at least one row with another value, tested once per dictionary entry."""
     absent_rows = pa.chunked_array(
         [
             pc.take(
@@ -120,7 +120,7 @@ def _variables_by_absent_entity(table: pa.Table, column: str) -> tuple[set[str],
 
 def _check_role_slots(table: pa.Table, role_names: Mapping[str, RoleNames], *, label: str) -> None:
     """Requires every row's entities to match its variable's `RoleNames`: every row of a
-    variable with no donor role holds an empty `donor`, and no row of any other variable
+    variable with no provider role has an empty `donor`, and no row of any other variable
     does, and the same for `recipient`."""
     if table.num_rows == 0:
         return

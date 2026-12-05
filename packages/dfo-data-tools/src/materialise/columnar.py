@@ -40,13 +40,13 @@ from materialise.window import (
 from origin_catalogue import Catalogue
 from origin_catalogue.catalogue import Undocumented
 
-# `dc_sdmx.results.DIMENSION_COLUMNS`'s trailing entry, the wire's own SDMX
+# `dc_sdmx.results.DIMENSION_COLUMNS`'s trailing entry, the wire's SDMX
 # component name. Kept as a literal here, the same way `test_observation_
 # schema.py` spells every contract column name, since `dc_sdmx.results`
-# exposes no separate `TIME_PERIOD_COLUMN` constant of its own.
+# exposes no separate `TIME_PERIOD_COLUMN` constant.
 _TIME_PERIOD_COLUMN = "TIME_PERIOD"
 
-# Strip `dcid:` where coverage and member mappings use bare StatVar ids.
+# Strip `dcid:` where coverage and member mappings use bare `StatVar` ids.
 _STAT_VAR_REF_PREFIX = "dcid:"
 
 # The columns `admission_mask` reads: a subject-only row's place and its facet id.
@@ -64,10 +64,10 @@ _NUMERIC_RE = r"^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$|^[+-]?(nan|inf|infinity)
 
 _EMPTY_STRING_SCALAR = pa.scalar("", type=pa.string())
 
-# The columns that vary within one series: its period and value, and the facet's own
-# method and attributes, which a continued series changes at its last served period. The
+# The columns that vary within one observation group: its period and value, and the facet's
+# method and attributes, which a continued observation group changes at its last served period. The
 # member provenance that reported a row is an attribute of the observation too: a
-# dataset's series is one series whichever member reported each of its periods.
+# dataset's observation group is one observation group whichever member reported each of its periods.
 _NOT_SERIES_KEYS = frozenset(
     {
         _TIME_PERIOD_COLUMN,
@@ -121,15 +121,15 @@ def _map_dictionary_values(
 
 
 def dataset_cells(batch: pa.RecordBatch) -> pa.RecordBatch:
-    """`batch` with each `provenance` cell holding its dataset's id in the bound release's
+    """`batch` with each `provenance` cell with its dataset's id in the bound release's
     code index (`code_index.shared.dataset_of`), and the `reporting_organisation` cell of
-    each row whose cell that rewrites holding the member provenance it held. A row of a
-    declared dataset's member provenance holds the dataset's id and names its member, and a
-    plain table's row holds its provenance and names none. Each distinct cell is mapped
+    each row whose cell that rewrites with the member provenance it had. A row of a
+    declared dataset's member provenance has the dataset's id and names its member, and a
+    plain table's row has its provenance and names none. Each distinct cell is mapped
     once, and a batch with no member provenance is returned as it is, so a plain table's
     rows keep their bytes. Every reader of a row's provenance after the read (the
-    selection, the held-back cut, the frame) reads the dataset. A batch without a
-    `reporting_organisation` column gains one, last, when it holds a member's row.
+    selection, the exclusion filter, the frame) reads the dataset. A batch without a
+    `reporting_organisation` column gains one, last, when it has a member's row.
 
     Raises:
         graph_release.context.ReleaseNotBound: no graph release is bound."""
@@ -214,9 +214,9 @@ def grouped_in_row_order(
 ) -> pa.Table:
     """`table.group_by(keys).aggregate(aggregations)`, its groups in order of each group's
     first row in `table`. Arrow's `group_by` states no output order and, with
-    `use_threads=False` too, reorders its groups once a table holds about a hundred
+    `use_threads=False` too, reorders its groups once a table has about a hundred
     distinct keys, so the order comes from each group's smallest row position. The
-    position column takes a name the table does not hold."""
+    position column takes a name the table does not have."""
     first_row_column = _unused_first_row_column(table.column_names)
     positions = row_positions(table.num_rows)
     grouped = (
@@ -300,9 +300,9 @@ def year_mask(table: pa.Table, *, year: int) -> pa.BooleanArray:
 
 def latest_rows(table: pa.Table, *, year: int | None = None) -> pa.Table:
     """Keeps the rows at the table's latest period (`window.latest_period` over its distinct
-    `TIME_PERIOD`s), in input order. A table holding one StatVar's rows keeps the one period
-    its `latest` window serves when it elected no year, and only the series holding it. With
-    `year`, the year the StatVar elected, the rows at the newest period in `year` are kept
+    `TIME_PERIOD`s), in input order. A table with one `StatVar`'s rows keeps the one period
+    its `latest` window serves when it elected no year, and only the observation groups with a row in that period. With
+    `year`, the year the `StatVar` elected, the rows at the newest period in `year` are kept
     beside them, for `elected_rows` to choose between. Rows without a parseable period are
     dropped. Empty input returns empty."""
     periods = table[_TIME_PERIOD_COLUMN]
@@ -316,10 +316,10 @@ def latest_rows(table: pa.Table, *, year: int | None = None) -> pa.Table:
 
 
 def elected_rows(table: pa.Table, *, year: int | None) -> pa.Table:
-    """The rows a `latest` window serves of `table`, the rows after `latest_rows` of a StatVar
-    read alone. These are the rows at the newest period in `year`, the year the StatVar
+    """The rows a `latest` window serves of `table`, the rows after `latest_rows` of a `StatVar`
+    read alone. These are the rows at the newest period in `year`, the year the `StatVar`
     elected, or all of `table` when no row falls in `year` or `year` is None. `table` then
-    holds the newest period any series holds alone, which a StatVar whose elected year no row
+    has the newest period any observation group has alone, which a `StatVar` whose elected year no row
     holds falls back to. A member of a family read serves `family_rows` instead, which falls
     back to nothing."""
     periods = table[_TIME_PERIOD_COLUMN]
@@ -330,7 +330,7 @@ def elected_rows(table: pa.Table, *, year: int | None) -> pa.Table:
 
 
 def family_rows(table: pa.Table, *, year: int) -> pa.Table:
-    """The rows a `latest` read of a family of StatVars serves of one member's `table`: those
+    """The rows a `latest` read of a family of statistical variables serves of one member's `table`: those
     at the newest period in `year`, the year the family elected
     (`materialise.generation.family_latest_year`), and none when no row falls in `year`. A
     member with no row in the family's year serves nothing, so every member of the read
@@ -343,14 +343,14 @@ def family_rows(table: pa.Table, *, year: int) -> pa.Table:
 
 
 def selection_mask(table: pa.Table, *, selections: Mapping[str, FacetSelection]) -> pa.BooleanArray:
-    """For every axis in `selections`, the row's cell in that axis's own
+    """For every axis in `selections`, the row's cell in that axis's
     column (`provenance`, `measurementMethod`, or `unit`, the axis name is
     already the contract column name, see `materialise.facets.FACET_AXES`)
     equals `selection.ref`, a null cell equal to a `None` ref, or the selection's
     `continued_by`, as `FacetSelection.admits` matches a facet. A row's `provenance` cell
-    holds its dataset's id (`dataset_cells`), as a facet's provenance axis value does. A
+    has its dataset's id (`dataset_cells`), as a facet's provenance axis value does. A
     national-currency selection matches every row on its axis, since the
-    probe's place admission (`admission_mask`) holds each place to its own currency. All
+    probe's place admission (`admission_mask`) restricts each place to its currency. All
     given axes must agree (an AND across axes). No axes given means every row matches.
     """
     mask: pa.BooleanArray | None = None
@@ -381,11 +381,11 @@ def continuation_mask(
     table: pa.Table, *, selections: Mapping[str, FacetSelection]
 ) -> pa.BooleanArray:
     """Keeps every row, except that a row of a selection's `continued_by` method is kept
-    only when its period is later than the last period its series holds under the selected
-    method. A series is the rows sharing every column but the period, the value, the
-    method and the facet's own attributes. A series holding no row under the selected
+    only when its period is later than the last period its observation group has under the selected
+    method. an observation group is the rows sharing every column but the period, the value, the
+    method and the facet's attributes. an observation group with no row under the selected
     method keeps all its continuing rows. So the served value wins any period both methods
-    hold, and the continuing method serves only the periods after the served series ends.
+    hold, and the continuing method serves only the periods after the served observation group ends.
     Periods compare as strings, which orders periods of one grain; a frame mixing grains is
     refused later (`errors.MixedGrainError`)."""
     selection = next((one for one in selections.values() if one.continued_by is not None), None)
@@ -415,10 +415,10 @@ def continuation_mask(
 def admission_mask(table: pa.Table, *, admission: RowAdmission) -> pa.BooleanArray:
     """Keeps a row whose `facetId` was admitted at its `observationAbout`. `CoverageAdmission`
     keeps every row when its coverage probe was unscoped. A scoped coverage probe checks the
-    facet and its complete donor/recipient pair.
+    facet and its complete provider/recipient pair.
 
     Every masked read filters on `c[facetId]` and names the subject places, so a conforming
-    response carries a facet and a place on every row. The parser fills an absent `facetId`
+    response includes a facet and a place on every row. The parser fills an absent `facetId`
     column with nulls and maps an empty `facetId` cell or an empty or `NotApplicable` place to
     null, so under `PlaceAdmission` a null in either column raises `SdmxResponseError`: the
     row's admission cannot be checked."""
@@ -445,7 +445,7 @@ def admission_mask(table: pa.Table, *, admission: RowAdmission) -> pa.BooleanArr
                     f"{missing} of {table.num_rows} SDMX rows carry no {column}, so their "
                     "scoped coverage admission cannot be checked"
                 )
-        # Rows repeat a few (facet, donor, recipient) triples, so each distinct one is
+        # Rows repeat a few (facet, provider, recipient) triples, so each distinct one is
         # checked once. A role the shape lacks reads as "".
         donor, recipient = admission.role_names.donor, admission.role_names.recipient
         names = [_FACET_ID_COLUMN, *(name for name in (donor, recipient) if name is not None)]
@@ -509,7 +509,7 @@ def selected_mask(
     window: RequestedWindow,
     observed: pa.BooleanArray | None = None,
 ) -> pa.BooleanArray:
-    """Combines facet selection, observed-value and held-back masks (`held_back_mask`), adding
+    """Combines facet selection, observed-value and period-exclusion masks (`held_back_mask`), adding
     a year-range mask only for `window.kind == "range"`. Each mask reads a row alone.
     `observed` is `observed_mask(table)`, computed here when not given."""
     if observed is None:
@@ -522,11 +522,11 @@ def selected_mask(
 
 
 def held_back_mask(table: pa.Table, *, include: frozenset[str]) -> pa.BooleanArray:
-    """Whether each row is one a read opting in to `include` holds back
+    """Whether each row is one a read opting in to `include` excludes
     (`materialise.held_back`): a projected row unless `include` names `"projected"`, and a row
     of its source's partial period unless it names `"partial"`. A row is judged by its
     `provenance`, `measurementMethod` and `TIME_PERIOD` cells, each distinct combination once.
-    A row with no period is kept. The rows a mint reads carry their own source's provenance,
+    A row with no period is kept. The rows a mint reads include their source's provenance,
     a composite component's included, since a composite composes its components' frames
     afterwards.
 
@@ -558,8 +558,8 @@ def held_back_mask(table: pa.Table, *, include: frozenset[str]) -> pa.BooleanArr
 def held_back_through(table: pa.Table) -> int | None:
     """The newest year before every partial period the rows of `table` reach
     (`held_back.last_year_before`), the year a `latest` read whose newest rows a partial cut
-    holds back serves instead. `None` when no row of `table` reaches one, as for projected
-    rows, which hold no actual year under their own method."""
+    excludes serves instead. `None` when no row of `table` reaches one, as for projected
+    rows, which have no actual year under their method."""
     if table.num_rows == 0:
         return None
     catalogue = cut_catalogue()
@@ -628,7 +628,7 @@ def _partial_year(provenance: str, *, catalogue: Catalogue) -> int | None:
 
 def period_grains(table: pa.Table) -> frozenset[Literal["year", "month", "day"]]:
     """The grains of `table`'s `TIME_PERIOD` cells (`parse_time_period`), a span's by its
-    ends. Cells the frame grammar cannot read are skipped; `year` alone when none is left."""
+    ends. Cells the frame grammar cannot read are skipped. `year` alone when none is left."""
     grains: set[Literal["year", "month", "day"]] = set()
     for period in cast("list[str]", pc.unique(table[_TIME_PERIOD_COLUMN]).drop_null().to_pylist()):
         try:
@@ -651,7 +651,7 @@ def coverage(
     table: pa.Table, *, declared_roles: Sequence[str], applied_window: AppliedWindow | None
 ) -> Coverage:
     """`rows` is the table row count. `dimensions` lists distinct non-null values per declared
-    role, then `years`. `entity_refs` holds the counted values for each label. `window` is
+    role, then `years`. `entity_refs` has the counted values for each label. `window` is
     `applied_window.as_trace_entry()` or `None`."""
     dimensions: list[dict[str, object]] = []
     entity_refs: dict[str, frozenset[str | int]] = {}
@@ -698,7 +698,7 @@ def served_year_bounds(table: pa.Table) -> tuple[int, int] | None:
 
 
 def newest_period(table: pa.Table) -> str | None:
-    """The newest `TIME_PERIOD` `table` holds, as its source states it (`2024`, `2024-06`),
+    """The newest `TIME_PERIOD` `table` has, as its source states it (`2024`, `2024-06`),
     None for a table with none. A read serves periods of one grain, which order as text."""
     if table.num_rows == 0:
         return None

@@ -133,7 +133,7 @@ def parse_index(
     """Parses and validates a `CodeIndex` export document. `source` names it in errors.
 
     Raises `IndexFormatError` for missing or malformed fields, invalid
-    dataset declarations, dataset declarations the StatVar rows contradict
+    dataset declarations, dataset declarations the `StatVar` rows contradict
     (`_check_datasets`), a party word naming a party the `parties` block does not
     list for its dataset and axis (`_check_party_words`), or an invalid
     `when_named` of a declared default, or a default that fires on every open slot listed
@@ -146,8 +146,8 @@ def parse_index(
 
     The `party_types`, `parties`, `listed_statvars`, `source_codes` and `value_parents` blocks
     are optional: an index without the first two declares no party kind, one without the third
-    lists no StatVar outside its code systems (`CodeIndex.listed_statvars`), one without the
-    fourth holds no series code, and one without the fifth no value parent. So are
+    does not list any `StatVar` outside its code systems (`CodeIndex.listed_statvars`), one without the
+    fourth has no indicator code, and one without the fifth no value parent. So are
     `shape_slot_defaults`, `broad_readings`, `partly_stated_values`, `implied_values`,
     `measure_classes`, `variable_aliases`, `slot_plain_names`, `stat_type_words` and
     `whole_total_sets`, each reading as empty where absent. A measure class or stat-type
@@ -155,14 +155,14 @@ def parse_index(
     a non-empty lowercase string, or a slot plain name that is not a non-empty string raises
     `IndexFormatError`. A value that two `value_parents` rows name raises `DuplicateDcid`, and a
     parent chain that cycles, a `value_parents` one or a party's `parent` one, raises
-    `CyclicParent`. A party `parent` no party row holds raises `UnknownPartyParent`. A `source_codes` row the StatVar rows contradict raises `IndexFormatError`
+    `CyclicParent`. A party `parent` no party row has raises `UnknownPartyParent`. A `source_codes` row the `StatVar` rows contradict raises `IndexFormatError`
     (`_check_source_codes`), as does a `partly_stated_values` row they contradict
-    (`_check_partly_stated_values`), and an `implied_values` row the code or StatVar rows
+    (`_check_partly_stated_values`), and an `implied_values` row the code or `StatVar` rows
     contradict (`_check_implied_values`). A kind outside `PartyKind`, a type declared twice, a
-    `totals` on a party that is not a total, or a false `sums_members` on a party holding no
-    group raises `IndexFormatError`, as does a dataset kind the row cannot carry
-    (`_check_dataset_kinds`), a class the row cannot carry (`_check_party_class`), a
-    whole marker (`PartyRow.whole`) the row cannot carry (`_check_whole_markers`), two whole
+    `totals` on a party that is not a total, or a false `sums_members` on a party with no
+    group raises `IndexFormatError`, as does a dataset kind the row cannot include
+    (`_check_dataset_kinds`), a class the row cannot include (`_check_party_class`), a
+    whole marker (`PartyRow.whole`) the row cannot include (`_check_whole_markers`), two whole
     totals covering the same class on one dataset and axis, and a whole total set its members
     contradict (`_check_whole_totals`). A party without
     a `whole` key is no whole total. The index serves each of `composites` whose component
@@ -171,7 +171,7 @@ def parse_index(
     `concepts`, and gives each declaration the `table_local` flag and `nested_within` pairs
     its system's entry of `code_systems` declares, less the concept members and nestings
     naming a code it lacks (`_served_concepts`). A code row without a
-    `definition` carries none, as does a measure value or measure label in `parse_measure_axes`.
+    `definition` includes none, as does a measure value or measure label in `parse_measure_axes`.
     A code row or measure label without `also_called` has none."""
     try:
         stamp = _parse_stamp(payload["stamp"])
@@ -303,13 +303,13 @@ def _served_concepts(
 ) -> tuple[tuple[Concept, ...], list[CodeSystemDeclaration]]:
     """`concepts` and `declarations` as the index serves them.
 
-    A dataset the index does not hold (outside `datasets`) defines none of the codes its
+    A dataset the index does not have (outside `datasets`) defines none of the codes its
     import alone defines (`MemberCodes.dataset_codes`), so each member is served less those
     codes, and a member left with no code of a system is dropped, as
     `graph_release.declarations.withhold_datasets` drops it from a release built without the
     dataset. Each concept is also served less the members naming a code of a declared system
-    that the index holds no row of, and each declaration less the `nested_within` pairs naming
-    a code of its system the index does not hold. Those two are logged at WARNING, and a
+    that the index has no row of, and each declaration less the `nested_within` pairs naming
+    a code of its system the index does not have. Those two are logged at WARNING, and a
     dropped member reads as undeclared for its concept (`CodeIndex.counterpart`). The export
     refuses both (`code_index.export._check_concepts`, `_check_nested_within`), so only a
     deploy whose declarations name a code the served release predates drops any.
@@ -397,7 +397,7 @@ def _check_composites(
     component or two of one role, a recipe setting both a measured property and a basis, a
     stacked component limited to periods, a spliced component with none, or spliced periods
     that overlap or leave a year between them. A served stacked composite whose component
-    tables' rows declare different role sets is refused too, since the composed frame holds
+    tables' rows declare different role sets is refused too, since the composed frame has
     one set of role columns. A composite naming a table `datasets` does not declare is not served."""
     declared = {dataset.id for dataset in datasets}
     role_sets: dict[str, set[tuple[str, ...]]] = {}
@@ -585,7 +585,7 @@ def _parse_party(row: Mapping) -> PartyRow:
     """One `parties` row, refusing a row without `published` or `types`, or with the
     `datasets` and `axes` keys of release format 1, a kind outside `PartyKind`, an axis outside
     the flow axes, a `totals` or `residuals` on a party that is not a total, and a false
-    `sums_members` on a party that holds no group or that counts residuals. `whole` markers are
+    `sums_members` on a party that has no group or that counts residuals. `whole` markers are
     parsed by `_parse_whole_marker` and checked by `_check_whole_markers`, the dataset kinds by
     `_check_dataset_kinds`, and the class by `_check_party_class`. `published` and `types` are
     required and may be empty, and `types` must be a list of strings. `residuals`,
@@ -660,11 +660,11 @@ def _parse_party(row: Mapping) -> PartyRow:
 
 
 def _check_dataset_kinds(party: PartyRow) -> None:
-    """Raises `IndexFormatError` for a `dataset_kinds` list the row cannot carry: a kind outside
+    """Raises `IndexFormatError` for a `dataset_kinds` list the row cannot include: a kind outside
     `PartyKind` or equal to the row's `kind`, a dataset the party is not published in or named
     twice, entries naming every dataset that publishes the party, whose kind is then one kind
-    and belongs in `kind`, or any entry on a total that holds a group or counts residuals, whose
-    group holds in every dataset."""
+    and belongs in `kind`, or any entry on a total that has a group or counts residuals, whose
+    group has in every dataset."""
     publishing = {dataset for dataset, _ in party.published}
     named: set[str] = set()
     for dataset, kind in party.dataset_kinds:
@@ -706,7 +706,7 @@ def _parse_whole_marker(row: Mapping) -> WholeMarker:
 
 
 def _check_whole_markers(party: PartyRow) -> None:
-    """Raises `IndexFormatError` for a `whole` marker list the row cannot carry: on a party
+    """Raises `IndexFormatError` for a `whole` marker list the row cannot include: on a party
     that is not a total, on other than exactly one published axis, for a dataset the party is
     not published in, takes another kind in (`PartyRow.kind_in`) or is marked twice for, or
     covering no class, a class outside `PartyClass` or one class twice."""
@@ -755,10 +755,10 @@ def _check_whole_markers(party: PartyRow) -> None:
 
 
 def _check_party_class(party: PartyRow) -> None:
-    """Raises `IndexFormatError` for a class the row cannot carry: a `party` reading other
+    """Raises `IndexFormatError` for a class the row cannot include: a `party` reading other
     than `official` or `private`, a residual reading other than `residual`, or a total whose
     markers name different classes or whose class is not the one they name (`covered_class`),
-    `None` for a total with no marker. An index exported before parties carried a class
+    `None` for a total with no marker. An index exported before parties included a class
     therefore refuses to load."""
     if party.kind == "party":
         if party.party_class not in ("official", "private"):
@@ -967,7 +967,7 @@ def _parse_party_words(provenance: str, rows: Sequence[Mapping]) -> tuple[PartyW
 
 def _parse_noted_words(provenance: str, rows: Sequence[Mapping]) -> tuple[NotedWord, ...]:
     """A datasets row's `noted_words`, refusing an entry that is not lowercase words joined
-    by single spaces ("aid", "official development assistance"), a note that is not a
+    by single spaces ("aid", "official development assistance"), a is not a
     non-empty string, and an entry noted twice. Absent reads as empty."""
     noted: list[NotedWord] = []
     for row in rows:
@@ -1032,7 +1032,7 @@ def _parse_datasets(
     (`members`, `CodeIndex.provenances_of`), failing closed on a row missing a field, a
     `members` that is not a non-empty sorted list of distinct strings, a provenance two rows
     list as a member, a `default_after_others` (optional, absent reads as false) that is
-    not a boolean or that a table that is not opt-in carries, an `absent_observation` value
+    not a boolean or that a table that is not opt-in includes, an `absent_observation` value
     outside `{"zero", "unknown"}`, an `account` outside `dfo_platform.roles.FlowAccount`, an
     `opt_in` that is not a boolean, a `rank` that is not an integer, an empty `label`, an
     empty `description`,
@@ -1154,10 +1154,10 @@ def _is_member_list(value: object) -> TypeGuard[list[str]]:
 
 
 def _check_datasets(datasets: Sequence[DatasetDeclaration], statvars: Sequence[StatVarRow]) -> None:
-    """Checks the dataset declarations against the StatVar rows.
+    """Checks the dataset declarations against the `StatVar` rows.
 
-    Raises `IndexFormatError` when a row names a dataset no dataset
-    declares, a row of a dataset does not carry one of its declared
+    Raises `IndexFormatError` when a row identifies a dataset no dataset
+    declares, a row of a dataset does not include one of its declared
     `invariants` explicitly (an absent property fails whatever its
     `absent_reading`), a declared dataset has no row, or a dataset states a
     word (`DatasetDeclaration.stated_words`) or names a party for one
@@ -1212,7 +1212,7 @@ def _check_datasets(datasets: Sequence[DatasetDeclaration], statvars: Sequence[S
 
 
 def _check_party_words(datasets: Sequence[DatasetDeclaration], parties: Sequence[PartyRow]) -> None:
-    """Raises `IndexFormatError` when a dataset names a party for a word
+    """Raises `IndexFormatError` when a dataset identifies a party for a word
     (`DatasetDeclaration.party_words`) that the `parties` block does not list for that
     dataset on that axis (`PartyRow.published`)."""
     by_dcid = {party.dcid: party for party in parties}
@@ -1337,16 +1337,16 @@ def _check_source_codes(
     *,
     members: Mapping[str, Sequence[str]],
 ) -> None:
-    """Checks the `source_codes` rows against the StatVar rows.
+    """Checks the `source_codes` rows against the `StatVar` rows.
 
     Raises `IndexFormatError` for a code that is empty or not upper-cased and stripped, a
-    `(provenance, code)` pair on two rows, a row naming no StatVar, and a dcid that is no
-    StatVar row of the index or whose row does not carry the code's dataset. The code's dataset
+    `(provenance, code)` pair on two rows, a row naming no `StatVar`, and a dcid that is no
+    `StatVar` row of the index or whose row does not include the code's dataset. The code's dataset
     is the declared dataset whose `members` (each dataset's member provenances) list the
     code's provenance, else the provenance itself, as `CodeIndex.dataset_of` reads it. A code
-    row carries the provenance that asserted the code's arc and a StatVar row the datasets
+    row includes the provenance that asserted the code's arc and a `StatVar` row the datasets
     holding it.
-    Search answers a code with these rows, so each must be a StatVar it serves from that source."""
+    Search answers a code with these rows, so each must be a `StatVar` it serves from that source."""
     dataset_of = {provenance: dataset for dataset, held in members.items() for provenance in held}
     provenances = {row.dcid: row.datasets for row in statvars}
     seen: set[tuple[str, str]] = set()
@@ -1382,12 +1382,12 @@ def _check_source_codes(
 def _check_partly_stated_values(
     rows: Sequence[PartlyStatedValue], statvars: Sequence[StatVarRow]
 ) -> None:
-    """Checks the `partly_stated_values` rows against the StatVar rows.
+    """Checks the `partly_stated_values` rows against the `StatVar` rows.
 
     Raises `IndexFormatError` for a `(provenance, property, value)` triple on two rows, and
     for a row with no five-tuple where the dataset has both a row stating the value and a row
     stating nothing on the property (`partly_stated_five_tuples`). A dataset that states the
-    value on every row of a five-tuple or on none holds no partly stated value there."""
+    value on every row of a five-tuple or on none has no partly stated value there."""
     seen: set[tuple[str, str, str]] = set()
     for declared in rows:
         key = (declared.provenance, declared.property_dcid, declared.value_dcid)
@@ -1411,12 +1411,12 @@ def _check_implied_values(
     codes: Sequence[CodeRow],
     statvars: Sequence[StatVarRow],
 ) -> None:
-    """Checks the `implied_values` rows against what the index holds of each.
+    """Checks the `implied_values` rows against what the index has of each.
 
     Raises `IndexFormatError` for two rows on one measure's property, for a value that is
     not a code of the property where a code system of the index is the property, and for a
-    measure the index holds rows of where no row states the value. A measure the index
-    holds no row of, such as a catalogue family, is checked against the live graph by
+    measure the index has rows of where no row states the value. A measure the index
+    has no row of, such as a catalogue family, is checked against the live graph by
     `tests/code_index/test_implied_values_live.py`."""
     systems = {declaration.code_system for declaration in declarations}
     seen: set[tuple[str, str, str]] = set()
@@ -1482,7 +1482,7 @@ def _parse_measure_partition_label(payload: Mapping) -> MeasurePartitionLabel:
 
 
 def _check_same_readings(values: Sequence[MeasureValueRow]) -> None:
-    """Checks that every `same_reading_as` names a canonical value on the alias's own axis.
+    """Checks that every `same_reading_as` names a canonical value on the alias's axis.
 
     Raises `IndexFormatError` for a target the block does not hold on that axis, or a target
     that is itself an alias, since a chain would leave the canonical reading ambiguous."""

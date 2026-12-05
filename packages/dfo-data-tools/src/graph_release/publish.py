@@ -63,7 +63,7 @@ class PublishStatus(StrEnum):
 
 @dataclass(frozen=True)
 class PublishOutcome:
-    """What a publish did. `uploaded` lists the part file names this call
+    """What a publish did. `uploaded` lists the part file identifies this call
     wrote, so a republish of unchanged parts uploads none."""
 
     status: PublishStatus
@@ -124,7 +124,7 @@ def publish_release(
             )
         uploaded.append(part.ref.file_name)
 
-    # A manifest already under this id names the same parts, since the id
+    # A manifest already under this id identifies the same parts, since the id
     # hashes them, so it is kept as written and the pointer moves to it.
     if not write_uri_bytes_if_unchanged(
         manifest_uri(root_uri, release_id), manifest.to_json(), expected_generation=None
@@ -153,10 +153,10 @@ def hold_release(
     write_by: float | None = None,
     clock: Callable[[], float] = time.monotonic,
 ) -> Pointer:
-    """Points at `release_id` and holds it there. Returns the pointer written.
+    """Points at `release_id` and has it there. Returns the pointer written.
 
     `write_by` is the latest `clock()` reading at which the pointer write may
-    start; `None` sets no deadline. Raises `HoldError` when no manifest names
+    start. `None` does not set any deadline. Raises `HoldError` when no manifest names
     the release, the pointer moved during the call, or `write_by` has passed
     (nothing is written), and `ReleaseFormatError` when the manifest does not
     parse."""
@@ -217,10 +217,10 @@ def prune_releases(root_uri: str, *, now: float) -> tuple[str, ...]:
     """Deletes the manifests pruning does not keep and the parts no kept
     manifest names, and returns their paths under `root_uri`, sorted.
 
-    Each format up to `FORMAT` prunes on its own, since the revisions of each
-    image read their own format's pointer. Kept, per format: the
+    Each format up to `FORMAT` prunes independently, since the revisions of each
+    image read their format's pointer. Kept, per format: the
     `KEEP_RELEASES` most recently written manifests of that format and the
-    release its pointer (`pointer_path`) names, which is the held one when the
+    release its pointer (`pointer_path`) names, which is the had one when the
     pointer is held. Every manifest younger than `KEEP_SECONDS` stays, and so
     does every manifest of an older format that has no pointer and every
     manifest of a format newer than `FORMAT`, which a newer image prunes.

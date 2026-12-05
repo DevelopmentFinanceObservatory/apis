@@ -26,7 +26,7 @@ class MaterialisationError(Refusal):
     `pointer` names a location in the body a caller posted, as the reshape refusals' `/options`
     paths do. `facet_pointer` locates a facet refusal in the materialisation request
     (`/facets/<axis>`), outside any posted body. Aggregation copies it into an issue, and it
-    never becomes the refusal's own pointer."""
+    never becomes the refusal's pointer."""
 
     status: int
 
@@ -36,7 +36,7 @@ class MaterialisationError(Refusal):
         pointer: str | None = None,
         facet_pointer: str | None = None,
         alternatives: list[Alternative] | None = None,
-        # Aggregated axis refusals carry one `issues` entry per unbound or unavailable axis.
+        # Aggregated axis refusals include one `issues` entry per unbound or unavailable axis.
         issues: tuple[MaterialisationIssue, ...] | None = None,
         detail: str | None = None,
     ) -> None:
@@ -50,7 +50,7 @@ class MaterialisationError(Refusal):
 
 class CollectionProbeCeilingExceededError(MaterialisationError):
     """422 `collection_probe_ceiling`. Raised before any facet probe when a request group's sum of
-    distinct StatVars x entities across subject-only scope groups exceeds the pair cap."""
+    distinct statistical variables x entities across subject-only scope groups exceeds the pair cap."""
 
     code = "collection_probe_ceiling"
     status = 422
@@ -61,7 +61,7 @@ class CollectionProbeCeilingExceededError(MaterialisationError):
 
 class DefaultFacetUndefinedError(MaterialisationError):
     """422 `default_facet_undefined`. Raised when an unbound axis has no default candidate.
-    None survives narrowing by the bound axes, or the winning candidate carries no provenance
+    None survives narrowing by the bound axes, or the winning candidate has no provenance
     under a request that requires one (`pipeline.MaterialisationRequest.requires_provenance`).
     Aggregated member errors give this refusal priority over `facet_not_available`. `request`
     names the member whose selection failed, where one member's selection raised it."""
@@ -82,7 +82,7 @@ class DefaultFacetUndefinedError(MaterialisationError):
 
 class FacetNotAvailableError(MaterialisationError):
     """422 `facet_not_available`. Raised when a bound ref or declared default has no
-    observations, or when member errors contain no `default_facet_undefined`."""
+    observations, or when member errors have no `default_facet_undefined`."""
 
     code = "facet_not_available"
     status = 422
@@ -143,9 +143,9 @@ class OverCeilingError(MaterialisationError):
 
 
 class MembersNotHeldError(MaterialisationError):
-    """500 `members_not_held`. Raised when SDMX rejects one fetch chunk's StatVars as having
+    """500 `members_not_held`. Raised when SDMX rejects one fetch chunk's statistical variables as having
     incompatible shapes and a graph probe finds some of them have no node. `stat_vars` holds
-    that chunk's absent bare dcids, sorted. StatVars in other chunks are not probed."""
+    that chunk's absent bare dcids, sorted. statistical variables in other chunks are not probed."""
 
     code = "members_not_held"
     status = 500
@@ -165,7 +165,7 @@ class DatasetDisagreementError(MaterialisationError):
     """500 `internal_error`. Raised when the facets found for a member of an index-resolved
     family disagree with the dataset elected for that family: the probe finds the member only
     under provenances the code index does not record for it, or the selected provenance
-    differs from the elected one. The code index and the series coverage it was joined from
+    differs from the elected one. The code index and the observation group coverage it was joined from
     have drifted apart. `dataset` is the elected provenance and `stat_var` the member."""
 
     code = "internal_error"
@@ -181,11 +181,11 @@ class DestinationUnclassifiedError(MaterialisationError):
     """500 `internal_error`. Raised before any read of a composite whose component binds its
     destinations to one side (`code_index.types.ComponentRecipe.destinations`) while that
     side's population is unavailable (`code_index.composites.population_check`): the code
-    index publishes, or coverage holds rows at, a destination
+    index publishes, or coverage has rows at, a destination
     `code_index.scope_conventions.destination_side` cannot place, or coverage cannot list the
     recipients of a population variable. The graph release and the code index have drifted
     apart, and a population leaving
-    the destination out would understate the figure with no trace. `destinations` holds the
+    the destination out would understate the figure with no trace. `destinations` has the
     dcids, sorted, `variables` the unlisted variables, and `dataset` the component's
     table."""
 
@@ -262,7 +262,7 @@ class ZeroRowUnitError(MaterialisationUsageError):
 
 class UpstreamResponseError(Exception):
     """Marks upstream data that conflicts with a valid request. `frame_build` raises when a
-    row's `variableMeasured` differs from the requested StatVar. Generation raises when
+    row's `variableMeasured` differs from the requested `StatVar`. Generation raises when
     response roles differ from declared roles, which can drift between resolution and fetch.
     This marks upstream data breakage for a valid request."""
 
@@ -276,7 +276,7 @@ class VariableBreadthUnreadError(Exception):
 
     `transient` is true when the read failed in a way a later read can answer
     (`facets.BreadthUnread.UNREAD`), so a Datasets mint answers 503 and a retry reads again,
-    and false when the variable's own profile raised for another reason
+    and false when the variable's profile raised for another reason
     (`facets.BreadthUnread.DEFECT`), a defect a retry would meet again, so it answers 500. Not
     a `MaterialisationError`, so per-axis aggregation does not fold it into a facet refusal."""
 

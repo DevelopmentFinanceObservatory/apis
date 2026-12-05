@@ -2,9 +2,9 @@
 
 `render_component` reads one stored revision, rebuilds its component from that revision's
 `stored_intent` on a target frame through `_build_candidate`, and stamps the envelope at the
-stored revision's own number. Its `provenance.inputs` names the target frame and
+stored revision's number. Its `provenance.inputs` names the target frame and
 `provenance.refreshed_from` names the stored revision. Its description, where the target
-frame's version holds a record, is composed for the request from today's words, and carries
+frame's version has a record, is composed for the request from today's words, and includes
 `rendering: "live"` and the target frame. The revision store is only read, so
 the stored revision and the head stay as they were. The target frame is not pinned, so a
 live render leaves it in the working tier.
@@ -15,7 +15,7 @@ The stored payload is not read, so a revision whose payload shape an older relea
 renders too.
 
 The stored select binds the target frame by `assembler.rolling.StoredSelect`'s rules, so a
-series the target no longer holds is dropped and named where a write refuses it.
+observation group the target no longer holds is dropped and named where a write refuses it.
 
 `render_component` does not decide whether the target frame may stand in for the stored one.
 The caller accepts the frame first. `render_on_frame` is the shared core that
@@ -69,7 +69,7 @@ class ComponentHoldsNoFrame(Exception):
 class Rendering:
     """A stored revision's intent rendered on `resolved_frame` under `release`.
 
-    `series_coordinates` holds one `{id, coordinates}` entry per series of `minted`, as a
+    `series_coordinates` has one `{id, coordinates}` entry per observation group of `minted`, as a
     stored revision's `series_coordinates` does."""
 
     release: CatalogueRelease
@@ -94,8 +94,8 @@ def render_on_frame(
     when a select binding misses a value of `target_frame`. Writes nothing. The minted
     provenance names `target_frame` in `inputs` and `record.revision` in `refreshed_from`.
     The caller has already accepted `target_frame` as a stand-in for the stored frame.
-    With a `vocabulary_source` the rendering carries its live description where the card
-    has one; without, it carries none.
+    With a `vocabulary_source` the rendering includes its live description where the card
+    has one; without, it includes none.
 
     Raises as `render_component` does, apart from the revision lookup."""
     member = cast(str, record.stored_intent["type"])
@@ -174,7 +174,7 @@ def render_component(
     """Render revision `revision` of `component_id` on `target_frame`, appending no revision.
 
     The reply is the one a read of that revision would build, for the rendering: the
-    envelope carries `revision`, `provenance.inputs` names `target_frame`, and
+    envelope includes `revision`, `provenance.inputs` names `target_frame`, and
     `provenance.refreshed_from` is `revision`. `changed` is empty and no write token is
     returned. The envelope and fact summary are minted under this deployment's release. The
     envelope's description is worded from `vocabulary_source` (`render_on_frame`).

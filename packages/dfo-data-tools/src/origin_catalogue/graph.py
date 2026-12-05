@@ -4,22 +4,22 @@
 base Data Commons, and a UN one. It routes each read by dcid: a dcid goes to
 the UN when it starts with `undata/`, or is a UN property (`undataAge`).
 Everything else goes to our mixer. Batch methods split their dcids, read
-both halves, and merge in first-occurrence input order. Methods that carry
+both halves, and merge in first-occurrence input order. Methods that include
 no UN dcids (place containment, resolve, currency units) go to our mixer
 whole.
 
 A read of a node's schema facts (its arcs, names, label, type and
 observation properties, and whether it exists) is answered from the
-request's catalogue where its tables hold the node, and sends no backend
-anything. The UN tables hold each admitted UN variable, the nodes its arcs
-name, each UN topic's admitted leaves, and the variables of each series
-(the subjects of a reverse read naming the series as `populationType`). A
-variable of a series the registry excludes reads as an absent node, and
-such a series has no subjects. The arc tables hold every DFO and base
+request's catalogue where its tables have the node, and does not send any backend
+anything. The UN tables have each admitted UN variable, the nodes its arcs
+name, each UN topic's admitted leaves, and the variables of each indicator
+(the subjects of a reverse read naming the indicator as `populationType`). A
+variable of an indicator the registry excludes reads as an absent node, and
+such an indicator has no subjects. The arc tables have every DFO and base
 variable the catalogue lists and the schema nodes their arcs depend on: a
 denominator, a role property's `rangeIncludes`, and the `subClassOf` chain
 of each type in that range (`origin_catalogue.arc_tables`). A node they
-hold empty reads as absent. The topic table holds our Topics' leaves.
+hold empty reads as absent. The topic table has our Topics' leaves.
 
 The walk table answers the two reads a member walk of one of the largest base families
 sends (`statvar_members.enumerate`): its reverse read, by the first page stored for that
@@ -29,14 +29,14 @@ serves the arc tables'. A release's or arc table's rows win over the walk table'
 subject's names, label and types stay live. The walk table answers only while the bound
 release comes from the build's ingestion.
 
-A dcid the tables do not hold is out of their scope, not absent: it is read
+A dcid the tables do not have is out of their scope, not absent: it is read
 from its backend, as an unlisted base variable, an entity node or a UN unit
-is. So is a reverse read that names no series the UN tables hold: our
-graph holds variables the arc tables do not list, so they cannot say which
-variables hold an arc. Table
+is. So is a reverse read that names no indicator the UN tables have: our
+graph has variables the arc tables do not list, so they cannot say which
+variables have an arc. Table
 answers pass through no backend cache, which keeps only what the graph
 answered. An observation read names only the UN variables the catalogue
-admits; the others read as holding no data there.
+admits. The others read as with no data there.
 
 Every facet it returns has passed admission: a facet whose provenance the
 request's catalogue does not admit is dropped (`admit_facets`), and DFO's and
@@ -44,7 +44,7 @@ base facets for one variable and place are kept alike, so the election
 (`materialise.facets.dfo_precedence`) chooses between them. A catalogue under
 a source scope (`Catalogue.scope`) drops every provenance outside it first, so
 the election runs among the provenances the request allows. A catalogue holding
-a series code's unit pin (`Catalogue.unit_hold`) then keeps only the facets the
+an indicator code's unit pin (`Catalogue.unit_hold`) then keeps only the facets the
 pin keeps at each place, and records each pair it leaves empty. Facet reads to
 our mixer send the catalogue's admitted hostnames as `filter.domains`, which
 only shrinks the response. Admission decides what serves. With the UN
@@ -263,7 +263,7 @@ def parse_indicator_candidates(
 
 
 def is_un_dcid(dcid: str) -> bool:
-    """Whether `dcid` lives on the UN deployment: a node under `undata/`, or
+    """Whether `dcid` is on the UN deployment: a node under `undata/`, or
     a UN property such as `undataAge`, which base Data Commons does not know."""
     return dcid.startswith(UN_ID_PREFIX) or (
         dcid.startswith(_UN_PROPERTY_PREFIX) and dcid[len(_UN_PROPERTY_PREFIX) :][:1].isupper()
@@ -304,9 +304,9 @@ def _types(arcs: Iterable[UnArc]) -> list[str]:
 
 @dataclass(frozen=True, slots=True)
 class _HeldRows:
-    """The arc rows the tables hold for a dcid, whose `->*` answer is `served_arcs` of them.
-    With `absent_when_empty`, an answer holding no arc reads as absent, `None`. With `shared`,
-    the answer comes from the catalogue's memo of answers (`Catalogue.arc_answer`); without
+    """The arc rows the tables have for a dcid, whose `->*` answer is `served_arcs` of them.
+    With `absent_when_empty`, an answer with no arc reads as absent, `None`. With `shared`,
+    the answer comes from the catalogue's memo of answers (`Catalogue.arc_answer`). Without
     it, the answer is built on each read and never enters that memo."""
 
     rows: tuple[UnArc, ...]
@@ -317,7 +317,7 @@ class _HeldRows:
 def _table_entry(
     catalogue: Catalogue, dcid: str
 ) -> _HeldRows | Callable[[], dict] | None | _Unmirrored:
-    """What the catalogue's tables hold for a dcid's `->*` arcs, read without building its
+    """What the catalogue's tables have for a dcid's `->*` arcs, read without building its
     answer: the rows that answer it, a topic's answer to build, `None` for a dcid the tables
     hold absent, or `_LIVE` for one they do not hold (`_table_arcs`)."""
     if is_un_dcid(dcid):
@@ -351,7 +351,7 @@ def _table_arcs(catalogue: Catalogue, dcid: str) -> dict | None | _Unmirrored:
     returns them, read-only.
 
     A UN variable's arcs are the ones the catalogue job copied, and a variable of an
-    excluded series is absent, `None`. A node the arc tables hold has the arcs they hold, and
+    excluded indicator is absent, `None`. A node the arc tables have has the arcs they hold, and
     one held empty is absent: every DFO variable, base variable and schema node, and every node
     a resolver index names, among them our index's subjects the graph dropped. Those answers
     are built once per catalogue build (`Catalogue.arc_answer`). A node only the walk table
@@ -362,7 +362,7 @@ def _table_arcs(catalogue: Catalogue, dcid: str) -> dict | None | _Unmirrored:
     (`frozen_arcs.ARC_ANSWERS_HELD`) the held family members a bind decodes next. A topic, UN
     or ours, has its type and its leaves as `relevantVariable` targets, and nothing else: a UN
     topic its admitted leaves, ours every leaf of the topic table. `_LIVE` for a dcid the
-    tables do not hold."""
+    tables do not have."""
     entry = _table_entry(catalogue, dcid)
     if isinstance(entry, _HeldRows):
         answer = catalogue.arc_answer(dcid, entry.rows) if entry.shared else served_arcs(entry.rows)
@@ -378,15 +378,15 @@ def arcs_mirrored(dcid: str, *, catalogue: Catalogue) -> bool:
 
 def mirrored_arcs(dcid: str, *, catalogue: Catalogue) -> dict | None:
     """`dcid`'s `->*` arcs as `catalogue`'s tables answer them, in the shape
-    `GraphClient.node_arcs_batch` returns, or None for a dcid the tables hold absent or do
+    `GraphClient.node_arcs_batch` returns, or None for a dcid the tables have absent or do
     not hold. Reads no backend."""
     arcs = _table_arcs(catalogue, dcid)
     return None if isinstance(arcs, _Unmirrored) else arcs
 
 
 def _table_exists(catalogue: Catalogue, dcid: str) -> bool | _Unmirrored:
-    """Whether the tables hold `dcid` present (`_table_arcs` is not `None`), read without
-    building its answer, so an existence check keeps no answer in `Catalogue.arc_answer`."""
+    """Whether the tables have `dcid` present (`_table_arcs` is not `None`), read without
+    building its answer, so an existence check does not keep any answer in `Catalogue.arc_answer`."""
     entry = _table_entry(catalogue, dcid)
     if isinstance(entry, _HeldRows):
         return not entry.absent_when_empty or serves_arcs(entry.rows)
@@ -415,7 +415,7 @@ def _table_observation_properties(catalogue: Catalogue, dcid: str) -> tuple[str,
 
 
 def _node_arcs(catalogue: Catalogue, dcid: str) -> tuple[UnArc, ...] | None:
-    """The arc rows the tables hold for `dcid` as a node: a UN variable's or an arc
+    """The arc rows the tables have for `dcid` as a node: a UN variable's or an arc
     table's. `None` for a dcid neither holds."""
     if is_un_dcid(dcid):
         variable = catalogue.un_variable(dcid)
@@ -425,12 +425,12 @@ def _node_arcs(catalogue: Catalogue, dcid: str) -> tuple[UnArc, ...] | None:
 
 def _absent(catalogue: Catalogue, dcid: str) -> bool:
     """Whether the tables say `dcid` has no node to read: a UN variable of an
-    excluded series."""
+    excluded indicator."""
     return is_un_dcid(dcid) and catalogue.superseded_by(dcid) is not None
 
 
 def _table_names(catalogue: Catalogue, dcid: str) -> tuple[str, ...] | _Unmirrored:
-    """A held node's `name` then `alternateName` values. The tables hold one name of
+    """A stored node's `name` then `alternateName` values. The tables have one name of
     a node an arc names, so its names are read live."""
     arcs = _node_arcs(catalogue, dcid)
     if arcs is None:
@@ -440,9 +440,9 @@ def _table_names(catalogue: Catalogue, dcid: str) -> tuple[str, ...] | _Unmirror
 
 
 def _table_label(catalogue: Catalogue, dcid: str) -> str | _Unmirrored:
-    """A dcid's label as `GraphClient.node_label` picks it: a held node's
+    """A dcid's label as `GraphClient.node_label` picks it: a stored node's
     `label_or_self_name`, the label the arc tables read for a node an arc of theirs names, or
-    the name a UN arc naming the node carries."""
+    the name a UN arc naming the node includes."""
     arcs = _node_arcs(catalogue, dcid)
     if arcs is not None:
         names = [arc.value for arc in arcs if arc.property == "name" and arc.value]
@@ -460,8 +460,8 @@ def _table_label(catalogue: Catalogue, dcid: str) -> str | _Unmirrored:
 
 def _table_types(catalogue: Catalogue, dcid: str) -> tuple[str, ...] | _Unmirrored:
     """A dcid's distinct types in the graph's order, as `GraphClient.node_types_batch` reads
-    them: a held node's `typeOf` targets, `Topic` for a topic, or the type an arc naming the
-    node carries. An arc of ours naming a node of several types carries them in no order the
+    them: a stored node's `typeOf` targets, `Topic` for a topic, or the type an arc naming the
+    node includes. An arc of ours naming a node of several types includes them in no order the
     graph's `typeOf` read is known to share, so that node's types are read live."""
     arcs = _node_arcs(catalogue, dcid)
     if arcs is not None:
@@ -491,11 +491,11 @@ def _table_subjects(
     """The variables holding every arc in `arcs`, pairs of property and target dcid, from
     the catalogue's UN tables, as `GraphClient.node_subjects` pages them.
 
-    A `populationType` arc naming a series the tables hold decides the read: every
-    variable of that series is in the tables with all its arcs, so the subjects are the
-    series' members holding the other arcs too, in the tables' sorted order. More than
-    `max_results` of them is a truncated page, at any series size. A series the registry
-    excludes has no subjects. `_LIVE` when no arc names a series the tables know."""
+    A `populationType` arc naming an indicator the tables have decides the read: every
+    variable of that indicator is in the tables with all its arcs, so the subjects are the
+    indicator's members with the other arcs too, in the tables' sorted order. More than
+    `max_results` of them is a truncated page, at any indicator size. an indicator the registry
+    excludes has no subjects. `_LIVE` when no arc names an indicator the tables know."""
     members: tuple[str, ...] = ()
     for prop, target in arcs:
         if prop != _SERIES_ARC:
@@ -527,7 +527,7 @@ def _walk_subjects(
 ) -> SubjectPage | None:
     """The reverse read the walk table stores for exactly `dcid`, `property` and `filters`,
     as `GraphClient.node_subjects` pages it: the stored page's first `max_results` subjects,
-    truncated when the stored read was or when it holds more. `None` when the table stores no
+    truncated when the stored read was or when it has more. `None` when the table stores no
     such read or `max_results` passes the stored cap, since the subjects past the cap are
     unknown, and that read goes to our mixer. One INFO line, `origin_catalogue.walk_page`, logs
     each read served."""
@@ -601,7 +601,7 @@ class UnAvailabilityClient(Protocol):
 def _subject_arcs(
     dcid: str, property: str, filters: Mapping[str, str] | None
 ) -> list[tuple[str, str]]:
-    """Every `(property, value)` arc a reverse read carries: the lead under `property`, then
+    """Every `(property, value)` arc a reverse read includes: the lead under `property`, then
     each filter."""
     return [(property, dcid), *(filters or {}).items()]
 
@@ -609,7 +609,7 @@ def _subject_arcs(
 class OriginGraphClient:
     """Routes reads between our mixer (`ours`) and the UN deployment (`un`)
     and admits every facet against the request's catalogue. Each backend
-    owns its caches under its own generation. Satisfies `GraphReader` and
+    owns its caches under its generation. Satisfies `GraphReader` and
     every method `search`'s `LiveGraphClient` delegates.
 
     `un_availability` reads the UN deployment's SDMX `/availability`, which places a UN
@@ -654,18 +654,18 @@ class OriginGraphClient:
         return f"{self._ours.source_key()}+{self._un.source_key()}"
 
     def mixer_graph(self) -> GraphClient:
-        """Our mixer's own client. A read through it skips this client's routing and the
+        """Our mixer's client. A read through it skips this client's routing and the
         catalogue's tables, so its caller sends it only the dcids the mixer serves."""
         return self._ours
 
     def un_graph(self) -> GraphClient:
-        """The UN deployment's own client. A read through it skips this client's routing and
+        """The UN deployment's client. A read through it skips this client's routing and
         the catalogue's `un_system_enabled` gate, so its caller checks the gate."""
         return self._un
 
     def un_availability(self) -> UnAvailabilityClient | None:
         """The UN deployment's `/availability` read, or `None` when this client was built
-        without one. With the UN origin off, its places hold no admitted facet."""
+        without one. With the UN origin off, its places have no admitted facet."""
         return self._un_availability
 
     def __enter__(self) -> Self:
@@ -790,7 +790,7 @@ class OriginGraphClient:
         deadline: float | None = None,
     ) -> dict[str, dict[str, tuple[ArcTarget, ...]] | None]:
         """Each backend's `node_arc_targets_many` of its dcids, each backend given the whole
-        `individual_probe_budget`. The catalogue's tables carry no target names, so every dcid
+        `individual_probe_budget`. The catalogue's tables have no target names, so every dcid
         is read live."""
         return self._route_many(
             current_catalogue(),
@@ -842,19 +842,19 @@ class OriginGraphClient:
         max_results: int,
         deadline: float | None = None,
     ) -> SubjectPage:
-        """A read naming a series the catalogue's UN tables hold, as the lead under
+        """A read naming an indicator the catalogue's UN tables have, as the lead under
         `populationType` or as that filter's value, is answered from the tables
         (`_table_subjects`) and sends the UN deployment nothing. A read for our mixer that the
         catalogue's walk table stores, the same `dcid`, `property` and exactly the same
         `filters`, is answered from the stored page (`_walk_subjects`) while `max_results` is
         at most the page's cap, and sends our mixer nothing.
 
-        Any other read routes on every name it carries: the lead, the property, and each filter's
-        property and value. A subject holding an arc to a UN node lives only on the UN
+        Any other read routes on every name it includes: the lead, the property, and each filter's
+        property and value. A subject with an arc to a UN node lives only on the UN
         deployment, so one UN name anywhere sends the read there, in any filter order. The
-        UN deployment also holds the base vocabulary a UN StatVar points at (`value`,
+        UN deployment also has the base vocabulary a UN `StatVar` points at (`value`,
         `measuredValue`), so a UN population type filtered beside those matches there. A read
-        that also names a node only our graph holds matches no subject on either graph and
+        that also names a node only our graph has matches no subject on either graph and
         returns the UN deployment's empty page."""
         catalogue = current_catalogue()
         arcs = _subject_arcs(dcid, property, filters)
@@ -884,10 +884,10 @@ class OriginGraphClient:
         deadline: float | None = None,
     ) -> ArcSubjectPage:
         """`node_subjects` with each subject's names and declaring provenances, routed
-        on every name the read carries as `node_subjects` routes a read its tables do not
-        answer. The catalogue's tables carry no subject names or provenances, so every read is
+        on every name the read includes as `node_subjects` routes a read its tables do not
+        answer. The catalogue's tables have no subject names or provenances, so every read is
         live, and one that needs the UN deployment with the UN off returns an empty page, as
-        `node_subjects` does, since the UN origin off holds nothing to list."""
+        `node_subjects` does, since the UN origin off has nothing to list."""
         backend = self._subjects_backend(
             current_catalogue(), _subject_arcs(dcid, property, filters)
         )
@@ -906,7 +906,7 @@ class OriginGraphClient:
         deadline: float | None = None,
     ) -> dict[str, tuple[tuple[str, ...], SubjectsCoverageFlag]]:
         """A UN `property` sends every lead to the UN. Any other property routes leads by
-        dcid, and under `populationType` a lead the catalogue's UN tables know as a series is
+        dcid, and under `populationType` a lead the catalogue's UN tables know as an indicator is
         answered from them (`_table_subjects`)."""
         catalogue = current_catalogue()
 
@@ -947,7 +947,7 @@ class OriginGraphClient:
     ) -> dict[str, tuple[tuple[ArcSubject, ...], SubjectsCoverageFlag]]:
         """`node_subjects_many` with each subject's names and declaring provenances,
         with leads routed as `node_subjects_many` routes its live reads. The catalogue's tables
-        carry no subject names or provenances, so every lead is read live, and a lead that needs
+        have no subject names or provenances, so every lead is read live, and a lead that needs
         the UN deployment with the UN off answers no subjects, `"complete"`, as
         `node_subjects_many` does."""
 
@@ -989,7 +989,7 @@ class OriginGraphClient:
     ) -> dict:
         """POST one `/v2/resolve` with the indicator resolver and `target` for `query`, to our
         mixer or, with `un`, to the UN deployment, and return the body. With the UN origin
-        off, a UN resolve sends nothing and returns no entities."""
+        off, a UN resolve sends nothing and does not return any entities."""
         backend = self._backend(current_catalogue(), UN_ID_PREFIX) if un else self._ours
         if backend is None:
             return {"entities": []}
@@ -1013,7 +1013,7 @@ class OriginGraphClient:
     def default_facet_policy(self, *, stat_var: str, axis: str) -> FacetDefaultPolicy | None:
         """The default `stat_var` declares for `axis` on its `DEFAULT_FACET_ARCS` arc
         (`dc_graph.declared_facet_policy`), read through `node_arc_values`. A variable the
-        catalogue's tables hold answers with no graph request, and any other reads its
+        catalogue's tables have answers with no graph request, and any other reads its
         backend. Every DFO, base and UN variable the catalogue lists is held."""
         arc = DEFAULT_FACET_ARCS.get(axis)
         if arc is None:
@@ -1027,7 +1027,7 @@ class OriginGraphClient:
     ) -> dict[str, dict[str, FacetDefaultPolicy]]:
         """The defaults each of `stat_vars`, bare dcids, declares
         (`dc_graph.declared_facet_policies`), read through one `node_arcs_batch`. The
-        variables the catalogue's tables hold answer with no graph request, and the rest go
+        variables the catalogue's tables have answer with no graph request, and the rest go
         to their backend in one batch by `deadline`."""
         dcids = list(dict.fromkeys(stat_vars))
         return declared_facet_policies(self.node_arcs_batch(dcids, deadline=deadline))
@@ -1066,9 +1066,9 @@ class OriginGraphClient:
         self, stat_vars: Sequence[str], entities: Sequence[str], needs_dates: bool = False
     ) -> list[list[str]]:
         """`stat_vars` split, in order, into the groups an `observation_facets_batch` read of
-        them at `entities` sends apart: a new group starts at each StatVar that starts a
+        them at `entities` sends apart: a new group starts at each `StatVar` that starts a
         request group of the UN backend, which reads by GET under a URL budget
-        (`GraphClient.observation_read_groups`). Our mixer names every StatVar of a read in
+        (`GraphClient.observation_read_groups`). Our mixer names every `StatVar` of a read in
         one POST, so a read naming none of the UN's admitted variables is one group. A
         caller that may stop reading early reads a group at a time."""
         if not stat_vars:
@@ -1142,9 +1142,9 @@ class OriginGraphClient:
 
         One read per backend with no domain filter, bounded by `deadline` and `max_bytes`
         (each backend's read separately). UN variables read the UN deployment, and read
-        nothing with the UN origin off. A UN variable of a series the registry excludes is
+        nothing with the UN origin off. A UN variable of an indicator the registry excludes is
         admitted under no provenance, so every provenance holding data for it is named. A UN
-        variable the catalogue's UN tables do not hold is not read. Under a source scope
+        variable the catalogue's UN tables do not have is not read. Under a source scope
         (`Catalogue.scope`) a provenance outside it is not named, since the request left it
         out and it withholds nothing."""
         catalogue = current_catalogue()
@@ -1214,13 +1214,13 @@ class OriginGraphClient:
 
         A base variable answers places in the catalogue's scan set from the
         variable table and reads the rest live. A DFO variable answers the
-        places the table lists for it, when base Data Commons also holds it,
+        places the table lists for it, when base Data Commons also has it,
         and reads every other place live, since the table lists only base
         data. Both live reads select admitted facets, so a place whose only
         data a non-admitted provenance holds does not count. Under a source
         scope (`Catalogue.scope`) every place is read live, since the variable
-        table does not say which provenance holds a variable where, and so is
-        every place of a variable whose unit the catalogue holds
+        table does not say which provenance has a variable where, and so is
+        every place of a variable whose unit the catalogue has
         (`UnitHold.stat_vars`), since it does not say in which unit. A UN
         variable reads from the UN. Reads run cheapest first and stop once
         every entity has data. `max_bytes` caps each read.
@@ -1345,7 +1345,7 @@ class OriginGraphClient:
     def _subjects_backend(
         self, catalogue: Catalogue, arcs: Sequence[tuple[str, str]]
     ) -> GraphClient | None:
-        """The backend for a reverse read carrying `arcs`, chosen from every property and value
+        """The backend for a reverse read including `arcs`, chosen from every property and value
         they name, so one UN name anywhere sends the read to the UN deployment."""
         return self._backend(catalogue, *(name for arc in arcs for name in arc))
 
@@ -1372,7 +1372,7 @@ class OriginGraphClient:
     def _un_observations(self, catalogue: Catalogue) -> GraphClient:
         """The UN backend for an observation read, seeded with the places the catalogue build
         found the UN front door refuses, so no read pays to find them again. A place refused
-        since the build is found by the backend's own bisection."""
+        since the build is found by the backend's bisection."""
         self._un.seed_blocked_observation_entities(catalogue.un_blocked_places)
         return self._un
 
@@ -1419,7 +1419,7 @@ class OriginGraphClient:
     ) -> tuple[list[str], list[str]]:
         """Distinct variables whose observations our mixer and the UN serve,
         in input order. A UN variable the catalogue does not admit is left
-        out: one of an excluded series, one the UN tables do not hold, and
+        out: one of an excluded indicator, one the UN tables do not have, and
         every one with the UN origin off."""
         ours, un = self._split(catalogue, variables)
         return ours, [v for v in un if UN_SYSTEM in catalogue.data_commons(v)]
@@ -1431,7 +1431,7 @@ class OriginGraphClient:
         tables: Callable[[Catalogue, str], V | _Unmirrored],
         read: Callable[[GraphClient], V],
     ) -> V | None:
-        """One dcid's fact: from the catalogue's tables where they hold it,
+        """One dcid's fact: from the catalogue's tables where they have it,
         else from its backend. `None` for a UN dcid with the UN off and for a
         fact the tables say the node lacks."""
         backend = self._backend(catalogue, dcid)
@@ -1550,7 +1550,7 @@ class OriginGraphClient:
         max_bytes: int | None,
         deadline: float | None = None,
     ) -> dict[str, list[str]]:
-        """Entities per variable where an admitted facet holds data, from one
+        """Entities per variable where an admitted facet has data, from one
         uncached facet read under `deadline`."""
         facets = backend.observation_facets_batch_many(
             stat_vars=variables,
@@ -1598,7 +1598,7 @@ class OriginGraphClient:
 
 def _reads_live(catalogue: Catalogue, variable: str) -> bool:
     """Whether `variable` is read live at every place: the variable table knows no
-    provenance and no unit, so a catalogue under a source scope, or holding `variable`'s unit
+    provenance and no unit, so a catalogue under a source scope, or with `variable`'s unit
     (`UnitHold.stat_vars`), cannot read its presence from it."""
     hold = catalogue.unit_hold
     return catalogue.scope is not None or (hold is not None and variable in hold.stat_vars)
@@ -1612,7 +1612,7 @@ def _split_live(catalogue: Catalogue, variables: Sequence[str]) -> tuple[list[st
 
 
 def _scan_places(catalogue: Catalogue, variable: str) -> tuple[str, ...]:
-    """The scan places the variable table holds `variable` at, none for a variable read live
+    """The scan places the variable table has `variable` at, none for a variable read live
     (`_reads_live`)."""
     return () if _reads_live(catalogue, variable) else (catalogue.base_places(variable) or ())
 
@@ -1637,7 +1637,7 @@ def held_facets(
     hold: UnitHold | None, facets: Sequence[Facet], *, stat_var: str, entity: str
 ) -> list[Facet]:
     """The facets of `stat_var` at `entity` that `hold` keeps, in input order, all of them
-    with no hold or for a StatVar the hold does not scope (`UnitHold.stat_vars`). A pair
+    with no hold or for a `StatVar` the hold does not scope (`UnitHold.stat_vars`). A pair
     holding facets of which the hold keeps none is recorded (`context.note_unit_emptied`)."""
     if hold is None or not facets or stat_var not in hold.stat_vars:
         return list(facets)
@@ -1697,7 +1697,7 @@ def build_graph_client(
     **options: Unpack[GraphClientOptions],
 ) -> OriginGraphClient:
     """Build the origin client. `base_url` and `token` address our mixer,
-    whose caches key on `generation`. The UN backend sends no token, reads
+    whose caches key on `generation`. The UN backend does not send any token, reads
     observations by GET under `un_observation_get_url_budget_bytes`, and
     keys its caches on `UnGeneration`, the request's bound build and the UTC
     date. `un_availability` is the UN deployment's SDMX client, which the

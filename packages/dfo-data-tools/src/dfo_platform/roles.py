@@ -4,7 +4,7 @@ and the English wording for each axis per flow family.
 Graph-declared role names are open. `ROLE_AXES` maps the known ones to these axes (it is
 `dfo_spec_kit.registry.FLOW_ROLE_AXES`, defined in the spec kit), and
 `declared_role_for` resolves a role key against a member's declared roles. `role_wording`
-gives the nouns and prepositions prose uses for each axis; graph role names never reach
+gives the nouns and prepositions prose uses for each axis. Graph role names never reach
 prose. This module needs only the standard library and `dfo_spec_kit`, which keeps
 `search.models` and `statvar_members` free of materialisation dependencies.
 """
@@ -49,7 +49,7 @@ A dataset declares it (`code_index.types.DatasetDeclaration.account`).
 # separate purpose.
 ROLE_AXES: Mapping[str, RoleAxis] = FLOW_ROLE_AXES
 
-# The flow-axis labels themselves, `ROLE_AXES`'s own values. A caller's role
+# The flow-axis labels themselves, `ROLE_AXES`'s values. A caller's role
 # key can be spelled as one of these (`search.engine.spec_id.entity_role_key`
 # mints `origin`/`destination`), which `axis_for_role` cannot read back, so
 # the resolver checks the labels against declared roles' axes directly.
@@ -156,7 +156,7 @@ ROLE_WORDING: Mapping[FlowFamily, RoleWording] = MappingProxyType(
 
 def residual_members_text(axis: RoleAxis, count: int, noun: RoleNoun) -> str:
     """How prose counts `count` residual members of a role on `axis`, the lines a source
-    publishes for figures no one party holds, worded by side: amounts left unallocated to
+    publishes for numbers no one party holds, worded by side: amounts left unallocated to
     a recipient or debtor ("10 unallocated amounts", for the DAC's "Africa, unallocated by
     country"), and providers or creditors the source does not name ("1 unspecified
     creditor", for IDS's unidentified creditors)."""

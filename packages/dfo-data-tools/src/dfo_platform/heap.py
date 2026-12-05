@@ -1,4 +1,4 @@
-"""The collector's frozen generation, which holds the objects the app's startup loads.
+"""The collector's frozen generation, which has the objects the app's startup loads.
 
 A full generation-2 collection walks every tracked object, about 1.6 million after the
 startup loads, and stalls the event loop for 250 to 320 ms on whichever request crosses
@@ -8,11 +8,11 @@ generations once the surface lifespans have loaded them.
 
 A frozen object in a reference cycle is never collected. A refreeze returns the frozen
 objects to the collector, runs a full collection, and freezes the survivors. It runs on a
-service's own thread, never on a request path:
+service's thread, never on a request path:
 
-- after each swap and its swap callbacks, on the thread that swapped, once it holds no
+- after each swap and its swap callbacks, on the thread that swapped, once it has no
   reference to the replaced build (`refreeze_heap`), so the replaced build's cycles and
-  the caches the callbacks dropped are freed;
+  the caches the callbacks dropped are freed.
 - on a service's recheck tick once `REFREEZE_SECONDS` have passed since the last freeze,
   or once a swap on a request path or a cache clear has marked it due (`mark_refreeze_due`,
   `refreeze_if_due`).
@@ -30,7 +30,7 @@ each startup's collection took 0.6 to 0.8 s. Each lifespan that froze releases i
 shutdown, and the last one out returns the frozen objects to the collector.
 
 `_lock` is reentrant, so a finaliser that runs during a collection may call back in.
-`mark_refreeze_due` takes no lock, so a request path never waits on a collection.
+`mark_refreeze_due` does not take any lock, so a request path never waits on a collection.
 """
 
 from __future__ import annotations
@@ -69,7 +69,7 @@ def freeze_heap() -> None:
     """Collect the startup garbage, then freeze every surviving object. Each call needs a
     matching `unfreeze_heap`.
 
-    The collector stays enabled during the loads. `gc.freeze` needs no pairing with
+    The collector stays enabled during the loads. `gc.freeze` does not need any pairing with
     `gc.disable`, which the Python docs advise for a process that forks."""
     global _freezers
     with _lock:
@@ -92,8 +92,8 @@ def unfreeze_heap() -> None:
 
 def refreeze_heap() -> None:
     """Unfreeze, collect and freeze, while the heap is frozen. Call it on the thread that
-    swapped a build, after the swap callbacks, once that thread holds no reference to the
-    replaced build. The collection holds the GIL for a few hundred milliseconds, so keep it
+    swapped a build, after the swap callbacks, once that thread has no reference to the
+    replaced build. The collection has the GIL for a few hundred milliseconds, so keep it
     off request paths."""
     with _lock:
         if _freezers:
@@ -102,7 +102,7 @@ def refreeze_heap() -> None:
 
 def mark_refreeze_due() -> None:
     """Leave a refreeze for the next recheck tick (`refreeze_if_due`), for a swap on a
-    request path or a cleared cache. Takes no lock, so a request path may call it."""
+    request path or a cleared cache. Does not take any lock, so a request path may call it."""
     global _due
     _due = True
 
@@ -116,7 +116,7 @@ def refreeze_if_due() -> None:
 
 
 def _refreeze() -> None:
-    """The caller holds `_lock`. Clears the due mark first, so a mark set during the
+    """The caller has `_lock`. Clears the due mark first, so a mark set during the
     collection waits for the next tick."""
     global _last_freeze, _due
     _due = False

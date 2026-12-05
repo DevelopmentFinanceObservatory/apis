@@ -10,7 +10,7 @@ elects, read the same way, so a card that reports it cannot disagree with that m
   (`place_scope.read_default_presence`, settling as a mint does), then
   `observation_facets_batch_many` over the union of those places, in reads of at most
   `PAIRS_PER_READ` variable and place pairs, each bounded by a byte cap, side by side on the
-  executor given for them, merged by place. Each variable is cut to its own scope
+  executor given for them, merged by place. Each variable is cut to its scope
   (`facets.subject_probe`), so its profile does not depend on its companions.
 
 The default is `group_facets.group_served` over the variable alone with no window, under the
@@ -18,15 +18,15 @@ defaults the graph declares for it (`ProfileGraphReader.default_facet_policy`), 
 probe's breadth across every place or role tuple. `group_served` reads the origin catalogue
 bound to the context, so a read needs one bound.
 
-`FacetProfileCache` holds profiles in a `SingleFlightCache` keyed on variable, catalogue build,
+`FacetProfileCache` stores profiles in a `SingleFlightCache` keyed on variable, catalogue build,
 coverage key (the bound release's content key, `Release.content_key`) and source scope, under
-the graph generation. Each missing variable reads in a flight of its own, so a batch's
+the graph generation. Each missing variable reads in a separate flight, so a batch's
 profiles store as each finishes and a retry reads only the variables still missing. Its
 flights run on the executor it is given, and their facet reads on a second one, so that
 executor bounds the facet reads of every flight together. A flight runs in an empty context
 binding only the catalogue it is keyed on and its deadline, so it writes into no request's
 records. A variable without a profile is `ProfileUnavailable`, which
-is never stored, whether its scope is unsettled, its own probe raised, one of its reads failed
+is never stored, whether its scope is unsettled, its probe raised, one of its reads failed
 or its flight passed its deadline.
 """
 
@@ -143,9 +143,9 @@ class FacetProfile:
     """One variable's facets where a request naming nothing reads it.
 
     `candidates` are the probe's facets, merged across its places or role tuples. `breadth`
-    maps each facet id to the places, or the donor and recipient pairs for a role-bearing
-    variable, at which it holds a point in any year. It holds no union of several facets'
-    series: a ranking that joins facets counts theirs when it reads (`profile_breadth`).
+    maps each facet id to the places, or the provider and recipient pairs for a role-bearing
+    variable, at which it has a point in any year. It has no union of several facets'
+    observation group: a ranking that joins facets counts theirs when it reads (`profile_breadth`).
     `default` is the facets such a request is served (`group_facets.group_served`), empty when
     no candidate dispatches. `places_by_facet` maps each
     facet id to the places it was admitted at, and is empty for a role-bearing variable.
@@ -199,12 +199,12 @@ def read_facet_profiles(
     reads: Executor | None = None,
 ) -> dict[str, ProfileOutcome]:
     """Each of `stat_vars`' outcome, keyed by bare dcid, read under the bound catalogue.
-    `reads` runs the facet reads side by side; without it they run in turn on the calling
+    `reads` runs the facet reads side by side. Without it they run in turn on the calling
     thread.
 
     A variable fails alone: an unsettled default place scope (`DefaultPresence.unsettled`,
     which a later read can answer differently) is `ProfileGap.UNSETTLED_SCOPE`, and an error in
-    its own probe or election is `ProfileGap.DEFECT` (`_isolated`). An unsettled variable is
+    its probe or election is `ProfileGap.DEFECT` (`_isolated`). An unsettled variable is
     left out of the facet read. The reads the subject-only variables share, the presence read
     and the facet reads (`_read_facets`), receive `deadline`, and their errors propagate
     (`place_scope.PlaceScopeDeadlineError`, `dc_graph.GraphReadError`,
@@ -268,7 +268,7 @@ def _read_facets(
 ) -> dict[str, dict[str, list[Facet]]]:
     """`stat_vars`' facets at `places`, read in place chunks of at most `PAIRS_PER_READ`
     pairs, each bounded by `max_bytes`, on `reads` under the caller's context, else in turn,
-    waited on until `deadline` at most, and merged: each chunk holds other places, so a
+    waited on until `deadline` at most, and merged: each chunk covers different places, so a
     variable's facets at a place come from one read. A chunk past the cap is read again in
     halves, places first, so only one variable at one place past `max_bytes` raises
     `GraphCapExceededError`. The first failed chunk's error propagates, and the chunks not yet
@@ -411,7 +411,7 @@ class ProfileKey(NamedTuple):
 class FacetProfileCache:
     """Profiles behind a single-flight cache of at most `maxsize` variables.
 
-    Each missing variable reads in a flight of its own on `executor`, which no caller may run
+    Each missing variable reads in a separate flight on `executor`, which no caller may run
     on, and each flight ends at `flight_timeout_s` from its start, queue time included. Its
     facet reads run on `reads`, which only flights submit to, so `reads` bounds the facet reads
     of every flight at once. `generation` stamps every entry, so a new graph generation reads
@@ -449,11 +449,11 @@ class FacetProfileCache:
         deadline: float | None,
     ) -> dict[str, ProfileOutcome]:
         """Each of `stat_vars`' outcome, keyed by bare dcid: its cached profile, else a read in
-        the variable's own flight, shared with every caller missing the same key. A flight binds
+        the variable's flight, shared with every caller missing the same key. A flight binds
         `catalogue` and the caller's bound graph release, and reads `coverage.index`. Each
         wait ends at the earlier of its flight's deadline and `deadline`. A variable without a
         profile is `ProfileUnavailable` with its `ProfileGap` and is not stored, while the
-        profiles of the variables that finished are: its own probe raised, its scope was
+        profiles of the variables that finished are: its probe raised, its scope was
         unsettled, its flight failed, or its flight or the wait for it ended. Any other error of
         a flight propagates. Raises `graph_release.context.ReleaseNotBound` with no release
         bound."""
@@ -556,8 +556,8 @@ class ProfileBreadth:
     """Each variable's places across its whole default scope (`FacetProfile.breadth`), read
     from `profiles` under the bound catalogue and `coverage`'s current snapshot, as a
     `facets.VariableBreadthReader`. A door binds one per process (`facets.bound_variable_breadth`)
-    so a single-place tie breaks on it (`profile_breadth`). A variable whose own profile raised a defect
-    (`ProfileGap.DEFECT`) is `facets.BreadthUnread.DEFECT`; any other variable without a
+    so a single-place tie breaks on it (`profile_breadth`). A variable whose profile raised a defect
+    (`ProfileGap.DEFECT`) is `facets.BreadthUnread.DEFECT`. Any other variable without a
     profile is left out and logged as a warning with its gap."""
 
     profiles: FacetProfileCache
@@ -587,7 +587,7 @@ class ProfileBreadth:
 def profile_breadth(profile: FacetProfile, *, coverage: CoverageIndex) -> SeriesCounts:
     """`profile.breadth` for one read: its counts, and the union of any set of facet ids a
     ranking joins, counted when the join forms and once per set. A role-bearing variable's
-    union comes from `coverage`'s donor and recipient pairs
+    union comes from `coverage`'s provider and recipient pairs
     (`CoverageIndex.union_series_count`), a subject-only variable's from the places each
     facet was read at (`FacetProfile.places_by_facet`)."""
 

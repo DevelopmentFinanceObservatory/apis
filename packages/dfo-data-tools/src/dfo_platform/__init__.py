@@ -1,7 +1,7 @@
 """FastAPI-free exports for shared HTTP contract types and helpers.
 
 App composition, capability versions, static responses, and configuration live
-in their own `dfo_platform` submodules.
+in their `dfo_platform` submodules.
 """
 
 from __future__ import annotations

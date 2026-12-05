@@ -1,4 +1,4 @@
-"""Query and graph-read types for StatVar member enumeration.
+"""Query and graph-read types for `StatVar` member enumeration.
 
 `FiveTuple` mirrors the five identity-shape fields. Missing fields mean absent
 arcs. `measured_property` anchors the reverse query. The frozen tuple also keys
@@ -82,7 +82,7 @@ class MemberArcReader(Protocol):
 
         `individual_probe_budget` limits follow-up reads for dcids unresolved after
         a batch retry. Unprobed dcids map to `None`. `None` probes all of them, so every
-        `None` entry is a single-dcid verdict that the node holds none of `properties`, as
+        `None` entry is a single-dcid verdict that the node has none of `properties`, as
         trusted as a read of that dcid alone."""
         ...
 
@@ -101,7 +101,7 @@ class CompleteArcReads(Protocol):
     """A `MemberArcReader` that knows which nodes it reads in full."""
 
     def arcs_complete(self, dcid: str) -> bool:
-        """Whether every read of `dcid`'s out-arcs returns each arc the node holds. A batch
+        """Whether every read of `dcid`'s out-arcs returns each arc the node has. A batch
         read of a live graph can drop an arc, so the walk re-reads a candidate it rejects for
         an absent arc. An absent arc in a complete read is a verdict, and the walk trusts it."""
         ...

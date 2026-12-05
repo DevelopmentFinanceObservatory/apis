@@ -5,15 +5,15 @@ retries inputs the builder recorded as failed:
     python -m graph_release.hold clear
     python -m graph_release.hold retry
 
-`set` points at a published release and holds it, so the builder leaves the
-pointer alone and raises no stale line. `clear` lifts the hold; the builder's
+`set` points at a published release and has it, so the builder leaves the
+pointer alone and does not raise any stale line. `clear` lifts the hold. The builder's
 next tick republishes the release its newest inputs built. `retry` drops the
 last failed inputs from the builder's state file, so the next tick builds them
 again, as after a transient fault recorded as a finding. All three act on
 `GRAPH_RELEASE_URI`, or on `--local-dir`, and take the builder's lease, so
 pruning cannot delete the release a hold names and no tick reads the state
 file half-written. All three refuse while a build holds the lease. `set` and
-`clear` also refuse, with nothing written, once too little of their own lease
+`clear` also refuse, with nothing written, once too little of their lease
 remains for the pointer write to finish inside it.
 """
 

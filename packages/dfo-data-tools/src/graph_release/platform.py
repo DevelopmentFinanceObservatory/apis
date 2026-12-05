@@ -1,6 +1,6 @@
 """`RawInputs` to the five platform parts, and their staging as part files.
 
-The platform parts copy Spanner, less what a live mixer read cannot see, and carry no DFO rule.
+The platform parts copy Spanner, less what a live mixer read cannot see, and have no DFO rule.
 `build_platform_parts` is pure: it applies stage one of `dc_graph.visible_arcs`, the edge
 closure and the authored rows, and refuses a snapshot the release format cannot hold.
 `stage_platform_parts` writes the parts through `graph_release.format.write_part`.
@@ -36,7 +36,7 @@ _DATASET_TYPE: Final[str] = "Dataset"
 
 class PlatformRefusal(Exception):
     """A snapshot the builder must not release. `code` names the fault with the gate's code for
-    it. A refusal raised for a step's own coded refusal carries that step's code in
+    it. A refusal raised for a step's coded refusal includes that step's code in
     `detail_code`, its offending rows in `rows` and the count of those `rows` leaves out in
     `omitted`, as `code_index.export.ExportRefused` gives them. Any other refusal leaves
     `detail_code` `None`, `rows` empty and `omitted` zero."""
@@ -82,17 +82,17 @@ def build_platform_parts(raw: RawInputs, *, authored: Authored) -> PlatformParts
     """The platform parts of `raw`, with `authored`'s rows added to `nodes` and `edges`.
 
     Raises `PlatformRefusal` with code `unsupported_observation_period` for a facet whose period
-    the mask does not count or a role-bearing series with a year outside the mask,
-    `popcount_mismatch` for a series whose mask words do not set one bit per distinct year inside
-    the mask or a role-bearing series with two observations in one year, `inconsistent_facet` for a facet whose series carry different facet JSON or a facet
-    whose JSON is null or lacks `provenance`, `unknown_facet` for a series whose facet was not
+    the mask does not count or a role-bearing indicator with a year outside the mask,
+    `popcount_mismatch` for an indicator whose mask words do not set one bit per distinct year inside
+    the mask or a role-bearing indicator with two observations in one year, `inconsistent_facet` for a facet whose indicator include different facet JSON or a facet
+    whose JSON is null or lacks `provenance`, `unknown_facet` for an indicator whose facet was not
     read, `authored_mismatch` for an authored node that Spanner holds, and `dangling_edge` for a
     kept edge whose subject or object has no `Node` row.
 
-    A role-bearing series is one of a variable declaring one or two `observationProperties`
-    roles, the population `graph_release.coverage` counts by the mask. Any other series may
-    carry years outside the mask and several observations in one year: its dates and
-    `observation_count` hold them, its mask does not.
+    A role-bearing indicator is one of a variable declaring one or two `observationProperties`
+    roles, the population `graph_release.coverage` counts by the mask. Any other indicator may
+    include years outside the mask and several observations in one year: its dates and
+    `observation_count` have them, its mask does not.
     """
     facets = _facets(raw.facets)
     _check_mask_years(raw.series_summary)
@@ -239,7 +239,7 @@ def _facets(raw: pa.Table) -> pa.Table:
 
 def _series(raw: pa.Table) -> pa.Table:
     """The summary in the `series` columns: dates parsed, the count unsigned, `entity3` left out
-    when no series has one."""
+    when no indicator has one."""
     columns = {
         name: raw[name]
         for name in ("variable_measured", "entity1", "extra_entities_id", "facet_id", "entity2")
@@ -256,7 +256,7 @@ def _series(raw: pa.Table) -> pa.Table:
 
 
 def _check_mask_years(raw: pa.Table) -> None:
-    """Refuses a series whose mask words' popcount differs from `mask_years`, the distinct years
+    """Refuses an indicator whose mask words' popcount differs from `mask_years`, the distinct years
     inside the mask that Spanner counted."""
     words = [
         raw[name].fill_null(pa.scalar(0, pa.int64())).to_numpy().view(np.uint64)
@@ -274,8 +274,8 @@ def _check_mask_years(raw: pa.Table) -> None:
 
 
 def _check_role_bearing_years(raw: pa.Table, edges: pa.Table) -> None:
-    """Refuses a series whose variable declares one or two `observationProperties` roles in
-    `edges` and whose mask does not hold every observation: one with a year outside the mask
+    """Refuses an indicator whose variable declares one or two `observationProperties` roles in
+    `edges` and whose mask does not have every observation: one with a year outside the mask
     (`outside_mask`), then one with two dates in one year (`observation_count` above
     `mask_years`)."""
     declared = edges.filter(

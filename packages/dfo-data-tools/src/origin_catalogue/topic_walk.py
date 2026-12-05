@@ -54,10 +54,10 @@ def walk_topics(
     `relevantVariable` and `member` arcs, batching each level across roots.
 
     Arc reads stay at `max_depth` whatever the root count, and duplicate
-    frontier dcids share a read. Each root keeps its own visited set, leaf
+    frontier dcids share a read. Each root keeps its visited set, leaf
     deduplication and `max_members` cap, and a root over the cap is dropped
     without affecting the others. `None` walks with no cap. With `admit`, a
-    leaf it rejects is neither kept nor counted toward the cap. Containers
+    leaf it rejects is neither kept nor counted towards the cap. Containers
     are walked whatever `admit` says.
 
     Returns each surviving root's leaves in discovery order, roots in input

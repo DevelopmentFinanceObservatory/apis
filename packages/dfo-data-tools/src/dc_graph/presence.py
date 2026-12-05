@@ -3,7 +3,7 @@
 A label or type read (`GraphClient.node_labels_batch`, `node_types_batch`) that the graph
 answers without a requested dcid, on the read and on its retry, has failed for that dcid. A
 display reader takes the dcids it did read and goes on. A presence check, which refuses a dcid
-the graph does not hold, runs its read inside `presence_checked()`, where the same omission
+the graph does not have, runs its read inside `presence_checked()`, where the same omission
 raises the client's read error, so a failed read reaches the caller as a failure."""
 
 from __future__ import annotations

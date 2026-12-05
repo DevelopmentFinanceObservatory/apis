@@ -9,8 +9,8 @@ and a definition longer than a served definition's 4096 characters is clipped to
 measure words are looked up in the indexes, so building a vocabulary costs the size of the
 caller's inputs.
 
-A description carries the vocabulary's `revision` in `built_from`. The revision hashes the
-inputs that decide the words (`vocabulary_revision`); no snapshot is kept behind it.
+A description includes the vocabulary's `revision` in `built_from`. The revision hashes the
+inputs that decide the words (`vocabulary_revision`). No snapshot is kept behind it.
 """
 
 from __future__ import annotations
@@ -51,8 +51,8 @@ class SourceDocumentFacts:
     """What a source's document says about the source today, as the caller read it.
 
     `publisher` is the dcid of the `Source` that publishes it
-    (`dc/s/OrganisationForEconomicCo-operationAndDevelopmentOecd`); a UN agency's provenance is
-    its own source (`undata/p/WHO`). `last_downloaded` is the date the DFO pipeline last
+    (`dc/s/OrganisationForEconomicCo-operationAndDevelopmentOecd`). A UN agency's provenance is
+    its source (`undata/p/WHO`). `last_downloaded` is the date the DFO pipeline last
     downloaded the source (`2026-10-08`) and `next_release` the publisher's next release
     (`2026-09`), each as the document writes it. Each is `None` when the document gives none.
     """
@@ -84,7 +84,7 @@ class Vocabulary:
     read-only copies of the caller's inputs and hold non-empty strings only. `labels` maps any
     other dcid (a place, an organisation, a variable, a source) to its current label, and
     `definitions` maps any other dcid to its current definition, read through `definition`.
-    `role_wording` holds the provider and recipient nouns of each flow family.
+    `role_wording` has the provider and recipient nouns of each flow family.
     `publishers` maps a `Source` dcid to the short name people cite it by ("OECD"). `sources`
     maps a source's provenance or dataset dcid to what its document says today.
     """
@@ -110,7 +110,7 @@ class Vocabulary:
 
     def definition(self, dcid: str) -> str | None:
         """The current definition of `dcid`: a code's index definition, then a measure
-        value's, then the caller's, else `None`. A code or measure value whose row carries
+        value's, then the caller's, else `None`. A code or measure value whose row includes
         no definition falls through to the caller's."""
         if (row := self.index.code_by_dcid(dcid)) is not None and (
             text := _definition(row.definition)

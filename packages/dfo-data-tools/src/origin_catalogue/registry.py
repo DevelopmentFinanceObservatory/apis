@@ -1,10 +1,10 @@
 """The registry of admitted upstream sources, shipped as package data.
 
-`data/registry.toml` holds one `[[base]]` entry per base Data Commons
+`data/registry.toml` has one `[[base]]` entry per base Data Commons
 `Source` node and one `[[un_system]]` entry per UN agency. On the UN deployment every agency sits
 under the single source `undata/s/UN`, so a UN entry names the agency
 provenance, which serves as its source, and the id segment its variables
-carry (`undata/<segment>/...`, `undata/topic/<segment>/...`). DFO needs no
+include (`undata/<segment>/...`, `undata/topic/<segment>/...`). DFO does not need
 entries: every provenance with rows in our Spanner is admitted.
 
 A base entry may exclude named provenances, each with a reason. An entry
@@ -12,23 +12,23 @@ whose `exclusions` key is absent has not been reviewed for overlap with DFO,
 and an empty list states that it has. No excluded provenance is admitted. A
 provenance `superseded_by_dfo` is an upstream copy of something DFO imports.
 A provenance `superseded_by_un_system` names its `successor`, the registered
-UN agency whose series replace it, and how one of its variable ids names
-the successor's: after `variable_prefix` a variable id holds its series
+UN agency whose indicator replace it, and how one of its variable ids names
+the successor's: after `variable_prefix` a variable id has its indicator
 code, then after `code_delimiter` its constraint pairs, separated by
 `pair_delimiter`, each a dimension and a value separated by
 `value_delimiter`. The successor agency's variable ids follow the same form
-after the agency's own prefix.
+after the agency's prefix.
 
-A UN entry may exclude series, each `superseded_by_dfo` and naming the DFO
-provenance that holds the data the series derives from. It may also declare facts of
-its own series that the UN graph does not state. `side` names the end of a one-way flow
-the series' place sits on: `provider` for finance a country provides, `recipient` for
-finance it receives. `measurement_qualifier` names the price basis of a series whose
+A UN entry may exclude indicator, each `superseded_by_dfo` and naming the DFO
+provenance that has the data the indicator derives from. It may also declare facts of
+its indicator that the UN graph does not state. `side` names the end of a one-way flow
+the indicator's place sits on: `provider` for finance a country provides, `recipient` for
+finance it receives. `measurement_qualifier` names the price basis of an indicator whose
 values are at constant prices, as a `measurementQualifier` value. An absent fact is
-undeclared, and an excluded series declares none.
+undeclared, and an excluded indicator declares none.
 
-A national source names its country. An
-entry may name a `scan_type`, the place type where its series sit, inside its
+A national source identifies its country. An
+entry may name a `scan_type`, the place type where its indicator sit, inside its
 country when it names one (the first subnational level, or deeper where the
 data is), anywhere otherwise (Eurostat's NUTS 2 regions). The catalogue job
 scans those places as well as every country, Earth and the regional
@@ -40,7 +40,7 @@ short forms users write that the catalogue's names do not already yield. Its
 Source, none written twice. Several refs make a collection that stands for all
 of them (`DAC` for the OECD's DAC tables and its Creditor Reporting System). No
 name is blank or written by two entries, ignoring case and extra whitespace. An
-alias name takes the place of any key the catalogue's own names derive from the
+alias name takes the place of any key the catalogue's names derive from the
 same words.
 
 The runtime image ships only the wheel, so the file loads through
@@ -152,14 +152,14 @@ class UnSupersededProvenance(_BaseExclusion):
 
     def variable_suffix(self, variable: str) -> str | None:
         """What follows `variable_prefix` in `variable`, or `None` for a
-        variable that does not start with it or holds nothing after it."""
+        variable that does not start with it or has nothing after it."""
         if not variable.startswith(self.variable_prefix):
             return None
         return variable[len(self.variable_prefix) :] or None
 
     def constraint_key(self, suffix: str) -> ConstraintKey:
-        """A variable id after its prefix, read as its series code and the
-        set of its constraint pairs. A pair holding no `value_delimiter` is
+        """A variable id after its prefix, read as its indicator code and the
+        set of its constraint pairs. A pair with no `value_delimiter` is
         kept whole as its dimension, with an empty value."""
         code, _, rest = suffix.partition(self.code_delimiter)
         pairs = frozenset(
@@ -231,7 +231,7 @@ class UnAgency(_Model):
 
     @property
     def id_prefix(self) -> str:
-        """The prefix of the agency's variable and series ids: `undata/<segment>/`."""
+        """The prefix of the agency's variable and indicator ids: `undata/<segment>/`."""
         return f"{UN_ID_PREFIX}{self.segment}/"
 
     @model_validator(mode="after")
@@ -345,7 +345,7 @@ class Registry(_Model):
         )
 
     def series_declarations(self) -> dict[str, SeriesDeclaration]:
-        """Each declared UN series' declaration, keyed by series."""
+        """Each declared UN indicator's declaration, keyed by indicator."""
         return {d.series: d for agency in self.un_system for d in agency.declarations}
 
     def scan_levels(self) -> dict[str, tuple[ScanLevel, ...]]:

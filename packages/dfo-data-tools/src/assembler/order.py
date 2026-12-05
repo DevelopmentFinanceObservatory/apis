@@ -1,16 +1,16 @@
-"""Draws a chart's series in the order an intent's `order` member asks for.
+"""Draws a chart's observation group in the order an intent's `order` member asks for.
 
 `order` is `{"by": "value", "direction": "descending" | "ascending", "period"?: <label>}`.
-The select stays a set; this module only reorders the series a draw has already resolved,
-bound and trimmed (`_leave_out`), so every consumer of the series reads one order.
+The select stays a set; this module only reorders the observation group a draw has already resolved,
+bound and trimmed (`_leave_out`), so every consumer of the observation group reads one order.
 
-A series is ranked by its value at one period: the stated `period` when a drawn series holds
-a value there, otherwise `ranking_period`. Series with no value at that period follow every
-valued series in either direction, and ties keep their incoming order, which is the order the
+an observation group is ranked by its value at one period: the stated `period` when a drawn observation group holds
+a value there, otherwise `ranking_period`. Observation group with no value at that period follow every
+valued observation group in either direction, and ties keep their incoming order, which is the order the
 select resolves to.
 
-`order` moves whole series: a table's rows keep their period order within a series. A table
-whose drawn series are in more than one unit has no common scale to rank on, so a write
+`order` moves whole observation group: a table's rows keep their period order within an observation group. A table
+whose drawn observation groups are in more than one unit has no common scale to rank on, so a write
 refuses its `order` and a render draws it unranked, in select order. `assembler.reply` reads
 the same rules over the payload to report what the draw did."""
 
@@ -34,9 +34,9 @@ _PERIOD_POINTER = "/order/period"
 
 
 def ranking_period(*, points_by_series: Sequence[Sequence[Mapping[str, object]]]) -> str | None:
-    """The latest period at which the most series hold a value, a tie in count going to the
-    later period. `None` when no series holds a value. Each entry of `points_by_series` is
-    one series' `{period, value?}` points, as a payload or a bound series holds them."""
+    """The latest period at which the most observation groups have a value, a tie in count going to the
+    later period. `None` when no observation group has a value. Each entry of `points_by_series` is
+    one observation group's `{period, value?}` points, as a payload or a bound observation group has them."""
     counts: dict[str, int] = {}
     for points in points_by_series:
         for period in _valued_periods(points):
@@ -49,7 +49,7 @@ def ranking_period(*, points_by_series: Sequence[Sequence[Mapping[str, object]]]
 def order_period(
     *, stated: str | None, points_by_series: Sequence[Sequence[Mapping[str, object]]]
 ) -> str | None:
-    """The period series are ranked at: `stated` when a series holds a value there,
+    """The period observation groups are ranked at: `stated` when an observation group has a value there,
     otherwise `ranking_period`. `assembler.reply` reports the same rule over the payload."""
     if stated is not None and any(stated in _valued_periods(points) for points in points_by_series):
         return stated
@@ -66,14 +66,14 @@ def order_series(
     relative_period: bool,
 ) -> tuple[tuple[ResolvedSeries, ...], tuple[BoundSeries, ...]]:
     """`series` and `bound_series`, reordered together by `intent["order"]`, or unchanged
-    when the intent has none. `refuses` is set for a write; a render never refuses on order.
-    It ranks at `ranking_period` when no drawn series holds its stated period, and leaves a
-    table whose series are in more than one unit in its incoming order.
+    when the intent has none. `refuses` is set for a write. A render never refuses on order.
+    It ranks at `ranking_period` when no drawn observation group has its stated period, and leaves a
+    table whose observation groups are in more than one unit in its incoming order.
     `relative_period` says the intent states a relative period.
 
     Raises:
-        BindingInvalid: a write whose table draws series of more than one unit
-            (`/order`), or whose stated `period` no drawn series holds or that sits beside
+        BindingInvalid: a write whose table draws observation group of more than one unit
+            (`/order`), or whose stated `period` no drawn observation group holds or that sits beside
             a relative period (`/order/period`).
     """
     order = cast("Mapping[str, object] | None", intent.get("order"))
@@ -129,9 +129,9 @@ def value_order(*, values: Sequence[float | None], descending: bool) -> list[int
 def units_differ(
     *, entries: Iterable[tuple[object, object]], frame_unit_keys: Mapping[str, object] | None
 ) -> bool:
-    """Whether `entries`, a `(series_id, payload_unit)` pair per series or table row, hold
-    more than one unit, compared by `unit_identity`: by each series' frame `unit` coordinate
-    where `frame_unit_keys` holds its id, so two units whose labels read alike are two units.
+    """Whether `entries`, a `(series_id, payload_unit)` pair per observation group or table row, hold
+    more than one unit, compared by `unit_identity`: by each observation group's frame `unit` coordinate
+    where `frame_unit_keys` has its id, so two units whose labels read alike are two units.
     A draw and `assembler.reply` both read this rule."""
     return len(units_by_identity(entries=entries, frame_unit_keys=frame_unit_keys)) > 1
 
@@ -148,7 +148,7 @@ def _value_at(one: BoundSeries, period: str) -> float | None:
 
 
 def _mixed_units(*, series: Sequence[ResolvedSeries], bound_series: Sequence[BoundSeries]) -> bool:
-    """`units_differ` over the drawn series and their frame `unit` coordinates."""
+    """`units_differ` over the drawn observation group and their frame `unit` coordinates."""
     frame_unit_keys = {
         resolved.id: dict(resolved.coordinates).get(UNIT_COLUMN)
         for resolved in series

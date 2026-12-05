@@ -59,7 +59,7 @@ class ColumnProfile:
     `"value"`, `"unit"`, `"facet"`, or `"status"`. `droppable` comes from
     `reshape.classify_columns`. `distinct` is the column's frame-wide
     distinct value count, `None` for `value` and `status`. `value` varies
-    by construction, and `status` carries no pivot or enrichment meaning.
+    by construction, and `status` has no pivot or enrichment meaning.
     """
 
     name: str
@@ -74,10 +74,10 @@ class EnrichmentCoverage:
     distinct refs in `column`. `entities` is the distinct ref count.
     `covered` is how many of those refs have `field`: for `party_kind`, a kind
     from the code index on the column's axis wherever every layout fills it, a
-    long download in each row's own dataset and a pivot over the datasets the
-    frame serves the ref from; the graph lookup for every other field.
+    long download in each row's dataset and a pivot over the datasets the
+    frame serves the ref from. The graph lookup for every other field.
     `missing` lists the refs without `field`, each paired with its label
-    from the same lookup call, empty when the graph carries no label for
+    from the same lookup call, empty when the graph has no label for
     that ref either. It is capped at `_MAX_NAMED_MISSING_REFS`, with
     `truncated` set when the cap cut the list.
     """
@@ -93,10 +93,10 @@ class EnrichmentCoverage:
 @dataclass(frozen=True)
 class PivotFeasibility:
     """Pivot facts for one `(index, columns)` pair of grain or role columns.
-    `duplicate_keys` flags repeated key pairs; `unique` also fails when
+    `duplicate_keys` flags repeated key pairs. `unique` also fails when
     distinct column values stringify to the same output name. `homogeneous`
     requires dropped non-droppable columns to be constant within each index.
-    `width` is one plus the distinct pivot-value count; `cells` is width times
+    `width` is one plus the distinct pivot-value count. `cells` is width times
     the distinct index count. `varying` lists other columns, excluding
     `value` and `status`, that differ inside duplicate-key groups, with their
     frame-wide distinct counts.
@@ -118,16 +118,16 @@ class OutputProfile:
     ordered pair of grain and role columns whose distinct count exceeds
     one. A column needs more than one distinct value to be a pivot
     candidate, since pivoting on a constant produces nothing useful.
-    `enrichments` carries one entry per `(role column, supported field)`
+    `enrichments` includes one entry per `(role column, supported field)`
     pair with `covered > 0`. A pair with zero coverage is omitted, except a
     graph field's in a profile whose graph read failed
     (`MeasuredProfile.unlabelled`), which lists each such pair at zero. A
     zero-row frame reports its columns with `rows: 0` and empty `pivots`
     and `enrichments`.
 
-    `stat_vars_within_trace` says whether every `stat_var` cell of the frame is a StatVar its
+    `stat_vars_within_trace` says whether every `stat_var` cell of the frame is a `StatVar` its
     trace resolved, as the build that measured it saw (`MeasuredProfile.labelled`). `None`
-    where the build was not given the trace's StatVars, on a frame with no `stat_var` column,
+    where the build was not given the trace's statistical variables, on a frame with no `stat_var` column,
     and on a profile stored before profiles recorded it, which `to_json` leaves without the
     key.
     """
@@ -200,9 +200,9 @@ class RoleRefs:
 @dataclass(frozen=True)
 class MeasuredProfile:
     """An output profile whose frame was read and whose role columns' graph fields were not
-    (`OutputProfileFold.measure`). It holds no frame byte, only the facts `OutputProfile` states
+    (`OutputProfileFold.measure`). It has no frame byte, only the facts `OutputProfile` states
     and each role column's distinct refs, so a holder that read the frame ends before the graph
-    read (`labelled`). `stat_vars` holds the frame's distinct `stat_var` cells, bare of their
+    read (`labelled`). `stat_vars` has the frame's distinct `stat_var` cells, bare of their
     `dcid:` prefix, `None` for a frame with no `stat_var` column."""
 
     rows: int
@@ -221,7 +221,7 @@ class MeasuredProfile:
     ) -> OutputProfile:
         """The profile, its role columns' graph fields read through `enrichment` in one lookup
         bounded by `deadline` (`EnrichmentLookup.lookup`) and their party kinds from `parties`,
-        stating whether every StatVar of the frame is one of `resolved_stat_vars`, the trace's,
+        stating whether every `StatVar` of the frame is one of `resolved_stat_vars`, the trace's,
         when they are given (`OutputProfile.stat_vars_within_trace`). It reads the graph and no
         frame."""
         refs = sorted({ref for role in self.role_refs for ref in role.refs})
@@ -302,7 +302,7 @@ def compute_output_profile_from_chunks(
 
     `role_columns` must exist in the first chunk, and every chunk must share
     its column order. The iterator must yield at least one chunk, including
-    for an empty result; pivot pairs follow that shared column order.
+    for an empty result. Pivot pairs follow that shared column order.
 
     `enrichment` reads the role columns' graph fields and `parties`, the code index's party
     rows (`CodeIndex.parties`), their party kinds.
@@ -383,7 +383,7 @@ class OutputProfileFold:
             else None
         )
 
-        # Candidate sources come from column kinds before distinct counts are known;
+        # Candidate sources come from column kinds before distinct counts are known.
         # pivot output uses candidates with multiple distinct values.
         self._candidate_sources = tuple(
             name
@@ -555,7 +555,7 @@ class OutputProfileFold:
         self, labels: Mapping[str, str]
     ) -> dict[str, EnrichmentCoverage | None]:
         """Each role column's `party_kind` coverage of the chunks `add` was given, as
-        `finish` counts it, `None` for a column whose parties take no kind. A missing ref is
+        `finish` counts it, `None` for a column whose parties do not take any kind. A missing ref is
         named by its label in `labels`, else by none. Raises `MaterialisationUsageError` when
         `add` was given no chunk."""
         self._check_started()
@@ -624,7 +624,7 @@ def _coded_chunk(
 ) -> pa.Table:
     """`chunk`'s `names` columns as int64 codes, each under `alias[name]`.
     `books[name]` maps each distinct cell to its code, so equal cells share a
-    code across chunks; a cell seen for the first time is added to its book.
+    code across chunks. A cell seen for the first time is added to its book.
     The table keeps `chunk`'s row count when `names` is empty.
     """
     if isinstance(chunk, Frame):
@@ -709,7 +709,7 @@ def _min_max(columns: Sequence[str]) -> list[tuple[str, Literal["min", "max"]]]:
 class _ConstantWithinGroups:
     """Finds the `targets` whose code varies inside some group of rows with
     equal `keys`, over every coded chunk added. Each chunk reduces to its
-    groups' minimum and maximum code per target; a target varies when those
+    groups' minimum and maximum code per target. A target varies when those
     differ in one chunk or, at `finish`, across chunks. A target that varies
     stops being tracked.
     """
@@ -756,7 +756,7 @@ class _ConstantWithinGroups:
 @dataclass
 class _KeyRepeats:
     """Whether a combination of `keys` codes occurs twice over every coded
-    chunk added. A chunk with a repeat settles it; otherwise each chunk keeps
+    chunk added. A chunk with a repeat settles it. Otherwise each chunk keeps
     its distinct combinations until `finish` checks them across chunks."""
 
     keys: tuple[str, ...]
@@ -876,12 +876,12 @@ def with_party_kind_coverage(
     parties: Mapping[str, PartyRow],
 ) -> OutputProfile:
     """`profile`, the profile of the frame `frame_chunks` yields, with each role column's
-    `party_kind` coverage counted again from `parties` by the mint's own fold
+    `party_kind` coverage counted again from `parties` by the mint's fold
     (`OutputProfileFold` with `party_kinds_only`), every other entry kept. A role column is one
     whose `ColumnProfile.kind` is `role`, taken in the profile's column order, the frame's, in
-    which a mint writes the entries. A recounted entry takes the place of the one it replaces;
+    which a mint writes the entries. A recounted entry takes the place of the one it replaces.
     a new one follows its column's graph fields, where a mint writes it, and a column whose
-    parties take no kind has none. A missing ref is named by the label another of the
+    parties do not take any kind has none. A missing ref is named by the label another of the
     profile's entries names it by, else by none: the graph is not read."""
     role_columns = [column.name for column in profile.columns if column.kind == "role"]
     fold = OutputProfileFold(role_columns=role_columns, parties=parties, party_kinds_only=True)
@@ -932,9 +932,9 @@ def _enrichment_coverage_for_column(
     unresolved: bool = False,
 ) -> tuple[EnrichmentCoverage, ...]:
     """The coverage of each of `fields` (`ENRICHMENT_FIELDS`) on `role_column`, whose cells
-    hold `refs_seen`: a graph field from `resolved`, the lookup shared across role columns,
-    and `party_kind` from `parties` on the column's own axis. A ref has `party_kind` where
-    every layout fills its cells: a long download, which reads each row for its own dataset
+    have `refs_seen`: a graph field from `resolved`, the lookup shared across role columns,
+    and `party_kind` from `parties` on the column's axis. A ref has `party_kind` where
+    every layout fills its cells: a long download, which reads each row for its dataset
     (`row_party_cell`), and a pivot, which reads the ref once over the datasets the frame
     serves it from (`pivot_party_cell`). `datasets` gives each ref's `provenance` cells,
     `None` where the frame has no such column or no party's kind depends on its dataset; each

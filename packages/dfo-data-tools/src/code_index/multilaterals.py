@@ -1,4 +1,4 @@
-"""Which parties are multilateral organisations, read from the code index, so Search (donors)
+"""Which parties are multilateral organisations, read from the code index, so Search (providers)
 and the mint (DAC2a destinations) classify a party the same way.
 
 A multilateral is an official party the graph types `Organization` (`PartyRow.types`) whose
@@ -65,7 +65,7 @@ def party_facts(
 def is_multilateral(
     row: PartyRow | None, *, parties: Mapping[str, PartyRow], datasets: Collection[str] = ()
 ) -> bool:
-    """Whether `row` is a multilateral where `datasets` publish it as a donor, on the origin
+    """Whether `row` is a multilateral where `datasets` publish it as a provider, on the origin
     axis (`party_facts`)."""
     return (
         row is not None

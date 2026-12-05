@@ -1,8 +1,8 @@
 """Layout, pointer and manifest of a published origin catalogue, without I/O.
 
-A catalogue lives under `<ORIGIN_CATALOGUE_URI>/format-<N>/`, laid out as
+A catalogue is under `<ORIGIN_CATALOGUE_URI>/format-<N>/`, laid out as
 the coverage index is: `current.json` names one immutable build directory,
-`versions/<build_id>/`, which holds the manifest and the tables it names.
+`versions/<build_id>/`, which has the manifest and the tables it names.
 """
 
 from __future__ import annotations
@@ -113,8 +113,8 @@ class UnCarryForward:
 class UnAgencyCounts:
     """One UN agency's part of the UN tables. `variables` counts every
     member variable of the agency, the excluded ones included, and equals
-    the UN deployment's own count for the agency's root group.
-    `excluded_series` counts the series its registry entry excludes and
+    the UN deployment's count for the agency's root group.
+    `excluded_series` counts the indicator its registry entry excludes and
     `excluded_variables` their member variables."""
 
     series: int
@@ -181,7 +181,7 @@ class WalkRequest(NamedTuple):
 class WalkSelection:
     """The walk requests whose pages a build reads (`origin_catalogue.walk_table`), and
     whether they come from a sweep that read every base family's request
-    (`sweep_complete`), which the next build of the same base tables carries."""
+    (`sweep_complete`), which the next build of the same base tables includes."""
 
     requests: tuple[WalkRequest, ...] = ()
     sweep_complete: bool = False
@@ -224,7 +224,7 @@ class CatalogueManifest:
     `files` maps each table's logical name to its path in the build directory,
     and `file_sha256` each logical name to the SHA-256 hex digest of that
     file's bytes, which the loader checks every file it reads against.
-    `un_carried_forward` is set when the build carries its UN rows and their
+    `un_carried_forward` is set when the build includes its UN rows and their
     entries' facts, refused places and UN tables from an earlier build, and
     `None` when it read them from the UN. `un_mirror` describes the UN tables, `arc_tables` the arc
     tables, `families` the family tables and `walk_pages` the walk pages, which `row_counts` and
@@ -326,7 +326,7 @@ class CatalogueManifest:
     @classmethod
     def from_json(cls, raw: bytes | str) -> CatalogueManifest:
         """Raises `ValueError` for a malformed manifest, `KeyError` naming a
-        missing field. `built_at` must carry a UTC offset."""
+        missing field. `built_at` must include a UTC offset."""
         payload = json.loads(raw)
         if not isinstance(payload, dict):
             raise ValueError(f"manifest is not a JSON object: {payload!r}")
