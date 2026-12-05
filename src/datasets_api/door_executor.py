@@ -8,8 +8,8 @@ module imports only the standard library, `dfo_platform`, `datasets_api.backgrou
 The work executor seats its jobs by caller class (`ClassSeats`): Studio may take every thread,
 outside and background callers together at most `outside` of them, and background callers at
 most `background`, only without waiting. A caller whose class has no free seat is refused at
-once or waits, as its door says, and a Studio job always finds a seat while the threads outside
-callers may hold leave one free.
+once or waits according to the door's policy. Studio can use any thread outside callers
+leave available.
 """
 
 from __future__ import annotations
@@ -72,8 +72,8 @@ class ClassSeats:
 
 @dataclass(frozen=True)
 class Seat:
-    """One job's hold on an executor's semaphore and, where the executor seats by class, on its
-    class's seat (`DoorExecutor.take_seat`)."""
+    """A job's semaphore permit and, where admission uses classes, its class seat
+    (`DoorExecutor.take_seat`)."""
 
     executor: DoorExecutor
     caller: CallerClass
@@ -160,8 +160,8 @@ class DoorExecutor:
 
         `on_done`, when given, is called once: when the job ends, from the executor future's
         done callback, or at once when the job is never submitted. A caller that stops
-        waiting, as on its deadline, leaves it to the job's end, so a hold the caller took for
-        the job lasts as long as the job runs.
+        waiting, for example at its deadline, leaves `on_done` to the job's end. This keeps
+        any reservation the caller made for the job active until it finishes.
         """
         entered = time.perf_counter()
         caller = caller_class()
@@ -243,7 +243,7 @@ class DoorExecutor:
 
         Run off the event loop. Acquired permits are released immediately, so
         the drain leaves the semaphore's capacity unchanged. Log the permits
-        still held when the budget expires. The caller closes its dependencies
+        still in use when the budget expires. The caller closes its dependencies
         anyway.
         """
         acquired = 0

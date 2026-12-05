@@ -567,7 +567,7 @@ def _off_side_refusal(
     Each such destination is one issue with the fix. The total spanning both sides names the
     population's total (`RolePopulation.total`) on the destination role. Any other, a
     multilateral agency or the DAC's total of them, names the component's table on the
-    provenance axis, which holds the provider's core contributions to it. The refusal points at
+    provenance axis, which contains the provider's core contributions to it. The refusal points at
     the destination role when every such destination is the spanning total, whose fix is
     there, and at the provenance facet otherwise."""
     key = exc.key
@@ -911,8 +911,8 @@ def resolve_definition_members(
 
     `role_keys` replaces the role keys of the identity's `entities` in the
     role-class election, for a caller whose scope binds other entities, and
-    `open_role_keys` replaces its `open_roles`. `None` elects under the
-    identity's own.
+    `open_role_keys` replaces its `open_roles`. A `None` override uses the corresponding
+    roles from the identity.
 
     A pinned arm resolves to one `StatVarShape`. A described arm widens
     hierarchical `value` and `set` slots to the self-inclusive subtree via
@@ -966,7 +966,7 @@ def resolve_definition_members(
     lacking a role its sibling includes answers as the aggregate over that role.
     `RoleSignatureIncompatible` reports a tie that election cannot break, between
     members whose role sets do not contain one another or whose fewest-role members
-    hold constraint keys the others lack, and takes precedence under a confirmed
+    include constraint keys the others lack, and takes precedence under a confirmed
     root, where an unverified candidate cannot remove a member.
 
     An unresolved denominator (`{"unresolved": true}`) matches a target with
@@ -982,7 +982,7 @@ def resolve_definition_members(
     (`StatVarShape.component`), with the union of their families. It raises
     `CompositeWindowUnsupported` for a `latest` window, and `CompositeUnservable` where a
     component resolves off the code index, from another table than its recipe names, or to a
-    member another component holds.
+    member of another component.
     """
     validate_identity_core(identity)
     components = composite_components(identity, code_index=code_index)

@@ -112,7 +112,7 @@ def _named(stat_var: str, names: Mapping[str, str]) -> str:
 
 
 def _document(role_columns: Sequence[str], rows: bytes) -> bytes:
-    """The JCS bytes of the digest document whose `rows` are `rows`: the rows' own JCS forms,
+    """The JCS bytes of the digest document whose `rows` are `rows`: the rows' JCS forms,
     in order, joined by `,`."""
     # JCS orders an object's keys by their UTF-16 code units: `columns`, `digest_version`,
     # `rows`.
