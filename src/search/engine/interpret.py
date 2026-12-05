@@ -1,7 +1,7 @@
 """Recall stage: graph-backed SV detection and entity resolution.
 
 Calls graph.detect_svs() for candidate SV dcids on the bare variable text, or takes the
-statistical variables a part's series code names in its place, and
+statistical variables a part's publisher code names instead, and
 entity_resolution.EntityResolver.resolve() for every entity name recall() was
 not handed a cached resolution for -- one call for the whole miss set,
 concurrent with detect_svs in the same gather.
@@ -164,9 +164,9 @@ def _without_stated_words(
     so "non-bilateral" has no stated word. `None` when `text` contains none, or nothing else.
 
     The graph's text search matches a variable's name. "Bilateral ODA" returns the DAC1
-    series whose names hold "bilateral" and none of the CRS or DAC2a series, which state
+    indicators whose names include "bilateral" and none of the CRS or DAC2a indicators, which state
     the word of every row without naming it, so those tables never become candidates.
-    "Multilateral ODA" does not return any DAC2a series either, though DAC2a's provider
+    "Multilateral ODA" does not return any DAC2a indicators either, though DAC2a's provider
     `DACMultilaterals` is what the word names (`DatasetDeclaration.party_words`)."""
     stated = {
         word.word for dataset in index.datasets.values() for word in dataset.stated_words
@@ -192,7 +192,7 @@ def _states_a_word(
 ) -> bool:
     """Whether the index row of `dcid` (`CodeIndex.statvar_by_dcid`) belongs to a dataset
     that states one of `words` of the row's measured property, or names a party for one of
-    them that is also among `party_words` (`DatasetDeclaration.party_words`). A series the
+    them that is also among `party_words` (`DatasetDeclaration.party_words`). An indicator the
     index has no row for states nothing."""
     row = index.statvar_by_dcid(dcid)
     return row is not None and any(
@@ -211,8 +211,8 @@ def _states_a_word(
 
 
 def _pooled(first: Detection, second: Detection, joins: Callable[[str], bool]) -> Detection:
-    """`first` with the series of `second` that `joins` admits by the dcid each stands as
-    (`stand_in`). `candidates` and `hits` each have a series once, a recalled row before a
+    """`first` with the indicators of `second` that `joins` admits by the dcid each stands as
+    (`stand_in`). `candidates` and `hits` each have an indicator once, a recalled row before a
     rival-family row (`DetectedSV.rival`) and then at its higher score, in descending
     score. A rival-family row of `second` does not join. A `hits` of `None` reads as that
     detection's `candidates` and stays `None` only when both are.
@@ -259,7 +259,7 @@ async def _detect(
     family that reads a code `variable` names where no recalled family of its five-tuple
     reads it (`_with_reading_families`). When `text` has a word some declared dataset
     states, or one of `party_words` (`_without_stated_words`), the graph is searched
-    concurrently on the text without it, and the series of the datasets that state or name
+    concurrently on the text without it, and the indicators of the datasets that state or name
     a party for a removed word join the pool (`_states_a_word`, `_pooled`). A failure of
     either search raises. `variable` is read off the event loop while the graph searches
     (`_code_phrases`)."""
@@ -342,7 +342,7 @@ async def detect_measure(graph: EngineGraphClient, text: str, *, variable: str) 
 
 def _member_detection(members: Sequence[str]) -> Detection:
     """`members` as a detection whose hits the request's catalogue admits (`cut_hits`),
-    standing as `detect_svs` stands its own (`stand_candidates`), with no UN candidate."""
+    with supersession resolved by `stand_candidates` as in `detect_svs`, and an empty UN leg."""
     catalogue = current_catalogue()
     pool = [
         DetectedSV(dcid=dcid, score=1.0, type_of="StatisticalVariable", sentence=None)
@@ -380,14 +380,14 @@ async def recall(
     scores except Topic candidates. Results remain unconfirmed until the
     materialise stage reads the graph.
 
-    A text holding a word some declared dataset states is also searched without it, for
-    the series of the tables that state the word (`_detect`), and so is one holding a word
+    A text containing a word some declared dataset states is also searched without it, for
+    the indicators of the tables that state the word (`_detect`), and so is one containing a word
     of `party_words`, the words that name a party on an axis the request leaves unnamed
-    (`region.place_roles.stated_party_words`), for the series of the tables that declare it.
+    (`region.place_roles.stated_party_words`), for the indicators of the tables that declare it.
     A family of a recalled five-tuple that reads a code of `variable` no recalled family
     there reads joins the pool (`_with_reading_families`).
 
-    `members` are the statistical variables a part's series code names (`search.engine.source_code`).
+    `members` are the statistical variables a part's publisher code names (`search.engine.source_code`).
     They are the candidates, each at score 1.0 and admitted by the request's catalogue as a
     resolve's hits are, and neither resolver is asked, so the part has no UN candidate.
 

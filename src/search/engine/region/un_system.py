@@ -4,13 +4,13 @@ A UN observation read names places. The UN System Data Commons front door refuse
 them, and the origin client answers those empty and notes them in the caller's
 `recording_un_blocked_places` record. A UN read that fails inside a read also naming our
 variables joins the record as an `UnReadFailure` while our part serves. Each read that binds
-a record reports what it holds with this warning, so neither reads as no data.
+a record reports its contents with this warning, so neither reads as no data.
 
 The warning's `params` have the refused place dcids (`places`), the variables of the
 failed reads (`variables`) and their graph names (`variable_labels`), so a client tells the two
 apart and names the variables without reading the message. The names come from the members of
-the Specs the emitter holds (`member_labels`); the warning does not make any read, since the UN reads
-it reports have just failed.
+the Specs listed by the emitter (`member_labels`); the warning does not make any read, since the UN reads
+it reports have failed.
 
 On a region's answer the warning includes an `entity_unavailable` departure naming the refused
 places the answer names as subjects, when every `StatVar` the answer reads is a UN one. Those
@@ -43,7 +43,7 @@ from search.models import Spec, Warning
 _SUBJECT_ROLE: Final = "observationAbout"
 
 
-# The labels an emitter holding no Spec passes. Every variable is named `""`.
+# The labels an emitter passes when it has no Spec. Every variable is named `""`.
 NO_LABELS: Final[Mapping[str, str]] = MappingProxyType({})
 
 
@@ -102,7 +102,7 @@ def refused_places(warning: Warning) -> frozenset[str]:
 
 
 def with_un_unavailable_warning(result: RegionResult, record: UnBlockedPlaces) -> RegionResult:
-    """`result` with the warning for what `record` holds, when it holds anything, its
+    """`result` with the warning for the contents of `record`, when it has any, its
     variables named by the members of `result`'s Specs, and the `entity_unavailable`
     departure on the refused places its answer names (`refused_places_fact`)."""
     specs = result.specs or result.flagged_match or ()
@@ -124,9 +124,9 @@ def refused_places_fact(
 ) -> DepartureFact | None:
     """`entity_unavailable` on the `refused` places the subject role of an answer showing
     `specs` names: its Spec, every reading of a candidates answer, or the flagged match of a
-    no-data one. UN series bind places as subjects, so the subject role is the one role. A
+    no-data one. UN indicators bind places as subjects, so the subject role is the one role. A
     group on that role is asked in `entity_words`. `None` when the answer names none of
-    them, or reads a `StatVar` outside the UN, which may hold values there."""
+    them, or reads a `StatVar` outside the UN, which may contain values there."""
     if not refused or not specs or not all(_reads_only_un(spec) for spec in specs):
         return None
     facts = unavailable_entity_facts(

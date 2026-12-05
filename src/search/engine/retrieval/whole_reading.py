@@ -43,7 +43,7 @@ class WholeReading:
     the total's label (`total_label`), or the set's phrase. `whole_of` is the classes of party the
     population covers, sorted: the total's marker's, or the union of the set members'. A
     containing total (`region.whole_totals.containing_reading`) covers no class: `whole_of`
-    is empty and `group_id` names the membership registry's group the total holds.
+    is empty and `group_id` names the membership registry group represented by that total.
     """
 
     axis: RoleAxis
@@ -55,7 +55,7 @@ class WholeReading:
 
     def named_group(self) -> NamedGroup:
         """The group a Spec includes for the side (`spec_build.role_entity_groups`): a single
-        total names itself as the role's total and has no members of its own, so a role
+        total names itself as the role's total and has no members, so a role
         binding it is no named set of members. A set's members are the role's entities."""
         return NamedGroup(
             label=self.label,
@@ -69,7 +69,7 @@ class WholeReading:
 
 @dataclass(frozen=True, slots=True)
 class YearsAsked:
-    """The years a whole-total marker must hold over, `first` to `last`. `trailing` is the
+    """The years a whole-total marker must cover, `first` to `last`. `trailing` is the
     span counted back from now ("the last N years") whose years are those its newest year may
     lie in (`extract.DateRequest.judged`), and None for a plain range. `first_read` is the
     first year such a span's read lists (`scope_window.first_read_year`), where the range it
@@ -95,10 +95,10 @@ def _within(marker: WholeMarker, years: YearsAsked | None) -> bool:
     open end, `latest` or no period at all can reach a year the composition check behind the
     window never read.
 
-    A span counted back from now settles its years only once the answer's series are read
+    A span counted back from now settles its years only once the answer's observations are read
     (`region.trailing.settle_trailing`), after the reading has chosen what binds, so its
-    check is provisional: the marker must hold over the N years ending at the earlier of the
-    span's last year and the marker's own, starting no earlier than the first year the read
+    check is provisional: the marker must cover the N years ending at the earlier of the
+    span's last year and the marker's final year, starting no earlier than the first year the read
     lists (`YearsAsked.first_read`), the range the answer settles on when its data reach the
     dataset's last published year (`extract.TrailingSpan.settled`, the rule the answer
     settles by), and that year must lie in the years the span's newest year may lie in. The Spec the answer builds then reads its
@@ -144,8 +144,8 @@ def whole_reading(
 
 def whole_population(dcids: Collection[str], *, datasets: Sequence[str]) -> WholeReading | None:
     """The whole population `dcids` stand for in every one of `datasets` over whatever years
-    their markers hold (`whole_reading` with no years check), or `None`: the reading of a side
-    a request names as one whole population alone, which the Spec reads again over its own
+    their markers cover (`whole_reading` with no years check), or `None`: the reading of a side
+    a request names as one whole population alone, which the Spec reads again over the identity's
     window (`spec_build.answer_identity`)."""
     return _reading(dcids, datasets=datasets, within=lambda _marker: True)
 
@@ -212,8 +212,8 @@ def identity_whole_groups(identity: BaseIdentity) -> dict[str, NamedGroup]:
     roles it posts a whole group or no group on, so both label such a role alike, a span
     counted back from now included. An identity naming every member of a whole total set
     reads as that set on a resubmit that posts no group on the role, since the identity does
-    not include the request's words. "official donors" beside "private donors" answers two
-    named parties, and a resubmit of its identity reads "all donors including private"."""
+    not include the request's words. `"official donors"` beside `"private donors"` answers two
+    named parties, and a resubmit of its identity reads `"all donors including private"`."""
     dataset = identity_dataset(identity)
     if dataset is None:
         return {}
@@ -237,8 +237,8 @@ def unread_whole_group(group: NamedGroup, dcids: Collection[str]) -> NamedGroup 
 
 def plain_whole_set(dcids: Collection[str]) -> NamedGroup | None:
     """The plain named set of a role binding exactly the members of one whole total set,
-    labelled by the set's phrase, with no whole reading ("all donors including private" in
-    a year a member's marker does not hold), or `None` for any other parties. It names no
+    labelled by the set's phrase, with no whole reading (`"all donors including private"` in
+    a year not covered by a member's marker), or `None` for any other parties. It names no
     graph node and no total, so a resubmit reads a group it is posted back with, which
     posts neither, through this rule."""
     members = frozenset(dcids)

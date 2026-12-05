@@ -6,7 +6,7 @@ stamps (`PartMemoScope`). A hit binds its relaunch closures over this request's 
 (`promote_relaunch.bind_relaunches`). Candidate entries
 promote each candidate under the same request semaphore. A placeholder that includes the
 form of a refusal the reads decided resolves it again beside the parsed fan-out, in a
-fan-out of its own under a model that refuses every call, to the request deadline; one
+separate fan-out under a model that refuses every call, to the request deadline; one
 that includes a choice refusal's form and facts builds it with no read. Any other builds a
 stub `RegionResult` without graph or LLM calls (`placeholder_replay`). Parsed entries use
 one shared fan-out. Only that entry kind calls the LLM, once per entry to bind it.
@@ -32,12 +32,12 @@ Otherwise the lowest-index exception propagates. Resolution outcomes remain 200 
 Timeouts and infrastructure errors fail the request with 504 or 5xx. Timeouts never
 return placeholder no-data. On parsed-fan-out timeout, an already-completed promote
 `EngineInputError` takes precedence. Pending promotes are ignored so the deadline
-holds.
+applies.
 
 Identity and candidate promotes elect their members as the Datasets mint does. A member
 walk whose first page truncates without proof reads the whole filtered set under a
 deadline `resubmit_full_read_timeout_s` (90 s) from request start, and the promote's later
-phases share it. The wait for promotes is bound by that deadline, since a promote's own
+phases share it. The wait for promotes is bound by that deadline, since the promote's
 reads end at `params.deadline` (45 s) unless its walk ran the full read. The trailing
 stream runs to the latest `RegionResult.reads_deadline` among the parts, so it keeps the
 request deadline unless a promote ran the full read. A composite entry's component reads run
@@ -78,8 +78,8 @@ A part whose answer stands on less than a later request may read
 
 An identity entry's part keeps the entry's origin while the identity it answers is one of
 that origin's offers, the spec_ids the origin includes (`PartOrigin.offers`,
-`sources.wire.keeps_origin`), as after a source click. Any other edit makes the part its
-own origin, including the excluded datasets, exclusions, measure kinds and latest window of
+`sources.wire.keeps_origin`), as after a source click. Any other edit resets the part's
+origin, including the excluded datasets, exclusions, measure kinds and latest window of
 the `asked` the entry echoes (`_part_origin`). The decision mints nothing and is applied
 after the part memo lookup, outside the memo's key. A definite part then reads its
 question's record (`PartAsked.question`) back onto its region (`asked.restored_question`),
@@ -212,7 +212,7 @@ def full_read_deadline_for(deadline: float) -> float:
 class _Promoted:
     """An identity entry's promote: the scope its scope entries compiled to, the identity it
     answers, the table identity it read, the part memo key it stores
-    under, the region, which the part memo held when `stored`, the ms `_served_entry`
+    under, the region, which the part memo cached when `stored`, the ms `_served_entry`
     took."""
 
     scope: PartScope | None
@@ -275,7 +275,7 @@ def _with_asked_warnings(
     if region.status != "definite" or asked is None:
         return region
     spec = region.specs[0]
-    # A warning the door raised again on its own is stated once.
+    # A warning repeated by the door is stated once.
     warned = [w for w in restated_warnings(spec, asked) if w not in region.warnings]
     return dataclasses.replace(
         region,
@@ -344,7 +344,7 @@ def _as_composite(
     `composite_answer.settled_composite` reads inline. The slot-options, place-options and
     preview probes of the table identity it read are dropped, so none launches and no table
     option event streams under the composite's spec_id. The closure reads the composite's
-    identity alone, so a region the part memo held answers with one too."""
+    identity alone, so a region cached by the part memo answers with one too."""
     assert region.spec.definition.identity == identity, "the resubmit minted another Spec"
     return dataclasses.replace(
         region,
@@ -571,9 +571,8 @@ def _with_confirmed_sets(
 
 
 def _placeholder_region(entry: ResubmitPlaceholderEntry, index: int) -> RegionResult:
-    """Build a no-data or unsupported stub region inline with zero graph and LLM calls,
-    stating the warnings and the restatement the entry includes, the restated part's own,
-    and no entity refs (`RegionResult.refs_unread`)."""
+    """Build a no-data or unsupported region from the entry's warnings and restatement.
+    Use no graph or LLM calls and leave entity refs unread (`RegionResult.refs_unread`)."""
     warnings = tuple(entry.warnings)
     if entry.status == "no_data":
         assert entry.reason is not None, (
@@ -963,7 +962,7 @@ async def handle(
                 )
         except TimeoutError:
             # An already-completed promote refusal takes precedence. Pending
-            # promotes remain unconsulted so the parsed deadline holds.
+            # promotes remain unconsulted so the parsed deadline applies.
             refusal = _first_completed_refusal(promote_tasks)
             if refusal is not None:
                 raise refusal from None

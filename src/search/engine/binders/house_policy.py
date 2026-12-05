@@ -39,8 +39,7 @@ The seven policies run in order, each over the survivors of the one before:
    house default for the kind of question. An opt-in table is its dataset, so the
    imputed multilateral sectors family fits no house default. A basis the wanted dataset
    does not publish leaves none of its shapes standing, so the policy keeps the shapes of
-   the dataset that does. A recipient's grant equivalents are the CRS's. The bind's own
-   step runs every policy but this one: the move to the wanted dataset is decided once,
+   the dataset that does. A recipient's grant equivalents are the CRS's. The bind step defers this policy: the move to the wanted dataset is decided once,
    after the election, by the step that keeps this policy's shapes
    (`phase_rank_bind._house_dataset_step`).
 7. `data_at_places`: a shape with data at the named places.
@@ -54,7 +53,7 @@ the binder narrows the pool on that axis only to a value the phrase names outrig
 
 The policies choose only among the pool shapes that have every constraint the binder
 recognised on its pick (`apply_house_policies`'s `holds`), so a policy never trades a value
-the phrase names for a convention. The pick has its own.
+the phrase names for a convention. The pick always qualifies.
 
 A policy judges only the candidates in its domain, the shapes its convention compares, and
 keeps every other one. It narrows only when some, not all, of its domain fit it, and does
@@ -214,9 +213,8 @@ def chooses_on(
     *,
     policies: Sequence[PolicyName] = POLICY_ORDER,
 ) -> bool:
-    """Whether one of `policies`, run over `facts` alone (`apply_policy`), keeps fewer of
-    their values on the shape-kind measure axis `axis` than they hold, so the policy rather
-    than the phrase decides between them there."""
+    """Whether one of `policies`, run over `facts` alone (`apply_policy`), reduces the set of values on the shape-kind
+    measure axis `axis`. The policy can then decide between those values."""
     read = attrgetter(_AXIS_FACTS[axis])
     held = {read(f) for f in facts}
     return len(held) > 1 and any(
@@ -376,7 +374,7 @@ def _netting(shapes: Sequence[ShapeFacts], ctx: Context) -> list[int]:
 
 def differ_on_basis(a: ShapeFacts, b: ShapeFacts) -> str | None:
     """The basis measure axis (`MeasureAxis.role`) whose ``prefer`` ranks `a` against `b`:
-    the two hold different values of the axis, declared measure values that ``prefer``
+    the two have different values on that axis, declared measure values that ``prefer``
     does not both list, and agree on every other fact but data at the places. None when
     there is no such axis. Two values ``prefer`` lists are a convention's to choose
     between (`amount_vs_ge`)."""
@@ -518,9 +516,8 @@ def apply_house_policies(
     `facts` covers every pool shape (`shape_facts`), `chosen` is the binder's pick, and
     `ratings` the binder's per-index rating of the pool when it does not give any election
     probability. `holds` says, per pool shape, whether it has every constraint the binder
-    recognised on `chosen`. The policies run over `chosen` and the shapes that hold, and
-    set the rest aside. A pool shape `holds` leaves out does not hold, and None contains them
-    all. The choice states the facts of the pool shapes among `reported`, and as fired the
+    recognised on `chosen`. Run the policies on `chosen` and shapes with `holds[index]` true. An absent key
+    excludes the shape, and `holds=None` admits the full pool. The choice states the facts of the pool shapes among `reported`, and as fired the
     policies that set one of them aside. Every pool shape when `reported` is None. Raises
     `ValueError` when `chosen` or a pool shape's facts are missing.
     """

@@ -8,7 +8,7 @@ identities use the mint's graph walk, through the enumerator every surface share
 (`statvar_members.shared_enumerator`), with registry-defined absent readings: a first
 page that truncates without proof reads the whole filtered set up to
 `settings().resubmit_subject_ceiling` subjects, as the mint and a resubmit do. A family
-holding a row the index lists outside its code systems, as IDS families do, is elected
+with a row the index lists outside its code systems, as IDS families do, is elected
 from the index in place of the walk (`code_index.members.listed_group`), as the mint
 elects it.
 
@@ -104,8 +104,7 @@ def _absent_readings() -> Mapping[str, AbsentReading]:
 
 
 def _member_five_tuple(shape: IdentityShapeSchema) -> MemberFiveTuple:
-    """`shape`'s five schema members, translated into `statvar_members`'
-    own `FiveTuple` -- a field-for-field mirror by construction
+    """`shape`'s five schema members, translated into `statvar_members.FiveTuple`, a field-for-field mirror
     (`statvar_members`'s package docstring), so this is a retag, never
     a re-derivation. The `measurement_denominator` sub-union unpacks the
     same way `retrieval.bound_values.synthetic_shape_for_identity` unpacks
@@ -128,8 +127,7 @@ def _member_five_tuple(shape: IdentityShapeSchema) -> MemberFiveTuple:
 def _member_slot_bindings(slots: Sequence[IdentitySlot]) -> dict[str, SlotBinding]:
     """`identity.slots`, retagged into `statvar_members`'s `SlotBinding`
     triad -- the identical value/set/unbound states `IdentitySlot.binding`
-    already includes, just reshaped from the wire's tagged-object form into
-    `enumerate_members`'s tuple form.
+    includes, converted from wire objects to tuples for `enumerate_members`.
 
     `IdentityBindingExact` has no arm here: `engine.identity_edit
     .validate_edited_identity` (run by `options/resolve.py` ahead of this
@@ -230,12 +228,11 @@ def options_population(
     Raises:
         EngineInputError: the population is empty and, for a non-index
             enumeration, its candidate page read in full
-            (`code="population_empty"`, 422 -- a new Search-own code; see
+            (`code="population_empty"`, 422 -- a Search code; see
             this module's docstring for the registry-lag note), a
             non-index enumeration exceeds the shared enumerator's member cap or passes
             the subject ceiling
-            (`code="scope_too_broad"`, 422, mirroring `options/surface.py`'s
-            own use of that code for the same "too broad to enumerate"
+            (`code="scope_too_broad"`, 422, mirroring `options/surface.py`'s use of that code for the same "too broad to enumerate"
             shape), the elected members disagree on declared entity roles on
             either source (`code="role_signature_incompatible"`,
             422, mirroring `options/resolve.py`'s use of that code), or a

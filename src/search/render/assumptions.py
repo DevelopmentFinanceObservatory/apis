@@ -15,7 +15,7 @@ corrected, with no graph or model call:
 - a flow role no request word asked for, read across every entity on it with data
   ("every provider", "every creditor"): one the engine's role scope default filled
   (`resolved.scope` on that axis), whatever its member count, or one the heading states
-  with no entity of its own. An axis the identity binds in `entities` or lists in
+  with no entity. An axis the identity binds in `entities` or lists in
   `open_roles`, that an operation runs over (`"top 5 donors"`), or that the request's words
   asked every member of (`"all donors"`), is asked;
 - the place scope of a request that named no place (`resolved.scope` on
@@ -23,10 +23,10 @@ corrected, with no graph or model call:
   country", "every place").
 
 A `dataset_resubmit` identity entry posts every slot bound and may echo the part's list
-back. Its part states the echoed items that still hold, matched by kind and binding and
-worded from the rebuilt Spec. A declared default holds while the echoed value dcids
+back. Its part states the echoed items that still apply, matched by kind and binding and
+worded from the rebuilt Spec. A declared default applies while the echoed value dcids
 (`Assumption.refs`) are exactly the values its slot's default fixes on the rebuilt Spec, so
-flow 60 alone does not hold on a slot binding ODA as flows 10 and 60. A name correction holds while the Spec still binds
+flow 60 alone does not match a slot binding ODA as flows 10 and 60. A name correction applies while the Spec still binds
 its entity on the echoed role, worded from the Spec with the typed words the echo includes
 (`Assumption.asked`), since the resubmit posts them nowhere else. An entry with no echo states the open roles and
 place scope the answer reads and no declared default, since it binds every slot.
@@ -97,7 +97,7 @@ def assumptions_for(
     the names the request's door corrected (`RegionResult.name_corrections`). Each states
     a `name_corrected` item while `spec` binds its entity.
     ``own_spec`` is the Spec the part's request resolved to before a same-shape merge
-    gave it `spec`, None when `spec` is its own. A merge ranks the group's slot provenance
+    gave it `spec`, None when `spec` is the original. A merge ranks the group's slot provenance
     (`same_shape._merge_slot_filter_properties`), so a slot one member's request left open
     and another's named reads `text_recognized` on the merged Spec. The declared defaults
     are read from ``own_spec``. Each states the values its slot fixed there that the same
@@ -107,12 +107,12 @@ def assumptions_for(
     part's operations, each asking the flow axis it runs over. Neither states an open role.
 
     ``echo`` is the list a `dataset_resubmit` identity entry posts back, None when it posts
-    none. With an echo, the result is the echoed items that still hold for `spec`, each with
-    its words read from `spec`. A declared default holds while the echoed `refs` equal the
-    values its slot's default fixes (`_defaulted_values`), and states those refs. An open role holds while `spec` still reads it open
+    none. With an echo, the result is the echoed items that still apply for `spec`, each with
+    its words read from `spec`. A declared default applies while the echoed `refs` equal the
+    values its slot's default fixes (`_defaulted_values`), and states those refs. An open role remains while `spec` still reads it as open
     on the echoed axis, and the place scope while `spec` still names no place. An item the
     echo lacks is left out, since the posted identity or its edit asked for it, so an empty
-    echo states none. A name correction holds while `spec` binds its echoed ref on the
+    echo states none. A name correction applies while `spec` binds its echoed ref on the
     echoed role, reworded with the typed words it includes (`Assumption.asked`), the one
     record of them.
     With no echo, the result is every item `spec` yields."""
@@ -151,7 +151,7 @@ def assumptions_for(
 
 
 def _echo_key(item: Assumption) -> tuple[str, str, frozenset[str]]:
-    """What an echoed item shares with one the answer yields while it still holds: its kind,
+    """What an echoed item shares with one the answer yields while it still applies: its kind,
     its binding and its values. Its words are read from the answer. A `name_corrected`
     item matches the entity the answer binds under the same key, read off the Spec's
     entities rather than any item the answer yields (`_held_name_corrections`)."""
@@ -193,7 +193,7 @@ def _held_name_corrections(spec: Spec, echo: Sequence[Assumption]) -> list[Assum
 def _name_corrected(entity: ResolvedEntity, *, asked: str) -> Assumption | None:
     """The `name_corrected` assumption of `entity` read for the typed words ``asked``, bound
     on its role and worded '"Germny" read as Germany' from the entity's label. None when the
-    words would pass the bound of `Assumption.text`: they are the request's own, and the
+    words would pass the bound of `Assumption.text`: they are the request's, and the
     parsed door refuses an entity text past `request._PARSED_MAX_ENTITY_TEXT_CHARS`, well
     under it."""
     text = f'"{asked}" read as {_entity_label(entity)}'
@@ -241,7 +241,7 @@ def _declared_default(slot_filter: ResolvedFilter, *, refs: set[str]) -> Assumpt
 
 
 def common_assumptions(lists: Sequence[Sequence[Assumption]]) -> list[Assumption]:
-    """The items every one of `lists` holds alike, compared on the whole item, in the first
+    """The items every one of `lists` has in common, compared on the whole item, in the first
     one's order: what a candidates part assumed whichever reading is chosen, from each
     shown reading's list (`CandidatesPart.reading_assumptions`). [] when there are no
     lists."""
@@ -279,7 +279,7 @@ def _open_roles(
     """An `open_role` assumption for each flow role the heading states that no request word
     asked for, in the heading's role order: the role the role scope default filled
     (`resolved.scope` on a flow axis), named or counted ("to Norway", "to 2 recipients"),
-    and a role stated with no entity of its own ("from 164 providers", "owed to all
+    and a role stated with no entity ("from 164 providers", "owed to all
     creditors"). A role is asked when the identity binds it in `entities`, or when
     `search.models.asked_open_axes` contains it: the identity lists it in `open_roles`, it is
     in ``asked_axes``, or one of ``operations`` runs over it. The noun is the role's in the

@@ -137,7 +137,7 @@ class MeasureNoun:
     the flow type whose short name it includes ("ODA"). ``named_axes`` are the how axes
     whose shared value the noun's text names, as its code-index entry declares
     (`MeasurePartitionLabel.named_values`: "imputed multilateral ODA" names
-    `DAC2aAidType106`). Neither holds anything for a graph name, whose values
+    `DAC2aAidType106`). Neither names a value for a graph name, whose values
     `how_values` reads in its text. ``states`` are the refs the noun's token states
     besides its slot (`_noun_states`).
     """
@@ -295,7 +295,7 @@ def heading_for(
     (`identity_pinned_properties`) state no how clause. The byline states the
     measurement method the identity binds (`_bound_method_text`), and a unit converted to
     constant prices whose prices deflated it (`UnitConversion.deflation_basis`). It states
-    the latest-year label where the request asked for the latest year (`_asks_latest`).
+    the latest-year label when the request specifies the latest year (`_asks_latest`).
     """
     resolved = spec.resolved
     plan = heading_from_parts(
@@ -342,8 +342,8 @@ NO_STATED_METHOD = "no stated method"
 def _bound_method_text(spec: Spec) -> str | None:
     """The measurement method the identity binds, as the byline states it, or None when
     it binds none. A null ref reads `NO_STATED_METHOD`. A ref, or a set whose served
-    series share one method, reads the served facet's label (`ResolvedFacet.label`). A
-    set the series serve per series, and a ref the facets do not label, read each bound
+    observations share one method, reads the served facet's label (`ResolvedFacet.label`). A
+    set with per-variable values, or a ref the facets do not label, reads each bound
     ref's humanised dcid (`_humanize_ref`), joined."""
     binding = (spec.definition.identity.facets or {}).get("measurementMethod")
     if binding is None:
@@ -406,7 +406,7 @@ def _unit_request(spec: Spec) -> IdentityUnitRequest | None:
 
 
 def _national_currency(spec: Spec) -> IdentityCurrencyRole | None:
-    """The role whose entities' own currency the identity's unit binds, when it binds one."""
+    """The role whose entities' currency the identity's unit binds, when it binds one."""
     unit_binding = (spec.definition.identity.facets or {}).get("unit")
     if isinstance(unit_binding, IdentityFacetValueNationalCurrency):
         return unit_binding.national_currency
@@ -460,9 +460,9 @@ def heading_from_parts(
     each shared flow type's short name, else a graph name (`_resolve_noun`). The how axes
     the noun states (`MeasureNoun.consumed_axes`) are silent. Beside a label or authored
     noun, open axes whose members agree on one value restrict nothing and are silent too.
-    With a graph name those values describe the series ("female fertility rate", "person
-    ... with income") and speak. A bound how value speaks whatever the slot's observed
-    options hold. Those options are a door's sample, the recalled members on a first
+    With a graph name those values describe the indicator ("female fertility rate", "person
+    ... with income") and affect the heading. A bound how value restricts the answer to
+    values allowed by the slot's observed options. Those options are a door's sample, the recalled members on a first
     answer and the posted members on a resubmit, so a value read as restricting nothing
     on one door would speak on the other. A unit that changes the magnitude follows the
     noun (`_unit_heading_phrase`). A currency and other units stay out. ``unit_request`` is
@@ -484,7 +484,7 @@ def heading_from_parts(
     and open roles unstated. ``keep_how_properties`` preserves sibling-distinguishing
     constraints that a `StatVar` name or a single value would fold away.
     ``pinned_properties`` names the slots the identity's five-tuple pins, whose one value
-    tells no member apart: they and their open-axis facts are silent.
+    cannot distinguish members: they and their open-axis facts are silent.
     ``open_axis_facts`` supplies the served members' shared values. ``axis_declarations``
     maps property dcids to code-index names in declaration order. ``measure_label_axes``
     are the partition axes the measure label states, and ``measure_label_named_values``
@@ -1044,8 +1044,8 @@ def _byline_unit(
     entity's currency (``national_currency``) whose served facets name no one currency
     ("current national currency"). Other units are stated by
     the heading when they change the magnitude (`_unit_heading_phrase`) or needed by no
-    reader. A unit whose series disagree (``per_series``) reads nothing. The price basis
-    is the unit request's, else the one the unit facet says the data states
+    reader. A variable-level unit selection whose entries disagree (``per_series``) reads nothing.
+    The price basis is the unit request's, else the one the unit facet reports as stated in the data
     (`ResolvedFacet.stated_prices`), with the base year and chaining of a unit the
     registry prices (`price_basis`). A currency unit no fact prices reads as its currency
     alone ("US dollars"). A unit request's constant prices also name

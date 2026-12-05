@@ -312,7 +312,7 @@ NO_ROLE_NAMES: AxisRoleNames = MappingProxyType({})
 
 
 def _role_noun(axis: EntityRoleKey, role_names: AxisRoleNames) -> str:
-    """The noun of the role `role_names` holds on `axis`, the one its frame column is named
+    """The noun of the role `role_names` uses on `axis`, the one its frame column is named
     by (`dfo_platform.columns.role_noun`), such as "agency" for `financingExtender`, or the
     axis's generic noun where `role_names` has no role on it."""
     role = role_names.get(axis)
@@ -378,7 +378,7 @@ def role_scope_defaulted_message(
     role_names: AxisRoleNames = NO_ROLE_NAMES,
 ) -> str:
     """Build the defaulted-scope warning on open `axis` with member count and any bound
-    opposite-role entities, naming each axis by the noun of the role `role_names` holds on
+    opposite-role entities, naming each axis by the noun of the role `role_names` uses on
     it (`axis_role_names`), the noun its frame column is named by.
 
     `member_count` is how many members of the open axis the materialised read plan serves
@@ -425,7 +425,7 @@ def role_scope_defaulted_message_for_axis(
     axis: EntityRoleKey, role_names: AxisRoleNames = NO_ROLE_NAMES
 ) -> str:
     """Build the unqualified warning for an open axis, named by the noun of the role
-    `role_names` holds on it.
+    `role_names` uses on it.
 
     This path has no discovered scope or member count.
     """
@@ -500,7 +500,7 @@ def role_scope_defaulted_warnings(
                 )
             )
         if mat.also_defaulted_axis is not None and mat.also_defaulted_axis not in unnamed_wholes:
-            # Both flow axes were unbound. The axis above is the one actually
+            # Both flow axes were unbound. The axis above is the one
             # discovered, and this companion axis defaulted right alongside it.
             warnings.append(
                 role_scope_defaulted_warning(
@@ -598,7 +598,7 @@ def carrier_flag_warnings(
     role_names: AxisRoleNames = NO_ROLE_NAMES,
 ) -> list[Warning]:
     """Build one warning per true carrier flag, the open origin's named by the noun of the
-    role `role_names` holds on it.
+    role `role_names` uses on it.
 
     Candidate callers fold flags across alternatives before calling. A warning describes
     the answer even when several candidates include the same condition.
@@ -1169,7 +1169,7 @@ class SuggestionRead:
     place: PlaceContext
     member_facts: Mapping[str, MemberFacts] | None
     # Whether the suggestion is minted as a composite (`reading.decide_read_scope`), whose
-    # rows are its components', not the table this read holds.
+    # rows are its components', not the table this read contains.
     composite: bool = False
     # The suggestion's warnings, keyed to its spec_id (`reading.ReadScope.warnings`).
     warnings: tuple[Warning, ...] = ()
@@ -1213,8 +1213,8 @@ def _walked_relaxations(
 ) -> list[_WalkedRelaxation | None]:
     """The shape each relaxed query answers with, in order: `ctx.shape_draft` narrowed to the
     family the mint's walk settles for that query (`elected_role_class_shape`), as the
-    relaxed query's first answer narrows its own. The answer's shape has the family its
-    own bindings walked, which a relaxed binding widens. Every relaxation is walked, side by
+    relaxed query's first answer narrows the query. The answer's shape has the family its
+    bindings traversed, which a relaxed binding widens. Every relaxation is walked, side by
     side, so the no-data path waits for one walk however many relaxations there are, and
     the caller then probes them in order. A walk that settles
     nothing leaves the shape's members to answer and marks the relaxation `unverified`, as
@@ -1268,7 +1268,7 @@ def _relaxations_presence(
     topped up, in one presence read (`place.read_default_presence`), with what each relaxation's
     resolve, its shape under its relaxed bindings, reads at its scope and `ctx.presence` lacks
     (`TakerStatVars.covered`). A walk can widen a relaxation's family past the members the request's
-    read covered, and a relaxed binding can widen a held family's served members. The read consults
+    read covered, and a relaxed binding can widen a family's served members. The read consults
     the members each relaxation's resolve serves (`TakerStatVars.served`), whose scopes its
     suggestion's reading takes, and probes the rest. Off a default scope, or with every member
     covered and none it consults unsettled (`ConsultedPresence.lacks`), `ctx.presence` itself. A
@@ -1702,13 +1702,13 @@ def _suggest_nearest_real(
     through that `ConsultedPresence`, so a countries fallback this request alone took that
     shapes a suggestion keeps the answer out of the response cache.
 
-    Runs synchronously on the no-observations path. Every relaxation first walks its own
+    Runs synchronously on the no-observations path. Every relaxation first walks its
     members with `role_class_walks`, all in one round, as the relaxed query's first answer
     does (`_walked_relaxations`), and is then probed in query order, in `place`, the
     original answer's place context, until `n_max` suggestions are found. With `unsettled`,
     the original answer's places before its place sets settled, each relaxation settles
-    them on its read (`_relaxation_place`), so it binds a set's node where its own
-    statistical variables contain data there. A role-bearing shape confirms it against coverage at the
+    them from its read (`_relaxation_place`). It binds a set's node when the relaxed
+    shape has data at that node. A role-bearing shape confirms it against coverage at the
     context's probe places (else its observation destination) and origins; a standard shape resolves it through
     `standard.standard_resolve` over the context's entities and probe places, or `presence`
     on a default scope. The request's presence read covers every recalled member, so the

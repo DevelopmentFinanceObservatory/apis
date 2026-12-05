@@ -1,5 +1,5 @@
-"""Counts what DFO holds, globally and at each country, from one origin
-catalogue build and one coverage index build.
+"""Global and country counts from one origin catalogue build and one coverage
+index build.
 
 - Indicators (global only): the statistical variables search can serve, meaning the
   origin catalogue's base variables, its DFO variables, the coverage
@@ -9,7 +9,7 @@ catalogue build and one coverage index build.
 - Datasets (global only): distinct source-index entries (`entry_ref`) over
   the admitted provenances.
 - Publishers: distinct `ProvenanceRow.source.ref` over the admitted
-  provenances. At a country, the sources of the base provenances holding a
+  provenances. At a country, the sources of the base provenances with a
   variable there (`CatalogueTables.provenance_places`) and of the coverage
   facets with a row naming it.
 - Countries: `country/` dcids with a base variable's place bit set, or named
@@ -17,8 +17,7 @@ catalogue build and one coverage index build.
 - Aid: providers, recipients and years over the coverage rows on a facet of a
   declared dataset (`CodeIndex.datasets`). A variable that declares one
   role does not add any entity on the role it lacks. A party the code index declares
-  a total of other parties (`CodeIndex.parties`) is no provider or recipient of
-  its own. At a country, the providers to it, the recipients of its aid,
+  a total of other parties (`CodeIndex.parties`) does not count as a provider or recipient. At a country, the providers to it, the recipients of its aid,
   and the years of either.
 - Origin split (`Counts.by_origin`, global only): one group per origin, and
   a provenance belongs to the group of its `ProvenanceRow.data_commons`. The
@@ -30,7 +29,7 @@ catalogue build and one coverage index build.
   `un_variables.parquet`, the UN provenances and the coverage variables
   search serves on a facet of one of them. With the UN origin off it admits
   no UN provenance and contains nothing. A coverage variable therefore follows
-  the origin of its facet's provenance. Something more than one group holds,
+  the origin of its facet's provenance. An item in several groups,
   such as a publisher with a dfo and a base provenance, counts in each, so
   the split can exceed the global figure. The provenance ids of each group
   are kept beside the counts (`CatalogueCounts.provenances`). The global
@@ -97,8 +96,8 @@ class _BaseByCountry:
 
 @dataclass(frozen=True, slots=True)
 class _CoverageByCountry:
-    """What the coverage rows naming each country, as provider or recipient,
-    hold. `overlap` counts the variables that are also base variables with data
+    """Counts from coverage rows that name a country as provider or recipient.
+    `overlap` counts the variables that are also base variables with data
     there.
     `aid_donors` counts the providers of aid to the country and
     `aid_recipients` the recipients of its aid."""
@@ -329,8 +328,7 @@ def _variables_by_country(
 
 def _base_by_country(catalogue: CatalogueSnapshot, source_of: Mapping[str, str]) -> _BaseByCountry:
     """Each country's base variable count, from one pass over the variable
-    table, and the sources of the base provenances holding a variable
-    there, from the provenance place bitsets."""
+    table, and the sources of the base provenances with a variable there, from the provenance place bitsets."""
     tables = catalogue.tables
     index = {
         place: bit

@@ -87,129 +87,129 @@ class SummedCode:
 class DepartureFact:
     """One way a part's answer differs from its request, for code.
 
-    `asked` is what the request named, in its wording. `shown` is what the answer
-    shows instead, when the engine contains it as text. Either is `None` when there is
-    nothing to state.
+        `asked` is what the request named, in its wording. `shown` is what the answer
+        shows instead, when the engine contains it as text. Either is `None` when there is
+        nothing to state.
 
-    The remaining fields are set by the codes named on each, and are `None` (or `False`)
-    on every other code:
+        The remaining fields are set by the codes named on each, and are `None` (or `False`)
+        on every other code:
 
-    - `verb` (`operation_not_applied`): the operation the request named.
-    - `party_reason` (`organisation_read_as_party`): why the answer reads the organisation
-      as a party (`PartyReason`); `shown` then names, for `named_source`, the other sources
-      the request named that list it as a party, in the request's words.
-    - `over` (`breakdown_not_applied`, `direction_discarded`, `direction_inferred`,
-      `whole_total_read`): the flow axis the request broke the answer down by, named the
-      place on, the axis the answer reads a place named without a direction on, or the side
-      the answer reads as its whole population.
-    - `read_by` (`direction_inferred`): why the answer reads the place on `over`.
-    - `listed_by` (`direction_inferred`): where `read_by` is `declaration`, the name of the
-      dataset that lists the place among its providers, which the text names and which
-      need not be the dataset the answer reads. The departure's `shown` stays `None`.
-    - `entities` (`entity_unavailable`, `whole_total_read`): the names of the entities the
-      data has no values for, in the answer's entity order; or, for a whole population
-      read as a union of totals, the names of those totals.
-    - `sets` (`entity_unavailable`): on a role that binds the members of sets the request
-      named beside other places, each set with the members the data has no values for.
-      `entities` then names only the places the request named one by one.
-    - `group`, `group_size` and `group_dcid` (`entity_unavailable`,
-      `group_read_as_members`): the label, the member count and the node's dcid
-      (`EntityGroup.ref`) of the group the request named for the role, when
-      it named one; `asked` is then the request's words for the group, `None` on a
-      door that contains none.
-    - `group` (`whole_total_read`): the label of the whole population the side reads
-      (`EntityGroup.label`); `asked` is the request's words for it, `None` when the
-      request named nothing on the side or its door has no words.
-    - `whole_of` (`whole_total_read`): the classes of party the population covers
-      (`EntityGroup.whole_of`).
-    - `side_classes` (`whole_total_read`): the classes of party, totals aside, the answer's
-      dataset holds on the side (`EntityGroup.side_classes`).
-    - `inferred` (`whole_total_read`): the request named nothing on the side, so the answer
-      read it whole. False on a door that has no words of the request (a resubmit).
-    - `members_in_words` (`whole_total_read`): the part's door asks for a side's members in
-      the question's words (`"for each donor"`), as the raw-text door does, where the other doors
-      post `open_roles`.
-    - `shown`, `over` and `whole_of` (`whole_total_unpublished`): the name of the dataset
-      that publishes no total of the whole population the request named, the side it
-      leaves unnamed, and the classes of party the dataset holds there; `asked` is the
-      request's words for the population.
-    - `excluded` (`group_read_as_members`): the labels of the residuals the total of the
-      group counts beside its members ("Africa, unallocated by country (DAC)"), which the
-      members leave out, in the code index's order. Empty for a group no total holds.
-    - `included` (`group_read_as_members`): the labels of the residuals the role binds
-      beside the members, where the part sums the group with them (`scope.region`), in the
-      answer's entity order.
-    - `parties`, `sources` and `party_noun` (`group_read_as_members`): for a group read
-      through its `parentEntity` closure, a country a dataset publishes through its agencies
-      ("the UK" on IATI), the names of the parties the role binds in the answer's entity
-      order, the labels of the datasets that publish them on the role's axis, and the noun of
-      the role those datasets declare there ("agency"). `shown` then joins the parties' names.
-      Empty, and `None`, for a group read as its members.
-    - `sum_differs` (`group_read_as_members`): a dataset the answer serves publishes, on the
-      role's flow axis, its figure for the group, which can differ from one built from its
-      members (`PartyRow.sums_members` false).
-    - `members` (`member_unavailable`): the labels of the variables the answer's one group
-      leaves out, in member order; `asked` joins them and `shown` names the source the
-      answer reads.
-    - `unit` (`member_unavailable`): the name of the unit the answer reads, as its served
-      series include it, when they include one.
-    - `sources` (`entity_unavailable`): the names of sources that hold values for the
-      entities but that Search does not read, because the origin registry withholds them.
-    - `latest_years` (`entity_unavailable`): on a `latest` request, the first and last
-      years of the latest period the answer serves (`ResolvedSpec.coverage.window`), in
-      which the data has no values for the entities.
-    - `readings` (`closest_match`): the part shows several readings in place of the
-      measure asked, each a measure the data holds.
-    - `requested_years` (`year_unavailable`): the requested first and last years, either
-      open.
-    - `data_years` (`year_unavailable`): the first and last years the data holds.
-    - `converted_years` and `limited_by` (`year_unavailable`): on an answer a unit request
-      converts over fewer years than the data holds, the first and last years the
-      conversion covers, and the table that leaves the rest out (exchange rates or
-      deflators). `data_years` is then the years the data serves before the conversion.
-    - `covered_years` and `limited_by` (`year_unavailable`): on an answer a scope option
-      the request's words asked for serves over fewer years than asked
-      (`OptionAvailability.status` partial), the runs of years the option covers, and what
-      leaves the rest out: the imputed multilateral line of the inclusive provider scope,
-      or the published total a provider option reads. None when the option's reason names
-      neither. `shown` is the run the answer serves.
-    - `limited_by` `whole_total`, `over` and `whole_of` (`year_unavailable`): on an answer
-      that lists the members of a side because the source's total of the side, covering the
-      `whole_of` classes, has no point in the requested years, though the members do.
-      `data_years` is then the years the total holds.
-    - `limited_by` `passed_over` (`year_unavailable`): on an answer to a span counted back
-      from now that shows fewer years than the span counts, since a range reaching further
-      back would elect a different member; `shown` is the years it shows, and `data_years`
-      the years with data when its newest year lies over `trailing_stale_years` before
-      now, else `None`.
-    - `omitted_years` (`year_unavailable`): on an answer a constant-price unit request
-      converts, each entity whose rows a missing deflator leaves out, by name, with the
-      years it leaves out and the years it keeps, in the order the text names them.
-      `omitted_unnamed` counts the entities it leaves out that no held name covers, and
-      `omission_undecided` marks an answer whose conversion may leave out rows when the
-      loaded tables cannot say whose. It names no entity.
-    - `some_series` (`modelled_values`): only some of the served series are modelled.
-    - `projected_years` (`modelled_values`): on an answer whose window opted in to
-      projections, the first and last projected years it serves; `sources` then names the
-      sources projecting them, by display name, empty when none has one.
-    - `limits` (`scope_limited`): the values a no-data check covered that the request did
-      not name, each as the code index names it.
-    - `values` (`measure_not_applied`): when `asked` is `None`, what the answer does not
-      apply: on a door that has no words (a resubmit) the names of the posted values, and
-      for a dropped value no name exists for its slot's words ("a requested gender
-      value"); on an answer from a dataset defaulted to after the default's last year, the
-      measure the default datasets read, with `shown` the measure the answer shows.
-    - `left_out` (`measure_not_applied`): `asked` is the request's words for something it
-      asked to leave out ("excluding humanitarian aid"), which the answer does not.
-    - `summed`, `code_noun` and `absent` (`codes_summed`): the codes of a bound parent whose
-      data the answer sums, in the parent's declared order; the noun of their code system
-      ("transaction type"), and the child the parent's name means when the data contains none
-      of it (`DeclaredParent.named_for`), else `None`. `shown` joins the summed names.
-    - `recipient` (`core_contribution_read`): what the multilateral recipient `shown` names
-      is, which the text words its numbers by.
-    - `defaulted_from` and `last_year` (`dataset_defaulted`): the labels of the datasets the
-      part reads by default, and the last year they publish at any place, before the start
-      of the years asked. `shown` is the label of the dataset that answers.
+        - `verb` (`operation_not_applied`): the operation the request named.
+        - `party_reason` (`organisation_read_as_party`): why the answer reads the organisation
+          as a party (`PartyReason`); `shown` then names, for `named_source`, the other sources
+          the request named that list it as a party, in the request's words.
+        - `over` (`breakdown_not_applied`, `direction_discarded`, `direction_inferred`,
+          `whole_total_read`): the flow axis the request broke the answer down by, named the
+          place on, the axis the answer reads a place named without a direction on, or the side
+          the answer reads as its whole population.
+        - `read_by` (`direction_inferred`): why the answer reads the place on `over`.
+        - `listed_by` (`direction_inferred`): where `read_by` is `declaration`, the name of the
+          dataset that lists the place among its providers, which the text names and which
+          need not be the dataset the answer reads. The departure's `shown` stays `None`.
+        - `entities` (`entity_unavailable`, `whole_total_read`): the names of the entities the
+          data has no values for, in the answer's entity order; or, for a whole population
+          read as a union of totals, the names of those totals.
+        - `sets` (`entity_unavailable`): on a role that binds the members of sets the request
+          named beside other places, each set with the members the data has no values for.
+          `entities` then names only the places the request named one by one.
+        - `group`, `group_size` and `group_dcid` (`entity_unavailable`,
+          `group_read_as_members`): the label, the member count and the node's dcid
+          (`EntityGroup.ref`) of the group the request named for the role, when
+          it named one; `asked` is then the request's words for the group, `None` on a
+          door that contains none.
+        - `group` (`whole_total_read`): the label of the whole population the side reads
+          (`EntityGroup.label`); `asked` is the request's words for it, `None` when the
+          request named nothing on the side or its door has no words.
+        - `whole_of` (`whole_total_read`): the classes of party the population covers
+          (`EntityGroup.whole_of`).
+        - `side_classes` (`whole_total_read`): the classes of party, totals aside, the answer's
+    dataset covers on the side (`EntityGroup.side_classes`).
+        - `inferred` (`whole_total_read`): the request named nothing on the side, so the answer
+          read it whole. False on a door that has no words of the request (a resubmit).
+        - `members_in_words` (`whole_total_read`): the part's door asks for a side's members in
+          the question's words (`"for each donor"`), as the raw-text door does, where the other doors
+          post `open_roles`.
+        - `shown`, `over` and `whole_of` (`whole_total_unpublished`): the name of the dataset
+          that publishes no total of the whole population the request named, the side it
+    leaves unnamed, and the classes of party the dataset covers there; `asked` is the
+          request's words for the population.
+        - `excluded` (`group_read_as_members`): the labels of the residuals the total of the
+          group counts beside its members ("Africa, unallocated by country (DAC)"), which the
+    members leave out, in the code index's order. Empty for a group with no total.
+        - `included` (`group_read_as_members`): the labels of the residuals the role binds
+          beside the members, where the part sums the group with them (`scope.region`), in the
+          answer's entity order.
+        - `parties`, `sources` and `party_noun` (`group_read_as_members`): for a group read
+          through its `parentEntity` closure, a country a dataset publishes through its agencies
+          ("the UK" on IATI), the names of the parties the role binds in the answer's entity
+          order, the labels of the datasets that publish them on the role's axis, and the noun of
+          the role those datasets declare there ("agency"). `shown` then joins the parties' names.
+          Empty, and `None`, for a group read as its members.
+        - `sum_differs` (`group_read_as_members`): a dataset the answer serves publishes, on the
+          role's flow axis, its figure for the group, which can differ from one built from its
+          members (`PartyRow.sums_members` false).
+        - `members` (`member_unavailable`): the labels of the variables the answer's one group
+          leaves out, in member order; `asked` joins them and `shown` names the source the
+          answer reads.
+        - `unit` (`member_unavailable`): the name of the unit the answer reads, as its served
+    indicators include it, when they include one.
+    - `sources` (`entity_unavailable`): the names of sources that provide values for the
+          entities but that Search does not read, because the origin registry withholds them.
+        - `latest_years` (`entity_unavailable`): on a `latest` request, the first and last
+          years of the latest period the answer serves (`ResolvedSpec.coverage.window`), in
+          which the data has no values for the entities.
+        - `readings` (`closest_match`): the part shows several readings in place of the
+    measure asked, each a measure present in the data.
+        - `requested_years` (`year_unavailable`): the requested first and last years, either
+          open.
+    - `data_years` (`year_unavailable`): the first and last years represented in the data.
+        - `converted_years` and `limited_by` (`year_unavailable`): on an answer a unit request
+    converts over fewer years than the data covers, the first and last years the
+          conversion covers, and the table that leaves the rest out (exchange rates or
+          deflators). `data_years` is then the years the data serves before the conversion.
+        - `covered_years` and `limited_by` (`year_unavailable`): on an answer a scope option
+          the request's words asked for serves over fewer years than asked
+          (`OptionAvailability.status` partial), the runs of years the option covers, and what
+          leaves the rest out: the imputed multilateral line of the inclusive provider scope,
+          or the published total a provider option reads. None when the option's reason names
+          neither. `shown` is the run the answer serves.
+        - `limited_by` `whole_total`, `over` and `whole_of` (`year_unavailable`): on an answer
+          that lists the members of a side because the source's total of the side, covering the
+          `whole_of` classes, has no point in the requested years, though the members do.
+    `data_years` is then the years covered by the total.
+        - `limited_by` `passed_over` (`year_unavailable`): on an answer to a span counted back
+          from now that shows fewer years than the span counts, since a range reaching further
+          back would elect a different member; `shown` is the years it shows, and `data_years`
+          the years with data when its newest year lies over `trailing_stale_years` before
+          now, else `None`.
+        - `omitted_years` (`year_unavailable`): on an answer a constant-price unit request
+          converts, each entity whose rows a missing deflator leaves out, by name, with the
+          years it leaves out and the years it keeps, in the order the text names them.
+    `omitted_unnamed` counts the entities it leaves out that no named entity covers, and
+          `omission_undecided` marks an answer whose conversion may leave out rows when the
+          loaded tables cannot say whose. It names no entity.
+    - `some_series` (`modelled_values`): only some of the served indicators are modelled.
+        - `projected_years` (`modelled_values`): on an answer whose window opted in to
+          projections, the first and last projected years it serves; `sources` then names the
+          sources projecting them, by display name, empty when none has one.
+        - `limits` (`scope_limited`): the values a no-data check covered that the request did
+          not name, each as the code index names it.
+        - `values` (`measure_not_applied`): when `asked` is `None`, what the answer does not
+          apply: on a door that has no words (a resubmit) the names of the posted values, and
+          for a dropped value no name exists for its slot's words ("a requested gender
+          value"); on an answer from a dataset defaulted to after the default's last year, the
+          measure the default datasets read, with `shown` the measure the answer shows.
+        - `left_out` (`measure_not_applied`): `asked` is the request's words for something it
+          asked to leave out ("excluding humanitarian aid"), which the answer does not.
+        - `summed`, `code_noun` and `absent` (`codes_summed`): the codes of a bound parent whose
+          data the answer sums, in the parent's declared order; the noun of their code system
+          ("transaction type"), and the child the parent's name means when the data contains none
+          of it (`DeclaredParent.named_for`), else `None`. `shown` joins the summed names.
+        - `recipient` (`core_contribution_read`): what the multilateral recipient `shown` names
+          is, which the text words its numbers by.
+        - `defaulted_from` and `last_year` (`dataset_defaulted`): the labels of the datasets the
+          part reads by default, and the last year they publish at any place, before the start
+          of the years asked. `shown` is the label of the dataset that answers.
     """
 
     code: DepartureCode

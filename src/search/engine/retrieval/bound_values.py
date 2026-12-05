@@ -3308,7 +3308,7 @@ class MembershipAuthority(StrEnum):
     A settled authority (`AUTHORITATIVE`, `PROVEN`) means the members are the ones the
     Datasets mint resolves for the same identity, seeded on a first answer with the members
     Search recalled. An unsettled one (`SAMPLED`, `FAILED`) means Search answers from the
-    members it holds, which the mint may not serve.
+    available members, which the mint may omit.
     """
 
     AUTHORITATIVE = "authoritative"

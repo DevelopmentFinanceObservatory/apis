@@ -1,7 +1,7 @@
 """The provider and recipient axes: a flow side as the part names it, its total, or its members.
 
 A part that names parties on a flow side offers `<axis>:named`, the parties as posted, which
-the part holds, each total that can stand for the side's whole as `<axis>:<dcid>`, and
+the part selects, each total that can stand for the side's whole as `<axis>:<dcid>`, and
 `<axis>:members`, the side summed over its members (`summed_members`), stated as an open
 role. The side's whole (`AxisTable.whole`) is the first of these the part's table
 publishes:
@@ -20,11 +20,11 @@ Where the code index marks two totals whole, the side declares no whole
 years, so it is unavailable (`part_outside_whole`) where the part names a party outside
 that group: DAC1's DAC countries' total has no non-DAC provider and no multilateral. The
 totals the code index marks whole are then offered beside it. A published total is
-otherwise available where the coverage snapshot the table is read from has a series of
-the part's variables at it beside the other side's places (`series_held`). Unavailable
+otherwise available where the coverage snapshot records observations for the part's
+variables at that total beside the other side's places (`series_held`). Unavailable
 (`option_not_covered`) where it contains none or no variable is elected there, and
 (`coverage_unknown`) where the snapshot cannot say. A side the part leaves open or names
-only by its whole already is whole: its one option is the one it holds, so a whole request
+only by its whole already is whole: its one option is the one it selects, so a whole request
 refuses `part_is_whole`. A side the dataset publishes no party on is absent. The recipient
 side also offers its dataset's total of both sides (`BilateralSource.spanning`, DAC2a's "All
 Recipients, Total"), outside the whole's alternatives, for a provider whole that rebinds the
@@ -188,7 +188,7 @@ def _table(axis: ScopeAxis, base: BaseIdentity, facts: ScopeFacts) -> AxisTable 
 def _whole_already(
     axis: ScopeAxis, key: str, named: list[str], spanning: Option | None
 ) -> AxisTable:
-    """The table of a side the part names by its whole, or leaves open: the option it holds,
+    """The table of a side the part names by its whole, or leaves open: the option selected,
     which is the whole, so a whole request on the side refuses `part_is_whole`, and the
     dataset's total of both sides (`_spanning`) where it is another, which a provider whole
     rebinds the side to (`AxisTable.whole_rebind`)."""
@@ -287,11 +287,11 @@ def _containing(dataset: str, flow: RoleAxis) -> str | None:
 def _outside(
     named: Sequence[str], total: str, window: IdentityWindow, years: tuple[int, int] | None
 ) -> tuple[str, ...]:
-    """The parties of `named` a containing total does not hold over `window`: those whose
+    """The parties of `named` that a containing total does not cover throughout `window`: those whose
     members (a country itself, or the members of the group it totals on any day of the
     window) are not all members of the group `total` totals on every day of it
     (`region.policy_members_throughout`), as Korea is not of the DAC's before 2010. A window
-    open at either end reads the part's data `years` there, where the snapshot holds
+    open at either end reads the part's data `years` there, where the snapshot records
     them."""
     first, last = _window_days(window)
     if years is not None and first == date.min:
@@ -313,9 +313,9 @@ def _outside(
 
 
 def _years(identity: BaseIdentity, facts: ScopeFacts) -> tuple[int, int] | None:
-    """The first and last year the snapshot has a series of `identity`'s variables at the
+    """The first and last year with observations for `identity`'s variables at the
     places it names, less the years a read of its window excludes (`series_span`), None
-    where it contains none."""
+    when no such observations exist."""
     bound = {
         axis: dcids
         for role, dcids in identity.entities.items()
@@ -367,10 +367,10 @@ def _marked(dataset: str, flow: RoleAxis, window: IdentityWindow) -> tuple[str, 
 def _availability(
     identity: BaseIdentity, key: str, total: str | None, facts: ScopeFacts
 ) -> OptionAvailability:
-    """Whether the side's `total` serves the part: available where the snapshot has a
-    series of `identity`'s variables at it on the side `key` beside the other side's places,
-    or where no total is bound (the side summed over its members). Unavailable with
-    `option_not_covered` where the snapshot has no such series or the code index elects
+    """Whether the side's `total` serves the part: available where the snapshot has
+    observations for `identity`'s variables there on side `key`, beside the other side's
+    places, or where no total is bound (the side summed over its members). Unavailable with
+    `option_not_covered` where the snapshot has no such observations or the code index elects
     no variable there, and with `coverage_unknown` where the snapshot cannot say, since a
     whole stated on an unread total would read as covered."""
     if total is None:

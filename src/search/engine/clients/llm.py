@@ -62,7 +62,7 @@ UNCOUNTED_CALLS = "uncounted_calls"
 
 
 def sum_usage(a: dict | None, b: dict | None) -> dict | None:
-    """Sum two LLM usage dicts key by key, over every key either holds, in the order they
+    """Sum two LLM usage dicts key by key, over every key present, in the order they
     first appear: the Gemini counts, ``jev_input_tokens`` and ``jev_output_tokens`` from a
     Jev call, ``decision_input_tokens`` and ``decision_output_tokens`` from a decision
     model call, and ``uncounted_calls``. Return `None` when both are `None`."""
@@ -85,10 +85,10 @@ _LLM_MEMO_LEADER_FAILED_DETAIL = "the shared in-flight Gemini structured-output 
 
 
 class _CallTiming:
-    """When the memo-writing call holding this record (`_lead`) left the connection pool's
+    """When the memo-writing call using this record (`_lead`) left the connection pool's
     queue: the first httpcore trace event of its latest request (`_LoopLocalTransport`).
     The client makes one attempt per call and follows redirects (`_build_client`), each a
-    request of its own, so only the request that answered counts. A connection it opens
+    request, so only the request that answered counts. A connection it opens
     counts, its handshake included, since a fresh call pays it too."""
 
     def __init__(self) -> None:
@@ -190,7 +190,7 @@ def _get_client() -> genai.Client:
 
 def _get_detached_client() -> genai.Client:
     """Return (or build) the singleton genai.Client of detached calls, with
-    ``jev_shadow_max_inflight`` connections per event loop of its own."""
+    ``jev_shadow_max_inflight`` connections per event loop."""
     global _DETACHED_CLIENT
     if _DETACHED_CLIENT is None:
         _DETACHED_CLIENT = _build_client(
@@ -331,7 +331,7 @@ class Agreement:
     """The second sample of a read (`two_samples`) and how it ended (`ended`).
 
     Its task runs the call under a deadline, `llm_timeout_s` from its start or earlier, the
-    cut `read_first` sets once the first sample is read; either reschedules the task's own
+    cut `read_first` sets once the first sample is read; either reschedules the task's
     `asyncio.timeout`, so the cut stops the call wherever it is. Once the call answers and
     the first is read, the task judges the second against the first (`read_first`'s judge,
     which writes an agreed read to the extraction store). It returns how the read ended
@@ -463,7 +463,7 @@ class Agreement:
                     self._scope = None
         except TimeoutError as exc:
             # The deadline that fired is the one scheduled when it fired: the cut where the
-            # first was read by then, else the model's own, even if the first is read in
+            # first was read by then, else the model's deadline, even if the first is read in
             # the moment before this task runs on.
             if self._read_at is not None and fired_at is not None and self._read_at <= fired_at:
                 assert self._cut_at is not None
@@ -517,7 +517,7 @@ class SecondSamples:
         self._closed = False
 
     def bind(self, llm: SupportsLLM) -> SupportsLLM:
-        """`llm` holding its reads' second samples here: a shallow copy sharing its client,
+        """`llm` with its reads' second samples here: a shallow copy sharing its client,
         memo and extraction store. Any other `SupportsLLM` comes back as it is."""
         if not isinstance(llm, LLM):
             return llm
@@ -528,7 +528,7 @@ class SecondSamples:
     def start(
         self, call: Callable[[], Coroutine[Any, Any, Sampled[Any]]], *, stage: str
     ) -> Agreement:
-        """Run `call()` as a second sample held here (`Agreement`), cancelled before it
+        """Run `call()` as a second sample registered here (`Agreement`), cancelled before it
         calls the model when this holder is closed."""
         agreement = Agreement(call, stage=stage)
         if self._closed:
@@ -791,7 +791,7 @@ def unrecorded_llm_usage() -> Iterator[None]:
 def detached(llm: SupportsLLM) -> SupportsLLM:
     """`llm` for a call no answer waits on: a shallow copy with no memo, so the call reaches
     the model even when an identical request is in flight or stored, on the detached
-    client, whose connections are its own, so the call never takes a served call's
+    client, whose connections are separate, so the call never takes a served call's
     connection. Any other `SupportsLLM` comes back as it is."""
     if not isinstance(llm, LLM):
         return llm
@@ -926,7 +926,7 @@ def _memo_value(text: str, *, live_s: float) -> bytes:
 def _served[SchemaT: BaseModel](
     value: bytes, schema: type[SchemaT], *, model: str
 ) -> Sampled[SchemaT]:
-    """The answer a memo value holds (`_memo_value`), for a caller that did not make any call: its
+    """The answer in a memo value (`_memo_value`), for a caller that did not make any call: its
     text parsed, zero usage, and the live call's time. A refusal reaches that caller as
     `LLMOutputRefused` with zero usage."""
     (live_s,) = _LIVE_S.unpack_from(value)

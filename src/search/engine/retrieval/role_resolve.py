@@ -295,9 +295,8 @@ def _refresh_declared_roles(
     """Refresh index roles from the graph. Return whether they remain unverified.
 
     Recall-sourced members and populations that elect under no role key, bound or open,
-    do not need any refresh. The client answers each member the catalogue's arc tables hold from
-    them, so a family of any size refreshes; only members outside the tables are read
-    live, in the graph client's chunks. On success, live roles replace frozen index
+    do not need any refresh. The client reads matching members from the catalogue arc tables and batches only
+    other members into live graph reads, regardless of family size. On success, live roles replace frozen index
     roles. On failure or timeout, frozen roles remain and the result is marked
     unverified. The deadline-aware scheduler stops dispatching when the request budget
     expires, so partial reads are never treated as verified.
@@ -411,7 +410,7 @@ class _RoleBearingConfirmation:
     destination_confirmed: set[str] | None
     coverage_index: CoverageIndex
     # When a range read serves no point, each member's lifetime facets at the bound places:
-    # data the answer holds outside the years asked.
+    # Data outside the requested years.
     held_outside_years: dict[str, list[Facet]]
     # The plan the answer builds over those members with the window removed, or None when
     # none contains data.
@@ -435,7 +434,7 @@ def _role_plan(
     shape's anchor axis (`_anchor_axis`) and any bound on the other.
 
     `years` are the ones confirmation used (`read_plan.role_years`). A per-pair plan reads
-    each role pair holding a point in those years with its candidate facets from that pair's
+    each role pair with a point in those years with its candidate facets from that pair's
     coverage rows (`role_scope.pair_series`), built only once those pairs are counted and fit
     the pair cap (`role_scope.pair_series_count`), and elects each member's one group from
     the coverage probe a mint reads (`role_scope.member_probes`). A member of an index-resolved
@@ -447,7 +446,7 @@ def _role_plan(
     bulk read reuses it.
     """
     # A pair binds, and the headline names, every role the shape places, bound or open,
-    # so an open origin reads one series per provider, as the bulk read serves it.
+    # so an open origin reads one observation group per provider, matching the bulk read.
     by_axis: dict[RoleAxis, Sequence[str]] = {
         "destination": subject_dcids,
         "origin": origin_dcids,
@@ -994,14 +993,12 @@ def graph_confirm_resolve(
     The same ``coverage_snapshot`` supplies the index and result stamp, avoiding
     reads across an artefact swap.
 
-    ``open_axes`` are the flow axes the request asks for every member of. Each one no
-    entity binds joins the role-class election softly, whatever roles the recalled shape
+    `open_axes` lists the flow axes requested member by member. An unbound one
+    is a preference in the role-class election, whatever roles the recalled shape
     declares, since recall is a sample of the family. A family with a by-creditor twin
     answers with the twin, and one whose members all lack the axis elects as it would
-    without it (`statvar_members.electing_role_keys`). The result's ``open_axes`` holds
-    the identity's open roles (`_AdmittedPopulation.open_axes`), as does a no-data
-    outcome over the elected members (`NoDataDraft.open_axes`). ``within`` holds, by flow
-    axis, the members an open axis is discovered within (`role_scope.discover_role_scope`):
+    without it (`statvar_members.electing_role_keys`). The result's `open_axes` records the identity's open roles (`_AdmittedPopulation.open_axes`), as does a no-data
+    outcome over the elected members (`NoDataDraft.open_axes`). `within` limits discovery on each open flow axis to its listed members (`role_scope.discover_role_scope`):
     the population a composite binds the role to, which the caller posted open.
 
     Returns ``Materialised``, ``NoDataDraft``, or ``UnsupportedDraft``. A bound

@@ -20,7 +20,7 @@ the bind rated as unread are asked again over the shape as those values restrict
 (`restated_request`).
 
 The house move after the election asks, alone, for each slot P the elected shape keys by
-and the house rule's table lacks, whether the query asks the measure split by P in a way
+but the house table lacks. It asks whether the query requests a split by P in a way
 that table cannot give (``split|P``) and whether it limits the measure to a value of P that
 table cannot state (``narrow|P``), quoting the table and its reading of the query in the
 question (`move_questions`, `phase_rank_bind._judge_move`). P is the slot's property dcid.
@@ -98,8 +98,8 @@ def bind_request(menu: JevMenu) -> JevRequest:
     return state, _bind_questions(menu, query=request.query_text is not None)
 
 
-# The question whether a shape's series states what a nominated word names: yes when the
-# series measures only what the word names, so the word is read. A calibration run swaps
+# This question asks whether the reading measures exactly what the nominated
+# word names. A calibration run swaps
 # these two to choose the wording on labelled pairs.
 STATED_WORD_INSTRUCTIONS = (
     "Does the measure {measure} measure only what '{word}' names in `variable_phrase`, "
@@ -128,7 +128,7 @@ def restated_request(
     """The stated-word questions asked again once the bind has bound values: the variable
     phrase in the state, and one ``unread|index|k`` noul per word k of `words`, quoting menu
     shape `index` as the values `bindings` restrict it to, those its measure's definition
-    fixes, and the `served` series when they differ from its label (`describe`)."""
+    fixes, and the `served` readings when their names differ from its label (`describe`)."""
     desc = describe(shape, bindings=bindings, definition=True, served=served)
     questions: dict[str, JevQuestion] = {
         unread_id(index, k): NoulModel(
@@ -347,7 +347,7 @@ def narrow_question(label: str, *, field: str, house_table: str, house_reading: 
     whether the text limits the measure to a value or kind of the slot that the house
     rule's table cannot state. The question quotes that table (`house_table`, as
     `jev_menu.describe` quotes a shape) and what it reads in the query and covers by
-    default (`house_reading`), so the request's state stays the bind's own. "ODA" reads
+    default (`house_reading`), while reusing the bind state. "ODA" reads
     as aid type 206 on DAC2a, so it narrows nothing DAC2a loses; "education aid" names a
     sector DAC2a has no value for."""
     return NoulModel(
@@ -433,7 +433,7 @@ def span_questions(
 def spans(variable: str) -> list[str]:
     """Every run of one to five words of `variable`, as it spells them, words split at
     whitespace, hyphens and slashes so "GDP" is a span of "debt-to-GDP", at most one fewer
-    than a choice holds."""
+    than each choice contains."""
     words = list(_WORD_RE.finditer(variable))
     found: dict[str, None] = {}
     for i in range(len(words)):

@@ -2,7 +2,7 @@
 
 A `Binder` answers the model questions of a part: which form and base the variable
 phrase states (`Binder.read_quantity`), which menu shape the part means with its slot
-bindings (`Binder.bind`), and how likely the elected shape's series states each word of
+bindings (`Binder.bind`), and the probability the selected reading covers each word of
 the variable the coverage readers leave unread (`Binder.rate_words_stated`). The engine
 builds one `BindRequest` per bind call and reads the binder's `BindResult`. The quantity
 read takes one `QuantityRequest`, and the rating one `StatedWordsRequest`.
@@ -64,7 +64,7 @@ class PolicyContractError(Exception):
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class QuantityRequest:
-    """One quantity read: the variable phrase less the words its places own (`variable`),
+    """One quantity read: the variable phrase without the place words (`variable`),
     the numbered `StatVar` denominators the admissible shapes divide by, the phrase the bind
     call reads (`bind_variable`) and the query's text, as `BindRequest.query_text`
     contains it. The Gemini binder reads `variable` and `denominators` alone. `part` and
@@ -85,13 +85,13 @@ class BindRequest:
     query's text, and the engine's house-policy step.
 
     `shapes` is the seated menu in rank order, and `admitted_qualifiers`, `admitted_ties`,
-    `candidate_menus` and `availability` are each shape's own, in that order. `query_text`
+    `candidate_menus` and `availability` run parallel to `shapes`. `query_text`
     is the verbatim query of a single-variable raw-text request, else the query the part's
     roles were read from. `policy_chooses_on` asks whether a house policy would choose on
     a measure axis among menu shapes, None when no policy reads the menu. `part` and `pool`
     join a binder's log lines to the part's, as on `QuantityRequest`.
 
-    `nominated_words` holds, for each shape in menu order, the casefolded words of the
+    `nominated_words` lists, per shape in menu order, the casefolded words of the
     variable that the readers reading no binding leave unread on it
     (`phase_rank_bind._nominated_words`). Every word `Binder.rate_words_stated` is later
     asked to rate on the elected shape is among its shape's, so a binder may answer the
@@ -132,9 +132,9 @@ class BindResult:
     UN System Data Commons' pass may replace the answer (`region.pipeline._fill_gap`). A
     binder that does not offer any such rating leaves it False. `stated_words` has the
     probability, by menu index and nominated word (`BindRequest.nominated_words`), that
-    the shape's series states what the word names, for a binder that asks it in the bind;
+    the shape's reading states what the word names, for a binder that asks it in the bind;
     empty for one that does not. `redraft` drafts another menu shape, by index, from
-    the answers the bind already holds, with the engine's rules applied, for a binder whose
+    the existing bind answers, with the engine's rules applied, for a binder whose
     answers cover every menu shape (Jev). None for one whose do not. `jev_ms` is the time
     the call's Jev requests took, both rounds of a Jev bind and a failed request a fallback
     answered after, None when the call sent none.
@@ -216,7 +216,7 @@ class Binder(Protocol):
         self, request: StatedWordsRequest, *, llm: SupportsLLM
     ) -> tuple[Mapping[str, float], dict | None]:
         """For each word of `request.words` the binder rates, the probability that the
-        elected shape's series states what the word names: near 1 when the series counts
+        selected reading states what the word names: near 1 when it counts
         only what the word names, so the word is read, near 0 when it counts more, so the
         word is unread. A word left out is unrated, which the coverage rule counts as
         stated. Also the call's token usage. Raises `LLMInfraError` for a read that

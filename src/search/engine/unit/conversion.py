@@ -23,15 +23,15 @@ conversion refuses, and a count states the rows the conversion writes.
 
 The answer's native currencies are those of the facets its read plans serve
 (`read_plan.served_units`), whatever unit request the answer includes: a request served
-natively, such as current US dollars on a dollar series, leaves the rows in their native
+natively, such as current US dollars for a dollar-denominated group, leaves the rows in their native
 currency, and a later conversion still divides by its rates. Its deflator entities are the
 entities its plans serve on the recipe's deflator role (`read_plan.served_role_entities`),
-read from the plan and the coverage index in memory. That holds for an open role too, such
+read from the plan and the coverage index in memory. The same applies to an open role, such
 as the providers of `"humanitarian aid from donors to Kenya"`. A provider whose deflator starts
 late loses its earlier rows and shortens no other provider's run. The answer names it
 (`convertibility.deflator_omissions`).
 
-The offer lists each currency the recipe's exchange-rate table holds with the years each
+The offer lists each currency the recipe's exchange-rate table lists with the years each
 price basis converts: the longest run of consecutive years, inside the years the answer
 serves (`download.window`), whose rows convert (`longest_run`). A unit request whose tables
 cover only part of the answer's years shows that run (`conversion_period`), as the offer
@@ -117,7 +117,7 @@ class ConvertedYears:
 
 def _kept_deflator_years(held: frozenset[int], base_year: int | None) -> frozenset[int]:
     """The years whose rows keep their deflator terms, given the years `held` the deflator
-    table holds for their key: all of them, or none when they lack `base_year`
+    table has for their key: all of them, or none when they lack `base_year`
     (`materialise.convert` leaves out every row of such an entity). None leaves the
     base-year term unread. The offers (`ConversionAvailability.entity_years`) and the counts
     (`CountedConversion.kept_years`) both read this rule."""
@@ -134,7 +134,7 @@ class ConversionAvailability:
 
     `native_years` has the years the exchange-rate table has a rate for every native
     currency, None when it names no currency, which then bounds no year. `deflator_years`
-    holds, for each deflator entity, the years the deflator table has a value for its key
+    contains, for each deflator entity, the years with a value for its key
     (`RecipeTables.deflator_years_of`). A missing rate refuses every row of its year, so the
     rates bound the years for all rows. A missing deflator leaves out only its entity's rows
     (`materialise.convert`), so a year converts while any entity's deflator contains it. Build
@@ -168,7 +168,7 @@ class ConversionAvailability:
 
     def entity_years(self, entity: str, *, base_year: int | None) -> frozenset[int]:
         """The years whose rows of `entity`, on the deflator role, keep their deflator terms:
-        those the deflator table holds for its key, and none when it lacks `base_year`. None
+        those the deflator table has for its key, and none when it lacks `base_year`. None
         leaves the base-year term unread."""
         return _kept_deflator_years(self.deflator_years.get(entity, frozenset()), base_year)
 
@@ -233,7 +233,7 @@ class ConversionAvailability:
 
 
 def _every(year_sets: Iterable[frozenset[int]]) -> frozenset[int] | None:
-    """The years every set holds, None for no set."""
+    """The years every set has, None for no set."""
     sets = list(year_sets)
     return frozenset.intersection(*sets) if sets else None
 
@@ -244,17 +244,16 @@ UNDECIDED: Final = "undecided"
 
 @dataclass(frozen=True)
 class CountedConversion:
-    """The rows a unit request's conversion keeps of each series an answer counts.
+    """The rows a unit request's conversion retains for each observation group an answer counts.
 
     A rate the tables lack refuses the conversion, and the period a unit request shows
     (`conversion_period`) already leaves out the years without one, so rates do not leave any row
     out of a count. A deflator the tables lack leaves out its entity's rows
-    (`materialise.convert`): at constant prices a series keeps the years its entity on
+    (`materialise.convert`): at constant prices a group retains the years its entity on
     `deflator_role` has a deflator in, and none when that entity's deflator lacks
     `base_year` (`ConversionAvailability.entity_years`). A conversion into each entity's
-    own currency (`target_role`) leaves out every row of an entity no single currency
-    names. `natives` are the ISO codes of the currencies the counted rows convert from. A
-    series in a facet of any other unit converts under rules this count did not read."""
+    currency (`target_role`) leaves out every row of an entity no single currency
+    names. `natives` are the ISO codes of the currencies the counted rows convert from. Rows with another unit facet can convert under rules outside this count."""
 
     tables: RecipeTables
     recipe: ConversionRecipe
@@ -265,8 +264,9 @@ class CountedConversion:
     named: Collection[str]
 
     def kept_years(self, entities: Mapping[str, str]) -> frozenset[int] | None:
-        """The years a series binding `entities`, by graph role, keeps; None for every year
-        it serves. A role `entities` leaves out keeps every year."""
+        """Years kept for an observation group, given its entities by graph role.
+        Return an empty set when a bound target lacks a single currency, or None
+        when the deflator role is unbound."""
         target = entities.get(self.target_role) if self.target_role is not None else None
         if target is not None and target not in self.named:
             return frozenset()
@@ -392,7 +392,7 @@ def with_unit_conversion(
     if offer is not None:
         resolved = spec.resolved.model_copy(update={"unit_conversion": offer})
         spec = spec.model_copy(update={"resolved": resolved})
-    # A loaded catalogue tells what the conversion serves, so the bases are stated only
+    # A loaded catalogue identifies what the conversion serves, so the bases are stated only
     # where one is bound.
     return spec if catalogue is None else with_price_bases(spec)
 
@@ -567,7 +567,7 @@ def _natives(spec: Spec, plans: Sequence[ReadPlan]) -> frozenset[str] | None:
 
 def _served_years(spec: Spec, tables: RecipeTables) -> frozenset[int]:
     """Every year from the first to the last the answer's download serves. Every year the
-    tables hold when the answer states no window (it has no read plan, or its rows are
+    tables contain when the answer states no window (it has no read plan, or its rows are
     unknown), which then bounds no run."""
     download = spec.resolved.download
     window = download.window if download is not None else None
@@ -627,7 +627,7 @@ def _currency(
     """`code`'s entry: the years a current-price request converts, and its base years, the
     run of consecutive years ending at the latest one the tables accept for `code` and every
     deflator entity (`ConversionAvailability.base_years`) within the years the deflator
-    table holds actual values for, with `constant` as its constant-price years when it has
+    table contains actual values for, with `constant` as its constant-price years when it has
     any. None when neither price basis converts a year."""
     tables = availability.tables
     base_years = sorted(

@@ -1,17 +1,17 @@
-"""Settle a span counted back from the newest year an answer's admitted series hold.
+"""Settle a span counted back from the newest year covered by an answer's admitted observations.
 
 A trailing request ("the last five years", `extract.DateRequest.trailing`) reads its
 `extract.read_window` through materialisation and the unit and facet admission. That window
 has every N-year span ending in the judged years (`DateRequest.judged`), so the members,
 units and facets of whichever span the answer settles on were confirmed in that one read. Once
 admission has fixed what an answer serves, its newest year Y is the newest year any served
-series holds (`read_plan.newest_served_year`), one year per Spec, and the answer reads the N
+observations cover (`read_plan.newest_served_year`), one year per Spec, and the answer reads the N
 years ending there, `[Y - N + 1, Y]` (`extract.TrailingSpan.settled`), over the plan it already
 built (`ReadPlan.windowed`), so the request resolves once. A standard answer that elected one
-member starts after the newest year a member ahead of it in election order holds
+member starts after the newest year covered by a member ahead of it in election order
 (`Materialised.passed_over_newest_year`), so a resubmit of the range elects the same member,
-and no span starts before the plan's years; such a span can hold fewer than N years, and
-one the passed-over member shortens departs `year_unavailable` showing the years it holds. Its
+and no span starts before the plan's years; such a span can cover fewer than N years, and
+one the passed-over member shortens departs `year_unavailable` showing the years it covers. Its
 request becomes that plain range, which the Spec states and a resubmit reads. A Y more than
 `trailing_stale_years` before the current year departs `year_unavailable` naming it
 (`stale_departure`). An admitted answer whose newest year lies before the judged years reads the
@@ -150,11 +150,11 @@ def settle_trailing(
     coverage_index: CoverageIndex,
 ) -> SettledTrailing | None:
     """`filtered`, the answer after unit and facet admission, read over the newest
-    `TrailingSpan.years` years its plan serves, starting after the newest year a member passed
-    over in election holds (`Materialised.passed_over_newest_year`). An answer whose newest
-    year lies before the judged years is read over the judged years and keeps its request.
-    None for a request that does not trail, or a plan that serves no dated point, which
-    keeps its answer."""
+        `TrailingSpan.years` years its plan serves, starting after the newest year a member passed
+    over in election covers (`Materialised.passed_over_newest_year`). An answer whose newest
+        year lies before the judged years is read over the judged years and keeps its request.
+        None for a request that does not trail, or a plan that serves no dated point, which
+        keeps its answer."""
     if date_request is None or date_request.trailing is None or filtered.plan is None:
         return None
     newest = newest_served_year(filtered.plan)

@@ -21,12 +21,12 @@ class AxisTable:
     `options` are the axis's options in declared order, each with its binding and its
     intrinsic availability (what the part's data and constraints allow, before any
     other entry is weighed). `preference` is the order a default is derived in: the first
-    option no entry blocks. `held` is the option the base identity holds. `rules` names the
+    option no entry blocks. `held` is the option selected by the base identity. `rules` names the
     declared rule an option names when the part contains it, `held`'s among them (`rule`,
     `rule_of`). `concept` is the concept the axis was asked for, None when it has none.
     `published` says the part counts a published total, whose options may also bind the code
     of another total (`PUBLISHED_BINDING`). `conflicts` are the pairs of one of the axis's
-    options and an option of another axis that cannot hold together on this part, beside the
+    options and an option of another axis that cannot coexist on this part, beside the
     ones every part declares (`rules.CONFLICTS`). `whole` is the option that has the
     axis's whole, the one a whole request with no option asks for (`whole.derive_whole`);
     None where the axis declares none, with `whole_cause` why. `whole_alternatives` are the
@@ -81,7 +81,7 @@ class AxisTable:
 
     @property
     def rule(self) -> str:
-        """The declared rule of the option the part holds."""
+        """The declared rule for the option selected by the part."""
         return self.rules[self.held]
 
     def rule_of(self, option_id: str) -> str:
@@ -96,7 +96,7 @@ class AxisTable:
 
 @dataclass(frozen=True)
 class Conflict:
-    """Two options of different axes that cannot hold together, and why."""
+    """Two options of different axes that cannot coexist, and why."""
 
     first: str
     second: str
@@ -129,8 +129,8 @@ class PartFacts:
 
 @dataclass(frozen=True)
 class FamilyValues:
-    """The value tuples a family's rows hold on some properties, in their order: `published`
-    those of every row, `covered` those of the rows with a series in the coverage index."""
+    """The value tuples found in a family's rows for selected properties, in row order:
+    `published` lists every row, and `covered` lists rows with observations in the coverage index."""
 
     published: frozenset[tuple[str | None, ...]]
     covered: frozenset[tuple[str | None, ...]]
@@ -142,8 +142,8 @@ class ScopeFacts:
     coverage snapshot and the part's facts (`PartFacts`), all in memory. Passed
     explicitly, so a rule reads no global. One `ScopeFacts` serves the scope builds of one
     part over these facts, the elections of its reads included (`reading.ElectionFacts`),
-    and memoises the family scans its rules share (`family_values`) and the years a
-    composite's components hold (`remembered`), each keyed by what it reads."""
+    and memoises shared family scans (`family_values`) and years read for a composite's
+    components (`remembered`), each keyed by the data it reads."""
 
     index: CodeIndex
     coverage: CoverageSnapshot
@@ -157,7 +157,7 @@ class ScopeFacts:
 
     def remembered[T](self, key: str, read: Callable[[], T]) -> T:
         """`read()`, read once per build for `key`, a canonical document of what it reads
-        (`composite.component_years` keys the years an identity's family holds on it), the
+        (`composite.component_years` keys the years an identity's family covers), the
         source scope bound to the caller's context (`origin_catalogue.current_source_scope`),
         which admits the coverage rows it reads, and the sources the part excludes
         (`PartFacts.excluded`), which withhold a composite reading one. So a read under a
@@ -173,7 +173,7 @@ class ScopeFacts:
         return cast(T, self._years[scoped])
 
     def family_values(self, family: IndexFamily, properties: tuple[str, ...]) -> FamilyValues:
-        """What `family`'s rows hold on `properties` (`FamilyValues`), read in one scan of
+        """The values in `family`'s rows for `properties` (`FamilyValues`), read in one scan of
         its rows per build however many rules and options ask. The memo has `family`, so
         its id names no other family while the memo lives."""
         key = (id(family), properties)

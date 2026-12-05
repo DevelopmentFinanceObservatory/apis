@@ -115,7 +115,7 @@ def _lower_first_word(text: str) -> str:
 
 
 def breakdown_phrase(slot_labels: Sequence[str]) -> str:
-    """The slots an answer breaks a series down by, as a phrase inside a sentence: each
+    """The slots an answer groups observations by, as a phrase inside a sentence: each
     label's first word lowered (`_lower_first_word`), joined ("sex and age")."""
     return join_labels([_lower_first_word(label) for label in slot_labels])
 
@@ -461,13 +461,13 @@ def _unit_heading_phrase(
     ``graph_heading_text`` is the heading so far when a graph name states the measure,
     and None when an authored noun or measure label does. A base a graph name already
     states after "per" (`_stated_bases`) is left out, so no unit reads twice: "CO2
-    emissions per capita" adds no "per capita", and a rate whose base the name states adds
+    emissions per capita" does not add "per capita", and a rate whose base the name states adds
     nothing, while a murder rate named "per capita" and served per 100,000 people adds
     "per 100,000 people". An authored noun never names a unit, so it is not inspected.
     Before facets resolve (``facets`` None) the unit is unknown, so the phrase is empty:
     "per capita" waits for a unit that is no per cent or rate, and the final sentence adds
-    to the streamed one without contradicting it. Series that select several units
-    (``per_series``) read per head when every unit does (`_per_head`), and their unit has no
+    to the streamed one without contradicting it. A variable-level unit selection
+    (``per_series``) reads per head when every unit does (`_per_head`), and its unit has no
     other class.
     A ratio whose dataset declares whose total it divides by (`_ratio_base_owner`) names
     that party in ``wording``'s noun: DAC2a's "as a share of the recipient's GNI", DAC1's
@@ -522,10 +522,10 @@ def _unit_heading_phrase(
 def _per_head(
     unit: ResolvedFacet | None, unit_class: UnitClass, *, denominator: str | None
 ) -> bool:
-    """Whether the heading reads "per capita", over the units the answer's series hold.
+    """Whether the heading reads "per capita", over the units selected for the answer.
 
-    Series that select different units (``per_series``) read per head only when every unit
-    they select does (`ResolvedFacet.refs`). A series with no unit qualifies, so it does not add any
+    Different units selected per variable (``per_series``) read per head only when every unit
+    does (`ResolvedFacet.refs`). A variable with no unit qualifies, so it does not add a
     ref, and a facet listing no refs reads as an unknown unit does. Any other answer reads
     its one unit's class, ``unit_class``. Whether a unit reads per head turns only on its
     rate and per cent classes, so no currency read applies.
@@ -539,9 +539,9 @@ def _per_head(
 
 
 def _ratio_base_owner(facets: Mapping[str, ResolvedFacet], wording: RoleWording) -> str | None:
-    """The noun of the party whose own total the answer's ratio divides by, as the one
+    """The noun of the party whose total the answer's ratio divides by, as the one
     dataset it serves from declares it (`DatasetDeclaration.ratio_base_axis`), else `None`:
-    for a dataset that declares none, and for series of several datasets, as a composite's
+    for a dataset that declares none, and for observations from several datasets, as a composite's
     are when its components read several (`code_index.composites.provenance_datasets`)."""
     provenance = facets.get("provenance")
     if provenance is None or provenance.ref is None:

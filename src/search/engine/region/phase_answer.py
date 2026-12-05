@@ -209,7 +209,7 @@ def _answer_facet_probe(
 ) -> FacetProbe:
     """What this answer's facet options are judged over. Its one possible pin is the bound
     unit request the spec's identity includes, admitted per `StatVar` by the elected units, or
-    the unit its series code pins."""
+    the unit pinned by its `series` code."""
     bindings: dict[str, IdentityFacetBinding] | None = (
         {"unit": IdentityFacetValueRequest(request=cast(IdentityUnitRequest, state.unit_request))}
         if state.bound_unit_outcome is not None
@@ -301,7 +301,7 @@ def _over_conversion_period(
     period's window from here on, the plan is read over it and filtered again, and the
     answer departs `year_unavailable` naming the table and the years asked, which for a
     trailing request `settled` are the years its words cover. Otherwise both as they are,
-    and a stale trailing answer departs as `settled` holds. The conversion's departure
+    emitting `settled.departure` if present. The conversion's departure
     replaces the stale one, so the answer states its years once; a span a member passed
     over in election shortened says so, over the years shown, where the period starts at
     the year that member set (`trailing.passed_over_departure`). Either way an answer
@@ -353,10 +353,10 @@ def _over_conversion_period(
 def _over_trailing_years(
     state: ResolveState, mat_result: Materialised, filtered: FilteredAnswer
 ) -> tuple[Materialised, FilteredAnswer, SettledTrailing | None]:
-    """The answer a trailing request shows once admission has fixed its series: the newest
-    years they hold (`trailing.settle_trailing`), which the request reads from here on, and
-    the settlement, whose stale departure `_over_conversion_period` raises. Otherwise both
-    as they are and None."""
+    """Settle the trailing window using the newest year in the admitted plan
+    (`trailing.settle_trailing`). The remaining request uses that window.
+    `_over_conversion_period` emits any stale departure. Without a trailing
+    settlement, return the original result and plan with None."""
     settled = settle_trailing(
         mat_result,
         filtered,
@@ -420,7 +420,7 @@ def _answer_unit_filter(
     state: ResolveState, mat_result: Materialised
 ) -> dict[str, FacetAxisFilter] | None:
     """The literal unit filter, else the answer's twin cluster currency
-    (`held_cluster_filter`) when the request binds no unit and its series code pins none.
+    (`held_cluster_filter`) when the request binds no unit and its `series` code pins none.
     A code's pin narrowed the reads instead (`pipeline._unit_hold`)."""
     if (
         state.unit_facet_filter is not None
@@ -540,7 +540,7 @@ async def _ground_elected_answer(state: ResolveState) -> RegionResult | None:
 
     # Coverage, the headline and the preview's read plan take the same filter once, before
     # any election (`filter_answer`): per-`StatVar` unit elections for a unit request, else the
-    # literal unit filter, else the twin cluster's currency. A series code's pin has the
+    # literal unit filter, else the twin cluster's currency. A `series` code's pin has the
     # reads to its unit (`pipeline._unit_hold`), and a national-currency pin refuses a plan
     # it cannot serve place by place (`phase_shared.code_unit_unservable`).
     if state.unit_request is not None:
@@ -567,9 +567,9 @@ async def _ground_elected_answer(state: ResolveState) -> RegionResult | None:
 
     # A member contains data at the place but no point in the years read: the answer is
     # ``no_observations`` for the window, and `state.no_data` includes the `year_unavailable`
-    # fact the carrier's gap gives, naming the years asked and the span the series runs. The
+    # fact the carrier's gap gives, naming the years asked and the span the indicator covers. The
     # registry's gates name no window case, so the answer has no flagged match. The answer
-    # reads the member held, so a member that is not its family's total warns as an answer
+    # reads the selected member, so one that is not its family's total warns as an answer
     # showing it does. An unbound qualifier ranks first, and its refusal flags the grounded
     # Spec (`_assemble_carve_outs`).
     if mat_result.window_gap is not None and not refusal_terms(
@@ -833,7 +833,7 @@ def _start_assemble_definite(state: ResolveState, mat_result: Materialised) -> _
     )
 
     # Request-form elections filter observations through the elected selections. A flat
-    # literal-unit predicate would reject converted series, whose facets report native units.
+    # literal-unit predicate would reject converted observations, whose facets report native units.
     preview = PreviewRead(
         sv_dcids=tuple(mat_result.sv_dcids),
         obs_entities=obs_entities,
@@ -920,7 +920,7 @@ def _decide_answer_scope(
     the identity `build_spec` mints from the same arguments (`spec_build.answer_identity`)
     before the options are counted, so a composite answer launches no preview of the one
     table it read. `build_spec` takes that identity as given, since every argument it reads
-    (`state`, `slots`, `mat_result.open_axes` and `setup.facet_bindings`) holds unchanged
+    (`state`, `slots`, `mat_result.open_axes` and `setup.facet_bindings`) remains unchanged
     from here to there. The scope applies the provider choice the read elected
     (`ResolveState.reading`) and mints the Spec as the composite it compiles, where it
     compiles one (`reading.decide_read_scope`)."""
@@ -1162,7 +1162,7 @@ def _answer_facet_bindings(
     state: ResolveState, mat_result: Materialised
 ) -> dict[str, IdentityFacetBinding] | None:
     """The facets the answer's identity binds: its bound unit request, else the unit its
-    series code pins (`ResolveState.code_unit`), else its twin cluster's currency
+    `series` code pins (`ResolveState.code_unit`), else its twin cluster's currency
     (`_cluster_currency_bindings`). None when it binds none."""
     if state.code_unit is not None:
         return {"unit": state.code_unit}
@@ -1690,7 +1690,7 @@ async def _phase_outcome(state: ResolveState) -> RegionResult:
     The status rule offers candidates when ambiguity yields data
     (`candidates.resolve_candidates`). Otherwise the elected shape answers alone: its
     no-data or unsupported read refuses (`_no_data_answer`), a bound unit it cannot convert
-    to or a window holding no point refuses at grounding (`_ground_elected_answer`), and
+    to or a window containing no point refuses at grounding (`_ground_elected_answer`), and
     else the definite Spec is minted (`_assemble_definite_answer`).
     """
     result = await resolve_candidates(state, rate_cache=state.rate_cache)
@@ -1698,8 +1698,8 @@ async def _phase_outcome(state: ResolveState) -> RegionResult:
         result = await _no_data_answer(state)
     if result is not None:
         return result
-    # The answer is the elected shape's from here: everything grounding and assembly raise
-    # or judge is its own (`ResolveState.mark_answer`, `failed_closed`).
+    # Mark the elected answer before grounding so a refusal can discard its warnings
+    # and judgements (`ResolveState.mark_answer`, `failed_closed`).
     mark = state.mark_answer()
     result = await _ground_elected_answer(state)
     if result is None:

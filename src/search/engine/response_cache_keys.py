@@ -141,8 +141,7 @@ def scope_document(
     """Build shared key material from caller-supplied values.
 
     Includes the schema, defaulted response options, effective candidate cap,
-    place-as-constraint default, qualifier coverage mode and the bar its rated words are
-    held to, build commit, the binder the
+    place-as-constraint default, qualifier coverage mode and the rating threshold applied to its words, build commit, the binder the
     request resolved to and the model it answers with, the engine's Gemini model, which
     runs extraction and every other model call whichever binder answers, the decision
     model the Gemini route asks the house move's questions
@@ -378,15 +377,15 @@ def layer2_key(
     and resolved qualifiers. Its `recall_text` stays in extraction order because
     phrase containment can change the retrieval input, while qualifier records
     are sorted because binding depends on their set. `operations` runs parallel to
-    `variables`: each part echoes its own, and their phrases reach its bind. `sources` runs
+    `variables`. Each part echoes its operations and passes their phrases to binding. `sources` runs
     parallel to `variables` too: the source mentions each part compiles, in query order, as
     the part echoes them, so "aid to Kenya" and "aid to Kenya excluding the CRS" keep
     separate entries. `source_codes` runs parallel to `variables` when given and has the
-    series code the query writes for each (`source_code.scan_source_codes`). The key states
+    publisher code the query names for each (`source_code.scan_source_codes`). The key states
     them and adds nothing when none is written. `unit_texts` runs parallel to `variables`
     when given and has the unit text extraction peeled from each
     (`ExtractionResult.unit_texts`), the part's unit request beside the request-wide
-    one `dropped_qualifiers` holds. The key states them and adds nothing when none is peeled.
+    one `dropped_qualifiers` contains. The key states them and adds nothing when none is peeled.
     `measure_qualifiers` runs parallel to `variables` when given and has the words that
     narrow each variable's measure, which only its part reads. The key states the
     variables that have some and adds nothing when none has. `open_axes` runs parallel to
@@ -406,9 +405,9 @@ def layer2_key(
     warnings of the parts it qualifies, so the key states, per part, what the stretches
     qualifying it leave out (`_exclusions_document`), and adds nothing when there is none.
     `source_requests` are the door read's source requests as they compile
-    (`exclusion_read.QueryReading.requested`): each phrase and edition with its items'
-    references, kinds and publisher flags. The publisher flag decides whether an
-    organisation is contested or the source, and the phrase and edition decide which dropped
+    (`exclusion_read.QueryReading.requested`): each phrase and `edition` with its items'
+    references, kinds and publisher flags. The publisher flag indicates whether an
+    organisation is contested or the source, and the phrase and `edition` identify which dropped
     qualifiers a source applies and whether the text names sources alone, though the derived
     mentions can match, so the key states them, and adds nothing when there is none.
     `unread_sources` are the words of each source the text names that nothing read
@@ -430,7 +429,7 @@ def layer2_key(
     values. Their names can come from graph taxonomies known only after retrieval, so
     the whole source participates in the key.
 
-    `sources_alone` holds, for a request of several parts whose text names sources and
+    `sources_alone` applies, for a request of several parts whose text names sources and
     nothing else (`source_scan.sources_alone`), the text's words for each part's tables
     (`SourcesAlone.table_words`). Those words decide whether the request answers as a
     catalogue question or a resolution, and another wording of the same extraction can give
@@ -711,7 +710,7 @@ def _is_unstorable_warning(warning: Warning, *, refused_at_build: frozenset[str]
     An `un_system_unavailable` warning names a failed UN read in `params["variables"]` and the
     places the UN front door refused in `params["places"]` (`un_system.un_unavailable_warning`).
     A refusal of a place in `refused_at_build`, the origin catalogue build's refused set
-    (`Catalogue.un_blocked_places`, whose build the key holds), is a fact of that build, so an
+    (`Catalogue.un_blocked_places`, whose build the key records), is a fact of that build, so an
     answer whose warning names only such places is stored with it. A place refused while
     serving and absent from that set may be a stray refusal, and a warning naming a failed
     read, or one without `params` (a failed UN leg), marks a failure; neither is stored."""

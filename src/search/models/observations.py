@@ -36,7 +36,7 @@ class ObservationPoint(StrictModel):
         # Unannotated on purpose. Pydantic publishes a wrap serialiser's return annotation as
         # the model's serialisation schema, and `dict[str, Any]` reads as an open object.
         # Null marks a reported observation point without a measurement. Both serialisers
-        # use exclude_none, so restore it to preserve series length and gaps.
+        # use exclude_none, so restore it to preserve the observation count and gaps.
         data = handler(self)
         if "value" not in data:
             data["value"] = None
@@ -245,10 +245,10 @@ class ObservationSeries(StrictModel):
             "currency; absent on a series served in its native facet"
         ),
     )
-    # Whether a point the series serves includes a measurement method classed estimated
-    # (`materialise.member_folds.status_of`), as the estimates continuing a reported series
-    # past its last period do. The part states it in a `modelled_values` departure
-    # (`engine.departures`), so it reaches the wire there alone, and a series read back from
+    # Whether the observations include a measurement method classed estimated
+    # (`materialise.member_folds.status_of`), such as estimates continuing a reported observation group
+    # past its last period. The part states it in a `modelled_values` departure
+    # (`engine.departures`), so it reaches the wire there alone, and observations read back from
     # the cache does not contain it. Equality compares the wire state (`__eq__`).
     _holds_estimates: bool = PrivateAttr(default=False)
 
@@ -371,12 +371,12 @@ class ObservationsOmission(StrictModel):
 
 @dataclass(frozen=True)
 class ServedLatest:
-    """The year of the one period a `latest` preview served, with the series holding it and
-    each graph role's distinct dcids among them (`read_plan.served_latest`). `served` keys
-    every series the preview served by `StatVar` and role tuple, and `read` every series it
-    read and succeeded on, None for every series its plan selects. The headline's
-    `missing_year` counts the index's series against them
-    (`series_coverage.index.LatestRead`): a series outside `read` keeps the index's dating."""
+    """The year served by a `latest` preview, with the graph roles' distinct dcids
+    (`read_plan.served_latest`). `served` keys every variable and role tuple the preview
+    served; `read` keys those it successfully read, or is None when the plan selected them
+    but the preview did not read them. The headline's `missing_year` compares the coverage
+    index with these keys (`series_coverage.index.LatestRead`); keys outside `read` retain
+    the index's dating."""
 
     year: int
     series: int
@@ -452,13 +452,13 @@ class SpecObservations(StrictModel):
             "preview is not a role-bearing bulk one"
         ),
     )
-    # Whether the reads behind a composite's preview, its component answers, serve the
-    # estimates continuing a series past its last period (`ResolvedSpec.continued`), None
+    # Whether the reads behind a composite's preview, its component answers, include
+    # estimates continuing an indicator past its last period (`ResolvedSpec.continued`), None
     # where the preview states nothing of it. The part states it in a `modelled_values`
-    # departure in place of the Spec's own (`engine.departures`), so it reaches the wire
+    # departure in place of the Spec's departure (`engine.departures`), so it reaches the wire
     # there alone. Equality compares the wire state (`__eq__`).
     _continued: bool | None = PrivateAttr(default=None)
-    # The period a role-bearing `latest` preview served and the series serving it
+    # The period a role-bearing `latest` preview served and the observation group serving it
     # (`ServedLatest`), None otherwise. The answer restates its headline from it
     # (`fetch._restated_headline`) when the read differs from the plan, as a mint
     # of the Spec serves that period. It reaches the wire there alone.
@@ -471,7 +471,7 @@ class SpecObservations(StrictModel):
 
     @property
     def served_latest(self) -> ServedLatest | None:
-        """The period a role-bearing `latest` preview served and its series, None for any
+        """The period a role-bearing `latest` preview served and its observation group, None for any
         other preview."""
         return self._served_latest
 
@@ -522,7 +522,7 @@ def omitted_observations(
     hard_failed: int | None = None,
     facet_rejected: int | None = None,
 ) -> SpecObservations:
-    """Build an omitted payload with empty series, zero observations, and ``truncated=False``.
+    """Build an omitted payload with an empty point list, zero observations, and ``truncated=False``.
 
     Centralizing these values keeps them consistent with the ``omitted`` reason and counts.
     """

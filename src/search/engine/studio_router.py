@@ -9,9 +9,9 @@ offers to move it on Jev's studio probability against the two thresholds. A Jev 
 running when the parse returns routes nothing, so routing does not add any wait to the request. It
 runs on to its end in the background and leaves its verdict in the memo, keyed by the
 normalised query and the question set, so the next request of the wording routes on it
-whatever the parse caches hold.
+regardless of the parse caches.
 
-The router's calls take a Jev lane of their own (`jev_client.JevLane`), with
+The router uses a separate Jev lane (`jev_client.JevLane`), with
 `Settings.studio_router_max_concurrency` slots per loop, so a router failure never opens the
 binder's breaker and router load never takes the binder's slots or its pool connections.
 """
@@ -160,8 +160,7 @@ class StudioRouting:
     questions: RouterQuestions = ROUTER_QUESTIONS
 
     def key_document(self) -> dict[str, object]:
-        """What the response cache key holds of the routing, so answers routed under other
-        thresholds or another question set are never served for it."""
+        """Routing thresholds and question-set version for the response cache key."""
         return {
             "auto": self.auto,
             "offer": self.offer,
@@ -241,7 +240,7 @@ class _VerdictMemo:
 
 
 _MEMO = _VerdictMemo()
-# Calls still running after their request decided, held so the loop does not drop them.
+# Keep references to calls that outlive the routing decision.
 _BACKGROUND: set[asyncio.Task[_Answered | _Failed]] = set()
 
 
@@ -273,7 +272,7 @@ type JevStatus = Literal["answered", "memo", "late", "failed"]
 class JevOutcome:
     """What the router's Jev call had given when the parse returned.
 
-    `status` is ``memo`` for a verdict the memo held, ``answered`` for a call that had
+    `status` is ``memo`` for a verdict from the memo, ``answered`` for a call that had
     answered, ``late`` for one still running, and ``failed`` for one that did not give any answer,
     with its kind as `error`: a `JevError` kind, ``too_large`` for a state over the request
     budget, ``invalid_response`` for an answer that failed validation, or ``error``.
@@ -315,7 +314,7 @@ class JevRead:
         return cls(task, None)
 
     def outcome(self) -> JevOutcome:
-        """What the read holds when called. A call still running is left to finish in the
+        """The read's outcome at call time. A call still running is left to finish in the
         background, where its answer reaches the memo."""
         if self._task is None:
             return JevOutcome(status="memo", probability=self._memo)

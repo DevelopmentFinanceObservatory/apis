@@ -95,29 +95,29 @@ class ShapeDraft:
     sv_arc_facts_complete: bool = field(default=True, compare=False)
     # The catalogue family whose members the shape stands for, stamped by derive_shapes on a
     # group whose membership the graph walk decides and whose family the catalogue's tables
-    # hold (`derive.held_family`): its slot taxonomy reads that family, and so does
+    # selection (`derive.held_family`): its slot taxonomy reads that family, and so does
     # `bound_values.shape_member_facts`, beside sv_arc_facts. None on every other shape and
     # on one narrowed to some of its members.
     held_family: FamilyKey | None = field(default=None, compare=False)
     # The family keys of the role classes of this shape's ratio family other than its base
     # (`bound_values.ratio_twins_of`), stamped by derive_shapes on the group it merges over
-    # the base. The shape stands for the members the catalogue holds of them too
+    # the base. The shape stands for the members the catalogue lists for them too
     # (`bound_values.shape_population_arcs`), so a ratio and its by-creditor twin are one
     # shape, as a stock and its by-creditor twin are. Empty on every other shape and on one
     # narrowed to some of its members.
     twin_families: tuple[FamilyKey, ...] = field(default=(), compare=False)
     # The shape_id of the shape spanning ratio twins that the role-class election resolved
     # this one from (`bound_values.on_ratio_class`), the menu reading it stands in for: its
-    # own shape_id is that of the denominator it resolved to. None on every other shape.
+    # `shape_id` is that of the denominator it resolved to. None on every other shape.
     menu_shape_id: str | None = field(default=None, compare=False)
-    # The role set the role-class election narrowed a held shape to
+    # The role set the role-class election narrowed a shape to
     # (`bound_values._recalled_role_class_shape`): its population has the members of
     # held_family that declare that set alone. None on a shape no election narrowed.
     held_roles: frozenset[str] | None = field(default=None, compare=False)
     # The members of sv_arc_facts the mint's walk of this shape is seeded with
     # (`bound_values.elected_role_class_shape`): on a shape narrowed from the members it
-    # stood for (`bound_values.narrowed_to`), the ones it held before, so a walk is seeded
-    # with recalled members and never with a held family's. None seeds every member.
+    # stood for (`bound_values.narrowed_to`), the former members, so a walk is seeded
+    # with recalled members and never with a family's members. None seeds every member.
     walk_seeds: frozenset[str] | None = field(default=None, compare=False)
     # The what and how slot properties a breakdown decision left out of slot_keys
     # (`phase_election._narrow_to_breakdown`). A member asserting one is no member of the
@@ -152,7 +152,7 @@ class ShapeDraft:
     # slot defaults read it (`bind_repair.apply_shape_slot_defaults`).
     place_available: bool | None = field(default=None, compare=False)
     # Per member, the places the part names at which it has observations, each with the
-    # years its facets there hold (`reading_coverage.observed_years`), set by the
+    # years available in its facets there (`reading_coverage.observed_years`), set by the
     # availability read over a menu shape when the part names a place other than a country
     # (`region.availability.read_menu_availability`). A member with data at no such place
     # maps to an empty mapping. None when that read did not run or failed for this shape.
@@ -162,12 +162,12 @@ class ShapeDraft:
     # data establishes absence at these places only (`region.availability`). Empty when no
     # read ran.
     availability_places: frozenset[str] = field(default=frozenset(), compare=False)
-    # Units of the facets holding the group's observations at the queried place, with
+    # Units of the facets reporting the group's observations at the queried place, with
     # None for a facet that names no unit. None when the probe did not run or did not find any
     # data. `measures_count` reads it.
     place_units: frozenset[str | None] | None = field(default=None, compare=False)
     # Per member, the probed places at which it has observations, each with the years its
-    # facets there hold (`reading_coverage.observed_years`). A member with data at no probed
+    # facets there report (`reading_coverage.observed_years`). A member with data at no probed
     # place maps to an empty mapping. None when the derive probe did not run or failed, and
     # for a role-bearing shape, whose observations the subject-facet probe cannot see. The
     # default-reading collapse (`bound_values.collapse_measure_families`) reads it.
@@ -338,9 +338,9 @@ def role_class(shape: ShapeDraft) -> frozenset[str]:
 
 def measures_count(shape: ShapeDraft) -> bool:
     """True when the group's values are counts: its measured property is ``count``, or
-    every facet holding its data at the queried place includes a count unit
-    (`unit.count.is_count_unit`). An SDG or UN System series measures ``value`` and says it
-    counts only through its unit."""
+    every facet reporting its data at the queried place includes a count unit
+        (`unit.count.is_count_unit`). An SDG or UN System series measures ``value`` and says it
+        counts only through its unit."""
     if shape.meas_prop_dcid == "count":
         return True
     units = shape.place_units
@@ -349,9 +349,9 @@ def measures_count(shape: ShapeDraft) -> bool:
 
 def counts_persons(shape: ShapeDraft) -> bool:
     """True when the group's values count persons: its population type is ``Person`` and
-    it measures a count (`measures_count`), or every facet holding its data at the queried
-    place includes a unit counting persons (`unit.count.is_person_count_unit`), as a UN
-    System series says it does."""
+    it measures a count (`measures_count`), or every facet reporting its data at the queried
+        place includes a unit counting persons (`unit.count.is_person_count_unit`), as a UN
+        System series says it does."""
     if shape.pop_type_dcid == "Person" and measures_count(shape):
         return True
     units = shape.place_units

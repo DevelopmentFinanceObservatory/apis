@@ -7,8 +7,8 @@ when its answers call for one (`jev_assemble.span_round`), a second request aski
 words name each contending value, and assembles both rounds' answers with
 `jev_assemble.bind_result`, which runs the request's house-policy step once on an answer
 that elects a shape. The words the bind rated as unread on the elected shape are asked
-again in a request of their own when the final bindings restrict the shape to a value or
-the answer serves series other than its label (`JevBinder.restated`). Every failure of a
+again in a separate request when the final bindings restrict the shape to a value or
+the answer serves readings other than the one the label names (`JevBinder.restated`). Every failure of a
 Jev request, in either round, leaves as one `JevFailure`, raised before any answer is
 assembled, and so does a span rule that passes its search budget, raised before the house
 policies run, so a binder that falls back on it runs the house policies at most once per
@@ -218,13 +218,12 @@ class JevBinder:
         request covers the words rated below `SearchSettings.stated_word_bar` when the final
         bindings restrict the shape to a value (`stated_words_read.restricting`), and every
         rated word when they override a value the measure's definition fixes
-        (`stated_words_read.implied_values`) or the answer serves series other than the
-        shape's label (`stated_words_read.serves_beyond_label`), the only name the bind
+        (`stated_words_read.implied_values`) or the answer serves readings other than the
+        one the shape's label names (`stated_words_read.serves_beyond_label`), the only name the bind
         quoted.
 
         The bind asked before any value was bound, so it quoted the shape as parts
-        selectable by its slots, and its answer is evidence only about the series as a
-        whole: a completion rate rates "girls" as unread until Sex=Female is bound. It also
+        selectable by its slots, and its answer is evidence only about the unbound reading: a completion rate rates "girls" as unread until Sex=Female is bound. It also
         quoted the definition's values, so a rating at the bar can rest on one the final
         bindings replace: "birth" on life expectancy at Age=years 0, with age bound to 60.
         The request's answer replaces the bind's, and a word the request leaves unanswered
@@ -344,9 +343,8 @@ class JevBinder:
         *,
         deadline: float | None = None,
     ) -> tuple[dict[str, float], JevCall]:
-        """Jev's yes probabilities to `questions`, nouls alone, over `state`, in a request
-        of their own, and the call. The engine asks the house move's questions so
-        (`phase_rank_bind._judge_move`). The call takes `Settings.jev_ceiling_s`, or the
+        """Jev's yes probabilities for `questions` (nouls only) over `state`, plus the call
+        record. The house move uses this method (`phase_rank_bind._judge_move`). The call takes `Settings.jev_ceiling_s`, or the
         time left before `deadline` (`time.monotonic`) where that is less
         (`deadline.call_ceiling`). A call that shorter ceiling cuts with a request sent
         without waiting for its slot fails as ``deadline_cut``, which the binder's breaker
@@ -422,13 +420,13 @@ def member_population(shape: ShapeDraft) -> Population | None:
       World Bank IDS.
     - every row of the family the index includes for it, whatever dataset publishes the row
       (`bound_values.index_member_rows`).
-    - every member of the family the catalogue holds whole for it
+    - every member of the complete catalogue family
       (`bound_values.held_family_exact`), of every role class
       (`bound_values.held_family_arcs`).
 
-    A recalled sample, and a held family the walk may extend, are no population. A
+    A recalled sample or an extendable catalogue family is incomplete. A
     population spanning several datasets or role classes is a superset of what any one
-    binding elects: realisability over it can keep a value no elected subset holds, which
+    binding elects: checking the full population can keep a value absent from the elected subset, which
     the engine then refuses on loudly, and a value narrows nothing over it less often.
     """
     if shape.sv_arc_facts_complete:

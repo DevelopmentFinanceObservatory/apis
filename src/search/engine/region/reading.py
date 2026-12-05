@@ -4,8 +4,8 @@ elected before Search reads the part's table.
 DAC2a's total ODA is read at its bilateral destinations alone where the part names none or
 only bilateral ones (`scope.provider.with_bilateral_default`), and that reading reads other
 rows of the table than the total does. `elect_reading` makes the part's provider choice
-from what the part holds before its read: its shape and bindings, the place the read is
-tried at, the scope entries and records its binders hold, the coverage snapshot, and the
+from the part's pre-read state: its shape and bindings, the place the read is
+tried at, the scope entries and records its binders retain, the coverage snapshot, and the
 years the read reads (`extract.read_window`). The read can then read the composite's table
 within its population (`ReadingDecision.table`), and the answer's scope applies the same
 choice to the identity minted after the read (`scope_decision.build_part_scope`). What the
@@ -13,7 +13,7 @@ composite's table read binds beyond the part's places, the population's total in
 of a destination the part leaves out, is bound inside the read alone (`ReadBinding`), so the
 part's place, bindings and minted identity stay as the request named them.
 
-The window is the read's own. A trailing request settles on a narrower range after the read
+The window belongs to the read. A trailing request settles on a narrower range after the read
 (`trailing.settle_trailing`), always inside the read window (`trailing._assert_inside`), and
 the bilateral option is judged year by year (`provider._sibling_option`), so a composite
 elected over the read window covers every range the answer can settle on."""
@@ -115,9 +115,7 @@ def noting_refusals_once() -> Iterator[None]:
     """Bind a fresh record of refused composites for one region's resolution
     (`pipeline.resolve_variable`), so each composite whose table read refuses is logged at
     ERROR and noted as a degraded read once there however many of its reads elect it: the
-    answer's, each alternate's, each stand-in's and each nearest-real suggestion's. A region
-    binds its own, so each region's record of degraded reads, which decides whether a cache
-    stores it, has the note. Outside a binding every refusal is logged and noted."""
+    answer's, each alternate's, each stand-in's and each nearest-real suggestion's. The region's degraded-read record retains the note for cache admission. Outside a binding every refusal is logged and noted."""
     token = _REFUSALS.set(set())
     try:
         yield
@@ -176,11 +174,11 @@ class ReadingDecision:
 
 class ElectionFacts:
     """The scope facts the elections of one part's reads read (`elect_reading`): the
-    request's `coverage`, the part's `operations`, the member provenances its source mentions
-    exclude (`excluded`) and the dataset the code index elects for each election's
-    document. One `ScopeFacts` is held per dataset, so the elections of every place a read tries (`ElectedReads`), of a part's alternates and of its nearest-real
-    relaxations share the family scans and coverage reads it memoises, each keyed by what it
-    reads. The elections run one at a time, as a part's reads do."""
+        request's `coverage`, the part's `operations`, the member provenances its source mentions
+        exclude (`excluded`) and the dataset the code index elects for each election's
+    document. One `ScopeFacts` is stored per dataset, so the elections of every place a read tries (`ElectedReads`), of a part's alternates and of its nearest-real
+        relaxations share the family scans and coverage reads it memoises, each keyed by what it
+        reads. The elections run one at a time, as a part's reads do."""
 
     def __init__(
         self,
@@ -357,7 +355,7 @@ class ReadBinding:
         return [*dcids, *(dcid for dcid in self.totals.get(axis, ()) if dcid not in dcids)]
 
     def entities(self, shape: ShapeDraft, place: PlaceContext) -> dict[str, list[str]]:
-        """The entities by role name a read of `shape` at `place` binds: the context's own
+        """The entities by role name a read of `shape` at `place` binds: the context's
         (`PlaceRoles.resolved_entities`) and the totals, each on its axis."""
         entities = place.roles.resolved_entities
         if not self.totals:
@@ -410,11 +408,11 @@ def roles_read(
     roles: Sequence[tuple[str, EntityRoleKey]], reading: ReadingDecision | None
 ) -> list[tuple[str, EntityRoleKey]]:
     """`roles`, a context's wire roles, each kept in order, with each total the read elected
-    as `reading` binds (`read_totals`) that `roles` does not hold: the entities the
+    as `reading` binds (`read_totals`) that `roles` omits: the entities the
     reading's Spec lists. A destination total goes before the first origin, as a resubmit of
     the composite lists the places of its table identity destinations first
     (`promote_places._posted_place_roles`), and an origin total goes last. A total binds on
-    an axis the part leaves out, so this lists destinations first wherever `roles` holds
+    an axis the part leaves out, so this lists destinations first wherever `roles` includes
     flow roles alone. Each total binds on a flow axis (`ReadingDecision.totals`)."""
     listed = list(roles)
     for dcid, key in sorted(read_totals(reading)):
@@ -444,7 +442,7 @@ class ElectedReads[T]:
     it. A composite that refuses its table read reads nothing and answers no_data,
     `facet_not_available`.
 
-    Each place tried is held by identity with its election, so its identity is not reused
+    Each place tried is keyed by identity with its election, so its identity is not reused
     while the settlement runs, and the place the sets settle on gives its election
     (`settled`). `bindings` is read at each call, so a caller that edits the list between
     rounds reads the edited bindings."""

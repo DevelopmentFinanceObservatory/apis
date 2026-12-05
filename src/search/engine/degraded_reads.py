@@ -4,9 +4,8 @@ A read that fails, runs past its deadline, or could not start inside a resolutio
 the answer using less data than the read would have returned, with no warning. The same applies
 when a decision consulted a `StatVar`'s default scope while it was a countries fallback
 this request alone took (`note_unsettled_scope`, called by `place.ConsultedPresence`). Two
-examples of a lost read are the dated
-read the unit gate checks a sparse series with and the re-read that names the provenances a
-no-data answer is withheld under. `recording_degraded_reads` binds a record for one region's
+examples include a dated read checking a sparse observation group and a re-read that names
+the provenances under which a no-data answer is withheld. `recording_degraded_reads` binds a record for one region's
 resolution (`pipeline.resolve_variable`, `resubmit.resolve_spec_resubmit`). Any site in its
 extent notes what it lost with `note_degraded_read`, and the resolution marks its region
 `RegionResult.degraded`. The record travels in the context, so the worker threads a
@@ -17,10 +16,10 @@ the records around it. A detached record keeps its notes. The UN leg's reads
 (`phase_intake._un_shapes`) bear on the answer only when the UN pass runs, so
 `pipeline._fill_gap` notes them then, and a place-options scope's reads
 (`place_options.build_place_options_events`) mark only its options, which the response bundle
-does not hold.
+does not include.
 
 The record spans every pass of a resolution, so a fact noted in a pass reaches the region
-whichever pass answers. A reading the part may set aside records into a record of its own,
+whichever pass answers. A reading the part may set aside records into a separate record,
 and the outcome that compares readings hands each record on with `carry` under one rule: its
 lost reads always, and the scopes it consulted only when the outcome's rule compared that
 reading's result. A party reading withdrawn for want of data hands on both
@@ -43,7 +42,7 @@ of a request whose record has a cut read (`response_cache_flow.CacheScope`,
 A model call that reads the request's words, the house move's questions over the query
 (`phase_rank_bind._judge_move`), notes the text it read with `note_words_read`
 (`DegradedReads.words`). It leaves `degraded` and `storable` unchanged. The response cache
-compares each noted text with the text its layer-2 key holds
+compares each noted text with the text its layer-2 key contains
 (`response_cache_flow.CacheScope`), and stores nothing on layer 2 for a request that read a
 text its key lacks. A noted words read follows a cut read's rule: a detached record keeps
 it, and `carry` always hands it on.
@@ -154,7 +153,7 @@ def _note_cut_read(read: str) -> None:
 def note_words_read(text: str) -> None:
     """The answer read `text`, the request's words, through a model call or
     a catalogue answer's scope, which the response cache compares with the text its
-    layer-2 key holds. Outside a record it notes nothing."""
+    layer-2 key contains. Outside a record it notes nothing."""
     for record in _bound_chain():
         record.words.append(text)
 
@@ -168,7 +167,7 @@ def note_unsettled_scope(stat_var: str) -> None:
 
 
 def carry(record: DegradedReads, *, consulted: bool = True) -> None:
-    """Note in the bound record what a detached `record` held: its lost, cut and words
+    """Note in the bound record what a detached `record` recorded: its lost, cut and words
     reads, and the scopes it consulted when `consulted`, as a reading the answer stands on
     does. A reading the answer passed over hands on its lost, cut and words reads alone.
     Outside a record it notes nothing."""
@@ -183,7 +182,7 @@ def carry(record: DegradedReads, *, consulted: bool = True) -> None:
 def attach(record: DegradedReads) -> None:
     """Include a detached `record` into the bound record, its consulted scopes too
     (`carry`), and pass each note made in it from here on to the bound record, as a record
-    bound inside it does. The reading `record` holds becomes the one the answer stands on,
+    bound inside it does. The reading represented by `record` becomes the one the answer stands on,
     and the reads it started may still note. Outside a record it includes nothing."""
     carry(record)
     record.outer = _RECORD.get()
@@ -207,7 +206,7 @@ raises."""
 @dataclass(frozen=True)
 class ReadBudget:
     """A read's time limit: `deadline` must not exceed `request_deadline`, which is `None`
-    when the request has no deadline. A `fail_open_reads` block sets a budget; a read such as
+    when the request has no deadline. A `fail_open_reads` block sets a budget. A read such as
     `related_read` can also set a separate budget outside that block."""
 
     deadline: float
@@ -224,7 +223,7 @@ class ReadBudget:
     def ran_out(self, exc: BaseException) -> bool:
         """Whether `exc` is a deadline error (`TimeoutError`, `GraphDeadlineExceededError`)
         raised after this budget expired but before the request deadline. The clock identifies
-        which deadline fired; the exception message does not. Callers must check as the read
+        which deadline fired, while the exception message does not. Callers must check as the read
         ends, since checking later could classify an earlier failure as a cut. An error after
         the request deadline is not a budget timeout."""
         if not isinstance(exc, TimeoutError | GraphDeadlineExceededError):
@@ -255,7 +254,7 @@ def note_lost_read(read: str, exc: BaseException, *, cut: bool | None = None) ->
     it ends. A read that is healthy but slower than its budget leaves an answer served as
     if whole and stored by no cache, while a failed read, or one past the request's
     deadline, leaves a degraded one. Every site that notes a read lost to an exception
-    notes it here, so the rule holds wherever the read ran."""
+    notes it here, so the rule applies wherever the read ran."""
     if cut is None:
         cut = scope_budget_ran_out(exc)
     if cut:

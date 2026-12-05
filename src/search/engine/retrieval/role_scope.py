@@ -8,7 +8,7 @@ filters are recorded for echo because coverage has no per-row facet metadata.
 Role indexes group real ``pair_rows`` by variable and facet. Real pairs avoid
 inventing provider-recipient combinations. A fully open query with 104 x 166
 members produced a 13.6 million-pair cross product. A bare ODA query has
-1.64 million real pairs, held as Arrow rows. The index includes facet metadata.
+1.64 million real pairs, stored as Arrow rows. The index includes facet metadata.
 previews read observation values separately. Data-bearing results include an
 exact latest-year headline.
 """
@@ -76,8 +76,8 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 # Facet axes accepted by role-scope discovery. Unit and measurementMethod
-# currently have no bind-time slot axis. They describe observations, so no
-# `StatVar` asserts them and member admission skips them.
+# have no bind-time slot axis. They describe observations, and no
+# `StatVar` states them and member admission skips them.
 FACET_AXES = ("unit", "provenance", "measurementMethod")
 
 
@@ -120,7 +120,7 @@ class DiscoveredScope:
 def facet_axis_filters_from_bound_values(
     bound_values: Mapping[str, Sequence[str]],
 ) -> dict[str, list[str]]:
-    """The subset of a bound_values-shaped dict (graph_confirm_resolve's own
+    """The subset of a bound_values-shaped dict (graph_confirm_resolve's
     property_dcid -> bound value_dcids map, built from `bindings`) that
     names a facet axis (unit, provenance, measurementMethod) role-scope
     discovery's envelope can filter an availability read by. An axis absent
@@ -188,7 +188,7 @@ def scope_too_broad(*, axis: RoleAxis, detail: str) -> UnsupportedDraft:
 def _role_tuple_for_pair(
     *, role_name: str, member: str, opposite_role_name: str | None, opposite: str
 ) -> RoleTuple:
-    """Build a sorted tuple for one real pair, or just ``member`` if unpaired.
+    """Build a sorted tuple for one real pair, or ``member`` alone when unpaired.
 
     An unbound opposite role still names the dcid in this observed pair.
     """
@@ -431,7 +431,7 @@ def lifetime_role_facets(
 ) -> dict[str, list[Facet]]:
     """Every facet each of `variables` has at the `bound` roles over every year, as a
     mint's coverage probe reads them (`materialise.facets.coverage_probe`): no window
-    narrows them. A variable holding none is absent."""
+    narrows them. A variable with no facets is absent."""
     facet_metadata = coverage_index.facet_metadata
     return {
         candidate.variable: [
@@ -524,7 +524,7 @@ def pair_series(
     role_names: Mapping[CoverageRole, str],
     years: RoleYears,
 ) -> list[PlanSeries]:
-    """Each role pair's series as the per-pair preview binds it, for the pairs holding a
+    """Each role pair's observation group as the per-pair preview binds it, for pairs with a
     point in `years` (`pair_series_count` counts them): its variable at one dcid on each role
     in `role_names` (coverage role to graph role, destination first) that the variable
     declares, its candidate facets over every year from that pair's coverage rows, which the
@@ -572,7 +572,7 @@ def pair_series_count(
     role_names: Mapping[CoverageRole, str],
     years: RoleYears,
 ) -> int:
-    """How many observation groups `pair_series` builds for the same arguments: the pairs holding a
+    """How many observation groups `pair_series` builds for the same arguments: the pairs with a
     point in `years`, counted from coverage without building one (`CoverageIndex.pair_count`).
     A per-pair plan serves at most these observation groups."""
     first_year, last_year = years.bounds
@@ -590,7 +590,7 @@ def member_probes(
 ) -> dict[str, MemberProbe]:
     """Each variable's election input for a per-pair plan: the coverage probe a mint of the
     answer reads under the same bound roles (`materialise.facets.coverage_probe`), its
-    candidates across every role tuple and year and each facet's series count."""
+    candidates across every role tuple and year and each facet's observation-group count."""
     return {
         variable: coverage_probe(stat_var=variable, bound=bound, coverage=coverage_index)
         for variable in variables
@@ -624,8 +624,8 @@ def _read_scope(
     """Read the open `axis` under `years` and plan its preview once: the members the
     role-class election kept (`surviving_svs`) that contain data, read per pair within the pair
     cap, one bulk facet elected over the discovered index above it. Each variable elects one
-    group across its pairs from its facets over every year, as a named read does, and a pair
-    with a point in the years serves the facets of that group it holds. `plan` is None when
+    group across its pairs from its facets over every year, as for a named read. A pair with data in the requested years
+    serves the selected group's facets available at that pair. `plan` is None when
     no member or no variable contains data in the years. Every election runs under the
     defaults `declared` names."""
     opposite_coverage_role: CoverageRole = "donor" if axis == "recipient" else "recipient"
@@ -728,7 +728,7 @@ def _no_point_in_years(
 ) -> Materialised | None:
     """The carrier for an open axis with members only outside the years a range asks for, as
     a named destination's (`role_resolve._zero_observation_carrier`): the first variable
-    holding data, its lifetime facets across those members and the gap `date_request` leaves
+    with data, its lifetime facets across those members and the gap `date_request` leaves
     in the plan the same scope builds with the window removed (`read_plan.window_gap` over
     `_read_scope` on every year). None for a latest or dateless request, or when no member
     contains data in any year. The population states `admitted_dcids`, as `discover_role_scope`

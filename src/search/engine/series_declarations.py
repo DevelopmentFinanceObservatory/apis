@@ -1,8 +1,8 @@
-"""Facts the origin registry declares for a UN series shape, which the UN graph does not state.
+"""Facts the registry supplies for a UN System shape when the graph omits them.
 
-A UN series shape's population type is its series (`undata/<segment>/SERIES-<code>`), so
-the shape reads the registry's declaration of that series (`SeriesDeclaration`). A series
-with no declaration, and every other shape, declares nothing.
+Look up the shape's population type (`undata/<segment>/SERIES-<code>`) in the
+registry's `SeriesDeclaration` entries. Other population types and unlisted
+UN codes contribute no facts.
 """
 
 from __future__ import annotations
@@ -23,7 +23,7 @@ def _declarations() -> Mapping[str, SeriesDeclaration]:
 
 
 def declared_side(shape: ShapeDraft) -> RoleAxis | None:
-    """The flow axis a one-way UN series' place sits on: `origin` for finance the place
+    """The flow axis of the place in a one-way UN reading: `origin` for finance the place
     provides ("climate-specific financial support provided"), `destination` for finance it
     receives ("gross receipts by developing countries"). `None` when undeclared."""
     declaration = _declarations().get(shape.pop_type_dcid)
@@ -33,9 +33,8 @@ def declared_side(shape: ShapeDraft) -> RoleAxis | None:
 
 
 def declared_measurement_qualifier(shape: ShapeDraft) -> str | None:
-    """The `measurementQualifier` value of a UN series' values ("RealValue" for one at
-    constant prices), or `None` when undeclared. A UN series asserts no
-    `measurementQualifier` arc, so the shape's `meas_qual_dcid` stays empty: setting it
+    """The `measurementQualifier` of the UN observations ("RealValue" for one at
+    constant prices), or `None` when undeclared. The UN variable omits the `measurementQualifier` arc, so the shape's `meas_qual_dcid` stays empty: setting it
     would put a qualifier no member passes into the shape's identity (`spec_build`)."""
     declaration = _declarations().get(shape.pop_type_dcid)
     return None if declaration is None else declaration.measurement_qualifier

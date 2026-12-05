@@ -253,8 +253,7 @@ def _no_data_entity_terms(
     ambiguous one in the words its resolution read (`asked`, the region's `_asked_words`),
     any other through ``RegionResult.words_of``. So do the names whose direction a
     ``role_not_resolved`` refusal could not tell and the whole populations a
-    ``role_incompatible`` refusal found directed to the other side, each in the request's
-    own words for it (``RegionResult.entity_words``). Other reasons or empty values return
+    ``role_incompatible`` refusal found directed to the other side, each in the words the request used for it (``RegionResult.entity_words``). Other reasons or empty values return
     ``None``.
     """
     if region.no_data_reason == "entity_ambiguous":
@@ -353,8 +352,7 @@ def _ambiguous_entity_groups(
 
 
 def _ambiguous_source_groups(region: RegionResult) -> list[AmbiguousSourceGroup]:
-    """Each ambiguous source wording of a `source_ambiguous` region, or the series code of a
-    `source_code_ambiguous` one, with its candidates, in the wire shape."""
+    """Each ambiguous source wording of a `source_ambiguous` region, or the publisher code of a `source_code_ambiguous` region, with its candidates, in the wire shape."""
     return [
         AmbiguousSourceGroup(
             text=group.text,
@@ -433,7 +431,7 @@ def _entity_options(
 ) -> list[NoDataOption | None]:
     """One option per ambiguous group and candidate: the part with every entity that
     resolved to one node pinned, and every row of the group's wording on the group's flow
-    end pinned to the candidate. A pinned row posts its words and the dcid, which is its identity, with no name. A row
+    end pinned to the candidate. A pinned row posts its words and uses the dcid as its identity, omitting the name. A row
     asked for its members takes a group's node by the group's registered name, with no
     dcid, since a pin cannot ask for a group's members; a group node with no registered
     name that resolves to it alone has no option. Every other ambiguous row posts as the
@@ -504,9 +502,9 @@ def _source_options(region: RegionResult, part: ParsedPart) -> list[NoDataOption
 
 
 def _source_code_options(region: RegionResult, part: ParsedPart) -> list[NoDataOption | None]:
-    """One option per provenance holding the part's code, naming it as the part's only
-    included source: included scopes union, so a source added beside the others would leave
-    both holders allowed. Exclusions stay."""
+    """One option for each provenance that publishes the part's code, naming it as the part's only
+    included source. Adding it to the other included sources would keep them in scope.
+    Exclusions stay."""
     excluded = [mention for mention in part.sources if mention.polarity == "exclude"]
     return [
         _option(
@@ -523,8 +521,7 @@ def _role_options(region: RegionResult, part: ParsedPart) -> list[NoDataOption |
     """One option per reading of the directions the question left untold
     (`RegionResult.role_assignments`): every row of a mapped text states its axis, and a row
     the reading repeats is dropped. Its mentions are the refusal's entity terms
-    (`_untold_terms`), the same for every reading. The label reads the option's own
-    directions (`_direction_label`)."""
+    (`_untold_terms`), the same for every reading. The label uses the directions in that option (`_direction_label`)."""
     mentions = _untold_terms(region)
     options: list[NoDataOption | None] = []
     for reading in region.role_assignments:
@@ -568,7 +565,7 @@ def _direction_label(entities: Sequence[ParsedEntity], region: RegionResult) -> 
 
 
 def _axis_label(places: Sequence[Sequence[str]]) -> str:
-    """The places `places` holds, each by its words."""
+    """The places in `places`, each by its words."""
     names = (untold_place_name(texts, quote_first=False) for texts in places)
     return join_labels([name for name in names if name])
 
@@ -775,8 +772,8 @@ def _status_part(
             operations=region.operations,
             include_skills=include_skills,
             skills_index=skills_index,
-            # A fact holds for every reading only beside a warning no reading is stamped
-            # on. One raised for some readings stays on their stamped warnings.
+            # Part-wide facts come from warnings without a spec id. Facts for particular
+            # readings stay on the warnings tagged with their spec ids.
             departure_facts=surviving_facts(
                 raised,
                 [
@@ -978,8 +975,7 @@ def combine_regions(
     ``preview_reads``. A same-shape merge calls the first two, and ``scope_for`` builds a
     merged region's scope, which every part it folds states. A merge of composite answers
     answers the composite over its merged identity, and composite answers stay apart without
-    ``preview_reads``. A merged region whose members embed their previews reads its own
-    through ``preview_reads``, the request's clients, in the calling thread
+    ``preview_reads``. When members embed previews, fetch a preview for the merged region through ``preview_reads``, the request's clients, in the calling thread
     (`same_shape._read_merged_previews`), so the caller runs this function off the event
     loop. It performs no task operations.
 

@@ -16,9 +16,9 @@ applies to it. Registering one also registers a case check that runs it over eve
 reads the pairing from it. A part whose status the expectation does not accept pairs with
 no block, and so does an expected part the response did not return: one past the last part
 returned, or any part of an answer whose kind the case does not accept. No check scores an
-unpaired part. A check reads UNREACHED for it when a block the expectation holds for that
+unpaired part. A check reads UNREACHED for it when an applicable expectation block for that
 part asserts the check (``cases.assertion_checks``), and n/a when none does. The declined
-reason, which no status block holds, reads UNREACHED when the answer leaves every expected
+reason, which no status block accepts, reads UNREACHED when the answer leaves every expected
 part unpaired (``refusal``). With ``expect.parts`` the result identifies the parts behind it
 (``Result.parts``), so the gate can tell a failure on one part from an unreached part
 elsewhere.
@@ -125,7 +125,7 @@ and lets anything else propagate, so a bug in a check stops the run."""
 
 
 def all_of(results: Iterable[Result]) -> Result:
-    """Every assertion must hold: the first failure, else the first unverifiable, else the
+    """Every assertion must pass: the first failure, else the first unverifiable, else the
     first unreached, else a pass when anything passed, else n/a."""
     collected = list(results)
     for verdict in (Verdict.FAIL, Verdict.UNVERIFIABLE, Verdict.UNREACHED):
@@ -136,7 +136,7 @@ def all_of(results: Iterable[Result]) -> Result:
 
 
 def any_of(results: Iterable[Result]) -> Result:
-    """One alternative must hold: a pass, else the first unverifiable (it may pass), else
+    """One alternative must pass: return the first pass, else the first unverifiable (it may pass), else
     the first failure, else the first unreached, else n/a."""
     collected = list(results)
     for verdict in (Verdict.PASS, Verdict.UNVERIFIABLE, Verdict.FAIL, Verdict.UNREACHED):
@@ -226,7 +226,7 @@ class MembersReader(Protocol):
 
 class MembersRefused(Exception):
     """The members door refused a Spec's definition itself: the app answered with a Spec its
-    own Datasets door will not mint. A check scores it as a failure of the answer, naming the
+    Datasets door will not mint. A check scores it as a failure of the answer, naming the
     problem ``code`` and ``detail``."""
 
     def __init__(self, *, code: str, detail: str) -> None:
@@ -494,14 +494,14 @@ def part_pairs(expected: Iterable[ExpectedPart]) -> list[tuple[StatusExpect, Par
 
 
 def asserted(expectation: Expect | PartExpect, check: CheckName) -> bool:
-    """Whether a block ``expectation`` holds for an accepted status asserts ``check``."""
+    """Whether the ``expectation`` block for an accepted status asserts ``check``."""
     blocks = (expectation.for_status(s) for s in expectation.accepted_statuses)
     return any(block is not None and check in assertion_checks(block) for block in blocks)
 
 
 def unreached(case: Case, expected: Iterable[ExpectedPart], *, check: CheckName) -> Result:
-    """UNREACHED when an expected part pairs with no block while a block the expectation
-    holds for it asserts ``check``, else n/a. The detail says why the first such part
+    """UNREACHED when an expected part pairs with no block while an applicable expectation
+    block asserts ``check``, else n/a. The detail says why the first such part
     missed, and with ``expect.parts`` the result names them all."""
     missed = {
         e.index: e.missed for e in expected if e.block is None and asserted(e.expectation, check)
@@ -525,7 +525,7 @@ def by_part(case: Case, scored: Iterable[tuple[int, Result]], missed: Result) ->
 
 
 def status_block(expectation: Expect | PartExpect, status: object) -> StatusExpect | None:
-    """The block ``expectation`` holds for a returned ``status``, or None when it does not
+    """The block ``expectation`` for a returned ``status``, or None when it does not
     accept that status."""
     key = next((key for key in STATUS_KEYS if key == status), None)
     return expectation.for_status(key) if key is not None else None
@@ -585,7 +585,7 @@ list it in ``known_failure.checks``."""
 
 
 def answer_result(results: Mapping[str, Result], *, known: Collection[str]) -> Result:
-    """The derived ``answer`` check on one sample, from the check results it holds.
+    """The derived ``answer`` check on one sample, from the individual check results.
 
     Leaving out the checks in ``known``: a failure when any fails, else unverifiable when
     any is, else unreached when any is, else a pass. n/a counts as a pass. The detail names

@@ -231,7 +231,7 @@ def _decide_unit_convertibility(state: _PromoteState, mat_result: Materialised) 
 
 
 def unit_refusal_input_error(exc: UnitCoverageRefusal) -> EngineInputError:
-    """The input error a resubmit raises when its unit cannot be converted: the error's own
+    """The input error a resubmit raises when its unit cannot be converted: the error's
     code and status at the unit pointer, with the recipe or rate cause it includes."""
     if isinstance(exc, NonCurrencyUnitError):
         detail = str(exc)
@@ -259,7 +259,7 @@ def _narrow_ground_facets(state: _PromoteState, mat_result: Materialised) -> Non
     Grounding cites the sources that plan serves, dates each `StatVar` from it and lists its
     scope members, so a resubmit states what its first answer did. Without elected units,
     the filter matches the one cached during materialisation. A unit bound to each place's
-    national currency was held to it at the read (`resubmit_request.identity_unit_held_reads`),
+    national currency was matched at the read (`resubmit_request.identity_unit_held_reads`),
     and refuses `facet_binding_unsupported` for an answer it cannot serve
     (`facets.national_currency_unservable`)."""
     _elected_units = state.elected_units = (
@@ -611,7 +611,7 @@ def _ground_and_build_spec(
         inapplicable_slots=inapplicable_slots,
         unresolved_slots=unresolved_slots,
         # Same population record's confirmed half. See the member_count
-        # comment on shape_model above. exact includes that record's own
+        # comment on shape_model above. exact includes that record's
         # exact flag, False when population was measured over a capped
         # recall sample.
         stat_vars_member_count=(
@@ -680,12 +680,12 @@ def _ground_build_gates(
     """Apply no-data gates, then check bound facet availability.
 
     Return `qualifier_not_bound` with a flagged Spec when the answer leaves a posted value
-    unapplied on a property the shape holds (`required`, `requirements.settle_posted`),
+    unapplied on a property the shape includes (`required`, `requirements.settle_posted`),
     naming each such value once, as a term it could not bind, in place of its departure. Return
     `no_observations` with a flagged Spec when no asserting member has data at the
     place. Return `no_matching_slice` with a flagged Spec when no place is bound and no member
     asserts every bound property. Both omit observations, after a bound source pin is checked
-    against globally admissible role candidates, and after the facet refusal of a unit hold
+    against globally admissible role candidates, and after the facet refusal of a unit filter
     that emptied a place (`resubmit_request.unit_hold_emptied`), so a place with data in
     another unit refuses as a first answer does. Otherwise raise any facet refusal
     (`_raise_facet_refusal`), unless it ran before the conversion (`facet_checked`), or
@@ -783,20 +783,20 @@ def _role_candidate_facets(
 
 
 def _raise_facet_refusal(state: _PromoteState, mat_result: Materialised) -> None:
-    """Raise the refusal of a bound facet the resubmit's members do not hold.
+    """Raise the refusal of a bound facet that lacks the resubmit's members.
 
     A source pin, and a unit have that emptied a place, call this before the scoped
     no-data gate. Role-bearing method and unit pins use globally admitted candidates in the
     requested window. Provenance uses their lifetime candidates. The subject path reads
-    entity-keyed facets unwindowed, with the unit hold lifted
-    (`origin_catalogue.unit_lifted_reads`), so a refusal identifies the units held there.
+    entity-keyed facets unwindowed, with the unit filter lifted
+    (`origin_catalogue.unit_lifted_reads`), so a refusal identifies the units present there.
     """
     with unit_lifted_reads():
         _raise_unheld_facet_refusal(state, mat_result)
 
 
 def _raise_unheld_facet_refusal(state: _PromoteState, mat_result: Materialised) -> None:
-    """`_raise_facet_refusal`'s judgement, read under no unit hold."""
+    """`_raise_facet_refusal`'s judgement, read without a unit filter."""
     # Import locally to avoid a cycle during region package initialisation.
     from search.engine.facet_refusals import (
         candidate_facet_refusal,
@@ -830,7 +830,7 @@ def _raise_unheld_facet_refusal(state: _PromoteState, mat_result: Materialised) 
 def _phase_ground_build(state: _PromoteState) -> RegionResult | None:
     """Decide unit convertibility, narrow facets, build the Spec, and apply gates.
 
-    Return `no_observations` for a window holding no point before any Spec is grounded, and
+    Return `no_observations` for a window containing no point before any Spec is grounded, and
     for `no_observations` at the place or `no_matching_slice` after. Facet and convertibility
     failures raise. A clean pass leaves option probing and observation previews to finalisation."""
     mat_result = cast(Materialised, state.mat_result)
@@ -847,8 +847,8 @@ def _phase_ground_build(state: _PromoteState) -> RegionResult | None:
 
     # Data at the place in other years only: `no_observations` for the window, with the
     # `year_unavailable` fact the carrier's gap gives, naming the years read and the span the
-    # series runs. The answer has no Spec, so it returns before one is grounded. The
-    # answer reads the member held, so a member that is not its family's total warns as an answer
+    # indicator runs. The answer has no Spec, so it returns before one is grounded. The
+    # answer reads the selected member, so one that is not its family's total warns as an answer
     # showing it does. A dropped posted value ranks first, and its refusal flags the grounded
     # Spec (`_ground_build_gates`).
     if (gap := mat_result.window_gap) is not None and not required:
@@ -935,7 +935,7 @@ def _start_related_read(state: _PromoteState) -> None:
 def _may_convert(
     state: _PromoteState, mat_result: Materialised, required: tuple[ResolvedQualifier, ...]
 ) -> bool:
-    """Whether finalisation reaches its bound-unit gate: no no-data gate holds
+    """Whether finalisation reaches its bound-unit gate: no no-data gate applies
     (`_no_data_gate_holds`, `required` the terms a refusal on the posted values names), the unit is
     request-form, and the narrowed plan serves a point."""
     plan = state.narrowed_plan

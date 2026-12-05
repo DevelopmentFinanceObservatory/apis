@@ -1212,22 +1212,19 @@ def grounded_drafts(bindings: list[SlotBindingDraft], shape: ShapeDraft) -> list
 
 
 class PopulationKind(StrEnum):
-    """What the members of the family `shape`'s identity denotes (`identity_member_facts`)
-    are, the one fact every question of a shape's population reads (`narrows_at`,
-    `claim_needs_walk`, `missing_value_reads_open`).
+    """Which members a shape's identity names (`identity_member_facts`).
 
-    ``index_rows``: the index's rows, with the slot taxonomy read from them
-    (`ShapeDraft.slot_taxonomy_index_sourced`). ``index_rows_recalled_taxonomy``: the
-    index's rows, with a taxonomy recall read. ``held_family_exact``: a family the
-    catalogue holds whole, which a walk can extend no further
-    (`bound_values.held_family_exact`). ``held_family_floor``: a family the catalogue holds
-    some members of (`bound_values.holds_family_members`), which a walk may extend.
-    ``recall_sample``: the recalled members alone.
+    - `index_rows`: index members and index slot taxonomy.
+    - `index_rows_recalled_taxonomy`: index members and taxonomy obtained by recall.
+    - `held_family_exact`: the catalogue lists every member, so a walk cannot extend it.
+    - `held_family_floor`: the catalogue lists some members, so a walk may extend it.
+    - `recall_sample`: only the recalled members.
 
-    The index's rows come first. Derive stamps a held family only on a five-tuple the index
-    carries no family of (`derive.derive_shapes`), so no shape is both. The catalogue
-    summarises each family from the members its tables hold (`origin_catalogue.families`),
-    so a family held whole holds members too."""
+    The index takes precedence. Derivation uses a catalogue family only when the index
+    lacks one for that five-tuple (`derive.derive_shapes`). The catalogue summarises
+    each family from its table members (`origin_catalogue.families`). A complete
+    catalogue family therefore qualifies as having members as well.
+    """
 
     INDEX_ROWS = "index_rows"
     INDEX_ROWS_RECALLED_TAXONOMY = "index_rows_recalled_taxonomy"

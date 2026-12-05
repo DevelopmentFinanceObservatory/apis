@@ -95,7 +95,7 @@ SLOT_DEFAULTED = "slot_defaulted"
 # another member has, so the slot stays open and the family's total answers. Raised by the
 # settle stage (`phase_election.settle_shape`).
 SLOT_DEFAULT_NOT_APPLIED = "slot_default_not_applied"
-# The single member an answer names is not its family's total: the family holds
+# The single member an answer names is not its family's total: the family contains
 # none, or its total had no data at the place. Raised by the election of a first
 # answer. A resubmit posts the member and raises none.
 FAMILY_TOTAL_ABSENT = "family_total_absent"
@@ -105,12 +105,12 @@ FAMILY_TOTAL_ABSENT = "family_total_absent"
 # may resolve other members for the same identity, so the response cache does not
 # store the answer.
 MEMBERSHIP_UNVERIFIED = "membership_unverified"
-# A resubmit's elected members include statistical variables whose arcs the graph does not hold, so the
+# A resubmit's elected members include statistical variables whose arcs the graph omits, so the
 # answer leaves them out. The code index lists members the graph does not serve, or the
 # graph dropped a member between the election and the arc read. The message names them.
 MEMBERS_ABSENT_FROM_GRAPH = "members_absent_from_graph"
-# The question names a denominator and the answer's series declares no denominator arc, so
-# its ratio base comes from the series name. The message identifies the denominator asked.
+# The answer could not verify the denominator the question named. The warning
+# names the requested base and the declared base when known.
 DENOMINATOR_UNVERIFIED = "denominator_unverified"
 # A named place's direction is dropped when the elected shape cannot include it,
 # so the place becomes the subject. The warning includes this fact. A query with
@@ -118,8 +118,7 @@ DENOMINATOR_UNVERIFIED = "denominator_unverified"
 DIRECTION_DISCARDED = "direction_discarded"
 # An organisation the query names, contested, whose role the extraction states was read as
 # the source of the data, chosen before the part's pass from its recall
-# (`source_choice.choose_reading`) as the only reading the data allow, and the answer's
-# series has a flow axis: no flow family governs the recall, being its top family or scoring
+# (`source_choice.choose_reading`) as the only reading the data allow, for a reading whose answer has a flow axis: no flow family governs the recall, being its top family or scoring
 # at least SEARCH_UNKNOWN_SCORE_THRESHOLD (`flow_governance.governs`), or none of the
 # recalled families lists the organisation as a party (`source_choice.read_as_source`).
 ORGANISATION_READ_AS_SOURCE = "organisation_read_as_source"
@@ -134,13 +133,13 @@ ORGANISATION_READ_AS_PARTY = "organisation_read_as_party"
 # role declarations remain in use. This warning is emitted during materialisation.
 ROLE_DECLARATION_UNVERIFIED = "role_declaration_unverified"
 # A scope-defaulted or role-bearing bulk SDMX read failed after coverage ran.
-# The answer has no series, but retains coverage. Bound-unit checks escalate
+# The answer has no observations, but retains coverage. Bound-unit checks escalate
 # this upstream failure. Per-pair preview failures use OBSERVATIONS_PROBE_FAILED.
 OBSERVATIONS_BULK_FETCH_FAILED = "observations_bulk_fetch_failed"
-# The selected coverage-ranked facet misses some places. Series ship for
+# The selected coverage-ranked facet misses some places. Observations ship for
 # covered places. The warning reports delivered and total place counts.
 OBSERVATIONS_SCOPE_PARTIAL = "observations_scope_partial"
-# More confirmed series exist than fit SEARCH_ROLE_BULK_SERIES_MAX, so only some ship:
+# More confirmed observation groups exist than fit `SEARCH_ROLE_BULK_SERIES_MAX`, so only some ship:
 # the most recent and largest when the whole read fits SEARCH_ROLE_BULK_RANK_MAX_ROWS
 # (params.order "ranked"), else a fixed selection (params.order "fixed"). Every omitted
 # pair has data. OBSERVATIONS_SCOPE_PARTIAL means some places lack coverage.
@@ -163,14 +162,14 @@ DEFLATOR_MISSING_OMITTED = "deflator_missing_omitted"
 # timed out, so the candidates are ours alone, or its front door refused reads naming places,
 # so the answer has no UN data for the places the message names.
 UN_SYSTEM_UNAVAILABLE = "un_system_unavailable"
-# A no-data answer's elected series contain data only under provenances the origin
+# A no-data answer's elected variables have data only under provenances the origin
 # registry does not admit. The message names them.
 WITHHELD_BY_REGISTRY = "withheld_by_registry"
 # The loaded origin catalogue is older than `origin_catalogue.STALE_AFTER`.
 ORIGIN_CATALOGUE_STALE = "origin_catalogue_stale"
 # The origin catalogue and coverage builds the request bound read different ingestions,
-# so an answer may miss data the newer one added until both rebuild. The message names
-# both builds and their ingestions.
+# so an answer may miss data added by the newer build until both use the same
+# ingestion. The message identifies both builds and ingestions.
 ARTIFACT_PAIR_STALE = "artifact_pair_stale"
 # The origin catalogue's arcs and the release's code index disagree on the five-tuple,
 # constraint properties or roles of a `StatVar` the answer serves. The message names them.

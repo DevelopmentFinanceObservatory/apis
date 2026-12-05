@@ -7,8 +7,8 @@ reads the Spec once per reading it has to compare and returns the context it set
 `PlaceContext.settled` gives the context an answer is read over once materialisation has
 run, and `settled_shape` the shape it is read under. `default_scope_stat_vars` chooses the
 statistical variables a default-scope presence read covers.
-`stamp_offered_place_warnings` stamps each offered spec with the place warnings of its own
-context, and `install_place_warnings` makes one context's the answer's own.
+`stamp_offered_place_warnings` stamps each offered spec with its context's place warnings,
+and `install_place_warnings` replaces the answer's place warnings with those of the new context.
 """
 
 from __future__ import annotations
@@ -204,11 +204,11 @@ def stamp_offered_place_warnings(
     *,
     departure_facts: dict[WarningKey, DepartureFact],
 ) -> None:
-    """Append each offered spec's place warnings that the shape in play's do not hold.
+    """Append each offered spec's place warnings that do not apply to the shape in play.
 
     The place warnings of the shape in play stand unstamped in `warnings`. Each `(spec_id,
     place)` in `offered`, in order, appends every warning of its context
-    (`PlaceContext.warnings`) whose code and message none of those holds, stamped with its
+    (`PlaceContext.warnings`) whose code and message none of those contain, stamped with its
     `spec_id`, so a spec that drops a direction or defaults its scope differently says so.
     Each context's departure facts join `departure_facts`.
     """
@@ -285,9 +285,9 @@ def direction_discarded_warnings(roles: PlaceRoles) -> tuple[Warning, ...]:
 
 def cannot_take_default_scope(shape: ShapeDraft) -> bool:
     """Whether `shape` is subject-only with a population the code index sources. Such a shape
-    is probed over members its `sv_arc_facts` may not hold, which a default-scope presence
+    is probed over members absent from `sv_arc_facts`, which a default-scope presence
     read would not cover, so it does not take any default scope. A shape standing for a family the
-    catalogue holds (`ShapeDraft.held_family`) does take one: the read covers the members a
+    catalogue includes (`ShapeDraft.held_family`) does take one: the read covers the members a
     mint serves for it under its bindings (`phase_place_materialise._group_stat_vars`)."""
     # Whether the index decides the population reads no binding and no role key.
     return not is_role_bearing(shape) and shape_member_facts(shape, shape_query(shape, (), ()))[1]
@@ -374,7 +374,7 @@ class UnsettledPlace:
     @property
     def admission_questions(self) -> set[tuple[str, str]]:
         """The role name and graph type pairs settling asks role admission about: each role
-        a set that holds members fills, with each of the node's types and the members' type
+        a set containing members fills, with each of the node's types and the members' type
         (`place_roles.set_choices`)."""
         return {
             (role, graph_type)
@@ -423,10 +423,10 @@ class UnsettledPlace:
     @property
     def read_places(self) -> tuple[str, ...]:
         """The places one facet read covers for a subject-only shape whose read decides a
-        set: the node and the members of each of its sets. Empty when no read decides a
-        set, on a role-bearing shape, whose data the coverage index holds, and when the
-        members exceed the bound on the places a Spec binds, so that a node with no data
-        refuses the Spec with no read of them."""
+            set: the node and the members of each of its sets. Empty when no read decides a
+        set, on a role-bearing shape, whose data the coverage index contains, and when the
+            members exceed the bound on the places a Spec binds, so that a node with no data
+            refuses the Spec with no read of them."""
         if is_role_bearing(self.shape) or self.decided:
             return ()
         members = self.unread().roles.where_dcids
@@ -477,7 +477,7 @@ def unread_context(place: PlaceContext | UnsettledPlace) -> PlaceContext:
 
 
 def holds_data(result: object) -> bool:
-    """Whether a Spec's read is a materialisation holding data in the years read, the one
+    """Whether a Spec's read is a materialisation containing data in the years read, the one
     test a set's node passes to bind (`UnsettledPlace.settle`)."""
     return isinstance(result, Materialised) and result.has_data
 

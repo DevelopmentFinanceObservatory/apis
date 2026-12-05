@@ -597,7 +597,7 @@ async def list_options(
     lazily when a user opens an editor.
 
     Composes engine.options.resolve.resolve_options_target (derive the
-    posted identity's `StatVar` population, typed anchors and
+    posted identity's own StatVar population, typed anchors and
     role-target validity, server-side, with no resubmit or materialise
     pipeline) with engine.options.surface.compute_options (compute the
     per-role option surface), then assembles the envelope here --
@@ -610,10 +610,10 @@ async def list_options(
 
     resolve_options_target always runs, hit or miss on the response
     cache below: it is what runs validate_edited_identity and the role/
-    anchor refusals, and none of those may be skipped because an
+    anchor refusals, and none of those may be skipped just because an
     identical target was already answered once. Only build_options_
-    response's compute -- the graph/SDMX work -- is what a cache hit
-    skips. See options.options_response_cache's module docstring for
+    response's own compute -- the graph/SDMX work -- is what a cache hit
+    skips; see options.options_response_cache's own module docstring for
     the key and the warning-free-result caching rule.
     """
     # The options population is derived through the materialise `GraphReader`.
@@ -757,7 +757,7 @@ async def get_catalogue(
 ) -> Response:
     """What DFO holds and example sentences to ask of it, from the published
     search catalogue. `place` scopes the counts to one country and offers the
-    examples whose `StatVar` has data there, filled with its name."""
+    examples whose StatVar has data there, filled with its name."""
     service = deps.search_catalogue
     artifact = service.current() if service is not None else None
     if artifact is None:

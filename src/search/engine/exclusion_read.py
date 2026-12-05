@@ -172,7 +172,7 @@ class ExcludedSource:
 
 @dataclass(frozen=True, slots=True)
 class LeftOut:
-    """One stretch the query asks to leave out, each part derived once by `admit_exclusions`
+    """One stretch the query requests leaving out, each part derived once by `admit_exclusions`
     and written as `normalise_query` writes the query: `phrase`, the span the answer quotes;
     `things`, the query's words for the items it leaves out; `at`, the offsets in
     `QueryReading.text` of the blanks each occurrence of it left, in query order and empty for
@@ -181,7 +181,7 @@ class LeftOut:
     they are all it leaves out; and `shown`, the
     words the blank removed, which are all that is judged (`state.exclusion_requirements`).
     `phrase` and `shown` are one span but for an item after an applied scope phrase that has
-    no negation cue of its own (`_pieces`). `sources` are the sources its items name
+    no negation cue attached to it (`_pieces`). `sources` are the sources its items name
     (`ExcludedSource`), and `sources_alone` says every item it leaves out is one of them, so
     the source scope applies all of it."""
 
@@ -217,7 +217,7 @@ class QueryReading:
         order the source scope reads and caps them (`_excluded_sources`), which the source
         scope and the door's warnings read. Two readings that compile alike answer alike,
         whatever English names their reads gave one source. The requests compile as
-        `requested`: each phrase and edition casefolded with its items' references, kinds and
+        `requested`: each phrase and `edition` casefolded with its items' references, kinds and
         publisher flags (`source_scan.item_refs`), an item's casefolded English name in place
         of its references when the reading had no source dictionary."""
         return (
@@ -263,7 +263,7 @@ def _stored_key(query: str, llm: LLM) -> str:
 
 
 def stored_exclusion_read(query: str, *, llm: SupportsLLM) -> ExclusionRead | None:
-    """The read `llm`'s extraction store holds for `query`, or `None`."""
+    """The read `llm`'s extraction store contains for `query`, or `None`."""
     staged = for_stage(llm, "exclusion_read")
     if not isinstance(staged, LLM) or staged.extraction_store is None:
         return None
@@ -463,7 +463,7 @@ def _pieces(phrase: str, intake: ScopeIntake | None, left_words: frozenset[str])
     before it (`_items`), which no stretch covers. Other words before it, as in "and all
     humanitarian aid", are no cue, and the item shares the stretch before.
 
-    A stretch is disclosed from its cue. An item after a scope phrase with no cue of its own
+    A stretch is disclosed from its cue. An item after a scope phrase with no cue attached to it
     is disclosed as the words its blank removes, its coordinator included, so it quotes no
     applied scope: "not including multilateral or humanitarian aid" blanks and quotes "or
     humanitarian aid", "not including multilateral and without IMF credit" quotes "without
@@ -747,8 +747,8 @@ def _admit(
     phrase's blank and the door's warnings read: "excluding data" read as leaving out "CRS"
     in "ODA excluding data from the CRS for Kenya" blanks `"ODA ; from the CRS for Kenya"` and
     leaves the CRS out. An item the read calls other that the query writes only outside the
-    phrase cannot be left out, since extraction reads its words, so it is a stretch of its
-    own words, unblanked and disclosed. `QueryReading.outside` counts the items written only
+    phrase cannot be left out, since extraction reads its words, so it is a stretch made from those
+    words, unblanked and disclosed. `QueryReading.outside` counts the items written only
     outside their phrase. A stretch the query does not write as read, even so normalised,
     splits the same way and is kept unblanked with no `at` and no source, so the answer
     discloses it. A query with no stretch blanked comes back as it was written.

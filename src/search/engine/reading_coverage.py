@@ -5,7 +5,7 @@ collapse drops a member a better-ranked price basis covers
 (`retrieval.bound_values.collapse_measure_families`), and the twin diversion serves the
 registry's preferred twin in the elected reading's place
 (`region.candidate_collapse._preferred_twin`). Both describe each reading here, from the
-facets their probes already hold, and both decide with `covers`.
+facets their probes returned, and both decide with `covers`.
 
 Coverage is shown only from evidence. A facet's first and last years are observed years, and
 the years between them are observed only when the facet includes every dated observation. A
@@ -36,7 +36,7 @@ def _year(date: str | None) -> int | None:
 
 @dataclass(frozen=True, slots=True)
 class ObservedYears:
-    """The years a reading holds observations in at one place or role tuple.
+    """Observation years for one place or role tuple.
 
     `first` and `last` are the earliest and latest years its facets report, each None when
     no facet reports one. `years` is every year it has a point in when each data-bearing
@@ -105,7 +105,7 @@ def observed_years(facets: Iterable[Facet]) -> ObservedYears | None:
 
 
 def _covers_at(a: ObservedYears | None, b: ObservedYears, window: CoverageYears) -> bool:
-    """Whether `a` (None: nothing there) is shown to have every requested year `b` may hold
+    """Whether `a` (None: nothing there) is shown to have every requested year potentially covered by `b`
     at one key."""
     if window is None:
         return a is not None
@@ -121,9 +121,9 @@ def _covers_at(a: ObservedYears | None, b: ObservedYears, window: CoverageYears)
 
 def covers(a: ReadingCoverage | None, b: ReadingCoverage | None, window: CoverageYears) -> bool:
     """Whether reading `a` stands in for `b` under `window`: at every key `b` contains data,
-    `a` is shown to have every requested year `b` may hold there. Undated, `a` need only
+    `a` is shown to have every requested year potentially covered by `b` there. Undated, `a` need only
     contain data at each such key. Under `"latest"` its last year there must be no earlier
-    than `b`'s. A `b` holding nothing at any key is covered. Otherwise unknown coverage on
+    than `b`'s. An empty `b` is covered. Otherwise unknown coverage on
     either side covers nothing."""
     if b is None:
         return False

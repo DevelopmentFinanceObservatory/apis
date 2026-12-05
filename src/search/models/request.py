@@ -60,7 +60,7 @@ class RawTextInput(StrictModel):
     @field_validator("query")
     @classmethod
     def _encodes(cls, query: str) -> str:
-        """A query holding a lone surrogate does not encode as UTF-8, so it is refused here,
+        """A query containing a lone surrogate does not encode as UTF-8, so it is refused here,
         as pydantic refuses one in every length-bounded text field, and the text the engine
         sends to a model, stores and echoes encodes."""
         try:
@@ -74,8 +74,8 @@ class RawTextInput(StrictModel):
 # importing search.models does not require the optional engine package. A parity
 # test checks these static values against config.py.
 _PARSED_MAX_PARTS = 6
-# The parts a request holds when every part names a `source_code`, and the entries a
-# dataset_resubmit holds when it has no candidates entry and no parsed entry lacks one.
+# The parts allowed when every part names a `source_code`, and the entries allowed in a
+# dataset resubmission when it has no candidates entry and every parsed entry names one.
 _PARSED_MAX_CODE_PARTS = 32
 _PARSED_MAX_PART_ENTITIES = 16
 _PARSED_MAX_VARIABLE_TEXT_CHARS = 200
@@ -98,11 +98,11 @@ _RESUBMIT_MAX_ASSUMPTIONS = 67
 # a bound well past the four entries one part applies.
 _RESUBMIT_MAX_SCOPE_ENTRIES = 16
 # The member provenances of every component table of the declared composites, the most a
-# part's excluded_sources holds (`scope.composite.composite_exclusions`). A test pins the
+# part's `excluded_sources` lists (`scope.composite.composite_exclusions`). A test pins the
 # relation.
 _MAX_EXCLUDED_SOURCES = 32
 # The choices a conversation includes: one per axis, and on the sector axis one per concept
-# asked for, the same bound a resubmitted part's scope entries hold.
+# asked for, the same bound on scope entries in a resubmitted part.
 _PARSED_MAX_CARRIED_ENTRIES = 16
 # A user's message, which can quote a pasted answer beside the question.
 _PARSED_MAX_USER_MESSAGE_CHARS = 4000
@@ -176,7 +176,7 @@ class Operation(StrictModel):
     def _phrase_is_one_line(cls, phrase: str) -> str:
         """A posted phrase reaches the bind prompt as one list line, so a newline, a
         Unicode line or paragraph separator, or another control character would let
-        caller text start a prompt line of its own, and a blank phrase renders as an
+        caller text start a new prompt line, and a blank phrase renders as an
         empty one. A no-break space passes."""
         if any(unicodedata.category(char) in _LINE_BREAKING_CATEGORIES for char in phrase):
             raise ValueError(
@@ -609,7 +609,7 @@ class ParsedInput(StrictModel):
     @field_validator("parts")
     @classmethod
     def _uncoded_parts_capped(cls, parts: list[ParsedPart]) -> list[ParsedPart]:
-        """Refuse more than `_PARSED_MAX_PARTS` parts unless every part names a series
+        """Refuse more than `_PARSED_MAX_PARTS` parts unless every part names a source
         code, which `max_length` caps at `_PARSED_MAX_CODE_PARTS`."""
         uncoded = next((i for i, part in enumerate(parts) if part.source_code is None), None)
         if len(parts) > _PARSED_MAX_PARTS and uncoded is not None:
@@ -1301,7 +1301,7 @@ class DatasetResubmitInput(StrictModel):
     def _uncoded_entries_capped(cls, entries: list[ResubmitEntry]) -> list[ResubmitEntry]:
         """Refuse more than `_PARSED_MAX_PARTS` entries when one is a candidates entry,
         which promotes up to `_RESUBMIT_MAX_CANDIDATES` identities, or a parsed entry whose
-        part names no series code. Identity entries promote at most one identity, and a
+        part names no source code. Identity entries promote at most one identity, and a
         placeholder calls no model: its form replays within a budget of `caps.max_parts`
         forms and `caps.max_entities` entities, past which it is restated as a stub. Both
         count as coded."""

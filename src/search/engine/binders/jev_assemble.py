@@ -418,7 +418,7 @@ def bind_result(
 
 def stated_words(menu: JevMenu, answers: JevAnswers) -> dict[tuple[int, str], float]:
     """Jev's probability, by menu index and nominated word (`BindRequest.nominated_words`),
-    that the shape's series states what the word names. A word whose ``unread|`` noul Jev
+    that the shape's reading states what the word names. A word whose ``unread|`` noul Jev
     did not answer is left out, so it stays unrated, where `JevAnswers.noul` would read it
     as 0.0 and unread."""
     return {
@@ -472,7 +472,7 @@ def _measure_scores(answers: JevAnswers, n: int, t: Thresholds) -> dict[int, flo
 
 
 def _declines(answers: JevAnswers, best: float, t: Thresholds) -> bool:
-    """Whether Jev answers that no menu measure gives the user what the query asks for:
+    """Whether Jev declines the menu.
     ``electq`` gives ``none`` more than any shape (`_none_first`), and no shape's measure
     score is above `decline`."""
     return best <= t.decline and _none_first(answers)
@@ -490,9 +490,9 @@ def _with_nominal_output(
 ) -> list[int]:
     """`pool` plus each nominal output shape (EconomicActivity amount, Nominal) stating the
     denominator of a value-added shape in it (EconomicProduction valueAdded) and measuring
-    the phrase within `widen` of the best. The election favours the series labelled
+    the phrase within `widen` of the best. The election favours the shape labelled
     plainly "Gross domestic product", the value-added one, so the house policy preferring
-    nominal output needs the output series among its candidates."""
+    nominal output needs the nominal output shape among its candidates."""
     best = max(conf.measures.values())
     added = {
         stated_reading(shapes[i]).denominator
@@ -546,7 +546,7 @@ def _elect(
     pool = _pool(menu, answers, conf, t, form)
     if pool is None:
         return None
-    # The house policies decide what the phrase leaves open, among the shapes that hold
+    # The house policies decide what the phrase leaves open, among shapes that preserve
     # what Jev recognised on its pick; the election among what they keep, and menu rank
     # between equal elections.
     pick = _pick(pool, conf)
@@ -691,8 +691,7 @@ def _holds(
     another's states on `pick`, as DAC2a's type of finance states the CRS's loans. Each
     such value stands for one constraint of `pick`, so a shape has the named values only
     when it states at least as many of them in its taxonomy as it lacks on `pick`'s
-    slots, and "health loans" keeps the CRS sector DAC2a has no slot for. A slot asked for
-    in full it holds as the Gemini binder reads one (`election.holds_requested_slots`), so
+    slots, and "health loans" keeps the CRS sector DAC2a has no slot for. A full-slot request uses the same rule as the Gemini binder (`election.holds_requested_slots`), so
     "across all sectors" keeps every sector."""
     shapes = menu.request.shapes
 
@@ -778,8 +777,8 @@ def _shape_drafts(
     t: Thresholds,
     population: Population | None,
 ) -> list[SlotBindingDraft]:
-    """The drafts of shape `s`'s listed slots: each slot's own (`_bind_slot`), then the
-    span rule over them (`_span_owned`), with each ``requested_all`` claim validated on `s`
+    """The drafts of shape `s`'s listed slots from `_bind_slot`, followed by the
+    span rule (`_span_owned`), with each ``requested_all`` claim validated on `s`
     (`bind.validate_requested_all_bindings`), so a "total" that names no slot claims none."""
     drafts = _span_owned(menu, answers, _slot_drafts(menu, answers, s, conf, t), conf, population)
     validated, _applied = validate_requested_all_bindings(
@@ -885,8 +884,7 @@ def _fitting_subsets(
     maximal: bool = False,
 ) -> Iterator[list[_Claim]]:
     """Each subset of `claims` word-consistent with `beside` (`_fits`), in `claims` order,
-    built one claim at a time: a branch whose claims stop fitting ends there, so no subset
-    holding it is built. With `maximal`, only the subsets no other claim of `claims` fits
+    built one claim at a time: stop a branch when its claims cease to fit. With `maximal`, only the subsets no other claim of `claims` fits
     beside. A branch leaving out a claim then ends when the claim fits beside the claims
     chosen and every later claim that fits beside them, since every subset the branch
     reaches lies within those and so leaves room for it."""
@@ -928,8 +926,8 @@ def _owners(worded: Sequence[_Claim], reserved: frozenset[int], search: _Search)
     Two claims contend when an occurrence of one's words clashes with an occurrence of the
     other's (`_clash`), neither touching `reserved`. A claim that contends with none on
     one of its occurrences fits beside any subset, so it is in every maximal one. The rest
-    split into groups that contend only within themselves, and fit, maximality and the sum
-    of w each hold group by group, so each group is searched alone (`_fitting_subsets`).
+    split into groups that contend only within themselves, and fit, maximality and total weight can be decided separately for each group
+    (`w`), so search them separately (`_fitting_subsets`).
     The tie-break composes too: of two maximal subsets of a group neither has the other,
     since a subset of claims that fit fits, so the one whose sorted list sorts first still
     does with any other group's claims merged into both."""
@@ -999,8 +997,8 @@ def _span_owned(
        typed value is never traded for a weaker one that fits the data.
     2. A measure-worded claim that is not word-consistent with the claims step 1 chose
        drops.
-    3. Of the rest, the word-consistent subset stays that a member holds together with the
-       kept claims and the anchors, then the larger subset, then the larger sum of w. When
+    3. Of the rest, prefer a word-consistent subset that a member can satisfy alongside
+       the kept claims and anchors, then the larger subset, then the greater total weight. When
        no member has the kept claims and the anchors, none stays: the engine refuses on
        the typed values and should name no value the user never wrote. With no complete
        population every one stays, the engine's loud refusal over a silent broadening.
@@ -1018,7 +1016,7 @@ def _span_owned(
     widens a bound value (`bound_values.bound_values_from_bindings`). A member silent on
     the property contains none. `population` is None when the shape has no complete member
     population (`jev.member_population`): no claim then narrows nothing, since one dropped
-    over a sample could be held by a member the sample lacks.
+    from a sample could match a member outside it.
 
     Raises:
         SpanSearchExhausted: The searches passed `SPAN_SEARCH_BUDGET` nodes.

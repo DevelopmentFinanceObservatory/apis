@@ -16,9 +16,9 @@ Provenance uses `region.facets._facet_source_dcid`.
 For request-form units, `elected_units` admits only each `StatVar`'s elected
 unit refs. Without that map, `unit_refs.satisfies` tests the request directly, within
 the caller's absolute monotonic `deadline`. An expired deadline raises.
-A national-currency unit admits a facet whose unit holds nominal amounts in a currency
+A national-currency unit admits a facet whose unit represents nominal amounts in a currency
 (`materialise.facets.nominal_currency`). The answer's per-place narrowing decides which
-currency is each place's own, and a place without a facet in its currency is a
+currency is each place's, and a place without a facet in its currency is a
 coverage gap there.
 """
 
@@ -96,11 +96,11 @@ def _unit_request_admits(
     deadline: float | None,
 ) -> bool:
     """Whether `facet` honours a request-form unit binding for stat_var
-    `sv`. With `elected_units` given, the presence check matches the facet
-    a mint would elect: `facet.unit` must be one of `elected_units[sv]` (an
-    `sv` missing from the map elects nothing, so it admits no facet). With
-    `elected_units` None, the literal rule from before this carve-out
-    holds: `unit_refs.satisfies` against the request itself."""
+        `sv`. With `elected_units` given, the presence check matches the facet
+        a mint would elect: `facet.unit` must be one of `elected_units[sv]` (an
+        `sv` missing from the map elects nothing, so it admits no facet). With
+        `elected_units` None, the literal rule from before this carve-out
+    applies: `unit_refs.satisfies` against the request itself."""
     if facet.unit is None:
         return False
     if elected_units is not None:
@@ -109,10 +109,10 @@ def _unit_request_admits(
 
 
 def _national_currency_admits(facet: Facet) -> bool:
-    """Whether `facet` can serve a national-currency unit binding: its unit holds nominal
+    """Whether `facet` can serve a national-currency unit binding: its unit represents nominal
     amounts in a currency (`materialise.facets.nominal_currency`), the only units the
     answer's per-place rule serves (`facets.currency_native_matches`), so a constant-price
-    unit is excluded. A caller that knows each facet's place narrows it to that place's own
+    unit is excluded. A caller that knows each facet's place narrows it to that place's
     currency first (`option_coverage._observed_facets`, `options.surface._in_national_currency`),
     so a facet in another currency serves no menu value."""
     return nominal_currency(facet.unit) is not None
@@ -257,10 +257,10 @@ def pin_admitted(
 ) -> bool:
     """Whether pinning `axis` to `value` (a ref, or the null ref for `None`) together with
     `pins`' other bindings passes this module's availability check over `facets_by_sv`.
-    The value replaces any pin `axis` already holds. `_failing_axes` is the check
+    The value replaces any existing pin on `axis`. `_failing_axes` is the check
     `_facet_refusal_from_candidates` refuses on, so over the same candidates that refusal
     rejects the combined pin exactly when this is false and any candidate exists.
-    `option_coverage._facet_options` offers a value only when this holds."""
+    `option_coverage._facet_options` offers a value only when this condition is true."""
     candidate = (
         IdentityFacetValueAbsent(ref=None) if value is None else IdentityBindingValue(ref=value)
     )
@@ -335,11 +335,11 @@ def _request_satisfied(
     elected_units: Mapping[str, frozenset[str]] | None = None,
     deadline: float | None,
 ) -> bool:
-    """The request-form counterpart of `_member_present`: every sv judged must have its own
+    """The request-form counterpart of `_member_present`: every judged sv must have a
     facet honouring `request` (`_unit_request_admits`). With `elected_units` the judged svs
     are those the unit decision serves (`convertibility.decide_spec_unit`), and the request
-    is unsatisfied when it serves none: a request-form unit elects one group and leaves the
-    members it does not hold unserved, as the mint does (`group_facets._group_pool` narrows
+    is unsatisfied when it serves none: a request-form unit elects one group and leaves
+    other members unserved, as the mint does (`group_facets._group_pool` narrows
     to the requested currency after the most-holders filter). Without `elected_units` every
     sv is judged. A bound ref or set refuses on any populated sv lacking it
     (`_member_present`), the mint's `group_facets._check_bound_axes`."""
@@ -488,7 +488,7 @@ def _failing_axes(
 
     ``provenance_facets_by_sv`` has a source pin's lifetime candidates, while
     ``facets_by_sv`` has the requested-window candidates for method and unit.
-    Each axis still checks every other binding against a facet from its own
+    Each axis still checks every other binding against a facet from its
     view, retaining joint-pin validation.
     """
     failing = _FailingAxes([], {}, {})
@@ -719,7 +719,7 @@ def facet_refusal(
         unit_binding.request
     ):
         # The data-independent unsupported-unit response must precede the
-        # entity facet read, just as it did before candidates were factored
+        # entity facet read, as it did before candidates were factored
         # into _facet_refusal_from_candidates.
         return _facet_refusal_from_candidates(
             graph, {}, facets, elected_units=elected_units, deadline=deadline

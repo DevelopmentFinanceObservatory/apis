@@ -159,7 +159,7 @@ def _entities_with_role(entities: list[ResolvedEntity], role: str) -> list[Resol
 
 
 def _resolve_scope_target(req: OptionsRequest, target: ResolvedOptionsTarget) -> tuple[str, str]:
-    """Resolve an observationAbout options request's own (parent_dcid,
+    """Resolve an observationAbout options request's (parent_dcid,
     child_type) from req.for_.scope ("peers" or "children") and the
     request's bound observationAbout anchors.
 
@@ -399,7 +399,7 @@ def _fetch_facets_batch(
     """Fetch every present candidate's observation facets, with their dates under
     `needs_dates`, when a facet binding or include_coverage needs them. Only coverage reads
     dates. Membership judges facets by their axes alone. Neither fetch includes a
-    `StatVar`-count precheck of its own (observation_facets_via_materialise is
+    `StatVar`-count precheck (observation_facets_via_materialise is
     already chunked and process-wide concurrency-limited, and deadline
     bounds it against the door's remaining request budget).
 
@@ -451,7 +451,7 @@ def _fetch_facets_batch(
 
 
 def _coverage_probe_failed() -> Warning:
-    """The warning on options returned without the coverage a request asked for."""
+    """The warning on options returned without requested coverage."""
     return Warning(
         code=OPTION_COVERAGE_PROBE_FAILED,
         severity="warn",
@@ -460,7 +460,7 @@ def _coverage_probe_failed() -> Warning:
 
 
 def _in_national_currency(facets_batch: dict, unit: IdentityFacetBinding | None) -> dict:
-    """`facets_batch` holding, at each place, only its facets in that place's currency
+    """`facets_batch` containing, at each place, only its facets in that place's currency
     when `unit` binds each place's national currency, by the rule the answer serves
     (`facets.currency_native_matches`, as `national_currency.narrow_to_currencies` applies
     it): nominal amounts in that currency, so a place with none (Panama, whose WEO GDP the
@@ -659,8 +659,8 @@ def _observation_about_options_set(
     # date it reads none, since no election there judges a facet by its dates. A read for
     # membership alone reads none either: `facets_satisfy_bindings` reads no dates.
     date_request = _date_request_from_window(target.requested_window)
-    # The unit menu lists every currency the scope admits, so the read lifts a series code's
-    # unit hold (`origin_catalogue.unit_lifted_reads`) and narrows by the identity's unit
+    # The unit menu lists every currency the scope admits, so the read lifts a variable code's
+    # unit filter (`origin_catalogue.unit_lifted_reads`) and narrows by the identity's unit
     # (`_in_national_currency`).
     with unit_lifted_reads():
         facets_batch, warning = _fetch_facets_batch(
@@ -723,7 +723,7 @@ def _observation_about_options_set(
 
 # origin/destination: one coverage group-by on the axis's role
 
-# The fixed flow-axis -> series_coverage.index.Role pairing this module's own
+# The fixed flow-axis -> series_coverage.index.Role pairing this module's
 # coverage lookup keys its `bound`/`axis` arguments by -- must agree with
 # retrieval.role_scope's _COVERAGE_ROLE_FOR_AXIS and retrieval
 # .role_resolve.graph_confirm_resolve's identical mapping (series_coverage
@@ -757,7 +757,7 @@ def _directional_bound(target: ResolvedOptionsTarget, *, axis: RoleAxis) -> Boun
     composite reads `axis` on one side alone (`ResolvedOptionsTarget.sides`), every
     destination that side may name (`RolePopulation.named`). So a composite counting
     bilateral flows does not offer any agency and no total spanning both sides as a destination, and
-    offers as providers those holding rows at the destinations it reads."""
+    offers only providers with rows at the destinations it reads."""
     bound = dict(_directional_opposite_bound(target, axis=axis))
     other_axis = _OTHER_FLOW_AXIS[axis]
     other_role = _COVERAGE_ROLE_FOR_AXIS[other_axis]
@@ -774,9 +774,9 @@ def _directional_window_years(window: RequestedWindow | None) -> tuple[int | Non
     (no date signal posted at all) or the "latest" sentinel (a latest ask is
     answered from whichever years the enumerated members turn out to include,
     never narrowed by time), otherwise the `TimeWindow`'s bounds
-    unchanged -- open on either side stays open. `open_axis`'s own
+    unchanged -- open on either side stays open. `open_axis`'s
     `CoverageIndex._apply_window` clamps whatever range results to the
-    artefact's representable years and does not return any rows for a window entirely
+    artefact's representable years and produces an empty result for a window
     outside it, so this need not float or cap the bounds itself the way
     `retrieval.read_plan.role_years` does for a wire SDMX read -- a local
     table filter has no request-size cap to protect.
@@ -878,7 +878,7 @@ def compute_options(
     branches. Warnings report coverage-probe failures and UN System Data
     Commons reads that could not serve (`un_system_unavailable`). The target's
     provenance pin scopes every read (`resubmit_request.pinned_provenance_scope`), so a
-    base pin answers at a place a DFO table also holds.
+    base pin answers at a place a DFO table also contains.
     """
     # A provenance pin scopes every read before DFO precedence, as resubmit reads it.
     with (
@@ -920,7 +920,7 @@ def compute_options(
 
 def _refused_while_serving(places: tuple[str, ...]) -> bool:
     """Whether the UN front door refused a place outside the bound origin catalogue build's
-    own refused set (`Catalogue.un_blocked_places`). Such a refusal was found while serving
+    refused set (`Catalogue.un_blocked_places`). Such a refusal was found while serving
     and may be a stray one, so the result is transient."""
     return bool(places) and not set(places) <= current_catalogue().un_blocked_places
 

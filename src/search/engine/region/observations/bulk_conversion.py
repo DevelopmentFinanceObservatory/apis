@@ -1,6 +1,6 @@
-"""Convert a bulk read's points as a per-series read and a mint convert their rows.
+"""Convert bulk preview points using the materialisation steps for per-pair reads and mints.
 
-A bulk read serves one facet's native values across the series it dispatches: a role read
+A bulk read serves one facet's native values across the variables it dispatches: a role read
 (`bulk_role_series`) at most `observation_settings().role_bulk_series_max` pairs, a scope read
 (`bulk_scope`) each place's latest point. Under a unit request (`BulkConversion`) it then
 converts them, one `StatVar` at a time, through the materialise
@@ -23,7 +23,7 @@ The read names both under `observations_converted_scope_unsupported` (`left_out_
 `left_out_omission`), so a pair the conversion left out never reads as one without data.
 A graph, SDMX or upstream-response failure, or a crossed deadline, while the conversion
 reads (`UPSTREAM_READ_ERRORS`, `TimeoutError`) propagates to the bulk read, which omits
-its preview (`conversion_failed_omission`), as a per-series read does.
+its preview (`conversion_failed_omission`), as a per-variable read does.
 """
 
 from __future__ import annotations
@@ -71,7 +71,7 @@ _UNIT = "unit"
 _FACET_ID = "facetId"
 _REFUSALS = (NonCurrencyUnitError, RateCoverageGapError, RecipeNotDeclaredError)
 _FACET_NOT_ELECTED = "facet_not_elected"
-# The omitted series a warning names before it counts the rest.
+# Maximum omitted observation groups a warning names before counting the rest.
 _MAX_NAMED_OMITTED = 5
 
 
@@ -150,8 +150,7 @@ class BulkConversion:
 
     @property
     def target_unit_ref(self) -> str | None:
-        """The `CurrencyUnit` every converted series is in, None for a role's currency,
-        which differs per series."""
+        """The target `CurrencyUnit`, or None for a request using a role's currency."""
         return currency_unit_ref(self.unit_request.currency)
 
 
@@ -262,7 +261,7 @@ def _omitted_pairs(
 
 def _left_out_text(converted: ConvertedPairs) -> str:
     """What `converted` left out: the statistical variables, each with its cause, in dcid order, then the
-    series, each with its entities and code, the first `_MAX_NAMED_OMITTED` in identity order
+    omitted observation groups with their entities and codes, up to `_MAX_NAMED_OMITTED` in identity order
     and a count of the rest."""
     parts: list[str] = []
     if converted.left_out:
@@ -289,8 +288,8 @@ def left_out_warning(
     converted: ConvertedPairs | None, also: Warning | None = None
 ) -> Warning | None:
     """The warning a bulk read that converted some points returns: one naming the statistical variables
-    and series the conversion left out (`ConvertedPairs.left_out`, `omitted`), whose message
-    includes `also`'s after its own, since a read returns one warning. `also` alone when
+    and observation groups the conversion left out (`ConvertedPairs.left_out`, `omitted`), whose message
+    includes `also` after it, since a read returns one warning. `also` alone when
     nothing was left out."""
     if converted is None or not converted.leaves_out:
         return also
@@ -302,7 +301,7 @@ def left_out_warning(
 
 def left_out_omission(converted: ConvertedPairs) -> tuple[SpecObservations, Warning]:
     """The omitted preview, and its matching warning, of a bulk read whose conversion left
-    out every `StatVar` and series that stored points (`ConvertedPairs.leaves_out`)."""
+    out every statistical variable or observation group with points (`ConvertedPairs.leaves_out`)."""
     message = (
         "the observation preview shows no series: the conversion to the unit asked leaves "
         f"out {_left_out_text(converted)}."
@@ -316,7 +315,7 @@ def left_out_omission(converted: ConvertedPairs) -> tuple[SpecObservations, Warn
 def conversion_failed_omission(exc: Exception) -> tuple[SpecObservations, Warning]:
     """The omitted preview, and its matching warning, of a bulk read whose conversion
     raised `exc`, one of `UPSTREAM_READ_ERRORS` or `TimeoutError`: `observations_timed_out`
-    for the deadline, else `observations_bulk_fetch_failed`, the codes the bulk read's own
+    for the deadline, else `observations_bulk_fetch_failed`, the codes the bulk read
     fetch failures take. Coverage stands."""
     logger.warning("bulk preview conversion failed; delivering no observations", exc_info=exc)
     if isinstance(exc, TimeoutError):

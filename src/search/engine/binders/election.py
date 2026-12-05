@@ -49,8 +49,7 @@ def holds_mentioned_values(
     chosen: ShapeDraft, shape: ShapeDraft, bindings: Sequence[SlotBindingDraft]
 ) -> bool:
     """Whether `shape` has each value of `bindings`, drafted on `chosen`, that the phrase
-    names (`holds_drafted_values` over `mentioned_drafts`), and every value `chosen`'s slot
-    holds for each slot `bindings` ask for in full (`holds_requested_slots`), so "across all
+    names (`holds_drafted_values` over `mentioned_drafts`), and all of `chosen`'s values for each slot requested in full (`holds_requested_slots`), so "across all
     flows" keeps every flow type."""
     return holds_drafted_values(chosen, shape, mentioned_drafts(bindings)) and (
         holds_requested_slots(chosen, shape, bindings)
@@ -61,8 +60,7 @@ def holds_values_on_its_slots(
     chosen: ShapeDraft, shape: ShapeDraft, bindings: Sequence[SlotBindingDraft]
 ) -> bool:
     """Whether `shape` has what `bindings`, drafted on `chosen`, take from the phrase on
-    the properties `shape` keys by: `holds_mentioned_values` over the drafts a move to it
-    holds (`held_on_move`). So DAC2a, which has no CRS flow type, can answer the "ODA" the
+    the properties `shape` keys by: `holds_mentioned_values` over the drafts retained by the move (`held_on_move`). So DAC2a, which has no CRS flow type, can answer the "ODA" the
     CRS flow type names, and a value named on a property neither shape keys by keeps the
     election where it is."""
     return holds_mentioned_values(chosen, shape, held_on_move(chosen, shape, bindings))
@@ -128,8 +126,9 @@ def reelect(
     they set aside in `also_plausible`.
 
     The reply drafted its bindings and judged its `unplaced` phrases on the shape it
-    elected. On a move, a ``sole_option`` draft leaves unless the new shape's slot holds
-    its value, since it bound only because the old slot held one member. The rest are
+    elected. On a move, drop a `sole_option` draft if the new shape lacks the slot or reads
+    the value differently (`bind.reads_bound_values_alike`). The original slot offered
+    just one value. The rest are
     grounded on the new shape (`bind.grounded_drafts`) as the reply wrote them
     (`_UniversalBindOutput.drafted`), so a set the old shape narrowed is narrowed on the new
     shape's values alone. The pool admitted the new shape only if it
@@ -137,8 +136,7 @@ def reelect(
     not raises `PolicyContractError`. The check reads `output`'s drafts on its elected
     shape, or the shape and drafts `judged` names, the ones the pool admitted the new shape
     on. An unplaced phrase leaves `unplaced` when the
-    new shape admits a qualifier read from its words (`admitted_qualifiers`, each menu
-    shape's own, as the bind request includes them), since that shape's vocabulary reads it.
+    new shape admits a qualifier read from its words (`admitted_qualifiers` from the bind request for that menu shape), since that shape's vocabulary reads it.
     An output the policies leave as it was is returned as it is."""
     elected = choice.survivor
     old = output.chosen_shape_index

@@ -4,8 +4,8 @@ Keyed by the resolved target after identity and role validation.
 Resolution checks run on every request, including identity validation and role/anchor refusals (`invalid_role_
 ref`, `role_incompatible`, `role_signature_incompatible`, `option_target_
 invalid`), and none of those checks may be skipped because an identical
-target was already answered once. Only `options.surface.compute_options`'s
-own compute -- the graph/SDMX work that turns a resolved target
+target was already answered once. Only the graph/SDMX work in `options.surface.compute_options`
+that turns a resolved target
 into candidates -- is what a hit skips.
 
 The key includes the caller-supplied
@@ -16,7 +16,7 @@ population, and the identity includes the requested flow axis as an open role),
 `req.include_coverage`, `target.facets` and `target.requested_window`
 (passed through from the identity, unchanged), and finally one piece that
 depends on which half of `compute_options` will run: for `for.role ==
-"observationAbout"`, the bound anchors' own entity_type(s) for a `peers` ask
+"observationAbout"`, the bound anchors' entity_type(s) for a `peers` ask
 (so a Kenya-anchored ask and a Ghana-anchored ask -- both Country -- share
 one entry) or the single bound anchor's dcid for a `children` ask (which
 has no anchor-invariant answer, unlike peers); for a directional role
@@ -47,7 +47,7 @@ The cache stores results whose reads all answered (`is_cacheable`), with their
 warnings. A coverage probe failure, a failed UN System Data Commons read and a UN
 front door refusal of a place outside the origin catalogue build's refused set make a
 result transient and leave it uncached. Places in that set are a fact of the build,
-which the key holds, so a result naming only them is stored and a hit
+which the key records, so a result naming only them is stored and a hit
 returns their warning. A compute that noted a degraded read
 (`degraded_reads.note_degraded_read`), such as a place's facet tie left to the unit's
 name because its whole-variable breadth was not read, or a read its fail-open budget
@@ -107,11 +107,11 @@ from series_coverage.shared import CoverageSnapshot
 
 def _observation_about_key_component(req: OptionsRequest, target: ResolvedOptionsTarget) -> dict:
     """The `for.role == "observationAbout"` slice of the cache key: `peers`
-    keys on the bound anchors' own entity_type(s) (no anchor at all reads as
+    keys on the bound anchors' entity_type(s) (no anchor at all reads as
     the identical `_DEFAULT_PEER_TYPE` `options.surface._observation_about_
     options_set` itself falls back to, so an unbound ask and a
     `_DEFAULT_PEER_TYPE`-anchored ask share one entry); `children` keys on
-    the bound anchors' own dcid(s). Either branch can include more than one
+    the bound anchors' dcid(s). Either branch can include more than one
     distinct value only on a request `compute_options` itself refuses
     (`mixed_peers_anchor_types`, `children_anchor_ambiguous`) -- never
     stored either way (see the module docstring), so this need not special-
@@ -134,16 +134,16 @@ def _directional_key_component(
     the read lists under, the opposite axis's bound-entity set and any
     population a composite reads, exactly as `options.surface.
     _directional_bound` computes it for `_directional_options_set`'s
-    own `series_coverage.CoverageIndex.open_axis` lookup -- reused rather
+    `series_coverage.CoverageIndex.open_axis` lookup -- reused rather
     than re-derived so this can never drift from what the surface half
-    filters by. Keyed by coverage's own `"donor"`/"recipient" label
+    filters by. Keyed by coverage's `"donor"`/"recipient" label
     rather than the axis's declared role property name: an internal cache
     key, not a wire value, so either shape works as long as it stays
     deterministic and collision-free, and reusing coverage's label
-    keeps this key in agreement with the fact the surface half actually
+    keeps this key in agreement with the fact the surface half
     reads. Every dcid set is sorted here: two requests naming the same
     opposite-axis dcids in a different order denote the identical filter
-    and must share one key, mirroring the identity core's own
+    and must share one key, mirroring the identity core's
     order-invariant entity buckets. None (no component) when the read lists
     under no role, matching `_directional_bound`'s empty-mapping case.
     """
@@ -327,7 +327,7 @@ class OptionsResponseCache:
         return self._cache.stats()
 
     def clear(self) -> None:
-        """Drops every stored entry and every in-flight task's own
+        """Drops every stored entry and every in-flight task's
         bookkeeping (never the task itself). Called by the `graph_generation`
         provider on a token change once this cache is registered (elsewhere).
         A task already running keeps running to completion regardless. It

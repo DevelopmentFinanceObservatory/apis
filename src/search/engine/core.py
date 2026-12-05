@@ -140,7 +140,7 @@ class ResolveRecord:
     request to the route body having passed its input checks, and `refresh_ms` is the part of
     it spent in the generation refresh. Both stay None when the route does not set them.
     `parser_replay` is a dev parser replay's record (`search.engine.parser_replay`), None
-    for every other request. `studio_route` is what a routed request decided
+    for every other request. `studio_route` records a routed request's decision
     (`studio_router.RouteRecord`), None for a request that is not routed. `graph_reads`
     tallies the graph requests the pipeline sent, by the leg phase that sent them
     (`dc_graph.read_tally`), None until `resolve_events` binds it.
@@ -190,8 +190,8 @@ async def resolve_line(
     identity reads `UNRESOLVED_IDENTITY`.
 
     Before the line, the block queues the resolve's Langfuse trace (`queue_resolve_trace`) and
-    awaits its export for up to `resolve_trace.EXPORT_WAIT_S`, so the line's `trace` field
-    says what became of it. A block ended by cancellation or a closed body, or run in a task
+    waits up to `resolve_trace.EXPORT_WAIT_S` for export and records the outcome
+    in `trace`. A block ended by cancellation or a closed body, or run in a task
     being cancelled, queues the trace without waiting, and a cancellation during the wait still
     writes the line before it propagates.
     """
@@ -286,20 +286,18 @@ def _log_resolve(
     `graph_by_phase` splits both by the leg phase that sent the request
     (`leg_phase.enter_phase`), `{phase: {"requests": n, "request_ms": ms}}`, with
     `unphased` for reads outside a leg's phases, such as extraction's. Request time is
-    summed, so reads sent at once each add their own and a phase's `request_ms` can exceed
-    its wall time. All three are null when the pipeline never started.
+    summed across concurrent reads, so a phase's `request_ms` can exceed its wall time. All three are null when the pipeline never started.
 
     `studio_route` is null on every request but a raw_text one routed to Studio
     (`studio_router.routing_for`), which logs its decision, the route's probability and
-    Jev's own, the first parse's kind, and how the router's Jev call stood when the parse
+    Jev's probability, the first parse's kind, and how the router's Jev call stood when the parse
     returned with its failure kind and wall time (`studio_router.RouteRecord.log_fields`).
     A raw_text request that set `studio_routing` while the router is off logs `decision`
     ``none`` and `jev` ``off``.
 
     `parser_replay` is null on every request but a dev parser replay, which logs its
-    `ReplayRecord.log_fields` there. A replay's `extraction_agreed` is the served
-    extraction's verdict that `ReplayRecord.extraction_agreed` holds, since a replay keeps
-    no response cache and settles no agreement of its own, and its `query_hmac` is null.
+    `ReplayRecord.log_fields` there. Replays use the stored `ReplayRecord.extraction_agreed`
+    verdict, bypass the response cache and leave `query_hmac` null.
 
     `outcome` is the response's `status` for a resolution and its `kind` otherwise.
     `part_statuses` lists each part's status in order, `no_data_reasons` each no_data part's
@@ -699,8 +697,7 @@ def _with_index_drift_warning(event: Event, *, warn: bool) -> Event:
     """A response event including `catalogue_index_drift` when the bound catalogue's arcs
     and the code index disagree on a `StatVar` it serves (`index_drift_warning`). It runs
     before the response cache stores the answer: the cache key has the catalogue build
-    and the build commit that packages the code index, so the warning holds for every
-    answer served under that key. A cached answer's Specs state no members, so it is
+    and the build commit that packages the code index, so the warning applies to every answer under that key. A cached answer's Specs state no members, so it is
     checked once, when computed."""
     if not isinstance(event, ResponseEvent):
         return event

@@ -1,10 +1,10 @@
 """`compile`: a base identity, its scope entries and the axis tables to one selection.
 
-It reads its arguments and the bound code index, and does no I/O. The rules it holds to:
+It reads its arguments and the bound code index, and does no I/O. The rules it follows:
 
 - An explicit entry is applied or refused as posted. One naming an absent axis, an
   option the axis does not offer, or an unavailable option refuses
-  `requested_option_unavailable`; two that cannot hold together refuse
+  `requested_option_unavailable`; two that are incompatible cause refusal
   `conflicting_requested_options`.
 - Entries are weighed in three tiers: explicit entries read from the request's words,
   then included entries, then switches (explicit entries whose origin is a choice). A
@@ -15,7 +15,7 @@ It reads its arguments and the bound code index, and does no I/O. The rules it h
   so a switch leaves every explicit or included entry where it is. Included entries are
   weighed in axis order, then by option id, so posting order has no effect.
 - A partial option (one serving fewer years than the part asks for, with its shorter
-  window) applies to an explicit entry, a switch or the request's words, over its own
+  window) applies to an explicit entry, a switch or the request's words, over that entry's
   window. A included entry asking for it is dropped, since only the user may change the
   period asked for.
 - Every other axis takes its derived default: the first option of its preference that is
@@ -24,9 +24,9 @@ It reads its arguments and the bound code index, and does no I/O. The rules it h
   `conflicts_with` naming the entry, which is the switch compile refuses. One that
   conflicts only with a default stays available, since the default moves.
 - The identity is edited only on axes whose active option differs from the one the base
-  holds, and takes its canonical form (`code_index.members.canonical_identity`), as the
+  is available, and takes its canonical form (`code_index.members.canonical_identity`), as the
   identity a resubmit of it serves does (`bound_values.canonicalise_identity`). A selection
-  the base already holds, a switch to the active option among them, compiles to the base's
+  the base already selects, a switch to the active option among them, compiles to the base's
   canonical form, the base itself and its spec_id when the base is canonical.
 """
 
@@ -253,11 +253,11 @@ def _derived_default(
     conflicts: Mapping[frozenset[str], str],
 ) -> _Settled | Refusal:
     """The default of `table`'s axis: the first preferred option that is available and
-    that no settled option conflicts with. A default derived earlier yields to an entry
-    but not to another default, so when only defaults block every option the first one an
-    entry allows is taken. When entries block every option, the first blocking entry is
-    refused. An axis whose every preferred option is unavailable keeps the option the base
-    holds."""
+        that no settled option conflicts with. A default derived earlier yields to an entry
+        but not to another default, so when only defaults block every option the first one an
+        entry allows is taken. When entries block every option, the first blocking entry is
+    refused. An axis whose every preferred option is unavailable keeps the option already
+        selected by the base."""
     servable = [
         option_id
         for option_id in table.preference
@@ -292,7 +292,7 @@ def _compiled_identity(
     order: Sequence[ScopeAxis],
     active: Mapping[ScopeAxis, _Settled],
 ) -> tuple[BaseIdentity, str]:
-    """`base` edited on every axis whose active option is not the one it holds, in its
+    """`base` edited on every axis whose active option differs from its current value, in its
     canonical form (`canonical_identity`) and minted. `base` itself when there is no edit
     and `base` is canonical."""
     identity = base

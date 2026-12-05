@@ -1088,8 +1088,8 @@ class ResolvedSpec(StrictModel):
         ),
     )
     # The named entities the answer's read plan serves no point at, each with the role it
-    # was asked on (`ResolvedSpec.unserved_entities`), and the years the served series
-    # hold over every date (`ResolvedSpec.data_years`). The part states them in its
+    # was asked on (`ResolvedSpec.unserved_entities`), and the years with observations
+    # for every date (`ResolvedSpec.data_years`). The part states them in its
     # departures, so they reach the wire in `departures` alone, and a response read back
     # from the cache has neither. Equality compares the wire state (`__eq__`).
     _unserved_entities: tuple[tuple[str, str], ...] = PrivateAttr(default=())
@@ -1100,7 +1100,7 @@ class ResolvedSpec(StrictModel):
     # The statistical variables the answer's read plan serves a point of in its years
     # (`ResolvedSpec.held_members`), which a `codes_summed` departure reads.
     _held_members: frozenset[str] = PrivateAttr(default=frozenset())
-    # Whether the served series include points continuing a series past its last period
+    # Whether served observations include points continuing past the last reported period
     # (`ResolvedSpec.continued`), which the part states in a `modelled_values` departure.
     _continued: bool = PrivateAttr(default=False)
     # For a composite answer, whether its read plan serves a continuation in the years
@@ -1181,7 +1181,7 @@ class ResolvedSpec(StrictModel):
 
     @property
     def data_years(self) -> tuple[int, int] | None:
-        """The first and last years the served series hold over every date, unclipped by
+        """The first and last years with observations for every date, unclipped by
         the requested window (`read_plan.data_years`), `None` when unknown. Each `StatVar`'s
         `data_date_range` is clipped to the window. A `year_unavailable` departure states
         this span as where the data starts and ends."""
@@ -1189,16 +1189,16 @@ class ResolvedSpec(StrictModel):
 
     @property
     def held_members(self) -> frozenset[str]:
-        """The dcids of the statistical variables the answer's read plan serves a point of in its years
-        (`read_plan.stat_vars_with_points`). A part binding a declared parent code names
-        the children they include in a `codes_summed` departure
+        """The dcids of the statistical variables for which the answer's read plan serves
+        a point in its years (`read_plan.stat_vars_with_points`). A part binding a declared
+        parent code includes these children in a `codes_summed` departure
         (`engine.departures.spec_departure_facts`). Empty for a Spec rebuilt from its wire
         form."""
         return self._held_members
 
     @property
     def continued(self) -> bool:
-        """Whether the served series include points from a facet continuing a series past
+        """Whether served observations include points from a facet continuing past
         its last period, the same source's estimates (`read_plan.serves_continuation`).
         Coverage counts those points, and a `modelled_values` departure marks them
         (`engine.departures.spec_departure_facts`), with or without observations."""

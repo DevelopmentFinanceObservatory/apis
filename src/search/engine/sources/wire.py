@@ -7,7 +7,7 @@ part of the response, so the rows are built once every part is: the entry doors 
 on the assembled response, off the event loop (`response_with_sources`), with this part as
 the row's identity entry, including the origin, and every other part as the entry that
 reproduces it as it stands, built at assembly from the part and its region before any
-same-shape merge and carried on the part (`Part.entry`, `with_entry`). Each row's request
+same-shape merge and attached to the part (`Part.entry`, `with_entry`). Each row's request
 includes the origin with the spec_ids its rows answer (`PartOrigin.offers`,
 `mint.with_offers`), from which the dataset_resubmit door reads whether an edited entry's
 answer is still one of its origin's offers with no mint (`keeps_origin`).
@@ -163,8 +163,8 @@ def part_reading(region: RegionResult, part: Part) -> PartReading:
 
     Its origin is the one a dataset_resubmit identity entry switched it from
     (`Part.origin`); else a definite part's answer, its region's Spec, since a merge
-    gives the part the merged one; else a no_observations refusal's flagged series, with the
-    part's assumptions and what its request asked (`asked.part_asked`), so an open role the
+    gives the part the merged one; else a `no_observations` refusal's flagged spec, with the
+    part's assumptions and what its request specified (`asked.part_asked`), so an open role the
     refusal filled reads as filled (`mint._asked_open_roles`). None for every other part.
 
     An origin that fails to build, or that the request bounds refuse, such as more than 500
@@ -191,8 +191,8 @@ def with_entry[P: Part](part: P, region: RegionResult | None) -> P:
     A definite part posts the origin it includes and none where it is its origin: the
     door rebuilds a part posting none as its origin, reading what it asked from the
     entry's `asked`, and its rows build its origin again (`part_reading`). A no_data part
-    posts its origin, a no_observations refusal's flagged series, since the restated
-    placeholder has no series to list its rows from. A part with no variable_text, an
+    posts its origin, a `no_observations` refusal's flagged spec, because the rebuilt placeholder lacks
+    an answer spec from which to list sources. A part with no variable_text, an
     empty query's, has no entry, and one whose entry fails is logged and has none."""
     if not part.variable_text:
         return part.model_copy(update={"entry": None})
@@ -279,8 +279,8 @@ def _guarded[T](build: Callable[[], T | None], *, what: str, part: Part) -> T | 
 
 def _own_origin(region: RegionResult, part: Part) -> PartOrigin | None:
     """`part`'s answer as an origin: a definite part's region's Spec, with its groups,
-    assumptions, `asked` and the publishers its Spec lists; a no_observations refusal's
-    flagged series. None for every other part and a definite one that states no `asked`."""
+    assumptions, `asked` and the publishers its Spec lists; a `no_observations` refusal's
+    flagged spec. None for every other part and a definite one that states no `asked`."""
     if isinstance(part, DefinitePart):
         if part.asked is None:
             return None
@@ -467,7 +467,7 @@ def _alike(region: RegionResult) -> bool:
 
 
 def _placeholder_warnings(part: Part) -> list[Warning]:
-    """The warnings a placeholder entry restating `part` includes: its own, the first
+    """The warnings a placeholder entry restating `part` includes: the first
     `MAX_PLACEHOLDER_WARNINGS` of them, with any left out logged once per request
     (`asked.note_left_out`), because the rebuilt part omits them."""
     warnings = list(part.warnings)
@@ -489,8 +489,8 @@ def _asked_identity(identity: BaseIdentity, asked: PartAsked | None) -> BaseIden
 
 
 def _origin_entry_identity(origin: PartOrigin) -> BaseIdentity:
-    """`origin`'s identity as its part's entry posts it (`_asked_identity`), which a part's
-    own entry is compared with."""
+    """`origin`'s identity as its part's entry posts it (`_asked_identity`), for comparison
+    with a part's entry."""
     return _asked_identity(origin.identity, origin.asked)
 
 
@@ -655,7 +655,7 @@ def _default_row(
     that identity exactly, including the origin: with no provenance pin, the publishers'
     election picks again; with a pin, the pin comes back, so a dataset the question named
     stays named. None for a part that is its origin or answers its origin's identity.
-    The caller leaves it out where another row posts the same identity, as the origin's own
+    The caller leaves it out where another row posts the same identity, as the origin
     minted row does and a same_series row on the one ref the origin pins does
     (`_posts_origin`)."""
     origin = reading.origin
@@ -723,9 +723,9 @@ def _unpinned(identity: BaseIdentity) -> BaseIdentity:
 
 
 def _answered_spec_id(part: DefinitePart | NoDataPart, reading: PartReading) -> str | None:
-    """The spec_id of the series `part` answers: its answer's before any same-shape
-    merge (`PartReading.answered`), which a minted row states, or on a no_data part the
-    flagged series', None where it has none."""
+    """The id of the spec `part` answered before a same-shape merge
+    (`PartReading.answered`). For a no-data part without that id, return the flagged
+    spec's id if present."""
     if reading.answered is not None or isinstance(part, DefinitePart):
         return reading.answered
     flagged = part.no_data.flagged_match
@@ -736,8 +736,7 @@ def _minted_row(
     row: MintedSource, part: DefinitePart | NoDataPart, answered: str | None, *, request: _Request
 ) -> PartSource:
     """The wire row of a minted row. An offer is current when it is the origin's row of a
-    part that is its origin, or, on a part a switch rebuilt, when it answers the part's
-    series (`answered`). A current or greyed row posts nothing."""
+    part that is its origin, or, on a part a switch rebuilt, when it matches the answer's spec id (`answered`). A current or greyed row posts nothing."""
     label = get_index().datasets[row.dataset].label
     if isinstance(row, GreyedSource):
         return PartSource(
@@ -784,7 +783,7 @@ def _same_series(
     origin's publishers publish other statistical variables and are left out. Its request posts the
     part's entry (`PartReading.entry`) with that provenance pinned (`identity.facets`),
     including the origin the rows read, which a part that is its origin leaves off its entry.
-    Where `mark_current`, no minted row being current, the row on the answer's own
+    Where `mark_current`, no minted row being current, the row on the answer's
     provenance is current and posts nothing."""
     origin = cast("PartOrigin", reading.origin)
     spec = part.spec

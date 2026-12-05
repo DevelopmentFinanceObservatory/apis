@@ -3,7 +3,7 @@
 Parsed inputs bypass extraction. A part names or excludes the sources it answers from in
 `sources`, which `interpret_parts` compiles into each part's source scope. The scope words of
 the user's message (`ParsedInput.user_message`) on a request of one part, or of each part's
-own text on a request of several, become the part's explicit scope entries beside the
+text on a request of several, become the part's explicit scope entries beside the
 conversation's included entries (`ParsedInput.carried_entries`,
 `stated_scope.part_scope_intakes`).
 """
@@ -125,7 +125,7 @@ def _role_query_for_part(part: ParsedPart) -> tuple[str, list[Warning]]:
 
 def _entity_roles_for_part(part: ParsedPart) -> dict[str, list[DoorRole]]:
     """Map each entity's identity (`ParsedEntity.identity`) to its declared axes, each with
-    the entity's text as its verbatim span and whether the row asks for its members
+    the entity's text as its verbatim span and whether the row requests its members
     (`DoorRole.members`), for one part.
 
     Preserve distinct mentions in order, including a repeated name on opposite
@@ -254,8 +254,7 @@ class PartsInterpretation:
     restatements: list[ParsedPart | None]
 
     def interpreted(self, region: RegionResult, position: int) -> RegionResult:
-        """`region`, the fan-out leg of part `position`, including that part's warnings
-        after its own, the words of each entity (`with_entity_words`), and its
+        """`region`, the fan-out leg of part `position`, including the part's warnings after the region's warnings, the words of each entity (`with_entity_words`), and its
         restatement including the part's source mentions with their resolved references, or
         for a part naming none the dataset the leg's answer binds
         (`fanout.restated_sources`)."""
@@ -290,7 +289,7 @@ def interpret_parts(
     into its part's entry of `pointer_prefixes`. Each part's
     `source_scopes` entry is its compiled sources against the request's catalogue:
     `None` when it names none, a `SourceRefusal` when its words resolve to no source or
-    to several. Each part's `source_codes` entry is its series code compiled against its
+    to several. Each part's `source_codes` entry is its variable code compiled against its
     scope (`source_code.compile_part_code`): `None` when it names none, the statistical variables the code
     names, or a `SourceCodeRefusal`. A part's variable text leaves out the words of each
     source its scope resolved (`source_scope.without_source_words`) and of its code
@@ -387,7 +386,7 @@ def _dedupe_parts_with_indices(parts: list[ParsedPart]) -> list[tuple[int, Parse
 
     Equality includes variable text, entities with name, role text, dcid pins and the
     members flag, time, unit, source mentions (the deprecated `provenance` and `source_text`
-    folded in), series code, operations, open roles, and `separate`. Parts sharing only variable text
+    folded in), variable code, operations, open roles, and `separate`. Parts sharing only variable text
     remain distinct. Original indices keep refusal pointers aligned with the client's
     posted `/input/parts/{i}`.
     """
@@ -568,7 +567,7 @@ async def per_part_pre_resolved(
     resolver: EntityResolver,
     deadline: float,
 ) -> list[dict[str, Resolution]]:
-    """Batch-resolve the entities unpinned in any part, then give each part its own
+    """Batch-resolve the entities unpinned in any part, then give each part its
     entities' resolutions with its pins.
 
     Each map keys by identity (`ParsedEntity.identity`). An entity resolves through its

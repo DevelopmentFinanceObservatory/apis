@@ -3,25 +3,25 @@
 Shared helpers attach warnings, resolved facets, and coverage evidence to buffered results.
 
 A preview reads the plan resolve recorded (`plan`, see `retrieval.read_plan`). Under
-`latest` the read serves one period for every `StatVar`, on every route, and only the series
-holding it, as a mint of the same Spec does: in the year a role-bearing plan elected over
-the pooled series of every member (`ReadPlan.elected_years`), or without one the newest
-period any of its served series holds (`materialise.window.latest_period`). Coverage dates
+`latest` the read serves one period for every `StatVar`, on every route, and serves only observation groups with data
+in that period, as a mint of the same Spec does: in the year a role-bearing plan elected over
+the pooled observation groups of every member (`ReadPlan.elected_years`), or without one the newest
+period any of its served observation groups include (`materialise.window.latest_period`). Coverage dates
 each route the same way (`retrieval.coverage`):
 
-- Named series within the pair cap fetch their latest rows with SDMX `LATEST`, and the
+- Named observation groups within the pair cap fetch their latest rows with SDMX `LATEST`, and the
   rows in the elected year when an observation group ends after it. Once admission and currency
   omissions have run, Search selects the read's one period across its reads, the newest in
-  the elected year when a read has a row there and else the newest any read holds, and
-  converts the rows holding it. Coverage dates remain index-derived, and returned points
+  the elected year when a read has a row there and else the newest period with a row in any read, and
+  converts the rows for that period. Coverage dates remain index-derived, and returned points
   outside those dates are logged (`_served_outside_planned_years`).
 - A bulk role preview, a population above the cap, serves every member the read's one year
   alone (`BulkPlan.member_year`), read in that year when it was elected and with SDMX
-  `LATEST` otherwise. The headline names that year and counts the series holding it. A
+  `LATEST` otherwise. The headline names that year and counts the observation groups with data in it. A
   pair whose read has no point in the year is dropped and logged.
 
 A scope-defaulted bulk preview (`bulk_scope`) reads each place's latest point of its one
-facet and serves each variable the places holding its one period, so coverage names the span
+facet and serves each variable the places with data in that period, so coverage names the span
 those periods fall in, as the per-pair route does.
 """
 
@@ -98,8 +98,8 @@ def _observations_events(
     its variables named from `variable_labels`, the names of the Spec's members. The event
     states whether the read swallowed a read (`ObservationsEvent.degraded`).
     """
-    # The task runs once the answer's resolution has ended, so it collects the reads it
-    # swallows on a record of its own.
+    # The task runs once answer resolution has ended, so it records the reads captured
+    # during this task.
     with recording_un_blocked_places() as un_blocked, recording_degraded_reads() as lost:
         observations, warn = _build_observations(
             plan,
@@ -192,9 +192,9 @@ class PreviewRead:
     deadline: the served members `sv_dcids`, the entities they are read at by role
     (`obs_entities`), the read plan, the facet filter, the places a scope-defaulted bulk read
     names (`bulk_places`, None for any other read), the members' facts, which give each
-    series its declared roles and `axes` (`fetch._build_observations`), the posted
+    observation group its declared roles and `axes` (`fetch._build_observations`), the posted
     request-form unit, the elected unit selections and the years the preview reads rows in
-    (`years`, None for the plan's own; `fetch._build_observations`). Every field is
+    (`years`, None for the plan's years; `fetch._build_observations`). Every field is
     required, so a path that builds one cannot leave an input out. A fresh answer builds it once
     (`phase_answer._start_assemble_definite`), a resubmit once (`promote_finalize`), and the
     part memo stores it with the region (`RegionResult.preview_read`). `PreviewReader`
@@ -293,7 +293,7 @@ class PreviewReader:
 
 
 def _deflator_projected_warning(spec_id: str, observations: SpecObservations) -> Warning | None:
-    """Return a warning when any converted series has projected points."""
+    """Return a warning when any converted observation group has projected points."""
     projected = [
         series.conversion
         for series in observations.series
@@ -316,7 +316,7 @@ def _served_outside_planned_years(spec: Spec, observations: SpecObservations) ->
     """How many delivered points fall outside the years coverage states.
 
     Coverage dates a `latest` answer from coverage-index dates (`read_plan.series_dates`),
-    and the per-series preview serves each `StatVar`'s actual latest period from SDMX.
+    and the per-observation-group preview serves each `StatVar`'s actual latest period from SDMX.
     The two agree while the index matches SDMX. A point earlier or later than the index
     states counts here."""
     window = spec.resolved.coverage.window
@@ -343,7 +343,7 @@ def _attach_observations(
     (`facets.answer_facets`), so the preview never changes it. With `include_points=False`,
     attach warnings only and omit the projected-conversion warning. Restamp
     `CoverageExact.evidence` as `observed` only when points are included and at least one
-    series was delivered. Failed or empty previews leave coverage unchanged. A `latest`
+    observation group was delivered. Failed or empty previews leave coverage unchanged. A `latest`
     preview that did not find any row in the year its plan elected, and served the newest period
     across the read, restates the headline at that period (`SpecObservations.headline`), as
     the streamed path's trailing event does (`ObservationsEvent.headline`).
@@ -366,12 +366,12 @@ def _attach_observations(
     # Observations belongs to ResolvedSpec. model_copy(update=...) does not validate field names.
     # `_build_observations` always returns a payload, including for empty previews.
     update: dict[str, object] = {}
-    # Coverage is observed only when this payload includes at least one series.
+    # Coverage is observed only when this payload includes at least one observation group.
     ships_observations = include_points
     if ships_observations:
         update["observations"] = observations
     if observations.headline is not None and spec.resolved.headline is not None:
-        # No read held the year the plan elected, so the preview served the newest period
+        # No read included the year the plan elected, so the preview served the newest period
         # across the read, as a mint of the Spec does, and the headline states that period.
         update["headline"] = observations.headline
     if (

@@ -1,13 +1,13 @@
-"""Whether a role-bearing shape has a series at given places, read from the request's
+"""Whether a role-bearing shape has observations at given places, read from the request's
 coverage snapshot.
 
 The availability read asks it of the places a part names (`availability.series_at_places`),
 and binding repair asks it of a whole total beside them (`place_roles.holds_whole_total`),
-under the slot bindings settled for the total's role keys, so a side binds the source's total only where a series of
-the variables the bindings elect reaches it. A Spec that lists a side member by member asks
+under the slot bindings for the total's role keys. A side binds the source's total
+only if one of the selected variables has observations there. A Spec that lists a side member by member asks
 the same of its variables before it states the side's total
 (`whole_totals.whole_total_warnings`, `series_held`). Binding repair also reads the years
-a passed-over total holds over every year (`series_reach`), the span the answer states for it.
+in the full span of a passed-over total (`series_reach`), which the answer reports.
 The pass that answers a late question from a table declaring `default_after_others` reads
 the years a shape's family or a list of variables has at any place
 (`years_held_anywhere`, `variables_years_held_anywhere`) and the measure
@@ -54,7 +54,7 @@ def _held_query(
     variables: Iterable[str],
     bound: Mapping[RoleAxis, Collection[str]],
 ) -> tuple[list[str], BoundRoles] | None:
-    """The variables of `variables` `coverage` holds and the places `bound` gives each flow
+    """The variables included in `coverage` and the places `bound` gives each flow
     axis, keyed by coverage role. `None` when no flow axis binds a place or the coverage
     index contains none of `variables`."""
     by_role = {
@@ -100,11 +100,11 @@ def series_span(
     bound: Mapping[RoleAxis, Collection[str]],
     window: TimeWindow | None,
 ) -> tuple[int, int] | None:
-    """The first and last year over every series of `variables` `coverage` has at the
-    places `bound` gives each flow axis, whatever years a part asks for, less the years a
-    read of `window` excludes, as `series_held` cuts them (`CoverageIndex.years_held`,
-    under `window`'s opt-in). `None` when it has no such series, no flow axis binds a
-    place, or the coverage index contains none of `variables`."""
+    """The first and last year across observations for `variables` that `coverage` has at the
+        places `bound` gives each flow axis, whatever years a part asks for, less the years a
+        read of `window` excludes, as `series_held` cuts them (`CoverageIndex.years_held`,
+    under `window`'s opt-in). `None` when it has no such observations, no flow axis binds a
+        place, or the coverage index contains none of `variables`."""
     query = _held_query(coverage, variables, bound)
     if query is None:
         return None
@@ -162,7 +162,7 @@ def holds_series(
     *,
     bindings: Sequence[SlotBindingDraft] = (),
 ) -> bool | None:
-    """Whether role-bearing `shape`'s family has a series at `sets`, the place sets bound
+    """Whether role-bearing `shape`'s family has observations at `sets`, the place sets bound
     on each role, within the part's requested years (`series_held`). A set gives its node
     and its members. The family is the rows its part may answer from (`part_member_rows`),
     else its recalled members, less those asserting a value `bindings` does not bind
@@ -184,8 +184,8 @@ def reporters_at(
     *,
     provenances: Collection[str],
 ) -> frozenset[str]:
-    """The provenances of `provenances`, a dataset's reporting organisations, that file a
-    series of role-bearing `shape`'s family at `sets`, the place sets bound on each role,
+    """The reporting provenances in `provenances` that file observations for
+    `shape`'s family at the places bound on each role in `sets`,
     serving a year within the part's requested window (`requested_window`), read from the
     request's coverage snapshot (`CoverageIndex.series_years`, keeping the facets each
     provenance names in `CoverageIndex.facet_metadata`). Empty when no flow role binds a
@@ -253,7 +253,7 @@ def elected_measure_values(
 
 
 def years_held_anywhere(state: ResolveState, shape: ShapeDraft) -> frozenset[int]:
-    """The years any series of `shape`'s family has at any place, less the years a read
+    """The years any observation for `shape`'s family has at any place, less the years a read
     of the part's requested years excludes (`CoverageIndex.years_held`, under the
     window's opt-in). The family is the rows its part may answer from (`part_member_rows`),
     else its recalled members. Empty when the coverage index has no year of them."""
@@ -263,7 +263,7 @@ def years_held_anywhere(state: ResolveState, shape: ShapeDraft) -> frozenset[int
 
 
 def variables_years_held_anywhere(state: ResolveState, variables: Sequence[str]) -> frozenset[int]:
-    """The years any series of `variables` has at any place, less the years a read of the
+    """The years any observation for `variables` has at any place, less the years a read of the
     part's requested years excludes (`CoverageIndex.years_held`, under the window's
     opt-in). Empty when the coverage index has no year of them."""
     window = requested_window(state.date_request)
@@ -283,7 +283,7 @@ def series_reach(
     """Whether `shape`'s family, as `holds_series` reads it, has an observation group at `sets` within
     `window`, and where it contains none there and `window` names years, the first and last
     year it has an observation group at `sets` over every year (`series_span`). The span is `None`
-    otherwise, or where it has no series there at all."""
+    otherwise, or where it has no observations there at all."""
     variables, bound = _family_at(state, shape, sets, bindings)
     coverage = state.coverage.index
     held = series_held(coverage, variables=variables, bound=bound, window=window)

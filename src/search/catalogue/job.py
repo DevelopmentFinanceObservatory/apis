@@ -9,7 +9,7 @@ A run:
    (`search_catalogue_job_noop`) or `refused.json` refused it within
    `REFUSAL_RETRY_SECONDS` (`search_catalogue_job_still_refused`).
 2. takes the create-only lease `lease.json` at the format root, which lapses
-   `LEASE_TTL_SECONDS` after it was taken. While another run holds the lease,
+   `LEASE_TTL_SECONDS` after it was taken. While another run's lease is active,
    it logs `search_catalogue_job_waiting` and tries again every
    `_LEASE_POLL_SECONDS` for up to `LEASE_WAIT_SECONDS`, which outlasts any
    lease, then exits (`search_catalogue_job_skipped`, reason
@@ -221,7 +221,8 @@ async def run(
     lease: Lease,
     clock: Callable[[], float] = time.time,
 ) -> None:
-    """One build, as the run that started at `started_at` and holds `lease`. `resolve` must read `catalogue`, which the caller binds.
+    """Run one build with `started_at` and an acquired `lease`. The caller binds
+    `catalogue` for `resolve` to read.
     Raises `CatalogueFloorError` after logging and recording a refused
     build, and `CatalogueEngineError` after logging a check run the engine
     failed twice; a no-op, a still-refused key, a lost lease or a lost publish
@@ -310,7 +311,7 @@ def _take_lease(
     sleep: Callable[[float], None],
 ) -> tuple[Lease | None, bool]:
     """The lease and whether the run waited for it, or `(None, True)` when
-    another run held it for all of `LEASE_WAIT_SECONDS`."""
+    another run's lease blocked acquisition for all of `LEASE_WAIT_SECONDS`."""
     lease = acquire_lease(root, build_id=version, ttl_seconds=LEASE_TTL_SECONDS, now=clock)
     if lease is not None:
         return lease, False
@@ -334,7 +335,7 @@ def _skip_reason(
     commit: str,
     clock: Callable[[], float],
 ) -> str | None:
-    """Why a run holding the lease has nothing to build, or `None`: a run that
+    """Why the run can skip building after acquiring the lease, or `None`: a run that
     started later published (`superseded`), or, after a wait, the holder
     published or refused the key the pointers now give (`settled_while_waiting`)."""
     published, _ = read_pointer(settings.artifact_uri)
@@ -393,7 +394,7 @@ async def _build(
         inputs=inputs,
         clock=clock,
     )
-    # The whole span the run held the lease, loading included, which `LEASE_TTL_SECONDS` bounds.
+    # Elapsed time since lease acquisition, including catalogue loading.
     leased_seconds = round(clock() - (lease.expires_at - LEASE_TTL_SECONDS), 1)
     # A run whose lease lapsed may share the format root with the run that reclaimed it.
     if clock() >= lease.expires_at - _PUBLISH_MARGIN_SECONDS:
@@ -613,7 +614,7 @@ def _pointer_inputs(
     """The build inputs the origin pointer and the graph release's pointer
     name, or `None` when the origin pointer is missing or malformed. The
     release pointer is read first, so a run with no release raises
-    `ReleaseUnavailable` whatever the origin pointer holds. The loaded
+    `ReleaseUnavailable` regardless of the origin pointer. The loaded
     catalogue and the bound release decide the key a build includes. These
     only let an unchanged run skip loading them."""
     served = pointed_release_id()
