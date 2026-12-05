@@ -376,12 +376,13 @@ smoke:
     scripts/smoke_package_install.sh
 
 # Runs actionlint and zizmor at the versions ci.yml's workflow-lint job pins,
-# over .github. Needs Docker and uv.
+# over .github. Needs Docker and uv. zizmor fails on low severity and above;
+# informational template-expansion notes do not fail it.
 #
 # Lint the GitHub workflows
 workflow-lint:
     docker run --rm --volume "$PWD:/repo" --workdir /repo rhysd/actionlint:1.7.12@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667 -color
-    uvx zizmor==1.33.1 --offline .github
+    uvx zizmor==1.33.1 --offline --min-severity low .github
 
 # The checks ci.yml runs as parallel jobs, one after another: lint,
 # typecheck, workflow-lint, the full test suite, then the standalone

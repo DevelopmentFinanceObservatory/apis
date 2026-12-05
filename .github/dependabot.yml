@@ -1,0 +1,35 @@
+version: 2
+updates:
+  # Workflow actions are pinned by commit SHA with the release in a trailing
+  # comment; Dependabot moves both together.
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      github-actions:
+        patterns: ["*"]
+
+  # pyproject.toml's `exclude-newer = "7 days"` gate also applies to
+  # Dependabot's relock, so a security update to a release younger than seven
+  # days fails to lock until the package gets the `exclude-newer-package`
+  # entry described beside the gate in pyproject.toml.
+  - package-ecosystem: uv
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      minor-and-patch:
+        update-types: [minor, patch]
+
+  # The Dockerfile's base images, pinned by tag and multi-arch index digest.
+  - package-ecosystem: docker
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7

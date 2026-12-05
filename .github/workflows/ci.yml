@@ -90,7 +90,7 @@ jobs:
       tree: ${{ steps.lookup.outputs.tree }}
       passed: ${{ steps.lookup.outputs.passed }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
@@ -115,7 +115,7 @@ jobs:
       # reads dev's entries because dev is the default branch.
       - name: Restore recorded test durations
         if: ${{ !cancelled() && steps.lookup.outputs.passed != 'true' }}
-        uses: actions/cache/restore@v6
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .test_durations
           key: test-durations-${{ github.sha }}
@@ -130,7 +130,7 @@ jobs:
       # missing artifact and "Re-run all jobs" uploads a fresh one.
       - name: Hand the durations to the shards
         if: ${{ !cancelled() && steps.lookup.outputs.passed != 'true' }}
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: shard-split-durations
           path: .test_durations
@@ -152,11 +152,14 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Install uv
-        uses: astral-sh/setup-uv@v9.0.0
+        uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
         with:
+          version: "0.13.13"
           enable-cache: true
           cache-dependency-glob: uv.lock
 
@@ -198,7 +201,9 @@ jobs:
       matrix:
         group: [1, 2, 3, 4, 5, 6, 7, 8]
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       # The vector suite must come from the exact commit pyproject.toml pins,
       # never a separately-tracked ref, or the vectors and the kit code they
@@ -220,15 +225,17 @@ jobs:
       # The identity vector suite is the normative conformance target and lives
       # in the public spec-kit repository.
       - name: Check out the identity vector suite
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
           repository: DevelopmentFinanceObservatory/spec-kit
           ref: ${{ steps.spec-kit-rev.outputs.rev }}
           path: .spec-kit
 
       - name: Install uv
-        uses: astral-sh/setup-uv@v9.0.0
+        uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
         with:
+          version: "0.13.13"
           enable-cache: true
           cache-dependency-glob: uv.lock
 
@@ -239,7 +246,7 @@ jobs:
       # `passed-tree` read them for this run. A file with no recorded test
       # goes to a shard by a checksum of its path.
       - name: Download the durations this run splits by
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: shard-split-durations
 
@@ -272,7 +279,7 @@ jobs:
 
       - name: Upload this shard's durations
         if: github.event_name == 'push' && github.ref == 'refs/heads/dev'
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: test-durations-${{ matrix.group }}
           path: .test_durations
@@ -319,7 +326,7 @@ jobs:
       # cannot read another job's matrix.
       - name: Download the shards' durations
         if: github.event_name == 'push' && github.ref == 'refs/heads/dev' && needs.test-shard.result == 'success'
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: test-durations-*
 
@@ -340,7 +347,7 @@ jobs:
 
       - name: Save the merged durations
         if: github.event_name == 'push' && github.ref == 'refs/heads/dev' && needs.test-shard.result == 'success'
-        uses: actions/cache/save@v6
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .test_durations
           key: test-durations-${{ github.sha }}
@@ -358,10 +365,14 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Install uv
-        uses: astral-sh/setup-uv@v9.0.0
+        uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
+        with:
+          version: "0.13.13"
 
       - name: Install dependencies
         run: uv sync --frozen --no-default-groups --extra engine --extra datasets --extra graph
@@ -389,10 +400,14 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Install uv
-        uses: astral-sh/setup-uv@v9.0.0
+        uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
+        with:
+          version: "0.13.13"
 
       - name: Install dependencies (datasets alone)
         run: uv sync --frozen --no-default-groups --extra datasets --group test
@@ -419,10 +434,14 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Install uv
-        uses: astral-sh/setup-uv@v9.0.0
+        uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
+        with:
+          version: "0.13.13"
 
       - name: Install dependencies (graph only)
         run: uv sync --frozen --no-default-groups --extra graph
@@ -445,10 +464,14 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Install uv
-        uses: astral-sh/setup-uv@v9.0.0
+        uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
+        with:
+          version: "0.13.13"
 
       - name: Install dfo-data-tools as a standalone git dependency and check its imports
         run: scripts/smoke_package_install.sh
@@ -463,13 +486,15 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Set up Buildx
-        uses: docker/setup-buildx-action@v4
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
       - name: Build image
-        uses: docker/build-push-action@v7
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           push: false
@@ -611,7 +636,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
@@ -621,8 +646,10 @@ jobs:
           rhysd/actionlint:1.7.12@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667
           -color
 
+      # Informational findings (template expansion of trusted or step-produced
+      # values in `run:`) are notes; low and above fail the job.
       - name: zizmor
-        run: pipx run --spec zizmor==1.33.1 zizmor --offline .github
+        run: pipx run --spec zizmor==1.33.1 zizmor --offline --min-severity low .github
 
   # The one check the branch rulesets need to require. GitHub counts a
   # skipped required check as satisfied, so `always()` runs this job whatever
@@ -692,7 +719,7 @@ jobs:
       # Requests this job's OIDC token.
       id-token: write
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
@@ -701,7 +728,7 @@ jobs:
         run: python3 .github/scripts/passed_tree.py record "$RUNNER_TEMP/record"
 
       - name: Upload the record
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ steps.record.outputs.name }}
           path: ${{ runner.temp }}/record/

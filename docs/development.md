@@ -174,6 +174,8 @@ GitHub Actions validate pull requests and pushes to `dev`. A draft pull request 
 - `.github/workflows/deploy-prod.yml` deploys to production on a push to `main`.
 - `.github/workflows/deploy.yml` holds the build, migrate, and deploy steps both callers share. See [deploy/README.md](../deploy/README.md).
 
+Every third-party action is pinned by commit SHA with its release in a trailing comment, every `setup-uv` step installs the uv version the Dockerfile copies in (`tests/ci/test_uv_version.py` checks this), and the PostgreSQL service images are pinned by multi-arch index digest. `.github/dependabot.yml` opens weekly updates, after a seven-day cooldown, for the actions, the uv lock, and the Dockerfile's base images. It leaves the service image digests alone, so refresh those by hand from `docker buildx imagetools inspect postgres:18`. A Dependabot security update to a release younger than seven days fails to lock under pyproject.toml's `exclude-newer` gate until the package gets the `exclude-newer-package` entry the comment beside the gate describes.
+
 ## Container build
 
 The application builds as a multi-stage Docker image with a uv-managed Python runtime.
