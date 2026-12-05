@@ -48,8 +48,8 @@ def _family_measurement_qualifier(arcs: dict) -> str | None:
 def _index_family_members(state: _PromoteState, query: FamilyQuery) -> list[str] | RegionResult:
     """The rows of the family the code index resolves for `query`, an index-decided
     identity's query, read through `code_index.members.index_family` as the mint reads
-    it (`shape_member_facts`), or `no_matching_slice` when the family holds no row."""
-    # A synthetic shape holds no members, so it must not read as an exact elected set,
+    it (`shape_member_facts`), or `no_matching_slice` when the family has no row."""
+    # A synthetic shape has no members, so it must not read as an exact elected set,
     # which `shape_member_facts` would return as its (empty) members.
     shape = replace(
         synthetic_shape_for_identity(cast(IdentityShapeSchema, state.inp.identity.shape)),
@@ -71,7 +71,7 @@ def _elected_members(state: _PromoteState) -> list[str] | RegionResult:
     code systems, as IDS families do, is elected from the index with no graph read
     (`code_index.members.listed_group`).
 
-    An index family with no row and a settled walk that finds no member return
+    An index family with no row and a settled walk that does not find any member return
     `no_matching_slice`, where the mint refuses `spec_not_exportable`. A family the mint
     refuses as too broad returns `scope_too_broad`. Role sets the election cannot order
     return `no_data` `role_signature_incompatible`. A member at fault, a query with no
@@ -91,11 +91,11 @@ def _elected_members(state: _PromoteState) -> list[str] | RegionResult:
         )
         if election is None:
             return _no_data_region(state.variable_text)
-        # The election chooses a value for each slot the identity leaves unbound; the
+        # The election chooses a value for each slot the identity leaves unbound. The
         # members are the index family of the identity with those values bound, so they
         # equal the mint's family for the Spec stated with them. The elected partition's
         # rows declare only slot keys (`_measure_family_rows`), so every forced axis is
-        # one the identity holds a slot for.
+        # one the identity has a slot for.
         forced = election.forced
         state.measure_elected_properties = frozenset(prop for prop, _value in forced)
         for prop, value in forced:
@@ -121,13 +121,13 @@ def _elected_members(state: _PromoteState) -> list[str] | RegionResult:
     group = walked.value.group
     if group.full_read and walked.value.bound is not None:
         state.deadline = walked.value.bound
-    # The walk's antichain-minimal members are what the mint serves; the shape phase holds
+    # The walk's antichain-minimal members are what the mint serves. The shape phase holds
     # the whole family (`elected_role_class_shape`).
     return [member.stat_var for member in group.members]
 
 
 def _members_absent_warning(absent: list[str]) -> Warning:
-    """Name the elected members the graph holds no arcs for, which the answer leaves out."""
+    """Name the elected members the graph has no arcs for, which the answer leaves out."""
     return Warning(
         code=MEMBERS_ABSENT_FROM_GRAPH,
         severity="warn",
@@ -220,7 +220,7 @@ def _phase_reread_arcs(state: _PromoteState) -> RegionResult | None:
                 status=422,
                 pointer="/input/identity/shape",
             )
-        # Respell variable_text from the re-read draft's own display slug,
+        # Respell variable_text from the re-read draft's display slug,
         # superseding the fallback rendering _phase_validate set.
         state.variable_text = regenerated_shape_id
         state.posted_slots = _identity_slots_to_wire(state.inp.identity.slots, confirmed_arcs)

@@ -89,7 +89,7 @@ logger = logging.getLogger(__name__)
 
 # The warning codes about how the question was read (`PartAsked.warnings`).
 READING_WARNING_CODES: frozenset[str] = frozenset(get_args(ReadingWarningCode.__value__))
-# Those a part states itself; the exclusions it records state its query_qualifier_dropped.
+# Those a part states itself. The exclusions it records state its query_qualifier_dropped.
 _PART_READING_CODES = READING_WARNING_CODES - {"query_qualifier_dropped"}
 # Slot provenances that say the request's words bound the slot's value.
 _NAMED_PROVENANCES = frozenset({"text_recognized", "declared_grouping"})
@@ -113,7 +113,7 @@ def named_measure_values(
 ) -> frozenset[tuple[str, str]]:
     """The measure-axis values a part's request named: each value the question's words name
     on a measure axis, `matches` (`ResolveState.measure_query_matches`), and each value the
-    part's stated or carried measure-basis entry binds (`scope.basis.entry_measure`)."""
+    part's stated or included measure-basis entry binds (`scope.basis.entry_measure`)."""
     named = {(match.code_system, match.code_dcid) for match in matches}
     if (asked := entry_measure(scope.entries_on("measure_basis"))) is not None:
         named |= basis_values(asked[1])
@@ -133,7 +133,7 @@ class QuestionInputs:
     answer states, and `noted_words` the words some declared dataset notes. `folded` marks
     a part folded into an earlier part's merged answer (`conjoin._status_part`), which
     states neither its direction, nor a population its dataset publishes no total of, nor a
-    dataset note, so its record holds none of them."""
+    dataset note, so its record contains none of them."""
 
     entity_words: Mapping[str, str]
     members_in_words: bool = False
@@ -147,7 +147,7 @@ class QuestionInputs:
     @classmethod
     def of(cls, region: RegionResult, *, folded: bool = False) -> QuestionInputs | None:
         """What `region`'s question gave, None where no question answered it: a region a
-        dataset_resubmit identity or candidate post built, which holds no words of one.
+        dataset_resubmit identity or candidate post built, which has no words of one.
         `folded` where the part is folded into an earlier part's answer."""
         if region.posted_identity or region.entity_words is None:
             return None
@@ -185,35 +185,35 @@ def part_asked(
     a part a question answers, that is a value in ``named`` (`RegionResult.named_measure`)
     or one a slot on the axis bound from the question's words. On a part a dataset_resubmit
     identity entry posted (``posted``), every value reads as named, since the entry binds
-    each, unless the entry carries ``origin``, when a value reads as named where the origin
+    each, unless the entry includes ``origin``, when a value reads as named where the origin
     named the same value on the same axis. Every other value reads as elected.
 
-    The window is the origin's where the entry carries one, since a switch keeps the first
+    The window is the origin's where the entry includes one, since a switch keeps the first
     answer's years. Otherwise a request asking for the latest year reads "latest" whatever
     window the identity holds, and an identity's window reads "named" for a range, "latest"
     for a latest window and "all" for none.
 
-    The excluded datasets are the origin's where the entry carries one, since an entry
+    The excluded datasets are the origin's where the entry includes one, since an entry
     echoes only the exclusions a composite reads. Otherwise they are the declared datasets
     of ``excluded``, the member provenances the part's source mentions remove
     (`RegionResult.excluded_sources`).
 
-    A posted part that is its own origin, its entry carrying none or its edit leaving the
-    origin's offers, reads what the door carried of its entry's echo, ``carried``
+    A posted part that is its origin, its entry including none or its edit leaving the
+    origin's offers, reads what the door included of its entry's echo, ``carried``
     (`RegionResult.carried_asked`): its excluded datasets and window, and each measure value
     the identity still holds on the same axis as the echo's kind, any other as named.
 
     The exclusions whose warnings a rebuilt part states again (`PartAsked.exclusions`) are,
-    like the excluded datasets, the origin's or the carried echo's. A part a question
+    like the excluded datasets, the origin's or the included echo's. A part a question
     answers records the exclusions that left ``organisations`` out as a source
     (`RegionResult.asked_exclusions`), then each ``idle`` mention, one that removed nothing
     (`RegionResult.idle_exclusions`), under `spec`'s measure_id (`measure_id`), at most
     `MAX_ASKED_EXCLUSIONS`, and the warnings about how the question was read among
     ``warnings``, the part's own (`PartAsked.warnings`, `reading_warnings`), and among
     ``stated``, the response's that the part leaves unapplied, under the same measure_id; a
-    posted part carries its origin's or its echo's.
+    posted part includes its origin's or its echo's.
 
-    The question record (`PartAsked.question`) is, likewise, the origin's or the carried
+    The question record (`PartAsked.question`) is, likewise, the origin's or the included
     echo's, read against `spec` (`rebuilt_question`). A part a question answers records
     ``question`` (`QuestionInputs`, `asked_question`), and its reading warnings leave out
     ``noted_stated``, the dataset notes the part states (`RegionResult.noted_warnings`), so
@@ -307,22 +307,22 @@ def asked_question(spec: Spec, question: QuestionInputs) -> AskedQuestion:
     - the question's words for each label a set of the question can take
       (`question.entity_words`, `place_roles.group_request_names`): the graph's, the
       registry's, its OECD reading's and its total's, those of `spec`'s groups first, so a
-      resubmit that reads a set another way still finds its words;
+      resubmit that reads a set another way still finds its words.
     - the flow sides it named: each side whose identity entities include a place a text of
       the part bound (`QuestionInputs.entity_refs`), each side it asked every member of, and
-      the side of each whole population it named;
+      the side of each whole population it named.
     - each side `spec` reads whole that it named nothing on, with the totals bound there
       (`whole_sides_of`), and the dataset the code index elects for `spec`'s family
-      (`bound_values.identity_dataset`);
+      (`bound_values.identity_dataset`).
     - each set the question named whose every member a role binds beside other places
-      (`ResolvedSpec.named_sets`), with the members it also named on their own there;
+      (`ResolvedSpec.named_sets`), with the members it named individually;
     - each whole population a text named, the place it named without a direction that the
       answer states (`StatedDirection`), and the words some declared dataset notes.
 
-    A folded part's record (`QuestionInputs.folded`) holds no population, direction or
+    A folded part's record (`QuestionInputs.folded`) has no population, direction or
     noted word, since the part states no departure or note from them; the sides a
     population names still read as named. An entry over a bound of the record is left out,
-    so the record always validates; a place set or a dataset list over its bound keeps its
+    so the record always validates. A place set or a dataset list over its bound keeps its
     first entries. Each field that leaves an entry out is logged once per request
     (`noting_left_out_once`)."""
     identity = spec.definition.identity
@@ -396,18 +396,18 @@ def asked_question(spec: Spec, question: QuestionInputs) -> AskedQuestion:
 
 
 def rebuilt_question(spec: Spec, recorded: AskedQuestion, *, compare: bool) -> AskedQuestion:
-    """`recorded`, the question record a rebuilt part answering with `spec` carries, read
+    """`recorded`, the question record a rebuilt part answering with `spec` includes, read
     against `spec`: each side `spec` reads whole that the record leaves unnamed, with the
     totals bound there now (`AskedQuestion.whole_sides`).
 
-    Where `compare`, on a part that is its own origin, whose entry a verbatim replay and an
+    Where `compare`, on a part that is its origin, whose entry a verbatim replay and an
     edit both post, and while `spec` reads the dataset the record was made against
     (`AskedQuestion.dataset`), a side `spec` reads whole whose totals differ from those the
-    record holds for it, or that it holds none for, was named by the edit and joins
-    `named_sides`: its `whole_total_read` no longer states that nothing was named there. A
+    record holds for it, or that it contains none for, was named by the edit and joins
+    `named_sides`: its `whole_total_read` states that something was named there. A
     replay and an edit of the date or another side keep the totals. A switch to another
     dataset, and a measure edit that moves the part to one, compare nothing, since they
-    bind that dataset's totals, and the record holds them and that dataset for the next
+    bind that dataset's totals, and the record contains them and that dataset for the next
     edit."""
     dataset = identity_dataset(spec.definition.identity)
     named = set(recorded.named_sides)
@@ -445,7 +445,7 @@ def restated_direction(spec: Spec, direction: AskedDirection | None) -> tuple[De
     The reason's dataset, for `declaration`, is the first of the declaring datasets `spec`
     is served from (`departures.served_datasets`), named as its sources name it, so a click
     to another declaring dataset cites that dataset, as a fresh question answered from it
-    does; else the dataset the first answer cited."""
+    does. Else the dataset the first answer cited."""
     if direction is None:
         return ()
     places = set(direction.places)
@@ -469,9 +469,9 @@ def restated_direction(spec: Spec, direction: AskedDirection | None) -> tuple[De
 
 
 def restored_question[R: RegionResult](region: R, asked: PartAsked | None, *, compare: bool) -> R:
-    """`region`, a definite part the dataset_resubmit door rebuilt, carrying what its
+    """`region`, a definite part the dataset_resubmit door rebuilt, including what its
     question gave its departures (`asked.question`), read against its answer
-    (`rebuilt_question`, `compare` on a part that is its own origin): the question's words
+    (`rebuilt_question`, `compare` on a part that is its origin): the question's words
     for its groups and its door's form (`RegionResult.entity_words`, `members_in_words`),
     the sides it named (`RegionResult.named_sides`), the place it named without a direction
     (`restated_direction`), and the whole populations it named that the answer's dataset
@@ -504,7 +504,7 @@ def restored_question[R: RegionResult](region: R, asked: PartAsked | None, *, co
 
 def refuse_inconsistent_populations(question: AskedQuestion, *, pointer: str) -> None:
     """Refuse a posted record whose whole populations (`AskedQuestion.whole_named`) the code
-    index cannot place on one flow side: a party it holds no row for, one published on no
+    index cannot place on one flow side: a party it has no row for, one published on no
     axis or on both (`PartyRow.sole_axis`), or parties on different sides.
     `restored_question` reads each population's side off its parties, so such a record
     would fail there. `pointer` is the record's JSON pointer in the request.
@@ -530,9 +530,9 @@ def refuse_inconsistent_populations(question: AskedQuestion, *, pointer: str) ->
 
 def _with_named_sets(spec: Spec, recorded: Sequence[AskedSet]) -> Spec:
     """`spec` naming each set of `recorded` whose every member the recorded role of its
-    identity binds, and none at its own node, as the first answer's Spec named it
+    identity binds, and none at its node, as the first answer's Spec named it
     (`spec_build.role_named_sets`, `ResolvedSpec.named_sets`), with the members the
-    question also named on their own there. A rebuilt Spec names no set of its own, so a
+    question also named individually. A rebuilt Spec names no set of its own, so a
     member without values counts against the set the question named. A Spec that names
     sets already, or one whose identity binds no recorded set whole, is returned as it is."""
     if spec.resolved.named_sets or not recorded:
@@ -559,7 +559,7 @@ _FLOW_AXES: tuple[RoleAxis, ...] = ("origin", "destination")
 
 def _unnamed_whole_sides(spec: Spec, named: frozenset[RoleAxis]) -> list[AskedSide]:
     """Each side `spec` reads whole that is not in `named`, with its totals, as a record
-    holds it (`AskedQuestion.whole_sides`). A side binding more than `MAX_SIDE_ENTITIES`
+    contains it (`AskedQuestion.whole_sides`). A side binding more than `MAX_SIDE_ENTITIES`
     totals is left out and logged (`_note_left_out`)."""
     unnamed = [(axis, entities) for axis, entities in whole_sides_of(spec) if axis not in named]
     sides = [
@@ -720,14 +720,14 @@ def restated_warnings(
     (`PartAsked.warnings`), each mention that removed nothing from its measure, and each
     organisation an exclusion left out as a source that `spec` counts or may count as a
     party (`source_choice.asked_exclusion_warnings`). A date or place edit keeps the
-    measure; a measure edit or a switch to another dataset's shape moves it.
+    measure. A measure edit or a switch to another dataset's shape moves it.
 
     It also states the notes the datasets `spec` serves declare on the question's words
     (`AskedQuestion.noted_words`, `noted_warnings`), whatever measure it reads: a switch
     to another publisher states that publisher's note, and a switch to a dataset noting
     none of the words states none. The notes are stated under `noted_under`, a reading's
     spec_id in a rebuilt candidates set, else unscoped. An `asked` recorded before the
-    question record existed, which holds each note as a `slot_defaulted` warning, states it
+    question record existed, which has each note as a `slot_defaulted` warning, states it
     again verbatim on the same measure."""
     measure = measure_id(spec.definition.identity)
     found = [
@@ -750,7 +750,7 @@ def noted_warnings(
     """The note each dataset `spec` is served from (`departures.served_datasets`) declares
     on one of `words` (`DatasetDeclaration.noted_words`), each note once, in the code
     index's dataset order, warned `slot_defaulted` under `spec_id`. ONE Data Climate
-    Finance notes "aid", since its figures count other official flows as well as ODA; a
+    Finance notes "aid", since its numbers count other official flows as well as ODA; a
     dataset noting none of `words` adds none. Both the first answer
     (`pipeline._stating_noted_words`) and a rebuilt part (`restated_warnings`) state notes
     through it."""
@@ -772,7 +772,7 @@ def noted_warnings(
 
 
 def restated_response_warnings(spec: Spec, asked: PartAsked) -> list[Warning]:
-    """The response's warnings `spec`, a rebuilt part's answer, carries again from `asked`
+    """The response's warnings `spec`, a rebuilt part's answer, includes again from `asked`
     while it reads the measure they were raised on: each phrase of the question no part
     applied, which the response states once (`PartAsked.warnings` on "response")."""
     measure = measure_id(spec.definition.identity)
@@ -784,9 +784,9 @@ def restated_response_warnings(spec: Spec, asked: PartAsked) -> list[Warning]:
 
 
 def carried_asked(echo: PartAsked, posted: BaseIdentity) -> PartAsked:
-    """What a dataset_resubmit part that is its own origin keeps of `echo`, the `asked` its
-    entry carries (`RegionResult.carried_asked`): the excluded datasets and each measure
-    value's kind, which `part_asked` reads where the identity still holds the value, and the
+    """What a dataset_resubmit part that is its origin keeps of `echo`, the `asked` its
+    entry includes (`RegionResult.carried_asked`): the excluded datasets and each measure
+    value's kind, which `part_asked` reads where the identity still has the value, and the
     window `posted`, the identity the entry posts, asks for: latest for a latest window, as
     a latest question's entry posts it (`Part.entry`), named for a range, all for none."""
     kind = posted.requested_window.kind
@@ -813,8 +813,8 @@ def _words_bound(slot_filters: Sequence[ResolvedFilter]) -> set[tuple[str, str]]
 def _measure_values(identity: BaseIdentity) -> list[tuple[str, str]]:
     """The value `identity` holds on each measure axis of the code index, in axis order:
     its shape's field for a shape axis, the value its slot binds for a constraint axis.
-    An axis the identity holds no single value on is left out, and an identity pinning a
-    StatVar holds none."""
+    An axis the identity has no single value on is left out, and an identity pinning a
+    `StatVar` contains none."""
     shape = identity.shape
     if not isinstance(shape, IdentityShapeSchema):
         return []

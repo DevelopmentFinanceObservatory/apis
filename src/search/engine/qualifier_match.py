@@ -5,13 +5,13 @@ reason to admit the matched code system. `match_qualifier_ties` exposes
 ambiguous all-code spans for a later election. Both read every code system;
 `read_by_vocabulary` reads each text once per shape vocabulary, the code systems one
 shape declares. `QualifierMatch.code_dcid` and `label` are graph text safe for
-prompts; `matched_text` is raw query text and stays out of prompts. The normalised
+prompts. `matched_text` is raw query text and stays out of prompts. The normalised
 form of `matched_text` is the phrase a match reads, which the five-tuple family
 election compares across tables (`bound_values.query_phrases_read`).
 
 Matching reads token sequences (`code_index.tokens`): a span is a run of query words,
 and a separator between two of them must be the one the label holds there. Only an
-exact miss may try one trailing `s`; an exact ambiguous match stays ambiguous. Bare
+exact miss may try one trailing `s`. An exact ambiguous match stays ambiguous. Bare
 codes require an earlier word unique to the code system, derived from its camelCase
 name; a word that also names the measure, such as "aid", counts only beside another
 word of that name. The matcher does not stem or otherwise rewrite query text.
@@ -54,10 +54,10 @@ from search.engine.role_text import ROLE_PREPOSITIONS
 MatchSource = Literal["code", "label", "synonym"]
 
 # A `CodeRow` and a `MeasureValueRow` are both reachable by label/synonym
-# text (see `_candidate_rows`); `_row_system` is the one place this module
+# text (see `_candidate_rows`). `_row_system` is the one place this module
 # reaches past that shared shape to translate each into the axis identity
-# `QualifierMatch.code_system` carries -- `CodeRow.code_system` for one,
-# `MeasureValueRow.axis` for the other (see that field's own docstring in
+# `QualifierMatch.code_system` includes -- `CodeRow.code_system` for one,
+# `MeasureValueRow.axis` for the other (see that field's docstring in
 # `code_index.types`).
 MatchableRow = CodeRow | MeasureValueRow
 
@@ -66,14 +66,14 @@ MatchableRow = CodeRow | MeasureValueRow
 class QualifierMatch:
     """One unambiguous code or measure-text match.
 
-    `code_system` is the row's constraint property; `source` identifies its
+    `code_system` is the row's constraint property. `source` identifies its
     label or synonym. `code_dcid` and `label` are graph text safe for prompts.
     `matched_text` is raw query text and stays out of prompts. Normalised, it is
     the phrase the match reads (`phrase`).
 
     `start` and `end` are the match's character offsets in the variable it was read
     from (`read_by_vocabulary`), and `None` for a match read from other text: the
-    query text, a dropped phrase, a sidecar. They locate a match and take no part in
+    query text, a dropped phrase, a sidecar. They locate a match and do not take any part in
     its equality, so one code read from the variable and from the query text is one
     match.
     """
@@ -99,7 +99,7 @@ class QualifierSpan:
 
     `start` and `end` are character offsets in the matched query. They keep
     repeated identical phrases distinct. `matched_text` is raw query text
-    for tracing only. `rows` contains all matching code or measure rows;
+    for tracing only. `rows` contains all matching code or measure rows.
     `match_qualifiers` keeps only spans with one row.
     """
 
@@ -114,7 +114,7 @@ class QualifierTie:
     """An ambiguous span whose rows are all `CodeRow` values.
 
     Callers with independent grounds to use the vocabulary can present
-    `rows` as closed alternatives. Spans containing measure rows are excluded;
+    `rows` as closed alternatives. Spans containing measure rows are excluded.
     `_measure_query_matches` handles those conflicts. Each row is a
     `QualifierMatch` with the same `matched_text`.
     """
@@ -132,8 +132,8 @@ class QualifierTie:
 class QualifierReadings:
     """A span naming exactly one `CodeRow` and one `MeasureValueRow`, one match with two readings.
 
-    Text alone cannot choose, so `match_qualifiers` refuses the span. A caller holding a
-    shape keeps the reading that shape carries and refuses the span when the shape carries
+    Text alone cannot choose, so `match_qualifiers` refuses the span. A caller with a
+    shape keeps the reading that shape includes and refuses the span when the shape includes
     both or neither. "PPP" reads `PurchasingPowerParity` on a GDP series and CRS purpose
     25010 (public-private partnership) on an aid flow. `code` and `measure` are each a
     `QualifierMatch` with the span's `matched_text`, which is trace-only.
@@ -146,7 +146,7 @@ class QualifierReadings:
 
 @dataclass(frozen=True, slots=True)
 class CodedQualifier:
-    """Resolved qualifier text and matches carried between fan-out stages.
+    """Resolved qualifier text and matches included between fan-out stages.
 
     Span offsets refer to `phrase`, not the consumer's variable text. The
     extraction stage builds this sidecar once so later stages need not rescan.
@@ -160,7 +160,7 @@ class CodedQualifier:
 def recall_text(variable: str, qualifiers: tuple[CodedQualifier, ...] | None) -> str:
     """Append qualifier phrases not already present, preserving their order.
 
-    The composed text serves free-text retrieval and restatement; structured
+    The composed text serves free-text retrieval and restatement. Structured
     consumers use `variable` unchanged. Each phrase is checked against the
     running text, so duplicates within the variable or sidecar are skipped.
     Order affects the result and its response-cache key. Empty input returns
@@ -289,7 +289,7 @@ def joins(
     The pair is a union when every token between the two, less the `transparent` words
     (casefolded), is a union connective ("health and education", "HIV/AIDS"). A
     connective of `governing` between the two, or one governing a union's first match
-    ("compare aid to health and education"), gives the pair its own kind, which carries
+    ("compare aid to health and education"), gives the pair its kind, which includes
     along the unions after it. Any other words between the two, or none, join them as
     "other".
     """
@@ -336,7 +336,7 @@ def _all_normalized_text_ranges(needle: str, haystack: str) -> list[tuple[int, i
     offsets. Casefolding can lengthen a text ("ß" folds to "ss"), so each range is
     mapped back to the characters of `haystack` it covers, and agrees with the token
     offsets of a span read from the same text. This shared helper avoids an import
-    cycle between extraction and region binding. It uses plain substring matching;
+    cycle between extraction and region binding. It uses plain substring matching.
     callers decide whether a range is a genuine word occurrence.
     """
     normalized_needle = _normalize(needle)
@@ -382,9 +382,9 @@ _POSSESSIVE_RE = re.compile(r"['\u2019]s$", re.IGNORECASE)
 def token_occurrences(tokens: Sequence[Token], text: str) -> list[tuple[int, int]]:
     """The character range of each span of `tokens` that `text` matches as a code label
     matches a query span (`code_index.tokens.text_matches`): the same words, casefolded,
-    and each separator the span holds where `text` holds it, so "Hong Kong SAR, China"
-    holds the entity "Hong Kong SAR, China". The span's last word may add a possessive
-    ending: "France's" holds the entity "France"."""
+    and each separator the span holds where `text` contains it, so "Hong Kong SAR, China"
+    has the entity "Hong Kong SAR, China". The span's last word may add a possessive
+    ending: "France's" has the entity "France"."""
     count = len(word_tokens(text))
     if not count:
         return []
@@ -474,7 +474,7 @@ class NamedMeasure:
     """A name of declared measures a text holds (`declared_measures_named`):
     `alternatives` are the measure nouns and partition labels the name stands for, every
     declaration that shares it ("GDP" names WEO's nominal GDP, WEO's GDP at purchasing
-    power parity and WDI's GDP); `occurrences` are the character ranges where it stands
+    power parity and WDI's GDP). `occurrences` are the character ranges where it stands
     in the text outside every longer declared name."""
 
     alternatives: tuple[MeasurePartitionLabel, ...]
@@ -637,9 +637,9 @@ def _with_parenthesised_name(
 
 
 def holds_words(text: str, phrase: str) -> bool:
-    """Whether `text` holds `phrase`'s words as a run, read as a code label reads a query
+    """Whether `text` has `phrase`'s words as a run, read as a code label reads a query
     span (`token_occurrences`): "imputed multilateral aid" holds "multilateral", and
-    "non-concessional flows" holds no "concessional", since a hyphenated word is one
+    "non-concessional flows" has no "concessional", since a hyphenated word is one
     token."""
     return bool(token_occurrences(tokenize(text), phrase))
 
@@ -663,7 +663,7 @@ def slot_noun_named(phrase: str, plain_names: Iterable[str]) -> str | None:
     ("top 5 sectors by aid flows") leaves the slot unsaid, so it runs over neither. Slot
     opening and the qualifier trim both read this, so the trim credits an operation with
     a noun only where the operation opens its slot. A noun can still leave a qualifier
-    as one of a variable's own words ("top 5 aid flows" beside "aid flows"); when a
+    as one of a variable's words ("top 5 aid flows" beside "aid flows"). When a
     declared default then fixes its slot, the part warns `slot_defaulted`.
     """
     named = {name for name in plain_names if names_plain_name(phrase, name)}
@@ -708,7 +708,7 @@ def breakdown_spans(
     request's entity names) or the end. Its content words are its words less function
     words (`FUNCTION_WORDS`) and filler nouns (`BREAKDOWN_FILLER_NOUNS`). "under-five
     mortality by wealth quintile in Kenya" holds one span, "wealth quintile", when `stops`
-    holds "Kenya". A connective with no content word after it holds no span ("by 2020").
+    holds "Kenya". A connective with no content word after it has no span ("by 2020").
     """
     tokens = word_tokens(text)
     folded = [token.text.casefold() for token in tokens]
@@ -776,14 +776,14 @@ def match_unsupported_qualifier_phrases(
 
 
 def _row_system(row: MatchableRow) -> str:
-    """`row`'s own axis identity: `CodeRow.code_system` for a code row,
+    """`row`'s axis identity: `CodeRow.code_system` for a code row,
     `MeasureValueRow.axis` for a measure value -- the field either type
     plays `QualifierMatch.code_system` with."""
     return row.code_system if isinstance(row, CodeRow) else row.axis
 
 
 def _match_source(row: MatchableRow, candidate: str) -> MatchSource:
-    """Whether `row`'s own label matches the query text `candidate` ("label") or only a
+    """Whether `row`'s label matches the query text `candidate` ("label") or only a
     synonym of it does ("synonym"). `_recognise_raw` records this source on an
     unambiguous span's `QualifierMatch` and on every row of a `QualifierTie`."""
     return "label" if text_matches(row.label, tokenize(candidate)) else "synonym"
@@ -794,7 +794,7 @@ def _measure_lookup(measure_index: MeasureIndex | None) -> TokenLookup[MeasureVa
     synonyms as `CodeIndex.codes_by_tokens` finds a `CodeRow`. A row with
     `matchable=False` is omitted, so its label and synonyms resolve to nothing here even
     when they collide with another row's text. Built once per matching call (`_lexicon`),
-    since `MeasureIndex` carries no lookup of its own. A caller with no measure family to
+    since `MeasureIndex` has no lookup of its own. A caller with no measure family to
     offer passes `measure_index=None` and gets an empty lookup.
 
     An alias row (`same_reading_as` set) is filed under its canonical row,
@@ -832,7 +832,7 @@ def measure_value_names(measure_index: MeasureIndex, dcid: str) -> list[tuple[st
 
 
 def measure_values_named(text: str, measure_index: MeasureIndex) -> frozenset[str]:
-    """The canonical matchable measure values `text` names: a value `text` holds a whole
+    """The canonical matchable measure values `text` names: a value `text` has a whole
     name of (`measure_value_names`) or a declared `MeasureValueText.named_by` text of as a
     run of its words. "attributed climate finance" and "imputed multilateral climate
     finance" name `attributedAmount`, whose `named_by` are "attributed" and "imputed
@@ -869,7 +869,7 @@ def _holds_run(words: Sequence[str], run: Sequence[str]) -> bool:
 
 
 # Each index's longest code label or synonym in words, by index object id. A weakref
-# finalizer removes the entry before Python can reuse the id.
+# finaliser removes the entry before Python can reuse the id.
 _code_phrase_words_cache: dict[int, int] = {}
 
 
@@ -891,7 +891,7 @@ def _code_phrase_words(index: CodeIndex) -> int:
 
 
 def _max_phrase_words(index: CodeIndex, measure_index: MeasureIndex | None) -> int:
-    """The longest label or synonym `index` or `measure_index` carries, in
+    """The longest label or synonym `index` or `measure_index` includes, in
     words -- bounds the span width the matcher ever tries, without
     hardcoding a width tuned to any one code system's or measure family's
     vocabulary. A measure value with `matchable=False` is excluded: its
@@ -945,9 +945,9 @@ def _candidate_rows(
     colliding `CodeRow`s.
 
     Exact match is tried first. Only when the span is registered nowhere in
-    the vocabulary under that exact form does the bounded plural allowance
+    the vocabulary under that exact form does the bounded plural limit
     apply: strip one trailing "s" and look that up instead. The caller
-    decides ambiguity -- a returned result may still carry more than one row.
+    decides ambiguity -- a returned result may still include more than one row.
     """
     exact_rows = _rows_for(span, lexicon, scope)
     if exact_rows:
@@ -985,11 +985,11 @@ def _all_system_markers(index: CodeIndex) -> dict[str, _SystemMarkers]:
     A word shared by several indexed systems, such as `crs` or `of`, cannot distinguish a
     system and marks none alone. A word a declared default lists in `when_named` names the
     measure a query asks for, so it marks nothing alone either
-    (`_SystemMarkers.measure_words`). A name's first word naming a dataset whose rows carry
+    (`_SystemMarkers.measure_words`). A name's first word naming a dataset whose rows include
     another code system as well (`_dataset_name_words`) names the dataset, which says
     nothing of the axis a number after it codes, so it marks nothing alone: "IATI top 3
     recipients" holds no transaction type, while "dac2a 106" reads DAC2a's one system. The name's last two
-    words, in its order, mark the system (`_SystemMarkers.tail`). New system names need no
+    words, in its order, mark the system (`_SystemMarkers.tail`). New system names do not need any
     manual marker list. Built once per index.
     """
     names = {
@@ -1027,7 +1027,7 @@ def _all_system_markers(index: CodeIndex) -> dict[str, _SystemMarkers]:
 
 def _dataset_name_words(index: CodeIndex) -> dict[str, frozenset[str]]:
     """Each word of a declared dataset's label, casefolded, with the code systems the rows
-    of the datasets it names carry. A dataset no row of `index` holds adds no system."""
+    of the datasets it names include. A dataset no row of `index` holds does not add any system."""
     carried: dict[str, set[str]] = {}
     for row in (*index.statvars, *index.listed_statvars):
         systems = row.constraint_properties.keys() & index.declarations.keys()
@@ -1049,7 +1049,7 @@ def _preceding_marker_systems(
 
     Checks every earlier token, not only the immediate predecessor: "purpose" two words
     before "120" in "...purpose code 120" makes that bare number eligible, and the word
-    "code" between them carries no meaning. Two adjacent tokens mark every system whose
+    "code" between them has no meaning. Two adjacent tokens mark every system whose
     name ends in them (`_SystemMarkers.tail`).
     """
     preceding = [tokens[i].casefold() for i in range(index_in_query)]
@@ -1067,7 +1067,7 @@ def _lookup_code_in_systems(
     """The code row whose `code` string casefolds to `token`, among rows
     belonging to `systems` only -- never the whole index. Returns the row
     only when there is exactly one across those systems: a code string can
-    still collide between two systems the query's own vocabulary reaches
+    still collide between two systems the query's vocabulary reaches
     at once (`code_system` marker words are not required to be disjoint).
     """
     folded = token.casefold()
@@ -1113,15 +1113,15 @@ def _bindable_by_datasets(_index: CodeIndex) -> dict[frozenset[str], frozenset[s
 def bindable_codes(index: CodeIndex, *, datasets: Collection[str] = ()) -> frozenset[str]:
     """The dcids of the codes a shape built from the rows of `datasets` can bind: each code
     one of those rows holds, itself or through a descendant, and every code of a system no
-    row of `index` carries, whose StatVars the index does not list and so cannot rule out.
-    No datasets, a shape the index does not carry (`shape_datasets`), reads every row.
+    row of `index` includes, whose statistical variables the index does not list and so cannot rule out.
+    No datasets, a shape the index does not include (`shape_datasets`), reads every row.
 
     A reader with one shape scopes by that shape's datasets. A reader comparing two shapes
     scopes both sides by the union of the two shapes' datasets
     (`bound_values.pair_datasets`). The reading in every code system stays unscoped.
 
-    A code of a system the rows carry that no row holds binds on no shape. "population"
-    (`CRSTypeOfFinance4`) is a type of finance no CRS row carries. "police",
+    A code of a system the rows include that no row holds binds on no shape. "population"
+    (`CRSTypeOfFinance4`) is a type of finance no CRS row includes. "police",
     `CRSPurposeCode15132`, is a purpose only IATI rows hold, so it binds on no CRS shape,
     and a CRS purpose code no IATI row holds binds on no IATI shape.
 
@@ -1165,7 +1165,7 @@ def bindable_codes(index: CodeIndex, *, datasets: Collection[str] = ()) -> froze
 
 @per_index
 def _carried_systems(index: CodeIndex) -> frozenset[str]:
-    """The constraint properties some row of `index` carries."""
+    """The constraint properties some row of `index` includes."""
     return frozenset(
         system
         for row in (*index.statvars, *index.listed_statvars)
@@ -1181,9 +1181,9 @@ def _recognise_raw(
 ) -> tuple[_RawSpan, ...]:
     """Return the spans one scan claims, sorted by start offset.
 
-    `vocabulary` holds the code systems the scan reads; `None` reads every system. A code
+    `vocabulary` has the code systems the scan reads. `None` reads every system. A code
     row of another system neither matches nor claims a token, so a longer label only a
-    foreign system carries cannot hide a shorter one this vocabulary reads. A code a shape
+    foreign system includes cannot hide a shorter one this vocabulary reads. A code a shape
     built from the rows of `datasets` cannot bind (`bindable_codes`) is foreign in the same
     way: on a CRS shape "population" names no type of finance and stays free for a purpose
     reading. The scan in every system keeps such codes, so its reading states what the
@@ -1274,9 +1274,9 @@ class VocabularyReading:
     them, and the all-code ties, each in query order.
 
     A vocabulary is the set of constraint properties one shape declares. Read alone, it
-    gives a shape the codes its own systems name: "bilateral ODA grants" reads ODA
+    gives a shape the codes its systems name: "bilateral ODA grants" reads ODA
     (`CRSTypeOfFlow10`) and a "grants" tie of two finance types on a CRS shape, and the
-    DAC1 aid type 11016 on a DAC1 shape. A tie remains only where the shape's own systems
+    DAC1 aid type 11016 on a DAC1 shape. A tie remains only where the shape's systems
     share a text. A measure value keeps its reading in every code system together, so a
     word another system's longer label covers names no measure value in any vocabulary:
     "gross" in "gross national income", a CRS type of finance, is not the netting basis.
@@ -1342,7 +1342,7 @@ def _row_match(raw: _RawSpan, position: int, *, located: bool) -> QualifierMatch
 
 def _project(raw: tuple[_RawSpan, ...], *, located: bool) -> VocabularyReading:
     """A scan's spans, projected to spans, one-row matches and ties: the spans naming two
-    or more rows, every one a `CodeRow`. Matches carry their offsets when `located`."""
+    or more rows, every one a `CodeRow`. Matches include their offsets when `located`."""
     return VocabularyReading(
         spans=tuple(
             QualifierSpan(matched_text=r.matched_text, start=r.start, end=r.end, rows=r.rows)
@@ -1410,12 +1410,12 @@ def read_by_vocabulary(
     """Each of `texts` read in every code system and in each of `vocabularies`, one scan per
     text and distinct vocabulary, with the lookup tables built once for the call.
 
-    Each vocabulary's reading sees only its own code systems (`VocabularyReading`), so a
-    shape reads a text in its own systems' labels and never receives two readings of one
+    Each vocabulary's reading sees only its code systems (`VocabularyReading`), so a
+    shape reads a text in its systems' labels and never receives two readings of one
     token from two parses. It reads only the codes a shape built from the rows of its
     `datasets` entry can bind (`bindable_codes`), every row for a vocabulary `datasets`
     does not map (`retrieval.bound_values.vocabulary_datasets`). Measure values take the
-    reading in every code system, shared by every vocabulary. Each match and tie row carries its offsets in its own text. The scan
+    reading in every code system, shared by every vocabulary. Each match and tie row includes its offsets in its text. The scan
     in every code system is kept per text (`_scan_everywhere`), so recall's reading of a
     variable (`interpret._detect`) and the bind phase's share one scan.
     """
@@ -1446,7 +1446,7 @@ def read_by_vocabulary(
 
 def cross_vocabulary_codes(span: QualifierSpan) -> list[CodeRow]:
     """The code rows of `span` it names in every code system together: each it reads through
-    its label, a code or a synonym that names it outside its own code system. A row the span
+    its label, a code or a synonym that names it outside its code system. A row the span
     reads only through a synonym naming it within that system
     (`declarations.CODE_SYNONYMS_WITHIN_VOCABULARY`) is left out, so bare "mitigation" names
     no climate objective beside a CRS question while "climate mitigation" does."""
@@ -1473,12 +1473,12 @@ def match_qualifiers(
     query: str, index: CodeIndex, measure_index: MeasureIndex | None = None
 ) -> tuple[QualifierMatch, ...]:
     """Every unambiguous code-row or measure-value recognition in `query`, in every code
-    system, in the order the query text names them -- sorted by each match's own start
+    system, in the order the query text names them -- sorted by each match's start
     position, independent of the order either internal pass discovers them in. This is the
     one-row projection of the spans `read_by_vocabulary` reads in every system: ambiguous
     candidates (a text or code string resolving to more than one row) are skipped, not
     guessed. A text two systems share
-    ("ODA") is a tie here; `read_by_vocabulary` reads it once per shape vocabulary.
+    ("ODA") is a tie here. `read_by_vocabulary` reads it once per shape vocabulary.
     """
     return _read(query, _lexicon(index, measure_index), None).matches
 
@@ -1491,17 +1491,17 @@ def read_qualifiers(
     return reading.matches, reading.ties
 
 
-# The words a phrase may carry beyond its code tokens and the words of the
+# The words a phrase may include beyond its code tokens and the words of the
 # code systems those tokens resolved under: "and" and "or" join two codes in
 # one phrase, and "code" is the bare filler the marker rule above already
-# treats as carrying no meaning of its own ("purpose code 31120").
+# treats as including no meaning of its own ("purpose code 31120").
 _PHRASE_FILLER_WORDS = frozenset({"and", "or", "code"})
 
 
 def _token_at(phrase: str, offset: int) -> int:
     """The index, in `word_tokens(phrase)`, of the word containing character `offset`.
-    The offsets a `QualifierSpan` carries always start and end inside one of the
-    phrase's own words."""
+    The offsets a `QualifierSpan` includes always start and end inside one of the
+    phrase's words."""
     for position, token in enumerate(word_tokens(phrase)):
         if token.start <= offset < token.end:
             return position
@@ -1510,7 +1510,7 @@ def _token_at(phrase: str, offset: int) -> int:
 
 def _marker_tokens_before(phrase: str, code_start: int, code_system: str) -> set[int]:
     """The positions before `code_start` occupied by some word of
-    `code_system`'s own name, split on camelCase boundaries
+    `code_system`'s name, split on camelCase boundaries
     ("crsTypeOfFinance" yields "crs", "type", "of", "finance"), casefolded --
     the words the phrase spends on naming the code system the bare token
     after them resolves under. Computed from the token positions rather than
@@ -1531,7 +1531,7 @@ def is_coded_only_phrase(
     """Return the phrase's spans and matches if it contains only codes, system names, and fillers.
 
     Bare codes require an earlier system-name word. The whole phrase must be
-    accounted for; ranking text around a code causes rejection. Label and
+    accounted for. Ranking text around a code causes rejection. Label and
     synonym matches, including measure values, cannot pass this test. On
     success, return the recognitions so callers can build a sidecar without a
     second scan.
@@ -1565,7 +1565,7 @@ def is_coded_only_phrase(
 _PARENTHETICAL_SUFFIX_RE = re.compile(r"\s*\([^()]*\)\s*$")
 
 # Each index's party lookup and the longest party label in tokens, by index object id. A
-# weakref finalizer removes the entry before Python can reuse the id.
+# weakref finaliser removes the entry before Python can reuse the id.
 _party_lookup_cache: dict[int, tuple[TokenLookup[str], int]] = {}
 
 
@@ -1599,7 +1599,7 @@ def label_runs(
     """The character ranges of `query` a code or measure row names, as the scan in every
     system claims them (`_recognise_raw`), and those a run of its words names a party of
     `index` (`_party_lookup`): "official development assistance excluding debt relief" (DAC2a
-    aid type 250) and "non-DAC countries" are each one run. A party run is no longer than
+    aid type 250) and "non-DAC countries" are each one run. A party run is at most
     the longest party label."""
     runs = [
         (span.start, span.end) for span in _scan_everywhere(query, _lexicon(index, measure_index))
@@ -1619,21 +1619,21 @@ def label_runs(
 def match_qualifier_ties(
     query: str, index: CodeIndex, measure_index: MeasureIndex | None = None
 ) -> tuple[QualifierTie, ...]:
-    """Every ambiguous, all-`CodeRow` span in `query`'s own text -- the
+    """Every ambiguous, all-`CodeRow` span in `query`'s text -- the
     ambiguous counterpart to `match_qualifiers`' unambiguous one-row
-    projection, sorted the same way, by each tie's own start position.
+    projection, sorted the same way, by each tie's start position.
 
     A caller with independent grounds to believe the vocabulary is in play
     (the same grounds `match_qualifiers`' own module docstring already
     requires before admitting an ordinary match) may surface a `QualifierTie`
     to the bind model as a closed set of alternatives instead of leaving the
     span refused. "budget support" (`CRSCooperationModalityA` and
-    `CRSPurposeCode510`) yields one tie of two rows; "debt relief" (three
+    `CRSPurposeCode510`) yields one tie of two rows. "debt relief" (three
     code systems) yields a tie of four. A span touching a `MeasureValueRow`
     -- a same-axis measure conflict -- is never a tie: `_measure_query_matches`
     (region/pipeline.py) owns that case instead. See `_recognise_raw` for
     the shared two-pass algorithm both projections read from. This reads every code
-    system; `read_by_vocabulary` reads one shape vocabulary at a time.
+    system. `read_by_vocabulary` reads one shape vocabulary at a time.
     """
     return _read(query, _lexicon(index, measure_index), None).ties
 
@@ -1648,11 +1648,11 @@ def qualifier_occurrences(
     """Every place in `query` where a row of any code system or measure names a word, with
     nothing claimed, as JSON-safe records in query order.
 
-    A label or synonym record holds a run of words, as its tokens joined by single spaces
+    A label or synonym record has a run of words, as its tokens joined by single spaces
     with the separators between them, the rows its exact text names and the rows its text
-    less one trailing "s" names. A bare-code record holds a word and every row whose code
+    less one trailing "s" names. A bare-code record has a word and every row whose code
     it is in a system an earlier word marks. Records whose word ranges overlap, directly
-    or through others, form a group. Each record names its group's ordinal, its word
+    or through others, form a group. Each record identifies its group's ordinal, its word
     offset from the group's first word and its width in words, and no position in
     `query`: a word outside every record moves no record.
 
@@ -1673,7 +1673,7 @@ def qualifier_occurrences(
         found = index.codes_by_tokens(span) + lexicon.measure_lookup.get(span)
         return [_row_key(row) for row in found]
 
-    # (word start, width in words, record) for every place a row names a word.
+    # (word start, width in words, record) for every place a row identifies a word.
     found: list[tuple[int, int, dict[str, object]]] = []
     for start in range(len(words)):
         for width in range(1, min(lexicon.max_width, len(words) - start) + 1):
@@ -1723,7 +1723,7 @@ def match_qualifier_readings(
     located: bool = False,
 ) -> tuple[QualifierReadings, ...]:
     """Every span of `query` naming one code row and one measure value, in query order,
-    each reading carrying its offsets in `query` when `located`.
+    each reading including its offsets in `query` when `located`.
 
     A span naming any other mix of rows stays refused. See `QualifierReadings` for how a
     caller chooses between the two readings.

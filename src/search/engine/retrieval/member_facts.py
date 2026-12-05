@@ -47,7 +47,7 @@ def asserted_constraint_properties(facts: MemberFacts) -> frozenset[str] | None:
 
 def member_name(dcid: str, facts: MemberFacts) -> str | None:
     """The graph name of member `dcid` whose fetched arcs `facts` holds (`ArcsMemberFacts`).
-    None for a member with no name arc and for a code index row, which carries none."""
+    None for a member with no name arc and for a code index row, which includes none."""
     return read_name(facts.arcs, dcid) if isinstance(facts, ArcsMemberFacts) else None
 
 
@@ -66,7 +66,7 @@ class ArcsMemberFacts:
         return read_five_tuple(self.arcs)
 
     def constraints_known(self) -> bool:
-        """An empty mapping holds no facts. A full ``->*`` read lists only the arcs a
+        """An empty mapping has no facts. A full ``->*`` read lists only the arcs a
         node has, so a non-empty one without ``constraintProperties`` asserts none."""
         return bool(self.arcs)
 
@@ -126,7 +126,7 @@ class IndexMemberFacts:
         return self.row.observation_properties or ("observationAbout",)
 
     def read_dataset(self) -> ElectedDataset | None:
-        """The elected dataset as a mint of the member carries it
+        """The elected dataset as a mint of the member includes it
         (`datasets_api.adapter.resolve_definition_members`), each dataset's member
         provenances read from the bound code index (`code_index.shared.get_index`)."""
         if self.dataset is None:

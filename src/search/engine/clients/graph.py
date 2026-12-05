@@ -68,7 +68,7 @@ class DetectedSV:
     dcid: str
     score: float
     type_of: str | None  # candidate.typeOf, used to decide Topic expansion.
-    sentence: str | None  # candidate.metadata.sentence, carried for diagnostics and labels.
+    sentence: str | None  # candidate.metadata.sentence, included for diagnostics and labels.
     # A row `with_rival_families` or `with_reading_families` adds for its five-tuple, which
     # the resolve did not return.
     rival: bool = False
@@ -108,7 +108,7 @@ class Detection:
 
     candidates: tuple[DetectedSV, ...]
     un: Future[tuple[DetectedSV, ...] | None]
-    # Our resolve's hits inside the cut, under their own dcids, superseded ones included
+    # Our resolve's hits inside the cut, under their dcids, superseded ones included
     # (`cut_hits`), and the rival rows past it. Derivation confirms the hits inside the cut
     # and the rival rows in one arc read (`derive.derive_shapes`). `None` reads as
     # `candidates`.
@@ -136,10 +136,10 @@ def cut_hits(
     pool: Iterable[DetectedSV], *, catalogue: Catalogue, detect_k: int
 ) -> tuple[DetectedSV, ...]:
     """`pool`'s hits that `catalogue` admits or supersedes, in descending score and cut at
-    `detect_k`, each under its own dcid.
+    `detect_k`, each under its dcid.
 
-    A rejected hit leaves its slot to the next one; a superseded hit
-    (`Catalogue.is_superseded`) holds its slot whatever it stands as. So the cut is the cut
+    A rejected hit leaves its slot to the next one. A superseded hit
+    (`Catalogue.is_superseded`) has its slot whatever it stands as. So the cut is the cut
     the resolve got while the superseded provenance was admitted, less the hits refused for
     other reasons."""
     kept = [
@@ -204,7 +204,7 @@ def opt_in_family(family: IndexFamily, *, index: CodeIndex) -> bool:
 
 def default_families_of(family: IndexFamily, *, index: CodeIndex) -> tuple[IndexFamily, ...]:
     """The families of `family`'s five-tuple that a dataset which is not opt-in publishes
-    and that hold `family`'s measure values (`CodeIndex.default_families_on`)."""
+    and that have `family`'s measure values (`CodeIndex.default_families_on`)."""
     return index.default_families_on(family.five_tuple, family_measure_values(family, index=index))
 
 
@@ -214,7 +214,7 @@ def late_families_of(family: IndexFamily, *, index: CodeIndex) -> tuple[IndexFam
     (`default_families_of`), in serving order. They are the tables that answer `family`'s
     question for the years after its datasets' last. On the CRS flows' five-tuple, IATI's gross
     disbursements are the late family of the CRS, DAC1, DAC2a and DAC2b families, each of
-    which holds a gross disbursement row."""
+    which has a gross disbursement row."""
 
     def late(dataset: str) -> bool:
         declared = index.datasets.get(dataset)
@@ -239,13 +239,13 @@ def with_rival_families(
     score.
 
     A family on fewer roles publishes the totals over the axes the other breaks down: DAC1
-    holds a donor's grant-equivalent ODA, the CRS the same by donor and recipient. The
+    has a provider's grant-equivalent ODA, the CRS the same by provider and recipient. The
     resolve ranks sentences, so the parts can fill the cut and keep the whole out: fifty CRS
     variables fill it for "official development assistance grant equivalents" and no DAC1
     variable reaches it. Which of the two answers turns on the roles the query names
     (`place_roles.without_unasked_axes`), which a sentence score cannot see. Families on the
     same roles differ in wording, which the score does rank, and a query naming the axis the
-    whole lacks recalls the parts by its own words, so the cut stands for both. Among
+    whole lacks recalls the parts by its words, so the cut stands for both. Among
     families on one set of roles the first in serving order stands for them.
 
     Search builds one shape per family it confirms a member of (`derive.derive_shapes`), and
@@ -257,12 +257,12 @@ def with_rival_families(
 
     A row added here is marked `DetectedSV.rival`. It adds to what the cut yields and
     displaces none of it: derivation confirms it beside every recalled hit, and its shape
-    displaces only shapes of its own five-tuple (`without_unasked_axes`). The query did not
-    recall it, so it holds no claim against a table of another five-tuple.
+    displaces only shapes of its five-tuple (`without_unasked_axes`). The query did not
+    recall it, so it has no claim against a table of another five-tuple.
 
     Each five-tuple adds at most one row per role set its families declare, less one. In
-    today's index three five-tuples gain a row, each a DAC1 total by donor: grant-equivalent
-    flows and FinancialObligation amounts, which the CRS publishes by donor and recipient,
+    today's index three five-tuples gain a row, each a DAC1 total by provider: grant-equivalent
+    flows and FinancialObligation amounts, which the CRS publishes by provider and recipient,
     and flow amounts per GNI, which DAC2a does. The FinancialFlow amount gains none, since
     DAC1 declares `financingProvider` and `financingRecipient` there, as the CRS, DAC2a and
     DAC2b do.
@@ -291,12 +291,12 @@ def with_rival_families(
 
     A recalled family only opt-in datasets publish (`opt_in_family`) brings in a row of
     each family of its five-tuple that a dataset which is not opt-in publishes and that
-    holds its measure values (`default_families_of`), as the CRS family holds IATI's gross
+    has its measure values (`default_families_of`), as the CRS family holds IATI's gross
     disbursements, whatever else recall returned there. A part naming no source answers an
     opt-in table only when it names a breakdown no such family offers
     (`phase_rank_bind._without_unasked_opt_in`), and that rule reads the same families, so
     every family it compares an opt-in shape against is in the pool. "ODA to Kenya" that
-    recalls IATI's rows beside DAC1's donor totals gains the CRS, DAC2a and DAC2b families,
+    recalls IATI's rows beside DAC1's provider totals gains the CRS, DAC2a and DAC2b families,
     one of which answers once IATI leaves and DAC1 is refused for want of a recipient. Such
     a row stands in for the opt-in families that brought it in, so it takes their best
     score and no higher, whatever another recalled family of the five-tuple scored. Under a
@@ -308,7 +308,7 @@ def with_rival_families(
     (`CodeIndex.dataset_of`). Under a scope of some members of a dataset, every family that
     dataset publishes counts as in scope, whichever members file its series. A family whose
     series only unselected members file therefore joins as an in-scope rival, and the scoped
-    read finds no series for it and refuses. It serves no other member's rows."""
+    read does not find any series for it and refuses. It serves no other member's rows."""
     scope = catalogue.scope
     # `scope` holds publisher provenance ids, and a family lists the datasets that publish it.
     scope_datasets = None if scope is None else frozenset(map(index.dataset_of, scope))
@@ -344,7 +344,7 @@ def with_rival_families(
     rivals: list[DetectedSV] = []
     for five_tuple, score in best.items():
         # The rival test reads the role sets recall returned, so a family joining here gives
-        # no later family a seat; `covered` keeps one family per role set.
+        # no later family a seat. `covered` keeps one family per role set.
         recalled_roles = frozenset(present[five_tuple])
         covered = set(recalled_roles)
         for family in index.families_by_five_tuple[five_tuple]:
@@ -402,7 +402,7 @@ def house_family_rows(
     five_tuple: FiveTuple, dataset: str, *, catalogue: Catalogue, index: CodeIndex
 ) -> tuple[StatVarRow, ...]:
     """One row for each family of `five_tuple` that `dataset` publishes, in serving order,
-    the family's broadest row `catalogue` admits (`_broadest_admitted_row`); none when the
+    the family's broadest row `catalogue` admits (`_broadest_admitted_row`). None when the
     scope (`Catalogue.scope`) leaves `dataset` out. It reads no graph.
 
     The house policies elect a dataset by the kind of question a part asks
@@ -432,20 +432,20 @@ def with_reading_families(
     family of that five-tuple that reads a query phrase no family among the hits there
     reads, in descending score.
 
-    `phrases` holds the code rows each phrase of the query names, read in every code system
+    `phrases` has the code rows each phrase of the query names, read in every code system
     (`qualifier_match.read_by_vocabulary`), less those a phrase names only through a synonym
-    that names its code within its own code system (`qualifier_match.cross_vocabulary_codes`).
+    that names its code within its code system (`qualifier_match.cross_vocabulary_codes`).
     A family reads a phrase when its rows read one of the phrase's codes (`family_reads`), by
     the rule the family election reads a shape's phrases by (`retrieval.code_reads`). The
     resolve ranks sentences, and a sentence states no code: it can return the CRS's
-    disbursements, which hold no climate objective, and leave out the climate finance
-    disbursements that share the CRS's five-tuple and hold the adaptation objective. Within
+    disbursements, which have no climate objective, and leave out the climate finance
+    disbursements that share the CRS's five-tuple and have the adaptation objective. Within
     a five-tuple the family reading more of the query's phrases is elected
     (`bound_values.elect_five_tuple_family`), so a family the resolve left out must join the
     pool to be compared. "Adaptation finance disbursements" beside the CRS's disbursements
     brings the climate finance disbursements in. Bare "adaptation", "mitigation" and
     "climate" name the objectives only on a climate shape, since beside a CRS question they
-    carry other senses ("disaster risk mitigation"), so "disaster risk mitigation aid" with
+    include other senses ("disaster risk mitigation"), so "disaster risk mitigation aid" with
     the CRS's disaster risk reduction row recalled gains no family.
 
     The closure stays within the five-tuples among the hits, so a phrase brings in no
@@ -460,13 +460,13 @@ def with_reading_families(
     five-tuple, so the CRS grant equivalents, which read it where DAC1's do not, stay out.
     "Adaptation aid from Germany in 2022" recalls CRS grant equivalents, which bring in the
     CRS's disbursements as a basis row, and climate finance commitments. Its bare
-    "adaptation" brings in no family, so the recalled commitments alone carry the objective;
+    "adaptation" brings in no family, so the recalled commitments alone include the objective;
     a question saying "adaptation finance" brings in the climate finance disbursements beside
     the CRS's, since no family of the grant equivalents' five-tuple reads it.
 
     A row added here is the family's broadest admitted row (`_broadest_admitted_row`),
     takes the best score of the five-tuple's hits, and is marked `DetectedSV.rival` as a
-    row of `with_rival_families` is, so it displaces only shapes of its own five-tuple, and
+    row of `with_rival_families` is, so it displaces only shapes of its five-tuple, and
     `DetectedSV.closure`, so the pool's log tells the two apart."""
     readers = [tuple(codes) for codes in phrases]
     if not readers:
@@ -571,9 +571,9 @@ def with_entry_basis_siblings(
     index: CodeIndex,
 ) -> tuple[DetectedSV, ...]:
     """`hits`, a part's recall hits, and a row of each family measuring `measure`, the basis
-    the part's stated or carried scope entry names (`scope.basis.entry_measure`), that they
+    the part's stated or included scope entry names (`scope.basis.entry_measure`), that they
     leave out (`_basis_siblings`), in descending score. A follow-up asking for "ODA" with
-    commitments carried recalls DAC2a's receipts alone, and the CRS alone publishes
+    commitments included recalls DAC2a's receipts alone, and the CRS alone publishes
     commitments to a recipient. A row added here is marked as recall marks a convention
     basis (`with_rival_families`): `DetectedSV.rival`, `DetectedSV.basis_of` the families it
     measures another basis of, and their best score. `hits` as they are when it adds none."""
@@ -661,7 +661,7 @@ def _sibling_targets(
     every dataset the conventions read (`scope.basis.CONVENTION_DATASETS`), since a basis is
     often published by another table alone: a recalled DAC1 total of commitments serves no
     part naming a recipient, which the CRS's commitments do. A family no convention reads
-    has none, so a recalled DAC2b family keeps its own table."""
+    has none, so a recalled DAC2b family keeps its table."""
     five_tuple = family.five_tuple
     if measure is None:
         for dataset in family.datasets:
@@ -834,8 +834,8 @@ class EngineGraphClient(Protocol):
         self, stat_vars: Sequence[str], *, deadline: float | None = None
     ) -> dict[str, dict[str, FacetDefaultPolicy]]:
         """Return the defaults each of `stat_vars`, bare dcids, declares on each facet axis,
-        by StatVar and then by axis, read in one batch
-        (`dc_graph.GraphClient.default_facet_policies`). A StatVar or axis declaring nothing
+        by `StatVar` and then by axis, read in one batch
+        (`dc_graph.GraphClient.default_facet_policies`). A `StatVar` or axis declaring nothing
         is absent. Transport and HTTP failures raise ``GraphInfraError``.
         """
         ...
@@ -947,8 +947,8 @@ class EngineGraphClient(Protocol):
         ``SEARCH_DETECT_K`` (`admit_candidates`).
 
         The graph applies no relevance floor. Later stages handle weak or non-SV candidates,
-        and the engine confirms each StatVar with ``node_arcs`` before using it. The UN
-        resolve may still be running on return; a failed one settles `Detection.un` to
+        and the engine confirms each `StatVar` with ``node_arcs`` before using it. The UN
+        resolve may still be running on return. A failed one settles `Detection.un` to
         ``None``. A failed resolve on our mixer raises.
         """
         ...
@@ -956,7 +956,7 @@ class EngineGraphClient(Protocol):
     def observation_facets(
         self, *, stat_var: str, entity: str, needs_dates: bool = False
     ) -> list[Facet]:
-        """Return ordered facets for a StatVar/entity pair, or ``[]`` when none exist.
+        """Return ordered facets for a `StatVar`/entity pair, or ``[]`` when none exist.
 
         ``needs_dates=False`` omits per-observation dates and values while retaining summary
         dates and counts. Transport failures raise ``GraphInfraError``.
@@ -967,7 +967,7 @@ class EngineGraphClient(Protocol):
         """Fetch confirmed display labels in one ``POST /v2/node``, and one more for the dcids it
         leaves without a name (``dc_graph.GraphClient.node_labels_batch``).
 
-        Omit nodes the graph holds no name for. Use the release's code index label when
+        Omit nodes the graph has no name for. Use the release's code index label when
         available, which strips the graph name's parenthetical code-system suffix. Otherwise
         return the graph name. Transport and HTTP failures, and a dcid both reads leave out of
         the response, raise ``GraphInfraError``.
@@ -1008,7 +1008,7 @@ class EngineGraphClient(Protocol):
         omitted from the retry raises ``GraphInfraError``. A returned empty node maps to
         ``None``. Values are distinct per property in first-occurrence order across
         provenance entries. Transport and HTTP failures raise ``GraphInfraError``. One
-        absolute ``deadline`` bounds every request; a read past it raises
+        absolute ``deadline`` bounds every request. A read past it raises
         ``GraphInfraError``.
         """
         ...
@@ -1022,12 +1022,12 @@ class EngineGraphClient(Protocol):
         max_bytes: int | None = None,
         deadline: float | None = None,
     ) -> dict[str, dict[str, list[Facet]]]:
-        """Fetch ordered facets for requested StatVar/entity pairs.
+        """Fetch ordered facets for requested `StatVar`/entity pairs.
 
         Missing pairs map to ``[]``. ``max_bytes`` caps the miss-subset response while it is
         read, raising ``GraphCapExceededError`` before the remaining body is consumed.
         ``None`` leaves the read unbounded. ``deadline`` is an absolute monotonic bound on
-        the miss-subset read; a read past it raises ``GraphInfraError``.
+        the miss-subset read. A read past it raises ``GraphInfraError``.
 
         The process-wide pair cache can serve results from an earlier uncapped read without
         applying this cap. Callers needing a hard receive limit must check the returned
@@ -1070,7 +1070,7 @@ class EngineGraphClient(Protocol):
         members with zero or multiple codes. Unit references reject them. No members is an
         error. Cache the first successful result for the process lifetime. Failed reads leave
         the cache untouched for retries. Transport and HTTP failures raise ``GraphInfraError``.
-        One absolute ``deadline`` bounds every page; a read past it raises
+        One absolute ``deadline`` bounds every page. A read past it raises
         ``GraphDeadlineFailure``.
         """
         ...
@@ -1085,14 +1085,14 @@ class EngineGraphClient(Protocol):
         """Return entities with data for any requested variable, as a union and presence check.
 
         This backs the options door without fetching observation series. In this deployment,
-        ``entity.expression`` with an entity/variable-only select returns no per-entity rows.
+        ``entity.expression`` with an entity/variable-only select does not return any per-entity rows.
         adding facets collapses results to one aggregate key, while date/value selects pull
         full series. Explicit ``entity.dcids`` with entity/variable fields gives one result per
         entity that has data.
 
         Read variables in fixed-size chunks using ``dc_graph.GraphClient``'s
         ``entities_with_data_variable_chunk_size``.
-        Derived populations can contain thousands of StatVars, and ``/v2/observation`` has no
+        Derived populations can contain thousands of statistical variables, and ``/v2/observation`` has no
         row cap. An unchunked read can exceed the 32 MiB response cap. Stop when every entity
         has data for some variable, since the union cannot grow further.
 

@@ -1,21 +1,21 @@
 """Related measures: the other members of the smallest StatVarGroup a definite answer's one
-StatVar belongs to, each with data at the answer's places (`ResolvedSpec.related_measures`).
+`StatVar` belongs to, each with data at the answer's places (`ResolvedSpec.related_measures`).
 
 The rule reads the graph alone. A group qualifies when it holds 2 to 40 members. The
 smallest qualifies first, ties broken by group dcid. Its other members are kept when the
 origin catalogue admits them as search candidates, their arcs resolve every constraint and
 the denominator. Members sharing a five-tuple and constraint values share an identity, and
 a Datasets mint of it reads every one of them, so they make one measure naming them all,
-and members sharing the answer's StatVar's make none. A measure is kept when every place
-holds a dated facet for its members, whose span at each place reaches into the requested
+and members sharing the answer's `StatVar`'s make none. A measure is kept when every place
+has a dated facet for its members, whose span at each place reaches into the requested
 years when the answer names a range. Measures are ordered by the years their span shares
-with the answer's StatVar's span at those places, then by dcids, and capped at 5.
+with the answer's `StatVar`'s span at those places, then by dcids, and capped at 5.
 
-`read_related` makes at most three serial reads: the StatVar's `memberOf` arcs when the
-answer does not already hold them, one `<-memberOf` page per group capped at 41 subjects,
+`read_related` makes at most three serial reads: the `StatVar`'s `memberOf` arcs when the
+answer does not already contain them, one `<-memberOf` page per group capped at 41 subjects,
 then the members' arcs beside their facets at the places, on a pool of two threads, each
 facet read summary-only. `related_measures` mints each measure's identity from its
-members' five-tuple and constraint values, carrying the answer's entities and window and dropping
+members' five-tuple and constraint values, including the answer's entities and window and dropping
 its facets.
 """
 
@@ -58,8 +58,8 @@ type _IdentityKey = tuple[FiveTuple, tuple[tuple[str, str], ...]]
 @dataclass(frozen=True, slots=True)
 class RelatedMember:
     """One kept identity of the related group: the facts it is minted from, every member of
-    the group that holds them, in dcid order, which a mint of the identity reads together,
-    and the first of them, labelled, as the StatVar the measure reads."""
+    the group that contains them, in dcid order, which a mint of the identity reads together,
+    and the first of them, labelled, as the `StatVar` the measure reads."""
 
     dcids: tuple[str, ...]
     stat_var: GraphRef
@@ -91,10 +91,10 @@ def read_related(
     """The related group of `stat_var` and its members with data at `places`.
 
     Args:
-        stat_var: The answer's one StatVar.
-        arcs: Its full arcs when the answer already holds them; None reads `memberOf`.
-        places: The answer's places, each of which a kept member holds a facet at.
-        window: The answer's requested window; a range drops members with no year in it.
+        stat_var: The answer's one `StatVar`.
+        arcs: Its full arcs when the answer already contains them. None reads `memberOf`.
+        places: The answer's places, each of which a kept member has a facet at.
+        window: The answer's requested window. A range drops members with no year in it.
         graph: The request's graph client.
         deadline: Absolute monotonic bound on every read.
 
@@ -137,7 +137,7 @@ def read_related(
             [*candidates, group, *([stat_var] if arcs is None else [])],
             deadline=deadline,
         )
-        # Summary facets carry each series' first and last date, all the filter reads.
+        # Summary facets include each series' first and last date, all the filter reads.
         facets_read = submit_with_context(
             pool,
             graph.observation_facets_batch,
@@ -149,7 +149,7 @@ def read_related(
         member_arcs, facets = arcs_read.result(), facets_read.result()
     # A member's identity names its five-tuple and constraints alone, so members sharing
     # them share one identity, and a mint of it reads them all. They make one measure, and
-    # one sharing the elected StatVar's makes none, since its mint reads the answer's too.
+    # one sharing the elected `StatVar`'s makes none, since its mint reads the answer's too.
     elected_arcs = arcs if arcs is not None else member_arcs.get(stat_var)
     elected_key = _identity_key(elected_arcs) if elected_arcs is not None else None
     by_key: dict[_IdentityKey, dict[str, str]] = {}
@@ -197,7 +197,7 @@ def related_measures(related: Related, elected: BaseIdentity) -> list[RelatedMea
     window. `elected`'s facets are dropped, since a unit or source the elected measure pins
     says nothing about another measure. Its open roles are dropped too, since they name
     roles of the elected family that another member's family need not declare, so a related
-    identity carries no open role.
+    identity has no open role.
     """
     base = elected.model_dump(exclude_none=True)
     base.pop("facets", None)
@@ -238,7 +238,7 @@ def _identity_key(arcs: Mapping) -> _IdentityKey | None:
 
 def _spans(by_place: Mapping[str, Sequence[Facet]], places: Sequence[str]) -> list[_Span] | None:
     """Each place's first and last year any dated facet holds there, or None when a place
-    holds none."""
+    contains none."""
     spans: list[_Span] = []
     for place in places:
         held = [
@@ -259,7 +259,7 @@ def _hull(spans: Sequence[_Span]) -> _Span:
 
 
 def _meets(span: _Span, window: RequestedWindow | None) -> bool:
-    """Whether `span` holds a year of `window` when it is a range; any span meets the rest."""
+    """Whether `span` has a year of `window` when it is a range. Any span meets the rest."""
     if not isinstance(window, TimeWindow):
         return True
     start = window.start_year if window.start_year is not None else span[0]
@@ -268,7 +268,7 @@ def _meets(span: _Span, window: RequestedWindow | None) -> bool:
 
 
 def _overlap(span: _Span, elected: _Span | None) -> int:
-    """The years `span` shares with the elected StatVar's span."""
+    """The years `span` shares with the elected `StatVar`'s span."""
     if elected is None:
         return 0
     return max(0, min(span[1], elected[1]) - max(span[0], elected[0]) + 1)

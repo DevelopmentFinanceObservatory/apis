@@ -84,11 +84,11 @@ def _resolve_standard_promote(
     `full_read_deadline`. An election that settles no member returns `no_data`. A family
     too broad to settle returns the `scope_too_broad` part. A walk past its deadline or a
     failed graph read raises. Multiple five-tuples raise `request_invalid`. Shape
-    mismatches raise `shape_mismatch`. Donor refs on standard shapes raise
-    `role_incompatible` (422). Absent observationAbout or donor refs raise
+    mismatches raise `shape_mismatch`. Provider refs on standard shapes raise
+    `role_incompatible` (422). Absent observationAbout or provider refs raise
     `invalid_role_ref` (422).
 
-    The result's `timing_by_step` books each phase's time that its own steps left out
+    The result's `timing_by_step` books each phase's time that its steps left out
     under `phase_<name>` (`phase_timing.book_unbooked_time`), so its steps sum to the
     pass's wall time. The result's `reads_deadline` is the bound its later phases ran to. A
     read a phase swallows is noted as lost (`degraded_reads.note_degraded_read`), and

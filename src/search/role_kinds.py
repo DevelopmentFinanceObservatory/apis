@@ -4,19 +4,19 @@ A flow role takes the kinds of the parties the code index lists on its axis (`Co
 `PartyRow.published`), so no table names them and a party kind the index adds on an axis is taken
 there. A `party` row brings the kinds the index's party types give a party
 (`CodeIndex.party_types`: `Country` a country, `Organization` an organisation), a `total` or
-`residual` row brings `aggregate`, and a total that holds a group (`PartyRow.totals`) brings the
+`residual` row brings `aggregate`, and a total that has a group (`PartyRow.totals`) brings the
 group's kind under the membership policy: a continent, a subregion, or a group. The party types
 are declared for the index as a whole, so both axes take a country and an organisation once each
-lists a party. An axis the index lists no party on has no kinds to judge by, so the check passes
+lists a party. An axis the index does not list any party on has no kinds to judge by, so the check passes
 its entities unread and unjudged: the rule refuses only what the catalogue's parties rule out.
 
 A posted entity takes the kind resolve and the Graph API's node route serve
 (`entity_resolution.kinds.classify`), over its graph types. Search's role routes and the
 Datasets mint both run `check_role_kinds` on the entities a role-bearing request binds, before
 anything is built, and both refuse a `RoleKindRefused` as `invalid_role_ref`. An entity neither
-the graph nor the membership policy holds refuses too. A first answer binds a place's own node
+the graph nor the membership policy holds refuses too. A first answer binds a place's node
 on a flow role only where `role_takes` says the role takes it, the same rule, so it never binds
-a node its own resubmit refuses (`place_roles.set_choices`).
+a node its resubmit refuses (`place_roles.set_choices`).
 
 The membership policy is built from resolvekit's stores, so the `datasets` extra installs
 dfo-data-tools's `resolve` extra (`tests/datasets_api/test_independence.py`). `entity_resolution`
@@ -38,7 +38,7 @@ if TYPE_CHECKING:
 
 TYPE_OF = "typeOf"
 
-# How a refusal names an entity of each kind, in the order it lists the kinds a role takes.
+# How a refusal identifies an entity of each kind, in the order it lists the kinds a role takes.
 _KIND_PHRASES: Mapping[Kind, str] = {
     "country": "a country",
     "organisation": "an organisation",
@@ -91,7 +91,7 @@ class RoleKindRefused(Exception):
     """An entity posted under the flow role `role` whose kind the role does not take
     (`role_kinds`). `kind` is `None` for an entity neither the graph nor the membership policy
     holds. `allowed` are the kinds the role takes, in the order the message lists them. The
-    message names the role by the wording of the series' flow `family`
+    message identifies the role by the wording of the series' flow `family`
     (`dfo_platform.roles.role_wording`): a creditor in a debt family, a provider in aid."""
 
     def __init__(
@@ -161,8 +161,8 @@ def check_role_kinds(
     """Refuse the first entity in `entities`, by role key, whose kind its flow role does not
     take (`role_kinds`), raising `RoleKindRefused`, which names the role in the wording of
     the series' flow `family` (`None` for the generic wording). A key naming no flow axis, as the subject
-    role `observationAbout`, is not checked, nor is a role whose axis `role_kinds` gives no
-    kind, so a refusal always lists at least one kind.
+    role `observationAbout`, is not checked, nor is a role whose axis has no entry in `role_kinds`, so a refusal always lists at least one
+    kind.
 
     A party the index lists on the role's axis takes one of the axis's kinds, since they are
     derived from it, and a group or region the membership policy holds takes the policy's kind

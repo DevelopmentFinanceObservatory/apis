@@ -7,7 +7,7 @@ none). A Jev request rating a pass's words again once its values are bound
 (`JevBinder.restated`) logs ``call=stated``, so those lines give its share of bind calls and
 its latency; one that failed falls back on nothing, and logs ``served_by=-`` and
 ``fallback=-`` with its ``jev_error``. A part's later calls after a fallback log
-``fallback=inherited`` with no ``jev_error`` and no Jev counts, so the lines that carry
+``fallback=inherited`` with no ``jev_error`` and no Jev counts, so the lines that include
 ``jev_error`` count the Jev requests that failed, each once. Fallback share, 402 and 429 counts and Jev latency are
 log-based metrics on this line.
 """
@@ -54,9 +54,9 @@ def log_binder_part(
 ) -> None:
     """Log one ``binder_part`` line. `binder` is the binder the request was routed to and
     `served_by` the one whose answer the part reads; `jev` is the Jev request that answered,
-    and `failure` the one that did not. `inherited` marks a call that sent no request
+    and `failure` the one that did not. `inherited` marks a call that did not send any request
     because an earlier call of its part had failed: it logs ``fallback=inherited``, no
-    ``jev_error`` and no Jev counts, which the failed request's line already carries."""
+    ``jev_error`` and no Jev counts, which the failed request's line already includes."""
     sent = None if inherited else failure.call if failure is not None else jev
     counts = (
         ("-",) * 6

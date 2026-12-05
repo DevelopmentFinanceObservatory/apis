@@ -6,11 +6,11 @@ periods, and row/byte caps. Hits require an unchanged graph generation and
 an unexpired entry. ``availability_values`` and ``subject_observations``
 pass through uncached. This module must not import ``search.eval``.
 
-Misses read on ``_SERIES_FLIGHTS`` under the flight's own deadline,
+Misses read on ``_SERIES_FLIGHTS`` under the flight's deadline,
 ``resubmit_full_read_timeout_s + finalise_grace_s`` from when it starts. That
 is the hard cap of a ``dataset_resubmit``, the longest of any request that reads
 through this cache. The caller that starts a read waits for it only until its
-own deadline, so a request near its cap never cuts a value others reuse.
+deadline, so a request near its cap never cuts a value others reuse.
 """
 
 from __future__ import annotations
@@ -100,7 +100,7 @@ class CachingSdmxClient:
         )
 
     def close(self) -> None:
-        """Delegate to the wrapped client's own close(), when it has one.
+        """Delegate to the wrapped client's close(), when it has one.
         Safe to call more than once (LiveSdmxClient.close() itself is)."""
         close = getattr(self._inner, "close", None)
         if close is not None:
@@ -137,7 +137,7 @@ class CachingSdmxClient:
         Empty cells are cached. Shared validation runs before lookup, so invalid
         parameters raise ``ValueError`` under every cache setting. ``deadline``
         bounds this caller's wait on the shared reads, which continue under their
-        own deadline; disabled, it bounds the read.
+        deadline; disabled, it bounds the read.
         """
         _validate_role_series_params(
             variables=variables,

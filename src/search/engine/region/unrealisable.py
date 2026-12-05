@@ -19,7 +19,7 @@ read (`value_labels.named_values`), is a code requirement that does not refuse
 `measure_not_applied` under its name. A resubmit binds only values its request posted, so
 every value counts as request-named: each one unbound is recorded under its name
 (`unbind_posted`), and the resubmit refuses on it by the same rule
-(`requirements.settle_posted`). A refusal names a dropped value no name exists for by
+(`requirements.settle_posted`). A refusal identifies a dropped value no name exists for by
 its dcid, and its departure names its slot, so no dcid reaches prose. The Spec, its heading and
 `spec_id`, a resubmit of it and the datasets mint then all describe the bindings that
 were read.
@@ -148,7 +148,7 @@ def _with_forced_values(
     what the elected shape forces whatever path opened the slot. "Female unemployment rate"
     over a shape whose one member is male reads `gender=Male`, as it does when the bind
     reply leaves gender unbound. A slot keeps open when the forced value is one the
-    unbinding released from it, alone or in a set, since no member holds it beside the
+    unbinding released from it, alone or in a set, since no member contains it beside the
     rest, and each unbinding then releases a value it does not bind again."""
     forced = _settle_sole_options(bindings, shape)
     return [
@@ -182,7 +182,7 @@ def _unnamed_departure(slot: str, prop: str) -> Departed:
 
 
 def _slot_name(shape: ShapeDraft, prop: str) -> str:
-    """The label `shape`'s slot for `prop` carries (`bind.slot_label`)."""
+    """The label `shape`'s slot for `prop` includes (`bind.slot_label`)."""
     key = next(
         (key for key in shape.slot_keys if key.property_dcid == prop),
         SlotKeyDraft(axis="how", property_dcid=prop, label=prop),
@@ -202,7 +202,7 @@ def _value_requirements(
     """One code requirement per value in `values` on `prop`, asked under its name in
     `labels`, else nameless, so a refusal names it by dcid. `departure` discloses them all,
     or with `named_only` the named values, whose names it joins; `None` when it names none.
-    A named value's own departure discloses it alone. A nameless value departs `unnamed`,
+    A named value's departure discloses it alone. A nameless value departs `unnamed`,
     which names its slot and no value (`Requirement.generic`)."""
     requirements = []
     for value in values:
@@ -243,8 +243,8 @@ def drop_posted_values(state: _PromoteState, prop: str, values: Sequence[str]) -
     """Record that the resubmit's answer cannot apply the `values` posted on `prop`, as a
     code requirement on them (`_PromoteState.requirements`), so it refuses on them
     (`requirements.settle_posted`). The values with a name depart `measure_not_applied`
-    under it (`binding_ref` `how:<property>`) if the answer leaves them unapplied; the
-    refusal names the rest by dcid."""
+    under it (`binding_ref` `how:<property>`) if the answer leaves them unapplied. The
+    refusal identifies the rest by dcid."""
     labels = _value_labels(values, graph=state.graph)
     names = [name for value in values if (name := labels.get(value))]
     asked = " and ".join(dict.fromkeys(names)) if names else None
@@ -262,7 +262,7 @@ def drop_posted_values(state: _PromoteState, prop: str, values: Sequence[str]) -
 
 
 def disclose_posted_values(state: _PromoteState, prop: str, values: Sequence[str]) -> None:
-    """Record that no member the resubmit reads carries the `values` posted on `prop`, as
+    """Record that no member the resubmit reads includes the `values` posted on `prop`, as
     a requirement no answer is judged on (`unjudged_requirement`) for each, so the answer
     reads what its members hold and departs `measure_not_applied` under each value's name. A value with no name departs under its slot's name
     (`_unnamed_departure`)."""

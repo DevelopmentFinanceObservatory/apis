@@ -1,14 +1,14 @@
 """The sources a part lists on the wire (`DefinitePart.sources`, `NoDataPart.sources`).
 
 Each part's rows mint from its origin (`mint.mint_sources`), and a definite part adds the
-other publishers of its own StatVars: those its origin's Spec listed in its provenance
-`facet_options` (`PartOrigin.publishers`), then its own Spec's. A row's request posts every
+other publishers of its statistical variables: those its origin's Spec listed in its provenance
+`facet_options` (`PartOrigin.publishers`), then its Spec's. A row's request posts every
 part of the response, so the rows are built once every part is: the entry doors list them
 on the assembled response, off the event loop (`response_with_sources`), with this part as
-the row's identity entry, carrying the origin, and every other part as the entry that
-reproduces it as it stands, built at assembly from the part and its own region before any
+the row's identity entry, including the origin, and every other part as the entry that
+reproduces it as it stands, built at assembly from the part and its region before any
 same-shape merge and carried on the part (`Part.entry`, `with_entry`). Each row's request
-carries the origin with the spec_ids its rows answer (`PartOrigin.offers`,
+includes the origin with the spec_ids its rows answer (`PartOrigin.offers`,
 `mint.with_offers`), from which the dataset_resubmit door reads whether an edited entry's
 answer is still one of its origin's offers with no mint (`keeps_origin`).
 """
@@ -100,13 +100,13 @@ def response_with_sources(
 
 @dataclass(frozen=True, slots=True)
 class PartReading:
-    """What a part's rows read, built once per response from the part and its own region
+    """What a part's rows read, built once per response from the part and its region
     (`part_reading`).
 
     `origin` is the first answer its rows mint from, None for a part that lists none.
     `entry` is the dataset_resubmit entry that reproduces the part as it stands
     (`_part_entry`), which every other part's rows post verbatim, None where the door's
-    bounds refuse it. `answered` is the spec_id of a definite part's own answer before any
+    bounds refuse it. `answered` is the spec_id of a definite part's answer before any
     same-shape merge, the one a minted row of the answer states. `excluded` are the
     provenances the part's source mentions exclude that a composite reads as a component
     table (`DefinitePart.excluded_sources`, `composite.composite_exclusions`), which every
@@ -145,7 +145,7 @@ async def listed_sources(
 def part_readings(regions: Sequence[RegionResult], parts: Sequence[Part]) -> list[PartReading]:
     """Each of `parts`' readings (`part_reading`), from its region in `regions`, both in part
     order. A part whose reading raises is logged with its index and reads as nothing: it
-    lists no sources, and no other part can post it, so they list none either."""
+    does not list any sources, and no other part can post it, so they list none either."""
     readings: list[PartReading] = []
     for index, (region, part) in enumerate(zip(regions, parts, strict=True)):
         try:
@@ -157,19 +157,19 @@ def part_readings(regions: Sequence[RegionResult], parts: Sequence[Part]) -> lis
 
 
 def part_reading(region: RegionResult, part: Part) -> PartReading:
-    """What `part`'s rows read (`PartReading`), from `part`, carrying its entry
-    (`Part.entry`, `with_entry`), and `region`, the part's own region before any same-shape
+    """What `part`'s rows read (`PartReading`), from `part`, including its entry
+    (`Part.entry`, `with_entry`), and `region`, the part's region before any same-shape
     merge.
 
     Its origin is the one a dataset_resubmit identity entry switched it from
-    (`Part.origin`); else a definite part's own answer, its region's Spec, since a merge
+    (`Part.origin`); else a definite part's answer, its region's Spec, since a merge
     gives the part the merged one; else a no_observations refusal's flagged series, with the
     part's assumptions and what its request asked (`asked.part_asked`), so an open role the
     refusal filled reads as filled (`mint._asked_open_roles`). None for every other part.
 
     An origin that fails to build, or that the request bounds refuse, such as more than 500
-    publishers, is logged and left out, so the part lists no sources and its entry posts no
-    origin, which rebuilds the part as its own origin, as it is here."""
+    publishers, is logged and left out, so the part does not list any sources and its entry posts no
+    origin, which rebuilds the part as its origin, as it is here."""
     excluded = _excluded(region, part)
     origin = part.origin or _guarded(lambda: _own_origin(region, part), what="origin", part=part)
     answered = region.spec.spec_id if isinstance(part, DefinitePart) else None
@@ -182,17 +182,17 @@ def part_reading(region: RegionResult, part: Part) -> PartReading:
 
 
 def with_entry[P: Part](part: P, region: RegionResult | None) -> P:
-    """`part` carrying the dataset_resubmit entry that reproduces it (`Part.entry`), built
-    from `part` and `region`, the part's own region before any same-shape merge, at
+    """`part` including the dataset_resubmit entry that reproduces it (`Part.entry`), built
+    from `part` and `region`, the part's region before any same-shape merge, at
     assembly, so no deadline on the sources a response lists leaves a part without one.
     `region` is None only for a no_data or unsupported part a door builds with no region,
     whose placeholder posts no origin and no exclusions.
 
-    A definite part posts the origin it carries and none where it is its own origin: the
-    door rebuilds a part posting none as its own origin, reading what it asked from the
+    A definite part posts the origin it includes and none where it is its origin: the
+    door rebuilds a part posting none as its origin, reading what it asked from the
     entry's `asked`, and its rows build its origin again (`part_reading`). A no_data part
-    posts its own origin, a no_observations refusal's flagged series, since the restated
-    placeholder holds no series to list its rows from. A part with no variable_text, an
+    posts its origin, a no_observations refusal's flagged series, since the restated
+    placeholder has no series to list its rows from. A part with no variable_text, an
     empty query's, has no entry, and one whose entry fails is logged and has none."""
     if not part.variable_text:
         return part.model_copy(update={"entry": None})
@@ -278,7 +278,7 @@ def _guarded[T](build: Callable[[], T | None], *, what: str, part: Part) -> T | 
 
 
 def _own_origin(region: RegionResult, part: Part) -> PartOrigin | None:
-    """`part`'s own answer as an origin: a definite part's region's Spec, with its groups,
+    """`part`'s answer as an origin: a definite part's region's Spec, with its groups,
     assumptions, `asked` and the publishers its Spec lists; a no_observations refusal's
     flagged series. None for every other part and a definite one that states no `asked`."""
     if isinstance(part, DefinitePart):
@@ -321,21 +321,21 @@ def _part_entry(
 ) -> ResubmitEntry:
     """The dataset_resubmit entry that reproduces `part` as it stands, with no model call.
 
-    Every entry carries the part's operations and `separate` flag.
-    A definite part posts its region's Spec, its own answer before any same-shape merge.
+    Every entry includes the part's operations and `separate` flag.
+    A definite part posts its region's Spec, its answer before any same-shape merge.
     That Spec's window is the one its question asked for (`_asked_identity`).
-    The definite entry carries the Spec's groups, the part's assumptions, `asked`, `origin`
+    The definite entry includes the Spec's groups, the part's assumptions, `asked`, `origin`
     and `excluded`, so the door merges it again as it merged it here.
     A candidates part posts each reading it shows with its groups, `reading_assumptions` and
     `excluded`.
     A no_data part a dataset_resubmit identity entry answered posts that entry again, with
-    the origin the part carries, so an edit that answers no data stays editable
+    the origin the part includes, so an edit that answers no data stays editable
     (`RegionResult.posted_entry`).
     Any other no_data or unsupported part posts a placeholder of its reason or code, its
-    restatement and its warnings; a no_data one also carries `origin` and `excluded`.
-    A no_data placeholder carries the part's form (`_placeholder_form`) where the door can
+    restatement and its warnings. A no_data one also includes `origin` and `excluded`.
+    A no_data placeholder includes the part's form (`_placeholder_form`) where the door can
     rebuild the refusal from it with no model call, so its choices stay open beside a
-    sibling's choice or source; without one the door restates the part as a stub."""
+    sibling's choice or source. Without one the door restates the part as a stub."""
     variable_text = part.variable_text or ""
     operations = list(part.operations)
     if isinstance(part, DefinitePart):
@@ -416,18 +416,18 @@ class _PlaceholderForm(TypedDict, total=False):
 
 
 def _placeholder_form(region: RegionResult | None, part: NoDataPart) -> _PlaceholderForm:
-    """The form a no_data `part`'s placeholder carries, with the choice facts its refusal
+    """The form a no_data `part`'s placeholder includes, with the choice facts its refusal
     was decided on, so the door rebuilds the refusal with no model call.
 
     The form is the region's parsed form as its options read it (`conjoin.asked_form`).
     A refusal the pass returned before any binder call (`RegionResult.binder_awaited`)
-    carries the form alone, which the door resolves again from the same reads.
-    A `unit_not_resolved` refusal that offers currencies carries the roles its places were
+    includes the form alone, which the door resolves again from the same reads.
+    A `unit_not_resolved` refusal that offers currencies includes the roles its places were
     bound on (`RegionResult.unit_bound_roles`).
-    A `role_not_resolved` refusal that offers readings carries them and its untold places,
+    A `role_not_resolved` refusal that offers readings includes them and its untold places,
     unless two untold places are written alike, which only the graph's labels tell apart.
-    Every other part carries none and is restated as a stub. A part that offers choices
-    and carries no form loses them on a sibling's click, which is logged."""
+    Every other part includes none and is restated as a stub. A part that offers choices
+    and has no form loses them on a sibling's click, which is logged."""
     # The sources module is imported by the region package, which the assembly imports.
     from search.engine.conjoin import asked_form
 
@@ -467,9 +467,9 @@ def _alike(region: RegionResult) -> bool:
 
 
 def _placeholder_warnings(part: Part) -> list[Warning]:
-    """The warnings a placeholder entry restating `part` carries: its own, the first
+    """The warnings a placeholder entry restating `part` includes: its own, the first
     `MAX_PLACEHOLDER_WARNINGS` of them, with any left out logged once per request
-    (`asked.note_left_out`), since the rebuilt part no longer states them."""
+    (`asked.note_left_out`), because the rebuilt part omits them."""
     warnings = list(part.warnings)
     note_left_out("placeholder entry", "warnings", len(warnings) - MAX_PLACEHOLDER_WARNINGS)
     return warnings[:MAX_PLACEHOLDER_WARNINGS]
@@ -477,7 +477,7 @@ def _placeholder_warnings(part: Part) -> list[Warning]:
 
 def _asked_identity(identity: BaseIdentity, asked: PartAsked | None) -> BaseIdentity:
     """`identity` with the window its question asked for: a latest window where it asked for
-    the latest year and the identity holds the one year a provider composite elected
+    the latest year and the identity has the one year a provider composite elected
     (`scope.provider.elect_latest_window`), so an edit of the entry, a place among them, is
     served the latest year of what it then asks. Else `identity` itself."""
     window = identity.requested_window
@@ -537,7 +537,7 @@ def sources_of(
     """The `sources` of the part at `index` among `parts`, minted from its origin in
     `readings` against `coverage`, with each request echoing `echo`'s query (`_sources`). A
     trailing provenance facet_options event rebuilds a part's list through it once the
-    part's Spec holds those options (`enrichment._with_part_sources`). Any exception while
+    part's Spec has those options (`enrichment._with_part_sources`). Any exception while
     listing, a request breaking the door's bounds included, is logged with the part's index
     and its origin's spec_id, and the part lists none; the answer stands."""
     if len(readings) != len(parts):
@@ -568,7 +568,7 @@ def _sources(
     coverage: CoverageSnapshot,
 ) -> list[PartSource]:
     """The rows of the part at `index`, a definite or no_data part with an origin: its
-    origin's minted rows, then the other publishers of its StatVars that no minted row
+    origin's minted rows, then the other publishers of its statistical variables that no minted row
     names (`_same_series`). A row's request posts the row's entry for this part and every
     other part's entry (`PartReading.entry`) verbatim.
 
@@ -596,7 +596,7 @@ def _sources(
         )
         return []
 
-    # The minted rows' entries carry the origin with their offers (`mint.with_offers`);
+    # The minted rows' entries include the origin with their offers (`mint.with_offers`).
     # the same_series and default rows post it alike.
     offering = with_offers(origin, minted)
 
@@ -652,9 +652,9 @@ def _default_row(
     request: _Request,
 ) -> PartSource | None:
     """The row returning `part`, whose answer a switch moved off its origin's identity, to
-    that identity exactly, carrying the origin: with no provenance pin, the publishers'
+    that identity exactly, including the origin: with no provenance pin, the publishers'
     election picks again; with a pin, the pin comes back, so a dataset the question named
-    stays named. None for a part that is its own origin or answers its origin's identity.
+    stays named. None for a part that is its origin or answers its origin's identity.
     The caller leaves it out where another row posts the same identity, as the origin's own
     minted row does and a same_series row on the one ref the origin pins does
     (`_posts_origin`)."""
@@ -723,7 +723,7 @@ def _unpinned(identity: BaseIdentity) -> BaseIdentity:
 
 
 def _answered_spec_id(part: DefinitePart | NoDataPart, reading: PartReading) -> str | None:
-    """The spec_id of the series `part` answers: its own answer's before any same-shape
+    """The spec_id of the series `part` answers: its answer's before any same-shape
     merge (`PartReading.answered`), which a minted row states, or on a no_data part the
     flagged series', None where it has none."""
     if reading.answered is not None or isinstance(part, DefinitePart):
@@ -735,8 +735,8 @@ def _answered_spec_id(part: DefinitePart | NoDataPart, reading: PartReading) -> 
 def _minted_row(
     row: MintedSource, part: DefinitePart | NoDataPart, answered: str | None, *, request: _Request
 ) -> PartSource:
-    """The wire row of a minted row. An offer is current when it is the origin's own row of a
-    part that is its own origin, or, on a part a switch rebuilt, when it answers the part's
+    """The wire row of a minted row. An offer is current when it is the origin's row of a
+    part that is its origin, or, on a part a switch rebuilt, when it answers the part's
     series (`answered`). A current or greyed row posts nothing."""
     label = get_index().datasets[row.dataset].label
     if isinstance(row, GreyedSource):
@@ -774,16 +774,16 @@ def _same_series(
     mark_current: bool,
     request: _Request,
 ) -> list[PartSource]:
-    """One row per publisher of `part`'s StatVars whose dataset (`CodeIndex.dataset_of`)
+    """One row per publisher of `part`'s statistical variables whose dataset (`CodeIndex.dataset_of`)
     `named`, the minted rows' keys, leaves out, so a member publisher of a minted dataset
     adds none: those the part's origin's Spec listed in its provenance facet options
-    (`PartOrigin.publishers`), where the part's own answer is the origin's identity less a
-    provenance pin, then any other the part's own Spec lists (`ResolvedSpec.facet_options`).
-    A switch to one publisher pins the provenance, which narrows the Spec's own options to
+    (`PartOrigin.publishers`), where the part's answer is the origin's identity less a
+    provenance pin, then any other the part's Spec lists (`ResolvedSpec.facet_options`).
+    A switch to one publisher pins the provenance, which narrows the Spec's options to
     it, so the origin's keep the others listed; after a switch to another dataset the
-    origin's publishers publish other StatVars and are left out. Its request posts the
-    part's own entry (`PartReading.entry`) with that provenance pinned (`identity.facets`),
-    carrying the origin the rows read, which a part that is its own origin leaves off its entry.
+    origin's publishers publish other statistical variables and are left out. Its request posts the
+    part's entry (`PartReading.entry`) with that provenance pinned (`identity.facets`),
+    including the origin the rows read, which a part that is its origin leaves off its entry.
     Where `mark_current`, no minted row being current, the row on the answer's own
     provenance is current and posts nothing."""
     origin = cast("PartOrigin", reading.origin)

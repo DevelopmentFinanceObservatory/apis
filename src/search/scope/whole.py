@@ -4,10 +4,10 @@ A whole is a switch that keeps the part. `derive_whole` takes the scope a part's
 entries compile to and compiles its whole with `build_part_scope` once more, from the same
 base: one explicit entry per choice the part settled, holding the option the part holds,
 and the whole's option as an ordinary explicit switch on its axis. Compile applies or
-refuses every one of them, so a whole that cannot hold the part's option on another axis
-refuses there, with compile's own cause. A pin whose option sets the role the whole's
+refuses every one of them, so a whole that cannot have the part's option on another axis
+refuses there, with compile's cause. A pin whose option sets the role the whole's
 option sets is left out, since the whole replaces those parties: a recipient whole drops the
-region axis, a donor whole keeps it.
+region axis, a provider whole keeps it.
 
 A provider table may declare that its whole rebinds the recipient side too
 (`AxisTable.whole_rebind`, from `ProviderWhole.recipient`): DAC2a's total ODA over the whole
@@ -20,7 +20,7 @@ Two rules a switch lacks: the whole compiles to another figure than the part
 (`part_is_whole`), and its option serves every year the part asks for, so the whole reads
 the part's window. The axis's table (`AxisTable.whole`, `AxisTable.whole_alternatives`),
 read off the part's compiled identity, names the option a request with none asks for and
-the options a client may ask for in its place; the alternatives a result lists are those
+the options a client may ask for in its place. The alternatives a result lists are those
 whose own derive succeeds.
 
 The pins serve the whole's compile alone. The scope returned states the whole as a client
@@ -179,7 +179,7 @@ class _Derive:
                 cause=served.availability.code or f"option_{served.availability.status}",
             )
         # Compile reads every axis off the part's base, so the whole states a choice on each
-        # axis the part settles; one it does not hold at the part's option moves.
+        # axis the part settles. One it does not have at the part's option moves.
         moved = next(
             (
                 choice.axis
@@ -205,7 +205,7 @@ class _Derive:
         the part's own, less those on `axis` and on the `dropped` axes whose parties the
         whole replaces, with the switch to `asked` where `axis` is not a side axis, compiled
         over the axes a fresh answer reads. An entry on an axis the served identity offers
-        no table for is left out, since the identity holds its option (a donor side summed
+        no table for is left out, since the identity has its option (a provider side summed
         over its members reads no provider axis on DAC1). Refuses `whole_not_restated`
         where that compile serves another figure than the whole's own."""
         entries = [e for e in self.part.entries if e.axis != axis and e.axis not in dropped]
@@ -312,7 +312,7 @@ def _side_roles(
     facts: ScopeFacts,
 ) -> set[RoleAxis | None]:
     """The flow side the side option `option_id` binds, read off the part's side table;
-    none where the table offers no such option, which compile then refuses."""
+    none where the table does not offer any such option, which compile then refuses."""
     table = SIDE_RULES[axis](part.compiled.identity, records.get(axis), facts)
     option = table.option(option_id) if table is not None else None
     return {_role_axis(option.binding)} if option is not None else set()
@@ -338,8 +338,8 @@ def _side(scope: PartScope, axis: ScopeAxis, option_id: str) -> DerivedSide:
 
 
 def _shared_years(part: CompiledScope, whole: CompiledScope) -> list[tuple[int, int]] | None:
-    """The runs of years both figures serve, each over the union of its components'
-    periods; None unless both state their periods."""
+    """The runs of years both numbers serve, each over the union of its components'
+    periods. None unless both state their periods."""
     served = [
         {
             year

@@ -10,15 +10,15 @@ declares one, and the values a summary of its members holds (`PropertyEvidence`)
 is related to an alternative's value when the two are equal or one descends from the other
 in the code index. The verdicts, in this order:
 
-1. ``holds``: the reading's five-tuple holds an alternative's five-tuple keys, and on each
+1. ``holds``: the reading's five-tuple has an alternative's five-tuple keys, and on each
    constraint property the alternative keys on every member declares a value and every
    value the members declare is related to the alternative's, the summary's values aside;
    and the reading relates to no declared noun outside the name that refines it
-   (potential GDP refines GDP);
+   (potential GDP refines GDP).
 2. ``some``: as ``holds``, except that on some keyed property only some value the members
    or their summary hold is related: the members split between related and unrelated
-   values, some declare none, or only the summary holds a related one;
-3. ``base``: the StatVar the reading divides by holds one;
+   values, some declare none, or only the summary has a related one;
+3. ``base``: the `StatVar` the reading divides by has one.
 4. ``contradicts``: some alternative shares the reading's population type, and for every
    such alternative some constraint property it keys on has every member declaring a value
    and no value the members or their summary hold related to its own. An alternative of
@@ -31,11 +31,11 @@ in the code index. The verdicts, in this order:
    noun, or every one of its member names, names an alternative (`declared_measures_named`
    again, so "GDP growth (annual %)" names "GDP growth" and not "GDP");
 6. ``base`` from names: its denominator relates to no declared measure, and the
-   denominator's name names an alternative;
+   denominator's name names an alternative.
 7. ``unknown`` otherwise.
 
 The evidence decides wherever it relates to a declared measure, so "GDP" answered with a
-reading whose values hold the noun "GDP growth" is ``unknown`` whatever its names hold,
+reading whose values have the noun "GDP growth" is ``unknown`` whatever its names hold,
 while a series the graph identifies by name alone (a UN or WHO ratio) is judged on its
 names. Admissibility rule 4 refuses a shape on which some name's verdict is
 ``contradicts``, before bind. Closest match departs a reading on which some name's verdict
@@ -43,7 +43,7 @@ is neither ``holds`` nor ``base``, at assembly, so a reading whose members split
 ``some``. Per-property evidence cannot see an alternative keyed on two properties each
 declared by different members: where every member declares a related value on each
 property, such a reading reads ``holds``. A verdict reads partition labels, which key on
-no code of a system whose bound code names the measure
+no code of a system whose bound code identifies the measure
 (`CodeSystemDeclaration.bound_code_names_measure`), so "IATI disbursements" holds on a
 reading of expenditure (IATI's type 4) as on one of disbursements (type 3). Bind decides
 that code from the question's words (`bind_repair._beside_default_unnamed`). A reading of
@@ -65,7 +65,7 @@ type Verdict = Literal["holds", "some", "base", "contradicts", "unknown"]
 
 type Pairs = frozenset[tuple[str, str]]
 
-# The five-tuple keys of a declared measure's `axis_values`; its other pairs are
+# The five-tuple keys of a declared measure's `axis_values`. Its other pairs are
 # constraint values.
 _FIVE_TUPLE_KEYS = frozenset(
     {
@@ -104,12 +104,12 @@ class PropertyEvidence:
 class ReadingEvidence:
     """What one reading states of the measure it shows.
 
-    `five_tuple` are its five-tuple pairs (`shape_pairs`); `properties` what its members
-    declare on each constraint property (`PropertyEvidence`); `noun` its measure noun and
-    `member_names` its members' names; `denominator_pairs` the five-tuple pairs and
-    constraint values the graph gives the StatVar it divides by, `None` where none are known
+    `five_tuple` are its five-tuple pairs (`shape_pairs`). `properties` what its members
+    declare on each constraint property (`PropertyEvidence`). `noun` its measure noun and
+    `member_names` its members' names. `denominator_pairs` the five-tuple pairs and
+    constraint values the graph gives the `StatVar` it divides by, `None` where none are known
     (a Spec states none, and a graph read can give none; empty pairs are stored as `None`),
-    and `denominator_name` that StatVar's name."""
+    and `denominator_name` that `StatVar`'s name."""
 
     five_tuple: Pairs = frozenset()
     properties: Mapping[str, PropertyEvidence] = field(default_factory=dict)
@@ -164,7 +164,7 @@ def property_evidence(
     """The evidence on each constraint property of a reading whose members declare
     `members`, one `{property: value}` mapping per member, beside the (property, value)
     pairs a `summary` of its members holds (`PropertyEvidence.summary_values`). A property
-    every one of `members` declares has `every_member`; a reading with no known members has
+    every one of `members` declares has `every_member`. A reading with no known members has
     it on no property."""
     declared: dict[str, set[str]] = {}
     for member in members:
@@ -191,7 +191,7 @@ def shape_pairs(
     measurement_qualifier: str | None,
     measurement_denominator: str | None,
 ) -> tuple[tuple[str, str], ...]:
-    """The five-tuple pairs a shape or StatVar states, as a declared measure's
+    """The five-tuple pairs a shape or `StatVar` states, as a declared measure's
     `axis_values` key them, leaving out a missing value."""
     return tuple(
         (key, value)
@@ -244,7 +244,7 @@ def measure_verdicts(names: Sequence[NamedMeasure], evidence: ReadingEvidence) -
 
 
 def _statvar(pairs: Pairs) -> ReadingEvidence:
-    """The evidence of one StatVar whose pairs are `pairs`: its one member declares every
+    """The evidence of one `StatVar` whose pairs are `pairs`: its one member declares every
     constraint value it holds."""
     five_tuple = frozenset(pair for pair in pairs if pair[0] in _FIVE_TUPLE_KEYS)
     values: dict[str, set[str]] = {}
@@ -270,9 +270,9 @@ def _by_names(
     """The verdict `verdict` from the evidence with the names read. A ``contradicts`` is ``base``
     where the denominator's name names an alternative (`based`) and none of its pairs are
     known (`pairs_known` false), so a share of GDP whose numerator contradicts "GDP" divides
-    by it. Known pairs decided ``base`` before the contradiction where they hold the
+    by it. Known pairs decided ``base`` before the contradiction where they have the
     measure, so the contradiction stands on them. A Spec and a shape whose denominator the
-    graph gives no pairs hold the same evidence, and both judges read it alike. An
+    graph does not give any pairs have the same evidence, and both judges read it alike. An
     ``unknown`` is ``holds`` where the reading's names name an alternative (`shown`),
     ``base`` where the denominator's name does, and ``unknown`` otherwise."""
     if verdict == "contradicts":
@@ -318,10 +318,10 @@ def _held(
     *,
     every: bool,
 ) -> bool:
-    """Whether `stated` holds one of `alternatives` (`_holds`, on every member where `every`
+    """Whether `stated` has one of `alternatives` (`_holds`, on every member where `every`
     is true, on some otherwise) and relates to no declared noun outside them that refines
     it, one whose `axis_values` strictly contain the alternative's: a reading of potential
-    GDP holds no "GDP". Partition labels refine nothing here, so "disbursements" answered
+    GDP has no "GDP". Partition labels refine nothing here, so "disbursements" answered
     with gross disbursements holds."""
     return any(
         _holds(alt.axis_values, stated, index, every=every)
@@ -342,7 +342,7 @@ def _holds(
     *,
     every: bool,
 ) -> bool:
-    """Whether `stated` holds every one of `axis_values`: a five-tuple key's value equal, and
+    """Whether `stated` has every one of `axis_values`: a five-tuple key's value equal, and
     on a constraint property, with `every`, every member declaring a value and every value
     the members declare related (`_related`), the summary's values aside; else some value
     the members or their summary hold related."""
@@ -386,7 +386,7 @@ def _contradicts(
 
 
 def _identifies(stated: ReadingEvidence, measures: MeasureIndex, index: CodeIndex) -> bool:
-    """Whether `stated` relates to some declared measure: holds it on some member."""
+    """Whether `stated` relates to some declared measure: contains it on some member."""
     return any(
         _holds(measure.axis_values, stated, index, every=False)
         for measure in (*measures.partition_labels, *measures.nouns)

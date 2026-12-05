@@ -13,7 +13,7 @@ from __future__ import annotations
 import re
 
 # Words that only join a measure's words ("rate of extreme poverty"). The flow cues
-# "to", "from" and "by" stay out, so restoring a variable's order carries no cue into
+# "to", "from" and "by" stay out, so restoring a variable's order has no cue into
 # its text. "and", "or" and "in" stay out too, since they join two measures or a measure
 # and its scope ("unemployment rate and youth unemployment").
 JOINING_WORDS = frozenset(
@@ -77,7 +77,7 @@ FLOW_VERBS = frozenset(
 )  # fmt: skip
 
 # Nouns that say a measure is divided by another: "ODA as a share of GNI", "ODA GNI ratio".
-# A shape with a denominator states them; on an amount shape they restrict.
+# A shape with a denominator states them. On an amount shape they restrict.
 RATIO_WORDS = frozenset({"share", "ratio", "percent", "percentage", "proportion"})
 
 # Nouns that say a measure counts what it names: "number of refugees" is their count. A

@@ -51,7 +51,7 @@ _ROLE_TEXT_TO_AXIS: dict[str, RoleAxis] = {
 
 
 def role_axis_for_text(role_text: str | None) -> RoleAxis | None:
-    """Map recognised role text to its axis; unknown text is undirected."""
+    """Map recognised role text to its axis. Unknown text is undirected."""
     if role_text is None:
         return None
     return _ROLE_TEXT_TO_AXIS.get(role_text.casefold())
@@ -94,7 +94,7 @@ def role_text_for_axis(axis: RoleAxis) -> str:
 
 
 def role_text_for(axis: RoleAxis, *, party: Party | None) -> str:
-    """The role text that restates a role on `axis`: a debt `party` as its own word, which
+    """The role text that restates a role on `axis`: a debt `party` as its word, which
     the lexicon reads back to the same axis and party and so draws no contradiction
     (`contradicts`), and any other role as the axis's canonical text."""
     if party is not None and party in _DEBT_PARTIES:
@@ -138,7 +138,7 @@ def contradicts(query: str, *, span: str, axis: RoleAxis, party: Party | None) -
     """Check whether query wording contradicts a door-supplied axis for ``span``.
 
     Only the token before each exact occurrence counts. A supporting ``from``
-    or ``to`` occurrence clears all contradictions; otherwise any opposite
+    or ``to`` occurrence clears all contradictions. Otherwise any opposite
     preposition fires. Unmatched spans and spans at position 0 return false.
 
     The check uses the door's verbatim span to avoid name collisions and checks
@@ -187,7 +187,7 @@ def parsed_role_query(part: ParsedPart) -> str:
 
 def parsed_directions_contradicted(part: ParsedPart) -> bool:
     """Whether the parsed door would find one of `part`'s stated directions contradicted
-    by its own wording (`contradicts` over `parsed_role_query`), which refuses
+    by its wording (`contradicts` over `parsed_role_query`), which refuses
     ``role_not_resolved``."""
     query = parsed_role_query(part)
     for entity in part.entities or ():
@@ -341,15 +341,15 @@ def every_member_breakdown_axis(phrase: str, *, query: str) -> RoleAxis | None:
 class DoorRole:
     """One occurrence of a door-supplied flow axis and its verbatim text span.
 
-    Raw-text spans fall back to entity text after translation; parsed text is
+    Raw-text spans fall back to entity text after translation. Parsed text is
     preserved in its role query. A name can occur on both axes, so each
-    occurrence has its own entry. ``stated`` is whether the request's own words give
+    occurrence has its entry. ``stated`` is whether the request's words give
     the place its direction. A parsed part's role text always does. On raw text a direction
     is stated when the extractor's cue (`ExtractedEntity.cue`) reaches beyond the place's
     own words (`raw_text._states_direction`). A possessive, "of" or a national adjective
     reads the direction off the measure, so it states none. ``members`` is
     whether the occurrence asks for the members of the set the name names
-    (`ExtractedEntity.members`, `ParsedEntity.members`), on its own end alone
+    (`ExtractedEntity.members`, `ParsedEntity.members`), on its end alone
     (`asks_members`). ``party`` is the place's party when the door names one
     (`ExtractedEntity.role`, `party_for_text`), which `contradicts` reads. ``preceding``
     is the word straight before each occurrence of the place the raw-text door ties the
@@ -373,7 +373,7 @@ def asks_members(roles: Sequence[DoorRole], axis: RoleAxis | None, *, asked: boo
     the `axis` end, where `asked` is whether any occurrence of the name asks for them
     (`ResolveState.member_entities`).
 
-    An occurrence that asks for the members asks on its own end, so one name can read a
+    An occurrence that asks for the members asks on its end, so one name can read a
     place as its members on one end and whole on the other. A name no directed occurrence
     asks the members of, whose ask came with no end, asks them on every end it has.
     """

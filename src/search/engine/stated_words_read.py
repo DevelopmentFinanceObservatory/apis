@@ -7,7 +7,7 @@ its measure's definition fixes, and the numbered words. It answers, per word num
 whether the series states what the word names (`StatedWordsOutput`): the total population
 does not state "refugee", total revenue does not state "tax", and a completion rate bound to
 Sex=Female states "girls". Its schema is fixed whatever the menu and the word count, so a
-recorded answer is keyed by the prompt text alone, and bind's schema never carries the
+recorded answer is keyed by the prompt text alone, and bind's schema never includes the
 rating. `GeminiBinder.rate_words_stated` makes the call.
 """
 
@@ -246,8 +246,8 @@ async def read_stated_words(
     the `served` series when they differ from its label (`serves_beyond_label`), states
     each of `words` (`word_ratings`), and the call's usage. The call runs with minimal
     thinking. A call that fails or whose output fails validation raises `LLMInfraError`,
-    which the caller reads as no rating. The prompt holds only the variable phrase, the
-    shape's graph-sourced reading and the phrase's own words."""
+    which the caller reads as no rating. The prompt has only the variable phrase, the
+    shape's graph-sourced reading and the phrase's words."""
     sampled = await generate_structured_async(
         for_stage(llm, "stated_words"),
         prompt=build_stated_words_prompt(variable, shape, words, bindings=bindings, served=served),

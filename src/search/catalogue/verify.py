@@ -10,7 +10,7 @@ outcome:
 - `opened`, exit 0: the build loads and its `coverage_build_id` is the served release. The line
   names its version, key, build commit, start and release.
 - `refused`, exit 1: `current.json` is malformed, or the build it names is missing, does not
-  parse or carries another version or key. The line names the error.
+  parse or includes another version or key. The line names the error.
 - `no_uri`, exit 2: `SEARCH_CATALOGUE_URI` is unset.
 - `no_pointer`, exit 3: no build is published at this image's format root.
 - `release_mismatch`, exit 4: the build loads but was built against another release than the
@@ -21,7 +21,7 @@ outcome:
 
 It checks which release a build read, not which run built it, so a deploy whose own run is
 refused or fails passes on an earlier build of the same release. The deploy runs it as an
-execution of the search catalogue job after the job's own run, whatever that run's exit status,
+execution of the search catalogue job after the job's run, whatever that run's exit status,
 before the services move (deploy/search-catalogue.md). On exit 4 the deploy runs the job
 again and verify again, up to two more rounds, since a release published after the job's run
 reads as a mismatch until a run builds it; any other exit, or a mismatch after the last round,

@@ -30,8 +30,8 @@ from search.models import EntityOptions, SlotOptions, Spec, Warning
 def _candidate_facet_probe(
     state: ResolveState, grounded: _GroundedCandidates, spec: Spec
 ) -> FacetProbe:
-    """What a surviving candidate's facet options are judged over: its captured StatVars
-    and probe entities, its plan's years, and its identity's facet pins admitted per StatVar by
+    """What a surviving candidate's facet options are judged over: its captured statistical variables
+    and probe entities, its plan's years, and its identity's facet pins admitted per `StatVar` by
     the candidate's elected units."""
     entry = grounded[spec.spec_id]
     return facet_probe(
@@ -164,7 +164,7 @@ def _elected_no_data_warning(state: ResolveState, alternates: list[Spec]) -> War
 
 
 def _elected_no_data_twin_substituted_warning(state: ResolveState, served_label: str) -> Warning:
-    """Note that a registry twin of the elected shape (`EquivalentCluster`) answers in its
+    """A registry twin of the elected shape (`EquivalentCluster`) answers in its
     place. The twin reads the same indicator, so the note is informational."""
     _elected_reason = (
         state.mat_result.reason if isinstance(state.mat_result, NoDataDraft) else "no_observations"

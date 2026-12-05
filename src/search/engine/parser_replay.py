@@ -1,7 +1,7 @@
 """The private, dev-only parser replay: its request gate, its extraction clients and the
-telemetry its `resolve` log line carries.
+telemetry its `resolve` log line includes.
 
-An authenticated replay request names an arm. `app.resolve` builds that arm's extraction
+An authenticated replay request identifies an arm. `app.resolve` builds that arm's extraction
 client (`replay_extraction_llm`) and passes it to the pipeline as `EntryParams.extract_llm`,
 so a request without replay headers runs as it does without this module. The client
 records each provider call it makes in the request's `ReplayRecord`.
@@ -55,7 +55,7 @@ class ParserReplay:
 
 
 def parser_replay(request: Request) -> ParserReplay | None:
-    """The request's replay selection, None when it carries no replay header.
+    """The request's replay selection, None when it has no replay header.
 
     Raises `EngineInputError` with status 403 unless the replay switch is on, the process is
     the `dfo-dev-apis` revision the settings name, and the key matches, and with status 422
@@ -109,7 +109,7 @@ class ProviderCall:
 
     `phase` is `original` for a parse of the query as sent and `blanked` for a parse of
     the text the exclusion read left. `attempt` is `second` for the reseeded sample that
-    judges agreement. `usage` holds the provider's token counts, Gemini's thought tokens
+    judges agreement. `usage` has the provider's token counts, Gemini's thought tokens
     included. `error` names the exception class, or `cancelled`, and `http_status` is the
     provider's status when it refused the call."""
 

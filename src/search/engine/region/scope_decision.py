@@ -5,7 +5,7 @@ The answer phase decides it once the answer's identity is known
 (`spec_build.answer_identity`), and the candidates path from its survivor's Spec, so an
 answer the binders settle as a composite reads no preview of the one table it resolved.
 The finished answer is checked against the decision once (`phase_answer.finished_scope`),
-and the definite result carries the decision that check returns
+and the definite result includes the decision that check returns
 (`RegionResult.scope_decision`), which `pipeline._with_scope_choices` states. A finished
 answer no decision states is decided again from its Spec, which chooses nothing and fails
 closed where it disagrees with the Spec (`decide_after_read`)."""
@@ -82,7 +82,7 @@ class ProviderChoice:
     words read (`provider.with_summed_provider`, `provider.without_unoffered_multilateral`),
     and `provider` the provider record settled over the served identity
     (`provider.settle_provider`), None where the axis does not apply or no scope is stated.
-    The scope build writes into a copy, so `selection` keeps the entries it holds."""
+    The scope build writes into a copy, so `selection` keeps its entries."""
 
     states_scope: bool
     bilateral: str | None
@@ -167,7 +167,7 @@ def guarded_scope_decision(
     raises, a decision that states no scope and no composite, so the answer reads as the one
     table it resolved. `decide` builds the facts it reads, so an error there is guarded too.
     Where the bilateral default reaches `identity`, that answer reads DAC2a's total ODA with
-    no scope to say so, so the fallback carries the `bilateral_reading_unavailable` warning
+    no scope to say so, so the fallback includes the `bilateral_reading_unavailable` warning
     with `why` `scope_undecided` (`undecided_choice`).
 
     A composite its components cannot serve (`CompositeNotServable`) or a read the decision
@@ -224,7 +224,7 @@ def undecided_choice(
     """The provider choice of a reading of `identity`, named `subject` in logs, whose
     choice or scope could not be decided: it states no scope and keeps the table. Where the
     bilateral default reaches `identity` (`provider.bilateral_default_reaches`) and no
-    stated or carried provider entry asks for total ODA, the reading is DAC2a's total ODA
+    stated or included provider entry asks for total ODA, the reading is DAC2a's total ODA
     with no scope to say so, so it is withheld with `why` `scope_undecided`. A reach check
     that raises too is logged and withholds nothing."""
     return ProviderChoice(
@@ -361,7 +361,7 @@ def choose_provider(
     (`provider.bilateral_default_reading`). The provider record is settled over the
     identity so served, once words summing the bilateral and multilateral lines are read as
     its dataset sums them and words naming multilateral ODA are dropped where that dataset
-    offers no such option. An answer whose default does not apply and whose binders settled
+    does not offer any such option. An answer whose default does not apply and whose binders settled
     no axis, on an identity the measure-basis axis does not apply to, states no scope, and
     nothing more is settled."""
     withheld = bilateral_default_withheld(identity, selection, facts)
@@ -379,7 +379,7 @@ def choose_provider(
         if served is identity
         else composite_ref(served.model_dump(mode="json", include={"facets"}))
     )
-    # Words summing the bilateral and multilateral lines ask for the dataset's own sum.
+    # Words summing the bilateral and multilateral lines ask for the dataset's sum.
     selection = with_summed_provider(served, selection, facts)
     # "Multilateral ODA" names DAC1's row only on a dataset that publishes it.
     selection = without_unoffered_multilateral(served, selection, facts)
@@ -406,13 +406,13 @@ def build_part_scope(
     are reported in `PartScope.dropped_entries`. An answer the recorded axes do not reach, as
     a region read at its published total, states none. A part whose binders settled no axis,
     such as one naming no place, states the scope of its identity where the measure-basis
-    axis applies to it, with the stated or carried basis that identity holds applied
+    axis applies to it, with the stated or included basis that identity holds applied
     (`basis.unbound_basis_record`). A fresh search does not refuse its scope
     (`search.scope.build.build_part_scope` with `refuse` false).
 
     Where the bilateral default applies, the scope's base is its composite, with or without
     a provider axis, and a part with no axis states a scope with no choice, whose compiled
-    identity is the composite. A choice whose default could not apply carries the warning
+    identity is the composite. A choice whose default could not apply includes the warning
     saying so (`bilateral_withheld_warning`)."""
     warning = None if choice.withheld is None else _withheld_warning(spec_id, choice.withheld)
     if not choice.states_scope:
@@ -498,7 +498,7 @@ def bilateral_withheld_warning(
     """The info warning `bilateral_reading_unavailable` for the fresh reading `spec_id` of
     `identity`, stamped with that spec_id, where the bilateral default reaches it on a part
     with no provider axis and cannot apply (`provider.bilateral_default_withheld`), so its
-    DAC2a figures are total ODA, core contributions to multilateral agencies included. Its
+    DAC2a numbers are total ODA, core contributions to multilateral agencies included. Its
     params name why: the reason `provider.bilateral_default_withheld` gives. None
     otherwise."""
     withheld = bilateral_default_withheld(identity, selection, facts)

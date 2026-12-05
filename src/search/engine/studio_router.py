@@ -6,7 +6,7 @@ its exclusion read and extraction, and decides once they return (`decide`), from
 results: a catalogue or out-of-scope parse answers as it would unrouted, a parse that reads
 the question as requiring analysis moves it to Studio at once, and a resolution moves or
 offers to move it on Jev's studio probability against the two thresholds. A Jev call still
-running when the parse returns routes nothing, so routing adds no wait to the request. It
+running when the parse returns routes nothing, so routing does not add any wait to the request. It
 runs on to its end in the background and leaves its verdict in the memo, keyed by the
 normalised query and the question set, so the next request of the wording routes on it
 whatever the parse caches hold.
@@ -274,7 +274,7 @@ class JevOutcome:
     """What the router's Jev call had given when the parse returned.
 
     `status` is ``memo`` for a verdict the memo held, ``answered`` for a call that had
-    answered, ``late`` for one still running, and ``failed`` for one that gave no answer,
+    answered, ``late`` for one still running, and ``failed`` for one that did not give any answer,
     with its kind as `error`: a `JevError` kind, ``too_large`` for a state over the request
     budget, ``invalid_response`` for an answer that failed validation, or ``error``.
     `probability` is the studio probability, None unless `status` is ``memo`` or
@@ -304,7 +304,7 @@ class JevRead:
 
     @classmethod
     def start(cls, query: str, *, routing: StudioRouting) -> JevRead:
-        """The read of `query`: the memo's verdict when it holds one, else a Jev call started
+        """The read of `query`: the memo's verdict when it has one, else a Jev call started
         on the running loop."""
         key = _memo_key(query, routing.questions)
         if (memo := _MEMO.get(key)) is not None:
@@ -331,7 +331,7 @@ async def _read(
     query: str, *, key: tuple[str, str], questions: RouterQuestions
 ) -> _Answered | _Failed:
     """Jev's studio probability for `query`, stored in the memo, or how the call failed. A
-    failure is returned, so a call no request reads any more leaves no unretrieved error."""
+    failure is returned, so a call no request reads any more does not leave any unretrieved error."""
     started = time.perf_counter()
 
     def elapsed() -> int:

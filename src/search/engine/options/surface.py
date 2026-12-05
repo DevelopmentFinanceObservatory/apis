@@ -3,7 +3,7 @@
 `observationAbout` enumerates places and keeps candidates with data for any
 population member. `origin` and `destination` group coverage by axis and
 filter on entities bound to the opposite axis. Resolution and role validation
-happen in `options.resolve`; this module builds candidates and the response
+happen in `options.resolve`. This module builds candidates and the response
 envelope.
 """
 
@@ -104,15 +104,13 @@ logger = logging.getLogger(__name__)
 # directional availability read by whichever end the spec already binds.
 _OTHER_FLOW_AXIS: dict[RoleAxis, RoleAxis] = {"origin": "destination", "destination": "origin"}
 
-# ---------------------------------------------------------------------------
 # observationAbout: anchor-type routing tables -- see
 # _PEER_TYPES/_CHILD_TYPES below.
-# ---------------------------------------------------------------------------
 
-# "peers" scope: the anchor's own typeOf, enumerated under this root. A
+# "peers" scope: the anchor's typeOf, enumerated under this root. A
 # sub-country anchor type (e.g. AdministrativeArea1) has no single global root
 # its true peers sit under, so only the two rooted-at-Earth types are
-# supported; any other anchor type is a typed refusal
+# supported. Any other anchor type is a typed refusal
 # (unsupported_peers_anchor_type), never a silently-empty result.
 _PEERS_ROOT = "Earth"
 _PEER_TYPES: frozenset[str] = frozenset({"Country", "Continent"})
@@ -125,7 +123,7 @@ _DEFAULT_PEER_TYPE = "Country"
 
 # "children" scope: anchor typeOf -> the child typeOf to enumerate under the
 # anchor itself. One level deep per anchor type. An anchor type absent from
-# this table is a typed refusal (unsupported_children_anchor_type); no anchor
+# this table is a typed refusal (unsupported_children_anchor_type). No anchor
 # bound at all is a different typed refusal (children_anchor_required) --
 # see the scope == "children" branch below for why the two are kept distinct.
 _CHILD_TYPES: dict[str, str] = {
@@ -136,7 +134,7 @@ _CHILD_TYPES: dict[str, str] = {
 
 
 def _date_request_from_window(window: RequestedWindow | None) -> DateRequest | None:
-    """The target's own requested_window, re-expressed as the DateRequest
+    """The target's requested_window, re-expressed as the DateRequest
     option coverage plans with. Mirrors region/resubmit_request.py's
     private _date_request_for_resubmit, which this module cannot reuse
     directly (it reads a resubmit identity). The options door derives its
@@ -157,9 +155,7 @@ def _entities_with_role(entities: list[ResolvedEntity], role: str) -> list[Resol
     return [e for e in entities if e.role == role]
 
 
-# ---------------------------------------------------------------------------
 # observationAbout (standard): graph enumeration intersected against data
-# ---------------------------------------------------------------------------
 
 
 def _resolve_scope_target(req: OptionsRequest, target: ResolvedOptionsTarget) -> tuple[str, str]:
@@ -167,7 +163,7 @@ def _resolve_scope_target(req: OptionsRequest, target: ResolvedOptionsTarget) ->
     child_type) from req.for_.scope ("peers" or "children") and the
     request's bound observationAbout anchors.
 
-    "peers" enumerates the anchor's own typeOf under Earth (or Country, the
+    "peers" enumerates the anchor's typeOf under Earth (or Country, the
     deployment's most common type, when no anchor is bound at all); "peers"
     is computed over the SET of resolved anchor types so several anchors
     sharing one type yield the identical candidate universe regardless of
@@ -218,7 +214,7 @@ def _resolve_scope_target(req: OptionsRequest, target: ResolvedOptionsTarget) ->
             pointer="/for/scope",
         )
     # Computed over the SET of anchor dcids (order- and duplicate-invariant,
-    # matching the identity core's own bucket normalization) rather than the
+    # matching the identity core's bucket normalisation) rather than the
     # posted list, so a client cannot dodge the refusal by posting the same
     # dcid twice.
     anchor_dcids = {a.ref for a in anchors}
@@ -247,10 +243,10 @@ def _fetch_candidates(
 ) -> tuple[list[str], bool]:
     """Return (candidates, candidates_truncated), capped to settings().max_options.
 
-    A region's candidates are the countries the membership policy holds for it, sorted
+    A region's candidates are the countries the membership policy applies for it, sorted
     (`place.expand_places`), the members an answer binds for it; a region the policy omits
     has none. The policy decides what is a region (`MembershipPolicy.holds_region`), whatever
-    the node's graph type. Any other parent's are its own children of child_type via
+    the node's graph type. Any other parent's are its children of child_type via
     graph.child_places_batch, the World among them.
     """
     membership = shared_membership_policy()
@@ -269,10 +265,10 @@ def _fetch_candidates(
 def _presence_filter(
     graph: EngineGraphClient, sv_dcids: list[str], candidates: list[str]
 ) -> list[str]:
-    """Filter candidates to those graph.entities_with_data confirms hold data
+    """Filter candidates to those graph.entities_with_data confirms contain data
     for AT LEAST ONE of sv_dcids (union presence, not intersection -- see
-    _observation_about_options_set's own docstring). Raises EngineInputError
-    (scope_too_broad) when the presence check's own max_bytes cap trips.
+    _observation_about_options_set's docstring). Raises EngineInputError
+    (scope_too_broad) when the presence check's max_bytes cap trips.
     """
     try:
         return graph.entities_with_data(sv_dcids, candidates, max_bytes=settings().sdmx_max_bytes)
@@ -298,7 +294,7 @@ def _decide_elected_units(
     coverage_snapshot: CoverageSnapshot,
     deadline: float | None,
 ) -> Mapping[str, frozenset[str]] | None:
-    """Decide a request-form unit binding's own convertibility for each
+    """Decide a request-form unit binding's convertibility for each
     stat_var alone (region/convertibility.py's decide_option_units): the
     options are alternatives, not members of one Spec, so each elects as a
     Spec of that one stat_var would. A facet is admitted only when its unit is one a mint
@@ -400,12 +396,12 @@ def _fetch_facets_batch(
     needs_dates: bool,
     deadline: float | None,
 ) -> tuple[dict | None, Warning | None]:
-    """Fetch every present candidate's own observation facets, with their dates under
+    """Fetch every present candidate's observation facets, with their dates under
     `needs_dates`, when a facet binding or include_coverage needs them. Only coverage reads
-    dates; membership judges facets by their axes alone. Neither fetch carries a
-    StatVar-count precheck of its own (observation_facets_via_materialise is
+    dates. Membership judges facets by their axes alone. Neither fetch includes a
+    `StatVar`-count precheck of its own (observation_facets_via_materialise is
     already chunked and process-wide concurrency-limited, and deadline
-    bounds it against the door's own remaining request budget).
+    bounds it against the door's remaining request budget).
 
     A relevant facet binding makes this fetch load-bearing for MEMBERSHIP: a
     candidate belongs in the option set only because a satisfying facet was
@@ -464,14 +460,14 @@ def _coverage_probe_failed() -> Warning:
 
 
 def _in_national_currency(facets_batch: dict, unit: IdentityFacetBinding | None) -> dict:
-    """`facets_batch` holding, at each place, only its facets in that place's own currency
+    """`facets_batch` holding, at each place, only its facets in that place's currency
     when `unit` binds each place's national currency, by the rule the answer serves
     (`facets.currency_native_matches`, as `national_currency.narrow_to_currencies` applies
     it): nominal amounts in that currency, so a place with none (Panama, whose WEO GDP the
-    graph holds only in US dollars while it names the balboa its currency) is left out of
+    graph has only in US dollars while it names the balboa its currency) is left out of
     the options, and a constant-price unit in that currency offers nothing. Any other unit
     binding returns `facets_batch` unchanged. Each place's currency is the loaded conversion catalogue's
-    (`ConversionCatalogue.national_currencies`); with none loaded the read raises a
+    (`ConversionCatalogue.national_currencies`). With none loaded the read raises a
     retryable `EngineInfraError`."""
     if not isinstance(unit, IdentityFacetValueNationalCurrency):
         return facets_batch
@@ -505,14 +501,14 @@ def _filter_present_by_facets(
     deadline: float | None,
 ) -> list[str]:
     """Filter present to the candidates where AT LEAST ONE resolved
-    StatVar's OWN facet list satisfies every bound facet axis under
+    `StatVar`'s facet list satisfies every bound facet axis under
     facet_refusal's all-or-nothing rule (a set binding's members are not
     alternatives). any(), not all(), across sv_dcids: membership itself is
     union presence, so a candidate a plain presence check already admits on
-    one StatVar's data must not be excluded here just because every OTHER
-    StatVar in a large population carries no facets for it at all. Checked
-    per StatVar, never pooled across StatVars (see
-    _observation_about_options_set's own docstring for why pooling here
+    one `StatVar`'s data must not be excluded here because every OTHER
+    `StatVar` in a large population has no facets for it at all. Checked
+    per `StatVar`, never pooled across statistical variables (see
+    _observation_about_options_set's docstring for why pooling here
     would be the wrong shape). present is returned unchanged when there is
     no relevant facet binding, or when facets_batch was not fetched.
     """
@@ -550,10 +546,10 @@ def _build_observation_about_options(
 ) -> list[SlotOption]:
     """Label every present candidate and attach its coverage when
     include_coverage asked for it, pooling facets across every resolved
-    StatVar the same way membership's own facets_batch reads are (each
+    `StatVar` the same way membership's facets_batch reads are (each
     facet stays tagged with its stat_var so elected_units can key the
     lookup correctly), each place's plan electing under the defaults the
-    StatVars declare (`declared`). A dcid that fails to resolve a label is omitted.
+    statistical variables declare (`declared`). A dcid that fails to resolve a label is omitted.
     """
     labels = graph.node_labels_batch(present)
     items: list[SlotOption] = []
@@ -613,14 +609,14 @@ def _observation_about_options_set(
     """Enumerate places, keep those with data for any population member, and label them.
 
     Candidate order follows `_fetch_candidates`, then the order-preserving
-    presence and facet filters; labels do not reorder results. A relevant
-    facet binding requires at least one StatVar's own facet list to satisfy
-    every bound axis. Coverage pools facets across StatVars and counts those
+    presence and facet filters. Labels do not reorder results. A relevant
+    facet binding requires at least one `StatVar`'s facet list to satisfy
+    every bound axis. Coverage pools facets across statistical variables and counts those
     satisfying any bound member. Facet reads required for membership propagate
-    failures; coverage-only reads fail open with a warning.
+    failures. Coverage-only reads fail open with a warning.
 
-    Request-form units use `decide_option_units` across all present candidates;
-    only each StatVar's elected unit refs qualify. The result is truncated when its
+    Request-form units use `decide_option_units` across all present candidates.
+    only each `StatVar`'s elected unit refs qualify. The result is truncated when its
     candidate list was capped.
     """
     parent_dcid, child_type = _resolve_scope_target(req, target)
@@ -631,7 +627,7 @@ def _observation_about_options_set(
         return OptionsSet(items=[], truncated=truncated), None
 
     # Membership is presence at all, deliberately not presence inside the
-    # requested window: entities_with_data takes no dates, and has_data is
+    # requested window: entities_with_data does not take any dates, and has_data is
     # computed over an entity's full history everywhere else in the API
     # (retrieval.coverage.answer_coverage), so filtering here on the
     # window would make an option mean something narrower on this door than
@@ -657,14 +653,14 @@ def _observation_about_options_set(
         deadline=deadline,
     )
 
-    # Under a range the coverage read carries each facet's dates (`reads_dates`), so a
+    # Under a range the coverage read includes each facet's dates (`reads_dates`), so a
     # facet with no point in the window leaves the plan, as it does in the answer, and
     # the option's coverage counts the points in the window. Under `latest` or every
     # date it reads none, since no election there judges a facet by its dates. A read for
     # membership alone reads none either: `facets_satisfy_bindings` reads no dates.
     date_request = _date_request_from_window(target.requested_window)
     # The unit menu lists every currency the scope admits, so the read lifts a series code's
-    # unit hold (`origin_catalogue.unit_lifted_reads`) and narrows by the identity's own unit
+    # unit hold (`origin_catalogue.unit_lifted_reads`) and narrows by the identity's unit
     # (`_in_national_currency`).
     with unit_lifted_reads():
         facets_batch, warning = _fetch_facets_batch(
@@ -697,7 +693,7 @@ def _observation_about_options_set(
     declared = NO_DECLARED_POLICIES
     if include_coverage and facets_batch is not None:
         # Coverage counts each place's rows under the method a mint would serve, so options
-        # whose declarations are unread carry no coverage rather than the ranking's count.
+        # whose declarations are unread have no coverage rather than the ranking's count.
         try:
             declared = read_declared_policies(graph, sv_dcids, deadline=deadline)
         except GraphInfraError:
@@ -725,15 +721,13 @@ def _observation_about_options_set(
     return OptionsSet(items=items, truncated=truncated), warning
 
 
-# ---------------------------------------------------------------------------
-# origin/destination: one coverage group-by on the axis's own role
-# ---------------------------------------------------------------------------
+# origin/destination: one coverage group-by on the axis's role
 
 # The fixed flow-axis -> series_coverage.index.Role pairing this module's own
 # coverage lookup keys its `bound`/`axis` arguments by -- must agree with
-# retrieval.role_scope's own _COVERAGE_ROLE_FOR_AXIS and retrieval
+# retrieval.role_scope's _COVERAGE_ROLE_FOR_AXIS and retrieval
 # .role_resolve.graph_confirm_resolve's identical mapping (series_coverage
-# .schema's own module docstring is the source of truth both mirror).
+# .schema's module docstring is the source of truth both mirror).
 _COVERAGE_ROLE_FOR_AXIS: dict[RoleAxis, CoverageRole] = {
     "destination": "recipient",
     "origin": "donor",
@@ -741,11 +735,11 @@ _COVERAGE_ROLE_FOR_AXIS: dict[RoleAxis, CoverageRole] = {
 
 
 def _directional_opposite_bound(target: ResolvedOptionsTarget, *, axis: RoleAxis) -> BoundRoles:
-    """The opposite flow axis's own bound entity, as a coverage BoundRoles
+    """The opposite flow axis's bound entity, as a coverage BoundRoles
     map. It narrows a destination read by a bound origin and vice versa. {}
-    (no binding) when the opposite axis carries no bound entity: there is
-    nothing to narrow by. This needs no declared-role-name check: an axis
-    this module never declared simply enumerates no anchors
+    (no binding) when the opposite axis has no bound entity: there is
+    nothing to narrow by. This does not need any declared-role-name check: an axis
+    this module never declared enumerates no anchors
     (_entities_with_role finds none), which already yields the same
     "nothing to narrow by" outcome.
     """
@@ -762,8 +756,8 @@ def _directional_bound(target: ResolvedOptionsTarget, *, axis: RoleAxis) -> Boun
     composite binds it to a population (`ResolvedOptionsTarget.within`), and, where the
     composite reads `axis` on one side alone (`ResolvedOptionsTarget.sides`), every
     destination that side may name (`RolePopulation.named`). So a composite counting
-    bilateral flows offers no agency and no total spanning both sides as a destination, and
-    offers as donors those holding rows at the destinations it reads."""
+    bilateral flows does not offer any agency and no total spanning both sides as a destination, and
+    offers as providers those holding rows at the destinations it reads."""
     bound = dict(_directional_opposite_bound(target, axis=axis))
     other_axis = _OTHER_FLOW_AXIS[axis]
     other_role = _COVERAGE_ROLE_FOR_AXIS[other_axis]
@@ -778,11 +772,11 @@ def _directional_window_years(window: RequestedWindow | None) -> tuple[int | Non
     """`window` re-expressed as the `first_year`/`last_year` pair
     `CoverageIndex.open_axis` takes: `None` for both when `window` is `None`
     (no date signal posted at all) or the "latest" sentinel (a latest ask is
-    answered from whichever years the enumerated members turn out to carry,
-    never narrowed by time), otherwise the `TimeWindow`'s own bounds
+    answered from whichever years the enumerated members turn out to include,
+    never narrowed by time), otherwise the `TimeWindow`'s bounds
     unchanged -- open on either side stays open. `open_axis`'s own
     `CoverageIndex._apply_window` clamps whatever range results to the
-    artifact's representable years and returns no rows for a window entirely
+    artefact's representable years and does not return any rows for a window entirely
     outside it, so this need not float or cap the bounds itself the way
     `retrieval.read_plan.role_years` does for a wire SDMX read -- a local
     table filter has no request-size cap to protect.
@@ -802,9 +796,9 @@ def _directional_options_set(
     """Group coverage by `axis`, filtered by opposite-axis entities and the requested window.
 
     Coverage already contains members with data, so no separate presence
-    probe is needed. Sort members before labelling for deterministic output;
-    omit dcids without labels. Each item carries the party kind the code index lists for it in
-    the datasets of the population's StatVars (`materialise.enrichment.read_party_kinds`), none
+    probe is needed. Sort members before labelling for deterministic output.
+    omit dcids without labels. Each item includes the party kind the code index lists for it in
+    the datasets of the population's statistical variables (`materialise.enrichment.read_party_kinds`), none
     for a party whose kind differs between them. No network cap applies to this local lookup,
     so the set is never truncated.
     """
@@ -848,7 +842,7 @@ def _directional_options_set(
 
 @dataclass(frozen=True)
 class ComputedOptions:
-    """The options `compute_options` built and the warnings it carried.
+    """The options `compute_options` built and the warnings it included.
 
     `transient` marks a result built from a read that failed during this compute: a coverage
     probe that did not answer, a UN System Data Commons read that failed
@@ -856,7 +850,7 @@ class ComputedOptions:
     origin catalogue build's refused set. Places in that set are a fact of the build and
     leave a result settled, though its warning names them. `degraded` marks a compute that
     noted a read it stands without, lost or cut by its budget
-    (`degraded_reads.DegradedReads.storable`); the caller that records those reads sets it.
+    (`degraded_reads.DegradedReads.storable`). The caller that records those reads sets it.
     `options_response_cache.is_cacheable` reads both."""
 
     options: OptionsSet
@@ -877,7 +871,7 @@ def compute_options(
 ) -> ComputedOptions:
     """Build the requested role's options, their warnings and whether a read failed.
 
-    `observationAbout` reads graph candidates; flow axes group the supplied
+    `observationAbout` reads graph candidates. Flow axes group the supplied
     coverage snapshot. `materialise_sdmx` is used only for request-form unit
     conversion. `deadline` is the absolute monotonic deadline the
     observationAbout reads honour. The supplied snapshot is shared across both
@@ -908,7 +902,7 @@ def compute_options(
             )
             probe_warning = None
 
-    # The door holds the population's dcids and no member names, so the warning names
+    # The door has the population's dcids and no member names, so the warning names
     # its variables `""`.
     warnings = tuple(
         w
@@ -941,7 +935,7 @@ def build_options_response(
     materialise_sdmx: MaterialiseSdmxClient | None = None,
     coverage: CoverageSnapshot,
 ) -> OptionsResponse:
-    """`compute_options` in the response envelope. The diagnostics time this call alone;
+    """`compute_options` in the response envelope. The diagnostics time this call alone.
     `timing_by_step` is empty."""
     start_ms = now_ms()
     computed = compute_options(

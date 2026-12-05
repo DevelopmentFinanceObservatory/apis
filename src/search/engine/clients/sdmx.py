@@ -3,7 +3,7 @@
 ``LiveSdmxClient`` wraps ``dc_sdmx.SdmxClient`` on the graph deployment's
 SDMX endpoint. ``role_series`` returns real Facets filtered by non-empty
 facet-id sets. Oversized OR-lists are split to fit the client's URL budget.
-``RoleFacetCandidate`` comes from the release's coverage view and carries no
+``RoleFacetCandidate`` comes from the release's coverage view and includes no
 observation count or dates. All methods return the ``Facet`` shape from
 ``clients.graph``.
 
@@ -59,7 +59,7 @@ from search.engine.clients.graph import Facet
 from search.engine.errors import GraphInfraError, RoleNotDeclaredError, RoleSignatureError
 
 # A role_tuple is the sorted tuple of (role, dcid) pairs a row's role_values
-# carried. It is the same shape role_series keys its return dict by, and
+# included. It is the same shape role_series keys its return dict by, and
 # RolePairs.head yields.
 RoleTuple = tuple[tuple[str, str], ...]
 
@@ -212,7 +212,7 @@ def _validate_role_series_params(
     """Shared ``role_series`` validation for live, test, and cached clients.
 
     Facet ids and variables are non-empty, and variables are unique. Entities name at
-    least one role and every named role holds at least one dcid, because the mixer
+    least one role and every named role has at least one dcid, because the mixer
     rejects a data request without an entity filter.
     A bare ``str`` or ``bytes`` time period other than ``"LATEST"`` raises ``ValueError``.
     ``None`` selects full history, ``"LATEST"`` each series' latest point, and a sequence
@@ -243,7 +243,7 @@ class UpstreamVariableRoutedToSdmx(RuntimeError):
 
 
 def assert_no_un_variables(*, method: str, variables: Sequence[str]) -> None:
-    """Raise `UpstreamVariableRoutedToSdmx` when `variables` holds a UN System Data Commons
+    """Raise `UpstreamVariableRoutedToSdmx` when `variables` has a UN System Data Commons
     variable, whose rows only the origin graph client reads."""
     un = [variable for variable in variables if variable.startswith(UN_ID_PREFIX)]
     if un:
@@ -299,14 +299,14 @@ class EngineSdmxClient(Protocol):
         sequence raises ``ValueError``. ``None`` raises ``TypeError``. ``facet_ids`` must be
         a non-empty set. The wire accepts a comma OR-list, split into requests when it
         exceeds the URL budget.
-        Rows retain their own ``facet_id`` for attribution. Explicit
+        Rows retain their ``facet_id`` for attribution. Explicit
         ``time_period`` values select exact periods. ``None`` selects full
         history. ``"LATEST"`` selects each series' latest point, computed by the mixer per
         role tuple and facet. Row and byte caps apply per request.
 
         Invalid parameters raise ``ValueError`` before HTTP or cache access.
         A returned facet outside the request raises ``GraphInfraError``.
-        Other typed errors follow the module contract; ``SdmxCapExceededError`` propagates
+        Other typed errors follow the module contract. ``SdmxCapExceededError`` propagates
         uncaught, so a caller wanting partial results catches it.
         """
         ...
@@ -677,7 +677,7 @@ class LiveSdmxClient:
         """Return distinct component values. Payload size follows component cardinality.
 
         ``max_values`` and ``max_bytes`` narrow the bound, and ``read_seconds`` bounds the read
-        from when it holds its GET slot (``dc_sdmx.SdmxClient.availability``). A UN System Data
+        from when it has its GET slot (``dc_sdmx.SdmxClient.availability``). A UN System Data
         Commons variable raises ``UpstreamVariableRoutedToSdmx``.
         """
         assert_no_un_variables(method="availability_values", variables=variables)
@@ -749,7 +749,7 @@ class LiveSdmxClient:
         for row in rows:
             entity = row.role_values.get("observationAbout")
             if entity is None:
-                # A subject row names its place, so a row without one is malformed.
+                # A subject row identifies its place, so a row without one is malformed.
                 raise GraphInfraError(
                     f"an SDMX subject row for {row.variable!r} carries no observationAbout"
                 )

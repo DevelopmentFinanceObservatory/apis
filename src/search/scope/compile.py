@@ -7,16 +7,16 @@ It reads its arguments and the bound code index, and does no I/O. The rules it h
   `requested_option_unavailable`; two that cannot hold together refuse
   `conflicting_requested_options`.
 - Entries are weighed in three tiers: explicit entries read from the request's words,
-  then carried entries, then switches (explicit entries whose origin is a choice). A
-  carried entry yields to every explicit entry: one the part cannot take (its axis absent,
-  its option unknown or unavailable, its axis settled by an explicit or earlier carried
+  then included entries, then switches (explicit entries whose origin is a choice). A
+  included entry yields to every explicit entry: one the part cannot take (its axis absent,
+  its option unknown or unavailable, its axis settled by an explicit or earlier included
   entry, or in conflict with an entry read from the words) is dropped and reported as
   `carried_choice_not_applied`. A switch that conflicts with an applied entry is refused,
-  so a switch leaves every explicit or carried entry where it is. Carried entries are
+  so a switch leaves every explicit or included entry where it is. Included entries are
   weighed in axis order, then by option id, so posting order has no effect.
-- A partial option (one serving fewer years than the part asks for, with its own shorter
-  window) applies to an explicit entry, a switch or the request's own words, over its own
-  window. A carried entry asking for it is dropped, since only the user may change the
+- A partial option (one serving fewer years than the part asks for, with its shorter
+  window) applies to an explicit entry, a switch or the request's words, over its own
+  window. A included entry asking for it is dropped, since only the user may change the
   period asked for.
 - Every other axis takes its derived default: the first option of its preference that is
   available and that no entry, and no default derived before it, conflicts with.
@@ -59,12 +59,12 @@ RefusalCode = Literal["requested_option_unavailable", "conflicting_requested_opt
 class Compiled:
     """A compiled selection.
 
-    `entries` are the entries applied, in axis order, and `dropped` the carried entries
-    left out. `choices` hold one choice per axis with every option's availability.
+    `entries` are the entries applied, in axis order, and `dropped` the included entries
+    left out. `choices` have one choice per axis with every option's availability.
     `identity` is what the active options compile to, in canonical form, and `spec_id` its
-    id; `base_spec_id` is the base identity's as posted. Each choice's id, and the scope's
+    id. `base_spec_id` is the base identity's as posted. Each choice's id, and the scope's
     id (`PartScope.id`), name that posted base, so a base posted without its table's
-    invariants keys its choices on its own spec_id while `spec_id` names the canonical
+    invariants keys its choices on its spec_id while `spec_id` names the canonical
     identity the part serves."""
 
     entries: tuple[Entry, ...]
@@ -99,7 +99,7 @@ def _conflicts(conflicts: Sequence[Conflict]) -> Mapping[frozenset[str], str]:
 
 
 def _unavailable(tables: Mapping[ScopeAxis, AxisTable], entry: Entry) -> str | None:
-    """Why `entry` cannot apply on its own, None when it can."""
+    """Why `entry` cannot apply independently, None when it can."""
     table = tables.get(entry.axis)
     if table is None:
         return "axis_absent"
@@ -293,7 +293,7 @@ def _compiled_identity(
     active: Mapping[ScopeAxis, _Settled],
 ) -> tuple[BaseIdentity, str]:
     """`base` edited on every axis whose active option is not the one it holds, in its
-    canonical form (`canonical_identity`) and minted; `base` itself when there is no edit
+    canonical form (`canonical_identity`) and minted. `base` itself when there is no edit
     and `base` is canonical."""
     identity = base
     edited = False

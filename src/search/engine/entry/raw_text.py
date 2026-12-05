@@ -203,7 +203,7 @@ from search.scope.state import ScopeIntake
 logger = logging.getLogger(__name__)
 
 
-# What a cue that reads the direction off the measure holds once the place's own words and
+# What a cue that reads the direction off the measure holds once the place's words and
 # "the" are removed: nothing for a national adjective ("French aid"), a possessive marker
 # for "Ghana's economy" and "of" for "debtors of China".
 _MEASURE_READING_CUES: frozenset[str] = frozenset({"", "'s", "'", "of"})
@@ -251,7 +251,7 @@ def _balanced_parenthetical_extensions(query: str, span: str) -> list[str]:
 
 def _whole_word_ranges(words: str, text: str) -> list[tuple[int, int]]:
     """The character ranges of `text` where `words` occur, casefolded, as whole words
-    (`_all_normalized_text_ranges`), so "DAC2a" holds no "DAC"."""
+    (`_all_normalized_text_ranges`), so "DAC2a" has no "DAC"."""
     return [
         (start, end)
         for start, end in _all_normalized_text_ranges(words, text)
@@ -265,7 +265,7 @@ def _folded_words(text: str) -> list[str]:
 
 
 def _holds_words(phrase: str, words: str) -> bool:
-    """Whether `phrase` holds `words` as consecutive whole words, ignoring case."""
+    """Whether `phrase` has `words` as consecutive whole words, ignoring case."""
     held, run = _folded_words(phrase), _folded_words(words)
     return bool(run) and any(held[i : i + len(run)] == run for i in range(len(held) - len(run) + 1))
 
@@ -279,7 +279,7 @@ async def _query_words_of(
     resolver: EntityResolver,
     deadline: float,
 ) -> str | None:
-    """The query's own words for a `name` the query does not write, as written in `query`.
+    """The query's words for a `name` the query does not write, as written in `query`.
 
     They are the longest run of whole query words that `name` holds as consecutive whole
     words, holding a word other than a function word: "Congo" in "aid to Congo" for the name
@@ -291,12 +291,12 @@ async def _query_words_of(
     stretch naming another place ("South Korea" for "Democratic People's Republic of
     Korea") is no such stretch, and two of one width leave the run as it is. Neither takes a
     word inside `owned`, the character ranges of `query` another entity's mention holds.
-    `None` when no run holds one, when two runs of different words tie for longest, or
+    `None` when no run has one, when two runs of different words tie for longest, or
     when a run left as it is is contested: one of the `rivals`, the other entities' names,
-    holds it too, so "Congo" in "ODA from DRC to Congo" chooses neither Congo and each
+    contains it too, so "Congo" in "ODA from DRC to Congo" chooses neither Congo and each
     resolves by its name, or it names entities none of which is the one `name` resolves to,
     so "Korea" for "Democratic People's Republic of Korea" resolves by the name. A name in
-    other words ("Germany" for "German", "United Kingdom" for "UK") shares no word with the
+    other words ("Germany" for "German", "United Kingdom" for "UK") does not share any word with the
     query and has none."""
     tokens = word_tokens(query)
     free = [
@@ -375,7 +375,7 @@ async def _with_query_span(
     resolver: EntityResolver,
     deadline: float,
 ) -> ExtractedEntity:
-    """`entity` whose span is the query's own words for it (`_query_words_of`), where the
+    """`entity` whose span is the query's words for it (`_query_words_of`), where the
     query writes neither its name nor its span: entity resolution then reads those words,
     and an extraction that rewrote "Congo" as "Democratic Republic of the Congo" leaves the
     query's ambiguity in place (`surface_resolution`). Words one of the `others` names are
@@ -426,7 +426,7 @@ async def _recover_entity_surfaces(
             recovered.append(entity)
             continue
         if "(" in span:
-            # The extraction can carry the complete source span while `text` remains its
+            # The extraction can include the complete source span while `text` remains its
             # bare English head.
             surface = span
         else:
@@ -436,7 +436,7 @@ async def _recover_entity_surfaces(
                 for other in entities
             ):
                 # A query can name bare Asia and Asia (DAC). The existing full span owns the
-                # qualified occurrence; a truncated duplicate has no source position to claim it.
+                # qualified occurrence. A truncated duplicate has no source position to claim it.
                 recovered.append(entity)
                 continue
         # The English name with the source's qualifier, for a translated span: "Asia (DAC)"
@@ -457,12 +457,12 @@ async def _recover_entity_surfaces(
 async def _name_corrections(
     entities: list[ExtractedEntity], *, query: str, resolver: EntityResolver, deadline: float
 ) -> tuple[NameCorrection, ...]:
-    """The names `entities` read in place of the query's own words for them, in first-seen
-    order: each name whose surface (`_entity_surfaces`) lists no name or alias of the entity
+    """The names `entities` read in place of the query's words for them, in first-seen
+    order: each name whose surface (`_entity_surfaces`) does not list any name or alias of the entity
     the name settles on (`surface_resolution.corrected_surfaces`), as "Germany" for
     "Germny". A translated name the query writes no words of has no surface, and so no
     correction, as "Germany" for "Deutschland" with a null span. A national adjective,
-    whose cue is its own span ("French" in "French aid"), names its country by its
+    whose cue is its span ("French" in "French aid"), names its country by its
     adjective and corrects nothing. Run on the recovered entities
     (`_recover_entity_surfaces`), whose surfaces that call resolved already."""
     adjectives = {_entity_key(entity) for entity in entities if cue_is_its_span(entity)}
@@ -481,7 +481,7 @@ def _without_absorbed(entities: list[ExtractedEntity], *, query: str) -> list[Ex
     """`entities` without one the query names only inside another's parenthetical span.
 
     "DAC" in "ODA to Africa (DAC)" is part of the name "Africa (DAC)", never a party of its
-    own; "the DAC" named elsewhere in the query stays. A mention is whole words, so "DAC2a"
+    own. "the DAC" named elsewhere in the query stays. A mention is whole words, so "DAC2a"
     names no DAC.
     """
     normalized = _normalize(query)
@@ -506,7 +506,7 @@ def _without_absorbed(entities: list[ExtractedEntity], *, query: str) -> list[Ex
 def _entity_surfaces(entities: list[ExtractedEntity], *, query: str) -> dict[str, str]:
     """Map each entity name to the query words its first mention cites, where they differ.
 
-    A span counts only when it occurs in `query` (`_grounded`); recall resolves the name
+    A span counts only when it occurs in `query` (`_grounded`). Recall resolves the name
     through it (`surface_resolution.resolve_names`). A name with an ungrounded span, or
     none, resolves as itself.
     """
@@ -525,7 +525,7 @@ def _entity_surfaces(entities: list[ExtractedEntity], *, query: str) -> dict[str
 
 def _states_direction(entity: ExtractedEntity, *, folded_query: str) -> bool:
     """Whether `entity`'s cue (`ExtractedEntity.cue`) states its direction, which it does
-    when the query holds it (`extract.cue_grounded`) and it reaches beyond the place's own
+    when the query contains it (`extract.cue_grounded`) and it reaches beyond the place's own
     words (its span and its name, each as whole words), the article "the" and a possessive
     marker or "of" (`_MEASURE_READING_CUES`). A cue the query does not hold is one the
     model misquoted, and its role is read off the measure. `folded_query` is the query
@@ -533,7 +533,7 @@ def _states_direction(entity: ExtractedEntity, *, folded_query: str) -> bool:
     shares.
 
     "to", "funded by" and the case ending in "Norjasta" with the span "Norja" state it. A
-    national adjective or an inflected name, whose cue is its own span ("French aid",
+    national adjective or an inflected name, whose cue is its span ("French aid",
     "Norjasta" as span and cue), a possessive ("Ghana's economy", cue "Ghana's" or "'s";
     "the US's aid", cue "the US's") and "of" ("debtors of China", "of the Gambia") read
     the direction off the measure, so none states it.
@@ -553,7 +553,7 @@ def _part_positions(
     entities: Sequence[ExtractedEntity], *, measures: Sequence[str], variables: Sequence[str]
 ) -> list[list[int]]:
     """The positions in `entities` of each part's entities, parallel to `measures`. A part
-    holds the entities whose linked measures (`extract.scoped_measures`) include its own.
+    has the entities whose linked measures (`extract.scoped_measures`) include its own.
     `variables` are the extraction's own, whose positions the entities' links name, and
     `measures` the parts' stripped distinct measures (`_ExtractionPrep.unique`). An entity
     that names no measure scopes every part.
@@ -596,12 +596,12 @@ def _entity_roles(
     door's lexicon (`role_text.role_axis_for_text`), so a creditor is the origin and a
     debtor the destination. `extract` keeps a role only when the model cites a cue for it
     (`extract._ground_roles`), so every role here has one, and `stated` records whether
-    `query` holds the cue and it states the direction, or the role is read off the
-    measure. `preceding` holds the words before the occurrences of the place its cue ties
+    `query` has the cue and it states the direction, or the role is read off the
+    measure. `preceding` has the words before the occurrences of the place its cue ties
     it to, read beside the other roles of `entities`. An entity with no role is undirected.
     Preserve distinct mentions in order, including self-flows on opposite axes, and
     collapse duplicate mentions with the same axis, span and reading, which then read the
-    occurrences each is tied to. The span is the query's own words for the place, else its
+    occurrences each is tied to. The span is the query's words for the place, else its
     name.
     """
     roles: dict[str, list[DoorRole]] = {}
@@ -697,12 +697,12 @@ async def _discarded_usage(
     samples: SecondSamples | None,
 ) -> dict | None:
     """The usage of a speculative parse the door discards, which is cancelled if still
-    running, with the second samples it left in `samples`, its own holder, which is closed.
-    A parse that finished with an answer counts its first sample's token counts; one that
+    running, with the second samples it left in `samples`, its holder, which is closed.
+    A parse that finished with an answer counts its first sample's token counts. One that
     failed counts what its failure reports (`LLMOutputRefused.usage`), else one uncounted
     call (`UNCOUNTED_CALLS`), as does one cancelled in flight, since its request was sent
     and no response reports its tokens. Its second sample counts what it cost
-    (`SecondSamples.usage`), answered, cut or cancelled; with no holder of its own the
+    (`SecondSamples.usage`), answered, cut or cancelled; with no holder of its the
     second's cost is in a finished parse's usage, and is one uncounted call otherwise."""
     if not task.done():
         task.cancel()
@@ -732,8 +732,8 @@ async def _read_and_extract(
 
     A hit cancels the speculative parse when the read is admitted, before the parse of the
     blanked text starts, so no second extraction runs to its end. The speculative parse
-    holds its second sample apart from the request's holder, which adopts it when the parse
-    stands; a discarded parse's second sample is cancelled with it. The discarded parse's
+    has its second sample apart from the request's holder, which adopts it when the parse
+    stands. A discarded parse's second sample is cancelled with it. The discarded parse's
     tokens, its second sample's included, count in the usage when it had already finished,
     else it counts as uncounted calls (`_discarded_usage`): its requests were sent, and no
     response reports their tokens. A read whose every stretch is kept unblanked
@@ -746,7 +746,7 @@ async def _read_and_extract(
     extraction's agreement is noted.
 
     A failed read raises as a failed extraction does and fails the query, and the speculative
-    parse goes with it: a query the read could not check for what it leaves out gets no
+    parse goes with it: a query the read could not check for what it leaves out does not get any
     answer that may state the opposite of what it asked.
 
     The read calls `llm` and both parses call `extract_llm`, `llm` when None, which only a
@@ -815,8 +815,8 @@ async def _no_variables_response(
     timing: dict[str, int],
     warnings: Sequence[Warning] = (),
 ) -> AsyncGenerator[Event]:
-    """Terminal response when extract() ran but found no variables at all:
-    reports variable_not_resolved with the query's own stripped text, and `warnings`.
+    """Terminal response when extract() ran but did not find any variables at all:
+    reports variable_not_resolved with the query's stripped text, and `warnings`.
     """
     echo = make_query_echo(query, extract_skipped=False)
     skills_warnings = [
@@ -906,7 +906,7 @@ async def _disposition_response(
     degraded_leg: bool = False,
 ) -> AsyncGenerator[Event]:
     """Answer a catalogue, out-of-scope or requires-analysis question straight
-    after extract, with no recall, bind or second cache lookup, carrying `warnings`. A
+    after extract, with no recall, bind or second cache lookup, including `warnings`. A
     resolution whose text names sources alone and whose parts elect no shape answers here
     too, once its recall ends (`_answers_as_catalogue`), its legs' `timed_out` and `degraded_leg`
     joining the answer's own.
@@ -966,7 +966,7 @@ async def _disposition_response(
     except TimeoutError:
         place, timed_out = None, True
     except Exception:
-        # The place only fills the website's examples; the answer stands without it.
+        # The place only fills the website's examples. The answer stands without it.
         logger.warning("scope.place: resolver failed; answering without a place", exc_info=True)
         place, degraded = None, True
     timing_entity_check = now_ms() - check_t0
@@ -1014,27 +1014,27 @@ class _ExtractionPrep:
     `unique` and `entities` preserve first-seen order. `entities` leaves out an entity
     every occurrence of whose words a source mention covers
     (`source_scan.SourceScan.source_entities`), as do `entity_words` and the per-part
-    entity fields. `per_variable_entities` runs parallel to `unique` and holds the names of
+    entity fields. `per_variable_entities` runs parallel to `unique` and has the names of
     the entities whose measures (`ExtractedEntity.variables`) include that part's
-    (`_part_positions`). `per_variable_entity_roles` holds each part's roles, read from its
+    (`_part_positions`). `per_variable_entity_roles` has each part's roles, read from its
     own entities (`_entity_roles`), and `per_variable_member_entities` the names
     each part asks for as their members (`ResolveState.member_entities`).
     `interpretation_variables` adds coded-qualifier sidecars, while resolution and cache
     keys use bare text.
     `per_variable_operations` runs parallel to `unique`: each variable's operations
     ride on its part, and their phrases reach only that variable's bind, beside
-    `dropped_qualifier_phrases`. They raise no warning.
+    `dropped_qualifier_phrases`. They do not raise any warning.
     `per_variable_open_axes` runs parallel to `unique` too: the flow roles each part asks
-    one value per member of (`role_text.breakdown_axis`), read off its own operations'
+    one value per member of (`role_text.breakdown_axis`), read off its operations'
     phrases (`every_member_breakdown_axis` for a verb other than `rank`), the request's
     dropped phrases and the entities scoping its measure (`extract.scoped_measures`) that
     are such a breakdown, which leave those lists.
     `per_variable_date_requests` runs parallel to `unique` too: `date_request`, or a
-    forecasting variable's own window without its target years.
+    forecasting variable's window without its target years.
     `unit_text` is the dropped phrases that bind as one unit request
-    (`_split_unit_phrases`); they stay out of `dropped_qualifier_phrases`.
+    (`_split_unit_phrases`). They stay out of `dropped_qualifier_phrases`.
     `text` is the query with each stretch it asks to leave out blanked, which every reader of
-    its words takes. `unclaimed` are the stretches of `text` that hold a word no part,
+    its words takes. `unclaimed` are the stretches of `text` that have a word no part,
     entity, date, unit, operation or source mention claims
     (`source_spans.unclaimed_stretches`). In "Germany attributed climate finance
     commitments 2022", where extraction reads the variable "climate finance commitments",
@@ -1058,10 +1058,10 @@ class _ExtractionPrep:
     runs parallel to `unique` too: each dropped phrase that is such a word and that one
     variable alone holds, which leaves the request's phrases for that variable's bind alone
     (`dropped_phrases_of`).
-    `qualifier_facts` holds the departure of each `qualifier_warnings` entry whose phrase
+    `qualifier_facts` has the departure of each `qualifier_warnings` entry whose phrase
     asks for something (`_dropped_phrase_fact`), under its warning's key. `entity_words`
-    maps each entity name to the query's own words for it (`ExtractedEntity.span`), first
-    mention first. `entity_surfaces` holds those words where they occur in the query and
+    maps each entity name to the query's words for it (`ExtractedEntity.span`), first
+    mention first. `entity_surfaces` has those words where they occur in the query and
     differ from the name, which recall resolves the name through (`_entity_surfaces`).
     `separate` runs parallel to `unique` and
     marks each variable the raw query compares with another (`source_spans.read_sources`),
@@ -1075,7 +1075,7 @@ class _ExtractionPrep:
     for a variable with none. `per_variable_scope_intakes` runs parallel to `unique` too:
     the scope entries and total intent each part's words state
     (`stated_scope.part_scope_intakes`), read from the query when it asks for one variable
-    and from each variable's own text when it asks for several.
+    and from each variable's text when it asks for several.
     `per_variable_party_readings` runs parallel to `unique` too: for a part whose sources
     hold contested organisations (`source_scan.SourceHit.contested`), its readings with some
     or all of them as entities in place of sources (`_party_readings`), one of which the part
@@ -1084,7 +1084,7 @@ class _ExtractionPrep:
     `extraction` is the extraction with the organisations the query names joined to its
     entities (`_with_organisations`), the one every reader after `_prepare_extraction` takes:
     the name corrections, the layer-2 key and `unclaimed`.
-    `sources_alone` holds the sources `text` names when it names them and nothing else
+    `sources_alone` has the sources `text` names when it names them and nothing else
     (`source_scan.sources_alone`, read over `extraction`'s entities, dropped qualifiers,
     dates and operations, the read's requests and the stretches the query leaves out),
     which a resolution whose parts elect no shape answers as a catalogue question
@@ -1189,7 +1189,7 @@ class _ExtractionPrep:
     def onto(self, region: RegionResult, i: int, *, max_candidates: int) -> RegionResult:
         """`region`, the part of `unique[i]`, holding what this extraction knows beyond it:
         the departures raised beside the request-wide qualifier warnings, a
-        `query_qualifier_dropped` warning and its departure for each word narrowing its own
+        `query_qualifier_dropped` warning and its departure for each word narrowing its
         measure that its answer leaves unapplied, the request-wide qualifier warnings whose
         phrase the region leaves unapplied (`RegionResult.unapplied_qualifier_warnings`), the
         query's words for each entity and those its resolution read
@@ -1201,7 +1201,7 @@ class _ExtractionPrep:
         the first `max_candidates` of a candidates part's, warns for each organisation an
         exclusion in its words left out as a source that the reading counts as a party
         (`source_choice.organisation_exclusion_warning`), and records those exclusions on
-        the region (`RegionResult.asked_exclusions`), which its `asked` carries.
+        the region (`RegionResult.asked_exclusions`), which its `asked` includes.
 
         The answer applies a narrowing word when the region admitted it as a qualifier
         phrase, or when every Spec it answers with binds a value or a party named by it
@@ -1230,7 +1230,7 @@ class _ExtractionPrep:
             if (fact := _dropped_phrase_fact(phrase)) is not None:
                 facts[warning_key(warning)] = fact
         shown = _shown_specs(region, max_candidates=max_candidates)
-        # A stretch the part already reports as not applied raises no organisation warning.
+        # A stretch the part already reports as not applied does not raise any organisation warning.
         reported = {exclusion for _, exclusion in unmet}
         stated = [
             exclusion
@@ -1296,7 +1296,7 @@ class _OrganisationExclusion:
     them as parties to the flow, whatever else it leaves out: "excluding the World Bank"
     and "excluding debt relief and the World Bank", where "excluding data from the World
     Bank" names the publisher alone (`ExcludedSource.organisation`,
-    `ExcludedSource.publisher`). `organisations` holds each such source the entity pack
+    `ExcludedSource.publisher`). `organisations` has each such source the entity pack
     stores parties for (`ExcludedSource.parties`): IDA and IBRD for the World Bank. Search
     excludes no party (C170a), so a reading that counts or may count one of them on a flow
     axis (`source_choice.parties_counted`, `source_choice.parties_eligible`) still holds
@@ -1358,7 +1358,7 @@ class _OrganisationExclusion:
 
 
 def _left_out_by(scope: SourceScope | None, source: ExcludedSource) -> bool:
-    """Whether `scope` leaves `source` out: it holds an excluding mention of `source`'s words
+    """Whether `scope` leaves `source` out: it has an excluding mention of `source`'s words
     that resolved and that candidacy did not mark idle (`SourceScope.idle`)."""
     if scope is None:
         return False
@@ -1379,7 +1379,7 @@ def _applied_unplaced(
 ) -> bool:
     """Whether a dropped `phrase` holds, as whole words, every source of a stretch the query
     does not write as read (no blank) that its sources applied (`SourceScan.source_stretches`).
-    The read miswrote the phrase, the extraction dropped the query's own words for it, and
+    The read miswrote the phrase, the extraction dropped the query's words for it, and
     those words leave out what the sources left out: "sans les données du SNPC", read as
     "sans les donn3 du SNPC" leaving out "SNPC", is no qualifier left unapplied."""
     words = _folded_words(phrase)
@@ -1425,7 +1425,7 @@ def _exclusion_fact(stretch: LeftOut) -> DepartureFact:
 def _binds_value_named(phrase: str, spec: Spec) -> bool:
     """Whether `spec` binds a value `phrase` names (`phase_rank_bind.names_value`):
     "bilateral" names DAC1 "bilateral ODA" and IDS creditor type "Bilateral", and no name
-    of DAC2a "official development assistance"; "concessional" names no "official
+    of DAC2a "official development assistance". "concessional" names no "official
     non-concessional flow"."""
     return any(
         names_value(phrase, prop=slot.key.property.ref, value=ref.ref, label=ref.label)
@@ -1465,7 +1465,7 @@ def _held_by_one(phrase: str, narrowing: Sequence[tuple[str, ...]]) -> bool:
 def _split_unit_phrases(phrases: Sequence[str]) -> tuple[str | None, list[str]]:
     """The unit text the dropped `phrases` bind as, and the phrases left over.
 
-    A phrase joins the unit text when it binds on its own and the text so far plus the
+    A phrase joins the unit text when it binds independently and the text so far plus the
     phrase still binds (`unit.bind.names_unit_request`), so a second phrase that conflicts
     with the first ("in euros", "in yen") stays dropped, and a bare year ("in 2020") never
     becomes the base year of a currency another phrase names. Phrases are taken in query
@@ -1481,10 +1481,10 @@ def _split_unit_phrases(phrases: Sequence[str]) -> tuple[str | None, list[str]]:
 
 
 def _part_unit_text(own: str | None, shared: str | None) -> str | None:
-    """A part's unit request: the unit text extraction peeled from its own variable
-    (`ExtractionResult.unit_texts`) with the request-wide `shared` one, or its own alone
+    """A part's unit request: the unit text extraction peeled from its variable
+    (`ExtractionResult.unit_texts`) with the request-wide `shared` one, or its alone
     when the two bind as no one request ("in euros" beside "in yen"). A part whose variable
-    held none carries `shared`, so a variable's own phrase reaches no other part."""
+    held none includes `shared`, so a variable's phrase reaches no other part."""
     if own is None or shared is None:
         return own or shared
     joined = f"{own} {shared}"
@@ -1533,7 +1533,7 @@ def _prepare_extraction(
     the read's source requests (`exclusion_read.QueryReading.requests`). `handle` adds the
     name corrections, read from `_ExtractionPrep.extraction`.
 
-    An organisation the query names that is no source and that no entity covers
+    An organisation the query identifies that is no source and that no entity covers
     (`source_scan.find_organisations`) joins the extraction's entities first, as if the
     model had returned it (`_with_organisations`). A contested source
     (`source_scan.SourceHit.contested`) gives its parts a reading with it as a party
@@ -1613,7 +1613,7 @@ def _prepare_extraction(
         catalogue=catalogue,
     )
 
-    # A relative date the extraction could not read is gone from `dates`; its warning says so.
+    # A relative date the extraction could not read is gone from `dates`. Its warning says so.
     clamp_warnings: list[Warning] = list(extract_result.warnings)
     # Compare distinct model measures with the cap, before emitting a warning.
     if extract_result.raw_variable_count > settings().max_variables:
@@ -1653,12 +1653,12 @@ def _prepare_extraction(
         recall_text(v, q) for v, q in zip(unique, per_variable_qualifiers, strict=True)
     ]
 
-    # A dropped phrase that only names a source is applied by its mention and raises no
+    # A dropped phrase that only names a source is applied by its mention and does not raise any
     # warning. The words of a phrase stating a provider scope are its scope entry's
     # (`stated_scope.without_scope_phrases`), so where a part's words state that entry they
     # leave the dropped phrases and narrow no measure. A dropped phrase is in no part's
     # text, so only a request of one part, whose intake read the whole message, states the
-    # entry it reads; on a request of several the phrase stays and warns.
+    # entry it reads. On a request of several the phrase stays and warns.
     intakes = part_scope_intakes(message=query, part_texts=unique)
     reading = intakes[0] if len(intakes) == 1 else None
     dropped = list(
@@ -1694,7 +1694,7 @@ def _prepare_extraction(
     # door, and runs no operation. A dropped phrase, or an entity asking for it on the parts
     # it scopes, opens that role on each such part whose operations read it so, by the same
     # rule. Beside a sum it opens no part, and the total meets it (`role_text.breakdown_axis`),
-    # so it raises no warning either way.
+    # so it does not raise any warning either way.
     per_variable_operations: list[tuple[Operation, ...]] = []
     per_variable_open_axes: list[frozenset[RoleAxis]] = []
     for v in unique:
@@ -1722,7 +1722,7 @@ def _prepare_extraction(
     ]
     # A source the text names that nothing read, not the read, an exclusion, an entity, a
     # measure nor a code label (`SourceScan.unread`), departs as a dropped phrase does, unless
-    # a dropped phrase already holds its words, so no read that misses a source is silent.
+    # a dropped phrase already has its words, so no read that misses a source is silent.
     dropped_qualifier_phrases += [
         words
         for words in scan.unread
@@ -1916,13 +1916,13 @@ def _role_stated(extraction: Extraction, words: str, *, measure: str, query: str
     the part reading `measure`: an entity of the same words, normalised
     (`normalise_source_text`), that scopes the measure (`extract.scoped_measures`), whose
     cue is other words than its own (`extract.cue_is_its_span`), and that either keeps a
-    role, which `extract._ground_roles` keeps only with a cue, or carries a cue the query
+    role, which `extract._ground_roles` keeps only with a cue, or includes a cue the query
     holds (`extract.cue_grounded_in_form`). Either signal is enough: a kept role states it
     though the model misquotes the cue ("owes" for "owe" in "what does Zambia owe the
     IMF"), and a held cue states it with no role ("through" in "How much goes through the
     World Bank?").
 
-    A cue that is the organisation's own name reads its role off the measure, as
+    A cue that is the organisation's name reads its role off the measure, as
     `_ground_roles` gives an organisation standing straight before a measure word ("World
     Bank external debt owed to China"), so it states none. An organisation listed with no
     cue, as the schema's null cue says, states none either."""
@@ -1958,7 +1958,7 @@ def _party_readings(
     pack names it (`entity_resolution.pack.organisations_named`), whether the extraction
     states its role in the part (`_role_stated`), the position of its mention among the
     part's sources (`SourceScan.hit_mentions`), and the entity a reading with it as a party
-    names it by: the extracted entity of its words where one holds them, else its own words
+    names it by: the extracted entity of its words where one contains them, else its words
     (`_with_organisations`). Its
     readings read a set of the organisations as parties (`_readings_with`): every one of
     them (`PartyReading.reading`), or the set the part's data choose
@@ -2128,7 +2128,7 @@ def _leg_readings(
     and its source scope compiled from `scan`, parallel to `unique`."""
     extracted = list(extracted)
     part_positions = _part_positions(extracted, measures=unique, variables=variables)
-    # Every part reads the same query, so the readings of the entities that carry a role are
+    # Every part reads the same query, so the readings of the entities that include a role are
     # made once for the request, on the query folded once.
     folded_query = _grounding_form(query)
     stated = [
@@ -2146,7 +2146,7 @@ def _leg_readings(
                     positions, entities=extracted, stated=stated, preceding=preceding
                 ),
                 # A text any mention of the part asks the members of. A directed mention
-                # asks on its own end (`DoorRole.members`).
+                # asks on its end (`DoorRole.members`).
                 member_entities=frozenset(_entity_key(e) for e in part if e.members),
                 # A raw-text mention has no field of its own, so a refusal points at the
                 # query, and mentions that leave a part no source refuse that part alone.
@@ -2186,9 +2186,9 @@ def _answers_as_catalogue(prep: _ExtractionPrep, regions: Sequence[RegionResult]
     read all it meant to
     (`RegionResult.degraded` unset). A source's name is read as a measure first, since a
     table may be named for its measure. "adolescent birth rate" is the measure where recall
-    finds a shape for it, and "Kenya census" the Kenya Census where derivation finds no
+    finds a shape for it, and "Kenya census" the Kenya Census where derivation does not find any
     shape, the binder declines every shape, or it elects the population count, which "Kenya
-    census" does not name. Otherwise every part's own answer stands: a part refused on its entities, on a place no shape admits, on a binder
+    census" does not name. Otherwise every part's answer stands: a part refused on its entities, on a place no shape admits, on a binder
     fault, or on a named shape elected and then refused keeps the refusal, a part
     answering with the closest measure keeps that answer, and a candidates part offering
     a reading the words name keeps its candidates."""
@@ -2579,8 +2579,8 @@ async def _handle_multi_variable(
             graph=graph,
             start_ms=start_ms,
             params=params,
-            # Built once every part's own source scope has exited, so the reads run
-            # through the request's own catalogue.
+            # Built once every part's source scope has exited, so the reads run
+            # through the request's catalogue.
             preview_reads=ComponentReads(
                 graph=graph,
                 sdmx=sdmx,
@@ -2599,7 +2599,7 @@ async def _handle_multi_variable(
 
 
 def _with_route(event: Event, *, route: StudioRoute | None, routed: bool) -> Event:
-    """A response event of a routed request carrying `route`, None included, so a layer-2
+    """A response event of a routed request including `route`, None included, so a layer-2
     entry stored for another wording never replays that wording's route. Any other event,
     and every event of a request that is not routed, passes through unchanged."""
     if not routed or not isinstance(event, ResponseEvent):
@@ -2632,7 +2632,7 @@ async def handle(
     (`studio_router.decide`), recorded in `route_record`. An `auto` route answers as a
     requires-analysis question does, with a declined answer. An `offer` route sends its
     `route` event after the extract step and the run goes on. Every response a routed request
-    sends carries its route, or none, whatever a layer-2 entry stored.
+    sends includes its route, or none, whatever a layer-2 entry stored.
     """
     query: str = inp.query
 
@@ -2645,7 +2645,7 @@ async def handle(
         return
 
     door_llm = scope.hold_samples(llm) if scope is not None else llm
-    # `hold_samples` notes whether its client stores readings, so a replay's own extraction
+    # `hold_samples` notes whether its client stores readings, so a replay's extraction
     # client is held second, and only when there is one.
     extract_llm = door_llm
     if params.extract_llm is not None:
@@ -2674,7 +2674,7 @@ async def handle(
     if routing is not None and jev_read is not None:
         outcome = jev_read.outcome()
         # A resolution naming no variable refuses as `variable_not_resolved` below. Studio
-        # gets no route for it, whatever Jev said.
+        # does not get any route for it, whatever Jev said.
         routed_resolution = extraction.kind == "resolution" and bool(extraction.variables)
         if routed_resolution or extraction.kind != "resolution":
             route = decide(extraction.kind, outcome, routing=routing)
@@ -2749,7 +2749,7 @@ async def handle(
     prep = _prepare_extraction(
         extraction, extract_result, query=text, left_out=left_out, requests=requests
     )
-    # The prep's extraction holds the organisations the query names. Nothing reads the
+    # The prep's extraction has the organisations the query names. Nothing reads the
     # extraction it was prepared from.
     extraction = prep.extraction
     prep = dataclasses.replace(

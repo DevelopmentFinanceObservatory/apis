@@ -1,6 +1,6 @@
 """Allow warning assertions only where firing is deterministic for a case's door.
 
-A case's ``warnings`` lists codes the answer must carry. The allowlist uses
+A case's ``warnings`` lists codes the answer must include. The allowlist uses
 ``(code, door)`` because the same warning can depend on model output for one door and on
 request or graph data for another. Tests check emission sites, and the registry check
 confirms each pair is registered for ``search.resolve`` on that door.
@@ -43,12 +43,12 @@ ASSERTABLE_WARNINGS: frozenset[tuple[str, str]] = frozenset(
         ("entity_label_unresolved", "dataset_resubmit"),
         # dispatch._deflator_projected_warning fires when a converted series has projected
         # points, and only while the request sets include_observations, which a case
-        # opts into with its own include_observations field. A resubmit posts the
+        # opts into with its include_observations field. A resubmit posts the
         # identity's unit and window, and the projected rate or deflator facets come from
         # the graph, so no model output decides it.
         ("deflator_projected", "dataset_resubmit"),
         # The bound-unit gate (convertibility.unit_coverage) emits currency_unmapped_omitted
-        # when a conversion into each entity's own currency leaves out entities no currency
+        # when a conversion into each entity's currency leaves out entities no currency
         # names. A resubmit posts the identity's unit and roles, and nationalCurrencyOf comes
         # from the graph, so no model output decides it.
         ("currency_unmapped_omitted", "dataset_resubmit"),

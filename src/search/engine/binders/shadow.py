@@ -7,19 +7,19 @@ awaits Gemini: to Jev, or on the control share of sampled calls
 disagreement with itself to read Jev's against. The control call skips the LLM memo, so it
 reaches the model, and takes the detached Gemini client (`clients.llm.detached`), whose
 connections are its own, so it never takes a served call's connection. At most
-`Settings.jev_shadow_max_inflight` shadow calls run per event loop; a sampled call made
+`Settings.jev_shadow_max_inflight` shadow calls run per event loop. A sampled call made
 while that many run goes unshadowed. A shadow call's tokens stay out of the answer's usage, and a read it
 swallows stays out of the served part's degraded reads (`degraded_reads`).
 
-The served path never awaits the shadow task, so the shadow adds no wait to the answer: a
+The served path never awaits the shadow task, so the shadow does not add any wait to the answer: a
 shadow request still running when Gemini answers goes on alone, a Jev request bounded by
-its own ceiling (`Settings.jev_ceiling_s`), and its failure is logged and does not propagate. The
-shadow bind call runs the house policies on its own copy of the request's policy step, so
+its ceiling (`Settings.jev_ceiling_s`), and its failure is logged and does not propagate. The
+shadow bind call runs the house policies on its copy of the request's policy step, so
 the served call's step counts the served call alone.
 
 Once the shadow task ends, the call's ``binder_part`` line is logged with the Jev request's
 time, questions, chunks and tokens, and one ``binder_shadow`` line with a JSON object
-carrying what an offline replay reads: the part and pass that join it to the part's
+including what an offline replay reads: the part and pass that join it to the part's
 ``bind_decision`` line, whether it is the control, the phrase and the menu's shape ids or
 the denominators, both readings and whether they agree (on a bind call the shape and ask,
 the bindings and the alternates apiece), and the shadow request's time, question and chunk
@@ -250,7 +250,7 @@ def _detach[T](call: Coroutine[Any, Any, T]) -> asyncio.Task[T]:
 
 
 async def _served[T](shadow: asyncio.Task[Any] | None, call: Coroutine[Any, Any, T]) -> T:
-    """The served answer; a served call that raises cancels the shadow task."""
+    """The served answer. A served call that raises cancels the shadow task."""
     try:
         return await call
     except BaseException:
@@ -270,7 +270,7 @@ def _log_when_done[R](
 ) -> None:
     """Log the call's ``binder_part`` line and its ``binder_shadow`` line once `shadow`
     ends: `record` with the served reading, the shadow's, whether they agree, and the
-    shadow request's cost, or why it gave no answer. A cancelled shadow logs the
+    shadow request's cost, or why it did not give any answer. A cancelled shadow logs the
     ``binder_part`` line alone. `started` is when both calls began, and the served call's
     time ends when `_log_when_done` is called."""
     call: Call = "bind" if record["call"] == "bind" else "quantity"
@@ -313,7 +313,7 @@ def _log_when_done[R](
 def _agreement(
     call: Call, served: dict[str, object], shadow: dict[str, object] | None
 ) -> dict[str, bool | None]:
-    """Whether the shadow read what Gemini read, each None when the shadow gave no answer.
+    """Whether the shadow read what Gemini read, each None when the shadow did not give any answer.
 
     ``agree`` compares the elected shape and the ask on a bind call, the form and base on a
     quantity read. A bind call also states ``agree_bindings``, the same constraining

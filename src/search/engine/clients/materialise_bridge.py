@@ -64,10 +64,10 @@ def build_materialise_sdmx_client(
     )
 
 
-# Maximum (StatVar, entity) pairs per facet probe. Live dev measurements gave
+# Maximum (`StatVar`, entity) pairs per facet probe. Live dev measurements gave
 # 362,310 bytes for 25,200 pairs and 633,643 bytes for 50,400 pairs. The
 # The marginal payload rate is 147.6 bytes per non-empty pair. Roughly 90% empty cells
-# dilute all-pair rates. An 8-StatVar by 15-entity control
+# dilute all-pair rates. An 8-`StatVar` by 15-entity control
 # returned real facets, with 14.2% of pairs non-empty. Responses were uncompressed, so
 # measured bytes match the downloaded payload.
 #
@@ -76,13 +76,13 @@ def build_materialise_sdmx_client(
 # At 25,000 pairs, breaching 32 MiB requires 1,342.2 bytes per pair, 9.1
 # times the measured rate. Dense indicators with four or five provenances
 # could reach 500-1,000 bytes per pair, so this lower bound leaves headroom.
-# The reachable maximum is 700 StatVars by SEARCH_MAX_OPTIONS (500) entities,
+# The reachable maximum is 700 statistical variables by SEARCH_MAX_OPTIONS (500) entities,
 # or 350,000 pairs. That takes 14 POSTs in two waves at concurrency 8.
 #
 # options/surface.py probes subject-only populations. CRS variables use provider/recipient
 # roles, so observationAbout probes return empty results. standard_option_coverage uses
-# at most 40 StatVars on recall and 200 on resubmit.
-# The latter fits 200 StatVars by 200-250 places in one request.
+# at most 40 statistical variables on recall and 200 on resubmit.
+# The latter fits 200 statistical variables by 200-250 places in one request.
 # Measurements cover dev only.
 _FACET_PROBE_MAX_PAIRS_PER_POST = 25_000
 
@@ -108,10 +108,10 @@ def observation_facets_via_materialise(
     """Read facet summaries as ``{stat_var: {entity: [Facet]}}``, with each facet's dates
     and values under ``needs_dates``.
 
-    Empty axes return ``{}``. The reader has no pair cap, so StatVars are
+    Empty axes return ``{}``. The reader has no pair cap, so statistical variables are
     chunked by ``max(1, _FACET_PROBE_MAX_PAIRS_PER_POST // len(entities))``.
     Chunks submit concurrently. Results are consumed in submission order, and
-    the first failure in that order wins. Each POST holds the shared semaphore
+    the first failure in that order wins. Each POST has the shared semaphore
     for its duration.
     The absolute monotonic ``deadline``, narrowed by the bound request deadline
     (``bounded_deadline``), reaches every read and permit wait.

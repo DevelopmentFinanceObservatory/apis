@@ -1,12 +1,12 @@
-"""Decide whether an answer serves a bound unit for every resolved StatVar.
+"""Decide whether an answer serves a bound unit for every resolved `StatVar`.
 
 The single-shape path, the candidate path and the resubmit path share this gate. The
 answer's read plan, narrowed to the elected units, is the record of what its preview reads
-(`retrieval.read_plan`), so every route decides from the plan alone and makes no fetch to
-decide. A per-series read (`PairPlan`) confirms the StatVars of the series it serves, and a
-bulk read (`BulkPlan`) the members whose elected facet holds a pair with data in their
+(`retrieval.read_plan`), so every route decides from the plan alone and does not make any fetch to
+decide. A per-series read (`PairPlan`) confirms the statistical variables of the series it serves, and a
+bulk read (`BulkPlan`) the members whose elected facet has a pair with data in their
 years (`BulkPlan.member_years`).
-The preview, when one is read, reports its own omission and warning beside the verdict.
+The preview, when one is read, reports its omission and warning beside the verdict.
 `bound_unit_gate_reason` is the verdict a fresh request and a resubmit both return.
 """
 
@@ -21,7 +21,7 @@ from search.models import NoDataReason
 
 @dataclasses.dataclass(frozen=True)
 class UnitEvidence:
-    """The StatVars an answer's read plan serves under their elected units within its years.
+    """The statistical variables an answer's read plan serves under their elected units within its years.
 
     The evidence is internal and never reaches the wire.
     """
@@ -29,12 +29,12 @@ class UnitEvidence:
     confirmed: frozenset[str]
 
     def serves_any(self, served: Collection[str]) -> bool:
-        """Whether any of the `served` StatVars is confirmed."""
+        """Whether any of the `served` statistical variables is confirmed."""
         return not self.confirmed.isdisjoint(served)
 
 
 def _bulk_served(plan: BulkPlan) -> frozenset[str]:
-    """The members whose pairs under the elected facet hold an observation in their years
+    """The members whose pairs under the elected facet have an observation in their years
     (`BulkPlan.member_pairs`)."""
     return frozenset(
         sv
@@ -47,13 +47,13 @@ def plan_unit_evidence(plan: ReadPlan | None) -> UnitEvidence:
     """The bound-unit evidence `plan`, narrowed to the elected units, gives.
 
     A bulk read confirms the members it serves (`_bulk_served`). A per-series read confirms
-    the StatVars of the series it serves (`PairPlan.served`), those whose group holds a
+    the statistical variables of the series it serves (`PairPlan.served`), those whose group has a
     point in its years, the same predicate the bulk read applies per pair, and under
-    `latest` those at their StatVar's latest period, which every StatVar with data has.
-    Either also confirms the StatVars whose rows in its years a conversion left out: their unit holds
+    `latest` those at their `StatVar`'s latest period, which every `StatVar` with data has.
+    Either also confirms the statistical variables whose rows in its years a conversion left out: their unit holds
     data there, and the omission warning names the rows they lose. A per-series plan omits
-    only rows of the series it serves (`ReadPlan.omitted`); a bulk plan records the members
-    whose omitted rows fall in their own years (`BulkPlan.omitted_served`). An answer
+    only rows of the series it serves (`ReadPlan.omitted`). A bulk plan records the members
+    whose omitted rows fall in their years (`BulkPlan.omitted_served`). An answer
     without a plan confirms nothing.
     """
     if plan is None:
@@ -71,9 +71,9 @@ def bound_unit_gate_reason(
 ) -> NoDataReason | None:
     """The no-data reason a bound unit request answers over `plan`, or None when honoured.
 
-    `served` are the StatVars the unit decision serves (`unit_served`). A request with no
-    probe entity cannot honour a unit filter, and otherwise at least one served StatVar
-    needs evidence under its elected unit (`plan_unit_evidence`). A served StatVar without
+    `served` are the statistical variables the unit decision serves (`unit_served`). A request with no
+    probe entity cannot honour a unit filter, and otherwise at least one served `StatVar`
+    needs evidence under its elected unit (`plan_unit_evidence`). A served `StatVar` without
     a point in the years still leaves the answer to the rest, as the mint names such a
     member and serves the others (`generation._GroupPlan.out_of_window_members`). Either
     failure answers ``facet_not_available``.
@@ -84,7 +84,7 @@ def bound_unit_gate_reason(
 
 
 def unit_served(elected: Mapping[str, object] | None, sv_dcids: Sequence[str]) -> Collection[str]:
-    """The StatVars a bound unit's decision serves: the keys of its selections
+    """The statistical variables a bound unit's decision serves: the keys of its selections
     (`convertibility.decide_spec_unit`), or with no decision `sv_dcids`, every resolved
-    StatVar."""
+    `StatVar`."""
     return list(elected) if elected is not None else sv_dcids

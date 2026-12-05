@@ -4,7 +4,7 @@ to leave something out, and blank them before the query's words reach any other 
 The call sees the query alone, in any language, and answers `ExclusionRead`: each stretch
 verbatim and the things it leaves out, each with the query's words for it, its English name,
 its kind and, for a source or an organisation, whether the wording names it as the publisher
-of the numbers. Extraction carries no polarity, so a negated word would land in its fields as
+of the numbers. Extraction has no polarity, so a negated word would land in its fields as
 something asked for. Blanking each admitted stretch (`admit_exclusions`) keeps it out of every
 field by construction: the parse that counts never sees it. A query with no admitted stretch
 reaches extraction byte-identical, so its answer does not move.
@@ -17,7 +17,7 @@ blanking, the source scope (`source_scan.scan_sources`), the door's warnings and
 comparison of the read's two samples all take.
 
 `read_exclusions` takes two samples of the read and `stored_exclusion_read` serves an agreed one
-from the extraction store under its own key, so a repeated query spends no call. The door runs
+from the extraction store under its key, so a repeated query spends no call. The door runs
 the read beside extraction and cancels the speculative parse on a hit
 (`entry.raw_text._read_and_extract`).
 """
@@ -76,7 +76,7 @@ logger = logging.getLogger(__name__)
 _COORDINATORS = frozenset({"and", "or", "nor"})
 
 
-# The schema enters every recorded key and the stored read's key, so these models carry no
+# The schema enters every recorded key and the stored read's key, so these models include no
 # docstrings, which would reach it.
 class ExcludedItem(BaseModel):
     span: str = Field(description="Its words, copied verbatim from the question.")
@@ -157,7 +157,7 @@ class ExcludedSource:
     to the flow, and the parties the entity pack stores for an organisation (`parties`,
     `entity_resolution.pack.organisations_named`, read on its English name, else its words
     less a leading "the"): IDA and IBRD for the World Bank. `inside` says the query writes
-    the item inside the stretch's own phrase; an item it writes only elsewhere yields to a
+    the item inside the stretch's phrase. An item it writes only elsewhere yields to a
     request for the same source (`source_scan.scan_sources`)."""
 
     text: str
@@ -176,7 +176,7 @@ class LeftOut:
     and written as `normalise_query` writes the query: `phrase`, the span the answer quotes;
     `things`, the query's words for the items it leaves out; `at`, the offsets in
     `QueryReading.text` of the blanks each occurrence of it left, in query order and empty for
-    a stretch that takes no occurrence, which stays unblanked: its sources still leave out
+    a stretch that does not take any occurrence, which stays unblanked: its sources still leave out
     what the query writes them as (`source_scan.scan_sources`), and it is disclosed unless
     they are all it leaves out; and `shown`, the
     words the blank removed, which are all that is judged (`state.exclusion_requirements`).
@@ -252,7 +252,7 @@ class QueryReading:
 
 
 def _stored_key(query: str, llm: LLM) -> str:
-    """The extraction-store key of `query`'s read by `llm`. It carries the calendar year the
+    """The extraction-store key of `query`'s read by `llm`. It includes the calendar year the
     extraction beside it does, so the two stored readings expire together."""
     return extraction_key(
         query,
@@ -359,7 +359,7 @@ class _Base:
 
 
 def _base(query: str) -> _Base:
-    """The text layer 1 keys `query` on, mapped back to `query`'s own characters
+    """The text layer 1 keys `query` on, mapped back to `query`'s characters
     (`_normalised`). Where NFKC cannot be mapped back, the query in NFC, which phrases are
     found and blanked in as they are written."""
     if (mapped := _normalised(query)) is not None:
@@ -406,7 +406,7 @@ class _Item:
 @dataclass(frozen=True, slots=True)
 class _Piece:
     """One stretch of a read phrase, as offsets in the phrase: the range it blanks, the range
-    it is disclosed as, and the range of its own words, which the blank removes and which
+    it is disclosed as, and the range of its words, which the blank removes and which
     alone are judged."""
 
     blank: tuple[int, int]
@@ -458,8 +458,8 @@ def _items(phrase: str, intake: ScopeIntake | None) -> list[_Item]:
 def _pieces(phrase: str, intake: ScopeIntake | None, left_words: frozenset[str]) -> list[_Piece]:
     """The stretches of `phrase`: one per negation cue, the items under one cue sharing it.
     An item opens a stretch when it starts the phrase, which starts at the read's cue, when
-    the words it has before the first word it leaves out (`left_words`) hold a negation cue
-    (`function_words.NEGATION_CUE`), its own cue, or when an applied scope phrase stands
+    the words it has before the first word it leaves out (`left_words`) have a negation cue
+    (`function_words.NEGATION_CUE`), its cue, or when an applied scope phrase stands
     before it (`_items`), which no stretch covers. Other words before it, as in "and all
     humanitarian aid", are no cue, and the item shares the stretch before.
 
@@ -514,10 +514,10 @@ def _left_out_words(left_out: list[str], shown: str, *, whole: bool) -> list[str
 @dataclass(frozen=True, slots=True)
 class _Located:
     """One item of a read phrase at one of its occurrences. An item whose span the query
-    first writes, from the phrase's start, inside the phrase is inside it: `span` holds its
+    first writes, from the phrase's start, inside the phrase is inside it: `span` has its
     offsets in the text, clipped to the phrase, and `words` the words there, which the
     stretch judges. Any other item has no `span`: `outside` says the query writes its span
-    only outside the phrase, `written` whether it writes it at all. `named_as` holds each
+    only outside the phrase, `written` whether it writes it at all. `named_as` has each
     form in which the query writes a source or organisation item's span where it can name a
     source (`source_scan.written_as_source`), wherever it lies, which its source is resolved
     from. `at` is where the query first writes it, inside the phrase for an item inside it,
@@ -534,9 +534,9 @@ class _Located:
 
     @property
     def counts(self) -> bool:
-        """Whether the item counts toward what its phrase's stretch leaves out: all but an
+        """Whether the item counts towards what its phrase's stretch leaves out: all but an
         item written only outside the phrase that the read calls other, which extraction
-        reads, so it is disclosed on its own."""
+        reads, so it is disclosed independently."""
         return not (self.outside and self.item.kind == "other")
 
 
@@ -585,7 +585,7 @@ def _locate(
 
 
 def _unplaced(item: ExcludedItem, text: str, fold: Callable[[str], str]) -> _Located:
-    """`item` of an exclusion that takes no occurrence of its phrase in `text`: its phrase is
+    """`item` of an exclusion that does not take any occurrence of its phrase in `text`: its phrase is
     not written there as read, or another exclusion took every occurrence. Nothing is
     blanked, and the item still names its source from every occurrence of its span the query
     writes as a source name can be written (`source_scan.written_as_source`), since the
@@ -678,7 +678,7 @@ def admit_exclusions(
     query: str, read: ExclusionRead, *, sources: SourceDictionary | None = None
 ) -> QueryReading:
     """`query` read under `read`: its exclusions admitted and blanked (`_admit`), and its
-    source requests (`ExclusionRead.requests`) carried as the read gave them, which the source
+    source requests (`ExclusionRead.requests`) included as the read gave them, which the source
     scan locates in the blanked text (`source_scan.find_source_hits`)."""
     reading = _admit(query, read, sources=sources)
     if not read.requests:
@@ -712,14 +712,14 @@ def _admit(
     """`query` with each stretch of `read` that passes admission blanked with ";", every
     occurrence of it. Each phrase is found in the query as layer 1 keys it
     (`response_cache_keys.normalise_query`: NFKC, whitespace collapsed) and blanked at the
-    query's own characters; where NFKC cannot be mapped back, in the query's NFC text
+    query's characters; where NFKC cannot be mapped back, in the query's NFC text
     (`_base`). A stretch is admitted when:
 
     1. it occurs in the query as whole words, in any case, and is shorter than the query, and
-       is quoted as the query writes it;
+       is quoted as the query writes it.
     2. no occurrence lies inside a run of words the query uses as one code, measure or party
        label (`qualifier_match.label_runs`): "excluding debt relief" in "official development
-       assistance excluding debt relief" belongs to DAC2a's aid type 250;
+       assistance excluding debt relief" belongs to DAC2a's aid type 250.
     3. something outlives the phrases stating the part's provider scope
        (`stated_scope.scope_phrase_spans`) and the noun each runs into (`_pieces`), whose
        reader takes the text: "not including multilateral flows" is that scope alone. Only
@@ -728,14 +728,14 @@ def _admit(
 
     The phrase decides the blank and the items decide the scope. Only each occurrence of a
     phrase is blanked, found by the one locator every string the read returns is found by
-    (`_find`); an item's span is never blanked. An item is inside the phrase when the query
+    (`_find`). An item's span is never blanked. An item is inside the phrase when the query
     first writes its span, from the phrase's start, inside the phrase (`_locate`).
 
     A phrase splits into one stretch per negation cue (`_pieces`), each leaving out the items
-    inside its own words, and the last also the source and organisation items written
+    inside its words, and the last also the source and organisation items written
     outside the phrase, wherever the query writes them (`_locate`). Each exclusion takes the
     occurrences of its phrase `_occurrences` gives it, by the read's order and never by word
-    order, and leaves out its own items there; occurrences that leave out alike are one
+    order, and leaves out its items there; occurrences that leave out alike are one
     stretch, blanked at each and quoted as first written: "gross ODA to Kenya excluding data
     from the CRS, and net ODA to Ghana excluding data from DAC2a", read as "excluding data"
     leaving out the CRS and then "excluding data" leaving out DAC2a, leaves out the CRS at
@@ -764,7 +764,7 @@ def _admit(
     quoted: dict[str, str] = {}
     shown: dict[str, str] = {}
     # What each stretch leaves out at each blank, by its casefolded words and the blank's
-    # range (`None` for one left unblanked), so each occurrence holds its own items.
+    # range (`None` for one left unblanked), so each occurrence has its items.
     things: dict[tuple[str, tuple[int, int] | None], list[str]] = {}
     held: dict[tuple[str, tuple[int, int] | None], list[_Located]] = {}
     outside = 0
@@ -803,7 +803,7 @@ def _admit(
             text = phrase if occurrence is None else normal[slice(*occurrence)]
             origin = 0 if occurrence is None else occurrence[0]
             # The stretch's words are those of the items inside the phrase, or that the query
-            # writes nowhere; an item outside the phrase is none of them.
+            # writes nowhere. An item outside the phrase is none of them.
             inside = [item for item in located if item.counts and not item.outside]
             spans = list(dict.fromkeys(item.words for item in inside if item.words))
             left_words = frozenset(
@@ -915,7 +915,7 @@ def _places_kept(read: ExclusionRead, fold: Callable[[str], str]) -> ExclusionRe
 
 def _place_tail(phrase: str, spans: Sequence[str]) -> int | None:
     """The offset in `phrase` where its place tail starts, else `None`. The tail runs to the
-    phrase's end and holds only function words (`FUNCTION_WORDS`) and names of countries and
+    phrase's end and has only function words (`FUNCTION_WORDS`) and names of countries and
     regions (`entity_resolution.pack.names_a_geo_place`), at least one of them a place, and it
     starts at a function word inside an item's span (`spans`, the items' words) that follows a
     word of that span naming no place and no function: "from France" in "excluding standard
@@ -973,18 +973,18 @@ def _occurrences(
     occurrence of it lies inside a run of words the query uses as one code, measure or party
     label (`qualifier_match.label_runs`). Word order decides nothing:
 
-    - An occurrence lying inside an occurrence of a longer admitted phrase is not free; it
+    - An occurrence lying inside an occurrence of a longer admitted phrase is not free. It
       belongs to the longer phrase. "excluding data" inside "excluding data from the CRS" is
       that stretch's.
     - The exclusions whose phrases are written alike take the free occurrences of their
       words in order, the k-th exclusion in the read the k-th occurrence, and one exclusion
       alone takes every one. An exclusion past the last occurrence is absorbed when the
-      exclusions that took them hold each of its items (`_held_by`), and otherwise takes
+      exclusions that took them have each of its items (`_held_by`), and otherwise takes
       none, as one whose phrase the query does not write takes none, so it is disclosed
-      unblanked; an occurrence past the last such exclusion is blanked and leaves out
+      unblanked. An occurrence past the last such exclusion is blanked and leaves out
       nothing.
     - An exclusion whose every occurrence lies inside a longer phrase's is absorbed when the
-      exclusions of the enclosing phrases hold each of its items, and otherwise takes none
+      exclusions of the enclosing phrases have each of its items, and otherwise takes none
       and is disclosed."""
     admitted: list[tuple[Exclusion, str, list[tuple[int, int]]]] = []
     labels: tuple[tuple[int, int], ...] | None = None
@@ -1043,7 +1043,7 @@ def _occurrences(
 
 
 def _held_by(exclusion: Exclusion, holders: Sequence[Exclusion]) -> bool:
-    """Whether `holders` hold each item of `exclusion`, by its words or its English name,
+    """Whether `holders` have each item of `exclusion`, by its words or its English name,
     casefolded."""
     held = {
         name.casefold()
@@ -1057,8 +1057,8 @@ def _held_by(exclusion: Exclusion, holders: Sequence[Exclusion]) -> bool:
 
 
 def _piece_of(item: _Located, origin: int, pieces: Sequence[_Piece]) -> int:
-    """The index of the piece of a phrase at `origin` that holds `item`: the piece whose words
-    hold its span, the last for an item written outside the phrase, which follows it, else
+    """The index of the piece of a phrase at `origin` that has `item`: the piece whose words
+    have its span, the last for an item written outside the phrase, which follows it, else
     the first."""
     if item.span is None:
         return len(pieces) - 1 if item.outside else 0

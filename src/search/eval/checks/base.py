@@ -1,7 +1,7 @@
 """The scoring core: verdicts, the wire schema, path reads, and the check registry.
 
 A check reads named JSON paths from the raw response dict a Search app returned. Whether a
-path exists is decided by that app's own ``GET /api/search/json-schema`` document, parsed into a
+path exists is decided by that app's ``GET /api/search/json-schema`` document, parsed into a
 ``WireSchema``: a path the schema lacks is UNVERIFIABLE (the field was renamed or removed on
 that side), and a path the schema has but the body omits reads as None, because the resolve
 endpoint serialises with ``exclude_none``. ``read_path`` raises ``Unverifiable`` for the
@@ -9,7 +9,7 @@ first case, and the scorer turns it into the check's verdict.
 
 Two kinds of check register here. A case check (``register``) scores a whole response. A
 part check (``register_part``) scores one response part against the status block that
-applies to it; registering one also registers a case check that runs it over every part
+applies to it. Registering one also registers a case check that runs it over every part
 (``over_parts``), and the ``parts`` check runs every part check on each part in order.
 
 ``expected_parts`` pairs each expected part with the response in one pass, and every check
@@ -19,7 +19,7 @@ returned, or any part of an answer whose kind the case does not accept. No check
 unpaired part. A check reads UNREACHED for it when a block the expectation holds for that
 part asserts the check (``cases.assertion_checks``), and n/a when none does. The declined
 reason, which no status block holds, reads UNREACHED when the answer leaves every expected
-part unpaired (``refusal``). With ``expect.parts`` the result names the parts behind it
+part unpaired (``refusal``). With ``expect.parts`` the result identifies the parts behind it
 (``Result.parts``), so the gate can tell a failure on one part from an unreached part
 elsewhere.
 """
@@ -219,7 +219,7 @@ class WireSchema:
 
 
 class MembersReader(Protocol):
-    """Reads the StatVars a Datasets mint of a Spec serves, as bare dcids."""
+    """Reads the statistical variables a Datasets mint of a Spec serves, as bare dcids."""
 
     def __call__(self, spec_id: str, definition: Mapping[str, Any]) -> list[str]: ...
 
@@ -254,7 +254,7 @@ class ScoreContext:
 
 
 class SpecRead(Protocol):
-    """A Spec body in a response, read at its own schema path ``at``."""
+    """A Spec body in a response, read at its schema path ``at``."""
 
     @property
     def at(self) -> str: ...
@@ -262,17 +262,17 @@ class SpecRead(Protocol):
     def read(self, path: str, ctx: ScoreContext) -> Any: ...
 
 
-# Where an app built before the members door lists the StatVars a Spec serves.
+# Where an app built before the members door lists the statistical variables a Spec serves.
 _WIRE_MEMBERS = "resolved.stat_vars.items"
 
 
 def served_stat_vars(spec: SpecRead, ctx: ScoreContext) -> list[str] | None:
-    """The StatVars a mint of ``spec`` serves, as the responding app states them, or None
+    """The statistical variables a mint of ``spec`` serves, as the responding app states them, or None
     when it states them nowhere the check can read.
 
     An app whose schema declares ``resolved.stat_vars.items`` lists them in the answer, and
     its ``ref``s are read there. Any other app names them through its members door
-    (``ScoreContext.members``), so each side of a paired run is scored by its own wire.
+    (``ScoreContext.members``), so each side of a paired run is scored by its wire.
     A failed door read raises one of ``READ_ERRORS``, and a refusal of the definition
     ``MembersRefused``.
     """
@@ -298,7 +298,7 @@ def join(at: str, path: str) -> str:
 
 
 def read_path(node: Any, path: str, ctx: ScoreContext, *, at: str = "") -> Any:
-    """The value at dotted ``path`` under ``node``, where ``at`` is ``node``'s own schema path.
+    """The value at dotted ``path`` under ``node``, where ``at`` is ``node``'s schema path.
 
     Returns None when the body omits the field or one of its parents, since the wire
     omits None fields.
@@ -400,7 +400,7 @@ def register_part(
 ) -> Callable[[PartCheckFn], PartCheckFn]:
     """Register a part check under ``name``, and with ``case_check`` the case check that
     runs it over every part (``over_parts``). A check that also reads the response root
-    passes ``case_check=False`` and registers its own case check."""
+    passes ``case_check=False`` and registers its case check."""
 
     def decorate(fn: PartCheckFn) -> PartCheckFn:
         if name in _PART_CHECKS:
@@ -414,7 +414,7 @@ def register_part(
 
 
 def response_parts(response: Mapping[str, Any], ctx: ScoreContext) -> list[PartView]:
-    """A resolution's parts; a catalogue or declined answer has none."""
+    """A resolution's parts. A catalogue or declined answer has none."""
     if read_path(response, "kind", ctx) != "resolution":
         return []
     parts = read_path(response, "parts", ctx) or []

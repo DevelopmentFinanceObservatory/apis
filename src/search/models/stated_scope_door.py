@@ -5,13 +5,11 @@ from pydantic import Field, field_validator
 from .base import StrictModel
 from .scope import OptionId, ScopeAxis, TextOrigin
 
-# ---------------------------------------------------------------------------
 # StatedScopeRequest/StatedScopeResponse: the stated-scope door
 # (POST /api/search/stated-scope)
-# ---------------------------------------------------------------------------
 
-# The count cap is a local literal, as for the parsed door, so importing search.models needs no
-# engine; a test checks it against `search.engine.config.SEARCH_MAX_STATED_SCOPE_TEXTS`. The
+# The count cap is a local literal, as for the parsed door, so importing search.models does not need any
+# engine. A test checks it against `search.engine.config.SEARCH_MAX_STATED_SCOPE_TEXTS`. The
 # route checks each text's length against the raw-text door's `max_query_chars`.
 STATED_SCOPE_MAX_TEXTS = 64
 

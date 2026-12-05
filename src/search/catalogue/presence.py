@@ -1,9 +1,9 @@
-"""The countries where an example's StatVar has data, which are the places a
+"""The countries where an example's `StatVar` has data, which are the places a
 catalogue answer may fill its template with.
 
-A StatVar the coverage index holds takes its places from the coverage rows,
-on the role the example's place fills. Any other StatVar takes them from
-the origin catalogue's base variable table. A StatVar with neither source,
+A `StatVar` the coverage index holds takes its places from the coverage rows,
+on the role the example's place fills. Any other `StatVar` takes them from
+the origin catalogue's base variable table. A `StatVar` with neither source,
 such as a DFO variable outside the coverage index or a UN System variable,
 has no known places, so the example is refused.
 """

@@ -35,7 +35,7 @@ def declared_side(shape: ShapeDraft) -> RoleAxis | None:
 def declared_measurement_qualifier(shape: ShapeDraft) -> str | None:
     """The `measurementQualifier` value of a UN series' values ("RealValue" for one at
     constant prices), or `None` when undeclared. A UN series asserts no
-    `measurementQualifier` arc, so the shape's own `meas_qual_dcid` stays empty: setting it
-    would put a qualifier no member carries into the shape's identity (`spec_build`)."""
+    `measurementQualifier` arc, so the shape's `meas_qual_dcid` stays empty: setting it
+    would put a qualifier no member passes into the shape's identity (`spec_build`)."""
     declaration = _declarations().get(shape.pop_type_dcid)
     return None if declaration is None else declaration.measurement_qualifier

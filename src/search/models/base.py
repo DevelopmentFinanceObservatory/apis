@@ -29,11 +29,11 @@ def _admits_none(annotation: object) -> bool:
 
 
 def _keep_required_nulls(cls: type[StrictModel]) -> None:
-    """Wrap `cls`'s serializer, around any the model declares itself, so a dump under
+    """Wrap `cls`'s serialiser, around any the model declares itself, so a dump under
     `exclude_none` keeps each required, nullable field whose value is None.
 
-    The wrap goes on the model node of the class's own core schema, which every model that
-    nests `cls` builds from, and carries the declared serializer's return schema, so the
+    The wrap goes on the model node of the class's core schema, which every model that
+    nests `cls` builds from, and includes the declared serialiser's return schema, so the
     JSON schema stays as pydantic generates it."""
     names = required_nullable_fields(cls)
     if not names:
@@ -59,14 +59,14 @@ def _keep_required_nulls(cls: type[StrictModel]) -> None:
         info_arg=True,
         return_schema=declared.get("return_schema") if declared is not None else None,
     )
-    # The class's prebuilt serializer is the one being replaced, so build without it.
+    # The class's prebuilt serialiser is the one being replaced, so build without it.
     cls.__pydantic_serializer__ = SchemaSerializer(
         cls.__pydantic_core_schema__, node.get("config"), _use_prebuilt=False
     )
 
 
 def _declared_serialize(declared: Any) -> _Serialize:
-    """The model's own wrap serializer as a call that takes info, else the handler alone."""
+    """The model's wrap serialiser as a call that takes info, else the handler alone."""
     if declared is None:
         return lambda value, handler, _info: handler(value)
     function = declared["function"]

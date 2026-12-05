@@ -68,7 +68,7 @@ def join_headings(headings: Sequence[tuple[int, Heading]]) -> list[Owned] | None
 
     A qualifier hoists when every heading states it once and alike (`_shared_axes`) and
     after every value it does not share (`_trailing_axes`). It is written once after the
-    joined phrases, in the first heading's order. The rest stay in their own phrase, in
+    joined phrases, in the first heading's order. The rest stay in their phrase, in
     its order, so a lone heading reads as itself. The join is refused when a period span
     stays inside a phrase, where its comma would read as a list separator, and when two
     phrases would state the same noun (`_joined_phrases`).
@@ -170,8 +170,8 @@ def _shared_axes(splits: list[_Split]) -> frozenset[str]:
 
 def _trailing_axes(splits: list[_Split], axes: frozenset[str]) -> frozenset[str]:
     """The `axes` every heading states after each piece outside them, so that moving such
-    a qualifier past the joined phrases keeps every phrase's own order. A piece with no
-    text (an empty placeholder) holds no place in the reading order."""
+    a qualifier past the joined phrases keeps every phrase's order. A piece with no
+    text (an empty placeholder) has no place in the reading order."""
     trailing = axes
     while True:
         narrowed = trailing

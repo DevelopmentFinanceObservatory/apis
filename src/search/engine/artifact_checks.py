@@ -1,9 +1,9 @@
-"""Checks between the artifacts a request binds: the origin catalogue, the coverage build
+"""Checks between the artefacts a request binds: the origin catalogue, the coverage build
 and the release's code index.
 
 `pair_stale_warning` compares the ingestion the catalogue and coverage builds read.
 `index_drift_warning` compares the catalogue's arcs with the code index's rows for the
-StatVars an answer serves. Each logs one WARNING line, `artifact_pair_stale` or
+statistical variables an answer serves. Each logs one WARNING line, `artifact_pair_stale` or
 `catalogue_index_drift` followed by a JSON object, whenever it finds a disagreement, and
 returns the response warning unless `CatalogueSettings` silences it. Neither fails a
 request or readiness: the code index's compatibility pointer stays the one hard gate.
@@ -56,7 +56,7 @@ def pair_stale_warning(
     """The `artifact_pair_stale` warning when `catalogue` and `coverage` record different
     ingestions, else `None`. A build that records none is unknown and never warns.
 
-    A mismatch logs one WARNING line whatever `warn` says; `warn=False` returns `None`.
+    A mismatch logs one WARNING line whatever `warn` says. `warn=False` returns `None`.
     """
     ours, theirs = catalogue.ingestion, coverage.ingestion
     if ours is None or theirs is None or ours.workflow_execution_id == theirs.workflow_execution_id:
@@ -90,7 +90,7 @@ def pair_stale_warning(
 
 
 def index_drift(row: StatVarRow, arcs: Iterable[UnArc]) -> tuple[DriftAspect, ...]:
-    """Where `arcs`, a StatVar's arcs in the catalogue, disagree with its code index
+    """Where `arcs`, a `StatVar`'s arcs in the catalogue, disagree with its code index
     `row`: its five-tuple, its constraint properties and their values, or its roles
     (`observationProperties`). Arc values compare as sets over the arcs `dfo_visible` keeps,
     as the graph client and the export do."""
@@ -129,7 +129,7 @@ def _served_specs(response: ResolveResponse) -> Iterator[Spec]:
 
 
 def _served_variables(response: ResolveResponse) -> tuple[str, ...]:
-    """The StatVars `response`'s definite and candidate Specs serve, in first-seen order. A
+    """The statistical variables `response`'s definite and candidate Specs serve, in first-seen order. A
     Spec rebuilt from its wire form, as a cached response's are, states none."""
     variables: dict[str, None] = {}
     for spec in _served_specs(response):
@@ -144,11 +144,11 @@ def _served_variables(response: ResolveResponse) -> tuple[str, ...]:
 def index_drift_warning(
     response: ResolveResponse, *, catalogue: Catalogue, index: CodeIndex, warn: bool
 ) -> Warning | None:
-    """The `catalogue_index_drift` warning when, for a StatVar `response` serves that both
+    """The `catalogue_index_drift` warning when, for a `StatVar` `response` serves that both
     `index` lists and `catalogue`'s arc tables hold, the two disagree (`index_drift`), else
-    `None`. A StatVar the arc tables do not hold is out of their scope and proves nothing.
+    `None`. A `StatVar` the arc tables do not hold is out of their scope and proves nothing.
 
-    Drift logs one WARNING line whatever `warn` says; `warn=False` returns `None`.
+    Drift logs one WARNING line whatever `warn` says. `warn=False` returns `None`.
     """
     drifted: dict[str, tuple[DriftAspect, ...]] = {}
     for variable in _served_variables(response):

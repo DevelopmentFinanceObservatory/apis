@@ -29,7 +29,7 @@ if TYPE_CHECKING:
 class ApplyPolicies(Protocol):
     """The engine's house-policy step (`house_policy.apply_house_policies`): from the pool a
     binder elects among, its pick first in `PolicyPool.measuring`, the binder's rating of
-    each pool shape when it rates them, whether each pool shape holds the constraints
+    each pool shape when it rates them, whether each pool shape has the constraints
     the binder recognised on its pick (`holds`), and the binder's drafts on its pick
     (`drafts`), against which the step judges the shapes it adds to the pool, the shape the
     part answers with. A binder calls it once on a reply that elects a menu shape and never
@@ -58,18 +58,18 @@ class PolicyChoosesOn(Protocol):
 
 class PolicyContractError(Exception):
     """A binder broke the house-policy contract. The step ran other than once on a reply
-    that elects a shape, or the election moved to a shape that does not hold a constraint
+    that elects a shape, or the election moved to a shape that does not have a constraint
     the binder recognised on its pick. The part refuses (`phase_rank_bind._phase_bind`)."""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class QuantityRequest:
     """One quantity read: the variable phrase less the words its places own (`variable`),
-    the numbered StatVar denominators the admissible shapes divide by, the phrase the bind
-    call reads (`bind_variable`) and the query's own text, as `BindRequest.query_text`
-    holds it. The Gemini binder reads `variable` and `denominators` alone. `part` and
+    the numbered `StatVar` denominators the admissible shapes divide by, the phrase the bind
+    call reads (`bind_variable`) and the query's text, as `BindRequest.query_text`
+    contains it. The Gemini binder reads `variable` and `denominators` alone. `part` and
     `pool` are the part's index and pass, as the ``bind_decision`` line states them, and
-    join a binder's log lines to it; None outside a resolve."""
+    join a binder's log lines to it. None outside a resolve."""
 
     variable: str
     denominators: Sequence[GraphRef]
@@ -82,7 +82,7 @@ class QuantityRequest:
 @dataclass(frozen=True, slots=True, kw_only=True)
 class BindRequest:
     """One bind call: the menu and its context as `bind.bind_universal` takes them, the
-    query's own text, and the engine's house-policy step.
+    query's text, and the engine's house-policy step.
 
     `shapes` is the seated menu in rank order, and `admitted_qualifiers`, `admitted_ties`,
     `candidate_menus` and `availability` are each shape's own, in that order. `query_text`
@@ -125,17 +125,17 @@ class BindResult:
     lacks leave it (`bind.split_stray_bindings`), and with the house policies' election in
     place of the binder's. `policy_pool` is the pool the house policies chose from and
     `policy_choice` what they chose, both None on a reply that elects no shape. `binder`
-    names the binder that answered. `scores` holds the scores the binder's decisions read,
+    names the binder that answered. `scores` has the scores the binder's decisions read,
     each a per-shape list in menu order or one number for the part, as the
     ``bind_decision`` line logs them; empty when the binder states none. `none_first` says
     the binder elected a shape though it rated "none of the shapes" above every one, so the
-    UN System Data Commons' pass may replace the answer (`region.pipeline._fill_gap`); a
-    binder that offers no such rating leaves it False. `stated_words` holds the
+    UN System Data Commons' pass may replace the answer (`region.pipeline._fill_gap`). A
+    binder that does not offer any such rating leaves it False. `stated_words` has the
     probability, by menu index and nominated word (`BindRequest.nominated_words`), that
     the shape's series states what the word names, for a binder that asks it in the bind;
     empty for one that does not. `redraft` drafts another menu shape, by index, from
     the answers the bind already holds, with the engine's rules applied, for a binder whose
-    answers cover every menu shape (Jev); None for one whose do not. `jev_ms` is the time
+    answers cover every menu shape (Jev). None for one whose do not. `jev_ms` is the time
     the call's Jev requests took, both rounds of a Jev bind and a failed request a fallback
     answered after, None when the call sent none.
     """
@@ -159,7 +159,7 @@ class StatedWordsRequest:
     standing in for a declined menu), the casefolded words, each among the shape's
     `BindRequest.nominated_words`, the final bindings, and the bind call's result. `served`
     names the members the read served (`phase_rank_bind.served_member_names`), and is
-    empty before a read; the binder names them only when they differ from the shape's
+    empty before a read. The binder names them only when they differ from the shape's
     label (`stated_words_read.serves_beyond_label`). `on_bind_menu` is False for a shape
     seated after the binder's menu (`ResolveState.bind_menu_size`): a basis sibling, the
     house rule's dataset's shape or a stand-in for a declined menu, whose words the bind
@@ -188,12 +188,12 @@ class Binder(Protocol):
 
     @property
     def model(self) -> str:
-        """The model the binder answers with, which the response cache key carries."""
+        """The model the binder answers with, which the response cache key includes."""
         ...
 
     @property
     def reads_query_text(self) -> bool:
-        """Whether the binder's model calls read the query's own text
+        """Whether the binder's model calls read the query's text
         (`BindRequest.query_text`, `QuantityRequest.query_text`), so two queries with one
         extraction can bind differently."""
         ...

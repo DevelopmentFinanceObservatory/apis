@@ -1,11 +1,11 @@
-"""The trailing probes of a resubmitted definite part, held apart from the request's clients.
+"""The trailing probes of a resubmitted definite part, kept apart from the request's clients.
 
-A resubmit resolves in a worker thread, so its definite region carries relaunch closures that
+A resubmit resolves in a worker thread, so its definite region includes relaunch closures that
 the event loop calls once the region returns (`enrichment._launch_trailing_tasks`). The resolution
 fixes the facts those closures read. The clients, deadline, pools and memos they read belong to
-the request. `PromoteRelaunch` holds the options probes' facts and the region's
+the request. `PromoteRelaunch` has the options probes' facts and the region's
 `preview_read` the preview's (`dispatch.PreviewRead`), and `bind_relaunches` builds the
-closures over one request's clients, so a part the response cache's memo stores holds no
+closures over one request's clients, so a part the response cache's memo stores has no
 closure and a hit binds the closures of the request it serves (`response_cache_memo`).
 """
 
@@ -68,7 +68,7 @@ def bind_relaunches(
     coverage: CoverageSnapshot,
     options: EngineOptions,
 ) -> RegionResult:
-    """`region` carrying the relaunch closures of its `promote_relaunch` over this request's
+    """`region` including the relaunch closures of its `promote_relaunch` over this request's
     clients, each where `options` streams it: slot options with `stream_slot_options`, place
     options with that flag, a materialise graph and a place-options pool, and observations
     with `stream_observations`, reading the region's `preview_read` (`PreviewReader`). A
@@ -102,8 +102,8 @@ def bind_relaunches(
         )
 
     def _relaunch_place_options(spec: Spec) -> asyncio.Task[list[PlaceOptionsEvent]]:
-        """The task reads `spec`'s own identity (`place_options.place_options_task`), so a
-        same-shape merge's Spec needs no new inputs. A local import defers builder loading
+        """The task reads `spec`'s identity (`place_options.place_options_task`), so a
+        same-shape merge's Spec does not need any new inputs. A local import defers builder loading
         until region initialisation finishes."""
         from search.engine.region.place_options import place_options_task
 

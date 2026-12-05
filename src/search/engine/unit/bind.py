@@ -27,7 +27,7 @@ Assembly rule table (``_assemble``), in the order applied:
   ``unit_not_resolved`` with candidate ISO codes in ``alternatives``.
 - "Beside" currencies resolve to the sole bound role. Zero roles refuse without
   alternatives, and multiple roles refuse with one role shape per bound role.
-  Recipient/donor currencies bind to destination/origin regardless of
+  Recipient/provider currencies bind to destination/origin regardless of
   ``bound_roles``.
 - A year with current prices, or a "base year" cue without a year value,
   yields ``unit_not_resolved``. A base year requires constant prices.
@@ -36,7 +36,7 @@ Assembly rule table (``_assemble``), in the order applied:
   A bare year signals a time window.
 - Empty or connective-only phrases yield ``unit_not_resolved`` before completion.
   Otherwise, named members bind and the rest are completed. A request that names
-  its own year, or asks for current prices, skips the base-year source.
+  its year, or asks for current prices, skips the base-year source.
 
 ``unit_request_unsupported`` marks a recognised request outside the schema,
 such as PPP, per-capita, or percentage units. Parse failures yield
@@ -106,7 +106,7 @@ __all__ = [
 ]
 
 # The binder emits "bound" and "declared_default". "fallback" remains valid because
-# a promoted or resubmitted spec carries the request_basis it was minted with.
+# a promoted or resubmitted spec includes the request_basis it was minted with.
 RequestBasis = Literal["bound", "declared_default", "fallback"]
 
 # A missing price basis reads as current, the contract's completion rule in every
@@ -173,7 +173,7 @@ class CurrencyAlternative:
     """A refusal candidate with a display label.
 
     ``currency`` is the value a caller resubmits as the request's currency. An ISO
-    code carries its singular noun, and a role shape carries the role's
+    code includes its singular noun, and a role shape includes the role's
     reader-facing axis noun.
     """
 
@@ -209,15 +209,13 @@ class UnitRequestUnsupported:
 BindOutcome = BoundUnitRequest | UnitNotResolved | UnitRequestUnsupported
 
 
-# ---------------------------------------------------------------------------
 # Stage 1: normalise
-# ---------------------------------------------------------------------------
 
 _DASH_TRANSLATION = str.maketrans(dict.fromkeys("‐‑‒–—−", "-"))
 
 
 def _normalise(text: str, *, casefold: bool = True) -> str:
-    # Folding marks makes "córdobas" match the lexicon's names, which carry none.
+    # Folding marks makes "córdobas" match the lexicon's names, which include none.
     normalised = fold_marks(text).translate(_DASH_TRANSLATION)
     if casefold:
         normalised = normalised.casefold()
@@ -229,9 +227,7 @@ def _normalise(text: str, *, casefold: bool = True) -> str:
     return normalised
 
 
-# ---------------------------------------------------------------------------
 # Stage 2: tokenise
-# ---------------------------------------------------------------------------
 
 _TOKEN_RE = re.compile(r"[$€£¥₹₩%]|[0-9]+|[a-z]+", re.IGNORECASE)
 
@@ -260,9 +256,7 @@ def _erased_spans(normalised: str) -> list[str]:
     return erased
 
 
-# ---------------------------------------------------------------------------
 # Stage 3: classify
-# ---------------------------------------------------------------------------
 
 
 @dataclass(frozen=True)
@@ -407,9 +401,7 @@ def _classify(tokens: list[str]) -> _ClassifyOutcome:
     )
 
 
-# ---------------------------------------------------------------------------
 # Stage 4: assemble
-# ---------------------------------------------------------------------------
 
 
 @dataclass(frozen=True)
@@ -424,7 +416,7 @@ def _assemble(
 ) -> _Assembled | UnitNotResolved | UnitRequestUnsupported:
     """Assemble classified values. ``bound_roles`` resolve "beside" currencies.
 
-    Recipient/donor phrases bind to their fixed role.
+    Recipient/provider phrases bind to their fixed role.
     """
     if outcome.unsupported_reason is not None:
         return UnitRequestUnsupported(outcome.unsupported_reason)
@@ -515,7 +507,7 @@ def _assemble(
             # A year with a currency or "prices" implies constant prices.
             prices = "constant"
         else:
-            # A bare year carries time intent, so unit binding refuses it.
+            # A bare year includes time intent, so unit binding refuses it.
             return UnitNotResolved(
                 "a bare year names a time window, not a price basis; pair it "
                 "with a currency, a price-basis keyword, or the word "
@@ -531,15 +523,13 @@ def _assemble(
     return _Assembled(currency=currency, prices=prices, base_year=base_year)
 
 
-# ---------------------------------------------------------------------------
 # Stage 5: complete
-# ---------------------------------------------------------------------------
 
 
 def _currency_wire_value(currency: str | IdentityCurrencyRole) -> object:
     """The completed currency member as it belongs on the wire: an ISO code
     string as-is, or ``{"role": ...}`` for a role-bound currency -- the
-    shape ``dfo_spec_kit.identity``'s own ``_build_currency`` and
+    shape ``dfo_spec_kit.identity``'s ``_build_currency`` and
     ``search.models.IdentityCurrency`` both accept."""
     if isinstance(currency, IdentityCurrencyRole):
         return {"role": currency.role}
@@ -643,7 +633,7 @@ def bind_unit_text(
     Fixed-role currencies keep their named axis. Callers dispatch on ``.code`` and
     state a bound outcome's lexicon version with ``with_unit_lexicon_version``. Whatever
     ``policy.base_year`` raises propagates.
-    Applies no length cap; a caller exposing it to request bodies must enforce one.
+    Applies no length cap. A caller exposing it to request bodies must enforce one.
     """
     assembled = _parse(text, bound_roles=bound_roles)
     if not isinstance(assembled, _Assembled):
@@ -683,7 +673,7 @@ def unit_text_naming(text: str, currency: IdentityCurrency) -> str | None:
 
 def names_price_basis(text: str) -> bool:
     """Whether `text` names a price basis ("constant 2022 dollars", "in real terms"), read
-    with the binder's own lexicon. A dropped phrase that does is cleared by the unit token."""
+    with the binder's lexicon. A dropped phrase that does is cleared by the unit token."""
     return bool(_classify(_tokenise(_normalise(text))).price_bases)
 
 
@@ -691,7 +681,7 @@ def names_unit_request(text: str) -> bool:
     """Whether `bind_unit_text` binds `text` with no entity roles bound: it names a
     currency, a price basis, or a year beside a currency or "prices", and nothing the
     binder refuses (an unknown token, an ambiguous currency, a conflicting year or
-    basis). The raw-text door hands such a phrase on as the part's `unit_text`; any
+    basis). The raw-text door hands such a phrase on as the part's `unit_text`. Any
     other phrase stays a dropped phrase."""
     return isinstance(_parse(text, bound_roles=frozenset()), _Assembled)
 

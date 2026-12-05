@@ -1,8 +1,8 @@
 """Loads `examples.toml`, the example sentences a catalogue answer offers.
 
 Loading checks each line's shape: a template with exactly one `{place}` slot
-and no other braces, a StatVar, a `country/` default place, and an optional
-coverage role. Whether the StatVar has data anywhere is `presence`'s check,
+and no other braces, a `StatVar`, a `country/` default place, and an optional
+coverage role. Whether the `StatVar` has data anywhere is `presence`'s check,
 since it needs the origin catalogue and the coverage index.
 """
 
@@ -32,7 +32,7 @@ class ExamplesError(ValueError):
 @dataclass(frozen=True, slots=True)
 class Example:
     """One line of `examples.toml`. `id` is its position in the file. `role`
-    is the coverage role its place fills, set only for a StatVar the
+    is the coverage role its place fills, set only for a `StatVar` the
     coverage index holds."""
 
     id: int
@@ -49,7 +49,7 @@ class Example:
 @dataclass(frozen=True, slots=True)
 class ExampleSet:
     """The loaded lines and a digest of the file's bytes, which the job's
-    build key carries so an edited file rebuilds."""
+    build key includes so an edited file rebuilds."""
 
     examples: tuple[Example, ...]
     digest: str

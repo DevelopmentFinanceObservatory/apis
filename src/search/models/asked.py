@@ -53,7 +53,7 @@ MAX_ASKED_SETS = 8
 MAX_SET_MEMBERS = 1024
 
 # The warning codes about how the question was read that no identity re-read raises, which
-# a part's `asked` carries so a rebuilt part states them again (`PartAsked.warnings`): the
+# a part's `asked` includes so a rebuilt part states them again (`PartAsked.warnings`): the
 # part's own, and the response's query_qualifier_dropped for a phrase the question asked
 # that no part applied.
 type ReadingWarningCode = Literal[

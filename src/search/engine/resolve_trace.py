@@ -2,24 +2,24 @@
 back.
 
 `queue_resolve_trace` queues a trace named `search.resolve` whose Langfuse trace id is the
-request's own trace id (`dfo_platform.trace.get_trace_id`, 32 lowercase hex digits), the
-`trace_id` the `resolve` log line carries, so a grader fetches the trace by that id. The trace's
-one observation carries:
+request's trace id (`dfo_platform.trace.get_trace_id`, 32 lowercase hex digits), the
+`trace_id` the `resolve` log line includes, so a grader fetches the trace by that id. The trace's
+one observation includes:
 
 - input: the request's whole `input` as posted, in its JSON form without null members, every
-  string clipped to `QUERY_CHARS`. A raw_text request carries its `query`; a parsed request,
-  as MCP clients send, carries each part's `variable_text`, entities and time text, and
+  string clipped to `QUERY_CHARS`. A raw_text request includes its `query`; a parsed request,
+  as MCP clients send, includes each part's `variable_text`, entities and time text, and
   `raw_query` only when the client sent one.
 - output: `kind` (`resolution`, `catalogue` or `declined`, null when the request ended before
   its response), `status` (a resolution's status, a declined answer's reason) and `parts`, each
   part's `status` and up to `MAX_SPECS` `specs` in rank order (`part_specs`), each a `spec_id`
   and its `rendered_sentence` clipped to `DEFINITION_CHARS`. `error_code` is the
-  `ResolveRecord.error_code` the log line carries.
+  `ResolveRecord.error_code` the log line includes.
 - metadata: `surface`, the delivery surface of the request (`resolve_line`).
 
 Only a `website` or `mcp` request (`TRACED_SURFACES`) is traced. A Studio turn is traced by the
 harness, and `api`, `direct` and `unknown` requests are mostly crawlers and scripts. A
-`dataset_resubmit` request is never traced: its entries carry the original `raw_query` beside
+`dataset_resubmit` request is never traced: its entries include the original `raw_query` beside
 new text, so the trace would not say what was asked. Tracing is off unless `SEARCH_TRACE_ENABLED`
 is `1` or `true` and `LANGFUSE_PUBLIC_KEY` and `LANGFUSE_SECRET_KEY` are both set. The keys alone
 leave it off, since they also configure the eval dataset sync. `LANGFUSE_BASE_URL` (else
@@ -32,11 +32,11 @@ the host rejected from one it accepted.
 
 Delivery: the route's `resolve_line` calls `queue_resolve_trace` when the request ends, before it
 writes its log line. The payload goes to one worker thread, which records the span, flushes the
-client at once and reads the export's result. At most `PENDING_CAP` traces wait for the worker; a trace past the cap is
-dropped. The request then awaits its own export for up to `EXPORT_WAIT_S`
+client at once and reads the export's result. At most `PENDING_CAP` traces wait for the worker. A trace past the cap is
+dropped. The request then awaits its export for up to `EXPORT_WAIT_S`
 (`await_resolve_trace`) on the event loop, so other requests keep running. The service runs on
 Cloud Run with request-based CPU, so a thread left working after its request ends stalls until
-the next request; waiting inside the request exports the trace while the instance still has CPU.
+the next request. Waiting inside the request exports the trace while the instance still has CPU.
 A trace still exporting at the cap finishes later, and is lost if the instance dies first. A
 request being cancelled does not wait.
 
@@ -51,7 +51,7 @@ while tracing is off, `skipped` for a request not traced, `dropped` past the cap
 worker has shut down, `sent` when the exporter reported success, `timed_out` when the export
 outlasted the wait, `queued` when the request was cancelled before it could wait, and `failed`
 when building the trace raised or the exporter reported failure or raised. A failure is
-logged at WARNING by type name only, since a message could carry query text, and never reaches
+logged at WARNING by type name only, since a message could include query text, and never reaches
 the request.
 """
 
@@ -102,7 +102,7 @@ TRACED_SURFACES: Final = frozenset({"website", "mcp"})
 # Traces waiting for the worker, past which a trace is dropped, so a stalled export cannot hold
 # an unbounded number of payloads in memory.
 PENDING_CAP: Final = 100
-# How long a request waits for its own trace to export while it still has CPU.
+# How long a request waits for its trace to export while it still has CPU.
 EXPORT_WAIT_S: Final = 1.0
 # The OTLP exporter's deadline for one export, retries included, which bounds the export in
 # flight at shutdown.
@@ -197,7 +197,7 @@ async def await_resolve_trace(future: Future[TraceOutcome]) -> TraceOutcome:
     """Wait up to `EXPORT_WAIT_S` for a queued trace to export, without blocking the loop.
 
     Returns `sent` or `failed` from the export, `timed_out` when it outlasts the wait, in which
-    case the export carries on, or `dropped` for a trace the shutdown cancelled. A cancellation
+    case the export continues, or `dropped` for a trace the shutdown cancelled. A cancellation
     of the waiting task propagates and leaves the export running.
     """
     try:
@@ -307,7 +307,7 @@ class _ExportResults(SpanExporter):
         return result
 
     def pop(self, trace_id: str) -> SpanExportResult | None:
-        """The result of the export that carried `trace_id`, None when none did."""
+        """The result of the export that included `trace_id`, None when none did."""
         with self._lock:
             return self._results.pop(trace_id, None)
 
@@ -329,7 +329,7 @@ def _client() -> _Tracing:
     exporter wrapped in `_ExportResults`. Langfuse wires neither host, auth nor timeout into an
     exporter it is given, so this builds the endpoint (`LANGFUSE_OTEL_TRACES_EXPORT_PATH` included),
     headers (including `x-langfuse-ingestion-version: 4`), compression and request size limit its
-    default exporter sends. Compression comes from the SDK's own resolver, gzip unless
+    default exporter sends. Compression comes from the SDK's resolver, gzip unless
     `LANGFUSE_OTEL_COMPRESSION` or the OTLP compression variables say otherwise. A test posts
     through both to one local host and asserts the same path, headers (`Content-Encoding` among
     them) and request size limit (`LANGFUSE_OTEL_MAX_BATCH_SIZE_BYTES`), so a Langfuse upgrade that

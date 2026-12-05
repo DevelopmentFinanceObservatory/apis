@@ -252,7 +252,7 @@ def _case_file_datasets(langfuse: Langfuse) -> list[str]:
 
 
 def _archive_absent(langfuse: Langfuse, name: str, kept: set[str]) -> list[str]:
-    """Archive every active item of dataset ``name`` outside ``kept``; return their ids."""
+    """Archive every active item of dataset ``name`` outside ``kept``. Return their ids."""
     archived = []
     for item in langfuse.get_dataset(name).items:
         if item.id not in kept and item.status == DatasetStatus.ACTIVE:
@@ -270,7 +270,7 @@ def _known(case: Case) -> frozenset[str]:
 
 @dataclass
 class NightlyCase:
-    """One eligible case's run and check results; both stay None when its task raised."""
+    """One eligible case's run and check results. Both stay None when its task raised."""
 
     case: Case
     file: str
@@ -306,7 +306,7 @@ class NightlyCase:
         return judgements
 
     def trace_id(self) -> str | None:
-        """The trace id the modal sample's response carries, or None."""
+        """The trace id the modal sample's response includes, or None."""
         modal = self.run.modal if self.run is not None else None
         diagnostics = modal.body.get("diagnostics") if modal is not None else None
         trace_id = diagnostics.get("trace_id") if isinstance(diagnostics, dict) else None
@@ -424,7 +424,7 @@ def push_nightly(
         The experiment run name, shared by every case file's experiment.
 
     Raises:
-        UnknownCaseError: The run holds a case no case file holds.
+        UnknownCaseError: The run has a case no case file holds.
     """
     refs = {
         case.id: DatasetItemRef(
@@ -573,14 +573,14 @@ def _langfuse_at_fault(exc: BaseException) -> bool:
 
 
 class _InfraError(Exception):
-    """A read the run needs before any case failed on infrastructure; ``main`` exits 3."""
+    """A read the run needs before any case failed on infrastructure. ``main`` exits 3."""
 
 
 def _schema(url: str) -> tuple[Any, str]:
     """The search schema the app at ``url`` serves, and the commit its response names.
 
     The commit is ``unknown`` when the ``x-dfo-commit`` header is absent or empty, or when
-    it holds a comma, which a pushed run's revision cannot hold.
+    it has a comma, which a pushed run's revision cannot hold.
     """
     try:
         response = httpx.get(
@@ -739,7 +739,7 @@ def _nightly_with(
                 _sync(by_file, langfuse)
             except Exception as exc:
                 # The run goes on without Langfuse either way, so its record and summary are
-                # written; a sync error Langfuse is not at fault for is raised after them.
+                # written. A sync error Langfuse is not at fault for is raised after them.
                 langfuse = None
                 if _langfuse_at_fault(exc):
                     print(
@@ -795,7 +795,7 @@ def _nightly_with(
     if args.summary:
         args.summary.write_text(markdown, encoding="utf-8")
     if push_error is not None and os.environ.get("GITHUB_ACTIONS") == "true":
-        # The nightly's usual exit 1 would hide a failed push, so it gets its own annotation.
+        # The nightly's usual exit 1 would hide a failed push, so it gets its annotation.
         print(
             f"::warning::{_command_text(f'The nightly Langfuse push did not complete: {push_error}')}"
         )

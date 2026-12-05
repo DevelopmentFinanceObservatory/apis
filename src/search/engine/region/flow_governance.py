@@ -2,7 +2,7 @@
 
 Recall keeps families down to its relevance floor, so a flow family recalled for "GDP of
 Ethiopia" at 0.61 enters the pool beside the GDP families above it. Such a family governs
-the query only when it leads the ranking or its own recall score clears
+the query only when it leads the ranking or its recall score clears
 ``SEARCH_UNKNOWN_SCORE_THRESHOLD`` (`governs`). The pass reads it to decide whether a
 role-bearing shape outranks the subject-only ones (`phase_rank_bind._role_bearing_outranks`),
 and the raw-text door to decide whether an organisation can be a party to the measure's

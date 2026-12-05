@@ -2,7 +2,7 @@
 as the composite it serves.
 
 A composite identity binds a declared composite provenance (`code_index.composites`): the
-provider-inclusive total of a donor's bilateral flows and its imputed multilateral share
+provider-inclusive total of a provider's bilateral flows and its imputed multilateral share
 (stacked), or the OECD headline, net flows to 2017 and grant equivalents from 2018 (spliced).
 The Datasets mint composes its frame from one read per component, keeping the years a stacked
 composite serves for the frame's places (`materialise.composite.stacked_years`). Search states
@@ -14,10 +14,10 @@ before Search states it.
 
 `CompositeMint` mints a Search answer's Spec as the composite (`spec_build.build_spec(composite=)`)
 over the table identity's arguments (`code_index.composites.table_identity`): its identity and
-spec_id, its coverage over the composite's years, its headline, its open role axes, its StatVar
+spec_id, its coverage over the composite's years, its headline, its open role axes, its `StatVar`
 counts, its provenance facet naming the composite, its download facts (`composite_download`), and
 one `Component` per component with the years it serves. The table identity's observation preview
-reads one table, so the minted Spec carries none. The engine reads the composite's preview per
+reads one table, so the minted Spec includes none. The engine reads the composite's preview per
 component and composes it (`compose_observations`, `search.engine.region.composite_answer`). One
 method derives each field.
 """
@@ -108,11 +108,11 @@ _NO_POINTS: ObservationsOmissionReason = "observations_no_points"
 
 @dataclass(frozen=True, slots=True)
 class YearCounts:
-    """How many series of one identity's family hold each year it asks for, a year none
+    """How many series of one identity's family have each year it asks for, a year none
     holds counted zero, and, for a `latest` window, the year a read of it elects (None when
-    no series holds a year). `settled` when the index decides the family, the window falls
-    within the snapshot's years and the snapshot holds a row of each of the family's
-    StatVars, so a year counted zero is one no series holds; otherwise an empty count may
+    no series has a year). `settled` when the index decides the family, the window falls
+    within the snapshot's years and the snapshot has a row of each of the family's
+    statistical variables, so a year counted zero is one no series holds; otherwise an empty count may
     only be the snapshot not knowing."""
 
     counts: Mapping[int, int]
@@ -129,7 +129,7 @@ def component_years(identity: Mapping[str, object], *, facts: ScopeFacts) -> Yea
     """The series of the family `identity` reads (`code_index.members.index_family`) under
     the places its entities bind, counted per year of its window in `facts`' coverage
     snapshot: every year of a range, clipped to the years the snapshot represents, and every
-    year up to its build year for an `all` or `latest` window, less the held-back years its
+    year up to its build year for an `all` or `latest` window, less the excluded years its
     window does not opt in to (`window_include`), as a mint of it cuts them. A `latest`
     window also elects the year a read of it serves (`series_coverage.index.elected_year`).
     Empty for a family
@@ -171,10 +171,10 @@ def _counted_years(identity: Mapping[str, object], *, facts: ScopeFacts) -> Year
 def donor_years(
     identity: Mapping[str, object], *, facts: ScopeFacts
 ) -> Mapping[str, frozenset[int]]:
-    """The years of its window in which each donor `identity` names holds a series of the
-    family it reads, as `component_years` counts them, by donor, from one scan of the
+    """The years of its window in which each provider `identity` names has a series of the
+    family it reads, as `component_years` counts them, by provider, from one scan of the
     family's rows in `facts`' coverage snapshot, under the provenances `identity` pins
-    within the caller's source scope where it pins any (`_pinned_reads`). A donor holding
+    within the caller's source scope where it pins any (`_pinned_reads`). A provider with
     no series is absent. Read once per identity and source scope for one `facts`."""
     key = "donor_years:" + json.dumps(identity, sort_keys=True, separators=(",", ":"))
     return facts.remembered(key, lambda: _donor_years(identity, facts=facts))
@@ -260,7 +260,7 @@ def excluded_component(ref: str, index: CodeIndex, excluded: frozenset[str]) -> 
     whose members (`source_scope.read_provenances`) is in `excluded`, the member provenances
     a part's source mentions exclude (`PartFacts.excluded`), None when none is or `ref`
     names no composite. Every component is required, so a composite reading an excluded
-    table is not offered. Each component reads with no source scope but its own pin
+    table is not offered. Each component reads with no source scope but its pin
     (`served_components`), which would bring the excluded table back."""
     declaration = index.composite(ref) if excluded else None
     if declaration is None:
@@ -279,7 +279,7 @@ def composite_exclusions(excluded: frozenset[str], index: CodeIndex) -> list[str
     """The provenances of `excluded` that are members of a component table of a composite
     `index` serves, sorted. These are all that `excluded_component` reads of a part's
     exclusions, so a dataset_resubmit entry echoing them
-    (`ResubmitIdentityEntry.excluded_sources`) withholds what the part's own search
+    (`ResubmitIdentityEntry.excluded_sources`) withholds what the part's search
     withheld."""
     components = {
         member
@@ -296,7 +296,7 @@ def excluded_availability(ref: str, facts: ScopeFacts) -> OptionAvailability | N
     exclude one of its component tables (`excluded_component`, `PartFacts.excluded`):
     unavailable, `source_excluded`, with `source` naming the table. None when they exclude
     none. The provider and measure-basis rules read it before any coverage, so the option is
-    withheld with no window, even where the part holds it."""
+    withheld with no window, even where the part contains it."""
     source = excluded_component(ref, facts.index, facts.part.excluded)
     if source is None:
         return None
@@ -308,7 +308,7 @@ def excluded_availability(ref: str, facts: ScopeFacts) -> OptionAvailability | N
 @dataclass(frozen=True, slots=True)
 class ServedComponent:
     """One component, the series its family holds per year under the part's places, the
-    years it serves in the composite, all within its recipe's periods, and the StatVars a
+    years it serves in the composite, all within its recipe's periods, and the statistical variables a
     mint of it serves (None when the index does not settle them). `elected` is the year a
     composite under a `latest` window elects, the latest year any of its components serves,
     and None for any other window."""
@@ -333,19 +333,19 @@ def served_components(
     """Each component of composite `identity` with the years it serves, as the mint composes
     them (`materialise.composite`). A stacked composite's years follow the mint's rule
     (`stacked_years`) over the coverage snapshot: every component's table covers them, and
-    every component that reads a missing row as unknown holds a series in them under some of
+    every component that reads a missing row as unknown has a series in them under some of
     its places. The mint reads those held years from its rows, so it can serve a year
-    before the snapshot holds it. Every component reads with no source scope but the
+    before the snapshot contains it. Every component reads with no source scope but the
     provenances its identity pins (`origin_catalogue.pinned_reads`), whatever scope the caller reads under,
     so a part's scope build and its composite answer
     (`region.composite_answer.composite_served`) read the tables the mint reads. In them, a
-    component serves the years it holds a series in, and a zero-filling one
-    (`ComponentRecipe.zero_absent`) every year any component holds one in, since its zero
+    component serves the years it has a series in, and a zero-filling one
+    (`ComponentRecipe.zero_absent`) every year any component has one in, since its zero
     rows fill the cells it lacks. A spliced component serves the years it holds within its
     recipe's periods, so under a `latest` window, which its identity passes unclipped
     (`code_index.composites.component_identities`), it serves no year after its period
     ends. Under a `latest` window either kind elects the latest year any component serves
-    (`ServedComponent.elected`), and a member holding no data in that year serves nothing.
+    (`ServedComponent.elected`), and a member with no data in that year serves nothing.
     Raises `code_index.composites.CompositeNotServable` as
     `component_identities` does, and `ValueError` for an identity that binds no
     composite."""
@@ -397,7 +397,7 @@ def _read_years(component: ComponentIdentity, *, facts: ScopeFacts) -> Component
 
 
 def _members(component: ComponentIdentity) -> frozenset[str] | None:
-    """The StatVars a Datasets mint of `component` serves (`bound_values.served_members`)."""
+    """The statistical variables a Datasets mint of `component` serves (`bound_values.served_members`)."""
     return served_members(BaseIdentity.model_validate(component.identity))
 
 
@@ -413,14 +413,14 @@ def _declaration(index: CodeIndex, identity: Mapping[str, object]) -> CompositeD
 def compose_observations(
     served: Sequence[ServedComponent], reads: Sequence[SpecObservations | None]
 ) -> SpecObservations:
-    """The composite's observation preview, composed from each component's own preview as
+    """The composite's observation preview, composed from each component's preview as
     the mint composes its frame (`materialise.composite`).
 
-    `reads` holds each component's preview in `served`'s order, None for a component with
+    `reads` has each component's preview in `served`'s order, None for a component with
     no read (one serving no year, no definite answer, a failed resolve, or one past the
     deadline). Each component's preview reads rows in its preview years alone
     (`component_preview`), so its series, points and counts stand as they are: each keeps
-    its own StatVar, and the composite's `total_obs` sums the components'. No zero rows are
+    its `StatVar`, and the composite's `total_obs` sums the components'. No zero rows are
     written for a zero-filling stacked component, since the composite's coverage counts
     none. `truncated` is true when a component preview holding a series was, and `order`
     is those previews' when they agree, else None. It serves a continuation
@@ -429,8 +429,8 @@ def compose_observations(
     when a read is lost and no other states one.
 
     With no series, the preview is omitted: `observations_no_points` when every component
-    serving a year read and found no point in the years it serves; else the first omission
-    (in component order) of another reason a component's preview carries; else, when a
+    serving a year read and did not find any point in the years it serves. Else the first omission
+    (in component order) of another reason a component's preview includes; else, when a
     component serving a year has no read, `observations_probe_failed`. A component
     previewing no year (`ServedComponent.preview_years`) is not read, so it bears on none of
     these."""
@@ -502,7 +502,7 @@ def component_preview(item: ServedComponent) -> tuple[dict[str, object], frozens
 
 
 def _composite_omission(reads: Sequence[SpecObservations | None]) -> SpecObservations:
-    """Why a composite whose components serving a year, read as `reads`, kept no series
+    """Why a composite whose components serving a year, read as `reads`, did not keep any series
     shows none (`compose_observations`)."""
     if all(
         read is not None and (read.omitted is None or read.omitted.reason == _NO_POINTS)
@@ -551,9 +551,9 @@ class CompositeMint:
     one.
 
     Each method returns the value of one field the composite states in place of the table
-    identity's answer (`code_index.composites.table_identity`), from that answer's own value
+    identity's answer (`code_index.composites.table_identity`), from that answer's value
     where the field derives from it. Every other field, the slots and entities among them, is
-    the table identity's: the composite reads the same StatVars and places."""
+    the table identity's: the composite reads the same statistical variables and places."""
 
     identity: BaseIdentity
     spec_id: str
@@ -581,7 +581,7 @@ class CompositeMint:
         identity the component's preview resolves hashes to the read's, both with their
         population roles open (`component_spec_id`, `resolved_spec_id`), window included, and
         the component reads within the same populations (`read_populations`). Empty where the
-        answer made no read of its own. A component the hash does not settle is none of
+        answer did not make any separate read. A component the hash does not settle is none of
         them. Hashed once per mint, where `spec_build.build_spec` mints it, off the event
         loop."""
         if self.read is None:
@@ -623,7 +623,7 @@ class CompositeMint:
 
     def parties(self, axis: RoleAxis) -> list[str] | None:
         """The members on `axis` of the series every component writes in the years it
-        serves, each read under its own places (`_served_parties`), without the totals
+        serves, each read under its places (`_served_parties`), without the totals
         `party_split` leaves out: its parties and residual members, as the frame holds
         them, sorted by ref as a table answer's scope is. These are the members of the scope
         `open_axes` states. None where the snapshot cannot list some serving component's
@@ -653,8 +653,8 @@ class CompositeMint:
 
     @cached_property
     def _role_names(self) -> dict[str, str]:
-        """The roles the components' StatVars declare by axis, as the coverage snapshot
-        names them (`CoverageIndex.role_names`), from the first served StatVar it names.
+        """The roles the components' statistical variables declare by axis, as the coverage snapshot
+        names them (`CoverageIndex.role_names`), from the first served `StatVar` it names.
         Empty where it names none."""
         names = self.facts.coverage.index.role_names
         for item in self.served:
@@ -689,7 +689,7 @@ class CompositeMint:
         stacked composite's imputed line can hold recipients its bilateral line lacks, which
         the table identity's answer, reading the bilateral table alone, leaves out. A
         member the answer listed keeps its label and type, and one only another component
-        holds is labelled from the code index. Both stand where the answer leaves no axis
+        holds is labelled from the code index. Both stand where the answer does not leave any axis
         open, and where the snapshot cannot list the parties, which `parties` logs, since
         the answer then counts the table identity's parties alone."""
         if (scope is None and not facts) or self._held_parties is None:
@@ -714,7 +714,7 @@ class CompositeMint:
         return scope.model_copy(update={"members": members}), counted
 
     def stat_vars(self, stated: ResolvedStatVars) -> ResolvedStatVars:
-        """`stated`, the table identity's StatVar counts, over every component (`_stat_vars`)."""
+        """`stated`, the table identity's `StatVar` counts, over every component (`_stat_vars`)."""
         with self._reading():
             return _stat_vars(self.served, stated, self.declaration, facts=self.facts)
 
@@ -831,7 +831,7 @@ class CompositeMint:
 
 def _lists_parties(item: ServedComponent, coverage: CoverageIndex) -> bool:
     """Whether the snapshot lists the parties of the series `item` writes: it settles its
-    members and holds a row of each (`CoverageIndex.covers`), as `composite_download`
+    members and has a row of each (`CoverageIndex.covers`), as `composite_download`
     counts rows only there."""
     return item.members is not None and all(coverage.covers(sv) for sv in item.members)
 
@@ -839,8 +839,8 @@ def _lists_parties(item: ServedComponent, coverage: CoverageIndex) -> bool:
 def _served_parties(
     served: Sequence[ServedComponent], coverage: CoverageIndex
 ) -> dict[Role, frozenset[str]]:
-    """The donors and recipients of the series each of `served` writes in the years it
-    serves (`_served_series`), as the mint's frame holds them, for components whose parties
+    """The providers and recipients of the series each of `served` writes in the years it
+    serves (`_served_series`), as the mint's frame contains them, for components whose parties
     the snapshot lists (`_lists_parties`)."""
     parties: dict[Role, set[str]] = {"recipient": set(), "donor": set()}
     for item in served:
@@ -882,7 +882,7 @@ def _window_binding(window: TimeWindow) -> BindingValue:
 
 def composite_components(identity: BaseIdentity, *, facts: ScopeFacts) -> list[Component] | None:
     """The components of composite `identity` (`CompiledScope.components`), each with its
-    role, the table it reads, the years it serves and its own identity; None for an identity
+    role, the table it reads, the years it serves and its identity; None for an identity
     that binds no composite. Raises `code_index.composites.CompositeNotServable` as
     `component_identities` does."""
     document = identity.model_dump(mode="json", exclude_none=True)
@@ -907,7 +907,7 @@ def _components(served: Sequence[ServedComponent]) -> list[Component]:
 def _with_data(
     item: ServedComponent, bound: BoundRoles, coverage: CoverageIndex, years: Iterable[int]
 ) -> frozenset[str]:
-    """The StatVars of `item` holding a series under `bound` in one of `years`, read under
+    """The statistical variables of `item` holding a series under `bound` in one of `years`, read under
     the provenances its identity pins alone (`materialise.composite.component_reads`)."""
     held = sorted(set(years))
     if item.members is None or not held:
@@ -933,10 +933,10 @@ def _stat_vars(
     *,
     facts: ScopeFacts,
 ) -> ResolvedStatVars:
-    """`stated`, the table identity's StatVar counts, counted over every component of the
-    composite `declaration`. The member count is the StatVars holding a series under their
-    component's own places (`_bound`) in the years it serves, the served count sums the
-    StatVars a mint of each component serves (None where the index does not settle some
+    """`stated`, the table identity's `StatVar` counts, counted over every component of the
+    composite `declaration`. The member count is the statistical variables holding a series under their
+    component's places (`_bound`) in the years it serves, the served count sums the
+    statistical variables a mint of each component serves (None where the index does not settle some
     component's members), the served date
     range spans the years the components serve, and `sums_components` states whether a
     groupby sum adds the components (`code_index.composites.components_sum`), the rule the
@@ -975,9 +975,9 @@ def composite_download(
     Each component writes its members' series-years in the years it serves
     (`ServedComponent.served`, within its recipe's periods). A zero-filling component
     (`ComponentRecipe.zero_absent`) writes, for each member a mint of it serves, one row per
-    cell, a (recipient, donor, year), that some component's series fills in the years it
-    serves, its own rows and its zero rows alike. Series count the distinct (StatVar,
-    recipient, donor) keys written, zero-filled ones included. The window spans the years
+    cell, a (recipient, provider, year), that some component's series fills in the years it
+    serves, its rows and its zero rows alike. Series count the distinct (`StatVar`,
+    recipient, provider) keys written, zero-filled ones included. The window spans the years
     written. The licence is the one every component table's source-index entry names, else
     None.
 
@@ -989,11 +989,11 @@ def composite_download(
     nothing whatever its members. `rows`, `series` and `window` are None where some other
     component has members not settled in memory
     (`ServedComponent.members`), as for a family of `observationAbout` members, whose rows
-    only facet metadata counts, and where the coverage snapshot holds no row of some member
+    only facet metadata counts, and where the coverage snapshot has no row of some member
     (`CoverageIndex.covers`) of a component that writes its members' own rows, as
     `download._coverage_extent` returns None for a plan reading one, since the count would
     leave that member's rows out. A zero-filling component's members count one row per cell
-    whether or not the snapshot holds them. None for a `latest` window, which no mint of a
+    whether or not the snapshot contains them. None for a `latest` window, which no mint of a
     composite serves."""
     if identity.requested_window.kind == "latest":
         return None
@@ -1082,10 +1082,10 @@ def _headline(
     facts: ScopeFacts,
 ) -> Headline | None:
     """The composite's headline: the latest year any component serves, counted over the
-    rows of every component serving it, each under its own places and the provenances it
+    rows of every component serving it, each under its places and the provenances it
     pins (`_headline_year`), with the same counts for it and the two years before it among
     those the composite serves. A
-    component reads its own places, so one that binds its destinations to a population
+    component reads its places, so one that binds its destinations to a population
     (`ComponentIdentity.populations`) counts that population alone. The named window is
     `stated`'s, the request's. None when no component serves a year or settles its
     members."""
@@ -1139,12 +1139,12 @@ of one key read their series together."""
 def _headline_year(
     coverage: CoverageIndex, reads: Mapping[_ReadKey, set[str]], year: int
 ) -> HeadlineYear | None:
-    """The counts of `year` over `reads`, the StatVars of the components serving it grouped
+    """The counts of `year` over `reads`, the statistical variables of the components serving it grouped
     by the places they bind and the provenances they pin (`_ReadKey`), each group read under
     its pins alone (`origin_catalogue.pinned_reads`). That is `CoverageIndex.headline` of one
     group, or across several the summed observations and series of each group's, whose
-    StatVars differ, and the distinct parties on each role across all of their series in the
-    year. None when no row holds `year`."""
+    statistical variables differ, and the distinct parties on each role across all of their series in the
+    year. None when no row has `year`."""
     found: list[
         tuple[CoverageHeadline, BoundRoles, frozenset[str] | None, frozenset[str], list[str]]
     ] = []
@@ -1186,9 +1186,9 @@ def _distinct_parties(
     reads: Sequence[tuple[BoundRoles, frozenset[str] | None, frozenset[str], list[str]]],
     year: int,
 ) -> dict[Role, int]:
-    """The distinct donors and recipients of the series `reads` hold in `year`, each read
-    under its own bound, pins (`origin_catalogue.pinned_reads`) and opt-in, by coverage
-    role; a role no series carries a party on is left out."""
+    """The distinct providers and recipients of the series `reads` hold in `year`, each read
+    under its bound, pins (`origin_catalogue.pinned_reads`) and opt-in, by coverage
+    role. A role no series includes a party on is left out."""
     parties: dict[Role, set[str]] = {"recipient": set(), "donor": set()}
     for bound, pins, include, variables in reads:
         with pinned_reads(pins):

@@ -16,9 +16,7 @@ from .coverage import Headline
 from .grammar import DataCommonsRef, ProvenanceRef, SourceRef
 from .vocab import EntityRoleKey, ObservationsOmissionReason, PartyKind, PreviewOrder
 
-# ---------------------------------------------------------------------------
 # SpecObservations: the observation values behind a Spec's coverage
-# ---------------------------------------------------------------------------
 
 
 class ObservationPoint(StrictModel):
@@ -35,9 +33,9 @@ class ObservationPoint(StrictModel):
 
     @model_serializer(mode="wrap")
     def _serialize(self, handler: SerializerFunctionWrapHandler):
-        # Unannotated on purpose. Pydantic publishes a wrap serializer's return annotation as
-        # the model's serialization schema, and `dict[str, Any]` reads as an open object.
-        # Null marks a reported observation point without a measurement. Both serializers
+        # Unannotated on purpose. Pydantic publishes a wrap serialiser's return annotation as
+        # the model's serialisation schema, and `dict[str, Any]` reads as an open object.
+        # Null marks a reported observation point without a measurement. Both serialisers
         # use exclude_none, so restore it to preserve series length and gaps.
         data = handler(self)
         if "value" not in data:
@@ -247,16 +245,16 @@ class ObservationSeries(StrictModel):
             "currency; absent on a series served in its native facet"
         ),
     )
-    # Whether a point the series serves carries a measurement method classed estimated
+    # Whether a point the series serves includes a measurement method classed estimated
     # (`materialise.member_folds.status_of`), as the estimates continuing a reported series
     # past its last period do. The part states it in a `modelled_values` departure
     # (`engine.departures`), so it reaches the wire there alone, and a series read back from
-    # the cache does not hold it. Equality compares the wire state (`__eq__`).
+    # the cache does not contain it. Equality compares the wire state (`__eq__`).
     _holds_estimates: bool = PrivateAttr(default=False)
 
     @property
     def holds_estimates(self) -> bool:
-        """Whether a served point carries a method classed estimated."""
+        """Whether a served point includes a method classed estimated."""
         return self._holds_estimates
 
     def stating_estimates(self, held: bool) -> ObservationSeries:
@@ -267,7 +265,7 @@ class ObservationSeries(StrictModel):
 
     def __eq__(self, other: object) -> bool:
         """Equal when the wire state is: `holds_estimates` is an input to the part's
-        departures, which a cached response carries already written."""
+        departures, which a cached response includes already written."""
         if not isinstance(other, ObservationSeries):
             return NotImplemented
         return self.__dict__ == other.__dict__
@@ -375,7 +373,7 @@ class ObservationsOmission(StrictModel):
 class ServedLatest:
     """The year of the one period a `latest` preview served, with the series holding it and
     each graph role's distinct dcids among them (`read_plan.served_latest`). `served` keys
-    every series the preview served by StatVar and role tuple, and `read` every series it
+    every series the preview served by `StatVar` and role tuple, and `read` every series it
     read and succeeded on, None for every series its plan selects. The headline's
     `missing_year` counts the index's series against them
     (`series_coverage.index.LatestRead`): a series outside `read` keeps the index's dating."""
@@ -462,8 +460,8 @@ class SpecObservations(StrictModel):
     _continued: bool | None = PrivateAttr(default=None)
     # The period a role-bearing `latest` preview served and the series serving it
     # (`ServedLatest`), None otherwise. The answer restates its headline from it
-    # (`fetch._restated_headline`) where the plan's no longer describes the read, as a mint
-    # of the Spec serves that period; it reaches the wire there alone.
+    # (`fetch._restated_headline`) when the read differs from the plan, as a mint
+    # of the Spec serves that period. It reaches the wire there alone.
     _served_latest: ServedLatest | None = PrivateAttr(default=None)
     # The headline the answer states once the read departs from its plan's
     # (`fetch._restated_headline`):
@@ -507,7 +505,7 @@ class SpecObservations(StrictModel):
 
     def __eq__(self, other: object) -> bool:
         """Equal when the wire state is equal, since `continued` is an input to the part's
-        departures, which a cached response carries already written."""
+        departures, which a cached response includes already written."""
         if not isinstance(other, SpecObservations):
             return NotImplemented
         return self.__dict__ == other.__dict__

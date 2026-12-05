@@ -84,7 +84,7 @@ class ObservationSettings(BaseSettings):
     # Total points allowed in full before every series is truncated to obs_preview_points.
     obs_inline_max: int = 2000
 
-    # Display cap on role-bearing (StatVar, role tuple) series. SDMX row and byte caps
+    # Display cap on role-bearing (`StatVar`, role tuple) series. SDMX row and byte caps
     # separately bound the fetch.
     role_bulk_series_max: int = 20
 
@@ -166,8 +166,7 @@ def _dataset_citation(
 def provenance_ref(dcid: str, labels: Mapping[str, str]) -> ProvenanceRef | None:
     """The provenance ref for `dcid`, with the catalogue row's name, source and Data Commons.
     A declared dataset with member provenances, which an answer cites by its id, takes the
-    name, source and Data Commons `_dataset_citation` gives it, whatever its member count. Any
-    other provenance the catalogue does not list takes its name from `labels`, which holds
+    name, source and Data Commons `_dataset_citation` gives it, whatever its member count. A provenance absent from the catalogue takes its name from `labels`, which supplies
     what `materialise.provenance_doc.provenance_names` gives it, and has no source or Data
     Commons. `None` when neither names it."""
     row = current_catalogue().provenance(dcid)
@@ -193,9 +192,8 @@ def provenance_refs(dcids: Sequence[str], labels: Mapping[str, str]) -> list[Pro
 def provenance_facet_ref(dcid: str, labels: Mapping[str, str]) -> SeriesFacetRef:
     """A series' provenance-axis facet ref for `dcid`, with the catalogue row's members and the
     route of its document. A declared dataset with member provenances takes the name, source
-    and Data Commons `_dataset_citation` gives it, as its `provenance_ref` does. A provenance
-    the catalogue does not list takes its name from `labels`, if any. A declared composite
-    (`code_index.composites`), which neither the graph nor the catalogue holds, takes its
+    and Data Commons `_dataset_citation` gives it, as its `provenance_ref` does. A provenance absent from the catalogue takes its name from `labels`, if any. A declared composite
+    (`code_index.composites`), which neither the graph nor the catalogue contains, takes its
     bundle name (`composite_facet_ref`) and no document route."""
     composite = DECLARED_COMPOSITES.get(dcid)
     if composite is not None:
@@ -223,9 +221,9 @@ def composite_facet_ref(composite: CompositeDeclaration, *, index: CodeIndex) ->
     """The provenance-axis facet ref of a declared composite, which neither the graph nor the
     catalogue holds: its bundle name in `index` (`composite_bundle_label`), which reads apart
     from a component table of the same label, and the source and Data Commons its component tables'
-    catalogue rows give when every row names the same one. A component table the catalogue
+    catalogue rows give when every row identifies the same one. A component table the catalogue
     does not list, or rows that name different sources or Data Commons, leave that field out.
-    It carries no document route, since the Graph API documents each component table and no
+    It has no document route, since the Graph API documents each component table and no
     composite."""
     label = composite_bundle_label(index, composite)
     rows = [current_catalogue().provenance(recipe.dataset) for recipe in composite.components]
@@ -262,7 +260,7 @@ def series_rank(key: SeriesKey, latest: tuple[str, float | None] | None) -> Seri
 
 def role_bulk_order(*, rows: int, converts_to_role_currency: bool) -> PreviewOrder:
     """`ranked` when a role-bearing bulk read of `rows` rows fits `role_bulk_rank_max_rows`,
-    else `fixed`. A conversion into each entity's own currency is always `fixed`, since its
+    else `fixed`. A conversion into each entity's currency is always `fixed`, since its
     values are in different currencies and do not compare."""
     if converts_to_role_currency or rows > observation_settings().role_bulk_rank_max_rows:
         return "fixed"
@@ -270,14 +268,14 @@ def role_bulk_order(*, rows: int, converts_to_role_currency: bool) -> PreviewOrd
 
 
 def member_year_order(years: Mapping[str, int | None]) -> list[str]:
-    """The StatVars of `years` newest year first, undated last, then by dcid."""
+    """The statistical variables of `years` newest year first, undated last, then by dcid."""
     return sorted(years, key=lambda sv: (years[sv] is None, -(years[sv] or 0), sv))
 
 
 def fixed_selection[T](columns: Sequence[Sequence[T]], limit: int) -> list[T]:
     """The first `limit` items of `columns` taken round-robin (the first item of each
-    column in column order, then the second of each, and so on). Columns are StatVars in
-    `member_year_order`, each holding its series in identity order, so one StatVar cannot
+    column in column order, then the second of each, and so on). Columns are statistical variables in
+    `member_year_order`, each holding its series in identity order, so one `StatVar` cannot
     fill the preview while others have series."""
     picked: list[T] = []
     depth = 0
@@ -293,7 +291,7 @@ def member_row_label(
     """Label a row from its member constraint values, sorted by property dcid.
 
     Use graph labels when available. Members without constraints keep their resolved
-    StatVar label. No graph read occurs here.
+    `StatVar` label. No graph read occurs here.
     """
     if not constraints:
         return labels.get(sv)
@@ -371,7 +369,7 @@ def preview_mode(
         places_defaulted: the answer names no place and reads a defaulted place set of more
             than one place, which is never the worldwide total alone. Read only for a standard
             answer.
-        bound_pairs: the answer's StatVars times every combination of the entities it binds
+        bound_pairs: the answer's statistical variables times every combination of the entities it binds
             on its roles. Read only for a role-bearing answer.
         series_count: the series the answer holds in the years it reads. Called at most once,
             and only when the flags and `bound_pairs` leave the mode open, so a costly count is
@@ -392,7 +390,7 @@ def preview_mode(
     return PreviewMode.PER_SERIES
 
 
-# Pair-count and elected-mode dispatch-item caps apply before any fetch. The omission carries
+# Pair-count and elected-mode dispatch-item caps apply before any fetch. The omission includes
 # the crossed count and limit.
 OBSERVATIONS_PREVIEW_TOO_LARGE = "observations_preview_too_large"
 # A scope-defaulted bulk preview cannot honour a requested window because it returns one
@@ -400,7 +398,7 @@ OBSERVATIONS_PREVIEW_TOO_LARGE = "observations_preview_too_large"
 OBSERVATIONS_WINDOWED_SCOPE_UNSUPPORTED = "observations_windowed_scope_unsupported"
 # The Datasets observations door omits the bulk preview of a converted version. The live
 # preview converts its bulk reads (`region.observations.bulk_conversion`) and uses this code
-# only for StatVars that conversion left out: a warning naming them, or an omission when none
+# only for statistical variables that conversion left out: a warning naming them, or an omission when none
 # converted. Windowed scope-defaulted previews use OBSERVATIONS_WINDOWED_SCOPE_UNSUPPORTED
 # first.
 OBSERVATIONS_CONVERTED_SCOPE_UNSUPPORTED = "observations_converted_scope_unsupported"
@@ -493,7 +491,7 @@ class SeriesRead:
     before any row limit, so a series holding fewer points than that is cut. `facets` maps
     each facet axis the series' facet declares (`provenance`, `measurementMethod`, `unit`) to
     its ref. `conversion` describes a converted series, whose facet `unit` is the native unit
-    the rows converted from. `holds_estimates` is whether a point's own method is classed
+    the rows converted from. `holds_estimates` is whether a point's method is classed
     estimated (`materialise.member_folds.status_of`), as a continuation's points are, while
     `facets` states the facet the series was elected by. `reporting_organisation` is the
     member provenance that reported every point of a declared dataset's series
@@ -510,7 +508,7 @@ class SeriesRead:
 
 def shared_reporter(cells: Iterable[object]) -> str | None:
     """The member provenance a series' rows name in their `reporting_organisation` cells
-    (`materialise.columnar.dataset_cells`) when every row names the same one, else `None`:
+    (`materialise.columnar.dataset_cells`) when every row identifies the same one, else `None`:
     for a plain table's rows, which name none, and for a series several members report."""
     reporters = set(cells)
     if len(reporters) != 1:
@@ -570,7 +568,7 @@ def _read_labels(
     member_constraints: Mapping[str, Mapping[str, str]],
     target_currency_ref: str | None = None,
 ) -> dict[str, str]:
-    """Every label `reads` show: role entities, StatVars, method and unit refs, member
+    """Every label `reads` show: role entities, statistical variables, method and unit refs, member
     constraint values and the target currency in one batch, no batch when nothing needs a
     label, and each provenance's name (`materialise.provenance_doc.provenance_names`). A
     failed provenance name read, which that function logs, leaves the provenances the
@@ -628,14 +626,14 @@ def _series(
     member_constraints: Mapping[str, Mapping[str, str]],
     target_currency_ref: str | None = None,
 ) -> ObservationSeries:
-    """One wire series for `read`, showing `points`. Each entity on a flow role carries the
+    """One wire series for `read`, showing `points`. Each entity on a flow role includes the
     party kind `index` lists for it in the series' provenance, or in every dataset for a
     series whose facet names none (`materialise.enrichment.read_party_kinds`).
-    Its axes are its StatVar's `member_constraints`, each value labelled from `labels`, else by
-    its humanised dcid (`_humanize_ref`), as the StatVar's row label names it. A converted
+    Its axes are its `StatVar`'s `member_constraints`, each value labelled from `labels`, else by
+    its humanised dcid (`_humanize_ref`), as the `StatVar`'s row label names it. A converted
     series reports the target currency as its unit when there is one, and no unit otherwise.
     It holds estimates when `read` does (`ObservationSeries.holds_estimates`), and its
-    provenance facet names the member that reported it when `read` does
+    provenance facet identifies the member that reported it when `read` does
     (`SeriesFacetRef.reporting_organisation`)."""
     sv, role_tuple = key
     constraints = member_constraints.get(sv, {})
@@ -688,7 +686,7 @@ def _latest_point(points: Sequence[tuple[str, float | None]]) -> tuple[str, floa
 
 
 def wire_series_key(series: ObservationSeries) -> SeriesKey:
-    """The identity of wire `series`: its StatVar and its `(role, dcid)` entities in order."""
+    """The identity of wire `series`: its `StatVar` and its `(role, dcid)` entities in order."""
     return series.stat_var.ref, tuple((entity.role, entity.ref) for entity in series.entities)
 
 
@@ -719,9 +717,9 @@ def assemble_per_series(
 ) -> SpecObservations:
     """The per-series preview (`PreviewMode.PER_SERIES`) of `reads`.
 
-    Each read becomes one series, labelled from one `label_source` batch: its StatVar by
+    Each read becomes one series, labelled from one `label_source` batch: its `StatVar` by
     `member_row_label` over `member_constraints[stat_var]`, its role entities, and its facet
-    and source refs. Each origin and destination entity carries the party kind `index` lists
+    and source refs. Each origin and destination entity includes the party kind `index` lists
     for it (`_series`). A converted read shows `target_currency_ref` (the `CurrencyUnit` a
     currency request converts to, `currency_unit_ref`) as its unit, or no unit for a role
     currency. Series sort by `series_rank` within groups of one unit (`ranked_series`).
@@ -770,7 +768,7 @@ def role_bulk_selection(
     `series_rank` order.
 
     `ranked` shows the first keys by `series_rank`. `fixed` shows `fixed_selection` over
-    each StatVar's keys in identity order, StatVars in `member_year_order` by the year of
+    each `StatVar`'s keys in identity order, statistical variables in `member_year_order` by the year of
     their newest point, and compares no values. One answer selects its reads by it
     (`role_bulk_shown`).
     """
@@ -799,8 +797,8 @@ def role_bulk_shown(
     reads: Mapping[SeriesKey, SeriesRead], *, order: PreviewOrder
 ) -> list[SeriesKey]:
     """The keys `assemble_role_bulk` shows, which are `role_bulk_selection` over each read's
-    latest point. A live fixed read holds only the series it selected, so this keeps them all. The
-    Datasets observations door holds every series and selects the same way.
+    latest point. A live fixed read has only the series it selected, so this keeps them all. The
+    Datasets observations door has every series and selects the same way.
     """
     return role_bulk_selection(
         {key: _latest_point(read.points) for key, read in reads.items()}, order=order

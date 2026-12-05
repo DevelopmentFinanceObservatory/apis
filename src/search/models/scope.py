@@ -1,8 +1,8 @@
 """How a part was counted: its scope choices, their options and the identity they compile to.
 
-`PartScope` is `ResolvedSpec.scope_choices`. Its `entries` are the explicit and carried
+`PartScope` is `ResolvedSpec.scope_choices`. Its `entries` are the explicit and included
 entries a client posts back, beside `base.identity`, on a dataset_resubmit identity entry to
-switch an option. The server recompiles from them; the rest of the record is the server's
+switch an option. The server recompiles from them. The rest of the record is the server's
 output only.
 """
 

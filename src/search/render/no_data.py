@@ -174,12 +174,12 @@ _MAX_NAMED_CONCEPTS = 3
 def _no_observations_concept(
     elected_stat_vars: list[GraphRef] | None, *, variable_term: str | None
 ) -> str | None:
-    """Return what a no_observations outcome names: the elected StatVars' graph names, or
-    the request's own words in quotes, or None.
+    """Return what a no_observations outcome names: the elected statistical variables' graph names, or
+    the request's words in quotes, or None.
 
-    Up to three elected StatVars are named in full, their first words lowered. Above
+    Up to three elected statistical variables are named in full, their first words lowered. Above
     that cap, the request's words come first, then the first three names and the
-    omitted count. A StatVar with no graph name (its label is its dcid) is left unnamed,
+    omitted count. A `StatVar` with no graph name (its label is its dcid) is left unnamed,
     since a name built from its dcid is no one's wording. The request's words stand in.
     """
     quoted = f'"{variable_term}"' if variable_term else None
@@ -205,7 +205,7 @@ class UnlistedPopulation:
 
     `axis` is its side. Where no source lists it exactly, `left_out` is the classes of party,
     totals aside, that every source holds there and the population leaves out, sorted, and
-    never empty: a population whose sources share no such class has no account here. Where
+    never empty: a population whose sources do not share any such class has no account here. Where
     some source lists it exactly, but none that also lists the request's other populations,
     `listed_alone` is true and `left_out` empty."""
 
@@ -285,17 +285,17 @@ def no_data_phrase(
     role_not_resolved, which asks who among them is giving and who receiving.
     ``entity_groups`` holds role_not_resolved's terms grouped by the place each names, and
     the phrase counts and names places from it, one place named by several texts as one
-    (`_untold_places`); without it each term is a place.
+    (`_untold_places`). Without it each term is a place.
     ``ambiguous_candidates`` adds graph matches to
     entity_ambiguous, and a wording the terms repeat is told apart by its axis in
     ``ambiguous_roles``, parallel to ``entity_terms``, or by its order
     (`_ambiguous_wordings`). For entity_role_not_admitted, ``variable_term`` names
-    the indicator whose data is unavailable for the entity; where every term is a
+    the indicator whose data is unavailable for the entity. Where every term is a
     population asked member by member that no source lists exactly beside the others
     (``unlisted``), the phrase says why (`_unlisted_phrase`).
 
     ``source_terms`` are quoted and joined for source_not_resolved and
-    source_ambiguous, where ``ambiguous_candidates`` holds the labels of the
+    source_ambiguous, where ``ambiguous_candidates`` has the labels of the
     sources the wording matches. The source-code reasons are worded from
     ``source_code_refusal`` (`_source_code_phrase`).
 
@@ -527,7 +527,7 @@ def _source_phrase(
 def _source_code_phrase(reason: NoDataReason, refusal: SourceCodeRefusal | None) -> str:
     """The phrase of a source-code refusal, quoting the code and the sources or codes
     `refusal` names. A `source_code_not_held` phrase states its cause: no source this search
-    reads holds the code (`unknown`), the query's sources leave out its holders
+    reads has the code (`unknown`), the query's sources leave out its holders
     (`excluded`), the search serves none of its series (`not_served`), its series cannot
     answer the query as asked (`unanswerable`), or the query asks for another unit than the
     one the code names (`unit`)."""
@@ -580,7 +580,7 @@ def _code_unit_words(refusal: SourceCodeRefusal) -> str:
 
 
 def _scope_verdict(scope: ScopeSources) -> str:
-    """The qualifier_not_bound verdict of a part whose scope leaves no series for it."""
+    """The qualifier_not_bound verdict of a part whose scope does not leave any series for it."""
     joined = join_labels(list(scope.labels))
     if scope.polarity == "include":
         return f"No series for this query comes from {joined}."
@@ -609,8 +609,8 @@ def scope_sentence(
 
 
 # Reasons whose no_data_phrase already closes on an imperative ("Try ...").
-# _compose_nearest_series drops its own trailing "Check that it measures..."
-# clause for these: an envelope carries one call to action, not two.
+# _compose_nearest_series drops its trailing "Check that it measures..."
+# clause for these: an envelope includes one call to action, not two.
 _REASONS_WITH_TRAILING_IMPERATIVE = frozenset(
     {
         "source_not_resolved",
@@ -709,7 +709,7 @@ def misdirected_sentence(
     request directs to the side other than their own (`entity_terms`), all on `side`: what
     they name and the side they cannot be, worded from the side alone so it holds for any flow:
     '"developing countries" names recipients, so it cannot be the providing side of this
-    flow.' It gives no swap advice: "aid from
+    flow.' It does not give any swap advice: "aid from
     developing countries to Africa" asks about aid the developing countries give, which no
     swap answers. Populations on both sides (`side` `None`) are named as one side each.
     `None` for any other reason, or with no term."""
@@ -792,7 +792,7 @@ def _ambiguous_entity_plan(
     """Return the bare entity_ambiguous phrase with each ambiguous wording as a slot token.
 
     The tokens join to `no_data_phrase`'s text, a repeated wording told apart by its axis
-    or its order outside its token (`_ambiguous_wordings`). Each wording's token carries the flow
+    or its order outside its token (`_ambiguous_wordings`). Each wording's token includes the flow
     axis the door gave it as `role` (`ambiguous_roles`, parallel to `entity_terms`, so two
     wordings written alike keep their own), and the place axis unless that role is origin,
     as an entity read-back does; it has no `entity_refs`, since the wording names no node.
@@ -825,7 +825,7 @@ def _ambiguous_entity_plan(
 def _compose_nearest_series(
     phrase: str, reason: NoDataReason, lead: list[SentenceToken]
 ) -> list[SentenceToken]:
-    """Name a series that holds data after the phrase ("Data exists for Kenya's GDP,
+    """Name a series that contains data after the phrase ("Data exists for Kenya's GDP,
     1960 to 2024."), or return the bare phrase when ``lead`` is empty.
 
     The series is the search's nearest by ranking, not by meaning, so add a caution
@@ -873,7 +873,7 @@ def _checked_match_plan(
     stated in claim form (`_claim_plan`) unless the reason quotes the variable
     (`composed_variable_outcome`). The envelope swaps such a plan's first token for its
     own framing, so the plan keeps ``phrase`` first and names the match after it, as a
-    matching series when its StatVars are the elected ones and a nearest one otherwise.
+    matching series when its statistical variables are the elected ones and a nearest one otherwise.
     """
     heading = _near_match_heading(flagged_match)
     if checked and composed_variable_outcome(reason) is None:
@@ -889,7 +889,7 @@ def _checked_match_plan(
 def _near_match_heading(
     spec: Spec, *, keep_how_properties: frozenset[str] = frozenset()
 ) -> Heading:
-    """The heading a near-match states (`heading_for`), as its own sentence plan does."""
+    """The heading a near-match states (`heading_for`), as its sentence plan does."""
     return heading_for(spec, keep_how_properties=keep_how_properties).heading
 
 
@@ -904,7 +904,7 @@ def _claim_plan(heading: Heading) -> list[SentenceToken]:
 
 
 def _is_elected_variable(flagged_match: Spec, elected_stat_vars: list[GraphRef] | None) -> bool:
-    """Whether a flagged match and the elected request name identical StatVars."""
+    """Whether a flagged match and the elected request name identical statistical variables."""
     if not elected_stat_vars:
         return False
     flagged_stat_vars = {stat_var.ref.ref for stat_var in flagged_match.resolved.members}
@@ -919,7 +919,7 @@ def alternate_preserves_bound_role(
 
     Subject-only alternates are safe. Every origin or destination entity in
     a directional alternate must match a dcid bound on the same axis. Otherwise the
-    alternate could reverse donor and recipient roles.
+    alternate could reverse provider and recipient roles.
     """
     directional = [
         (e.role, e.ref) for e in alternate.resolved.entities if e.role != "observationAbout"
@@ -974,7 +974,7 @@ def no_data_sentence_plan(
       found (``denominator``), offers the flagged match as the closest series and the
       first ``nearest_real`` entry, its level reading, as data that exists
       (`_denominator_plan`).
-    - Another flagged match whose StatVars equal the elected set is the checked
+    - Another flagged match whose statistical variables equal the elected set is the checked
       series too and takes the same claim form, unless the reason quotes the
       variable (`composed_variable_outcome`), whose phrase the envelope reframes.
       Other flagged matches and a ``nearest_real`` entry use nearest-series wording.
@@ -994,7 +994,7 @@ def no_data_sentence_plan(
     ``entity_terms`` are omitted for the place-availability gate to avoid
     naming the place twice. ``bound_role_dcids`` checks alternate roles.
     ``ambiguous_candidates`` and ``ambiguous_roles`` apply only to the bare
-    entity-ambiguity form; ``ambiguous_roles`` holds each wording's flow axis, parallel to
+    entity-ambiguity form; ``ambiguous_roles`` has each wording's flow axis, parallel to
     ``entity_terms``.
     ``unlisted`` words the bare entity_role_not_admitted verdict for populations no source
     lists exactly (`no_data_phrase`).
@@ -1003,7 +1003,7 @@ def no_data_sentence_plan(
     qualifier_not_bound, ``source_terms`` to the two source reasons, whose
     ``ambiguous_candidates`` are source labels, and ``source_code_refusal`` to the source-code
     reasons (`no_data_phrase`). A role_incompatible verdict naming ``entity_terms`` says what they
-    name and the side they cannot be (`misdirected_sentence`), as its own token, so a composed
+    name and the side they cannot be (`misdirected_sentence`), as its token, so a composed
     envelope keeps it. A part read under a source ``scope`` closes its verdict on the sources it was
     read under (`scope_sentence`). The part's ``departures`` follow as departure-segment tokens. On
     the place-availability gate, a ``direction_discarded`` departure leads in place of the checked
@@ -1139,7 +1139,7 @@ def _no_data_verdict_plan(
             entity_groups=entity_groups,
             role_axis=role_axis,
         )
-        # Siblings keep the how properties that set them apart, as their own plans do.
+        # Siblings keep the how properties that set them apart, as their plans do.
         lead = _near_match_lead_plan(
             _near_match_heading(
                 nearest_real[0], keep_how_properties=sibling_how_properties(nearest_real)

@@ -44,7 +44,7 @@ class SearchDepsNotSet(EngineInfraError):
 
 class SearchDocuments(NamedTuple):
     """The two public documents. The schema is frozen at surface construction. The capability
-    document carries the code index's stamp and the bound release's read time, so it is frozen
+    document includes the code index's stamp and the bound release's read time, so it is frozen
     per index and read time (`code_index.shared.per_index_read`), and `capabilities` takes the
     index the request reads."""
 

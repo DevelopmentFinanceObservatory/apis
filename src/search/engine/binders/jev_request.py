@@ -3,8 +3,8 @@
 Each question reads the variable phrase and one thing beside it: a shape, a measure-axis
 value, a slot value or a dropped phrase. Jev answers each over the request's state and that
 question alone, and `jev_assemble` turns the answers into the bind output and the quantity
-read. The state holds the phrases, the query and, for the quantity request, its rules and
-denominators; shapes appear only inside question text.
+read. The state has the phrases, the query and, for the quantity request, its rules and
+denominators. Shapes appear only inside question text.
 
 Question ids are positional: ``m|i`` names menu shape i, ``n|P|j`` value j of slot P's
 union (`jev_menu.asked_values`), and ``unread|i|k`` word k of shape i's nominated words
@@ -24,7 +24,7 @@ and the house rule's table lacks, whether the query asks the measure split by P 
 that table cannot give (``split|P``) and whether it limits the measure to a value of P that
 table cannot state (``narrow|P``), quoting the table and its reading of the query in the
 question (`move_questions`, `phase_rank_bind._judge_move`). P is the slot's property dcid.
-The ``split|P`` questions go out only where the query holds a breakdown phrase that names
+The ``split|P`` questions go out only where the query has a breakdown phrase that names
 no flow party and no slot that table keys by (`phase_rank_bind._asks_unplaced_split`).
 """
 
@@ -89,7 +89,7 @@ QUANTITY_RULES: list[JSONContent] = [
 
 def bind_request(menu: JevMenu) -> JevRequest:
     """The bind request over `menu`: the variable phrase and, when the request has it, the
-    query in the state, and every bind question. Without a query the request asks no
+    query in the state, and every bind question. Without a query the request does not ask any
     ``electq`` and no ``mq|i``."""
     request = menu.request
     state: dict[str, JSONContent] = {"variable_phrase": request.variable}
@@ -205,7 +205,7 @@ def _bind_questions(menu: JevMenu, *, query: bool) -> dict[str, JevQuestion]:
         )
         words = request.nominated_words[i] if request.nominated_words else ()
         # The stated-word questions also quote what the measure's definition fixes, which the
-        # menu's own description leaves out.
+        # menu's description leaves out.
         stated = describe(request.shapes[i], menu.menus[i].fixed, definition=True) if words else ""
         for k, word in enumerate(words):
             q[unread_id(i, k)] = NoulModel(
@@ -299,7 +299,7 @@ def move_questions(
     ``narrow|P`` whether it limits the measure to a value or kind of P that table cannot
     state (`narrow_question`). Both quote the table and its reading of the query from
     `context` (`phase_rank_bind._house_move_context`). With `splits` false, where the
-    query asks no breakdown that table lacks (`phase_rank_bind._asks_unplaced_split`),
+    query does not ask any breakdown that table lacks (`phase_rank_bind._asks_unplaced_split`),
     only the ``narrow|P`` nouls are asked."""
     questions: dict[str, JevQuestion] = {}
     for prop, label in slots:
@@ -320,7 +320,7 @@ def split_question(label: str, *, field: str, house_table: str, house_reading: s
     whether the text asks for a figure per value of the slot, or a ranking of its values,
     that the house rule's table cannot give. The question quotes that table (`house_table`,
     whose description lists the parts it can be split by) and its reading of the query
-    (`house_reading`), so a split the table gives in its own slots, "by purpose" on the
+    (`house_reading`), so a split the table gives in its slots, "by purpose" on the
     CRS, reads false: the move keeps it."""
     return NoulModel(
         type="noul",
@@ -480,7 +480,7 @@ def quantity_request(
     """The quantity request: the quantity read's questions on `variable`, the bind's
     variable phrase less its place words, over the numbered `denominators`.
 
-    The state holds `bind_variable` as ``variable_phrase``, the query when given, the rules
+    The state has `bind_variable` as ``variable_phrase``, the query when given, the rules
     as ``quantity_rules``, the denominators when there are any, and `variable` as
     ``quantity_phrase`` when it differs from `bind_variable`; the questions read the
     phrase under that key."""

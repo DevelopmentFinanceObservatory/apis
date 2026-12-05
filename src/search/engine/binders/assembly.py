@@ -78,7 +78,7 @@ def elected_result(
     `reply` is a model's reply in the bind schema, whose other fields (`also_plausible`,
     `unplaced`, `measuring`) the result keeps; None for a bind no model wrote. `drafted` are
     the drafts before grounding (`bind._UniversalBindOutput.drafted`), where `reply` does
-    not carry them. Raises
+    not include them. Raises
     `PolicyContractError` when `elected` is not the shape the policies chose."""
     if elected != choice.survivor or not 0 <= elected < len(request.shapes):
         raise PolicyContractError(

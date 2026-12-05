@@ -1,7 +1,7 @@
 """Bind a part its series code alone names without a model call.
 
 A part whose variable text writes only its series code (`source_code.names_only_code`)
-has its StatVars fixed by the code (`ResolveState.source_code`). When the bind menu holds
+has its statistical variables fixed by the code (`ResolveState.source_code`). When the bind menu holds
 one shape and the code's members agree on every constraint value, the model has nothing
 to choose. The election is that shape, and every slot the members fix is bound to their
 value after the bind (`bound_values.bind_member_values`), over whatever the bind drafted.
@@ -35,7 +35,7 @@ CODE_PINNED_BINDER = "code"
 
 def binds_on_code(request: BindRequest, *, members: Collection[str]) -> bool:
     """Whether `request`, the bind call of a part whose variable text writes only its
-    series code, whose StatVars are `members`, leaves the model nothing to decide. That
+    series code, whose statistical variables are `members`, leaves the model nothing to decide. That
     holds when the menu has one shape, no reading is refused on the pinned part, no shape
     offers a tie, a candidate menu or a nominated word, the part drops no qualifier phrase
     (a model would read one as asking for every value of a slot), and the members agree on
@@ -52,12 +52,12 @@ def binds_on_code(request: BindRequest, *, members: Collection[str]) -> bool:
 
 
 def members_agree(members: Collection[str]) -> bool:
-    """Whether the code index holds a row for each StatVar of `members` and every row
+    """Whether the code index has a row for each `StatVar` of `members` and every row
     states the same constraint values (`bound_values.member_constraint_values`). Each slot
     of the code's shape is then one the members fix, which `bound_values.bind_member_values`
     binds to their value over any draft, or one every member leaves open, which the bind
     leaves unbound unless a qualifier match or a one-member taxonomy fixes it. The code
-    names the series over every value of an open slot, as DT.DOD.DECT.CD's StatVars leave
+    names the series over every value of an open slot, as DT.DOD.DECT.CD's statistical variables leave
     the debtor type and maturity open."""
     rows = member_constraint_values(members)
     return rows is not None and all(row == rows[0] for row in rows[1:])

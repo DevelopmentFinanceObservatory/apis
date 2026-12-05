@@ -12,26 +12,26 @@ rows, in the order they apply:
 - a head sample whose run or graph or coverage read failed (``Observation.infra``): infra,
   except that a failed run (``"run"``) on a case whose ``known_failure.checks`` holds
   ``task_outcome`` is a known failure, so a case that times out on every run does not stop
-  every change; a failed graph or coverage read (``"read"``) stays infra;
+  every change. A failed graph or coverage read (``"read"``) stays infra.
 - the check is in the case's ``known_failure.checks``: known failure, reported fixed when
   every head sample passes and none is a failed run (``Observation.run_failed``) or
-  unreached;
+  unreached.
 - every head sample is unreached, or a reached head sample passes: pass, reported unstable
   when another reached head sample fails. A pass no reached head sample supports
-  (``Judgement.reached`` false) can turn into a failure on more samples;
+  (``Judgement.reached`` false) can turn into a failure on more samples.
 - no head sample passes and the case is new or changed: new-case failure, a regression
-  outcome;
+  outcome.
 - no head pass on ``structural``: structural failure, a regression outcome;
-- a base sample is infra: infra;
+- a base sample is infra: infra.
 - every base sample is unreached, or a reached base sample fails: pre-existing;
 - a reached base sample is unverifiable and none fails: unverifiable at base, a regression
-  outcome;
+  outcome.
 - every reached base sample passes ``disposition`` or ``answer`` on a wrong answer (see
   below): wrong answer at base, which is no regression;
 - every reached base sample passes and one of them stayed degraded after its retries
   (``Observation.degraded``): base inconclusive, which counts as infra. A degraded answer
   is a partial one, so its pass is no baseline to regress from, while its failure still
-  shows the base fails;
+  shows the base fails.
 - every reached base sample passes: the confirm round decides. Infra in it is infra as
   above. A confirm head sample that passes or is unreached is unstable. Otherwise a
   confirm base sample that passes is a regression, or base inconclusive when it stayed
@@ -53,7 +53,7 @@ then fails the check scores pre-existing.
 
 On a case with ``expect.parts`` a base sample that did not pass is read against the parts
 the head failed on. It fails, or is unverifiable, when it does so on one of them; it is
-unreached when it is unreached on every one of them; otherwise it passed the parts the head
+unreached when it is unreached on every one of them. Otherwise it passed the parts the head
 failed, and counts as a pass. When a head failure concerns the whole answer (its ``parts``
 is None), a base sample that did not pass counts as its verdict on the whole answer. The
 initial base samples are read against every part any reached initial head sample failed on,
@@ -70,13 +70,13 @@ A head failure that concerns the whole answer, as every ``disposition`` failure 
 failed every expected part (``Observation.part_count``), so a base right on one part is no
 wrong answer. The driver hands those observations in as ``Observation.content``.
 A head that refuses, or answers in another status, where base answered the wrong series
-then has no right answer to regress from. The sample's own content verdicts decide, so a
+then has no right answer to regress from. The sample's content verdicts decide, so a
 content check in the case's ``known_failure.checks`` counts as it scored on that sample:
 ``answer`` leaves known failures out, and a base sample passes it on a series the case
 already knows is wrong.
 
 A base sample the app refused as a malformed request (``request_rejected``) is
-unverifiable, since the head runner's request may carry fields the base app does not know.
+unverifiable, since the head runner's request may include fields the base app does not know.
 At head the checks score the refusal as the problem document it is.
 """
 
@@ -281,7 +281,7 @@ def _effective(
 
     n/a is a pass, and a base sample the app refused as a malformed request is
     unverifiable.
-    ``failed`` holds the parts the head failed on (``_failed_parts``), None when a head
+    ``failed`` has the parts the head failed on (``_failed_parts``), None when a head
     failure concerns the whole answer. A sample with parts is read over ``failed`` alone:
     it fails, or is unverifiable, when it does so on one of them, is unreached when it is
     unreached on every one of them, and passed them otherwise. With ``failed`` None it

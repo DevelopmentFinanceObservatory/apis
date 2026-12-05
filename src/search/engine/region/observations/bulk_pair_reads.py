@@ -5,19 +5,19 @@ A per-series preview runs one `materialise_preview` per member and bound role tu
 `obs_preview_concurrency` reads those requests run in more than one wave of the preview's
 pool. `BulkPairSdmx` stands in for the materialise SDMX client those reads share: the first
 read of a request fetches, in one `stream_data_batches` call, the rows of every planned read
-the request covers, and each read is then served the rows its own request selects from them.
+the request covers, and each read is then served the rows its request selects from them.
 Materialise runs on each read over those rows, so election, collapse, conversion and the
 preview's assembly see the rows a request of the read's own would have returned.
 
 A read's rows are the bulk rows whose variable is the read's, whose dcid on each role the read
 filters is one it names, and whose facet id is one it dispatches. SDMX filters variables,
-entities and facets as a product, and `LATEST` keeps the newest row of each series (a variable,
+entities and facets as a product, and `LATEST` keeps the newest row of each observation group (a variable,
 its role values and its facet), so the rows of a narrower request are the rows of a wider one
 that match its filters. Reads are grouped by the roles their variables declare and the roles
 they filter, so one bulk request never mixes variables whose responses would name different
 role columns.
 
-A bulk request names the union of its reads' dcids on each role, so it asks for exactly the
+A bulk request identifies the union of its reads' dcids on each role, so it asks for exactly the
 reads' series only when its reads differ on one role at most. A time period's reads of a
 group are therefore split into requests whose reads share every role's dcids but one, and
 share the dcids of that one role per variable. The varying role is the one that gives the
@@ -198,7 +198,7 @@ class BulkPairSdmx:
     ) -> Iterator[tuple[tuple[str, ...], Iterator[pa.RecordBatch]]]:
         """`SdmxClient.stream_data_batches`, served from the bulk rows when one planned read
         makes this request, else by the wrapped client. A served read past `max_rows` raises
-        `SdmxCapExceededError`, as its own request would."""
+        `SdmxCapExceededError`, as its request would."""
         period = _period_key(time_period)
         bound = _bound_key(entities)
         read = (

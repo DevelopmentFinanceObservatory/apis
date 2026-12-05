@@ -3,14 +3,14 @@
 Reads ``resolved.facets.provenance.data_commons.id`` and ``resolved.facets.provenance.ref``,
 and for ``bound`` the state of ``definition.identity.facets.provenance``: a value binding is
 bound, and an omitted facet is unbound. Each family names its provenance, which a status
-block's own ``provenance`` replaces when it names an origin or dataset; a block naming only
+block's ``provenance`` replaces when it names an origin or dataset. A block naming only
 ``bound`` adds it to the family's. A family passes when its measure, scored as the ``measure`` check scores
-it (``measure.match_measure``), holds on the answers that carry its provenance. Measure and
+it (``measure.match_measure``), holds on the answers that include its provenance. Measure and
 provenance therefore pass on one family and, on a candidates part, on the same candidates.
 A family whose slots or dataset are unconfirmed reads unverifiable. When the measure check
 fails every family, each answer is held to any family's provenance. A part with no spec,
 such as an unsupported part, has no resolved facets, so the check is n/a there. A block
-with a ``provenance`` and no ``measure`` needs one answer carrying it.
+with a ``provenance`` and no ``measure`` needs one answer including it.
 """
 
 from __future__ import annotations
@@ -59,7 +59,7 @@ def match_provenance(expected: Provenance, answer: Answer, ctx: ScoreContext) ->
 
 
 def _expected(block: Provenance | None, family: Provenance | None) -> Provenance | None:
-    """What a form's answers must carry: the block's provenance when it names an origin or
+    """What a form's answers must include: the block's provenance when it names an origin or
     dataset, else the family's, with the block's ``bound`` either way."""
     if block is None:
         return family
@@ -71,7 +71,7 @@ def _expected(block: Provenance | None, family: Provenance | None) -> Provenance
 def _family(
     form: MeasureForm, expected: Provenance, part: PartView, found: list[Answer], ctx: ScoreContext
 ) -> Result:
-    """The family's measure, scored as ``measure`` scores it, on the answers that carry the
+    """The family's measure, scored as ``measure`` scores it, on the answers that include the
     family's provenance."""
     carried = [(answer, match_provenance(expected, answer, ctx)) for answer in found]
     carriers = [(answer, r) for answer, r in carried if r.verdict != Verdict.FAIL]
@@ -88,7 +88,7 @@ def _family(
 def provenance(
     block: StatusExpect, part: PartView, response: Mapping[str, Any], ctx: ScoreContext
 ) -> Result:
-    """The answer carries the provenance its expectation names."""
+    """The answer includes the provenance its expectation names."""
     if block.measure is None:
         if (expected := block.provenance) is None:
             return NA

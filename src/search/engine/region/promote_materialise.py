@@ -122,13 +122,13 @@ def _raise_role_candidate_refusal(state: _PromoteState, sv_dcids: list[str]) -> 
 
 
 def _graph_labels(state: _PromoteState, dcids: Sequence[str]) -> list[str]:
-    """Label dcids in one batch; an unlabelled dcid displays as itself."""
+    """Label dcids in one batch. An unlabelled dcid displays as itself."""
     graph_labels = state.graph.node_labels_batch(list(dcids))
     return [graph_labels.get(dcid, dcid) for dcid in dcids]
 
 
 def _draft_grounded_values(binding: SlotBindingDraft | None) -> list[GraphRef]:
-    """Use dcids as labels; identity projection reads only `.ref`."""
+    """Use dcids as labels. Identity projection reads only `.ref`."""
     if binding is None or binding.kind not in ("value", "set"):
         return []
     return [GraphRef(ref=d, label=d) for d in binding.value_dcids]
@@ -217,18 +217,18 @@ def _bound_facet_filter(state: _PromoteState) -> None:
 
 
 def _phase_materialise(state: _PromoteState) -> RegionResult | None:
-    """Materialise the representative StatVar over the place context.
+    """Materialise the representative `StatVar` over the place context.
 
     Return a terminal `RegionResult`, or `None` to continue to `_phase_ground_build`.
     `run_materialise` reads the shape and bindings over the place context. Bound values that
     together match no member (`retrieve.BoundValuesUnrealisable`) lose a minimal set, each
     value unbound departing under its name, and the shape is read again
     (`unrealisable.unbind_posted`), as a fresh request does; grounding then refuses
-    `qualifier_not_bound` on each such value (`promote_ground._ground_build_gates`). A discovered role scope's own
+    `qualifier_not_bound` on each such value (`promote_ground._ground_build_gates`). A discovered role scope's
     refusal returns an `unsupported` part, and a no-data outcome or a candidate-only result
     returns `no_data`. A `Materialised` answer derives the source refs and facet filter
     (`_bound_facet_filter`), then settles the place context (`PlaceContext.settled`) and the
-    shape over the role scope's members or the StatVars the default scope serves. A
+    shape over the role scope's members or the statistical variables the default scope serves. A
     resubmit whose family neither the index nor the walk settled (`membership_unverified`)
     cannot name the family's total, so it drops `family_total_absent`. The answer refuses
     422 `open_role_unavailable` for any open role the posted identity names and the elected
@@ -251,7 +251,7 @@ def _phase_materialise(state: _PromoteState) -> RegionResult | None:
             within=population_members(state.inp.populations),
         )
 
-    # The standard materialise probe uses the representative StatVar.
+    # The standard materialise probe uses the representative `StatVar`.
     t0 = now_ms()
     mat_result = materialise()
     while isinstance(mat_result, BoundValuesUnrealisable):
@@ -268,10 +268,10 @@ def _phase_materialise(state: _PromoteState) -> RegionResult | None:
         boundary_roles=state.place.roles.roles,
         label_of=state.opposite_labels,
         warnings=state.warnings,
-        # A resubmit holds no words of the request, so it names no whole population.
+        # A resubmit has no words of the request, so it names no whole population.
         unnamed_wholes=(),
     )
-    # A discovered scope's own bounds refuse the read
+    # A discovered scope's bounds refuse the read
     # (retrieval/role_scope.py's discover_role_scope). Terminal here, ahead
     # of every other check below, none of which is meaningful against an
     # UnsupportedDraft.
@@ -300,22 +300,22 @@ def _phase_materialise(state: _PromoteState) -> RegionResult | None:
             ),
         )
     if not isinstance(mat_result, Materialised):
-        # Standard promote accepts one fixed SV; candidate-only results map to no_data.
+        # Standard promote accepts one fixed SV. Candidate-only results map to no_data.
         return _no_data_region(state.variable_text, warnings=tuple(state.warnings))
 
-    # Derived here, once, so _phase_ground_build's own coverage narrowing
+    # Derived here, once, so _phase_ground_build's coverage narrowing
     # reads state.source_dcids/facet_filter without computing it fresh.
     _bound_facet_filter(state)
 
     # Read the answer over the context its result settles: a discovered role scope's members,
-    # or the default scope of the StatVars the answer serves.
+    # or the default scope of the statistical variables the answer serves.
     # The open axes narrow to those the elected members serve, and the shape declares their
     # roles.
     state.place = settle_place(state.place, mat_result, state.warnings)
     state.shape_draft = settled_shape(state.shape_draft, mat_result)
 
     # A resubmit whose family the walk did not settle (`membership_unverified`) cannot name
-    # the family's total, so it raises no election warning. One whose family the index or
+    # the family's total, so it does not raise any election warning. One whose family the index or
     # the walk settled elects among it and warns where the first answer does.
     if mat_result.family_total_absent is not None and not state.family_settled:
         mat_result = state.mat_result = dataclasses.replace(mat_result, family_total_absent=None)
@@ -328,7 +328,7 @@ def _refuse_unserved_open_roles(state: _PromoteState, mat_result: Materialised) 
 
     An open role in an identity is a promise of one series per member on that axis, and a
     posted identity is the whole definition, so one the elected members declare no role on
-    (`Materialised.open_axes`) refuses the resubmit. An answer without the role would carry
+    (`Materialised.open_axes`) refuses the resubmit. An answer without the role would include
     another `spec_id` than the identity posted. The parsed door's `open_roles` are a request,
     and their drop warns (`result.with_dropped_open_roles`)."""
     unserved = sorted(frozenset(state.inp.identity.open_roles or ()) - mat_result.open_axes)

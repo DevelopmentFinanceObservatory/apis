@@ -3,22 +3,22 @@
 Shared helpers attach warnings, resolved facets, and coverage evidence to buffered results.
 
 A preview reads the plan resolve recorded (`plan`, see `retrieval.read_plan`). Under
-`latest` the read serves one period for every StatVar, on every route, and only the series
+`latest` the read serves one period for every `StatVar`, on every route, and only the series
 holding it, as a mint of the same Spec does: in the year a role-bearing plan elected over
 the pooled series of every member (`ReadPlan.elected_years`), or without one the newest
 period any of its served series holds (`materialise.window.latest_period`). Coverage dates
 each route the same way (`retrieval.coverage`):
 
 - Named series within the pair cap fetch their latest rows with SDMX `LATEST`, and the
-  rows in the elected year when a series ends after it. Once admission and currency
+  rows in the elected year when an observation group ends after it. Once admission and currency
   omissions have run, Search selects the read's one period across its reads, the newest in
-  the elected year when a read holds a row there and else the newest any read holds, and
+  the elected year when a read has a row there and else the newest any read holds, and
   converts the rows holding it. Coverage dates remain index-derived, and returned points
   outside those dates are logged (`_served_outside_planned_years`).
 - A bulk role preview, a population above the cap, serves every member the read's one year
   alone (`BulkPlan.member_year`), read in that year when it was elected and with SDMX
   `LATEST` otherwise. The headline names that year and counts the series holding it. A
-  pair whose read holds no point in the year is dropped and logged.
+  pair whose read has no point in the year is dropped and logged.
 
 A scope-defaulted bulk preview (`bulk_scope`) reads each place's latest point of its one
 facet and serves each variable the places holding its one period, so coverage names the span
@@ -93,8 +93,8 @@ def _observations_events(
     """Build one trailing event. `_build_observations` encodes empty previews in its payload.
 
     Fetch options pass unchanged to `_build_observations`. Missing optional inputs disable
-    their branches. The event runs after the answer's own warnings are built, so places the
-    UN front door refused during this read carry their own `un_system_unavailable` warning,
+    their branches. The event runs after the answer's warnings are built, so places the
+    UN front door refused during this read include their `un_system_unavailable` warning,
     its variables named from `variable_labels`, the names of the Spec's members. The event
     states whether the read swallowed a read (`ObservationsEvent.degraded`).
     """
@@ -119,7 +119,7 @@ def _observations_events(
             coverage=coverage,
             years=years,
         )
-    # Empty previews carry an omission reason in the payload. The event fires.
+    # Empty previews include an omission reason in the payload. The event fires.
     event = ObservationsEvent(
         spec_id=spec_id, observations=observations, headline=observations.headline
     )
@@ -228,7 +228,7 @@ class PreviewReader:
     coverage: CoverageSnapshot
 
     def observations(self) -> tuple[SpecObservations, Warning | None]:
-        """The preview, read in the calling thread, with the read's own warning."""
+        """The preview, read in the calling thread, with the read's warning."""
         read = self.read
         return _build_observations(
             read.plan,
@@ -316,7 +316,7 @@ def _served_outside_planned_years(spec: Spec, observations: SpecObservations) ->
     """How many delivered points fall outside the years coverage states.
 
     Coverage dates a `latest` answer from coverage-index dates (`read_plan.series_dates`),
-    and the per-series preview serves each StatVar's actual latest period from SDMX.
+    and the per-series preview serves each `StatVar`'s actual latest period from SDMX.
     The two agree while the index matches SDMX. A point earlier or later than the index
     states counts here."""
     window = spec.resolved.coverage.window
@@ -344,7 +344,7 @@ def _attach_observations(
     attach warnings only and omit the projected-conversion warning. Restamp
     `CoverageExact.evidence` as `observed` only when points are included and at least one
     series was delivered. Failed or empty previews leave coverage unchanged. A `latest`
-    preview that found no row in the year its plan elected, and served the newest period
+    preview that did not find any row in the year its plan elected, and served the newest period
     across the read, restates the headline at that period (`SpecObservations.headline`), as
     the streamed path's trailing event does (`ObservationsEvent.headline`).
     """

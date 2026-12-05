@@ -19,15 +19,15 @@ class AxisTable:
     """One axis of one part, as its rule reads it.
 
     `options` are the axis's options in declared order, each with its binding and its
-    intrinsic availability (what the part's own data and constraints allow, before any
+    intrinsic availability (what the part's data and constraints allow, before any
     other entry is weighed). `preference` is the order a default is derived in: the first
     option no entry blocks. `held` is the option the base identity holds. `rules` names the
-    declared rule an option names when the part holds it, `held`'s among them (`rule`,
+    declared rule an option names when the part contains it, `held`'s among them (`rule`,
     `rule_of`). `concept` is the concept the axis was asked for, None when it has none.
     `published` says the part counts a published total, whose options may also bind the code
     of another total (`PUBLISHED_BINDING`). `conflicts` are the pairs of one of the axis's
     options and an option of another axis that cannot hold together on this part, beside the
-    ones every part declares (`rules.CONFLICTS`). `whole` is the option that holds the
+    ones every part declares (`rules.CONFLICTS`). `whole` is the option that has the
     axis's whole, the one a whole request with no option asks for (`whole.derive_whole`);
     None where the axis declares none, with `whole_cause` why. `whole_alternatives` are the
     other options a client may ask for as the whole (DAC2a's inclusive scope beside total
@@ -85,7 +85,7 @@ class AxisTable:
         return self.rules[self.held]
 
     def rule_of(self, option_id: str) -> str:
-        """The rule the axis names when the part holds `option_id`: its entry in `rules`,
+        """The rule the axis names when the part has `option_id`: its entry in `rules`,
         else `rule`."""
         return self.rules.get(option_id, self.rule)
 
@@ -139,7 +139,7 @@ class FamilyValues:
 @dataclass(frozen=True, kw_only=True)
 class ScopeFacts:
     """The engine state the axis rules read: the release's code index, the request's
-    coverage snapshot and the part's own facts (`PartFacts`), all in memory. Passed
+    coverage snapshot and the part's facts (`PartFacts`), all in memory. Passed
     explicitly, so a rule reads no global. One `ScopeFacts` serves the scope builds of one
     part over these facts, the elections of its reads included (`reading.ElectionFacts`),
     and memoises the family scans its rules share (`family_values`) and the years a
@@ -174,7 +174,7 @@ class ScopeFacts:
 
     def family_values(self, family: IndexFamily, properties: tuple[str, ...]) -> FamilyValues:
         """What `family`'s rows hold on `properties` (`FamilyValues`), read in one scan of
-        its rows per build however many rules and options ask. The memo holds `family`, so
+        its rows per build however many rules and options ask. The memo has `family`, so
         its id names no other family while the memo lives."""
         key = (id(family), properties)
         if (held := self._scans.get(key)) is not None:

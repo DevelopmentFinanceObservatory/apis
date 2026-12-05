@@ -1,12 +1,12 @@
 """One shape's place context: how it binds the places, where it is probed and read, and the
-place warnings it carries.
+place warnings it includes.
 
-`UnsettledPlace` holds a shape's places before its place sets settle, and `settle_sets`
+`UnsettledPlace` has a shape's places before its place sets settle, and `settle_sets`
 reads the Spec once per reading it has to compare and returns the context it settles to.
-`place_context` builds the context from a shape's bound places and makes no graph request.
+`place_context` builds the context from a shape's bound places and does not make any graph request.
 `PlaceContext.settled` gives the context an answer is read over once materialisation has
 run, and `settled_shape` the shape it is read under. `default_scope_stat_vars` chooses the
-StatVars a default-scope presence read covers.
+statistical variables a default-scope presence read covers.
 `stamp_offered_place_warnings` stamps each offered spec with the place warnings of its own
 context, and `install_place_warnings` makes one context's the answer's own.
 """
@@ -54,7 +54,7 @@ if TYPE_CHECKING:
 # with data (`"every_place"`) or the countries fallback (`DefaultPlaceScope.every_place`).
 PlaceMode = Literal["bound", "discovered", "every_place", "countries_fallback"]
 
-# The codes of the place warnings a context carries (`PlaceContext.warnings`).
+# The codes of the place warnings a context includes (`PlaceContext.warnings`).
 PLACE_WARNING_CODES = frozenset({DIRECTION_DISCARDED, PLACE_SCOPE_DEFAULTED})
 
 
@@ -133,8 +133,8 @@ class PlaceContext:
         The open axes narrow to those the elected members declare (`Materialised.open_axes`),
         so every reader after the election reads the axes the answer serves. A discovered
         role scope's members replace the probe places, so the preview and later probes bind
-        every member the open axis holds data for. A default scope takes the scope `mat` was
-        settled on (`Materialised.default_scope`): the places of the StatVars the answer
+        every member the open axis contains data for. A default scope takes the scope `mat` was
+        settled on (`Materialised.default_scope`): the places of the statistical variables the answer
         serves, with the scope warning saying which kind it is. Otherwise the probe places
         and scope stand.
         """
@@ -175,7 +175,7 @@ def settled_shape(shape: ShapeDraft, mat: Materialised) -> ShapeDraft:
     members declare. The settled shape declares the survivors' shared signature
     (`convertibility.survivor_declared_roles`) with no optional role, so the roles the
     answer states (`result.answered_roles`) are the elected members'. `shape` stands when
-    it is subject-only, when `mat` names no member or carries no member facts, when the
+    it is subject-only, when `mat` names no member or has no member facts, when the
     survivors declare no flow role, and when it declares those roles already.
     """
     if not is_role_bearing(shape) or not mat.sv_dcids or mat.member_facts is None:
@@ -207,7 +207,7 @@ def stamp_offered_place_warnings(
     """Append each offered spec's place warnings that the shape in play's do not hold.
 
     The place warnings of the shape in play stand unstamped in `warnings`. Each `(spec_id,
-    place)` in `offered`, in order, appends every warning of its own context
+    place)` in `offered`, in order, appends every warning of its context
     (`PlaceContext.warnings`) whose code and message none of those holds, stamped with its
     `spec_id`, so a spec that drops a direction or defaults its scope differently says so.
     Each context's departure facts join `departure_facts`.
@@ -286,7 +286,7 @@ def direction_discarded_warnings(roles: PlaceRoles) -> tuple[Warning, ...]:
 def cannot_take_default_scope(shape: ShapeDraft) -> bool:
     """Whether `shape` is subject-only with a population the code index sources. Such a shape
     is probed over members its `sv_arc_facts` may not hold, which a default-scope presence
-    read would not cover, so it takes no default scope. A shape standing for a family the
+    read would not cover, so it does not take any default scope. A shape standing for a family the
     catalogue holds (`ShapeDraft.held_family`) does take one: the read covers the members a
     mint serves for it under its bindings (`phase_place_materialise._group_stat_vars`)."""
     # Whether the index decides the population reads no binding and no role key.
@@ -294,10 +294,10 @@ def cannot_take_default_scope(shape: ShapeDraft) -> bool:
 
 
 def default_scope_stat_vars(shapes: Iterable[ShapeDraft]) -> list[str]:
-    """The StatVars a default-scope presence read covers for `shapes`: those of the
-    subject-only ones, deduplicated in order. Role-bearing shapes take no default scope.
+    """The statistical variables a default-scope presence read covers for `shapes`: those of the
+    subject-only ones, deduplicated in order. Role-bearing shapes do not take any default scope.
 
-    `shapes` holds the shape being answered and the alternates that can take a default
+    `shapes` has the shape being answered and the alternates that can take a default
     scope. A shape that cannot (`cannot_take_default_scope`) raises
     `DefaultScopeIndexSourcedError`, so the shape being answered refuses the request before
     any read. The callers leave such an alternate out of `shapes` and out of the offer.
@@ -326,13 +326,11 @@ def place_context(
 
     A subject-only shape that binds no place (`takes_default_scope`) is probed over the union
     of the default scopes of `stat_vars` (`ConsultedPresence.consulted_union`, which notes a
-    countries fallback this request alone took), the StatVars a
-    Datasets mint serves for it (`state.served_stat_vars`), each of which is read at its own
-    scope; the context carries a `PLACE_SCOPE_DEFAULTED` warning. It needs `presence`, and
+    countries fallback this request alone took), the statistical variables a
+    Datasets mint serves for it (`state.served_stat_vars`), each of which is read at its
+    scope. The context includes a `PLACE_SCOPE_DEFAULTED` warning. It needs `presence`, and
     raises `AssertionError` without it. Materialisation narrows it to the scopes of the
-    StatVars the answer serves (`settled`). Any other shape is probed at the where places
-    it binds. A role-bearing shape with no bound destination probes no place and takes no
-    default scope.
+    statistical variables the answer serves (`settled`). Any other shape is probed at the places where it binds. A role-bearing shape with no bound destination does not probe a place or use a default scope.
     """
     where = roles.where_dcids
     if takes_default_scope(shape, roles):
@@ -364,7 +362,7 @@ class UnsettledPlace:
     # The role name and graph type pairs role admission admits, among
     # `admission_questions`.
     admitted: frozenset[tuple[str, str]] = frozenset()
-    # The StatVars and presence read a default scope is built from (`place_context`).
+    # The statistical variables and presence read a default scope is built from (`place_context`).
     stat_vars: tuple[str, ...] = ()
     presence: ConsultedPresence | None = None
 
@@ -427,7 +425,7 @@ class UnsettledPlace:
         """The places one facet read covers for a subject-only shape whose read decides a
         set: the node and the members of each of its sets. Empty when no read decides a
         set, on a role-bearing shape, whose data the coverage index holds, and when the
-        members exceed the bound on the places a Spec binds, so that a node holding no data
+        members exceed the bound on the places a Spec binds, so that a node with no data
         refuses the Spec with no read of them."""
         if is_role_bearing(self.shape) or self.decided:
             return ()
@@ -446,9 +444,9 @@ class UnsettledPlace:
         """Settle the shape's sets (`place_roles.settle_place_sets`) and return the context
         it settles to with the Spec's read there.
 
-        `read` is the Spec's own read in a context, which holds data when `holds_data` says
+        `read` is the Spec's read in a context, which contains data when `holds_data` says
         so. Every read shares one `FacetBatch` over `read_places`, so comparing a node
-        with its members adds no request. A read that raises propagates, and places over
+        with its members does not add any request. A read that raises propagates, and places over
         the bound on the places a Spec binds raise `PlaceSetTooLargeError`.
         """
         read_places = self.read_places

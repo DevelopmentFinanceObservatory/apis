@@ -1,4 +1,4 @@
-"""``warnings``: the warning codes the part must carry. Extra warnings pass.
+"""``warnings``: the warning codes the part must include. Extra warnings pass.
 
 Reads ``parts[].warnings[].code`` and the request-level ``diagnostics.warnings[].code``.
 """

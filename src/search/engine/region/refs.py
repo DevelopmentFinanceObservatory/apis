@@ -4,7 +4,7 @@ Provenance comes from facet `provenanceId`. Every provenance is named by
 `provenance_labels`, which is `materialise.provenance_doc.provenance_names`: the
 bound origin catalogue's name for a listed one, with no graph read, else its
 parent Dataset's name or its own. A listed provenance also takes its source and
-Data Commons from the catalogue, and an unlisted one carries neither. Admission
+Data Commons from the catalogue, and an unlisted one includes neither. Admission
 drops every unlisted provenance in production, so the graph read is empty there.
 Other label helpers preserve input order, omit unresolved refs, or raise
 `GroundingMiss` as specified. `confirm_dcids_present` batch-checks posted refs

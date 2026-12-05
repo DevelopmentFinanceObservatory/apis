@@ -5,7 +5,7 @@ Candidate entries re-materialise each posted candidate through
 sets `candidate_ordering_override` so the part states the posted ordering.
 
 Parsed entries share the parsed door's interpretation (`parsed.interpret_parts`)
-and per-part fan-out, so identical parts carry the same inputs and warnings on either
+and per-part fan-out, so identical parts include the same inputs and warnings on either
 door. Pins are confirmed per part, while unpinned entity names share one resolution
 batch.
 """
@@ -62,7 +62,7 @@ def spec_resubmit_input_for_identity(entry: ResubmitIdentityEntry) -> ResubmitId
     return ResubmitIdentityPayload(identity=entry.identity, entity_groups=entry.entity_groups)
 
 
-# The promote payload's fields a posted candidate carries under the same names.
+# The promote payload's fields a posted candidate includes under the same names.
 _CANDIDATE_FIELDS = ("/input/identity", "/input/entity_groups")
 
 
@@ -145,12 +145,12 @@ def _build_candidates_region(
     """Keep definite promotes in posted order, which `gather` preserves.
     No-data and unsupported promotes both drop. Two or more survivors rebuild
     the set. One becomes definite and zero becomes no-data, each with a warning.
-    Each survivor carries its candidate's assumptions echo and what it keeps of its
+    Each survivor includes its candidate's assumptions echo and what it keeps of its
     candidate's echoed `asked` (`asked.carried_asked`), and warns again for the exclusions
     that `asked` records, with no model call (`asked.restated_warnings`). A
     set reads each reading with its own, and a lone survivor's definite part states its
     own. In a set, the dataset notes a survivor states again are those of the datasets its
-    own reading is served from, under its spec_id, as a first-pass set states them
+    reading is served from, under its spec_id, as a first-pass set states them
     (`pipeline._stating_noted_words`), so a note reaches only the reading it is true of.
     Candidates that rebuild
     to one spec_id keep the first, with its echo, as a first-pass set keeps one reading
@@ -235,7 +235,7 @@ def _build_candidates_region(
                 r.spec.spec_id: r.carried_asked for r in survivors if r.carried_asked is not None
             },
             # The readings answer one question, so the set quotes its words where any
-            # reading's record holds them, and states each reading's unpublished wholes.
+            # reading's record contains them, and states each reading's unpublished wholes.
             entity_words=_set_entity_words(survivors),
             unpublished_whole_facts={
                 key: facts for r in survivors for key, facts in r.unpublished_whole_facts.items()
@@ -263,10 +263,10 @@ def _build_candidates_region(
     # Zero survivors. CandidateSet.specs has min_length=2, so there is no
     # "unsupported candidates" wire shape to fall back to either -- this
     # collapses to no_data regardless of which reason(s) the individual
-    # promotes carried, preferring the first (posted-order)
-    # promote's own reason when it has one, else the generic
+    # promotes included, preferring the first (posted-order)
+    # promote's reason when it has one, else the generic
     # reason resubmit_promote.py's member election uses for a family that
-    # holds no member.
+    # has no member.
     first = promoted[0]
     reason = first.no_data_reason if first.status == "no_data" else "no_matching_slice"
     return dataclasses.replace(
@@ -345,7 +345,7 @@ async def resolve_candidates_entry(
         table = composite_table_identity(
             candidate.identity, pointer="/input/identity", coverage=coverage
         )
-        # A candidate carries no scope entries, so the carried entry a served bilateral line
+        # A candidate has no scope entries, so the included entry a served bilateral line
         # would report has no scope to state it.
         posted, _ = served_posted_identity(
             candidate.identity, None, excluded=excluded, coverage=coverage
@@ -426,7 +426,7 @@ async def resolve_parsed_entries(
     parts = [entry.part for _, entry in entries]
 
     # Confirm pins per part, then resolve unpinned names once and overlay each part's
-    # pins. Identity and candidate entries resolve their own dcids.
+    # pins. Identity and candidate entries resolve their dcids.
     pointer_prefixes = [f"/input/entries/{entry_index}/part" for entry_index, _ in entries]
     confirmed = await confirm_and_interpret(
         parts, graph=graph, resolver=resolver, pointer_prefixes=pointer_prefixes

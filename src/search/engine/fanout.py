@@ -96,7 +96,7 @@ class LegReading:
 
 @dataclass(frozen=True, slots=True)
 class PartyReading:
-    """The readings of a leg whose own reading reads its `contested` organisations as its
+    """The readings of a leg whose reading reads its `contested` organisations as its
     source (`raw_text._ExtractionPrep.per_variable_party_readings`), one per organisation the
     query names: `reading`, with every one of them as a party to the flow, named as an entity
     and left out of the leg's sources, and `reading_with`, with those whose words it is given
@@ -177,17 +177,17 @@ def _date_request_to_time_text(date_request: DateRequest | None) -> str | None:
 
 def _region_has_directional_entity(region: RegionResult) -> bool | None:
     """True when some Spec this leg produced bound an entity onto a
-    directional role axis (_DIRECTIONAL_ROLES) rather than the subject axis;
+    directional role axis (_DIRECTIONAL_ROLES) rather than the subject axis.
     False when it inspected at least one Spec and none bound one.
 
-    Scans every Spec-shaped field the RegionResult can carry, not just
+    Scans every Spec-shaped field the RegionResult can include, not just
     `specs` -- a no_data outcome's flagged_match/alternate_match/nearest_real
-    each carry a Spec resolved against the same entities, and a directional
+    each include a Spec resolved against the same entities, and a directional
     binding can hide there just as it can in a definite/candidate answer.
 
-    None (not False) when none of those fields carries any Spec at all: with
+    None (not False) when none of those fields includes any Spec at all: with
     no binding anywhere to inspect, this function has no evidence either way
-    -- the leg could just as easily have failed *because* an entity would
+    -- the leg could also have failed *because* an entity would
     have landed on a directional axis (e.g. an unresolvable region name on
     one side of an "X to Y" query) as for a reason unrelated to direction.
     Callers must not treat that absence of evidence as proof of "not
@@ -221,7 +221,7 @@ def _success_directional(
     places every entity on that role by structure, so a bare echo resolves the same and
     the leg is not directional. Otherwise use resolved Specs when available. For
     `entity_ambiguous` without a Spec, use the door's per-entity axis map. Other cases
-    without Spec evidence use `role_query`; a non-empty query marks direction as possible.
+    without Spec evidence use `role_query`. A non-empty query marks direction as possible.
     """
     if region.status == "definite" and len(region.answered_roles or ()) == 1:
         return False
@@ -236,7 +236,7 @@ def _success_directional(
 
 def _axis_parties(roles: Sequence[DoorRole]) -> dict[RoleAxis | None, Party | None]:
     """Each distinct axis of `roles`, in mention order, with the party its first occurrence
-    names; a name with no role has the one axis None."""
+    names. A name with no role has the one axis None."""
     parties: dict[RoleAxis | None, Party | None] = {}
     for role in roles:
         parties.setdefault(role.axis, role.party)
@@ -355,10 +355,10 @@ def _placeholder_no_data(
     separate: bool = False,
     degraded: bool = False,
 ) -> RegionResult:
-    """Build a `no_data` result for a leg with no answer of its own: `timed_out` for one
+    """Build a `no_data` result for a leg with no separate answer: `timed_out` for one
     the soft deadline cut short, `variable_not_resolved` for one whose error was swallowed.
 
-    Its restatement and operations use the leg's own inputs. The door's axis map supplies
+    Its restatement and operations use the leg's inputs. The door's axis map supplies
     entity roles; without an axis, a non-empty `role_query` makes direction
     uncertain and suppresses the echo. `degraded` marks a swallowed error, which reads as a
     real miss. The deadline's cut is reported by `timed_out`.
@@ -399,7 +399,7 @@ def answered_provenance(region: RegionResult) -> str | None:
 
     The one opt-in table electing a shape names is bound but was not asked for, so naming
     it makes a reposted part read that table and no other. A no-data outcome holds
-    no `specs`, and many hold no flagged match, so the region states its table itself.
+    no `specs`, and many have no flagged match, so the region states its table itself.
     """
     if not region.specs:
         return region.settled_dataset
@@ -416,7 +416,7 @@ def restated_sources(
     scope: SourceScope | SourceRefusal | None,
     answered: str | None,
 ) -> list[SourceMention]:
-    """The source mentions a leg's restatement carries: those its part posted, each with
+    """The source mentions a leg's restatement includes: those its part posted, each with
     the reference it resolved to (`SourceScope.mentions`, `SourceRefusal.mentions`), else,
     for a part that names no source, the dataset its answer binds (`answered`, from
     `answered_provenance`) as one included mention, so posting the restatement mints the
@@ -500,7 +500,7 @@ async def _stream_one_variable(
     """Run one variable leg, queue its events, then send one terminal marker.
 
     With `degrade_on_error=False`, any error fails the response. With it enabled,
-    non-infrastructure errors become `no_data`; `EngineInfraError` and the conversion-table
+    non-infrastructure errors become `no_data`. `EngineInfraError` and the conversion-table
     failures in `RATE_TABLE_REFUSALS` always fail the response. The qualifier sidecar is appended to the
     recall/restatement text while `v` stays bare for structured resolution. `source_scope`
     is the leg's compiled source mentions. A scope is what the leg answers under, and its
@@ -509,20 +509,20 @@ async def _stream_one_variable(
     `scope_intake` holds (`stated_scope.without_scope_phrases`), which the restatement keeps. A refusal, or a
     scope allowing nothing, makes the leg answer no_data and run no step
     (`source_refusal_result`, `empty_scope_result`). `source_code` is the leg's compiled
-    series code: its StatVars are the leg's recall, its words leave `v` too, and a refusal
+    series code: its statistical variables are the leg's recall, its words leave `v` too, and a refusal
     answers the leg no_data after the source refusals (`source_code_refusal_result`).
     `entity_surfaces` maps an entity name to the query words its recall resolves it through.
-    `entity_words` maps an entity name to the request's own words for it, which bind masks
+    `entity_words` maps an entity name to the request's words for it, which bind masks
     in the variable phrase (`ResolveState.entity_texts`).
     `member_entities` are the entities asked for as their members
     (`ResolveState.member_entities`), which the restatement states.
-    `entity_roles` also supplies the axes written into the leg's restatement, which carries
+    `entity_roles` also supplies the axes written into the leg's restatement, which includes
     its source mentions (`restated_sources`). `operations` ride on the final
     region and its restatement, their phrases join `dropped_qualifier_phrases` for this leg's
     bind alone, and the region opens the slots they run over. `open_axes` are the leg's own
     open roles. Together with the flow axes its operations run over they are the axes
     resolution leaves open (`asked_open_axes`). Place binding drops an axis a place binds,
-    and the part warns for each of its own, and each a whole population asked member by
+    and the part warns for each, and each a whole population asked member by
     member opens (`RegionResult.listed_axes`), that the answer drops
     (`with_dropped_open_roles`). `separate` marks a leg compared with the
     others (`RegionResult.separate`). The final region is appended to `landed` before
@@ -530,16 +530,16 @@ async def _stream_one_variable(
     (`search.engine.leg_phase`). `door` is the door the leg was posted on
     (`resolve_variable`). `scope_intake` is the leg's posted scope entries and total
     intent (`resolve_variable`). `party_reading` is the leg's reading with contested
-    organisations as parties where its own reads them as its source: before any pass the leg
+    organisations as parties where its reads them as its source: before any pass the leg
     decides how it reads each organisation (`source_choice.read_organisations`) and runs the
-    one reading that assigns them so; the answer discloses each organisation's reading and
-    the restatement states it. `table_words` are the request's own words for the tables
+    one reading that assigns them so. The answer discloses each organisation's reading and
+    the restatement states it. `table_words` are the request's words for the tables
     the part covers (`source_scan.SourcesAlone.table_words`), set when the request's text
     names sources and nothing else (`resolve_variable`). `hold` is then the leg's hold on
     its `frame` and `shape` events (`HeldEvents`), which the leg releases once, from its
-    final region, when that region neither found no measure in those words
-    (`RegionResult.no_measure_matched`) nor rests only on measures they do not name
-    (`RegionResult.elected_measure_unnamed`); otherwise the fan-out reads what it still
+    final region, when that region has no matching measure in those words
+    (`RegionResult.no_measure_matched`) and relies only on measures the request does not name
+    (`RegionResult.elected_measure_unnamed`). Otherwise the fan-out reads what it still
     holds by the leg's index, as it does for a leg cut at the deadline.
     """
     track_leg_phase(phase)
@@ -554,7 +554,7 @@ async def _stream_one_variable(
 
     def texts(reading: LegReading) -> tuple[str, str]:
         """The leg's variable less the words its reading's sources and its code state, and
-        that variable plus every sidecar CodedQualifier's own phrase, verbatim, which every
+        that variable plus every sidecar CodedQualifier's phrase, verbatim, which every
         user-visible surface below reads."""
         words = _measure_words(v, reading.source_scope, reading.source_code)
         return words, recall_text(words, qualifiers)
@@ -591,7 +591,7 @@ async def _stream_one_variable(
         if isinstance(part_code, SourceCodeRefusal):
             return source_code_refusal_result(words, part_code, timing_by_step=base_timing)
         # The words a scope phrase states are the scope entry's alone, so the leg's
-        # binders and qualifier matching read the texts without them; its restatement
+        # binders and qualifier matching read the texts without them. Its restatement
         # keeps them, so posting it states the same scope. A text the phrases fill whole
         # is read as it is.
         asked_roles = role_query if role_query is not None else query
@@ -681,7 +681,7 @@ async def _stream_one_variable(
         else:
             leg = party_reading.reading_with(parties)
         # A uniform reading's pass recalls from the detection that chose it, so its text is
-        # searched once (`interpret.recall`); a mixed one detects its own text.
+        # searched once (`interpret.recall`). A mixed one detects its text.
         region = await _run(leg, organisations.detected)
         for organisation, reading in zip(contested, organisations.readings, strict=True):
             if reading.role == "party":
@@ -782,7 +782,7 @@ class _LegOverrides:
     below reads, bundled so `_run_variables_streaming` and
     `_launch_variable_tasks` pass one object instead of nine separate
     parameters. Mirrors `_run_variables_streaming`'s own
-    `per_variable_*`/broadcast parameters exactly; see that function's own
+    `per_variable_*`/broadcast parameters exactly. See that function's own
     docstring for what each override means and its None (broadcast) default.
     """
 
@@ -921,10 +921,10 @@ def _leg_pre_resolved(overrides: _LegOverrides, i: int) -> dict[str, Resolution]
 
 
 def _leg_variable_text(overrides: _LegOverrides, i: int) -> str:
-    """`unique[i]` composed with this leg's own sidecar phrases (see
-    `_stream_one_variable`'s own `qualifiers=` comment) -- used for the
+    """`unique[i]` composed with this leg's sidecar phrases (see
+    `_stream_one_variable`'s `qualifiers=` comment) -- used for the
     soft-deadline backfill, the one `_placeholder_no_data` caller that never
-    reaches `_stream_one_variable`'s own composition.
+    reaches `_stream_one_variable`'s composition.
     """
     return recall_text(
         _measure_words(
@@ -1012,15 +1012,15 @@ def _launch_variable_tasks(
     holds: Mapping[int, HeldEvents],
 ) -> list[asyncio.Task]:
     """Launch one `_stream_one_variable` task per `unique[i]`, applying every
-    per-index override `overrides` carries (see `_LegOverrides` and the
-    `_leg_*` lookup helpers above), with the hold `holds` keeps for it, if any.
+    per-index override `overrides` includes (see `_LegOverrides` and the
+    `_leg_*` lookup helpers above), with the have `holds` keeps for it, if any.
 
     `role_query` is passed as the raw per-index override (None when
-    unnamed), distinct from `_leg_role_query`'s own fallback to
+    unnamed), distinct from `_leg_role_query`'s fallback to
     `overrides.query`: `_stream_one_variable` applies that identical
-    fallback itself when `role_query` is None (see its own docstring), so
+    fallback itself when `role_query` is None (see its docstring), so
     passing the raw override here is not a divergence from the
-    soft-deadline backfill's own `_leg_role_query` call.
+    soft-deadline backfill's `_leg_role_query` call.
     """
     return [
         asyncio.create_task(
@@ -1203,38 +1203,38 @@ async def _run_variables_streaming(
     Per-variable entity, date, role-query, role, unit, source, qualifier, and
     pre-resolution values override their broadcast counterparts by index.
     `None` broadcasts the shared value. `per_variable_pre_resolved` replaces
-    the shared map; parsed-door callers merge pins before passing it. `entity_surfaces`
+    the shared map. Parsed-door callers merge pins before passing it. `entity_surfaces`
     maps an entity name to the query words every leg's recall resolves it through, and
-    `entity_words` to the request's own words for it, which every leg's bind masks in its
+    `entity_words` to the request's words for it, which every leg's bind masks in its
     variable phrase.
     Request-level dependencies are broadcast unchanged.
-    `per_variable_operations` gives each leg its own operations, which ride on its
-    region and restatement and join its bind's dropped phrases; `None` gives every
-    leg none. `per_variable_source_scopes` gives each leg its compiled source mentions;
+    `per_variable_operations` gives each leg its operations, which ride on its
+    region and restatement and join its bind's dropped phrases. `None` gives every
+    leg none. `per_variable_source_scopes` gives each leg its compiled source mentions.
     `None` gives every leg none. `per_variable_source_codes` gives each leg its compiled
-    series code, and `None` gives every leg none. `per_variable_open_axes` gives each leg its own open
+    series code, and `None` gives every leg none. `per_variable_open_axes` gives each leg its open
     roles, and `None` gives every leg none. `per_variable_separate` marks each leg compared
     with the others (`RegionResult.separate`), and `None` marks none.
-    `per_variable_dropped_qualifier_phrases` gives each leg its own dropped phrases in place
-    of the broadcast `dropped_qualifier_phrases`; `None` broadcasts them.
+    `per_variable_dropped_qualifier_phrases` gives each leg its dropped phrases in place
+    of the broadcast `dropped_qualifier_phrases`. `None` broadcasts them.
     `per_variable_exclusions` gives each leg the stretches of the request that leave something
     out and qualify its measure, with the requirements it judges them on; `None` gives every
     leg none. `member_entities`
     are the entities every leg is asked the members of, and `per_variable_member_entities`
     gives each leg its own. `per_variable_entity_surfaces` and `per_variable_entity_words`
-    give each leg its own `entity_surfaces` and `entity_words`.
+    give each leg its `entity_surfaces` and `entity_words`.
     `per_variable_scope_intakes` gives each leg its posted scope entries and total intent,
     and `None` gives every leg none.
     `query_text` is supplied only for a single-variable request, and so are `unclaimed`, the
     stretches of it no reader of the extraction claims (`source_spans.unclaimed_stretches`).
     `unit_text_best_effort` marks every leg's unit text as the raw-text door's typed phrase.
     `door` is the door every leg was posted on (`resolve_variable`).
-    `per_variable_party_readings` gives each leg whose own reading reads contested
-    organisations as its source its second reading (`_stream_one_variable`); `None` gives
+    `per_variable_party_readings` gives each leg whose reading reads contested
+    organisations as its source its second reading (`_stream_one_variable`). `None` gives
     every leg none.
     `per_variable_table_words`, set when the request's text names sources and nothing else,
     gives each leg the request's words for the tables its part covers
-    (`source_scan.SourcesAlone.table_words`), and each leg holds its `frame` and `shape`
+    (`source_scan.SourcesAlone.table_words`), and each leg has its `frame` and `shape`
     events until its final region shows those words name its elected measure. Once every leg
     has finished or been cancelled at the deadline, what each still holds lands on
     `out.withheld` (`_stream_one_variable`).
@@ -1276,11 +1276,11 @@ async def _run_variables_streaming(
     queue: asyncio.Queue = asyncio.Queue()
     landed: list[RegionResult] = []
     # The request's single shared semaphore (search.engine.concurrency),
-    # not one built here: dataset_resubmit.handle's own identity/candidate
+    # not one built here: dataset_resubmit.handle's identity/candidate
     # promotes draw from the SAME instance, so a mixed request's two tracks
     # share one ceiling instead of each reaching SEARCH_MAX_VARIABLE_CONCURRENCY
     # independently. Fail-closed -- bounded_semaphore() raises when called
-    # outside core.resolve_events' own scope, rather than silently running
+    # outside core.resolve_events' scope, rather than silently running
     # this fan-out unbounded.
     sem = bounded_semaphore() if use_semaphore else None
     phases = [LegPhase() for _ in unique]
@@ -1345,7 +1345,7 @@ async def _run_variables_streaming(
 
             # The deadline fired with legs still pending: any leg that finished
             # and enqueued its terminal marker in the instant the deadline fired
-            # must not be discarded just because this generator was briefly slow
+            # must not be discarded because this generator was briefly slow
             # (backpressure), so drain the queue before giving up.
             while progress.n_pending > 0 and not queue.empty():
                 ev = _handle_fanout_item(progress, queue.get_nowait())

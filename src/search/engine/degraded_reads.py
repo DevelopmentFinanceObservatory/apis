@@ -2,7 +2,7 @@
 
 A read that fails, runs past its deadline, or could not start inside a resolution often leaves
 the answer standing on less than it would have read, with no warning to say so. So does a
-decision that consulted a StatVar's default scope when that scope was a countries fallback
+decision that consulted a `StatVar`'s default scope when that scope was a countries fallback
 this request alone took (`note_unsettled_scope`, called by `place.ConsultedPresence`). Two
 examples of a lost read are the dated
 read the unit gate checks a sparse series with and the re-read that names the provenances a
@@ -36,11 +36,11 @@ out its budget was healthy but slow. It is noted as cut (`DegradedReads.cut`), w
 incomplete trailing event. The answer stands on less than a later request may read, so
 no cache stores it. `core.resolve_events` binds one record for the whole request, which every
 record not detached passes its notes to, and the response cache and part memo store nothing
-of a request whose record holds a cut read (`response_cache_flow.CacheScope`,
+of a request whose record has a cut read (`response_cache_flow.CacheScope`,
 `PartMemoScope`). A cut read follows a lost read's rule: a detached record keeps it, and
 `carry` always hands it on.
 
-A model call that reads the request's own words, the house move's questions over the query
+A model call that reads the request's words, the house move's questions over the query
 (`phase_rank_bind._judge_move`), notes the text it read with `note_words_read`
 (`DegradedReads.words`). It leaves `degraded` and `storable` unchanged. The response cache
 compares each noted text with the text its layer-2 key holds
@@ -73,8 +73,8 @@ logger = logging.getLogger(__name__)
 
 @dataclass
 class DegradedReads:
-    """The reads a resolution lost, by name, in the order they were noted, the StatVars whose
-    unsettled default scope one of its decisions consulted, the reads their own fail-open
+    """The reads a resolution lost, by name, in the order they were noted, the statistical variables whose
+    unsettled default scope one of its decisions consulted, the reads their fail-open
     budget cut, and the texts of the request a model call read.
     `outer` is the record each note passes on to, `None` for a detached record and the
     outermost one."""
@@ -124,7 +124,7 @@ def recording_degraded_reads(
     reads it swallows. A record not `detached` passes each note on to the record bound around
     it as it is noted, so a note made after the block closed still reaches the outer record. A
     `detached` record keeps them. Given `into`, the block records into that record, which
-    belongs to one reading recorded over several blocks, and is detached: its owner carries it
+    belongs to one reading recorded over several blocks, and is detached: its owner includes it
     (`carry`), so `into` with `detached=False` raises `TypeError`."""
     if into is not None and detached is False:
         raise TypeError("a record given as `into` is detached; its owner carries it")
@@ -138,21 +138,21 @@ def recording_degraded_reads(
 
 
 def note_degraded_read(read: str) -> None:
-    """Note that `read` was lost or could not start, and the answer stands without it.
+    """`read` was lost or could not start, and the answer stands without it.
     Outside a record it notes nothing."""
     for record in _bound_chain():
         record.reads.append(read)
 
 
 def _note_cut_read(read: str) -> None:
-    """Note that `read` ran out its own fail-open budget, so no cache stores the answer,
+    """`read` ran out its fail-open budget, so no cache stores the answer,
     which the user is not told of. Outside a record it notes nothing."""
     for record in _bound_chain():
         record.cut.append(read)
 
 
 def note_words_read(text: str) -> None:
-    """Note that the answer read `text`, the request's own words, through a model call or
+    """The answer read `text`, the request's words, through a model call or
     a catalogue answer's scope, which the response cache compares with the text its
     layer-2 key holds. Outside a record it notes nothing."""
     for record in _bound_chain():
@@ -160,7 +160,7 @@ def note_words_read(text: str) -> None:
 
 
 def note_unsettled_scope(stat_var: str) -> None:
-    """Note that a decision consulted `stat_var`'s default scope while it was a countries
+    """A decision consulted `stat_var`'s default scope while it was a countries
     fallback this request alone took, which a later request may read over every place with
     data. Outside a record it notes nothing."""
     for record in _bound_chain():
@@ -181,10 +181,10 @@ def carry(record: DegradedReads, *, consulted: bool = True) -> None:
 
 
 def attach(record: DegradedReads) -> None:
-    """Carry a detached `record` into the bound record, its consulted scopes too
+    """Include a detached `record` into the bound record, its consulted scopes too
     (`carry`), and pass each note made in it from here on to the bound record, as a record
     bound inside it does. The reading `record` holds becomes the one the answer stands on,
-    and the reads it started may still note. Outside a record it carries nothing."""
+    and the reads it started may still note. Outside a record it includes nothing."""
     carry(record)
     record.outer = _RECORD.get()
 
@@ -206,10 +206,10 @@ raises."""
 
 @dataclass(frozen=True)
 class ReadBudget:
-    """A read's own time limit: `deadline`, set no later than `request_deadline`, the
-    request's own (`None` when the request has none). A `fail_open_reads` block holds one,
-    and a read that bounds itself by a budget of its own outside such a block, as
-    `related_read` does, carries its own."""
+    """A read's time limit: `deadline`, do not set any later than `request_deadline`, the
+    request's own (`None` when the request has none). A `fail_open_reads` block has one,
+    and a read that bounds itself by a budget of its outside such a block, as
+    `related_read` does, includes its own."""
 
     deadline: float
     request_deadline: float | None
@@ -224,11 +224,11 @@ class ReadBudget:
 
     def ran_out(self, exc: BaseException) -> bool:
         """Whether `exc` is a deadline error (`TimeoutError`, `GraphDeadlineExceededError`)
-        raised once this budget's deadline passed and before the request's own did, so the
+        raised once this budget's deadline passed and before the request's did, so the
         deadline that fired is the budget, earlier than the request's. The clock tells which
         deadline fired, and no message is read, so the caller asks as the read ends. Asked
         later, a read that failed early on its own would read as cut. A deadline error after
-        the request's own deadline passed is no budget running out."""
+        the request's deadline passed is no budget running out."""
         if not isinstance(exc, TimeoutError | GraphDeadlineExceededError):
             return False
         now = time.monotonic()
@@ -243,19 +243,19 @@ bound outside every such block."""
 
 
 def scope_budget_ran_out(exc: BaseException) -> bool:
-    """Whether `exc` is the innermost `fail_open_reads` block's own budget running out
+    """Whether `exc` is the innermost `fail_open_reads` block's budget running out
     (`ReadBudget.ran_out`). Outside a block it is not."""
     scope = _SCOPE.get()
     return scope is not None and scope.ran_out(exc)
 
 
 def note_lost_read(read: str, exc: BaseException, *, cut: bool | None = None) -> None:
-    """Note `read`, lost to `exc`, or cut when its own budget cut it. `cut` is that
-    decision, made by the read's own budget where the read ended (`ReadBudget.ran_out`),
+    """Note `read`, lost to `exc`, or cut when its budget cut it. `cut` is that
+    decision, made by the read's budget where the read ended (`ReadBudget.ran_out`),
     for a read joined later than it ended. With no `cut`, `exc` is weighed now against the
     innermost `fail_open_reads` block's budget, which holds for a site noting the read as
     it ends. A read that is healthy but slower than its budget leaves an answer served as
-    if whole and stored by no cache, while a failed read, or one past the request's own
+    if whole and stored by no cache, while a failed read, or one past the request's
     deadline, leaves a degraded one. Every site that notes a read lost to an exception
     notes it here, so the rule holds wherever the read ran."""
     if cut is None:
@@ -274,21 +274,21 @@ def fail_open_reads(
 
     The block's reads run under `budget_s` from entry, or the bound request deadline when
     that comes first (`dfo_platform.request_deadline`), so a stalled read on the request's
-    critical path holds it for the budget at most. The bound is the ambient deadline the
+    critical path contains it for the budget at most. The bound is the ambient deadline the
     graph and SDMX clients narrow each read with (`bounded_deadline`), so it reaches reads
-    whose method takes no deadline, the waits that narrow by it, and the reads of worker
+    whose method does not take any deadline, the waits that narrow by it, and the reads of worker
     threads that copy the context (`asyncio.to_thread`, `submit_with_context`) once the
     block has started them. It only narrows: a scope inside another, or under a nearer
     request deadline, keeps the nearer bound. Yields the bound.
 
     A read lost to one of `LOST_READ_ERRORS` ends the block, and the code after the block
     runs, so a site sets its fallback before the block. The lost read is noted as `name`
-    (`note_lost_read`) unless the block's own budget ran out first (`scope_budget_ran_out`):
+    (`note_lost_read`) unless the block's budget ran out first (`scope_budget_ran_out`):
     a deadline error raised once the block's deadline passed, while that deadline is earlier
     than the request's own and the request's has not passed. Such a result is dropped, logged
     and noted as cut, so the answer stands without it unwarned and no cache stores it. The
     warning logged for a lost read names what the read covered, `about` (the variables,
-    places or groups it was to read), and carries the traceback unless the read ran past a
+    places or groups it was to read), and includes the traceback unless the read ran past a
     deadline, whose exception says nothing more. Every other exception propagates. A read
     whose failure fails the request keeps the request's deadline and stays outside such a
     block, as `convertibility._dated_plan` does."""

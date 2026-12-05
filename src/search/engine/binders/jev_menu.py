@@ -1,6 +1,6 @@
 """The bind menu as the Jev binder reads it: what each shape offers, indexed for questions.
 
-`jev_menu` reads a `BindRequest` the way the bind prompt lists it: each shape's own fixed
+`jev_menu` reads a `BindRequest` the way the bind prompt lists it: each shape's fixed
 values, tie groups and candidate menus (`bind._qualifier_menu`), its listed constraint
 slots (`bind._listed_slots`) and the values it offers on each, and the union of offered
 values per slot across the menu. The request builder and the assembler both index slot
@@ -53,10 +53,10 @@ AXIS_FIELDS: dict[str, str] = {
 class JevMenu:
     """What the bind menu offers, per shape and per slot.
 
-    `menus` holds each shape's fixed values, tie groups and candidate menus, `listed` its
+    `menus` has each shape's fixed values, tie groups and candidate menus, `listed` its
     listed slots in order, and `offered` the values it offers on each. `properties` maps
     every slot any shape lists to its label and the union of offered values, shape by
-    shape in menu order. `labels` maps a value dcid to its label, and `refused` holds the
+    shape in menu order. `labels` maps a value dcid to its label, and `refused` has the
     indices into `BindRequest.refused` of the readings a pinned part refused.
     """
 
