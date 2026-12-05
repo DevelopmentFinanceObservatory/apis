@@ -2,10 +2,10 @@
 
 Every top-level member is present. Missing scalars are `null`, missing arrays
 are `[]`, and `gaps` names each empty member in spec order.
-`document_errors` lists each Markdown document the source carries but this
+`document_errors` lists each Markdown document the source includes but this
 door could not serve.
 
-`licence` and `license` hold the same block. `licence` is the preferred spelling, and
+`licence` and `license` have the same block. `licence` is the preferred spelling, and
 `license` stays for clients that read it. `gaps` names the block's paths as `license.*`.
 
 The graph fills `details`, `licence` and `scope_and_units.years_covered` from
@@ -15,21 +15,21 @@ catalogue's provenance table.
 `details.citation` is the `licenseAttribution` text.
 `details.source_data_url` is the `sourceDataUrl` file the pipeline downloads,
 and `licence.url` is the `license` page on the publisher's site. Both serve
-the stored string when every Provenance child carries the same one (the
+the stored string when every Provenance child includes the same one (the
 `licence.type` rule) and null otherwise. `transformation_log`,
 `version_history`, `methodology.description` and `data_notes` come from
 Markdown documents on a sole child Provenance, parsed against their templates
-by `dfo_provenance_docs`. Their text members carry CommonMark with paragraph
+by `dfo_provenance_docs`. Their text members include CommonMark with paragraph
 soft-wraps joined by a space.
 
 `scope_and_units.currencies` lists the sorted ISO 4217 codes of every currency
-facet the source's Provenances carry in the coverage index, and is empty when
+facet the source's Provenances include in the coverage index, and is empty when
 there are none. `scope_and_units.granularity` is a phrase such as
 `Annual, by provider and recipient` when every Provenance has coverage series
 and together they share one observation period and one pair of flow axes, and
 null otherwise.
 `scope_and_units.countries` is always empty because the graph has no link
-from a source to its StatVars.
+from a source to its statistical variables.
 Both usage entries are null because no source-dcid request can derive a
 runnable sample.
 """
@@ -45,8 +45,8 @@ from graph_api.origin_models import DataCommonsRef, SourceNodeRef
 from materialise.provenance_doc import DocumentMember
 
 # `dfo_provenance_docs.DocumentErrorReason` values, plus `conflicting_values`
-# for a node carrying two distinct values of one document property.
-# `tests/graph_api/test_source_models.py` holds this set equal to the grammar's.
+# for a node with two distinct values of one document property.
+# `tests/graph_api/test_source_models.py` has this set equal to the grammar's.
 DocumentErrorReasonWire = Literal[
     "undecodable",
     "empty_document",

@@ -1,7 +1,7 @@
 """The request examples the Graph routes publish in the OpenAPI document.
 
 They read Kenya, the European Union's member countries, the OECD DAC2A dataset and one of its
-StatVars, the disbursements of capital subscriptions on an encashment basis.
+statistical variables, the disbursements of capital subscriptions on an encashment basis.
 """
 
 from __future__ import annotations

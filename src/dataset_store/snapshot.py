@@ -1,6 +1,6 @@
-"""Snapshot version, artifact-location and revocation records for dataset retrieval and pinning.
+"""Snapshot version, artefact-location and revocation records for dataset retrieval and pinning.
 
-Working-tier artifacts expire 30 days after `stored_at`. Pinned artifacts are permanent. Artifact
+Working-tier artefacts expire 30 days after `stored_at`. Pinned artefacts are permanent. Artifact
 links retain the rendering and media type recorded for each version.
 
 `read_servable_version` is the one check every stored-version read makes: the version exists,
@@ -10,12 +10,12 @@ pin and download doors, the definition head path and Presentation's frame reads 
 A version stores its facts in columns of `datasets.version_record` (`VERSION_FACT_COLUMNS`): a
 dataset version its `ManifestFacts`, from which every read assembles the wire manifest, and a
 published derived frame its `FrameLineage`. `version_fact_values` encodes facts for those
-columns and `LiveSnapshotReader.read_version` decodes them. Every row holds one of the two:
+columns and `LiveSnapshotReader.read_version` decodes them. Every row has one of the two:
 migration 0030's insert trigger fills a row written with only `immutable_body` from that body,
-and migration 0031 fills the rows older than the trigger. A row holding neither, whose body
+and migration 0031 fills the rows older than the trigger. A row with neither, whose body
 names neither `prepared_at` nor `input_content_versions`, refuses with `VersionFactsMissing`.
-`frame_sha256` holds the hash of the version's frame, NULL on a row written before versions
-stored it. `frame_summed` says whether a derived version's frame holds its summed rows (migration
+`frame_sha256` has the hash of the version's frame, NULL on a row written before versions
+stored it. `frame_summed` says whether a derived version's frame has its summed rows (migration
 0038).
 """
 
@@ -35,7 +35,7 @@ WORKING_TIER_RETENTION = timedelta(days=30)
 
 
 def working_tier_expired(stored_at: datetime, *, now: datetime) -> bool:
-    """Whether a working-tier artifact is more than 30 days old. Pinned locations are permanent."""
+    """Whether a working-tier artefact is more than 30 days old. Pinned locations are permanent."""
     return now - stored_at > WORKING_TIER_RETENTION
 
 
@@ -70,7 +70,7 @@ class SnapshotRevoked(Refusal):
 
 
 class ArtifactNotFound(Refusal):
-    """The digest is absent from this version's artifacts.
+    """The digest is absent from this version's artefacts.
 
     It maps to `artifact_not_found`, 404.
     """
@@ -92,17 +92,17 @@ class ManifestFacts:
     """The facts a dataset version stores, from which a read assembles its manifest
     (`datasets_api.manifest.stored_manifest`).
 
-    `definition`, `coverage`, `citation`, `trace` and each entry of `warnings` hold the
+    `definition`, `coverage`, `citation`, `trace` and each entry of `warnings` have the
     manifest member of that name as the wire model dumps it. `series_count` and
-    `series_coverage_stamp` are `None` on a version minted before the manifest carried them.
+    `series_coverage_stamp` are `None` on a version minted before the manifest included them.
     `output_profile` is the version's `OutputProfile` JSON, `None` on a version minted before
-    versions stored it. `series_conversions` holds one conversion record per converted series,
+    versions stored it. `series_conversions` has one conversion record per converted series,
     `None` on an unconverted version and on a derived one. Otherwise it is the list of
-    per-series entries `materialise.series_conversion.encode_series_conversions` gives, or the
+    per-group entries `materialise.series_conversion.encode_series_conversions` gives, or the
     packed object `decode_series_conversion_entries` also reads.
-    `default_scope_plural` says whether the mint's default place scope held more than one place,
+    `default_scope_plural` says whether the mint's default place scope had more than one place,
     `None` on a collapse and on a version minted before versions stored it.
-    `incomplete_after` holds how complete the version's rows are, judged per source at its mint
+    `incomplete_after` has how complete the version's rows are, judged per source at its mint
     (`datasets_api.manifest.incomplete_after`): one `datasets_api.manifest_models.IncompleteAfter`
     per group of partial or unjudged cells, empty when every cell is complete, and `None` when
     the mint had no catalogue or the version was recorded before versions stored it.
@@ -136,17 +136,17 @@ class ManifestFacts:
 @dataclass(frozen=True)
 class FrameLineage:
     """The facts a published derived frame stores: the versions it was derived from, the
-    composed StatVars its stored body described, `None` when it described none, and the
-    continuations of its series. The publish door stores no composed StatVars; the description
+    composed statistical variables its stored body described, `None` when it described none, and the
+    continuations of its series. The publish door stores no composed statistical variables. The description
     record reads the stored entries (`datasets_api.description_record.composed_variables`).
 
-    `continuations` holds the entries the publish door derived from the versions the frame was
+    `continuations` has the entries the publish door derived from the versions the frame was
     computed from (`datasets_api.lineage_continuations`), each a
     `materialise.continued_series.ContinuedSeries.as_entry`, empty when nothing continues its
     series, and `None` on a version recorded before versions stored them, until the
     `backfill-descriptions` task fills it.
 
-    `incomplete_after` holds the entries the publish door derived from the same versions for
+    `incomplete_after` has the entries the publish door derived from the same versions for
     the frame's rows (`datasets_api.lineage_incomplete`), each a
     `datasets_api.manifest_models.IncompleteAfter`, every cell listed, the complete ones as
     `unmarked`. `None` when an input's record is unknown and on a version recorded before
@@ -186,7 +186,7 @@ VERSION_FACT_COLUMNS = (
     "missing_year",
 )
 
-# The `coverage` member stored in its own column, outside `coverage` and the `coverage` of
+# The `coverage` member stored in its column, outside `coverage` and the `coverage` of
 # `immutable_body`, since an image whose `CoverageModel` does not name it refuses a coverage
 # holding it (migration 0063).
 _OWN_COLUMN_COVERAGE = "missing_year"
@@ -194,7 +194,7 @@ _OWN_COLUMN_COVERAGE = "missing_year"
 
 def stored_coverage(coverage: Mapping[str, object]) -> dict[str, object]:
     """`coverage` as the `coverage` column and the `coverage` of `immutable_body` store it,
-    without the member its own column stores (`_OWN_COLUMN_COVERAGE`)."""
+    without the member its column stores (`_OWN_COLUMN_COVERAGE`)."""
     return {key: value for key, value in coverage.items() if key != _OWN_COLUMN_COVERAGE}
 
 
@@ -244,7 +244,7 @@ def version_fact_values(facts: VersionFacts) -> tuple[object, ...]:
 
 
 class VersionFactsMissing(Exception):
-    """A version row holding neither a dataset version's facts nor a published frame's
+    """A version row with neither a dataset version's facts nor a published frame's
     lineage: one whose `immutable_body` names neither `prepared_at` nor
     `input_content_versions`. Migration 0030's insert trigger and migration 0031's backfill fill
     every other row, and 0031 fails while such a row exists."""
@@ -262,7 +262,7 @@ class VersionFactsMissing(Exception):
 def _with_own_columns(
     coverage: Mapping[str, object], row: Mapping[str, object]
 ) -> Mapping[str, object]:
-    """`coverage` with the member its own column of `row` stores, when it states one."""
+    """`coverage` with the member its column of `row` stores, when it states one."""
     stated = row.get(_OWN_COLUMN_COVERAGE)
     if stated is None or not isinstance(coverage, Mapping):
         return coverage
@@ -272,7 +272,7 @@ def _with_own_columns(
 def _version_facts(
     row: Mapping[str, object], *, subject_id: str, content_version: str
 ) -> VersionFacts:
-    """The facts a `VERSION_FACT_COLUMNS` row holds. `prepared_at` and
+    """The facts a `VERSION_FACT_COLUMNS` row has. `prepared_at` and
     `incomplete_after_built_at` read in UTC, whatever the session's time zone."""
     prepared_at = cast("datetime | None", row["prepared_at"])
     stored_built_at = cast("datetime | None", row["incomplete_after_built_at"])
@@ -325,7 +325,7 @@ class StoredVersion:
     # The hash of the version's frame (`dfo_frame_grammar.frame_sha256`), the same for every
     # encoding of the same rows. `None` on a version recorded before versions stored it.
     frame_sha256: str | None = None
-    # On a derived version (`base_content_version` set), whether its frame holds its summed
+    # On a derived version (`base_content_version` set), whether its frame has its summed
     # rows: `True` for the groupby collapse, `False` for the party-totals cut frame. `None` on a
     # version naming no base, and on a derived version not recorded with it, which renders from
     # its base frame when it is a party-totals cut with a groupby.
@@ -334,10 +334,10 @@ class StoredVersion:
 
 @dataclass(frozen=True)
 class StoredArtifactLocation:
-    """One version-linked artifact location, keyed by digest, rendering and tier. A digest can have
+    """One version-linked artefact location, keyed by digest, rendering and tier. A digest can have
     multiple renderings or both working and pinned locations. `created_at` records the digest's
     first sighting. Promotion leaves it unchanged. `stored_at` starts this tier's retention clock.
-    `move_facts` holds the rows stored of the move facts of the file of `artifact_digest` in
+    `move_facts` has the rows stored of the move facts of the file of `artifact_digest` in
     the version (`datasets.move_facts`), one per key the file was read under, each the JSON
     `datasets_api.manifest_models.facts_row` writes: the rows its reader's `facts_stamp` names
     (`LiveSnapshotReader`).
@@ -368,7 +368,7 @@ class VersionState:
     one transaction reads them."""
 
     version: StoredVersion
-    # The version's own revocation, else its base version's. `None` when neither is revoked.
+    # The version's revocation, else its base version's. `None` when neither is revoked.
     revocation: Revocation | None
     # Every linked location, unfiltered by expiry, in `read_artifact_locations` order.
     locations: list[StoredArtifactLocation]
@@ -377,7 +377,7 @@ class VersionState:
 class SnapshotReader(Protocol):
     def read_version(self, subject_id: str, content_version: str) -> StoredVersion | None:
         """Return `None` when the subject/version pair has no record. Raise
-        `VersionFactsMissing` for a record holding no facts."""
+        `VersionFactsMissing` for a record with no facts."""
         ...
 
     def read_artifact_locations(
@@ -393,7 +393,7 @@ class SnapshotReader(Protocol):
         ...
 
     def artifact_inventoried(self, artifact_digest: str) -> bool:
-        """Whether `datasets.artifact_inventory` holds `artifact_digest`, bytes this deployment
+        """Whether `datasets.artifact_inventory` has `artifact_digest`, bytes this deployment
         stored at some point."""
         ...
 
@@ -410,7 +410,7 @@ class SnapshotReader(Protocol):
 
     def read_versions_of(self, content_versions: Sequence[str]) -> list[StoredVersion]:
         """Every version recorded at one of `content_versions`, under any subject, read in one
-        transaction, in no set order. Raise `VersionFactsMissing` for a record holding no
+        transaction, in no set order. Raise `VersionFactsMissing` for a record with no
         facts."""
         ...
 
@@ -573,7 +573,7 @@ def _stored_location(
 class LiveSnapshotReader:
     """`SnapshotReader` backed by one read-only store transaction per public call.
 
-    `facts_stamp` names the move facts rows a location carries, and every construction states
+    `facts_stamp` names the move facts rows a location includes, and every construction states
     it: a facts stamp its caller serves (`datasets_api.move_facts.facts_stamp`), whose rows and
     those of the derived stamps built on it are the rows a serve can state; `EVERY_FACTS_ROW`,
     for `datasets-maintenance` tasks, the reference gate, and the surface's and the worker's
@@ -586,7 +586,7 @@ class LiveSnapshotReader:
 
     @property
     def facts_stamp(self) -> FactsRows:
-        """The move facts rows a location carries."""
+        """The move facts rows a location includes."""
         return self._facts_stamp
 
     def with_facts_stamp(self, facts_stamp: str) -> LiveSnapshotReader:
@@ -686,8 +686,8 @@ def version_state_in(
     facts_stamp: FactsRows,
 ) -> VersionState | None:
     """`SnapshotReader.read_version_state`, read inside the caller's transaction `tx`. The
-    version's own revocation wins over its base version's, and a revocation under
-    `subject_id` over one under another id. The locations carry the move facts rows of
+    version's revocation wins over its base version's, and a revocation under
+    `subject_id` over one under another id. The locations include the move facts rows of
     `facts_stamp` (`LiveSnapshotReader`), every row for `EVERY_FACTS_ROW`, none for
     `NO_FACTS`."""
     row = tx.fetch_one(_VERSION_SQL, (subject_id, content_version))
@@ -731,7 +731,7 @@ class SharedVersionReads:
     revoking subjects, and answers every later read of that state. A version record
     (`read_version`) and its locations (`read_artifact_locations`) come from any state of the
     pair already read, since one transaction read them by the same queries, else the record is
-    read once. A read that finds no record reads again. Other reads pass through.
+    read once. A read that does not find any record reads again. Other reads pass through.
 
     `close` ends the span: every read after it passes through to `inner`, so a holder that
     outlives the span reads the stores as they stand.
@@ -846,7 +846,7 @@ class ServableVersion:
     aged_out: list[StoredArtifactLocation]
 
     def servable_digest(self, artifact_digest: str) -> StoredArtifactLocation | None:
-        """The servable location holding `artifact_digest`, or `None`. A pinned location wins over
+        """The servable location with `artifact_digest`, or `None`. A pinned location wins over
         a working one, across rendering keys, then the first location in order."""
         matches = [loc for loc in self.servable if loc.artifact_digest == artifact_digest]
         return next((loc for loc in matches if loc.tier == "pinned"), next(iter(matches), None))
@@ -929,14 +929,14 @@ class ArtifactReferenceWriter(Protocol):
         raises `SnapshotRevoked` and writes nothing. A revocation committed later goes unseen,
         and nothing here locks against a concurrent revocation write.
 
-        Before the write it takes the version's link lock, the one every artifact link write
+        Before the write it takes the version's link lock, the one every artefact link write
         takes, and requires a `datasets.version_artifact` row linking `artifact_digest` to the
         version. A digest no longer linked, because a re-render replaced its expired link, raises
         `ArtifactNotFound` and writes nothing. A link write after
         this one commits sees the pinned location its caller recorded first, and keeps the link.
 
         `require_link=False` skips the lock and that check, for a reference to a file its caller
-        serves by its own record, such as an export, which no snapshot reads by link.
+        serves by its record, such as an export, which no snapshot reads by link.
         """
         ...
 
@@ -954,6 +954,6 @@ class ArtifactReferenceWriter(Protocol):
         ...
 
     def holds_reference(self, *, subject_id: str, content_version: str) -> bool:
-        """Whether any reference row names the version, live or removed, of any principal,
+        """Whether any reference row identifies the version, live or removed, of any principal,
         digest or kind."""
         ...

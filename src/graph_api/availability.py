@@ -1,5 +1,5 @@
-"""A variable card's `availability`: where DFO holds observations of the variable, folded into a
-summary, the default a request naming nothing receives, and one entry per source with its series.
+"""A variable card's `availability`: where DFO contains observations of the variable, folded into a
+summary, the default a request naming nothing receives, and one entry per source with its observation groups.
 
 Two readers supply the facets, each admitted per facet by the request's catalogue:
 
@@ -16,8 +16,8 @@ The default is the profile's `default`, the facets `materialise.group_facets.gro
 elects for a request naming no place, years or facet, so the card and that request cannot
 disagree. For a role-bearing variable it is the coverage election the same probe gives.
 
-Within a source, facets group into series by measurement method, period and scaling. A unit
-folds into a series' `national_currency` when it is a currency and the graph's
+Within a source, facets group by measurement method, period and scaling. A unit
+folds into the group's `national_currency` when it is a currency and the graph's
 `nationalCurrencyOf` (`materialise.national_currency.read_national_currencies`) names it for
 every place its facet covers. A place with no mapping keeps the facet in the plain fold. Spans
 are unions over places and claim no continuity at any one place.
@@ -310,8 +310,8 @@ class ReadTargets:
 
 @dataclass(frozen=True, slots=True)
 class _Held:
-    """One admitted facet. `reach` holds the places it covers, or for a role-bearing variable
-    the parties it carries in any role."""
+    """One admitted facet. `reach` has the places it covers, or for a role-bearing variable
+    the parties it includes in any role."""
 
     facet_id: str
     provenance: str
@@ -330,7 +330,7 @@ class HeldFacets:
     """A variable's profile and its admitted facets, ordered by facet id (`held_facets`).
     `role_names` and `summary` are a role-bearing variable's graph roles and coverage facet
     summary, which its entity counts read; both are `None` for any other variable, and
-    `summary` is `None` too for a role-bearing variable the summary does not hold."""
+    `summary` is `None` too for a role-bearing variable absent from the summary."""
 
     profile: FacetProfile
     facets: tuple[_Held, ...]
@@ -459,7 +459,7 @@ def held_facets(
 
 
 def _profile_facets(profile: FacetProfile) -> tuple[_Held, ...]:
-    """The profile's candidates that carry an id and a provenance, which the graph read
+    """The profile's candidates that include an id and a provenance, which the graph read
     admitted at the places `places_by_facet` names."""
     held = [
         _Held(
@@ -652,7 +652,7 @@ def _units(
     names: _Names,
     national_currencies: Mapping[str, str],
 ) -> UnitsFold:
-    """Every unit in the series, the two covering the most places leading, and the units that
+    """Every unit in the group, with the two covering the most places first, and the units that
     are each covered place's national currency."""
     by_unit = _grouped(held, key=lambda h: h.unit or "")
     ranked = sorted(by_unit.values(), key=lambda facets: (-_reach(facets), facets[0].unit or ""))

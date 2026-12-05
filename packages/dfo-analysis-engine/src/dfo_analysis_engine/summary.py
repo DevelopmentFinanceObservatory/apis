@@ -5,14 +5,14 @@ client contract's `dfo_client_contract.analysis_summary` states.
 result) and its engine result. The result is stated under `bounded`: each field
 `SUMMARY_TABLE` declares for the summary's kind (`summary_kind`), bounded by the field's
 rule, and no other, so every list a bounded summary holds has a declared bound. The
-summary carries `CAP_STAMPS`. No byte ceiling applies here: the summary served is fitted
+summary includes `CAP_STAMPS`. No byte ceiling applies here: the summary served is fitted
 within `SUMMARY_MAX_BYTES` by the contract's `fit_summary`, after every member is added to
 it. The contract module's docstring states each rule.
 
 The contract's `bound_result` applies the rules to a full summary as JSON. This module
-applies the same rules to the engine's result as it holds it, so a rule reads the field it
+applies the same rules to the engine's result as it has it, so a rule reads the field it
 ranks or groups on from the entries it leaves out, off the Arrow columns where the engine
-holds them (a join's matched keys, a rank's `Ranking`), and serialises only the entries it
+has them (a join's matched keys, a rank's `Ranking`), and serialises only the entries it
 keeps (`facts_json`). The two give equal summaries: `tests/test_summary_vectors.py` replays
 the contract's vectors through the engine, and `tests/test_bounded_summaries.py` checks
 the engine's summary against `bound_result` of the full one.
@@ -51,7 +51,7 @@ from dfo_analysis_engine.engine.two_sided import KeyPairs, KeyPeriods
 
 def facts_json(value: object, *, top: bool = False) -> object:
     """`value`, an engine result or a part of one, as JSON. A frame is left out
-    of the top-level result; a unit is its pin form; join's matched keys are
+    of the top-level result. A unit is its pin form. Join's matched keys are
     their rows, and a rank's `Ranking` its `EntityRank`s."""
     if isinstance(value, MatchedKeys):
         value = value.rows()
@@ -138,7 +138,7 @@ def _kept(entries: Sequence[Any], bound: FieldBound, positions: Iterable[int]) -
 
 def _largest_positions(sizes: Sequence[float], cap: int) -> list[int]:
     """The positions of the `cap` largest `sizes`, ties going to the earlier, in order.
-    `heapq.nlargest` holds `cap` positions, and breaks ties as a stable descending sort
+    `heapq.nlargest` has `cap` positions, and breaks ties as a stable descending sort
     does."""
     if len(sizes) <= cap:
         return list(range(len(sizes)))
@@ -188,7 +188,7 @@ def _largest_matched_keys(matched: MatchedKeys, bound: FieldBound) -> dict[str, 
             array_kernel("abs", matched.right_values),
         )
         # The top `LIST_CAP` by size, the position breaking ties so the earlier of two
-        # equal sizes is kept: `select_k_unstable` holds only `LIST_CAP` candidates and
+        # equal sizes is kept: `select_k_unstable` has only `LIST_CAP` candidates and
         # orders ties by no key it is not given.
         order = array_kernel(
             "select_k_unstable",
@@ -407,7 +407,7 @@ def _rule_named_parties(facts: _Facts, bound: FieldBound, context: _Context) -> 
 
 
 def _rule_stated(facts: _Facts, bound: FieldBound, _: _Context) -> dict[str, Any]:
-    """A stated fact with a reading of its own. The others are stated by the rule of the
+    """A stated fact with a separate reading. The others are stated by the rule of the
     field they come from (`key_periods`, `rank_blocks`)."""
     reading = _STATED.get((bound.name, bound.source[0]))
     return {} if reading is None else reading(facts)

@@ -1,14 +1,13 @@
 """The variable card's `definition`: what a variable measures, part by part.
 
 A definition names the population type, measured property and statistical type, the measure,
-the roles a variable's observations carry, the publisher's indicator codes, and its constraints,
+the roles a variable's observations include, the publisher's indicator codes, and its constraints,
 each constraint as a `{property, value}` pair of references, ordered by property dcid. Its
-`definitions` list the prose the graph holds for each part, in order: the variable's own, then
-the measure's, then each constraint value's. A World Development Indicators variable's own prose
-leaves out the series code its import appends (`description.world_bank`). Each part stays its
-own entry.
+`definitions` list the prose the graph has for each part, in order: the variable's definition, then
+the measure's, then each constraint value's. A World Development Indicators variable's prose
+leaves out the series code its import appends (`description.world_bank`). Each part has a separate entry.
 
-A variable the code index holds takes its shape and constraints from its row; its indicator
+A variable the code index has takes its shape and constraints from its row. Its indicator
 codes come from the node door's arc read, as every variable's do. Any other
 variable, base or UN, takes them from its graph arcs: the node door's arc read gives
 `populationType`, `measuredProperty`, `constraintProperties` and `observationProperties`, and
@@ -16,8 +15,8 @@ one batched read gives `statType`, `measurementQualifier` and each constraint pr
 
 The measure is the code index's partition label over the measure axes
 (`code_index.labels.compose_measure_label`), else its measure noun (`MeasureIndex.nouns`). A
-constraint the measure states is left out of `constraints`. No graph node holds a measure's
-definition yet, so a measure always carries the gap `stat_var.definition.measure.definition`.
+constraint the measure states is left out of `constraints`. No graph node has a measure's
+definition yet, so a measure always includes the gap `stat_var.definition.measure.definition`.
 
 Labels come from the code index first: a code's row, a code system's `plain_name`, a measure
 axis's `MeasureAxis.label` and a measure value's row. A target the index cannot label takes its
@@ -186,12 +185,12 @@ def build_definitions(
     """Build the definition of every variable in `variables`.
 
     Makes at most two batched graph reads under `deadline`: the shape arcs and constraint
-    values of the variables the code index does not hold, then the names and descriptions of
+    values of the variables the code index does not have, then the names and descriptions of
     every constraint value and of each property or shape value the indexes cannot label. Each read is skipped
     when it has no target. Runs synchronously, so the caller runs it on the DCP-read executor.
 
     Args:
-        variables: each StatVar dcid mapped to the arcs the node door read for it. `name`,
+        variables: each `StatVar` dcid mapped to the arcs the node door read for it. `name`,
             `description`, `populationType`, `measuredProperty`, `observationProperties`,
             `constraintProperties` and `sourceIndicatorCode` are read.
         graph: the reader both reads go through.
@@ -308,7 +307,7 @@ def _shapes(
 def _measure(
     shape: _Shape, measure_index: MeasureIndex, code_index: CodeIndex
 ) -> _MeasureMatch | None:
-    """The partition label over the measure axes and the codes the variable holds
+    """The partition label over the measure axes and the codes the variable contains
     (`code_index.labels.held_codes`), else the measure noun, or `None`."""
     constraints = shape.constraints or {}
     shape_values = {
@@ -499,9 +498,9 @@ def _roles(observation_properties: tuple[str, ...]) -> list[str]:
 
 
 def _variable_prose(dcid: str, description: str | None) -> str | None:
-    """A variable's own prose: a World Development Indicators variable's description without
+    """A variable's prose: a World Development Indicators variable's description without
     the series code its import appends (`world_bank_definition`), any other's as the graph
-    holds it."""
+    has it."""
     if dcid.startswith(WORLD_BANK_NAMESPACE):
         return world_bank_definition(dcid, description)
     return description

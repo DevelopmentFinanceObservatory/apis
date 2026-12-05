@@ -24,7 +24,7 @@ class SkillsIndexNotBuilt(Exception):
 
 
 class SkillIdTooLong(Exception):
-    """Raised before lookup when `skill_id` exceeds its limit, carrying only its length.
+    """Raised before lookup when `skill_id` exceeds its limit, including only its length.
 
     Wire error is `request_invalid` (400).
     """
@@ -102,7 +102,7 @@ class SkillsDeps:
     resource_cache: GenerationBodyCache
 
 
-# Separate app-state key; an unset slot maps to the same 503 as an unbuilt index.
+# Separate app-state key. An unset slot maps to the same 503 as an unbuilt index.
 SKILLS_DEPS_SLOT: StateSlot[SkillsDeps] = StateSlot(
     "skills_deps", unset_exception=SkillsIndexNotBuilt
 )

@@ -1,11 +1,11 @@
-"""Inventory repository for GCS artifacts, backed by `dataset_store`.
+"""Inventory repository for GCS artefacts, backed by `dataset_store`.
 
 `record()` runs after bytes land. It keeps one inventory row per digest and
 one location per (digest, tier). A fresh upload refreshes `stored_at`, which
 controls the working tier's retention clock, and moves the location to the
 object it uploaded, since those bytes are the newest copy. A new location row
 takes the caller's `stored_at`, the existing object's creation time for a
-deduplication that found no row, or now. A deduplication against another object
+deduplication that did not find any row, or now. A deduplication against another object
 of the same digest in the same bucket keeps the location, since those bytes are
 already inventoried. A different bucket or size raises
 `ArtifactRecordConflictError`.
@@ -19,11 +19,11 @@ none exists.
 
 An `InventoryEntry` is the row one write owes. `write_entry` applies it inside
 a caller's transaction. A serve or render stores through a deferred view
-(`LiveArtifactStore.deferred`) while it holds a ledger reservation, collecting
+(`LiveArtifactStore.deferred`) while it has a ledger reservation, collecting
 the rows its writes owe in an `InventoryBatch`, and writes them in a
-transaction of their own once the reservation ends, before the transaction
-that links the artifacts. `record()` and `renew()` apply one entry in their
-own transaction.
+transaction of their once the reservation ends, before the transaction
+that links the artefacts. `record()` and `renew()` apply one entry in their
+transaction.
 
 Synchronous interface. Async callers use `asyncio.to_thread()`.
 """
@@ -65,7 +65,7 @@ class ArtifactLocation:
 
 @dataclass(frozen=True)
 class InventoryEntry:
-    """The inventory row one artifact write owes. It holds `record()`'s arguments, or `renew()`'s
+    """The inventory row one artefact write owes. It has `record()`'s arguments, or `renew()`'s
     when `renewal` is set. A renewal's `stored_at` is `None` after a fresh upload and the object's
     creation time when the write adopted a renewal name it found taken."""
 
@@ -80,11 +80,11 @@ class InventoryEntry:
 
 
 class InventoryBatch:
-    """The entries a group of artifact writes owes, held for one caller transaction.
+    """The entries for a group of artefact writes in one caller transaction.
 
     `LiveArtifactStore.deferred` adds to it in place of recording, from any thread, and the
-    caller applies `entries` with `write_entry` in a transaction of its own
-    (`VersionRecordWriter.write_inventory`) before the transaction that links the artifacts.
+    caller applies `entries` with `write_entry` in a separate transaction
+    (`VersionRecordWriter.write_inventory`) before the transaction that links the artefacts.
     """
 
     def __init__(self) -> None:
@@ -106,7 +106,7 @@ def write_entry(tx: Transaction, entry: InventoryEntry, *, now: datetime) -> Non
     `record()`'s, with `now` standing in for an absent `stored_at`.
 
     A deduplication whose object differs from the location's, as when a concurrent writer's
-    fresh upload moved the location first, keeps the location. Both objects hold the digest's
+    fresh upload moved the location first, keeps the location. Both objects have the digest's
     bytes in one bucket. Raises `ArtifactRecordConflictError` when a recorded row differs in
     bucket or size. The caller's transaction then rolls back. Store failures propagate as the
     driver raises them.
@@ -299,7 +299,7 @@ class LiveArtifactInventory:
         )
 
     def write(self, entry: InventoryEntry) -> None:
-        """Apply `entry` in its own transaction (`write_entry`). Raises
+        """Apply `entry` in its transaction (`write_entry`). Raises
         `ArtifactRecordConflictError` for a conflicting row and `ArtifactInventoryError` for a
         store failure."""
         write_failed = False

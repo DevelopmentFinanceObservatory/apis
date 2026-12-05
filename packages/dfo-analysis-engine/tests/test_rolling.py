@@ -95,7 +95,7 @@ def test_the_anchor_key_hashes_the_canonical_populations_the_sorted_roots_and_th
 
 def test_a_path_is_bound_by_its_filters_its_side_of_a_two_sided_verb_and_the_selection() -> None:
     # share_of(filter(aid), gni): the filter narrows the numerator's root only, and
-    # each side's entity binding its own root.
+    # each side's entity binding its root.
     tree = _node(
         "share_of",
         {
@@ -109,7 +109,7 @@ def test_a_path_is_bound_by_its_filters_its_side_of_a_two_sided_verb_and_the_sel
                 "predicates": [
                     _match("reporter", "dcid:USA", "dcid:FRA", "dcid:DEU"),
                     # A period threshold, a value threshold and a column the root
-                    # lacks bind no series.
+                    # lacks bind no observation groups.
                     {"kind": "ordered_threshold", "column": "time_period", "op": "gte"},
                     {"kind": "ordered_threshold", "column": "value", "op": "gt", "value": 0},
                     _match("sector", "dcid:Health"),
@@ -613,7 +613,7 @@ def test_a_level_above_a_verb_of_no_keys_holds_only_where_a_side_carries_it() ->
         {"spec_id": _AID, "bindings": {}, "levels": {"observationAbout_type": "Country"}},
         {"spec_id": _GNI, "bindings": {}},
     ]
-    # The side the output takes its columns from must carry what is filtered on.
+    # The side the output takes its columns from must include what is filtered on.
     with pytest.raises(PopulationLevelColumnMissingError):
         anchor_populations(_rolled(tree), _AID_GNI, root_columns=[_COLUMNS, _TYPED])
 
@@ -754,7 +754,7 @@ def test_a_join_that_leaves_its_keys_to_the_engine_counts_each_side_flat() -> No
 
 
 def test_an_on_with_no_verb_raises_when_both_sides_count() -> None:
-    # A plan tree's op-spec carries parameters alone, and `on` runs one way
+    # A plan tree's op-spec includes parameters alone, and `on` runs one way
     # for sum_of and the other for compare.
     tree = {
         "op_spec": {

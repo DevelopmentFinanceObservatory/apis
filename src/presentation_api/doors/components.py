@@ -2,9 +2,9 @@
 `assembler.pipeline.write_component` and `get_component`. It validates component IDs, then maps
 pipeline refusals to HTTP. The `cmp_` id grants read to any caller. Revising a component needs
 the write token its create returned, sent as `x-dfo-write-token`, and a create into an existing
-composition needs that composition's token in the same header. A create may carry its own `cmw_`
-token in the body's `write_token`; a retry with the same token and request returns the first
-create's reply and spends no card allowance. These routes take no session.
+composition needs that composition's token in the same header. A create may include its `cmw_`
+token in the body's `write_token`. A retry with the same token and request returns the first
+create's reply and spends no card limit. These routes do not take any session.
 
 A create's `intent.frame_ref` may name a dataset id alone, `{"spec_id": "spec_..."}`. The create
 draws the version the analysis runner reads for a Spec root of that id
@@ -14,23 +14,23 @@ keeps its component's frame. The resolve can rebuild a dataset, so it runs first
 bounded executor the frames door's bare route uses, and component routes keep their permits. A
 refused intent or write token then refuses after the resolve.
 
-A create or a revise spends one unit of its caller's daily `card` allowance
+A create or a revise spends one unit of its caller's daily `card` limit
 (`datasets_api.allowance`, `DATASETS_CARD_DAILY_ALLOWANCE`, default 500), the caller named by
 `dfo_platform.caller.resolve_caller` as the share create names it, and refuses 429
 `allowance_exhausted` with `Retry-After` once it is spent. A write that fails gives its unit back
 (`datasets_api.allowance.spending`), so a refused intent costs nothing. A caller whose
-`x-dfo-principal` holds the `publish` grant (`datasets_api.principals`), `ai` writing cards for
-its conversations, spends none. The door spends when it is given an allowance ledger or builds
+`x-dfo-principal` has the `publish` grant (`datasets_api.principals`), `ai` writing cards for
+its conversations, spends none. The door spends when it is given an limit ledger or builds
 its stores live.
 
 No route pins a frame. A card's frame stays in the working tier until a share first includes
 the card (`presentation_store.pin_card_frames`). A create and a read state the stored frame's
-retention (`presentation_api.retention.stated_retention`): pinned, or held until 30 days after
+retention (`presentation_api.retention.stated_retention`): pinned or retained until 30 days after
 DFO stored it, or `null` when it cannot be read, so a read answers the stored card and a create
 that stored its card answers 201 whatever the retention read meets. A frame whose working copy has aged out refuses `frame_unavailable` on every route that
 loads it, naming a fetch with latest=True as the way to current data.
 
-The door also carries `presentation_api.doors.component_data`'s export route and the two render
+The door also includes `presentation_api.doors.component_data`'s export route and the two render
 routes of `presentation_api.doors.render`, which admit the live-refresh principal alone. All six
 routes share one executor and a non-blocking semaphore. Saturation returns retryable 503. Each permit
 covers the pipeline call and response encoding. A revise's `composition_id` reaches
@@ -163,7 +163,7 @@ from presentation_store import close_shared_pool as close_presentation_pool
 from presentation_store import shared_pool as presentation_shared_pool
 from spec_registry.errors import SpecRegistryStoreError, SpecRegistryUnavailable
 
-# Carries the write token a create returned; a revise, or a create into an existing
+# Includes the write token a create returned; a revise, or a create into an existing
 # composition, sends it back.
 WRITE_TOKEN_HEADER = "x-dfo-write-token"
 
@@ -370,7 +370,7 @@ def classify_components_exception(exc: BaseException) -> ProblemSpec | None:
             retryable=False,
         )
     if isinstance(exc, CallerUnresolved):
-        # The one Presentation mapping; the shares classifier falls through to this one.
+        # The one Presentation mapping. The shares classifier falls through to this one.
         return refused(
             exc.code,
             log=f"Presentation cannot name a caller: {exc}",
@@ -422,7 +422,7 @@ def _schema_invalid_spec(exc: SchemaInvalid) -> ProblemSpec:
 
 @dataclass(frozen=True)
 class CardAllowance:
-    """What a card write spends: the ledger of the `card` allowance, how its caller is named,
+    """What a card write spends: the ledger of the `card` limit, how its caller is named,
     and the principals whose `publish` grant spends none."""
 
     ledger: AllowanceLedger
@@ -474,7 +474,7 @@ def build_components_door(
     lifespan builds a `LiveVocabularySource` when none is injected. `live_refresh` is the one
     caller the render routes admit, and `None` refuses every caller.
 
-    A create or revise spends the caller's `card` allowance when `allowances` is given or the
+    A create or revise spends the caller's `card` limit when `allowances` is given or the
     door builds its stores live (no `revision_store`). The lifespan then builds whatever is left
     out from `DatasetsBuildSettings`: the ledger over the datasets pool, `caller`, and
     `principals`, whose `publish` grant spends none. Over injected stores with no `allowances`,
@@ -505,7 +505,7 @@ def build_components_door(
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
-        # The live frame store and the allowance ledger each borrow the datasets pool once.
+        # The live frame store and the limit ledger each borrow the datasets pool once.
         dataset_borrows = 0
         opened_presentation_pool = False
         owned_graph = None
@@ -572,7 +572,7 @@ def build_components_door(
 
     def _frame_ref_retention(frame_ref: object) -> dict[str, object] | None:
         """The retention of the frame an intent's `frame_ref` names, `None` for a card that
-        draws none or a frame DFO holds no version record of."""
+        draws none or a frame DFO has no version record of."""
         if frame_ref is None:
             return None
         frame = cast("Mapping[str, str]", frame_ref)
@@ -709,7 +709,7 @@ def build_components_door(
         return await _run(job)
 
     add_component_data_route(router, deps=deps, run=_run)
-    # Extending the route list keeps each render route's own class, which admits the caller.
+    # Extending the route list keeps each render route's class, which admits the caller.
     router.routes.extend(build_render_router(deps=deps, run=_run, live_refresh=live_refresh).routes)
 
     return DoorContribution(

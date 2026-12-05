@@ -72,9 +72,9 @@ def test_policy_no_predicates_keeps_every_row() -> None:
 
 
 def test_dropped_rows_are_reported_as_a_predicate_exclusion() -> None:
-    """`plain_single_unit_frame`'s own five donors at 2021: a
+    """`plain_single_unit_frame`'s five providers at 2021: a
     `time_period >= "2022"` predicate drops exactly those five rows, one per
-    donor, reported as one `predicate` exclusion."""
+    provider, reported as one `predicate` exclusion."""
     frame = plain_single_unit_frame()
     predicates = (OrderedThresholdPredicate(column="time_period", op="gte", value="2022"),)
     result = run_filter(frame, predicates=predicates)
@@ -124,19 +124,19 @@ def test_policy_empty_result_is_not_an_error() -> None:
 def _row_mapping_with_reversed_key_order(
     frame: Frame, row: tuple[object, ...]
 ) -> dict[str, object]:
-    """`row`'s own cells, keyed by `frame.columns` but inserted in the
+    """`row`'s cells, keyed by `frame.columns` but inserted in the
     opposite order (`status` dropped -- reserved, never caller-supplied).
     `Frame.build` sorts the *list* of rows it's given, which absorbs any
-    perturbation to row order; it says nothing about a perturbation to one
-    row *mapping's* own key insertion order, which this builds instead."""
+    perturbation to row order. It says nothing about a perturbation to one
+    row *mapping's* key insertion order, which this builds instead."""
     pairs = [(key, value) for key, value in zip(frame.columns, row, strict=True) if key != "status"]
     return dict(reversed(pairs))
 
 
 def test_row_key_order_and_predicate_order_perturbation_produce_an_identical_result() -> None:
-    """The two perturbations that actually reach this engine (row order
-    itself is absorbed by `Frame.build`'s own sort, so shuffling it proves
-    nothing): each row mapping's own key insertion order, and `predicates`'
+    """The two perturbations that reach this engine (row order
+    itself is absorbed by `Frame.build`'s sort, so shuffling it proves
+    nothing): each row mapping's key insertion order, and `predicates`'
     own tuple order. Two predicates, not one, make the second dimension
     non-trivial. Unlike `group_by`/`rank_by`/`entity_by`/`join_keys`,
     `predicates` is a conjunction over every row independently -- keeping a
@@ -189,9 +189,9 @@ def test_ordered_threshold_operators_over_value(
 
 
 def _mixed_grain_frame() -> Frame:
-    """One reporter's own series across three grains, so `time_period`'s
+    """One reporter's series across three grains, so `time_period`'s
     lexical ordering is exercised across a year, a year-month, and another
-    year, not just within one grain."""
+    year, not only within one grain."""
     return Frame.build(
         role_keys=["reporter"],
         rows=[
@@ -224,7 +224,7 @@ def test_ordered_threshold_over_time_period_filters_a_mixed_grain_frame() -> Non
 def test_ordered_threshold_over_time_period_keeps_a_coarse_period_at_its_own_start() -> None:
     """`gt "2014"` keeps `"2015"`: a coarse period compares at its own
     start, so the year `"2015"` sorts after the year `"2014"` even though
-    neither carries a month or day."""
+    neither includes a month or day."""
     frame = _mixed_grain_frame()
     result = run_filter(
         frame, predicates=(OrderedThresholdPredicate(column="time_period", op="gt", value="2014"),)
@@ -361,16 +361,16 @@ _USD_PER_PERSON = {"numerator": "USD", "denominator": {"stat_var": "dcid:Count_P
 def test_category_match_on_unit_over_a_unit_object_cell_refuses(
     units: list[object], actual_type: str
 ) -> None:
-    """A `unit` cell can carry a `grammar.UnitRequest` or
+    """A `unit` cell can include a `grammar.UnitRequest` or
     `grammar.ComposedUnit` object rather than a plain string (`Frame.build`
-    normalises a dict `unit` this way). `unit`'s own declared type admits
+    normalises a dict `unit` this way). `unit`'s declared type admits
     this, so a `category_match` predicate on `unit` passes the schema-level
     check -- but an object against a closed set of plain strings never
-    matches, so without this refusal every row carrying one would be
+    matches, so without this refusal every row with one would be
     silently dropped rather than matched or refused, whatever the other
-    rows hold. Refuses with `FilterUnitConversionUnsupportedError`, not
+    rows have. Refuses with `FilterUnitConversionUnsupportedError`, not
     `FilterPredicateTypeMismatchError`: the predicate kind and column are
-    legal (see that exception's own docstring)."""
+    legal (see that exception's docstring)."""
     frame = Frame.build(
         role_keys=["reporter"],
         rows=[

@@ -1,7 +1,7 @@
 """The stored warning formats that name refs in their message, their rewrite, and the count of
-version rows still holding one.
+version rows still with one.
 
-`OLD_FORMATS` holds the only definition of each format: one detection pattern per warning
+`OLD_FORMATS` has the only definition of each format: one detection pattern per warning
 code, valid in both Python `re` and Postgres ARE. Detection is loose: it asks whether a
 message names something, so a message no rewrite can parse still counts. The rewrite parses
 exactly. `rewrite_old_formats` rewrites every format but one, with the functions of
@@ -57,7 +57,7 @@ def count_timeout(bounds: TransactionBounds) -> timedelta:
     return bounds.round_trip * 5 / 6
 
 
-# The signature of each function `REWRITE_SQL` defines; an argument list holds no parenthesis.
+# The signature of each function `REWRITE_SQL` defines. An argument list has no parenthesis.
 _DEFINED = re.compile(r"^CREATE OR REPLACE FUNCTION (pg_temp\.\w+\([^)]*\))", re.MULTILINE)
 
 
@@ -75,7 +75,7 @@ _BODY = (
     "THEN v.immutable_body -> 'warnings' ELSE '[]'::jsonb END"
 )
 
-# Whether the row `v` holds a warning in its code's old format, in its `warnings` column or in
+# Whether the row `v` has a warning in its code's old format, in its `warnings` column or in
 # the `warnings` of its `immutable_body`. It takes `OLD_FORMATS`' codes and patterns as two
 # parameters, and calls no function of `warning_rewrite.sql`.
 _HOLDS_OLD_FORMAT = (
@@ -101,8 +101,8 @@ changed, runs in 0.13 to 0.16 s against a local Postgres 18, so the 30 s each st
 larger or a far slower disk."""
 
 # Of the found rows keyed by the two arrays, each is updated only where the rewrite changes its
-# column or its body's `warnings`, each rewritten from its own value as it stands once the row
-# is locked; a row holding only a member sentence, or a list the rewrite cannot parse, is
+# column or its body's `warnings`, each rewritten from its value as it stands once the row
+# is locked; a row with only a member sentence, or a list the rewrite cannot parse, is
 # neither updated nor locked. Each key is probed through the primary key.
 _REWRITE = (
     "WITH rewritten AS ("
@@ -127,22 +127,22 @@ def _formats() -> tuple[list[str], list[str]]:
 
 
 def rewrite_old_formats(store: DatasetStore) -> Iterator[int]:
-    """Rewrite every old format but the member sentence in the version rows holding one, in
-    the `warnings` column and in the `warnings` of `immutable_body`, each from its own value,
+    """Rewrite every old format but the member sentence in the version rows with one, in
+    the `warnings` column and in the `warnings` of `immutable_body`, each from its value,
     and yield the rows each page rewrote once its transaction has committed.
 
     The scan runs a page at a time: each page finds, after the last key the page before it
-    reached, up to `REWRITE_BATCH_ROWS` rows holding an old format in primary key order (a
+    reached, up to `REWRITE_BATCH_ROWS` rows with an old format in primary key order (a
     keyset), and rewrites them by key, in one transaction of its own. A failure loses only its
     own page. A later run scans from the start, and the rows earlier pages rewrote no longer
-    hold an old format, so it rewrites only what is left. The page that finds fewer rows than a
+    have an old format, so it rewrites only what is left. The page that finds fewer rows than a
     full page is the last. `count_old_format_rows` counts the rows left in an old format: a row
     a concurrent rewrite cleared between a page's find and its update is found but not
     rewritten, so the pages cannot state that count.
 
     Each page defines the functions of `REWRITE_SQL` and drops them before it commits. The file
     is sent without parameters, so through the simple query protocol, which accepts its several
-    statements, and each of its patterns holding a backslash is an escape string, so it reads
+    statements, and each of its patterns with a backslash is an escape string, so it reads
     the same whatever `standard_conforming_strings` is. A row lock a running writer holds for
     more than `REWRITE_LOCK_TIMEOUT` fails the page, which a later run retries."""
     after: tuple[str, str] | None = None
@@ -187,7 +187,7 @@ def _rewrite_page(
 
 
 def count_old_format_rows(tx: Transaction, *, bounds: TransactionBounds) -> int:
-    """The version rows holding a warning in its code's old format, in the `warnings` column
+    """The version rows with a warning in its code's old format, in the `warnings` column
     or in the `warnings` of `immutable_body`. The count scans the table, so Postgres cancels
     it after `count_timeout(bounds)` and it raises. `bounds` are those of the store `tx`
     belongs to."""

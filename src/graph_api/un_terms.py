@@ -1,7 +1,7 @@
 """Build the list of the Classes and Properties the UN System Data Commons declares.
 
 `build_un_terms` reads `Class <-typeOf` and then `Property <-typeOf` from the UN deployment's
-own `dc_graph.GraphClient`, page by page through its `post`, one listing after the other, so the
+`dc_graph.GraphClient`, page by page through its `post`, one listing after the other, so the
 build has one request in flight against the UN deployment. Two failures are retried on the
 page they hit, and the pages already read are kept:
 
@@ -10,12 +10,12 @@ page they hit, and the pages already read are kept:
   or after the response's `Retry-After` where that is longer, so a build with no `Retry-After`
   waits 20 s at most for 429s, inside its 60 s flight. A 429 past the budget, or one whose
   next wait would not leave `UN_TERMS_MIN_READ_SECONDS` before the build's deadline for the
-  page's read, raises `UnTermsRateLimitedError`, which carries the response's `Retry-After`.
+  page's read, raises `UnTermsRateLimitedError`, which includes the response's `Retry-After`.
 - The graph sometimes answers a page with a token the listing has already been given. The page
   is requested again after each of `origin_catalogue.node_reads.REPEATED_PAGE_WAITS_SECONDS`
   (1, 2 and 4 s), while the wait leaves `UN_TERMS_MIN_READ_SECONDS` before the deadline, and
   then raises `dc_graph.GraphNotAdvancingError`, as does a listing that passes `MAX_PAGES` or
-  whose pages add no subject and no new provenance of a subject for `STALLED_PAGE_LIMIT` pages.
+  whose pages do not add any subject and no new provenance of a subject for `STALLED_PAGE_LIMIT` pages.
 
 Each wait logs one line. The build's `stop` event, which the Graph lifespan sets at shutdown,
 ends a wait at once and stops the build before its next request, and the build then raises
@@ -25,14 +25,14 @@ A listing that names no subject, or none the UN origin declares, raises
 `UnTermsListingEmptyError`: the UN deployment declares 219 Classes and 215 Properties, so an
 empty one is a deployment mid-reload, which answers `{"data": {"Property": {}}}`.
 
-A term is kept when its listing entries carry a provenance outside base Data Commons, meaning
+A term is kept when its listing entries include a provenance outside base Data Commons, meaning
 one whose origin (`graph_api.schema_document.provenance_origin`) is not `"base"`. Every
 provenance the UN deployment serves outside `dc/base/` is a UN declaration, so the `"dfo"`
 fallback for an unknown prefix, and a term with base and UN provenances both, count as
 `un_system`. A UN term declared under `undata/p/UNData` with no `undata` prefix, such as
 `unCode` or `unConcept`, is kept, and so is a base-named Class the UN deployment declares again,
-such as `Dataset`. A term whose entries carry only base provenances is the base term the default
-list serves, and is left out. A term whose entries carry none is left out and logged. The UN
+such as `Dataset`. A term whose entries include only base provenances is the base term the default
+list serves, and is left out. A term whose entries include none is left out and logged. The UN
 deployment lists 2,105 Classes and 6,129 Properties, and declares 219 and 215 of them. The
 mixer's `GET /api/graph/schema/terms` lists every one of the other 1,886 Classes and 5,914
 Properties, so leaving them out drops no term from both routes.
@@ -113,7 +113,7 @@ class _Pages:
         self._rate_limit_waits: Iterator[float] = iter(UN_TERMS_RATE_LIMIT_WAITS_SECONDS)
 
     def page(self, kind: str, token: str | None, given: set[str]) -> dict:
-        """One page of `kind <-typeOf`, whose answer carries no token or one outside `given`."""
+        """One page of `kind <-typeOf`, whose answer has no token or one outside `given`."""
         payload: dict = {"nodes": [kind], "property": "<-typeOf"}
         if token is not None:
             payload["nextToken"] = token
@@ -170,8 +170,8 @@ def build_un_terms(
     generation, since the UN deployment serves no generation token.
 
     Args:
-        reader: the UN deployment's own client, read past any origin routing.
-        catalogue: the origin catalogue whose provenance table names the origin of the
+        reader: the UN deployment's client, read past any origin routing.
+        catalogue: the origin catalogue whose provenance table identifies the origin of the
             provenances it lists.
         deadline: the absolute monotonic deadline passed to every read.
         stop: an event that ends any wait at once, stops the build before its next request,
@@ -214,7 +214,7 @@ def _list(pages: _Pages, kind: TermKind) -> list[ArcSubject]:
 
     Raises:
         SchemaListingTruncatedError: the listing passed `TERM_LISTING_CAP` subjects.
-        GraphNotAdvancingError: the listing added no subject and no new provenance of a subject
+        GraphNotAdvancingError: the listing added neither a subject nor a provenance of a subject
             for `STALLED_PAGE_LIMIT` pages, or passed `MAX_PAGES`.
     """
     names: dict[str, set[str]] = {}
