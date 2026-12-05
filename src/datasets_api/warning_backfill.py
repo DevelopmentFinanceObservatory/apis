@@ -1,8 +1,8 @@
 """Rewrite the stored member sentences of `coverage_below_scope` into counts and fields.
 
 A group mint once named the members its facet election did not count in one sentence,
-"No observations were served for dcid:a, dcid:b and 3 more, which have none at the observation
-period the other members serve" (`dataset_store.warning_formats.MEMBER_SENTENCE`). A mint now
+`"No observations were served for dcid:a, dcid:b and 3 more, which hold none at the observation
+period the other members serve"` (`dataset_store.warning_formats.MEMBER_SENTENCE`). A mint now
 classifies them (`group_facets.classify_uncounted`) into those off cadence, those out of the
 requested years and those with no facet of the elected group, gives each category a separate
 count and sentence (`finish.member_sentences`), and names them in `off_cadence_members`,
