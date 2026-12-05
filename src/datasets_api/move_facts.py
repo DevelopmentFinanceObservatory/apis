@@ -256,7 +256,7 @@ def served_partial_years(
 
 
 def _years(period: str) -> range:
-    """The years `period` covers: a point's own, or every year from a span's start to its
+    """The years `period` covers: a point's year, or every year from a span's start to its
     end (`2018/2022`), none for a period that names no year."""
     start, _, end = period.partition("/")
     first, last = start[:4], (end or start)[:4]
@@ -268,7 +268,7 @@ def _years(period: str) -> range:
 class _Cells:
     """The distinct rows of the tables added, `None` once they number more than
     `MOVE_FACTS_MAX_CELLS`. Each table's distinct rows are read in slices of `_SLICE_ROWS`
-    and merged into the held cells once a quarter of the cap is pending, so a merge reads
+    and merged into the accumulated cells once a quarter of the cap is pending, so a merge reads
     at most a quarter more rows than the cap."""
 
     def __init__(self, *, over: bool = False) -> None:
@@ -332,8 +332,8 @@ class _Columns:
     column's values are a running set, which a table adds only its distinct values to.
     The statistical variables are the tap's set, `stat_vars`, which it fills before each table is
     added and which counts against the budget with the rest. Once the sets would have more
-    than `MOVE_FACTS_MAX_DISTINCT` values together, the collector has none of its own
-    (`over`)."""
+    than `MOVE_FACTS_MAX_DISTINCT` values together, the collector drops its accumulated
+    column values (`over`). The tap's separate `stat_vars` set persists."""
 
     def __init__(self, stat_vars: set[str]) -> None:
         self._stat_vars = stat_vars
@@ -521,7 +521,7 @@ class MoveFactsTap:
 
     def _add_stat_vars(self, cells: pa.Table) -> None:
         """Add the statistical variables of `cells`. Past `MOVE_FACTS_MAX_DISTINCT` of them the tap drops
-        every value and cell it holds and reads no more (`_settled_none`)."""
+        every value and cell it has and reads no more (`_settled_none`)."""
         fresh = set(distinct(cells, STAT_VAR_COLUMN)).difference(self._stat_vars)
         if len(self._stat_vars) + len(fresh) > MOVE_FACTS_MAX_DISTINCT:
             self._stat_vars_over = True
@@ -530,7 +530,7 @@ class MoveFactsTap:
         self._stat_vars.update(fresh)
 
     def _release(self) -> None:
-        """Drop every value and cell held, once the file states no facts (`_settled_none`)."""
+        """Drop every value and cell collected, once the file states no facts (`_settled_none`)."""
         self._stat_vars.clear()
         self._columns.drop()
         self._cells, self._group_cells = _Cells(over=True), None
@@ -556,7 +556,7 @@ class MoveFactsTap:
             and self._group_cells is None
             and len(self._stat_vars) >= 2
         ):
-            # The cells held before this group start the group cells. Past the cap they are
+            # The cells collected before this group start the group cells. Past the cap they are
             # gone, so the group cells, which the same rows describe, are over too.
             held = self._cells.table()
             self._group_cells = _Cells(over=self._cells.over)
@@ -677,8 +677,8 @@ class MoveFactsTap:
         read, or the summed read `folded` when it sums. The summed read keeps every column of
         the file's rows but the axes it collapses, its method and its value, as its cells do
         (`_summed_cells`), so a kept column's distinct values over its groups are those over
-        the file's rows, each of which lies in one group; its `StatVar` is the definition's
-        own, and its methods those its fold gives. `None`, logged, when a role of the read is
+        the file's rows, each of which lies in one group. For summed rows, use the
+        definition's `StatVar` and the fold's methods. Return `None` and log when a role of the read is
         no column of the file, as one the enrichment would add, and when the columns have more
         than `MOVE_FACTS_MAX_DISTINCT` distinct values (`_Columns`)."""
         if self._columns.over:
@@ -785,7 +785,7 @@ class MoveFactsTap:
 
     def _additive_refs(self) -> list[str]:
         """The statistical variables whose arcs decide `additive_across_entities`: those the file's cells
-        hold, so a resolved `StatVar` without rows determines nothing. A file of a `groupby` sum
+        contain, so a resolved `StatVar` without rows determines nothing. A file of a `groupby` sum
         has the definition's ref alone (`dcid:<subject_id>`), so its arcs are those of
         the statistical variables the sum added, `summed_stat_var_refs` (`groupby.selected_contributors`),
         so a member its `codes` selection leaves out decides nothing either."""
@@ -820,8 +820,8 @@ class MoveFactsTap:
     def _summed_cells(self, folded: CodesCollapse) -> pa.Table | None:
         """One cell per group of the summed read `folded`: the group cells of its key, each
         given the group's method and total. `None` when the group cells number more than
-        `MOVE_FACTS_MAX_CELLS`, or when none were held, the file's cells having passed it before
-        a second `StatVar` was seen.
+        `MOVE_FACTS_MAX_CELLS` or when the file's cells passed that cap before a second
+        `StatVar` was seen.
 
         Raises:
             ValueError: The group cells do not have one cell per group of `folded`.

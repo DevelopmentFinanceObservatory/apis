@@ -1075,8 +1075,8 @@ class RenderNeeded(Exception):
     rendering is made: a sum or party-totals cut no record names, or whose newest recorded
     version is not served so its render may make another. A verification's source raises it
     for every rendering it makes in memory. A source resolving with renders deferred raises it
-    after the refusals the records decide. `rows` is the most rows the render leaves the root
-    holding: the rows the version it renders from records. `options` are the mint options it
+    after the refusals the records decide. `rows` is the upper bound recorded by the version
+    the root will render. `options` are the mint options it
     renders from `{spec_id, content_version}`, so two roots needing one rendering are known to
     read one frame. A door keys such a request on its analysis thread.
 
@@ -1854,7 +1854,7 @@ def _unanchored_working(node: Mapping[str, Any]) -> Mapping[str, Any]:
 
 def _anchors_read(node: Mapping[str, Any], *, top: bool, rolled: bool) -> Mapping[str, Any]:
     """The working tree `node` keeping the `anchor_roots` the anchor rule reads
-    (`dfo_analysis_engine.rolling.anchor_roots_of`): a top node's own, else along each
+    (`dfo_analysis_engine.rolling.anchor_roots_of`): a top node's roots, else along each
     rolling path the nearest node's below the top. Every other `anchor_roots` is removed."""
     if "root" in node:
         return node
@@ -1951,8 +1951,8 @@ def _plan_node(
     node as `{"op_spec", "inputs"}`, a root as `{"root": i}`. A ref or a derived root counts as
     the nodes it stands for.
 
-    `path_words` are the words the steps above `node` name on its side. A step adds its own
-    (`_path_words`): its `data` input inherits the words above it, and its `other` input
+    `path_words` are the words the steps above `node` name on its side. A step adds words
+    through `_path_words`. Its `data` input inherits the words above it, and its `other` input
     inherits them under `compare` and `sum_of` only, whose sides have one grain. Under
     `share_of`, `quotient_of` and `join` the other side is keyed by its words.
     `reduced` is whether a step above `node` is a verb other than `filter`, which reads one
@@ -3792,9 +3792,8 @@ def _evaluated(
 
 
 def _with_unmatched_codes(summary: Mapping[str, Any], codes: CodeIndex) -> dict[str, Any]:
-    """`summary` with each `unmatched_breakdown_values` entry naming the codes its `labels`
-    hold as `codes`, `[{dcid, label}]` for each recorded value that is a code dcid of the entry's
-    axis, so a caller sees the label beside each dcid the column has."""
+    """Add `codes` to each `unmatched_breakdown_values` entry as `[{dcid, label}]` for
+    each recorded `labels` value that is a code dcid on that entry's axis."""
     result = summary.get(BOUNDED_MEMBER)
     unmatched = result.get("unmatched_breakdown_values") if isinstance(result, Mapping) else None
     if not unmatched:
@@ -3995,9 +3994,8 @@ def _carried_result(
 
 
 def _with_record(summary: Mapping[str, Any], record: RecordRead | None) -> dict[str, Any]:
-    """`summary` stating the facts `record` has, a derived frame's record read from its link,
-    in place of its own: none for a record of none or one unread. A minimal envelope states no
-    move facts, and stays as it is."""
+    """Replace `summary`'s move facts with the derived frame's record read from its link.
+    Use no move facts for an empty or unread record. Leave a minimal envelope as it is."""
     if envelope_kind(summary) == "minimal":
         return dict(summary)
     if record is None or record.facts is None:
@@ -4557,7 +4555,7 @@ def _stored_basis(
     computed: ComputedFacts, record: RecordRead | None, *, minimal: bool
 ) -> Mapping[str, Any] | None:
     """`computed`'s facts basis, marked `MINIMAL_SUMMARY` when `minimal`, and marked
-    `UNREADABLE_RECORD` with what its result copied from its roots when `record`, its own
+    `UNREADABLE_RECORD` with what its result copied from its roots when `record`, its
     record read back, is one this build cannot read."""
     basis = computed.facts_basis
     if basis is None:
