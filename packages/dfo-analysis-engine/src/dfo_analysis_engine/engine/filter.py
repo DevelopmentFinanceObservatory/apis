@@ -16,31 +16,20 @@ place-type column with `dfo_analysis_engine.place_type.levels_of` and keeps the 
 whose place sits at its level. A strict one refuses a place with no known
 level among the rows every other predicate keeps (`_keep_mask`).
 
-Filter is architecturally distinct from every other verb this toolkit
-implements. It never combines two rows' own values into one number, so
-there is nothing for `dfo_analysis_engine.engine.common.narrow_and_resolve`
-to protect against. Every reducing verb refuses on unit/facet
-heterogeneity because mixing a dollar figure with a percentage into one
-sum would be silently wrong. Filter inspects each row in isolation, so
-a `CategoryMatchPredicate` on the `unit` column itself is a perfectly
-ordinary way to narrow a heterogeneous-unit frame down to one unit (see
-`tests/test_engine_filter.py`'s multi-unit case), and this engine
-never resolves or refuses on unit/facet heterogeneity at all. This is a
-deliberate exemption for filter.
+Filter inspects rows independently and preserves their values, so it skips the
+unit and facet checks reducing verbs enforce in `narrow_and_resolve`. Use a
+`CategoryMatchPredicate` on `unit` to narrow a frame with mixed units to one unit.
 
 A `unit` cell that is not a ref has an object: a `grammar.UnitRequest` in
 a *converted* frame, a `grammar.ComposedUnit` in the output of a verb that
 divides one frame by another (see `_unit_object_types`). A `category_match`
-on `unit` refuses (`FilterUnitConversionUnsupportedError`) over a frame
-holding either, since the predicate's values are unit strings. Every other
+on `unit` refuses (`FilterUnitConversionUnsupportedError`) if the frame contains
+either type, since the predicate's values are unit strings. Every other
 predicate filters such a frame like any other, and a kept row includes its
 unit object into the output unchanged.
 
-An empty result after filtering is valid. `dfo_frame_grammar.frame.
-Frame.build`'s own docstring says plainly that "an empty `rows` iterable
-produces a valid, columns-only empty frame," so `run_filter` returns a
-valid zero-row result rather than inventing a `filter_empty_result` refusal
-the grammar does not give any reason to need.
+The `dfo_frame_grammar.frame.Frame.build` docstring specifies that "an empty `rows` iterable
+produces a valid, columns-only empty frame," so `run_filter` returns one when no row matches.
 
 A frame whose `time_period` cells are one span (`"2018/2022"`, the label an
 `aggregate` or `rank` over several years writes) refuses an `ordered_threshold`
@@ -181,12 +170,10 @@ class FilterPredicateValueTypeMismatchError(Exception):
 
 @dataclass(frozen=True, kw_only=True)
 class UnmatchedBreakdownValues:
-    """A `category_match` predicate on a `stat_var_<axis>` column, which a
-    summable groupby keeps and labels each cell of, whose `values` no row
-    holds, as a code such as `12220` given where the column has labels
-    does. `labels` are the smallest of the column's distinct values, and
-    `labels_truncated` whether it has more. The filter does not keep any row for it,
-    as for any value no row has. This names the labels beside that."""
+    """Describe a `category_match` with no matches on a populated `stat_var_<axis>`
+    column, such as code `12220` used where a summable groupby gives labels.
+    `labels` contains the first distinct values in sort order. `labels_truncated`
+    means more labels are available. The predicate keeps no rows."""
 
     column: str
     values: tuple[str, ...]
@@ -287,9 +274,8 @@ def _declared_cell_type(column: str) -> str:
     """`column`'s declared cell type. Accurate for every column
     including `unit` (`str | UnitRequest | ComposedUnit | None`), but for
     `unit` this is only a *legality* check. Whether a `category_match`
-    predicate on `unit` is safe against this frame depends on its
-    rows' own cells rather than this declared type (see
-    `_unit_object_types`)."""
+    predicate on `unit` is valid for this frame depends on the cell values
+    (`_unit_object_types`)."""
     if column == VALUE_COLUMN:
         return "float"
     if column == STATUS_COLUMN:
@@ -326,13 +312,9 @@ def _unit_object_types(table: pa.Table) -> str | None:
     """The object types `table`'s `unit` cells include beside refs and nulls,
     joined by `" | "`: `"UnitRequest"` for a cell whose struct has a
     `request`, `"ComposedUnit"` for any other cell with no `ref`. `None`
-    when every cell is a ref or null. A `category_match` predicate's own
-    `values` is a closed set of plain strings, so it can never legitimately
-    match a unit object; without this check, such a predicate would silently
-    drop every row with one instead of refusing
-    (`FilterUnitConversionUnsupportedError`'s docstring). Every row is
-    inspected -- the verdict is "does any row carry one", not "what does the
-    first row include" -- so it does not depend on row order.
+    when every cell is a ref or null. The filter refuses `category_match` on
+    `unit` when any row has a unit object, since its string values would silently exclude
+    every such row (`FilterUnitConversionUnsupportedError`).
     """
     column = table.column(UNIT_COLUMN).combine_chunks()
     is_request = array_kernel("is_valid", array_kernel("struct_field", column, "request"))
@@ -516,8 +498,8 @@ def _kept_row_summaries(
     output: pa.Table, *, roles: Sequence[str], units: Units
 ) -> tuple[FilterRowSummary, ...]:
     """One `FilterRowSummary` per row of `output`, in row order. Each key pair
-    and unit is built once per distinct cell and shared by the rows holding
-    it, so the work per row is one key tuple and one summary."""
+    and unit is built once per distinct cell and reused across rows that contain
+    it. Each row needs only one key tuple and one summary."""
     row_keys = zip(
         *(_key_pairs(output, column) for column in (STAT_VAR_COLUMN, *roles, TIME_PERIOD_COLUMN)),
         strict=True,

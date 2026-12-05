@@ -25,19 +25,19 @@ One place alone sits at one level whatever its types.
 
 A flow's parties (`financingProvider`, `financingExtender`, `financingRecipient`) include a kind
 instead, in a `{role}_party_kind` column (`kind_column`) apis fills from its code index: `party`,
-`total` or `residual`. DAC tables publish group totals as parties of their own: "Africa, Total", an
-income group, the G7. A total contains other parties' numbers, so a sum across a flow role leaves
-it out. A residual ("Africa, regional") holds numbers no other party does, so it adds to the
-parties. apis leaves the cell empty for a party it declares no kind for, and data-mcp
+`total` or `residual`. DAC tables publish group totals such as "Africa, Total", an
+income group, or the G7 as separate parties. A total includes other parties' numbers, so a
+sum across a flow role omits it. A residual ("Africa, regional") includes data absent from
+every other party, so a sum adds it. apis leaves the cell empty for a party without a kind, and data-mcp
 writes that cell as `UNTYPED` too, which no kind names.
 
 Two attribute columns sit beside the kind. `{role}_party_class` (`class_column`) has a
 row's `PartyClass`: `official` or `private` (a foundation, a national lottery) for a party,
-`residual` for a residual, and for a total the one class every party it holds shares. It is
-empty, so `UNTYPED`, for a total holding more than one class. `{role}_party_whole`
+`residual` for a residual, and for a total the class shared by all its parties. For a total
+covering more than one class, the cell is empty and reads as `UNTYPED`. `{role}_party_whole`
 (`whole_column`) is `WHOLE_CELL` on a total that has a whole population in the row's dataset
-and year, such as "Official Donors, Total", and `false` on every other row. Two whole totals on
-one axis hold disjoint party classes, so a sum across a role of whole totals alone adds them.
+and year, such as `"Official Donors, Total"`, and `false` on every other row. Whole totals
+on one axis cover disjoint party classes, so a sum over only whole totals adds them.
 """
 
 from __future__ import annotations
@@ -67,8 +67,7 @@ IdentityAxis = Literal["origin", "destination", "place"]
 
 # The axis each key of a spec identity's `entities` names: the axis labels, `observationAbout`,
 # and each graph role the spec kit's registry places on a flow axis (`FLOW_ROLE_AXES`), which a
-# mint keeps as the caller spelled it. Role names are open, so a key outside this table is an
-# axis of its own.
+# mint keeps as the caller spelled it. A key outside this table forms a separate axis.
 _IDENTITY_KEY_AXES: dict[str, IdentityAxis] = {
     PLACE_ROLE: "place",
     "origin": "origin",
@@ -116,7 +115,7 @@ PARTY_KINDS: frozenset[str] = frozenset(get_args(PartyKind))
 TOTAL_KIND: PartyKind = "total"
 
 # The classes apis serves in a `{role}_party_class` cell: a party's `official` or `private`, a
-# residual's `residual`. A whole total lists the classes it holds in full.
+# residual's `residual`. A whole total lists the classes it covers in full.
 PartyClass = Literal["official", "private", "residual"]
 PRIVATE_CLASS: PartyClass = "private"
 

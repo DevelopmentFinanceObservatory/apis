@@ -57,7 +57,7 @@ def _connect_via_connector(
     timeout: float,
     kwargs: dict[str, object],
 ) -> DBAPIConnection:
-    """Bound the connector dial, which has no socket timeout of its own.
+    """Bound the connector dial, which provides no socket timeout.
 
     A timed-out dial continues on its daemon thread. Any connection returned
     later is closed.
