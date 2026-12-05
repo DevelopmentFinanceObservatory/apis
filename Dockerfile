@@ -1,9 +1,22 @@
+# Base images are pinned by tag and multi-arch index digest, the digest taken
+# from `docker buildx imagetools inspect <image>:<tag>`. Dependabot's docker
+# ecosystem bumps tag and digest together.
+#
+# The uv binary comes from the distroless uv image at an exact version (uv's
+# documented install pattern for a Dockerfile). Keep that version equal to
+# every setup-uv `version:` in .github/workflows.
+FROM --platform=linux/amd64 ghcr.io/astral-sh/uv:0.13.13@sha256:b22461f453ec935bce4a4c3f81f6a0b108868936a28d19ba268187a561bb27af AS uv
+
 # Build stage: resolve the locked dependency set into a self-contained venv.
 #
-# uv installs a managed CPython into /opt/uv-python rather than using the base
-# image's interpreter, and both /opt/uv-python and the venv are copied to the
-# runtime stage at identical paths, so the venv needs no relocation.
-FROM --platform=linux/amd64 ghcr.io/astral-sh/uv:bookworm-slim AS build
+# The build stage uses the runtime stage's Debian image, so any extension built
+# from an sdist links against the glibc the runtime ships. uv installs a managed
+# CPython into /opt/uv-python rather than using the base image's interpreter,
+# and both /opt/uv-python and the venv are copied to the runtime stage at
+# identical paths, so the venv needs no relocation.
+FROM --platform=linux/amd64 debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e AS build
+
+COPY --from=uv /uv /uvx /bin/
 
 ENV UV_PYTHON_INSTALL_DIR=/opt/uv-python \
     UV_PYTHON_PREFERENCE=only-managed \
@@ -49,7 +62,7 @@ RUN /app/.venv/bin/python scripts/warm_resolvekit_cache.py
 
 
 # Runtime stage: the interpreter, the venv, and the warmed resolvekit cache.
-FROM --platform=linux/amd64 debian:bookworm-slim AS runtime
+FROM --platform=linux/amd64 debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e AS runtime
 
 # ca-certificates is required: every outbound call (the Data Commons graph, the
 # Gemini API) is HTTPS and fails certificate verification without it.
