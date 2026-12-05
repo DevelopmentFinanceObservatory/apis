@@ -89,7 +89,7 @@ export DFO_API=https://developmentfinance.org
    | Kind | Result |
    | --- | --- |
    | `resolution` | Data answer with `parts`. |
-   | `catalogue` | A request to describe what DFO holds, with an optional country `scope.place` and the data sources the question named in `scope.sources`. It has no `parts`. A question whose words name sources alone, and whose dataset names name no measure recall finds or the binder elects, also answers this way, streaming `step(extract)`, its `interpretation` event and each part's `step` events before `response`: "Kenya census" answers with the Kenya Census, though the binder elects population as the closest measure the data hold, and "UNHCR data" answers with UNHCR whatever series it elects. A place outside the dataset names asks for data at that place, so the question stays a resolution scoped to the named source: "CRS for Kenya" answers gross disbursements to Kenya from the CRS, and "Kenya census data for Nairobi" answers or refuses on its own. A place inside a dataset name, as "Kenya" in "Kenya census", sets no `scope.place`. Each part of such a question holds its `frame` and `shape` events until it ends, then sends them unless it found no measure or elected one its words do not name. A part that did sends them only if the question stays a resolution, so a catalogue answer sends none. Where the question stays a resolution, each part keeps its own answer. |
+   | `catalogue` | A request to describe what DFO contains, with an optional country `scope.place` and the data sources the question named in `scope.sources`. It has no `parts`. A question whose words name sources alone, and whose dataset names name no measure recall finds or the binder elects, also answers this way, streaming `step(extract)`, its `interpretation` event and each part's `step` events before `response`: "Kenya census" answers with the Kenya Census, though the binder elects population as the closest measure the data contain, and "UNHCR data" answers with UNHCR whatever indicator it elects. A place outside the dataset names asks for data at that place, so the question stays a resolution scoped to the named source: "CRS for Kenya" answers gross disbursements to Kenya from the CRS, and "Kenya census data for Nairobi" answers or refuses independently. A place inside a dataset name, as "Kenya" in "Kenya census", does not set any `scope.place`. Each part of such a question buffers its `frame` and `shape` events until it ends, then sends them unless it did not find any measure or elected one its words do not name. A part that did sends them only if the question stays a resolution, so a catalogue answer sends none. Where the question stays a resolution, each part keeps its answer. |
    | `declined` | A question outside the available data or one that requires analysis. |
 
    Read `GET /api/v1/search/catalogue` for the available data and example questions. Pass `place=<country id>`, the country's graph identifier such as `country/NGA`, to narrow it to one country.
@@ -102,14 +102,14 @@ export DFO_API=https://developmentfinance.org
 
    | Status | Meaning |
    | --- | --- |
-   | `definite` | Search selected one reading. `spec` holds its definition and result summary. |
+   | `definite` | Search selected one reading. `spec` contains its definition and result summary. |
    | `candidates` | Search found more than one reading. `candidates.specs` is ordered by `candidates.ordering`. |
-   | `no_data` | Search found no data for the reading. `no_data` explains why. |
+   | `no_data` | Search did not find any data for the reading. `no_data` explains why. |
    | `unsupported` | Search understood the question but this deployment cannot express it. `unsupported` gives the code. |
 
    These are successful request outcomes and arrive with HTTP `200`. Invalid requests use an application problem-details response.
 
-4. Check a definite result before using it. Read `spec.resolved.rendered_sentence`, then inspect `warnings`. For this question, check that Germany fills the donor role (`origin`), Nigeria fills the recipient role (`destination`), and basic health care is `CRSPurposeCode12220`. Open dimensions can expand the result to several StatVars (measures, each with its dimensions).
+4. Check a definite result before using it. Read `spec.resolved.rendered_sentence`, then inspect `warnings`. For this question, check that Germany fills the provider role (`origin`), Nigeria fills the recipient role (`destination`), and basic health care is `CRSPurposeCode12220`. Open dimensions can expand the result to several indicators (measures, each with its dimensions).
 
 5. Request observation previews when you need values in the response.
 
@@ -127,7 +127,7 @@ export DFO_API=https://developmentfinance.org
             end'
    ```
 
-   A preview is delivered only for definite results. It can include a structured omission reason when the result exceeds the deployed preview limit or cannot be retrieved in time. Each delivered series has its own StatVar, role entities, points, and facet. Use [Get a dataset](get-a-dataset.md) for a complete downloadable result.
+   A preview is delivered only for definite results. It can include a structured omission reason when the result exceeds the deployed preview limit or cannot be retrieved in time. Each delivered `series` has an indicator, role entities, points, and facet. Use [Get a dataset](get-a-dataset.md) for a complete downloadable result.
 
 6. Read `no_data.reason` when a part has no data. When `no_data.gate` is `only_alternate_has_data`, `no_data.alternate_match` provides another interpretation for review.
 

@@ -6,23 +6,23 @@ Please follow the [Code of Conduct](https://github.com/DevelopmentFinanceObserva
 
 ## Set up
 
-You need Python 3.12 through [uv](https://docs.astral.sh/uv/), the [just](https://just.systems) command runner, and Docker, which `just check` uses to run actionlint over the workflows. The tests run offline against recorded fixtures, so no cloud access is needed. `just check` needs a network connection to pull the actionlint image, fetch zizmor, and install the package for the smoke check.
+You need Python 3.12 through [uv](https://docs.astral.sh/uv/), the [`just`](https://just.systems) command runner, and Docker for the actionlint workflow check. Tests run offline against recorded fixtures. `just check` uses a network connection to pull the actionlint image, fetch zizmor, and install the package for the smoke check.
 
 ```bash
 just setup    # env file, dependencies, pre-commit hooks
 just check    # lint, type check, workflow lint, the full test suite, and the package install smoke check
 ```
 
-`just` on its own lists every recipe. `just setup` asks for a Gemini key and looks for one in ONE's Secret Manager. Press enter to skip it, since the tests do not use it.
+`just` lists every recipe. `just setup` asks for a Gemini key and looks for one in ONE's Secret Manager. Press enter to skip it. The tests do not use the key.
 
-`just check` also runs the identity vector suite (`tests/engine/test_identity_vectors.py`), which lives in the `spec-kit` repository. Clone it beside this checkout:
+`just check` also runs the identity vector suite (`tests/engine/test_identity_vectors.py`), which is in the `spec-kit` repository. Clone it beside this checkout:
 
 ```bash
 git clone https://github.com/DevelopmentFinanceObservatory/spec-kit.git ../dfo-spec-kit
 git -C ../dfo-spec-kit checkout <rev>   # the dfo-spec-kit rev in pyproject.toml
 ```
 
-`just check` and `just test` find it at that path. `just check` fails when the clone is at a commit other than the `dfo-spec-kit` rev in `pyproject.toml`, the commit CI tests against, and its message gives the checkout command. Set `DFO_SPEC_KIT_DIR` to use a checkout elsewhere. A git worktree needs `DFO_SPEC_KIT_DIR` set, because the sibling path resolves relative to the worktree.
+`just check` and `just test` find the checkout at that path. `just check` requires the `dfo-spec-kit` revision in `pyproject.toml`, which CI also uses, and prints the checkout command if the revision differs. Set `DFO_SPEC_KIT_DIR` in a git worktree or to use a checkout elsewhere. The sibling path resolves relative to the worktree.
 
 Running the server (`just dev`) needs Gemini and ONE's Data Commons graph, so it is not part of the contributor workflow.
 
@@ -37,7 +37,7 @@ A pull request needs passing CI, tests for new behaviour, and updated docs where
 
 Commit messages follow [Conventional Commits](https://www.conventionalcommits.org): `feat:`, `fix:`, `chore:`, and so on.
 
-## Adding code
+## Add a package or API surface
 
 - A new top-level package under `src/` must be registered in the root `pyproject.toml`, or it does not reach the built image. [docs/development.md](docs/development.md) has the steps.
 - A new API surface mounts under `/api/` and joins the list in `src/dfo_apis/app.py`. [docs/development.md](docs/development.md) describes the rules.
