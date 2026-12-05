@@ -376,9 +376,11 @@ class AskedQuestion(StrictModel):
         description=(
             "the scope entries the question's words stated that the answer left out "
             "(PartScope.dropped_entries with stated_choice_not_applied), each explicit with "
-            "a text origin, at most one per scope axis. A rebuilt part carries back what its "
-            "posted record holds; no fresh answer states any. None where the record holds "
-            "none"
+            "a text origin, at most one per scope axis. A fresh answer records the rows of "
+            "the scope it attaches; a rebuilt part carries back what its posted record "
+            "holds, judges each entry again against the identity it answers and states "
+            "stated_choice_not_applied for each it still leaves out. None where the record "
+            "holds none"
         ),
     )
     named_sides: list[RoleAxis] = Field(

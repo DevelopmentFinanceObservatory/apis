@@ -111,6 +111,7 @@ from materialise.rate_tables import RateTableCache
 from origin_catalogue import current_catalogue
 from search.engine.asked import (
     carried_asked,
+    posted_stated_scope,
     refuse_inconsistent_populations,
     refuse_unworded_readings,
     restated_response_warnings,
@@ -150,6 +151,7 @@ from search.engine.events import DoneEvent, DoneTelemetry, Event, LateDepartures
 from search.engine.identity_edit import composite_table_identity
 from search.engine.options.population_memo import OptionsPopulationMemo
 from search.engine.region import RegionResult, resolve_spec_resubmit
+from search.engine.region.codes import STATED_CHOICE_NOT_APPLIED
 from search.engine.region.composite_answer import (
     ComponentReads,
     CompositeRelaunch,
@@ -163,18 +165,25 @@ from search.engine.region.result import (
     unserved_scope_refusal,
     with_runnable_operations,
 )
-from search.engine.region.scope_decision import bilateral_withheld_warning, scope_facts
+from search.engine.region.scope_decision import (
+    bilateral_withheld_warning,
+    carries_withheld,
+    scope_facts,
+    stated_scope_warnings,
+)
 from search.engine.region.sentence_events import answer_events, response_sentence_events
 from search.engine.region.state import EngineOptions
 from search.engine.response_cache_flow import PartMemoScope
 from search.engine.retrieval.bound_values import identity_dataset
 from search.engine.sources.wire import keeps_origin, listed_sources
+from search.engine.spec_id import identity_spec_id
 from search.models import (
     AskedQuestion,
     AskedSet,
     BaseIdentity,
     DatasetResubmitInput,
     EntityGroup,
+    Entry,
     PartAsked,
     PartOrigin,
     PartScope,
@@ -211,12 +220,14 @@ def full_read_deadline_for(deadline: float) -> float:
 
 @dataclasses.dataclass(frozen=True, slots=True)
 class _Promoted:
-    """An identity entry's promote: the scope its scope entries compiled to, the identity it
-    answers, the table identity it read, the part memo key it stores
-    under, the region, which the part memo cached when `stored`, the ms `_served_entry`
-    took."""
+    """An identity entry's promote: the scope its scope entries compiled to, the scope that
+    judges the stated entries its question record holds where it posts no scope entry
+    (`_served_entry`), the identity it answers, the table identity it read, the part memo
+    key it stores under, the region, which the part memo cached when `stored`, the ms
+    `_served_entry` took."""
 
     scope: PartScope | None
+    stated: PartScope | None
     identity: BaseIdentity
     read: BaseIdentity
     key: str | None
@@ -227,11 +238,15 @@ class _Promoted:
 
 def _served_entry(
     entry: ResubmitIdentityEntry, *, index: int, coverage: CoverageSnapshot
-) -> tuple[ResubmitIdentityEntry, PartScope | None]:
+) -> tuple[ResubmitIdentityEntry, PartScope | None, PartScope | None]:
     """`entry` with its identity and scope entries as a fresh search of the identity would
     serve them (`resubmit_request.served_posted_identity`), so a no-op resubmit of a fresh
-    answer answers the same Spec, and the scope its scope entries compile to
-    (`_compiled_scope`), or its whole's where it asks for one; None when it posts neither."""
+    answer answers the same Spec; the scope its scope entries compile to
+    (`_compiled_scope`), or its whole's where it asks for one, None when it posts neither;
+    and, where it posts neither, the scope its identity compiles to with no entry, which
+    judges the stated entries its question record holds (`_stated_entries`), None where
+    the record holds none. Every scope reads the stated entries and compiles none of them,
+    so the identity the part answers is the one it answers without them."""
     identity, entries = served_posted_identity(
         entry.identity,
         entry.scope_entries,
@@ -240,9 +255,37 @@ def _served_entry(
     )
     if identity is not entry.identity:
         entry = entry.model_copy(update={"identity": identity, "scope_entries": entries})
+    stated = _stated_entries(entry)
     if entry.scope_entries is None and entry.whole is None:
-        return entry, None
-    return entry, _compiled_scope(entry, index=index, coverage=coverage)
+        return entry, None, _stated_scope(entry, stated, coverage=coverage) if stated else None
+    return entry, _compiled_scope(entry, index=index, coverage=coverage, read=stated), None
+
+
+def _stated_scope(
+    entry: ResubmitIdentityEntry, stated: tuple[Entry, ...], *, coverage: CoverageSnapshot
+) -> PartScope:
+    """The scope `entry`'s identity compiles to with no posted entry, with the basis record
+    it reads, reporting each of `stated` it leaves out. It refuses nothing, as a fresh
+    search's scope does not (`scope.build.build_part_scope` with `refuse` false), so a
+    stated entry never refuses an entry that answers without it."""
+    basis = identity_basis_record(entry.identity, get_index(), [])
+    built = build_part_scope(
+        base=entry.identity,
+        entries=[],
+        records={} if basis is None else {"measure_basis": basis},
+        facts=_entry_scope_facts(entry, coverage),
+        read=stated,
+        refuse=False,
+    )
+    assert isinstance(built, PartScope)
+    return built
+
+
+def _stated_entries(entry: ResubmitIdentityEntry) -> tuple[Entry, ...]:
+    """The stated entries of the question record `entry` echoes, else its origin's, the
+    record `_part_origin` reads (`AskedQuestion.stated_scope`)."""
+    echo = entry.asked if entry.asked is not None or entry.origin is None else entry.origin.asked
+    return posted_stated_scope(None if echo is None else echo.question)
 
 
 def _part_origin(
@@ -299,22 +342,15 @@ def _response_warnings(regions: list[RegionResult]) -> list[Warning]:
     return found
 
 
-def _compiled_scope(
-    entry: ResubmitIdentityEntry, *, index: int, coverage: CoverageSnapshot
-) -> PartScope:
-    """The scope `entry`'s scope entries compile to over its identity, with the basis record
-    the identity reads (`basis.identity_basis_record`), or the scope of its whole
-    (`scope.whole.derive_whole`) where it asks for one. Raises the compile's refusal as a
-    422 error pointed at the scope entry it refuses, and the whole's at `whole`."""
+def _entry_scope_facts(entry: ResubmitIdentityEntry, coverage: CoverageSnapshot) -> ScopeFacts:
+    """The facts `entry`'s scope is built over (`_compiled_scope`): the code index,
+    `coverage`, and its operations, groups, dataset and excluded sources."""
     dataset = identity_dataset(entry.identity)
     # The comprehension widens the posted role keys to `str`, which `dict()` cannot.
     groups: dict[str, EntityGroup] = {  # noqa: C416
         role: group for role, group in (entry.entity_groups or {}).items()
     }
-    posted = entry.scope_entries or []
-    basis = identity_basis_record(entry.identity, get_index(), posted)
-    records: dict[ScopeAxis, AxisRecord] = {} if basis is None else {"measure_basis": basis}
-    facts = ScopeFacts(
+    return ScopeFacts(
         index=get_index(),
         coverage=coverage,
         part=PartFacts(
@@ -324,7 +360,29 @@ def _compiled_scope(
             excluded=frozenset(entry.excluded_sources),
         ),
     )
-    built = build_part_scope(base=entry.identity, entries=posted, records=records, facts=facts)
+
+
+def _compiled_scope(
+    entry: ResubmitIdentityEntry,
+    *,
+    index: int,
+    coverage: CoverageSnapshot,
+    read: tuple[Entry, ...] = (),
+) -> PartScope:
+    """The scope `entry`'s scope entries compile to over its identity, with the basis record
+    the identity reads (`basis.identity_basis_record`), or the scope of its whole
+    (`scope.whole.derive_whole`) where it asks for one. `read` are the stated entries its
+    question record holds: none compiles, and each the scope leaves out is reported in
+    `dropped_entries` as `stated_choice_not_applied`, as on the fresh search that stated it.
+    Raises the compile's refusal as a 422 error pointed at the scope entry it refuses, and
+    the whole's at `whole`."""
+    posted = entry.scope_entries or []
+    basis = identity_basis_record(entry.identity, get_index(), posted)
+    records: dict[ScopeAxis, AxisRecord] = {} if basis is None else {"measure_basis": basis}
+    facts = _entry_scope_facts(entry, coverage)
+    built = build_part_scope(
+        base=entry.identity, entries=posted, records=records, facts=facts, read=read
+    )
     if isinstance(built, Refusal):
         raise refusal_error(built, pointer=f"/input/entries/{index}/scope_entries/{built.entry}")
     if entry.whole is None:
@@ -390,9 +448,50 @@ def _with_withheld_reading(
     return dataclasses.replace(region, warnings=(*region.warnings, warning))
 
 
-def _served_scope(scope: PartScope | None, region: RegionResult) -> PartScope | None:
-    """`scope`, for a region answering a Spec; None when it answers none."""
-    return scope if region.status == "definite" else None
+def _served_scope(
+    scope: PartScope | None, region: RegionResult, *, stated: PartScope | None = None
+) -> PartScope | None:
+    """`scope`, for a region answering a Spec; None when it answers none. A part posting no
+    scope entry states `stated`, the scope judging its record's stated entries
+    (`_served_entry`), only where it leaves one of them out and compiles the Spec the region
+    answers, so the part carries each such entry's row, as the fresh search that stated it
+    did (`scope_decision.answer_scope`), and otherwise states no scope, as a replayed part
+    does."""
+    if region.status != "definite":
+        return None
+    if scope is not None or stated is None:
+        return scope
+    if not _stated_rows(stated):
+        return None
+    if identity_spec_id(stated.compiled.identity) != region.spec.spec_id:
+        return None
+    return stated
+
+
+def _stated_rows(scope: PartScope) -> bool:
+    """Whether `scope` leaves out an entry a question's words stated."""
+    return any(d.code == STATED_CHOICE_NOT_APPLIED for d in scope.dropped_entries)
+
+
+def _with_stated_warnings(
+    region: RegionResult, entry: ResubmitIdentityEntry, *, coverage: CoverageSnapshot
+) -> RegionResult:
+    """`region`, a definite rebuilt part, stating `stated_choice_not_applied` for each stated
+    entry of its question record the scope it attaches still leaves out, built as a fresh
+    search builds them (`scope_decision.stated_scope_warnings`). A switch to the stated
+    option leaves its entry on an axis another entry settles (`entry_on_axis`), and a part
+    that now serves it has no row, so neither warns. A warning the region already states is
+    stated once."""
+    spec_id = region.spec.spec_id
+    warnings = stated_scope_warnings(
+        spec_id,
+        region.scope_choices,
+        facts=_entry_scope_facts(entry, coverage),
+        withheld=carries_withheld(spec_id, region.warnings),
+    )
+    keys = set(map(warning_key, region.warnings))
+    added = tuple(w for w in warnings if warning_key(w) not in keys)
+    return dataclasses.replace(region, warnings=(*region.warnings, *added)) if added else region
 
 
 def _rewrite_pointer(exc: EngineInputError, index: int) -> EngineInputError:
@@ -708,7 +807,7 @@ async def handle(
         and scan families, then the part memo's region for its payload or a fresh
         `resolve_spec_resubmit`."""
         started = now_ms()
-        entry, scope = _served_entry(entry, index=index, coverage=params.coverage)
+        entry, scope, stated = _served_entry(entry, index=index, coverage=params.coverage)
         served_entry_ms = now_ms() - started
         facts = ScopeFacts(index=get_index(), coverage=params.coverage)
         # A composite posted with no scope entries reads as a compiled one does.
@@ -749,6 +848,7 @@ async def handle(
         if stored is not None:
             return _Promoted(
                 scope=scope,
+                stated=stated,
                 identity=identity,
                 read=read,
                 key=None,
@@ -769,6 +869,7 @@ async def handle(
             raise _rewrite_pointer(exc, index) from exc
         return _Promoted(
             scope=scope,
+            stated=stated,
             identity=identity,
             read=read,
             key=key,
@@ -822,12 +923,18 @@ async def handle(
             variable_text=entry.variable_text,
             earliest_index=index,
             separate=entry.separate,
-            scope_choices=_served_scope(scope, region),
+            scope_choices=_served_scope(scope, region, stated=promoted.stated),
             excluded_sources=frozenset(entry.excluded_sources),
             posted_identity=True,
         )
         # After the memo lookup, since the memo keys the payload, which has no exclusion.
         answered = _with_asked_warnings(answered, origin=origin, carried=carried)
+        if answered.scope_choices is not None and _stated_rows(answered.scope_choices):
+            # After the memo lookup, since the memo keys the payload, which has no stated
+            # entry. It reads coverage, so it runs off the event loop.
+            answered = await asyncio.to_thread(
+                _with_stated_warnings, answered, entry, coverage=params.coverage
+            )
         # The question's words for the part's departures, read against the rebuilt answer.
         answered = restored_question(
             answered,

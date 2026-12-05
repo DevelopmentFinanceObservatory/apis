@@ -229,8 +229,8 @@ class ScopeChoice(StrictModel):
 
 
 class DroppedEntry(StrictModel):
-    """An entry left out because it cannot apply to this part: a carried entry, or on a
-    fresh search an entry the request's words stated."""
+    """An entry left out because it cannot apply to this part: a carried entry, or an entry
+    the request's words stated, read on a fresh search or from a posted question record."""
 
     entry: Entry = Field(description="the entry left out")
     code: Literal["carried_choice_not_applied", "stated_choice_not_applied"] = Field(
@@ -381,7 +381,8 @@ class PartScope(StrictModel):
         default_factory=list,
         description=(
             "the entries left out, each with its code and cause: carried entries the part "
-            "cannot take, and on a fresh search the stated entries it cannot serve"
+            "cannot take, and the stated entries it cannot serve, read on a fresh search or "
+            "from the question record a dataset_resubmit posts (AskedQuestion.stated_scope)"
         ),
     )
     choices: list[ScopeChoice] = Field(description="one per axis the part settles")

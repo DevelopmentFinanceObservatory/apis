@@ -690,7 +690,8 @@ def _merged_stated_warnings(
     `scope_decision.stated_scope_warnings`), so each matches a `dropped_entries` row the part
     carries. The merged region carries none of its members' (`same_shape._collapse_group`).
     None where `representative` is `region`, whose own warnings already hold them, or where it
-    carries no decision, as on a dataset_resubmit, which posts no dropped stated entry."""
+    carries no decision, as on a dataset_resubmit, whose door raises its own
+    (`dataset_resubmit._with_stated_warnings`)."""
     decision = representative.scope_decision
     if representative is region or decision is None:
         return ()
@@ -797,7 +798,7 @@ def _status_part(
             carried_asked=region.carried_asked,
             asked_exclusions=region.asked_exclusions,
             idle_exclusions=region.idle_exclusions,
-            question=QuestionInputs.of(region, folded=folded),
+            question=QuestionInputs.of(region, folded=folded, scope=scope_choices),
             noted_warnings=representative.noted_warnings,
             stated_warnings=[
                 warning

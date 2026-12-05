@@ -58,7 +58,8 @@ def build_part_scope(
     compile applies over the option's window (`_compiles_over_window`). An entry posted with no concept on an axis whose table was asked for
     one takes the table's concept, so the entry the scope echoes attaches only to parts of
     that concept. `read` are the entries a fresh search read for the part
-    (`ScopeState.attached`), or the stated entries a same-shape merge's members left out:
+    (`ScopeState.attached`), the stated entries a same-shape merge's members left out, or
+    those a dataset_resubmit's posted question record holds (`AskedQuestion.stated_scope`):
     none of them compiles alone, so the choices state only what the answer serves, and
     each that compiles in none of them once compile has run is reported in
     `dropped_entries` (a stated entry as `stated_choice_not_applied`, a included one as

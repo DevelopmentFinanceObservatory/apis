@@ -803,6 +803,189 @@ def test_multilateral_oda_words_on_crs_parts_a_merge_folds_warn_from_the_merged_
         assert [
             (w.spec_id, w.params) for w in part.warnings if w.code == "stated_choice_not_applied"
         ] == ([stated_warning] if states else [])
+        # Its question record holds the entries its own words stated, which a resubmit of
+        # its entry judges again.
+        assert part.asked is not None and part.asked.question is not None
+        assert [
+            (e.option_id, (e.origin.text, e.origin.start, e.origin.end))
+            for e in part.asked.question.stated_scope or ()
+            if isinstance(e.origin, TextOrigin)
+        ] == ([(stated_row[0], stated_row[3])] if states else [])
+
+
+def _health_part(request: ResolveRequest) -> DefinitePart:
+    """The one definite part the US-to-Kenya health aid world answers for `request`."""
+    response = offline_resolve(
+        request,
+        graph=_graph("health aid", _CRS_MEMBERS),
+        llm=_PickingLLM(),
+        sdmx=FakeSdmxClient(observations={}, availability={}),
+    )
+    assert isinstance(response, Resolution), response
+    (part,) = response.parts
+    assert isinstance(part, DefinitePart), part
+    return part
+
+
+def _health_entries(*entries: ResubmitIdentityEntry) -> list[DefinitePart]:
+    """The definite parts the dataset_resubmit door answers for `entries`."""
+    response = offline_resolve(
+        ResolveRequest(input=DatasetResubmitInput(entries=list(entries))),
+        graph=_graph("health aid", _CRS_MEMBERS),
+        llm=_PickingLLM(),
+        sdmx=FakeSdmxClient(observations={}, availability={}),
+    )
+    assert isinstance(response, Resolution), response
+    assert all(isinstance(part, DefinitePart) for part in response.parts), response.parts
+    return cast(list[DefinitePart], list(response.parts))
+
+
+def _health_entry(message: str, time: str) -> ResubmitIdentityEntry:
+    """The entry of the first answer to `message`, US health aid to Kenya over `time`."""
+    part = _health_part(
+        ResolveRequest(
+            input=ParsedInput(
+                parts=[
+                    ParsedPart(
+                        variable_text="health aid",
+                        entities=[
+                            ParsedEntity(text="United States", role_text="from"),
+                            ParsedEntity(text="Kenya", role_text="to"),
+                        ],
+                        time_text=time,
+                    )
+                ],
+                user_message=message,
+            )
+        )
+    )
+    assert isinstance(part.entry, ResubmitIdentityEntry)
+    return part.entry
+
+
+# The imputed table covers 2011 on, so "including multilateral" over 2005 to 2010 is left out.
+_INCLUSIVE_BEFORE_2011 = (
+    "health aid from the United States to Kenya including multilateral, 2005 to 2010"
+)
+
+
+def _stated(part: DefinitePart) -> list[tuple[str | None, dict[str, object] | None]]:
+    """The `stated_choice_not_applied` warnings `part` states, with their spec_id."""
+    return [(w.spec_id, w.params) for w in part.warnings if w.code == "stated_choice_not_applied"]
+
+
+def _stated_rows(part: DefinitePart) -> list[tuple[str, str]]:
+    """The option and cause of each stated row the scope `part` attaches leaves out."""
+    scope = part.spec.resolved.scope_choices
+    return [
+        (d.entry.option_id, d.cause)
+        for d in ([] if scope is None else scope.dropped_entries)
+        if d.code == "stated_choice_not_applied"
+    ]
+
+
+def _with_window(entry: ResubmitIdentityEntry, start: int, end: int) -> ResubmitIdentityEntry:
+    window = IdentityWindowRange(start_year=start, end_year=end)
+    return entry.model_copy(
+        update={"identity": entry.identity.model_copy(update={"requested_window": window})}
+    )
+
+
+def test_a_shared_entry_states_the_stated_choice_its_first_answer_left_out(monkeypatch):
+    """The first answer records the stated entry it left out in its question record, and its
+    entry, posted verbatim as a share replays it, answers the same Spec, carries the record
+    back and states the same warning, with its row."""
+    _cover(monkeypatch, _FROM_2011)
+    first = _health_part(
+        ResolveRequest(
+            input=ParsedInput(
+                parts=[
+                    ParsedPart(
+                        variable_text="health aid",
+                        entities=[
+                            ParsedEntity(text="United States", role_text="from"),
+                            ParsedEntity(text="Kenya", role_text="to"),
+                        ],
+                        time_text="2005-2010",
+                    )
+                ],
+                user_message=_INCLUSIVE_BEFORE_2011,
+            )
+        )
+    )
+    assert first.asked is not None and first.asked.question is not None
+    assert [
+        (e.option_id, e.origin.text if isinstance(e.origin, TextOrigin) else None)
+        for e in first.asked.question.stated_scope or ()
+    ] == [("provider:inclusive", "including multilateral")]
+    assert _stated_rows(first) == [("provider:inclusive", "imputed_coverage")]
+    assert isinstance(first.entry, ResubmitIdentityEntry)
+
+    (replayed,) = _health_entries(first.entry)
+
+    assert replayed.spec.spec_id == first.spec.spec_id
+    assert _stated(replayed) == _stated(first) != []
+    assert _stated_rows(replayed) == _stated_rows(first)
+    assert replayed.asked is not None and replayed.asked.question is not None
+    assert replayed.asked.question.stated_scope == first.asked.question.stated_scope
+
+
+def test_a_date_edit_judges_a_stated_choice_again_and_a_switch_to_it_clears_it(monkeypatch):
+    """A date edit into years the imputed table covers makes the stated inclusive scope
+    available while the part holds the bilateral one, so the part warns again with
+    `not_served`. A switch to the stated option serves it, so it has no row and no warning,
+    and the record still holds it, so a switch back warns again."""
+    _cover(monkeypatch, _FROM_2011)
+    dated = _with_window(_health_entry(_INCLUSIVE_BEFORE_2011, "2005-2010"), 2015, 2020)
+
+    (edited,) = _health_entries(dated)
+
+    assert _stated_rows(edited) == [("provider:inclusive", "not_served")]
+    assert [params["cause"] for _, params in _stated(edited) if params] == ["not_served"]
+    scope = edited.spec.resolved.scope_choices
+    assert scope is not None
+    to_inclusive = switch("provider:inclusive")
+
+    (switched,) = _health_entries(
+        dated.model_copy(update={"scope_entries": [*scope.entries, to_inclusive]})
+    )
+
+    assert _provider(switched.spec).active == "provider:inclusive"
+    assert _stated_rows(switched) == []
+    assert _stated(switched) == []
+    assert switched.asked is not None and switched.asked.question is not None
+    assert [e.option_id for e in switched.asked.question.stated_scope or ()] == [
+        "provider:inclusive"
+    ]
+
+
+def test_a_sibling_edit_keeps_a_parts_stated_choice_warning(monkeypatch):
+    """A request editing one part posts every other part's entry verbatim, so the part
+    whose words stated an option its answer left out still says so."""
+    _cover(monkeypatch, _FROM_2011)
+    stated = _health_entry(_INCLUSIVE_BEFORE_2011, "2005-2010")
+    sibling = _health_entry("health aid from the United States to Kenya, 2015 to 2020", "2015-2020")
+    (alone,) = _health_entries(stated)
+
+    kept, edited = _health_entries(stated, _with_window(sibling, 2016, 2018))
+
+    assert _stated(kept) == _stated(alone) != []
+    assert _stated(edited) == []
+
+
+def test_an_entry_whose_record_holds_no_stated_scope_states_none(monkeypatch):
+    """An entry whose question record holds no stated entry, as one stored before the
+    record held them, states no warning and, posting no scope entry, no scope."""
+    _cover(monkeypatch, _FROM_2011)
+    entry = _health_entry(_INCLUSIVE_BEFORE_2011, "2005-2010")
+    assert entry.asked is not None and entry.asked.question is not None
+    question = entry.asked.question.model_copy(update={"stated_scope": None})
+    bare = entry.model_copy(update={"asked": entry.asked.model_copy(update={"question": question})})
+
+    (part,) = _health_entries(bare)
+
+    assert _stated(part) == []
+    assert part.spec.resolved.scope_choices is None
 
 
 def test_a_carried_inclusive_scope_the_imputed_table_covers_in_part_is_dropped(monkeypatch):
@@ -1766,7 +1949,9 @@ def test_a_part_whose_scope_compiles_another_identity_fails_closed(
         monkeypatch.setattr(pipeline, "_with_scope_choices", other_scope)
     if mismatched and door == "resubmit":
         monkeypatch.setattr(
-            dataset_resubmit, "_served_scope", lambda _served, _region: _scope(bilateral.spec)
+            dataset_resubmit,
+            "_served_scope",
+            lambda _served, _region, stated=None: _scope(bilateral.spec),
         )
     request = (
         _dac1_lines_request(texts)

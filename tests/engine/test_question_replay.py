@@ -633,9 +633,9 @@ def _dac_entry_stating_scope(
 
 
 def test_a_posted_stated_scope_is_accepted_and_carried_back(monkeypatch: pytest.MonkeyPatch):
-    """An entry whose question record holds the scope entries its question stated (a share
-    saved on a later revision) answers as the entry without them, and the rebuilt part's
-    record carries them back."""
+    """An entry whose question record holds a stated entry the answer serves, the bilateral
+    scope, answers as the entry without it and states no warning, and the rebuilt part's
+    record carries it back."""
     plain, wire = _dac_entry_stating_scope(monkeypatch, [_STATED_BILATERAL])
     assert plain.asked is not None and plain.asked.question is not None
     assert plain.asked.question.stated_scope is None

@@ -625,7 +625,7 @@ def stated_scope_warnings(
     spec_id: str, scope: PartScope | None, *, facts: ScopeFacts, withheld: bool
 ) -> tuple[Warning, ...]:
     """The info `stated_choice_not_applied` warnings of a part that attaches `scope`, a fresh
-    search's, to its answer `spec_id` (`RegionResult.scope_choices`). It is the one place they
+    search's or a dataset_resubmit's, to its answer `spec_id` (`RegionResult.scope_choices`). It is the one place they
     are built, from the scope the part states, so each has its `dropped_entries` row and a part
     attaching no scope (a refusal, a no_data part, a candidate, an alternate, a flagged match)
     raises none. `facts` are those the scope was built over, and `withheld` whether the part
@@ -641,8 +641,9 @@ def stated_scope_warnings(
     `axis`, `stated` (the option id), `served` (the option the axis holds, absent where the
     part has no choice on it), `cause` and, for `provider_not_offered`, the `why` the stated
     option names, or where the part has no provider choice the one
-    `provider.unserved_provider_cause` gives. A dataset_resubmit posts no dropped stated
-    entry, so only a fresh search states the warning."""
+    `provider.unserved_provider_cause` gives. A dataset_resubmit builds them the same way
+    from the scope it attaches, which reads the stated entries its posted question record
+    holds (`AskedQuestion.stated_scope`, `dataset_resubmit._with_stated_warnings`)."""
     if scope is None:
         return ()
     warnings: list[Warning] = []
