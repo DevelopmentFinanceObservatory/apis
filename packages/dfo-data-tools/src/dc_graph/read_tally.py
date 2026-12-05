@@ -16,10 +16,10 @@ an empty answer from a batch, a probe or a group retry of one dcid, also counts 
 probe (`note_probe`), across phases. A dcid a read answers `None` without confirming the
 empty answer alone, past its probe budget or with none, is held as unread (`note_unread`), so a
 caller can tell the dcids a read left unconfirmed from those whose `None` answers the graph
-confirmed.
+confirmed. Only the innermost bound tally holds them, since only the read that bound it asks.
 
-A tally bound inside another adds every request, time, probe and unread dcid to the outer
-tally too, so an inner tally hides nothing from its caller's.
+A tally bound inside another adds every request, time and probe to the outer tally too, so an
+inner tally hides no request from its caller's.
 """
 
 from __future__ import annotations
@@ -89,12 +89,10 @@ class ReadTally:
             return self._probes
 
     def left_unread(self, dcids: Iterable[str]) -> None:
-        """Hold `dcids`, which a read answered `None` unconfirmed, as unread."""
-        dcids = tuple(dcids)
+        """Hold `dcids`, which a read answered `None` unconfirmed, as unread, on this tally
+        alone."""
         with self._lock:
             self._unread.update(dcids)
-        if self._outer is not None:
-            self._outer.left_unread(dcids)
 
     @property
     def unread(self) -> frozenset[str]:

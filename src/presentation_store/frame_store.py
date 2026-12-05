@@ -1086,9 +1086,9 @@ class _CachedFrame:
     that the last description label read left unread (`LiveFrameStore._read_described`), and
     `ref_labels` the frame's labels before its computed variables were named from them, held
     while any is unread; a load from `described_retry_at` on reads only those refs again,
-    under the frame's stamps, and names the computed variables afresh. A retry due once the
-    graph generation or catalogue build moved past those stamps refreshes every word instead,
-    and a failed refresh puts the retry off with the words'."""
+    under the frame's stamps, and names the computed variables afresh. A failed refresh puts
+    the retry off with the words', so words gone stale on a moved graph generation or
+    catalogue build are always refreshed whole first (`LiveFrameStore._words_stale`)."""
 
     size_bytes: int
     resolved: ResolvedFrame
@@ -1478,15 +1478,7 @@ class LiveFrameStore:
                     ),
                     continuation=continuation,
                 )
-            # A retry of unread description refs reads under the frame's stamps, so one due
-            # once the graph generation or catalogue build moved past them refreshes every word.
-            refreshing = not record_changed and (
-                self._words_stale(cached, now=now)
-                or (
-                    cached.described_due(now)
-                    and (frame.graph_generation, frame.catalogue_build) != self._read_under()
-                )
-            )
+            refreshing = not record_changed and self._words_stale(cached, now=now)
             if record_changed or refreshing:
                 # Re-read every word of the cached frame under one stamp: its labels, its
                 # anchor's left-out labels, and its citation and source documents, which a
@@ -2608,10 +2600,12 @@ class LiveFrameStore:
                 )
                 read_ok = True
             except GraphReadError:
-                return {}, frozenset(dcids)
+                unread = frozenset(dcids)
+                return {}, unread
             finally:
                 requests = sum(reads.requests for reads in tally.by_phase().values())
-                unread = tally.unread.intersection(dcids)
+                if read_ok:
+                    unread = tally.unread.intersection(dcids)
                 read_ok = read_ok and not unread
                 logger.info(
                     "Description label read of %d refs %s in %.0f ms with %d requests, "

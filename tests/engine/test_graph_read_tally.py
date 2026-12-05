@@ -148,3 +148,33 @@ def test_a_read_holds_the_dcids_it_answers_none_unconfirmed_as_unread(
         return tally.unread
 
     assert contextvars.copy_context().run(read) == unread
+
+
+def test_only_the_innermost_tally_holds_the_dcids_a_read_left_unread() -> None:
+    """The unread dcids a read leaves are held by the tally bound around it, which asks for
+    them, and not added to an outer tally, which counts its requests all the same."""
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        nodes = json.loads(request.content)["nodes"]
+        data = {
+            dcid: {} if dcid in _EMPTY else {"arcs": {"p": {"nodes": [{"dcid": f"v/{dcid}"}]}}}
+            for dcid in nodes
+        }
+        return httpx.Response(200, json={"data": data})
+
+    graph = GraphClient(
+        base_url="http://graph.test", transport=httpx.MockTransport(answer), max_attempts=1
+    )
+
+    def read() -> list[tuple[int, frozenset[str]]]:
+        with tallying_reads() as outer, tallying_reads() as inner:
+            graph.node_arcs_many(["sv/1", "sv/2"], properties=["p"], individual_probe_budget=0)
+        return [
+            (sum(reads.requests for reads in tally.by_phase().values()), tally.unread)
+            for tally in (inner, outer)
+        ]
+
+    inner, outer = contextvars.copy_context().run(read)
+
+    assert inner == (1, frozenset({"sv/2"}))
+    assert outer == (1, frozenset())

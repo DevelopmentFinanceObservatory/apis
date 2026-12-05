@@ -3481,35 +3481,6 @@ def test_a_retry_after_a_failed_refresh_waits_for_the_refresh_retry():
     assert _SUMMED_AID[3] not in after.labels
 
 
-def test_a_retry_due_once_the_generation_moved_refreshes_every_word():
-    """A retry of unread description refs comes due on a frame whose graph generation has
-    moved while a failed refresh's wait still runs: the load reads every word under the new
-    generation, so the frame never holds labels of two generations."""
-    clock = _Clock()
-    store, frame_ref, graph, generation = _summed_store_on_generations(clock=clock)
-    graph.unread = frozenset({_SUMMED_AID[3]})
-    store.load(frame_ref=frame_ref)
-    graph.unread = frozenset()
-    cache_key = (frame_ref.spec_id, frame_ref.content_version)
-    cached = store._cache_get(cache_key)
-    assert cached is not None and cached.described_retry_at is not None
-    store._cache_put(
-        cache_key,
-        replace(cached, words_retry_at=clock.now + 10 * frame_store._RECHECK),
-        expected=cached,
-    )
-    generation.advance("gen-2")
-    graph._labels.update({ref: f"Renamed {ref}" for ref in _SUMMED_AID})
-    clock.pass_recheck()
-
-    loaded = store.load(frame_ref=frame_ref)
-
-    assert loaded.graph_generation == "gen-2"
-    assert {loaded.labels.get(ref) for ref in _SUMMED_AID} == {
-        f"Renamed {ref}" for ref in _SUMMED_AID
-    }
-
-
 def test_a_retry_names_the_computed_variables_from_the_refs_it_read():
     """A computed variable named from an input version that a caveat's family series labels
     is named from the version's stored label while the family definition read fails, and
@@ -3757,6 +3728,33 @@ def test_a_described_provenance_past_the_row_cap_is_named_by_the_frame_read():
     resolved = store.load(frame_ref=frame_ref)
 
     assert resolved.labels.get("provenance/Late") == "Late source"
+
+
+@pytest.mark.parametrize(
+    ("raise_for", "unread", "logged"),
+    [
+        (frozenset({"dc/a"}), frozenset(), 3),
+        (frozenset(), frozenset({"dc/b"}), 1),
+        (frozenset(), frozenset(), 0),
+    ],
+    ids=["raised", "left-unread", "answered"],
+)
+def test_a_description_label_read_logs_the_refs_it_leaves_unread(
+    caplog, raise_for: frozenset[str], unread: frozenset[str], logged: int
+):
+    """The description label read logs as `label_unread` the number of refs it returns as
+    unread: every ref when the read raises, else those the graph left unconfirmed."""
+    fake = _FakeGraphReader(labels={"dc/a": "A", "dc/b": "B", "dc/c": "C"}, raise_for=raise_for)
+    fake.unread = unread
+
+    with caplog.at_level(logging.INFO, logger="presentation_store.frame_store"):
+        _, returned = frame_store.LiveFrameStore._described_labels(
+            cast("Any", fake), ["dc/a", "dc/b", "dc/c"], time.monotonic() + 5
+        )
+
+    [record] = [r for r in caplog.records if r.name == "presentation_store.frame_store"]
+    assert len(returned) == logged
+    assert record.__dict__["label_unread"] == logged
 
 
 def test_a_description_label_read_probes_within_its_share_of_the_probe_pool(monkeypatch):
