@@ -346,8 +346,8 @@ def _may_publish(
     (`SourceScope.expansions`), may publish `shape`, read as candidacy reads a shape's
     publishers (`phase_rank_bind._in_scope`): the datasets publishing its family
     (`shape_datasets`), else the datasets with the rows the index lists for its
-    five-tuple (`shape_listed_rows`), else the datasets of the provenances the catalogue
-    knows to have one of its members (`Catalogue.variable_provenances`,
+    five-tuple (`shape_listed_rows`), else the datasets that the catalogue associates with
+    one of its members (`Catalogue.variable_provenances`,
     `CodeIndex.dataset_of`). Where none of these is known, any dataset but one the index
     declares may, since a declared dataset publishes only the index's rows."""
     if datasets := shape_datasets(shape, index):
@@ -372,8 +372,8 @@ def _mention_words(mention: SourceMention, named: NamedSource | None) -> str:
 
 
 def allows_un_system(scope: SourceScope | None) -> bool:
-    """Whether a part under `scope` may answer from the UN System Data Commons, which holds
-    when it has no scope or its scope allows a provenance of that origin."""
+    """Whether a part under `scope` may answer from the UN System Data Commons.
+    Allow this without a scope or when the scope includes a provenance from that origin."""
     if scope is None:
         return True
     catalogue = current_catalogue()
@@ -388,7 +388,7 @@ class ContestedOrganisation:
     """An organisation a part's query identifies that it may read as its source or as a party to
     the flow (`source_scan.SourceHit.contested`): its words, the dcids the entity pack names
     it (`entity_resolution.pack.organisations_named`), whether the extraction states its role
-    in the part, with a cue the query holds (`role_stated`, `raw_text._role_stated`), the
+    in the part, with a cue the query includes (`role_stated`, `raw_text._role_stated`), the
     position of its mention among the part's source mentions in the reading with it as the
     source (`mention`, from `source_scan.SourceScan.hit_mentions`, `None` where the part's
     mentions were full), and the entity its party reading names it by (`entity`,
@@ -428,7 +428,7 @@ class OrganisationReading:
 class OrganisationEvidence:
     """What one contested organisation brings to its reading (`choose_readings`): its words,
     whether the extraction states its role (`ContestedOrganisation.role_stated`), its
-    own tables (`organisation_tables`) and the `(dataset, axis)` pairs that publish it as a
+    tables (`organisation_tables`) and the `(dataset, axis)` pairs that publish it as a
     party (`PartyRow.published`)."""
 
     words: str
@@ -461,7 +461,7 @@ def choose_reading(
 ) -> OrganisationReading:
     """The reading of one contested organisation, from the families the party
     reading's pass recalls (`measure`) and those the source reading's pass recalls
-    (`scoped`), each in recall order, the organisations' own tables (`allowed`,
+    (`scoped`), each in recall order, the organisations' tables (`allowed`,
     `organisation_tables`), the tables of each other source the part names by its words
     (`named`, `other_named_tables`), whether the source reading's scope refused
     (`refused`), the `(dataset, axis)` pairs that publish the organisation as a party
@@ -478,7 +478,7 @@ def choose_reading(
     publisher among `allowed` governs, so DAC1 families leading the scoped recall of "World
     Bank core contributions" leave a World Bank family recalled at 0.53 no source reading,
     and none is possible where the party reading is and another source the part names
-    publishes the organisation as a party: that source says whose data the part reads, so
+    publishes the organisation as a party: that source identifies whose data the part reads, so
     "CRS World Bank disbursements to Kenya", the CRS publishing IDA and IBRD as providers,
     reads the World Bank as a party. Where no party reading is possible the listing rules
     out nothing, as `choose_readings` lists one organisation by another: "CRS World Bank
@@ -487,7 +487,7 @@ def choose_reading(
 
     Where one reading is possible the part takes it, whatever the extraction states. Where
     both are, the extraction decides: an organisation whose role it states, with a cue the
-    query holds, reads as a party ("what does Zambia owe the IMF", the IMF's cue "owe";
+    query contains, reads as a party ("what does Zambia owe the IMF", the IMF's cue "owe";
     "How much goes through the World Bank?", the World Bank's cue "through"), any other as
     the source. Where neither is, the part reads it as a party, whose pass refuses on the
     organisation's words.
@@ -648,7 +648,7 @@ async def read_organisations(
     from `party_text`, `party_variable`, `party_scope` and `party_code`, and of every one as
     the source from `source_text`, `source_variable`, `source_scope` and `source_code`.
 
-    A reading whose series code compiled to statistical variables recalls those statistical variables and searches
+    A reading whose `series` code compiled to statistical variables recalls those statistical variables and searches
     nothing (`interpret.recall`), so it is judged on their families, each at score 1.0, and
     a reading whose code refused recalls nothing and is judged on none. Any other reading's
     text is detected under its scope, read through the catalogue scoped as that pass's
@@ -713,7 +713,7 @@ async def read_organisations(
         ],
         measure=_recalled(measure, index, catalogue, unrecorded=frozenset()),
         # As candidacy reads a shape no one records a publisher for (`_may_publish`), any of
-        # the organisations' tables but a declared dataset may publish such a series.
+        # the organisations' tables but a declared dataset may publish such an indicator.
         scoped=_recalled(scoped, index, catalogue, unrecorded=all_tables - index.datasets.keys()),
         named=others,
         refused=isinstance(source_scope, SourceRefusal),
@@ -781,11 +781,11 @@ def _recalled(
     *,
     unrecorded: frozenset[str],
 ) -> list[RecalledFamily]:
-    """The family each series of `hits` stands for, in their order, with its hit's score; a
+    """The family each indicator in `hits` stands for, in their order, with its hit's score; a
     topic stands for none. An index row's family is published by its family's datasets
     (`CodeIndex.family_by_dcid`), else by the row's datasets, and declares the flow axes
-    of the row's roles. Any other series is published by the datasets of the provenances
-    the catalogue knows to contain it (`CodeIndex.dataset_of`), else by `unrecorded`, and
+    of the row's roles. Any other indicator is published by the datasets of the provenances
+    recorded to contain it (`CodeIndex.dataset_of`), else by `unrecorded`, and
     declares no axis the index records."""
     recalled: list[RecalledFamily] = []
     for hit in hits:
@@ -822,7 +822,7 @@ def read_as_source(region: RegionResult, contested: ContestedOrganisation) -> Re
     where the source reading is the only one the data allow (`choose_reading`): no flow
     family governs the recall, or none of its families lists the organisation as a party.
     The text says that the data that best matches the question does not list it as a
-    party, which holds in both cases. "GDP of Kenya from the IMF" answers from a GDP series
+    party, which applies in both cases. `"GDP of Kenya from the IMF"` answers from a GDP indicator
     with no flow axis and is `region` as it is, as is any part whose extraction states no
     role for the organisation."""
     if not contested.role_stated or not _answers_a_flow(region):
@@ -841,7 +841,7 @@ def read_as_source(region: RegionResult, contested: ContestedOrganisation) -> Re
 
 
 def _answers_a_flow(region: RegionResult) -> bool:
-    """Whether a series `region` answers from, or elected and did not find any data for
+    """Whether an indicator `region` answers from, or elected and did not find any data for
     (`RegionResult.elected_stat_vars`), is an index row declaring a role on a flow axis."""
     index = get_index()
     dcids = [
@@ -920,7 +920,7 @@ def parties_counted(spec: Spec, parties: AbstractSet[str]) -> tuple[RoleAxis, ..
     must publish the party on the axis, and `spec` must bind there the party itself, a party
     above it (`CodeIndex.party_ancestors`), or a whole total whose marker in that dataset
     covers its class (`PartyRow.marker_over`), the total's declared composition: "ODA to
-    Nigeria" from DAC2a binds Official Providers, Total, which holds IDA and IBRD, the World
+    Nigeria" from DAC2a binds Official Providers, Total, which contains IDA and IBRD, the World
     Bank's provider rows. The party's class is that of each kind it takes in the dataset
     (`PartyRow.kinds_over`, which reads a composite as its tables), and a marker with a year
     window applies only where the years `spec`'s data serve meet it (`_marker_holds`). An axis
@@ -960,7 +960,7 @@ def parties_counted(spec: Spec, parties: AbstractSet[str]) -> tuple[RoleAxis, ..
 
 def parties_eligible(spec: Spec, parties: AbstractSet[str]) -> tuple[RoleAxis, ...]:
     """The flow axes on which `spec`'s data may count one of `parties`, in axis order: each
-    axis `spec` leaves open (`identity.open_roles`: "ODA to Nigeria by donor") or binds no
+    axis `spec` leaves open (`identity.open_roles`: `"ODA to Nigeria by donor"`) or binds no
     entity on, which reads every party there, where a dataset serving `spec` publishes one of
     `parties` on that axis. The dataset's declaration makes the party eligible there. Neither
     the answer's rows nor a total's definition show the answer counts it (`parties_counted`).
@@ -996,10 +996,9 @@ def _bound_parties(spec: Spec) -> dict[RoleAxis, list[str]]:
 
 
 def _marker_holds(marker: WholeMarker, spec: Spec) -> bool:
-    """Whether `marker` holds in a year `spec` reads: in every year for a marker with no
-    window, else where the years `spec`'s data serve (`ResolvedStatVars.data_date_range`)
-    meet the window. A spec stating no served years reads none the window can be shown to
-    hold in."""
+    """Whether `marker` applies to `spec`. A marker without a window always applies.
+    Otherwise the served years (`ResolvedStatVars.data_date_range`) must overlap
+    the window. Without served years, the overlap is unknown."""
     if marker.years is None:
         return True
     served = spec.resolved.stat_vars.data_date_range
@@ -1018,6 +1017,6 @@ def _join_words(words: Sequence[str]) -> str:
 
 
 def _disclosed(region: RegionResult, warning: Warning, fact: DepartureFact) -> RegionResult:
-    """`region` holding `warning` and, under its key, the departure `fact` it raises."""
+    """`region` with `warning` and, under its key, the departure `fact` it raises."""
     warned = dataclasses.replace(region, warnings=(*region.warnings, warning))
     return with_departure_facts(warned, {warning_key(warning): fact})

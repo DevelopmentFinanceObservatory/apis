@@ -494,7 +494,7 @@ def _election_refusal(
     state: ResolveState, exc: RoleSignatureError | FamilyNotResolvableError
 ) -> RegionResult:
     """The refusal of an elected shape whose members the mint refuses: role sets its walk
-    cannot order (`RoleSignatureError`), or a member at fault, so its series are not
+    cannot order (`RoleSignatureError`), or a member at fault, so its members are not
     resolved (`FamilyNotResolvableError`)."""
     if isinstance(exc, RoleSignatureError):
         return state.no_data("role_signature_incompatible", llm_usage=state.var_usage)
@@ -549,7 +549,7 @@ def _settle_direction(
     does not offer any reading, since each is known empty. A read the coverage index cannot answer
     (`None`) is unknown. Otherwise they refuse ``role_not_resolved``, as a question
     whose direction no rule settles. The served assignment binds the first whole total a
-    side it leaves unnamed offers where the bindings have its series
+    side it leaves unnamed offers where the bindings select its indicators
     (`place_roles.holds_whole_total`). Each rival evaluates total availability when it is walked
     (`_walked_alternates`)."""
     shape = state.shape_draft
@@ -572,7 +572,7 @@ def _settle_direction(
         state.capped_shapes.append(shape)
     # Binding repair settled the bindings under no role keys, so each whole total the
     # served direction offers is judged under them, in the order offered
-    # (`place_roles.whole_total_candidates`). A claim selects no series until the walk
+    # (`place_roles.whole_total_candidates`). A claim selects no statistical variables until the walk
     # confirms it, so the total is judged on the claim-free bindings.
     held_bindings = without_sampled_claims(state.bindings)
     return next(
@@ -974,7 +974,7 @@ def _start_countries_listing(state: ResolveState, plan: _AdmissionPlan) -> None:
     (`takes_default_scope`), it serves those alternates alone, so it runs on the alternates'
     pool (`_submit_alternates_read`) and is not started while that pool is busy. Their
     presence read waits for it (`state.alternates_listing`). Either way the listing does not add any
-    step in series. A listing no read takes, because the walk made the shape role-bearing
+    further step. A listing no read takes, because the walk made the shape role-bearing
     and no alternate needs it, is cancelled when the pass ends
     (`pipeline._cancel_queued_reads`): still queued, it never runs, and running, it
     finishes with its outcome discarded.
@@ -1026,9 +1026,8 @@ def _group_stat_vars(
     its bindings (`presence_stat_vars`, as `_read_taker_stat_vars` elected it), then for
     the capped shapes at `group`'s indices, whose bindings are not yet known
     (`default_scope_stat_vars`). For a taker assigned a catalogue family beyond recall, use
-    the members a mint would serve under its bindings; reading each family member's scope
-    would cost one availability read per
-    member. `takers` contains shapes returned by the role-class election, which the capped
+    the members a mint would serve under its bindings. The full family would cost
+    one availability read per member. `takers` contains shapes returned by the role-class election, which the capped
     menu does not."""
     return list(
         dict.fromkeys(
@@ -1376,7 +1375,7 @@ def _offered(state: ResolveState) -> dict[int, CandidateBasis | None]:
     index in the order admission materialises them, each with its basis (`None` for one
     that rides on a refusal).
 
-    The registry twins come first, whether or not P has data: the equivalent-series
+    The registry twins come first, whether or not P has data: the equivalent-indicator
     diversion serves the preferred one in P's place or lists them on P. Beside an elected
     shape with data, R follows (rule 2). Beside one without, rule 1's stand-ins re-election
     found with data follow, else the nominated readings that ride on the refusal. Before the
@@ -1401,7 +1400,7 @@ def _plan_admission(state: ResolveState) -> _AdmissionPlan:
     rule offers beside the shape in play (`_offered`), making no request.
 
     A shape that is not a reading of the shape in play (`alternate_guard`) is rejected
-    before budget or materialisation. Registry twins pass for equivalent-series handling.
+    before budget or materialisation. Registry twins pass for equivalent-indicator handling.
     A shape whose roles the query's places cannot bind, or that cannot take the default
     scope a query naming no place gives it (`state.unbindable_alternates`), is rejected the
     same way, twins included. The status rule plans over the guarded menu
@@ -1745,7 +1744,7 @@ def _alternate_drafts(state: ResolveState, shape: ShapeDraft) -> list[SlotBindin
     property already has the same draft.
 
     A drafted value absent from `shape`'s taxonomy was written for the elected `shape` and does
-    not transfer. A draft with no matching taxonomy value leaves its slot to the engine; a
+    not transfer. A draft with no matching taxonomy value leaves its slot to the engine. A
     set retains only values present in the taxonomy. One the question's words name drops the alternate
     (`_named_unheld`)."""
     return [draft for draft, _unheld in _held_drafts(state, shape)]
@@ -1875,11 +1874,11 @@ def _judged_assignment(
 ) -> PlaceAssignment:
     """The assignment the alternate at `index`, offered as `shape` and walked under
     its `bindings`, is walked under: its places with the first whole total its shape
-    offers on a side they leave unnamed (`place_roles.whole_total_candidates`) whose series
+    offers on a side they leave unnamed (`place_roles.whole_total_candidates`) whose indicators
     those bindings, named and in canonical form under that total's role keys, stand
     (`candidates._served_alternate`, `place_roles.holds_whole_total`), else its places as
     bound (`state.alternate_place_roles`). A breakdown copy's bindings keep the elected
-    shape's sampled claims, which select no series until the walk confirms them."""
+    shape's sampled claims, which select no statistical variables until the walk confirms them."""
     placed = state.alternate_place_roles[index]
     for whole in whole_total_candidates(state, state.capped_shapes[index], placed):
         served = _served_alternate(shape, whole.role_keys, bindings, scope=state.scope)
@@ -2141,7 +2140,7 @@ async def _read_alternates_presence(
     the request still lacks is read over those shapes and the rest of `group`, the shapes a
     widened search may add, on `_ALTERNATES_POOL`
     (`_submit_alternates_presence_read`), and the answer waits for it as for a read in
-    series.
+    like any other read.
 
     The read is optional: it serves alternates only. One rule covers every way it can fail
     to complete. With every worker of the pool busy it is not made (`no_capacity`). A
@@ -2197,7 +2196,7 @@ def unit_alternatives(refusal: UnitNotResolved) -> tuple[UnitAlternative, ...]:
     )
 
 
-# Completes a constant-price phrase under a series-code pin without reading the
+# Completes a constant-price phrase under a `series`-code pin without reading the
 # conversion tables. The completed request is refused.
 _PINNED_PART_BASE_YEAR = 2000
 
@@ -2208,10 +2207,10 @@ async def _phase_facet_requests(state: ResolveState) -> RegionResult | None:
     Resubmit calls have no unit text. Expressible unit requests continue with narrowed
     facets. Parse errors and unsupported units terminate here.
 
-    A part whose series code pins a unit (`SeriesCodeMembers.unit`) binds the unit facet to
+    A part whose `series` code pins a unit (`SeriesCodeMembers.unit`) binds the unit facet to
     the pin (`_bind_code_unit`). Unit text whose stated members agree with the pin adds
     nothing (`_states_pin`), and unit text stating another currency or constant prices
-    refuses `source_code_not_held` with cause `unit`, since the code identifies its series in
+    refuses `source_code_not_held` with cause `unit`, since the code identifies its `StatVar` in
     one unit and serves it as published.
     """
     pin = state.source_code.unit if state.source_code is not None else None
@@ -2344,7 +2343,7 @@ def _national_currency_of_each(currency: str | None, places: Sequence[str]) -> b
 
 
 def _bind_code_unit(state: ResolveState, pin: UnitPin) -> None:
-    """Bind the part's unit facet to its series code's pin, served unconverted
+    """Bind the part's unit facet to its `series` code's pin, served unconverted
     (`source_code.pin_binding`). Every read of the part already has the pin's facets
     (`pipeline._unit_hold`)."""
     state.code_unit = pin_binding(pin)
@@ -2372,7 +2371,7 @@ def _cluster_hold(
     currency and the facets they have at the part's places report it beside others
     (`facets.cluster_currency`), read before the answer is: every read of the answer then
     sees only facets in that currency, so its window gap, year span and coverage are that
-    currency's. None when the request binds a unit or its series code pins one, for a
+    currency's. None when the request binds a unit or its `series` code pins one, for a
     role-bearing shape, or places not yet bound. The read restricts cluster members to
     the currency and leaves any other `StatVar` the read reaches whole (`CurrencyHold`)."""
     if (
@@ -2766,7 +2765,7 @@ def _stand_in_indices(state: ResolveState) -> list[int]:
     bindings (`_stand_in_members`). Each passes the alternate guard
     (`AlternateJudge.inadmissible`) judged beside an elected shape without data, so no
     default price basis is imposed, within the candidate budget. A part with a registry twin
-    of the elected shape takes none: the equivalent-series diversion answers with the twin
+    of the elected shape takes none: the equivalent-indicator diversion answers with the twin
     (`candidate_collapse._apply_twin_diversion`). They depend on the elected shape and the
     bind step alone, so they are known before any read."""
     plan = state.status_plan
@@ -3093,7 +3092,7 @@ async def _replayed_election(
     shape, as a question electing it would, made as a fork of the part as it stood at election entry
     (`ResolveState.pre_election`) whose kept reply elects `index` (`elect_reply`), run through
     settlement, place binding, facet requests and the materialise read. The fork tries no stand-in
-    as a separate replay; `_phase_materialise` does not run on the part and the replay emits no
+    as a separate replay. `_phase_materialise` does not run on the part and the replay emits no
     progress events. Returns
     the fork when its read has data, else why it does not answer: a phase refused, the election
     settled on another index, the read has no data, or the fork raised. Any error the fork raises
@@ -3104,7 +3103,7 @@ async def _replayed_election(
     the no-data answer a later request may answer with the stand-in's data.
 
     The fork skips a recursive materialise phase and emits no progress events. Its
-    materialise read uses facets from the stand-in's probe (`facet_reads`); other phases
+    materialise read uses facets from the stand-in's probe (`facet_reads`). Other phases
     keep their deadline handling, so the clock alone does not discard a stand-in whose
     probe found data.
 
@@ -3389,8 +3388,8 @@ def denominator_unverified_warning(
     named: NamedDenominator, *, divides: bool, arc_name: str | None, spec_id: str | None
 ) -> Warning:
     """Describe an answer the search could not check against the denominator the question
-    names, `named`, quoting the question's words for it. A series that `divides` by a
-    stated base, `arc_name` when known, names that base beside them; any other series
+    names, `named`, quoting the question's words for it. An indicator that `divides` by a
+    stated base, `arc_name` when known, names that base beside it; any other indicator
     states no base, so only its name says whether it divides by the named one."""
     if divides:
         found = f'"{arc_name}"' if arc_name else "a base the graph does not name"
@@ -3438,7 +3437,7 @@ async def refuse_unread_answer(state: ResolveState) -> RegionResult:
     """Refuse ``qualifier_not_bound`` on the elected answer, `state.shape_draft` read under
     `state.bindings`, when a read raised a refusal of the whole request before the answer
     was served (`pipeline._run_phases`). The elected answer leaves terms unmet, so the
-    part answers nothing on that series and the series refuses no request. The refusal
+    part answers nothing on that indicator and the indicator refuses no request. The refusal
     stands in for definite assembly's (`phase_answer._assemble_carve_outs`): it flags the
     elected answer with its bindings and places settled, as `_declined_refusal` does, and
     names the terms its trace leaves unmet (`requirements.settle_answer`)."""

@@ -100,9 +100,8 @@ class Detection:
     ``SEARCH_DETECT_K``, ours with the rival-family rows `recall_hits` adds past the cap.
     `candidates` come from our resolve. `un` settles to the UN System Data
     Commons' candidates, or to ``None`` when that resolve failed; it may still be running when
-    the detection returns. A part whose scope allows that origin derives the UN shapes
-    beside its own, and only a part whose own pass ends no_data or answers on a pick its
-    binder doubted (`region.pipeline._fill_gap`) waits for them, at most
+    the detection returns. When scope allows, derive UN shapes alongside DFO shapes.
+    Only a part whose DFO pass returns `no_data` or answers on a pick its binder doubted (`region.pipeline._fill_gap`) waits for them, at most
     ``SEARCH_UN_FIRST_PASS_WAIT_S`` from the start of derivation
     (`region.phase_intake.un_pool_shapes`)."""
 
@@ -291,8 +290,8 @@ def with_rival_families(
 
     A recalled family only opt-in datasets publish (`opt_in_family`) brings in a row of
     each family of its five-tuple that a dataset which is not opt-in publishes and that
-    has its measure values (`default_families_of`), as the CRS family holds IATI's gross
-    disbursements, whatever else recall returned there. A part naming no source answers an
+    has its measure values (`default_families_of`), as the CRS family includes the same gross
+    disbursement measure as IATI, regardless of other recall results. A part naming no source answers an
     opt-in table only when it names a breakdown no such family offers
     (`phase_rank_bind._without_unasked_opt_in`), and that rule reads the same families, so
     every family it compares an opt-in shape against is in the pool. "ODA to Kenya" that
@@ -303,14 +302,12 @@ def with_rival_families(
     source scope only the families a provenance in the scope publishes join, so a part
     naming IATI gains none.
 
-    `Catalogue.scope` holds publisher provenances and a family lists the datasets that
-    publish it, so the scope compares as the datasets its provenances belong to
-    (`CodeIndex.dataset_of`). Under a scope of some members of a dataset, every family that
-    dataset publishes counts as in scope, whichever members file its series. A family whose
-    series only unselected members file therefore joins as an in-scope rival, and the scoped
-    read does not find any series for it and refuses. It serves no other member's rows."""
+    To compare `Catalogue.scope` with a family's datasets, map its publisher provenances
+    to datasets (`CodeIndex.dataset_of`). At recall, selecting some provenances in a
+    dataset admits every family it publishes, even a family published only by the
+    unselected provenances. The scoped read then refuses that family if rows under the selected provenances are absent."""
     scope = catalogue.scope
-    # `scope` holds publisher provenance ids, and a family lists the datasets that publish it.
+    # Compare the scope and family by dataset id.
     scope_datasets = None if scope is None else frozenset(map(index.dataset_of, scope))
     best: dict[FiveTuple, float] = {}
     family_best: dict[int, float] = {}
@@ -343,8 +340,8 @@ def with_rival_families(
 
     rivals: list[DetectedSV] = []
     for five_tuple, score in best.items():
-        # The rival test reads the role sets recall returned, so a family joining here gives
-        # no later family a seat. `covered` keeps one family per role set.
+        # Use recalled role sets to test for rivals. Track covered role sets to limit
+        # additions to one per set.
         recalled_roles = frozenset(present[five_tuple])
         covered = set(recalled_roles)
         for family in index.families_by_five_tuple[five_tuple]:
@@ -452,7 +449,7 @@ def with_reading_families(
     family of a five-tuple the resolve did not return, and a phrase some family among the
     hits reads brings in none. "Health aid" with CRS rows recalled gains nothing.
 
-    On a five-tuple only basis rows hold (`DetectedSV.basis_of`), the families among the
+    For a five-tuple represented only by basis rows (`DetectedSV.basis_of`), the families among the
     hits on the five-tuples of the recalled families those rows measure another basis of
     read too, so a phrase one of them reads brings in no family. "Humanitarian aid from the United Kingdom" recalls
     DAC2a's humanitarian aid line and no grant equivalents, and DAC1's grant equivalents
@@ -467,7 +464,7 @@ def with_reading_families(
     A row added here is the family's broadest admitted row (`_broadest_admitted_row`),
     takes the best score of the five-tuple's hits, and is marked `DetectedSV.rival` as a
     row of `with_rival_families` is, so it displaces only shapes of its five-tuple, and
-    `DetectedSV.closure`, so the pool's log tells the two apart."""
+    `DetectedSV.closure` distinguishes these additions in the pool log."""
     readers = [tuple(codes) for codes in phrases]
     if not readers:
         return tuple(hits)
@@ -697,7 +694,7 @@ def recall_hits(
     index: CodeIndex | None = None,
 ) -> tuple[DetectedSV, ...]:
     """`pool`'s hits cut at `detect_k` (`cut_hits`), with a row of each index family the cut
-    left out of a five-tuple it holds (`with_rival_families`)."""
+    left out of a five-tuple it includes (`with_rival_families`)."""
     hits = cut_hits(pool, catalogue=catalogue, detect_k=detect_k)
     return with_rival_families(hits, catalogue=catalogue, index=index or get_index())
 
@@ -737,7 +734,7 @@ def admit_un_candidates(
 
 
 def settled_un(un: tuple[DetectedSV, ...] | None) -> Future[tuple[DetectedSV, ...] | None]:
-    """A `Detection.un` already holding `un`."""
+    """A completed `Detection.un` future with result `un`."""
     future: Future[tuple[DetectedSV, ...] | None] = Future()
     future.set_result(un)
     return future
@@ -849,7 +846,7 @@ class EngineGraphClient(Protocol):
     ) -> dict[str, dict[str, tuple[str, ...]] | None]:
         """Fetch named out-arcs for each dcid via ``POST /v2/node``.
 
-        Return every requested dcid. Missing nodes map to ``None``. Held nodes map each
+        Return every requested dcid. Missing nodes map to ``None``. Present nodes map each
         requested property to a tuple, with ``()`` for a missing arc. Raise
         ``GraphInfraError`` on transport or HTTP failure, or when a dcid remains omitted
         after an individual retry.
@@ -1041,8 +1038,8 @@ class EngineGraphClient(Protocol):
         """Split ``stat_vars``, in order, into the groups an ``observation_facets_batch``
         read of them at ``entities`` sends apart: one group where a single request names
         them all, and one per request where the deployment serving them reads by GET under
-        a URL budget. A caller that may stop reading early reads a group at a time. Makes
-        no request.
+        a URL budget. A caller that may stop reading early reads one group at a time.
+        Grouping is local.
         """
         ...
 
@@ -1084,10 +1081,10 @@ class EngineGraphClient(Protocol):
     ) -> list[str]:
         """Return entities with data for any requested variable, as a union and presence check.
 
-        This backs the options door without fetching observation series. In this deployment,
+        This backs the options door without fetching observation values. In this deployment,
         ``entity.expression`` with an entity/variable-only select does not return any per-entity rows.
         adding facets collapses results to one aggregate key, while date/value selects pull
-        full series. Explicit ``entity.dcids`` with entity/variable fields gives one result per
+        full observation histories. Explicit ``entity.dcids`` with entity/variable fields gives one result per
         entity that has data.
 
         Read variables in fixed-size chunks using ``dc_graph.GraphClient``'s

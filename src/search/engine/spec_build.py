@@ -378,7 +378,7 @@ def role_named_sets(
     """The groups whose every member a role binds, as `(role, group, member dcids)` in
     role order, then the order of `groups` (`ResolvedSpec.named_sets`). A role that binds
     a group's members beside other places names the group here and has no entity
-    group (`role_entity_groups`). A group whose own node the role binds is served at that
+    group (`role_entity_groups`). A group whose node the role binds is served at that
     node, so the role does not name it: the members it binds came from other names."""
     dcids_by_role: dict[str, set[str]] = {}
     for entity in entities:
@@ -408,7 +408,7 @@ def role_entity_groups(
 
     A role takes a group when its bound dcids are exactly the group's members, or exactly
     the group's total (`NamedGroup.total`), which the group then names (`EntityGroup.total`)
-    with the members the total holds (`total_members`), under the total's label
+    with the members covered by the total (`total_members`), under the total's label
     (`whole_reading.total_label`). A group read as a whole population states the classes it
     covers (`EntityGroup.whole_of`). A role whose entities were capped, widened or edited
     reads as its members instead. Of groups with the same members, one with a node wins over one
@@ -493,7 +493,7 @@ def role_group_totals(
 ) -> tuple[tuple[str, str], ...]:
     """The total of the group each role reads as its members, as `(role, total)` in role
     order (`ResolvedSpec.group_totals`). A role that binds the total names it on
-    `EntityGroup.total` instead, and a group no total holds names none."""
+    `EntityGroup.total` instead, and groups without totals are omitted."""
     groups = tuple(groups)
     result: list[tuple[str, str]] = []
     for role, dcids in _dcids_by_role(entities).items():
@@ -555,7 +555,7 @@ def _resolved_stat_vars(
     the mint's count when Search knows it (``stated``). ``source_codes`` are the
     publisher codes the code index gives the members, whether the members were elected from
     the index or recalled, each under the dataset with it (`CodeIndex.source_codes_of`), so
-    a code two members of a declared dataset hold is one entry naming the dataset's id. A
+    two members with the same code in a declared dataset yield one entry under that dataset's id. A
     code is ``exact`` when a part naming it would accept the Spec of
     `identity`, which reads `provenance`, as its answer (`source_code.stands_for_code`)."""
     index = get_index()
@@ -623,8 +623,8 @@ def elected_sources(sources: list[ProvenanceRef], identity: BaseIdentity) -> lis
 
 
 def shape_data_commons(members: Iterable[str]) -> list[DataCommonsRef]:
-    """Every Data Commons the bound origin catalogue says contains data for one of
-    `members`, in wire order."""
+    """Every Data Commons with data for at least one of
+    `members` according to the bound origin catalogue, in wire order."""
     catalogue = current_catalogue()
     held = {origin.id for member in members for origin in catalogue.data_commons(member)}
     return [
@@ -657,7 +657,7 @@ def build_shape_model(
     as its `member_count`.
 
     ``members`` are the statistical variables the answer serves. ``data_commons`` lists the origins
-    holding data for one of them, and ``upstream`` names the one source all of them come
+    with data for at least one member, and ``upstream`` names the one source all of them come
     through (`derive.upstream_source`). ``None`` marks a shape built before materialise,
     whose members are not yet known, and states neither.
     ``suppress_unresolved_population_type_ref`` omits an unlabelled population type
@@ -747,8 +747,8 @@ def build_stat_vars(
     """Build statistical variables with the bound what/how values each member asserts and every
     constraint property it asserts.
 
-    Candidate values come from slot bindings and are retained only when the member's
-    own constraints match. when/source include observation context, while where names an
+    A value from a slot binding applies only if it matches the member's constraints.
+    When and source include observation context, while where names an
     entity relationship. Neither becomes a `StatVar` slot value. Exactly one of
     ``arcs_by_sv`` or ``member_facts`` is required, or ValueError is raised. A `StatVar`
     with no entry there, such as a member outside a capped recall sample, or with an
@@ -912,10 +912,9 @@ def _measure_alternatives(
 
 
 def _without_unit_request(identity: BaseIdentity) -> BaseIdentity:
-    """`identity` with its unit request unbound. A unit request identifies the prices it
-    serves, so a sibling at another price basis that kept it would serve the request's
-    basis, not its own, or refuse: a constant-price series converts to no currency. The
-    sibling then serves its series in the currency they are published in."""
+    """`identity` without its unit request so a sibling can serve its native price basis.
+    Retaining the request would force the requested basis or a refusal. Observations at
+    constant prices support only their published currency."""
     facets = identity.facets or {}
     if not isinstance(facets.get("unit"), IdentityFacetValueRequest):
         return identity
@@ -941,8 +940,8 @@ def measure_label_for_partition(
 ) -> MeasureLabel:
     """Return the partition's composed label, or `NO_MEASURE_LABEL` without one.
 
-    The label names no price basis (``compose_measure_label``), whatever unit the request
-    asks for, and the byline's unit token states it. The axes list every partition axis
+    The label omits price basis (`compose_measure_label`). The byline's unit token
+    states it. The axes list every partition axis
     with a value, the price-basis axis included, so no how clause repeats the native
     value. The named values are the matched label's `MeasurePartitionLabel.named_values`.
     Where `identity` binds a code that names the measure (`partition_bound_code_label`),
@@ -966,8 +965,9 @@ def measure_label_for_partition(
 def partition_bound_code_label(
     match: PartitionLabelMatch, partition: MeasurePartition, identity: BaseIdentity
 ) -> PartitionLabelMatch:
-    """`match` named by the code `identity` binds alone on a system whose bound code names
-    the measure, where a member of `partition` contains it (`code_index.labels.bound_code_label`).
+    """Rename `match` with the short name of a code bound alone on its measure-naming
+    system when a `partition` member declares the code or a descendant
+    (`code_index.labels.bound_code_label`).
     The measure-alternative fold (`region.candidate_measure_fold`) names its siblings by it
     too."""
     return bound_code_label(
@@ -979,7 +979,7 @@ def partition_bound_code_label(
 
 
 def measure_axis_values(partition: MeasurePartition) -> list[MeasureAxisValue]:
-    """Return each axis value the served partition holds, labelled from the measure index.
+    """Return each axis value in the served partition, labelled from the measure index.
 
     The order follows ``measure_label_axes``. A value the measure index never declared
     raises ``KeyError``, as in ``compose_measure_label``.
@@ -1062,9 +1062,8 @@ def _role_axis_facts(
     Each fact counts the population on its axis split into parties and residual members
     (`party_split`), read in `datasets`, the provenances of the served statistical variables. A missing
     member population yields ``member_count=None``, no ``residual_count`` and
-    ``members_available=False``. The origin axis states whether its population holds
-    a multilateral: one of its members where they are known, else one `datasets` publish
-    on the axis (`RoleAxisFact.holds_multilaterals`).
+    ``members_available=False``. For the origin axis, report whether any member is a
+    multilateral. If members are unknown, check for one published by `datasets` on that axis (`RoleAxisFact.holds_multilaterals`).
     """
     if not facts:
         return None
@@ -1114,7 +1113,7 @@ def _shared_qualifiers(
     the measure label (`_composed_shape_label`), less any value the measure label names
     (`MeasurePartitionLabel.named_values`): "climate finance gross disbursements" names the
     climate objective's total, so the shape label leaves that total out. The second list
-    names what the series count with no basis or provider scope
+    describes the measured concept without a basis or provider scope
     (`ResolvedSpec.concept_label`) and keeps named values: a code a provider option reads
     as a scope of a published total in `index`, the release's code index, names that total
     (`provider.provider_total_code`), so DAC1's bilateral ODA names "official development
@@ -1162,7 +1161,7 @@ def _distinct_labels(labels: Iterable[str]) -> list[str]:
 def _concept_value_label(prop: str, ref: GraphRef, index: CodeIndex) -> str:
     """The label of code `ref` bound on `prop` as the concept label names it: the label of
     the published total a provider option reads it as a scope of (`_shared_qualifiers`),
-    else its own."""
+    else the label of `ref`."""
     total = provider_total_code(prop, ref.ref, index)
     row = index.code_by_dcid(total) if total not in (None, ref.ref) else None
     return row.label if row is not None else ref.label
@@ -1332,7 +1331,7 @@ def _restate_whole_groups(
     request named as one whole population alone (`place_roles._named_wholes`) or was offered
     one on (`place_roles.whole_total_candidates`), whatever the years the binding judged, so
     the label depends only on the identity and its roles, as a resubmit's does. A request
-    whose years settle only once its series are read ("the last five years") so states the
+    whose years depend on the observations ("the last five years") so states the
     whole populations of the range it settled on. No other role gains a reading, so
     `"official donors"` beside `"private donors"` stays two named parties."""
     wholes = tuple(group for group in named_groups if group.whole_of)
@@ -1425,7 +1424,7 @@ def answer_identity(
 
 
 def _served_window(years: tuple[int, int] | None, identity: BaseIdentity) -> range | None:
-    """The years a mint of `identity` serves: the served series' first to last year
+    """The years a mint of `identity` serves: the first to last year of observations
     (`read_plan.data_years`), clipped to the identity's requested range. None when the data
     years are unknown."""
     if years is None:
@@ -1518,9 +1517,10 @@ def build_spec(
         plan: The answer's read plan under the request's facet filter. The entities among
             ``entities`` that it was asked to read and serves no point at on their role
             (``read_plan.unserved_entities``) become ``ResolvedSpec.unserved_entities``,
-            and the years its served series hold over every date
+            and the year range across all dates served
             (``read_plan.data_years``) become ``ResolvedSpec.data_years``, the members
-            holding data that its one group leaves out (``read_plan.unserved_members``)
+            with data omitted by the group election or unit decision
+            (`read_plan.unserved_members`)
             become ``ResolvedSpec.unserved_members``, and whether it serves a
             continuation's points (``read_plan.serves_continuation``) becomes
             ``ResolvedSpec.continued``. The part's departures state all four. They never
@@ -1623,7 +1623,7 @@ def build_spec(
     slots = slots_in_identity_order(slots, identity_doc)
     stated = stated_members(identity_doc, walked)
     # A stated family is the one a mint of the definition digests and counts. The admitted
-    # population the shape was built with can hold members asserting slots the identity
+    # population used to build the shape can include members asserting slots the identity
     # leaves out, which that family excludes.
     if stated is not None and stated.family is not None:
         shape = shape.model_copy(
@@ -1888,7 +1888,7 @@ def build_unsupported_definition(
 ) -> dict[str, object]:
     """Build and validate an unsupported definition without minting a spec id.
 
-    ``open_roles`` keeps the flow axes the request asks for member by member, and
+    ``open_roles`` records flow axes the request breaks down by member, and
     ``explicit_facets`` a completed but unservable facet request, in the definition.
     Validation errors propagate before the payload is returned.
     """

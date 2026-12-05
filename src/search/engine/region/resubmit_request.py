@@ -214,18 +214,18 @@ def identity_unit_held_reads(
     facets: dict[str, IdentityFacetBinding] | None, *, members: Iterable[str]
 ) -> AbstractContextManager[UnitEmptied | None]:
     """Bind a resubmit's reads of its elected `members` to the identity's literal unit, set
-    of units or national-currency form, held at facet admission
+    of units or national-currency form, applied at facet admission
     (`facets.identity_unit_hold`, `origin_catalogue.unit_held_reads`), as a Datasets mint
     of the identity serves them: availability, window gaps, year spans and the election of
     `members` see only the bound unit's facets, and any other `StatVar` read under it, a
     related measure's among them, keeps every unit. Yields the record of the (`StatVar`,
-    place) pairs the hold emptied, `None` with no hold. The provenance refs bind for the
+    place) pairs emptied by the unit filter, `None` when no filter applies. The provenance refs bind for the
     whole resubmit (`pinned_provenance_scope`)."""
     return unit_held_reads(identity_unit_hold((facets or {}).get("unit"), stat_vars=members))
 
 
 def unit_hold_emptied() -> bool:
-    """Whether the resubmit's unit hold (`identity_unit_held_reads`) has so far emptied a
+    """Whether the resubmit's unit filter (`identity_unit_held_reads`) has so far emptied a
     (`StatVar`, place) pair, that is a place with data with none of it in the bound unit."""
     record = unit_emptied_record()
     return record is not None and bool(record.pairs())
@@ -234,11 +234,11 @@ def unit_hold_emptied() -> bool:
 def emptied_unit_refusal(
     places: Iterable[str], members: Iterable[str], emptied: UnitEmptied | None
 ) -> EngineInputError | None:
-    """The `facet_not_available` refusal of a resubmit whose unit hold
+    """The `facet_not_available` refusal of a resubmit whose unit filter
     (`identity_unit_held_reads`) emptied every place in `places`, the ones its read resolved,
     for its elected `members`, so each contains data and none of it is in the bound unit, which
     for the national-currency form is each place's currency. None while any place kept
-    a facet of a member, or for a read over no place or under no hold."""
+    a facet of a member, or for a read over no place or without a filter."""
     wanted = list(dict.fromkeys(places))
     if emptied is None or not wanted or not set(wanted) <= emptied.entities(members):
         return None
@@ -281,7 +281,7 @@ def _facet_filter_from_bindings(
     """Build the request's facet filter from the posted source, method, and unit bindings.
 
     Provenance admits a facet whose provenance axis value (`_facet_source_dcid`, the
-    declared dataset's id) or own member provenance is one of `source_dcids`, so a pin of
+    declared dataset's id) or provenance on a member is one of `source_dcids`, so a pin of
     one member admits that member's facets alone, and a `provenance` key in
     `identity.facets` is ignored. The resubmit already reads under
     `pinned_provenance_scope`, so the provenance filter keeps what admission kept. Each
@@ -327,7 +327,7 @@ def _facet_binding_admits(
     facet without a unit fails them. With `elected_units`, unit admission is handled per
     `StatVar` elsewhere, so return `None`, and with no `graph` to read currency units from.
     Unbound bindings also return `None`, as does a national-currency unit, which the reads
-    hold to each place's currency (`identity_unit_held_reads`).
+    filter to each place's currency (`identity_unit_held_reads`).
     """
     if isinstance(binding, IdentityBindingValue | IdentityBindingSet | IdentityFacetValueAbsent):
         return lambda value, binding=binding: binding_admits_value(binding, value)
@@ -379,7 +379,7 @@ def _reject_inexpressible_unit(facets: dict[str, IdentityFacetBinding] | None) -
 
     The first refusal is `facet_binding_unsupported` (501), the same as the later facet
     check. The second is `facet_binding_unsupported` (422), as a Datasets mint refuses it
-    (`facets.unit_binding_unheld`), before the conversion catalogue the hold reads is
+    (`facets.unit_binding_unheld`), before the conversion catalogue the filter reads is
     consulted. The check reads nothing from the graph. Ref and set bindings do not need any check.
     """
     unit_binding = (facets or {}).get("unit")
@@ -533,7 +533,7 @@ def _graph_members(
 def _policy_members(
     dcids: list[str], membership: MembershipPolicy
 ) -> dict[str, frozenset[str] | None]:
-    """The members the membership policy holds today under the default projection for each
+    """The members the membership policy includes today under the default projection for each
     dcid in `dcids` that names one of its groups or regions, `None` where the authority
     records no such projection. The policy answers without a graph read, so a group whose
     node has no member arcs, such as `GroupOfSeven`, is still confirmed, and a region
@@ -619,7 +619,7 @@ def resubmit_named_groups(
     posted `total` that is not the one so bound drops the group. Any other group is read as
     its members, and is kept only when it posts a dcid and that dcid's members are the
     identity's entities on the role: the membership policy's members for a group or region
-    it holds (`_policy_members`), the graph's members of the node otherwise
+    it includes (`_policy_members`), the graph's members of the node otherwise
     (`_graph_members`). A group posted under a retired group id refuses
     (`_refuse_retired_group_id`), on any role and in any years, before any other check.
 
@@ -630,9 +630,9 @@ def resubmit_named_groups(
     gives the node none, since nothing else names it. A kept group with a dcid takes the
     graph's type for the node, and the posted type is ignored. A group posting no dcid is
     kept when its total ties it to the role, or when it posts a `group_id` the membership
-    registry holds and the registry's members are the role's entities, which restores the
+    registry includes and the registry's members are the role's entities, which restores the
     registry's label and the total the code index declares for it (`_registry_named_group`).
-    A posted `group_id` the registry does not hold refuses (`_registry_group`). A group
+    A posted `group_id` absent from the registry refuses (`_registry_group`). A group
     posting no dcid on a role binding exactly a whole total set's members is kept as that
     set (`whole_reading.plain_whole_set`), as a first answer states it. Any other group
     posting no dcid drops, since nothing ties its label to the role's entities, and so does
@@ -655,7 +655,7 @@ def resubmit_named_groups(
     a party, as a first answer states it (`whole_reading.unread_whole_group`); any other is
     checked as above, its `whole_of` set aside. A role bound to its side's containing total
     includes the total's group only where the request posts none on it, as on a side the
-    posted identity left open, so a resubmit of "ODA from DAC donor countries" keeps the
+    posted identity left open, so a resubmit of `"ODA from DAC donor countries"` keeps the
     group its first answer named.
     """
     kept: list[tuple[str, EntityGroup, frozenset[str], str | None]] = []
@@ -801,7 +801,7 @@ def confirmed_named_sets(
     membership registry confirms it, in `recorded` order, `None` for one neither confirms.
 
     A set posting a dcid (`EntityGroup.ref`) is kept when that node's members, the
-    membership policy's for a group or region it holds (`_policy_members`) and the graph's
+    membership policy's for a group or region it includes (`_policy_members`) and the graph's
     otherwise (`_graph_members`), are the posted members, and it takes the graph's label and
     type for the node. A set posting only a `group_id` is kept when the registry's members
     under the default projection are the posted members, and takes the registry's label, as
@@ -850,7 +850,7 @@ def confirmed_named_sets(
                 logger.info("resubmit dropped set %s: the graph does not confirm it", dcid)
                 continue
             # A node the graph does not give any label keeps the posted one, as `resubmit_named_groups`
-            # keeps it: the first answer named it by the question's words, held nowhere else.
+            # keeps it: the first answer used the question's words for it, and nowhere else.
             label = labels.get(dcid, item.group.label)
             confirmed[index] = item.model_copy(
                 update={"group": EntityGroup(ref=dcid, label=label, entity_type=types.get(dcid))}

@@ -6,7 +6,7 @@ share the name. `measure_verdicts` judges each name on a reading's `ReadingEvide
 built by `reading_evidence` from a Spec (`closest_match.reading_inputs`) or from a shape
 draft (`admissibility.draft_evidence`). The evidence states the reading's five-tuple and,
 for each constraint property, the values its members declare, whether every member
-declares one, and the values a summary of its members holds (`PropertyEvidence`). A value
+declares one, and the values in the family summary (`PropertyEvidence`). A value
 is related to an alternative's value when the two are equal or one descends from the other
 in the code index. The verdicts, in this order:
 
@@ -15,16 +15,14 @@ in the code index. The verdicts, in this order:
    value the members declare is related to the alternative's, the summary's values aside;
    and the reading relates to no declared noun outside the name that refines it
    (potential GDP refines GDP).
-2. ``some``: as ``holds``, except that on some keyed property only some value the members
-   or their summary hold is related: the members split between related and unrelated
+2. ``some``: as ``holds``, except that on some keyed property only some member or summary values relate: the members split between related and unrelated
    values, some declare none, or only the summary has a related one;
 3. ``base``: the `StatVar` the reading divides by has one.
 4. ``contradicts``: some alternative shares the reading's population type, and for every
    such alternative some constraint property it keys on has every member declaring a value
-   and no value the members or their summary hold related to its own. An alternative of
+   and every member or summary value is unrelated to the alternative. An alternative of
    another population type says nothing of the reading, so "GDP", which names WEO's GDP
-   (`EconomicProduction`) and WDI's (`EconomicActivity`), contradicts a WDI series of gross
-   national income. Where none of the denominator's pairs are known, as on a Spec or where
+   (`EconomicProduction`) and WDI's (`EconomicActivity`), contradicts WDI gross national income. Where none of the denominator's pairs are known, as on a Spec or where
    the graph gives none, a name whose alternative the denominator's name names (step 6) is
    ``base`` instead, so a share of GDP whose numerator contradicts "GDP" divides by it;
 5. ``holds`` from names: the reading relates to no declared measure at all, and its measure
@@ -35,8 +33,8 @@ in the code index. The verdicts, in this order:
 7. ``unknown`` otherwise.
 
 The evidence decides wherever it relates to a declared measure, so "GDP" answered with a
-reading whose values have the noun "GDP growth" is ``unknown`` whatever its names hold,
-while a series the graph identifies by name alone (a UN or WHO ratio) is judged on its
+reading whose values have the noun "GDP growth" is ``unknown`` regardless of its names,
+while a variable the graph identifies by name alone (a UN or WHO ratio) is judged on its
 names. Admissibility rule 4 refuses a shape on which some name's verdict is
 ``contradicts``, before bind. Closest match departs a reading on which some name's verdict
 is neither ``holds`` nor ``base``, at assembly, so a reading whose members split departs on
@@ -44,7 +42,7 @@ is neither ``holds`` nor ``base``, at assembly, so a reading whose members split
 declared by different members: where every member declares a related value on each
 property, such a reading reads ``holds``. A verdict reads partition labels, which key on
 no code of a system whose bound code identifies the measure
-(`CodeSystemDeclaration.bound_code_names_measure`), so "IATI disbursements" holds on a
+(`CodeSystemDeclaration.bound_code_names_measure`), so "IATI disbursements" yields `holds` on a
 reading of expenditure (IATI's type 4) as on one of disbursements (type 3). Bind decides
 that code from the question's words (`bind_repair._beside_default_unnamed`). A reading of
 another type reaches the answer only as a menu or resubmit choice, which is the user's.
@@ -86,8 +84,8 @@ class PropertyEvidence:
     arcs, a bound slot's values, or the served-member counts of an axis the query left open
     (`ResolvedSpec.open_axis_facts`). `every_member` is whether every member declares one,
     which those counts give when no served member is undeclared (`undeclared_count` 0).
-    `summary_values` are values a summary of the members holds without saying which members
-    declare them (a held family's `FamilySummary.values`): they can clear a contradiction or
+    `summary_values` are family values without per-member declarations
+    (`FamilySummary.values`): they can clear a contradiction or
     reach ``some``, and never decide ``holds``."""
 
     values: frozenset[str]
@@ -96,7 +94,7 @@ class PropertyEvidence:
 
     @property
     def stated(self) -> frozenset[str]:
-        """Every value the members or their summary hold."""
+        """Every value the members declare or the summary lists."""
         return self.values | self.summary_values
 
 
@@ -163,7 +161,7 @@ def property_evidence(
 ) -> dict[str, PropertyEvidence]:
     """The evidence on each constraint property of a reading whose members declare
     `members`, one `{property: value}` mapping per member, beside the (property, value)
-    pairs a `summary` of its members holds (`PropertyEvidence.summary_values`). A property
+    pairs from the family `summary` (`PropertyEvidence.summary_values`). A property
     every one of `members` declares has `every_member`. A reading with no known members has
     it on no property."""
     declared: dict[str, set[str]] = {}
@@ -245,7 +243,7 @@ def measure_verdicts(names: Sequence[NamedMeasure], evidence: ReadingEvidence) -
 
 def _statvar(pairs: Pairs) -> ReadingEvidence:
     """The evidence of one `StatVar` whose pairs are `pairs`: its one member declares every
-    constraint value it holds."""
+    constraint value in those pairs."""
     five_tuple = frozenset(pair for pair in pairs if pair[0] in _FIVE_TUPLE_KEYS)
     values: dict[str, set[str]] = {}
     for prop, value in pairs - five_tuple:
@@ -322,7 +320,7 @@ def _held(
     is true, on some otherwise) and relates to no declared noun outside them that refines
     it, one whose `axis_values` strictly contain the alternative's: a reading of potential
     GDP has no "GDP". Partition labels refine nothing here, so "disbursements" answered
-    with gross disbursements holds."""
+    with gross disbursements matches."""
     return any(
         _holds(alt.axis_values, stated, index, every=every)
         and not any(
@@ -344,8 +342,8 @@ def _holds(
 ) -> bool:
     """Whether `stated` has every one of `axis_values`: a five-tuple key's value equal, and
     on a constraint property, with `every`, every member declaring a value and every value
-    the members declare related (`_related`), the summary's values aside; else some value
-    the members or their summary hold related."""
+    the members declare is related (`_related`), excluding summary values. Otherwise
+    at least one member or summary value must be related."""
     if not (stated.five_tuple or stated.properties):
         return False
     for axis, value in axis_values:
@@ -373,8 +371,8 @@ def _contradicts(
 ) -> bool:
     """Whether the reading, of the population type of the declared measure keyed on
     `axis_values`, measures something else: on some constraint property the measure keys
-    on every member declares a value and none of the values the members or their summary
-    hold there is related to the measure's. A member silent on the property contradicts
+    on every member declares a value and every member or summary value there
+    is unrelated to the measure's value. A member silent on the property contradicts
     nothing, and a reading whose members are not known contradicts nothing."""
     return any(
         (found := stated.properties.get(prop)) is not None

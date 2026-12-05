@@ -70,7 +70,7 @@ USER_AGENT: str = "dfo-apis (+https://github.com/DevelopmentFinanceObservatory/a
 # Parsed inputs raise ``request_invalid``. ``max_variables`` clamps with a warning.
 # Keeping these values out of the environment keeps model and capability caps aligned.
 SEARCH_MAX_PARTS: int = 6
-# Parts a parsed request may hold when every part names a `source_code`. Recall reads the
+# Parsed-request part cap when every part names a `source_code`. Recall reads the
 # statistical variables a code names in place of matching variable_text, so a code part is cheap: six took
 # 1.0 s of server time on dfo-dev. Legs past `max_variable_concurrency` queue for a permit.
 # A request with any part lacking a code keeps SEARCH_MAX_PARTS.
@@ -78,7 +78,7 @@ SEARCH_MAX_CODE_PARTS: int = 32
 SEARCH_MAX_PART_ENTITIES: int = 16
 SEARCH_MAX_VARIABLE_TEXT_CHARS: int = 200
 SEARCH_MAX_ENTITY_TEXT_CHARS: int = 128
-# Texts one stated-scope request may hold, duplicated as the Field literal in
+# Text cap per stated-scope request, duplicated as the Field literal in
 # search.models.stated_scope_door. Each text may have up to `max_query_chars` characters.
 SEARCH_MAX_STATED_SCOPE_TEXTS: int = 64
 SEARCH_MAX_ROLE_TEXT_CHARS: int = 64
@@ -110,7 +110,7 @@ SEARCH_MAX_UNIT_ALTERNATIVES: int = 10
 # Distinguishes an unset derived default from an explicit value.
 _UNSET_DERIVED_DEFAULT = -1
 
-# Connections the Jev client's one pool holds (`binders.jev_client._LIMITS`). Every Jev lane
+# Connection limit for the Jev client's pool (`binders.jev_client._LIMITS`). Every Jev lane
 # shares it, so the lanes' slots together stay below it (`_validate_bounds`).
 JEV_POOL_CONNECTIONS = 100
 
@@ -212,7 +212,7 @@ class SearchSettings(BaseSettings):
 
     # Shadow calls, Jev and control alike, in flight per event loop; a sampled call made
     # while this many run goes unshadowed. Control calls take a Gemini pool of this many
-    # connections per event loop of their own (`clients.llm.detached`), so a control never
+    # connections per event loop, separate from the served pool (`clients.llm.detached`), so a control never
     # waits for a connection and never takes one from a served call.
     jev_shadow_max_inflight: int = 4
 
@@ -283,8 +283,9 @@ class SearchSettings(BaseSettings):
     materialise_sdmx_cache_max_bytes: int = 64 * 1024 * 1024
     materialise_sdmx_cache_max_entry_bytes: int = 8 * 1024 * 1024
 
-    # Row cap per series of a materialise_preview read, separate from the broad-read and
-    # inline-display caps. A read of several series shares the cap times its series equally.
+    # A preview keeps up to this many rows per returned observation group. The raw
+    # fetch cap is this limit times the number of planned groups. Broad reads and
+    # inline display use separate caps.
     obs_preview_max_rows: int = 20_000
 
     # Open-axis discovery filters the release's coverage view without a member-count cap.
@@ -376,7 +377,7 @@ class SearchSettings(BaseSettings):
     # the record it would add, with the binder's ratings, and answers as if it were absent.
     qualifier_coverage: Literal["log", "refuse"] = "refuse"
     # The probability below which a word the coverage readers leave unread beside no code
-    # is unread: the binder rates how likely the elected shape's series states what the
+    # is unread: the binder rates how likely the selected reading states what the
     # word names (`Binder.rate_words_stated`), and a word rated below it is a record. A
     # word rated at or above it, or not rated, reads as stated.
     stated_word_bar: float = Field(default=0.3, ge=0, le=1)
@@ -401,7 +402,7 @@ class SearchSettings(BaseSettings):
 
     # How long a part waits for the UN leg, its resolve and the derivation of its shapes,
     # from the start of derivation, in seconds. The UN derivation runs beside ours, and only
-    # a part whose own pass ends no_data or answers on a pick its binder doubted waits for
+    # a part whose DFO pass returns `no_data` or answers on a pick its binder doubted waits for
     # it, or with un_on_first_menu one whose best shape is weak. Past it that part keeps our
     # answer and includes un_system_unavailable. Run beside ours against the live UN
     # deployment, ten queries' UN legs finished 0.89 to 1.57 s after derivation began; a
@@ -436,7 +437,7 @@ class SearchSettings(BaseSettings):
     unknown_score_threshold: float = 0.65
 
     # The same floor for shapes the UN System Data Commons resolver recalls, independently
-    # scale. Its twins of our series score 0.69 to 0.91 against the same texts, and an
+    # scale. Its matches for the same variables score 0.69 to 0.91 against the same texts, and an
     # unrelated control tops at 0.53.
     un_unknown_score_threshold: float = 0.65
 
@@ -500,7 +501,7 @@ class SearchSettings(BaseSettings):
     topic_expand_max_roots: int = 3
 
     # Each BFS level costs one batched node_arcs call, independent of frontier width.
-    # Four levels cover the deepest observed SDG chain: indicator Topic, series Topic,
+    # Four levels cover the deepest observed SDG chain: indicator Topic, associated variable Topic,
     # StatVarPeerGroup, then leaf StatisticalVariable (3 container hops).
     topic_expand_max_depth: int = TOPIC_EXPAND_MAX_DEPTH
 
@@ -545,7 +546,7 @@ class SearchSettings(BaseSettings):
     arcs_cache_size: int = ARCS_CACHE_SIZE
 
     # LRU entries for node_observation_properties_batch, separate from the full-arc cache.
-    # It has only live reads: the catalogue's arc tables answer the variables they hold.
+    # Only live reads use this cache. Mirrored variables use the catalogue's arc tables.
     obs_properties_cache_size: int = OBS_PROPERTIES_CACHE_SIZE
 
     # -- Response cache (process-wide, shared across requests) ------------------
@@ -558,12 +559,12 @@ class SearchSettings(BaseSettings):
     # Oversized responses are served without storage, protecting other entries from eviction.
     response_cache_max_entry_bytes: int = 2 * 1024 * 1024
 
-    # Bytes of resubmitted identity regions the part memo holds, in total and per region, each
-    # region weighed by the heap it holds (`response_cache_memo.region_bytes`). 0 disables
+    # Bytes used by the part memo for resubmitted identity regions, in total and per region.
+    # Measure each region by its heap usage (`response_cache_memo.region_bytes`). 0 disables
     # the memo, which also follows response_cache_enabled. A region over the per-region cap
     # is served and not kept, so one large part cannot evict the rest. On the dev graph a
     # subject-only part weighs 0.07 to 4.4 MB, most of it its family's arcs, so the total
-    # holds about 15 to 900 parts. A role-bearing CRS part of 3,687 served members weighs
+    # budget fits about 15 to 900 parts. A role-bearing CRS part of 3,687 served members weighs
     # about 75 MB, most of it its members' arcs, specs, read plans and option facts, so
     # such a part is served and not kept.
     response_cache_memo_max_bytes: int = Field(default=64 * 1024 * 1024, ge=0)
@@ -573,7 +574,7 @@ class SearchSettings(BaseSettings):
     # Defaults on, like response_cache_enabled.
     options_population_cache_enabled: bool = True
 
-    # Maximum distinct (identity.shape, identity.slots) populations held before LRU eviction.
+    # Maximum distinct (identity.shape, identity.slots) populations cached before LRU eviction.
     options_population_cache_max_entries: int = Field(default=256, ge=1)
 
     # Dedicated workers and non-blocking gate keep place prefetch off asyncio's shared executor.
@@ -585,7 +586,7 @@ class SearchSettings(BaseSettings):
     # A hit skips response building.
     options_response_cache_enabled: bool = True
 
-    # Maximum distinct options-response keys held before LRU eviction.
+    # Maximum distinct options-response keys cached before LRU eviction.
     options_response_cache_max_entries: int = Field(default=512, ge=1)
 
     # LLM memo lifetime. Cached answers have no graph-generation stamp.

@@ -173,7 +173,7 @@ class _CandidatePrep:
     scope_types: dict[str, str]
     # Each candidate's unit filter as a twin cluster member (`_twin_unit_filters`), else None.
     twin_unit_filters: list[Mapping[str, FacetAxisFilter] | None]
-    # The elected candidate whose facet filtering refused, or whose plan a series code's
+    # The elected candidate whose facet filtering refused, or whose plan a `series` code's
     # national-currency pin cannot serve (`phase_shared.code_unit_unservable`), so the part
     # refuses as the definite answer does. None otherwise.
     failed: _Candidate | None = None
@@ -187,7 +187,7 @@ def _twin_unit_filters(
     """Each candidate's unit filter as a member of a twin cluster naming a currency
     (`facets.held_cluster_filter`), whatever else is on the menu, so a twin answering
     for an elected shape with no data serves the cluster's currency. Every candidate takes
-    None when the request binds a unit or the part's series code pins one, which then decides
+    None when the request binds a unit or the part's `series` code pins one, which then decides
     the facets."""
     if (
         state.unit_request is not None
@@ -209,7 +209,7 @@ def _prepare_candidate_context(state: ResolveState, candidates: list[_Candidate]
     preview's read plan take that filter once per candidate, before any election
     (`filter_answer`). Under a bound unit each candidate's conversion then runs over its
     filtered plan (`_candidate_conversions`), and all three leave out the rows it omits.
-    Before that, a trailing request reads each candidate over the newest years its own
+    Before that, a trailing request reads each candidate over the newest years its
     filtered plan serves (`_settled_trailing`).
     Each scope lists the members its candidate's filtered plan serves, then one label/type
     batch covers their union.
@@ -291,7 +291,7 @@ def _prepare_candidate_context(state: ResolveState, candidates: list[_Candidate]
     # The candidate's per-`StatVar` unit elections for a request-form unit, else the literal
     # unit filter, else its twin's currency.
     _cand_twin_unit_filters = _twin_unit_filters(state, candidates)
-    # A series code's pin holds every read to its unit (`pipeline._unit_hold`). A candidate
+    # A `series` code's pin restricts every read to its unit (`pipeline._unit_hold`). A candidate
     # whose plan a national-currency pin cannot serve, or whose filtering refuses, is
     # dropped, and when it is the elected one the part refuses with its refusal.
     _cand_filtered: list[FilteredAnswer] = []
@@ -510,7 +510,7 @@ def _candidate_conversions(
 class _CandidateGroundwork:
     """Fields for assembling one candidate Spec."""
 
-    # Every facet the candidate's statistical variables hold under the unit filter, served or not.
+    # Every facet available to the candidate's statistical variables under the unit filter, served or not.
     confirmed_facets: list[Facet]
     coverage: Coverage
     headline: Headline | None
@@ -745,7 +745,7 @@ class _GroundedCandidate:
     # The members the Spec serves, which its unit conversion offer reads with `plan`, and a
     # definite survivor's region states (`RegionResult.served_members`).
     served_members: tuple[MemberFacts, ...]
-    # Every facet the candidate's statistical variables hold under the unit filter
+    # Every facet available to the candidate's statistical variables under the unit filter
     # (`_CandidateGroundwork.confirmed_facets`), which the collapse compares provenance sets
     # from. No answer cites them.
     confirmed_facets: tuple[Facet, ...]
@@ -861,7 +861,7 @@ def _carrier_flags(cand: _Candidate, *, elected: bool) -> _CarrierFlags:
 
 class _CandidateAnswer(NamedTuple):
     """The identity a candidate's Spec is minted from (`spec_build.answer_identity`), the
-    facet bindings it holds, the scope decided for it under the provider reading its read
+    facet bindings it has, the scope decided for it under the provider reading its read
     elected (`reading.decide_read_scope`) and the composite its Spec is minted as,
     where that scope compiles one. `decision` is None where the candidate was read within a
     composite's population and no scope minting that composite could be decided."""
@@ -886,8 +886,8 @@ def _candidate_identity(
     prep: _CandidatePrep,
 ) -> tuple[AnswerIdentity, dict[str, IdentityFacetBinding] | None]:
     """The identity candidate `cand_index`'s Spec will be minted from and the facet bindings
-    it holds, read before its scope is decided or the rest of its Spec is assembled, so a
-    candidate whose identity an earlier one holds can be skipped at no further cost."""
+    it contains, read before its scope is decided or the rest of its Spec is assembled, so a
+    candidate whose identity matches an earlier one can be skipped at no further cost."""
     facet_bindings: dict[str, IdentityFacetBinding] | None = (
         # A bound outcome guarantees a unit request. The type checker cannot include that
         # attribute invariant through this access.
@@ -927,7 +927,7 @@ def _candidate_answer(
     identity: AnswerIdentity,
     facet_bindings: dict[str, IdentityFacetBinding] | None,
 ) -> _CandidateAnswer:
-    """The scope decided for candidate `cand`, whose Spec is minted from `identity` holding
+    """The scope decided for candidate `cand`, whose Spec is minted from `identity` with
     `facet_bindings` (`_candidate_identity`), and the composite its Spec is minted as.
 
     The scope applies the provider reading the candidate's read elected
@@ -970,7 +970,7 @@ def _finish_candidate(
     composite it names where its scope compiles one, and the metadata used by candidate
     collapse.
 
-    `rivalled` holds when the status rule offers a structural or nominated rival beside
+    `rivalled` is true when the status rule offers a structural or nominated rival beside
     the elected reading.
 
     The candidate's probes, observation reads and bulk read follow its place context.
@@ -1188,7 +1188,7 @@ class _GroundedCandidates:
         return next((spec_id for spec_id, e in self.entries.items() if e.is_elected), None)
 
     def stale_trailing_departures(self, specs: Iterable[Spec]) -> list[Departed]:
-        """The stale-year departure of each of `specs`, the Specs a part holds, whose
+        """The stale-year departure of each of `specs`, the Specs a part includes, whose
         candidate settled its trailing span on a stale newest year
         (`_Candidate.stale_departure`)."""
         return [
@@ -1264,7 +1264,7 @@ def ground_candidates(state: ResolveState, candidates: list[_Candidate]) -> _Gro
     (`restate_role_scope_warnings`), as its scope list and coverage do. The warning speaks
     for every candidate with a scope on its axis, so it states that count only when each of
     those scopes lists the same members; otherwise it names every member with data, and
-    each candidate's scope lists its own. A scope on another axis, a subject-only
+    each candidate's scope lists its members. A scope on another axis, a subject-only
     alternate's places beside a role-bearing candidate's recipients, is no part of the
     comparison. A ``family_total_absent`` fact names one Spec's member, so each is recorded
     on the state by ``spec_id`` for the terminal that has that Spec.
@@ -1304,7 +1304,7 @@ def ground_candidates(state: ResolveState, candidates: list[_Candidate]) -> _Gro
     grounded: list[bool] = []
     for cand_index, (cand, groundwork) in enumerate(zip(candidates, groundworks, strict=True)):
         identity, facet_bindings = _candidate_identity(state, cand_index, cand, groundwork, prep)
-        # A candidate whose identity or Spec an earlier one holds does not add any Spec or record: its
+        # A candidate whose identity or Spec matches an earlier one contributes zero Specs or records: its
         # scope is not decided again, its composite not minted again, and its Spec not
         # assembled. It follows the candidate it repeats, so it is never the elected one.
         if identity.spec_id in decided:
@@ -1346,7 +1346,7 @@ def _warn_for_candidates(
     groundworks: Sequence[_CandidateGroundwork],
     grounded: Sequence[bool],
 ) -> None:
-    """Add the warnings the candidates' own reads raise, once each, over every candidate
+    """Add the warnings raised by each candidate read, once each, over every candidate
     that survives its unit election and grounds (`grounded`, in candidate order), a
     duplicate of a kept Spec included, since its reads speak for the answer too: each
     observation warning in candidate order, the first grounded candidate's entity warnings,

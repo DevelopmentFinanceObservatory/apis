@@ -42,9 +42,9 @@ from search.engine.region.candidate_options import (
 
 # _UNIT_CHECK_NOT_PROBED and _Candidate live in region/candidates.py,
 # which imports assemble_candidates (this module) locally, inside
-# resolve_candidates' own body, to avoid the cycle a module-level import
+# resolve_candidates body, to avoid the cycle a module-level import
 # would make here: by the time resolve_candidates first runs and takes
-# that local import, region/candidates.py has already finished its own
+# that local import, region/candidates.py has already finished its
 # top-level execution, so this module-level import back into it is safe.
 from search.engine.region.candidates import (
     _UNIT_CHECK_NOT_PROBED,
@@ -128,8 +128,8 @@ from search.models import (
 def _offer_place_warnings(
     state: ResolveState, grounded: _GroundedCandidates, offered: list[Spec]
 ) -> None:
-    """Stamp each spec in `offered`, in menu order, with the place warnings of its own
-    context that the shape in play's do not hold (`stamp_offered_place_warnings`)."""
+    """Stamp each spec in `offered`, in menu order, with warnings from its place context
+    that are absent from the shape in play (`stamp_offered_place_warnings`)."""
     stamp_offered_place_warnings(
         state.warnings,
         [(spec.spec_id, grounded[spec.spec_id].candidate.place) for spec in offered],
@@ -291,10 +291,9 @@ def _handle_sparse_survivors(
 
 
 def _served_series(plan: ReadPlan | None) -> tuple[frozenset[object], object, object] | None:
-    """What `plan` serves: each served series at its places with the facets its group
+    """What `plan` serves: each served statistical variable at its places with the facets its group
     dispatches (in bulk, each served member's dispatched facets, `coverage.served_rows`),
-    the years read and the roles bound. None for a plan unknown or serving nothing, which
-    states no series to compare."""
+    the years read and the roles bound. Return None if the plan is unknown or serves nothing."""
     if plan is None or serves_nothing(plan):
         return None
     if isinstance(plan, BulkPlan):
@@ -305,23 +304,22 @@ def _served_series(plan: ReadPlan | None) -> tuple[frozenset[object], object, ob
 
 
 def _one_reading_per_series(specs: list[Spec], grounded: _GroundedCandidates) -> list[Spec]:
-    """`specs` without each breakdown copy whose served series (`_served_series`) another
+    """`specs` without each breakdown copy whose served observations (`_served_series`) another
     copy also serves: the same statistical variables at the same places, under the same facets, in the
     same years, or a subset of them.
 
     The copies are those of one shape a family with no total offers per breakdown
     signature (`phase_place_materialise._settle_breakdown`). They are the elected reading
-    and its `breakdown` rivals, which differ only by the signature they leave open. The series a
-    copy serves are its answer: its rows, sources and dates all come from them. A family
+    and its `breakdown` rivals, which differ only by the signature they leave open. A family
     whose breakdowns share a narrower group of members, by age and sex and by age and
     wealth over by-age members, has a copy per wider breakdown, and each copy with its
     extra slot open serves the by-age members, the totals over that slot. Where the
     age-and-wealth members have no data at the places read, that copy serves the by-age
-    series alone, which the age-and-sex copy serves too, so it offers nothing the other
+    observations alone, which the age-and-sex copy serves too, so it offers nothing the other
     does not. Which members contain data depends on the places read, so the breakdown
     decision cannot fold the copies before the read. A copy serving a strict subset of
-    another's series is dropped, and among copies serving the same series the first-ranked
-    stays with its Spec. The elected one ranks first. A lone survivor then answers as any
+    another's observations is dropped. Among copies serving the same observations,
+    keep the first-ranked copy and its Spec. The elected one ranks first. A lone survivor then answers as any
     lone breakdown does (`_note_lone_breakdown`).
 
     Readings of different shapes, or of one `StatVar` under different unit requests, measure
@@ -353,8 +351,8 @@ def _serves_within(
     served: tuple[frozenset[object], object, object],
     other: tuple[frozenset[object], object, object],
 ) -> bool:
-    """Whether every series `served` names (`_served_series`) is one `other` names, in the
-    same years under the same roles."""
+    """Whether `served` has a subset of the observation groups in `other`
+    (`_served_series`), in the same years under the same roles."""
     rows, years, roles = served
     other_rows, other_years, other_roles = other
     return years == other_years and roles == other_roles and rows <= other_rows
@@ -389,7 +387,7 @@ def _note_lone_breakdown(state: ResolveState, grounded: _GroundedCandidates, spe
 
 
 def _settle_lone_survivor(state: ResolveState, grounded: _GroundedCandidates, spec: Spec) -> None:
-    """Judge the lone survivor a refusal carries on its shape and bindings, the ones its
+    """Judge the lone survivor against a refusal recorded on its shape and bindings, which its
     trace records (`requirements.settle_flagged`)."""
     candidate = grounded[spec.spec_id].candidate
     settle_flagged(state, candidate.shape, candidate.bindings, uncovered=candidate.uncovered)
@@ -570,14 +568,14 @@ async def _assemble_definite(
     mark: AnswerMark,
 ) -> RegionResult:
     """Build the definite response for one surviving candidate. A requirement it leaves
-    unmet returns no-data. A no-data elected shape reaches here only through measure-sibling
+    unmet yields no-data. A no-data elected shape reaches here only through measure-sibling
     or registry-twin substitution.
     A survivor from an alternate answers over its place context, so its place warnings
-    become the answer's own (`install_place_warnings`). The survivor is judged on every
+    become part of the answer (`install_place_warnings`). The survivor is judged on every
     requirement on its shape, bindings and served unit request
     (`requirements.settle_answer`), since a stand-in or an alternate binds its values from
     its representative and can have a code the elected shape dropped, bind another code
-    on the same property, or, as a sibling every member of which holds Female, apply
+    on the same property, or, as a sibling whose every member includes Female, apply
     "female". Its refusal identifies the terms
     its flagged match's trace records (`requirements.answer_terms`): the elected reading's
     unbound query terms other than its coverage records, its coverage records
@@ -617,7 +615,7 @@ async def _assemble_definite(
             llm_usage=state.var_usage,
             unbound_qualifiers=_survivor_unbound_qualifiers,
         )
-    # A `has_data` result with no statistical variables signals a missing series.
+    # A `has_data` result with no statistical variables signals missing data.
     if not unique_specs[0].resolved.members:
         return state.no_data("no_observations", llm_usage=state.var_usage)
     _survivor_spec = unique_specs[0]
@@ -647,7 +645,7 @@ async def _assemble_definite(
         sv_dcids=tuple(_entry.sv_dcids),
         obs_entities=_entry.obs_entities,
         plan=_entry.plan,
-        # A ref-form unit filters literally. A request converts.
+        # A ref-form unit filters by literal value. A request converts.
         facet_filter=None if state.unit_request is not None else state.unit_facet_filter,
         bulk_places=_entry.bulk_scope.places if _entry.bulk_scope is not None else None,
         member_facts=_survivor.mat.member_facts,
@@ -784,7 +782,7 @@ async def _assemble_definite(
 def _record_narrowed_out(
     state: ResolveState, answers: Sequence[tuple[ShapeDraft, Sequence[SlotBindingDraft]]]
 ) -> None:
-    """Record each value one of `answers`, the shapes the part serves with their own
+    """Record each value one of `answers`, the shapes the part serves with their
     bindings, narrowed out of a set the reply drafted (`SlotBindingDraft.narrowed_out`) as
     a requirement that does not refuse (`phase_election.require_narrowed_out`), as the
     elected shape records the values grounding or its walk narrowed out. An alternate whose
@@ -1026,7 +1024,7 @@ def _decision_warnings(
 ) -> list[Warning]:
     """The warning of the scope decided for each of `specs` (`ScopeDecision.warning`), keyed
     to its spec_id, leaving out any `stated` already includes. Two candidates whose
-    readings the bilateral default cannot reach for the same reason each include their own."""
+    readings the bilateral default cannot reach for the same reason each includes it."""
     found: list[Warning] = []
     for spec in specs:
         warning = grounded[spec.spec_id].decision.warning
@@ -1183,7 +1181,7 @@ async def assemble_candidates(
     if len(unique_specs) == 1:
         _note_lone_breakdown(state, grounded, unique_specs[0])
         # The lone reading, a twin or a nominated rival the quantity or unit filter left
-        # alone included, discloses each typed value its shape cannot hold, as a candidate
+        # alone included, discloses each typed value absent from its shape, as a candidate
         # set does. A reading whose bindings bind every typed value, as the elected shape
         # and an installed stand-in bind their drafts, records nothing and reads no
         # labels.

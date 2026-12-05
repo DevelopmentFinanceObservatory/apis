@@ -13,9 +13,9 @@ over the convention (`elect_basis`), and the house policies elect the shape and 
 publish the elected basis (`binders.house_policy`).
 
 `basis_rule` is the axis rule. It reads the base identity alone, so a dataset_resubmit,
-where no binder runs, offers what the parsed door offered: every declared basis, available
-where the identity's dataset publishes it at a covered series and unavailable otherwise,
-with the basis the identity holds first in the preference, so a part's derived default is
+where no binder runs, offers what the parsed door offered: every declared basis,
+available where the identity's dataset publishes observations covered by the index,
+with the identity's basis first in the preference, so a part's derived default is
 the basis it resolved and a switch is the only thing that moves it. Its labels
 are written without a deflation basis. The finished answer's conversion states it, and
 `with_deflation_basis` restates the labels from it where the scope attaches to the answer.
@@ -212,15 +212,14 @@ def elect_basis(
     *, shape: PartShape, window: WindowClass, entries: Sequence[Entry]
 ) -> BasisElection:
     """The basis a part of `shape` asking for `window` is counted on. The first of `entries`
-    (`ScopeState.entries_on`, explicit before included) asking for a basis one identity can
-    hold wins; otherwise the convention's basis, with the per-year headline counted as
+    (`ScopeState.entries_on`, explicit before included) requesting a basis that fits one identity wins. Otherwise use the convention's basis, with the per-year headline counted as
     `HEADLINE_SERVED_AS`."""
     return _elect_on(convention(shape, window), entries)
 
 
 def entry_measure(entries: Sequence[Entry]) -> tuple[Entry, BasisMeasure] | None:
     """The first of `entries` (`ScopeState.entries_on`, explicit before included) asking for
-    a basis one identity can hold, with what that basis binds, or None when none does. The
+    a basis that fits one identity, with its binding, or None if absent. The
     basis election (`elect_basis`), the families recall adds beside a part's hits for it
     (`clients.graph.with_entry_basis_siblings`) and the measure-family collapse
     (`retrieval.bound_values.collapse_measure_families`) read the entry here, so a stated
@@ -237,7 +236,7 @@ def entry_measure(entries: Sequence[Entry]) -> tuple[Entry, BasisMeasure] | None
 
 def _elect_on(row: BasisConvention, entries: Sequence[Entry]) -> BasisElection:
     """The basis a part whose applicable convention is `row` is counted on: the basis the
-    first of `entries` asking for one an identity can hold names, else `row`'s."""
+    first entry with a basis that fits one identity names, else `row`'s."""
     if (asked := entry_measure(entries)) is not None:
         entry, measure = asked
         return BasisElection(convention=row, basis=measure.basis, entry=entry)
@@ -251,7 +250,7 @@ def applicable_convention(
     answered from one of `datasets`. A convention row pairs a basis with the dataset that
     publishes it, so the part's row applies where `datasets` include its dataset.
     Otherwise the row of the first of `datasets` a convention reads applies, that dataset's
-    own default for `window`: gross disbursements for the CRS (the sector row), net
+    default for `window`: gross disbursements for the CRS (the sector row), net
     receipts for DAC2a, the headline for DAC1. A composite among `datasets` stands for its
     component tables (`code_index.composites.provenance_datasets`), so the OECD headline
     composite reads as DAC1. None when no convention reads any of them."""
@@ -371,7 +370,7 @@ def held_measure(identity: BaseIdentity) -> BasisMeasure | None:
 
 
 def held_option(identity: BaseIdentity) -> str | None:
-    """The measure-basis option `identity` holds: the OECD headline when its source binds the
+    """The measure-basis option in `identity`: the OECD headline when its source binds the
     headline composite, else its declared basis (`held_measure`), None when it contains none."""
     if _source(identity) == HEADLINE_PROVENANCE:
         return HEADLINE_OPTION
@@ -439,7 +438,7 @@ def unbound_basis_record(
 ) -> AxisRecord | None:
     """The measure-basis record of a fresh part whose binders settled no axis, served on
     `identity` with the measure-basis `entries` it read, in precedence order: the first
-    entry asking for the option `identity` holds (`held_option`), applied as a binder
+    entry requesting the option in `identity` (`held_option`), applied as a binder
     applies it (`_record_basis` in `phase_election`), so the scope states it and reports
     none of them as dropped; else the record `identity_basis_record` reads with no entry,
     since none of `entries` is served."""
@@ -473,7 +472,7 @@ def basis_dataset(identity: BaseIdentity, index: CodeIndex) -> str | None:
 
 
 def offers_basis_of(scope: PartScope, identity: BaseIdentity) -> bool:
-    """Whether `scope`'s measure-basis choice offers the basis `identity` holds
+    """Whether `scope`'s measure-basis choice offers the basis in `identity`
     (`held_measure`) as an option other than its active one: a measure the choice switches
     to, which no other list of the part need offer."""
     held = held_measure(identity)
@@ -534,15 +533,15 @@ def basis_rule(
 
     Read from `base` alone, whether a binder recorded the axis (`record`) or not, so a
     resubmit of a served identity offers what its search offered. The rule is the record's
-    when it has the option `base` holds (`SERVED_DIFFERS_RULE` for a basis the convention
+    when its option matches `base` (`SERVED_DIFFERS_RULE` for a basis the convention
     did not settle, written by the binder or, with none, `identity_basis_record`), else
     `BASIS_RULE`. Each declared basis is an option, and so is the OECD headline per year where
-    `_offers_headline` holds. The one `base` holds (`held_option`) is available. Another is
+    `_offers_headline` applies. The option in `base` (`held_option`) is available. Another is
     available when its identity (`base` with the option's binding) reads a member of the
-    dataset with every other binding of `base` with a series in the coverage index,
-    `option_not_covered` when the dataset publishes such a member with no series there, and
+    dataset matching every other binding of `base` and covered by the index,
+    `option_not_covered` when the dataset publishes a matching member absent from coverage, and
     `basis_not_published` otherwise. The headline is available when both bases it splices
-    are (`_headline_availability`), and unavailable, held or not, where the part's source
+    are (`_headline_availability`), and unavailable, even when active, where the part's source
     mentions exclude one of its tables (`composite.excluded_availability`). A composite base
     is read through the identity its option was set on (`table_document`). The labels are
     written without a deflation basis, which `with_deflation_basis` adds from the answer."""
@@ -640,8 +639,8 @@ def basis_label(
     """The reader's name of `row`'s basis on `identity` (`OPTION_LABELS`): its words and the
     identity's prices and currency, "gross disbursements, current USD". A shape that is a
     quotient over something other than a head count (a `measurement_denominator` that is not
-    per head, `unit_class.is_per_head_denominator`) has no currency or price basis of its
-    own, whatever qualifier its numerator's family includes, so its label is the words alone,
+    per head, `unit_class.is_per_head_denominator`) has neither a currency nor a price basis, even if the numerator has a qualifier,
+    so its label is the words alone,
     and a unit request does not change that. A denominator the graph names but never
     resolves (`unresolved`) reads as such a quotient, since nothing shows it per head. A
     per-head quotient is money per person and keeps its currency and prices. A unit request
@@ -710,7 +709,7 @@ def _availability(
     dataset: str,
     facts: ScopeFacts,
 ) -> OptionAvailability:
-    """Whether `base` switched to `binding` reads a member of `dataset` with a series in
+    """Whether `base` switched to `binding` reads a member of `dataset` with observations in
     the coverage index."""
     unpublished = OptionAvailability(
         status="unavailable", code="basis_not_published", detail={"dataset": dataset}
