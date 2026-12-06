@@ -178,8 +178,8 @@ def describe_card(
     composed for (`description.lead_text.lead_sentence`). It is `null` when the card has no
     figure, or is drawn from a dataset version and has no measure a label names, and `null`
     with a gap at `lead` when a computed card's values are other than stored values of its
-    one held input (`_computed_lead`), when the version it retrieves has no measure label,
-    when its drawn series hold several variables, when its steps cannot be read, or when the
+    one stored input (`_computed_lead`), when the version it retrieves has no measure label,
+    when its drawn rows cover several variables, when its steps cannot be read, or when the
     rules cannot word the value it reports (units that differ, a name or facet no label
     names, a sentence over `LEAD_MAX_LENGTH`).
 
@@ -427,7 +427,7 @@ def _card_measure(record: DescriptionRecord, words: Words) -> Wire:
 def _computed_lead(
     record: DescriptionRecord, inputs: Sequence[DescriptionRecord], words: Words
 ) -> ComputedLead | None:
-    """What a computed version's card leads with: the label of the measure of the held input
+    """What a computed version's card leads with: the label of the measure of the stored input
     its first step retrieves when its steps keep that input's stored values (`stored_chain`),
     `None` when that input has no measure label or they compute other values, and whether
     they cut rows. `None` for a card drawn from a dataset version."""

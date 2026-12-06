@@ -29,10 +29,10 @@ spec-kit's rules for `lead`.
 A card drawn from a computed version has no measure. Describe it as a dataset version's
 card when its values are stored values of its one input
 (`description.steps_text.stored_chain`), with the label of the measure of the version its
-`retrieve` step retrieves (`about.measure.label` of the held input) as its subject and
+`retrieve` step retrieves (`about.measure.label` of the stored input) as its subject and
 no measure to fall back on. When a step dropped rows by rank or by value, or filtered on a
 column other than the variable and the frame's entity-role columns (`ComputedLead`), a group
-missing at P can still have data there, so leave out the count clause and return no sentence
+missing at P can still have data there, so leave out the count clause and do not return a sentence
 for a form naming several groups. A filter on the variable, an entity role, or that role's type
 column (`observationAbout_type`) removes whole groups and keeps the count.
 
@@ -119,8 +119,8 @@ class ComputedLead:
 
     `subject` is the measure label of the version its `retrieve` step retrieves when its values
     are stored values of its one input (`description.steps_text.stored_chain`), else `None`.
-    The lead names the one variable the drawn series hold in preference to it. `cut` is true
-    when a step dropped rows by rank or by value. `filtered_on` holds the columns its other
+    The lead names the one variable the drawn rows cover in preference to it. `cut` is true
+    when a step dropped rows by rank or by value. `filtered_on` lists the columns its other
     filter predicates name (`StoredChain.filtered_on`)."""
 
     subject: str | None
@@ -144,7 +144,7 @@ def lead_sentence(
         words: the description's words, which label each observation group and collect the gap a lead
             the rules cannot word leaves.
         computed: for a card drawn from a computed version, what its steps say
-            (`ComputedLead`); its lead is a gap unless its values are stored ones.
+            (`ComputedLead`). Its lead is a gap unless its values are stored ones.
 
     Returns:
         One sentence, or `None`.
@@ -238,7 +238,7 @@ def _worded(
 
 
 def _whole_series_columns(selection: SelectionFacts) -> frozenset[str]:
-    """The columns a filter can name and remove only whole series: the variable, each entity
+    """The columns a filter can name and remove only every row of a time series: the variable, each entity
     role, and that role's type column (`observationAbout_type`)."""
     roles = selection.entity_columns
     return frozenset({STAT_VAR_COLUMN, *roles, *(f"{role}_type" for role in roles)})

@@ -7,7 +7,7 @@ disbursements per gross national income", and `stored_chain` says whether its va
 stored values of its one input. `left_out_of` words what one step left out, for a
 caveat that points at it. `bound_entities` lists the entities on a step's sides, whose
 labels the vocabulary must contain for a sentence to name them. All are pure and read only the
-steps, the vocabulary, the held input ids `stored_chain` is given and, for `describe_steps`,
+steps, the vocabulary, the stored input ids `stored_chain` is given and, for `describe_steps`,
 the labels the record kept at mint.
 
 Every noun comes from data. An input is named by the vocabulary's label of its version, then
@@ -147,10 +147,10 @@ _NARROWING: Final = frozenset({"filter", "rank"})
 class StoredChain:
     """A computed version whose values are stored values of its one input (`stored_chain`).
 
-    `cut` is true when a step dropped rows by rank or by value, so a series missing at a
-    period still holds data there. `filtered_on` holds the columns the predicates of its
+    `cut` is true when a step dropped rows by rank or by value, so a time series missing at a
+    period still has data there. `filtered_on` lists the columns the predicates of its
     filters name other than `value`, with `""` for a predicate that names none; a filter
-    on a column that does not identify a series can drop a series' latest row and keep its
+    on a column that does not identify a time series can drop a time series' latest row and keep its
     earlier ones, so the lead reads it as a cut (`lead_text.ComputedLead.cut`)."""
 
     cut: bool
@@ -162,11 +162,11 @@ def stored_chain(steps: Sequence[Step], *, inputs: Collection[str]) -> StoredCha
     when they compute any other value.
 
     The steps qualify when the first is a `retrieve` of a `spec_` version whose record is
-    held (its id is in `inputs`), with no `summed` and no `groupby` option, and each later
+    stored (its id is in `inputs`), with no `summed` and no `groupby` option, and each later
     step reads the step before it and is a `filter` or a `rank` with no
     `aggregation` that is per period with a `limit`. A `rank` over the whole window states
     each value under the window's span, and one without a `limit` writes rank positions. No
-    step may carry `reporters_summed`. A `rank`, and a `filter` with a predicate on `value`,
+    step may have `reporters_summed`. A `rank`, and a `filter` with a predicate on `value`,
     cut rows. The columns of the other predicates are `filtered_on`.
     """
     if not steps or any(step.reporters_summed is not MISSING for step in steps):
@@ -199,7 +199,7 @@ def stored_chain(steps: Sequence[Step], *, inputs: Collection[str]) -> StoredCha
 
 def _filter_columns(step: Step) -> set[str]:
     """The columns, other than `value`, the predicates of a `filter` name, with `""` for a
-    predicate that names none; empty for any other step."""
+    predicate that names none. Empty for any other step."""
     if step.op != "filter":
         return set()
     predicates = _params(step).get("predicates", [])
@@ -211,7 +211,7 @@ def _filter_columns(step: Step) -> set[str]:
 
 def _cuts(step: Step) -> bool | None:
     """Whether a `filter` or `rank` that keeps stored values drops rows by rank or
-    by value; `None` for a step that writes other values or a filter that cannot be read."""
+    by value. `None` for a step that writes other values or a filter that cannot be read."""
     params = _params(step)
     match step.op:
         case "rank":
