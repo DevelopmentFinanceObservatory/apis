@@ -519,7 +519,7 @@ def _left_out_donors(
     it names a member of a whole total set (`CodeIndex.whole_total_sets`, the official and
     the private providers' totals), every provider the coverage build left out, since such a total
     stands for a side read whole. A total of official providers alone, such as DAC countries',
-    leaves no one out. Empty for a request with no elected dataset."""
+    leaves out nobody. Empty for a request with no elected dataset."""
     if request.dataset is None:
         return frozenset()
     variable = request.stat_var.removeprefix(_DCID_REF_PREFIX)

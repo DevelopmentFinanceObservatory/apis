@@ -696,7 +696,7 @@ def build_no_data_part(
     An alternate the sentence shows (`alternate_preserves_bound_role`) adds its reading's
     `closest_match` fact (`_with_closest_match`) and its facts in ``reading_facts``, by
     `spec_id` (`RegionResult.unpublished_whole_facts`). The part does not show any data, so no departure
-    text claims it shows anything. Where it shows no alternate it states the flagged match's
+    text claims it shows anything. Where it does not show an alternate it states the flagged match's
     `official_donors_read` for a private provider the request named, which ODA leaves out.
     A check limited to the values the engine chose for the flagged match adds a
     `scope_limited` departure (`departures.scope_limited_fact`).
