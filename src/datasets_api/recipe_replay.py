@@ -99,6 +99,7 @@ from datasets_api.analysis import (
     RootRenderingUnreadable,
     SpecRoot,
     compute_analysis,
+    matched_root_variables,
 )
 from datasets_api.analysis_roots import frame_from_frame_layout, frame_ref_under
 from datasets_api.derived import root_rendering
@@ -114,7 +115,7 @@ from datasets_api.render import (
     refuse_frame1_past_decode_bound,
     stored_frame_location,
 )
-from datasets_api.replay_verdict import recorded_roots
+from datasets_api.replay_verdict import FrozenReason, recorded_roots, walks_tree
 from datasets_api.root_options import READ_OPTIONS, filled_options, read_options
 from datasets_api.store_errors import DatasetsStoreUnavailable, read_stored_frame
 from datasets_api.version_store import rendering_key_under
@@ -177,7 +178,9 @@ class StoredRootSource:
             # The runner refuses it by its verdict.
             return body
         read = {**body, "roots": [_as_read(root) for root in body["roots"]]}
-        roots = recorded_roots(read)
+        # The runner plans the roots pinned (`analysis.compute_analysis`), so two records of
+        # one version and rendering that read two files are two roots, each resolving to its file.
+        roots = recorded_roots(read, pinned=True)
         if isinstance(roots, tuple):
             self._records.extend(zip(roots, body["roots"], strict=True))
         return read
@@ -496,26 +499,11 @@ def frame_facts(frame: Frame, names: Mapping[str, str]) -> dict[str, str]:
     }
 
 
-def _stored_root_variables(
-    records: Sequence[Mapping[str, Any]], computed: Computed
-) -> dict[int, frozenset[str]] | None:
-    """The `stat_var` values of each root of the stored recipe, by its index in the stored
-    tree, taken from the root the run read under the same record, or `None` when a record has
-    no such root. The run numbers its roots in its order (`analysis._renumbered`), which
-    need not be the stored one."""
-    variables: dict[int, frozenset[str]] = {}
-    for index, record in enumerate(records):
-        read = next((at for at, root in enumerate(computed.roots) if root.record == record), None)
-        if read is None:
-            return None
-        variables[index] = computed.root_variables[read]
-    return variables
-
-
 @dataclass(frozen=True, kw_only=True)
 class _ComputedFacts:
     """What a replay keeps of its computed frame, none of it a frame: the frame's `cv_` and
-    output digest, and the `stat_var` values of each stored root (`_stored_root_variables`)."""
+    output digest, and the `stat_var` values of each stored root
+    (`analysis.matched_root_variables`)."""
 
     facts: dict[str, str]
     variables: dict[int, frozenset[str]] | None
@@ -529,7 +517,7 @@ def _computed_facts(records: Sequence[Mapping[str, Any]], computed: Computed) ->
             "frame_content_version": computed.evaluation.shape.frame_content_version,
             "output_digest": computed.output_digest,
         },
-        variables=_stored_root_variables(records, computed),
+        variables=matched_root_variables(records, computed),
     )
 
 
@@ -553,13 +541,15 @@ def replay_recipe(
     taken from the computed facts between them. An unreadable stored frame answers
     `frame_unreadable` whatever the computation did, and a refusal for capacity on the stored
     frame's read answers `over_job_budget`, as when both frames were read under one reservation."""
-    family = recipe_family(recipe["tree"])
+    # A body the runner does not walk names no verbs to sort by and no roots to compute from,
+    # and its verdict refuses the run (`roots_unreadable`, detail `body_unreadable`).
+    walks = walks_tree(recipe)
     replay = functools.partial(
         Replay,
         spec_id=spec_id,
         content_version=content_version,
-        family=family,
-        read_options_roots=sum(READ_OPTIONS in root for root in recipe["roots"]),
+        family=recipe_family(recipe["tree"]) if walks else "other",
+        read_options_roots=sum(READ_OPTIONS in root for root in recipe["roots"]) if walks else 0,
     )
     try:
         location = source.locate_output(spec_id=spec_id, content_version=content_version)
@@ -570,13 +560,17 @@ def replay_recipe(
         )
     if location is None:
         return replay(outcome=ReplayOutcome.FRAME_UNREADABLE)
-    computed = _computed(
-        spec_id=spec_id,
-        content_version=content_version,
-        recipe=recipe,
-        source=source,
-        permit=permit,
-        budget_bytes=budget_bytes,
+    computed = (
+        _computed(
+            spec_id=spec_id,
+            content_version=content_version,
+            recipe=recipe,
+            source=source,
+            permit=permit,
+            budget_bytes=budget_bytes,
+        )
+        if walks
+        else (ReplayOutcome.ROOTS_UNREADABLE, FrozenReason.BODY_UNREADABLE.value)
     )
     names = (
         minted_variable_names(recipe["tree"], computed.variables)

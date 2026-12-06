@@ -7,6 +7,7 @@ Async calls use `asyncio.run` because the suite has no pytest-asyncio plugin.
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import json
 import logging
 import time
@@ -223,9 +224,14 @@ def _deps() -> SimpleNamespace:
 
 
 def _route_kwargs(
-    monkeypatch: pytest.MonkeyPatch, headers: dict[str, str], deps: SimpleNamespace
+    monkeypatch: pytest.MonkeyPatch,
+    headers: dict[str, str],
+    deps: SimpleNamespace,
+    *,
+    response_options: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """The keywords `resolve` hands the pipeline for a raw-text request with `headers`."""
+    """The keywords `resolve` hands the pipeline for a raw-text request with `headers` and
+    `response_options`."""
     captured: dict[str, Any] = {}
 
     def capture(_body: object, **kwargs: Any) -> Any:
@@ -239,7 +245,12 @@ def _route_kwargs(
     monkeypatch.setattr(app_module, "resolve_events", capture)
     monkeypatch.setattr(app_module, "resolve_async", capture)
     monkeypatch.setattr(app_module, "resolve_line", no_line)
-    body = ResolveRequest.model_validate({"input": {"kind": "raw_text", "query": _QUERY}})
+    body = ResolveRequest.model_validate(
+        {
+            "input": {"kind": "raw_text", "query": _QUERY},
+            "response_options": response_options,
+        }
+    )
     with pytest.raises(_Captured):
         asyncio.run(resolve(body, _request(headers), cast(Any, deps)))
     return captured
@@ -289,6 +300,23 @@ def test_a_replay_passes_its_arms_extraction_client_and_no_cache(
     assert (kwargs["llm"]._memo, kwargs["llm"].extraction_store) == (None, None)
     assert (kwargs["response_cache"], kwargs["part_memo"]) == (None, None)
     assert kwargs["record"].parser_replay.replay.arm == arm
+
+
+def test_an_api_key_request_with_skip_cache_passes_no_cache(monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setattr(
+        app_module,
+        "current_delivery_identity",
+        lambda: dataclasses.replace(
+            UNRESOLVED_IDENTITY, caller="user:" + "a" * 32, caller_source="vouched"
+        ),
+    )
+    deps = _deps()
+
+    kwargs = _route_kwargs(monkeypatch, {}, deps, response_options={"skip_cache": True})
+
+    assert kwargs["llm"] is not deps.llm
+    assert (kwargs["llm"]._memo, kwargs["llm"].extraction_store) == (None, None)
+    assert (kwargs["response_cache"], kwargs["part_memo"]) == (None, None)
 
 
 @pytest.mark.parametrize("arm", list(ARM_MODELS))

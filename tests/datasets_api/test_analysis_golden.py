@@ -28,6 +28,7 @@ from ._analysis_doubles import (
     record_frame,
     source,
     step,
+    strip_rolling_rule,
 )
 from ._frame_doubles import link_frame1_only, spy_on_requests
 
@@ -142,3 +143,41 @@ def test_a_root_past_the_decode_bound_is_skipped_before_any_root_is_read(
     )
     assert requested == []
     assert recorded["skipped_by"] == {"not_held": 0, "past_max_bytes": 0, "over_ceiling": 1}
+
+
+def test_a_recipe_that_does_not_parse_is_skipped_by_its_verdict_and_the_recording_goes_on(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The verdict reads such a body as no recipe the runner walks (`body_unreadable`), so the
+    recording leaves it as one it cannot read."""
+    stores = Stores()
+    _stored_quotient(stores)
+    tree = step(
+        "growth",
+        dataset(AID, AID_V1),
+        entity_by=["destination"],
+        window_start={"anchor": "latest", "offset": -1},
+        window_end={"anchor": "latest", "offset": 0},
+    )
+    corrupt = run_analysis(
+        AnalysisRequest.model_validate({"tree": tree}),
+        source=source(stores),
+        stores=stores.analysis(),
+    ).evaluation.ref
+    strip_rolling_rule(stores, spec_id=corrupt.spec_id, content_version=corrupt.content_version)
+
+    run_record_recipe_golden(
+        store=stores.store,
+        artifact_store=stores.artifact_store,
+        out=tmp_path,
+        limit=50,
+        max_bytes=2_000_000,
+        origin="test",
+        now=lambda: stores.now,
+    )
+
+    assert len(cases(tmp_path)) == 1
+    out = capsys.readouterr().out.splitlines()
+    (recorded,) = [json.loads(line) for line in out if "datasets_recipe_golden_recorded" in line]
+    assert recorded["written"] == 1
+    assert recorded["skipped_by"]["not_held"] == 1

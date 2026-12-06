@@ -11,7 +11,7 @@ import dataclasses
 import functools
 import hashlib
 import json
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from datetime import UTC, datetime, timedelta
 from typing import Any, get_args
 
@@ -36,6 +36,7 @@ from datasets_api.kinds.spec_id import _served_identity
 from datasets_api.maintenance import main, run_normalise_recipes
 from datasets_api.mint_models import Scope
 from datasets_api.publish_models import recipe_body_bytes
+from datasets_api.replay_verdict import Frozen, FrozenReason, replay_verdict
 from datasets_api.surgery import apply_scope_surgery
 from dfo_analysis_engine.op_spec import OpSpec, PinnedUnit
 from dfo_analysis_engine.recipe import (
@@ -194,6 +195,7 @@ _OUTCOMES = (
     "form_unreached",
     "replay_key_held",
     "over_size",
+    "rolling_entry_invalid",
 )
 # Before every row the doubles record (`Stores.now`), so each reads as the runner's or a copy's.
 _RUNNER_SINCE = datetime(2026, 1, 1, tzinfo=UTC)
@@ -333,6 +335,67 @@ def test_a_recipe_it_cannot_normalise_safely_is_reported_and_left_as_it_is(
         "over_size": 0,
         "basis_undetermined": 0,
     }
+    assert _stored(stores) == before
+
+
+@pytest.mark.parametrize(
+    ("op_spec", "at"),
+    [
+        pytest.param(
+            lambda op_spec: {
+                **op_spec,
+                "parameters": {
+                    **op_spec["parameters"],
+                    "rolling": {"window_end": {"anchor": "latest", "offset": 0}},
+                },
+            },
+            "tree.op_spec.parameters.rolling.window_end",
+            id="rolling-entry-without-rule",
+        ),
+        pytest.param(
+            lambda op_spec: {
+                **op_spec,
+                "parameters": {**op_spec["parameters"], "predicates": ["gte"]},
+            },
+            "tree.op_spec.parameters.predicates.0",
+            id="predicate-not-an-object",
+        ),
+    ],
+)
+def test_a_recipe_whose_rolling_entry_does_not_parse_is_skipped_naming_where(
+    capsys: pytest.CaptureFixture[str], op_spec: Callable[[dict], dict], at: str
+):
+    """A corrupt rolling entry, or a predicate that is no object, skips its recipe under
+    `rolling_entry_invalid` alone, naming where, and leaves it as it is."""
+    stores = Stores()
+    analysed = _analysed(stores)
+    tree = analysed["recipe"]["tree"]
+    corrupt = {
+        **analysed["recipe"],
+        "schema_version": 1,
+        "tree": {**tree, "op_spec": op_spec(tree["op_spec"])},
+        "replay_key": "rpk_" + "c" * 32,
+    }
+    _store_recipe(stores, "ops_corrupt", "ocv_corrupt", corrupt)
+    before = _stored(stores)
+
+    skipped = _run(stores)
+
+    lines = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    (skip,) = [line for line in lines if line["event"] == "datasets_recipe_normalise_skipped"]
+    (summary,) = [line for line in lines if line["event"] == "datasets_recipes_normalised"]
+    assert {key: skip.get(key) for key in ("spec_id", "reason", "reasons", "at")} == {
+        "spec_id": "ops_corrupt",
+        "reason": "rolling_entry_invalid",
+        "reasons": ["rolling_entry_invalid"],
+        "at": at,
+    }
+    assert "replay_key" not in skip
+    assert (summary["recipes"], summary["rolling_entry_invalid"]) == (1, 1)
+    assert sum(summary[key] for key in _OUTCOMES) == summary["recipes"]
+    # The runner cannot walk the tree either (`replay_verdict`), so the row is frozen and
+    # leaves the exit status alone.
+    assert (skipped, skip["verdict"]) == (0, "frozen")
     assert _stored(stores) == before
 
 
@@ -2103,9 +2166,11 @@ def test_a_runner_root_is_never_marked_whatever_its_members(
     copy = _mint_copy(groupby=sorted_by)
     runner = {key: value for key, value in copy.items() if key != "stat_var_count"}
     digested = {**runner, "artifact_digest": "8" * 64}
-    old = _kind_recipe(stores, [runner, digested])
+    _kind_recipe(stores, [runner, digested])
 
     assert _run(stores) == 0
+    # The copy naming a file stays a root of its own (`recipe_store.root_merge_key`), so the
+    # row is already in the form the run writes.
     assert _shared_summary(capsys) == {
         "normalised": 0,
         "unchanged": 1,
@@ -2113,7 +2178,7 @@ def test_a_runner_root_is_never_marked_whatever_its_members(
         "judged_roots": 0,
     }
     (row,) = _stored(stores)
-    assert row["recipe"] == {**old, "schema_version": 2}
+    assert row["recipe"]["roots"] == [runner, digested]
 
 
 @pytest.mark.parametrize("dry_run", [True, False])
@@ -2238,8 +2303,29 @@ def test_a_shared_mark_the_run_cannot_apply_refuses_the_run_before_it_writes(
         ),
         # A jsonb row that is no object.
         (lambda recipe: [recipe], "TypeError", "frozen"),
+        # A recipe holding no tree has no rolling entry to name (`rolling_entry_invalid`).
+        (lambda recipe: {k: v for k, v in recipe.items() if k != "tree"}, "KeyError", "frozen"),
+        # The rolling-entry check skips a tree the runner does not walk.
+        (
+            lambda recipe: {
+                **recipe,
+                "tree": {
+                    **recipe["tree"],
+                    "op_spec": {"verb": recipe["tree"]["op_spec"]["verb"]},
+                },
+            },
+            "KeyError",
+            "frozen",
+        ),
     ],
-    ids=["root-index-out-of-range", "root-dataset-null", "pin-unparsed", "not-an-object"],
+    ids=[
+        "root-index-out-of-range",
+        "root-dataset-null",
+        "pin-unparsed",
+        "not-an-object",
+        "no-tree",
+        "op-spec-without-parameters",
+    ],
 )
 def test_a_row_the_rewrite_cannot_read_is_listed_and_the_others_run(
     capsys: pytest.CaptureFixture[str], dry_run: bool, malformed: Any, error: str, verdict: str
@@ -2662,7 +2748,7 @@ def _top_anchor_frames(row: dict[str, Any]) -> list[str]:
         ("rolling-over-derived-rolling", [AID_V1, AID_V2]),
         # The derived root's stated anchors, the second version outside its tree included,
         # and the path over the first version.
-        ("stated-anchors-over-derived", [AID_V1, AID_V1, AID_V2]),
+        ("stated-anchors-over-derived", [AID_V1, AID_V2]),
     ],
 )
 def test_a_tree_over_a_derived_rolling_root_anchors_each_rolling_path(
@@ -2690,11 +2776,42 @@ def _routed_after(stores: Stores, write: Any) -> dict[str, Any]:
     return row
 
 
+def _apart(recipe: dict[str, Any]) -> dict[str, Any]:
+    """`recipe` as the route stored it while it kept apart the roots of one record that two
+    request roots read: each input reach after the first of a root reads a copy of it, which
+    the top node's anchor roots name beside the root wherever they name the root, numbered
+    by the route's walk."""
+    roots = list(recipe["roots"])
+    reached: set[int] = set()
+    copies: dict[int, list[int]] = {}
+
+    def split(node: dict[str, Any]) -> dict[str, Any]:
+        if "root" in node:
+            if node["root"] not in reached:
+                reached.add(node["root"])
+                return node
+            roots.append(roots[node["root"]])
+            copies.setdefault(node["root"], []).append(len(roots) - 1)
+            return {**node, "root": len(roots) - 1}
+        slots = sorted(node["inputs"], key=lambda slot: (slot != "frame_ref", slot))
+        return {**node, "inputs": {slot: split(node["inputs"][slot]) for slot in slots}}
+
+    tree = split(recipe["tree"])
+    if "anchor_roots" in tree:
+        tree["anchor_roots"] = [
+            {**anchor, "root": root}
+            for anchor in tree["anchor_roots"]
+            for root in (anchor["root"], *copies.get(anchor["root"], ()))
+        ]
+    return dict(recipe_store.canonical_recipe({**recipe, "tree": tree, "roots": roots}))
+
+
 def _inner_anchored(row: dict[str, Any], inner: list[int]) -> dict[str, Any]:
     """`row`'s recipe as the route stored it while it kept a derived root's anchor roots on
-    the derived root's node, `inner` the roots they named, and its roots numbered by a walk
-    reaching them there: the top node names none."""
-    recipe = {key: value for key, value in row["recipe"].items() if key not in _HASHES}
+    the derived root's node, and the roots of one record two request roots read apart
+    (`_apart`), `inner` the roots they named, and its roots numbered by a walk reaching them
+    there: the top node names none."""
+    recipe = _apart({key: value for key, value in row["recipe"].items() if key not in _HASHES})
     roots = recipe["roots"]
     tree = {key: value for key, value in recipe["tree"].items() if key != "anchor_roots"}
     derived = tree["inputs"]["frame_ref"]
@@ -3257,12 +3374,144 @@ def test_the_frozen_cards_are_read_before_the_run_commits_and_unknown_when_unrea
     )
 
 
+# A root A read on its own and again under a rolling path, beside a root B that path reads:
+# `quotient_of(A, rank[rolling](sum_of(B, A)))`, whose period is taken over B and A. B reads
+# the stored frame, so its normal form differs from A's and the order of the anchors counts.
+_COPY_ANCHORED = step(
+    "quotient_of",
+    _aid(AID_V1),
+    _rolling(
+        step(
+            "sum_of",
+            {**dataset(AID, AID_V2), "rendering": {"columns": []}},
+            _aid(AID_V1),
+            on={"destination": "destination"},
+        )
+    ),
+    on={"destination": "destination"},
+)
+
+
+def _copy_anchored(recipe: dict[str, Any]) -> dict[str, Any]:
+    """`recipe` stored apart (`_apart`), its roots `[A, B, A]`, with the top node's anchor roots
+    naming only the roots the rolling path reads, `[1, 2]`, as the route stored them before it
+    merged the two reaches of A."""
+    apart = _apart(recipe)
+    tree = apart["tree"]
+    anchors = sorted(
+        (anchor for anchor in tree["anchor_roots"] if anchor["root"] != 0),
+        key=lambda anchor: anchor["root"],
+    )
+    assert [anchor["root"] for anchor in anchors] == [1, 2]
+    assert apart["roots"][0] == apart["roots"][2] != apart["roots"][1]
+    return {**apart, "tree": {**tree, "anchor_roots": anchors}}
+
+
+# The roots `_COPY_ANCHORED` reads under its rolling path, B and then A.
+_STATED_ANCHORS = [{**dataset(AID, AID_V2), "rendering": {"columns": []}}, _aid(AID_V1)]
+
+
+def test_merging_a_copy_anchored_recipe_reaches_the_routes_recipe():
+    """The route and the merge renumber stated anchor roots by one rule
+    (`recipe_store.with_root_index`): a row stored apart, its roots `[A, B, A]` and its anchor
+    roots `[1, 2]`, merged by the task hashes as the route's own write of the request stating
+    them, which merges its roots before it numbers them."""
+    stores = Stores()
+    canonical = _routed(stores, {"tree": _COPY_ANCHORED, "anchor_roots": _STATED_ANCHORS})
+    body = _copy_anchored({k: v for k, v in canonical["recipe"].items() if k not in _HASHES})
+
+    merged = recipe_store.canonical_recipe(recipe_store.merged_recipe(body))
+
+    assert [anchor["root"] for anchor in merged["tree"]["anchor_roots"]] == [1, 0]
+    assert recipe_store.recipe_hashes(merged) == (
+        canonical["normal_form_hash"],
+        canonical["replay_key"],
+    )
+
+
+_OTHER_FILE = "sha256:" + "d" * 64
+
+
+@pytest.mark.parametrize(
+    ("second", "first_pin", "merged"),
+    [
+        # A mint record's count, and `read_options` equal to the options, locate the file the
+        # first root's options locate.
+        (lambda root: {**root, "stat_var_count": 3}, None, True),
+        (lambda root: {**root, "read_options": root["options"]}, None, True),
+        (lambda root: {**root, "artifact_digest": _OTHER_FILE}, _OTHER_FILE, True),
+        # Other `read_options`, or a copy's `artifact_digest`, locate another file, whether
+        # the first root names another file or none.
+        (lambda root: {**root, "read_options": {"columns": None}}, None, False),
+        (lambda root: {**root, "artifact_digest": _OTHER_FILE}, None, False),
+        (lambda root: {**root, "artifact_digest": _OTHER_FILE}, "sha256:" + "e" * 64, False),
+    ],
+    ids=[
+        "counted",
+        "read-options-as-stated",
+        "pinned-to-one-file",
+        "other-read-options",
+        "pinned-beside-unpinned",
+        "pinned-to-other-files",
+    ],
+)
+def test_stored_roots_are_one_root_where_they_locate_one_file(
+    second: Callable[[dict[str, Any]], dict[str, Any]], first_pin: str | None, merged: bool
+):
+    """`merged_recipe` merges two roots alike in every member a read of the root locates its
+    file by (`recipe_store.root_merge_key`), keeping the first root's other members, and keeps
+    two roots apart that would locate two files."""
+    stores = Stores()
+    canonical = _routed(stores, {"tree": _COPY_ANCHORED})
+    body = _apart({k: v for k, v in canonical["recipe"].items() if k not in _HASHES})
+    if first_pin is not None:
+        body["roots"][0] = {**body["roots"][0], "artifact_digest": first_pin}
+    body["roots"][2] = second(body["roots"][2])
+
+    roots = recipe_store.merged_recipe(body)["roots"]
+
+    # B, beside A once merged.
+    assert len(roots) == (2 if merged else 3)
+    assert roots[0] == body["roots"][0]
+
+
+def test_a_merged_root_keeps_a_copy_s_rendering_shared_mark_so_the_row_stays_frozen(
+    capsys: pytest.CaptureFixture[str],
+):
+    """A version 1 row whose root 0 the route wrote and whose root 2 is a data-mcp copy of
+    the same record judged `rendering_shared` merges the two into one root marked
+    `rendering_shared`, so the rewritten row stays frozen."""
+    stores = Stores()
+    canonical = _routed(stores, {"tree": _COPY_ANCHORED})
+    body = _apart({k: v for k, v in canonical["recipe"].items() if k not in _HASHES})
+    body["roots"][2] = {**body["roots"][2], "stat_var_count": 3, "rendering_shared": True}
+    body["schema_version"] = 1
+    normal, key = _hashes(body)
+    pair = (canonical["subject_id"], canonical["content_version"])
+    _store_recipe(stores, *pair, {**body, "normal_form_hash": normal, "replay_key": key})
+
+    assert _run(stores) == 0
+
+    (row,) = _stored(stores)
+    assert row["recipe"]["schema_version"] == 2
+    assert [root.get("rendering_shared") for root in row["recipe"]["roots"]] == [True, None]
+    assert replay_verdict(row["recipe"]) == Frozen(FrozenReason.RENDERING_SHARED, root=0)
+    lines = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    (summary,) = [line for line in lines if line["event"] == "datasets_recipes_normalised"]
+    assert summary["frozen_recipes"] == 1
+
+
 def _legacy_and_canonical(stores: Stores, legacy: str) -> tuple[dict[str, Any], dict[str, Any]]:
     """A route-stored canonical row and the body a writer from before the canonical form
     sends for its frame: `anchorless`, a rolling tree naming no anchor roots,
     `inner-anchored`, a derived root's anchors on its node and roots numbered there, out of
-    the route's walk order, or `doubled-anchors`, the canonical form at version 2 with its top
-    anchor roots naming its first root twice."""
+    the route's walk order, or `apart`, the canonical form with its anchors hoisted and the
+    roots of one record two request roots read kept apart, as the route stored it before it
+    merged them, so the hoist ran before the merge, or `copy-anchored`, a tree reading one
+    root on its own and again under a rolling path, stored apart with only the copy the
+    rolling path reads anchored (`_copy_anchored`), or `doubled-anchors`, the canonical form
+    at version 2 with its top anchor roots naming its first root twice, as the route stored a
+    request stating that anchor root twice before it named each merged root once."""
     if legacy == "anchorless":
         canonical = _routed(stores, {"tree": _RANKED})
         body = {key: value for key, value in canonical["recipe"].items() if key not in _HASHES}
@@ -3271,6 +3520,11 @@ def _legacy_and_canonical(stores: Stores, legacy: str) -> tuple[dict[str, Any], 
         normal, key = _hashes(body)
         return canonical, {**body, "normal_form_hash": normal, "replay_key": key}
     _hold_aid(stores)
+    if legacy == "copy-anchored":
+        canonical = _routed(stores, {"tree": _COPY_ANCHORED})
+        body = _copy_anchored({k: v for k, v in canonical["recipe"].items() if k not in _HASHES})
+        normal, key = _hashes(body)
+        return canonical, {**body, "normal_form_hash": normal, "replay_key": key}
     canonical = _routed_after(stores, _ROUTE_WRITES["stated-anchors-over-derived"])
     if legacy == "doubled-anchors":
         body = copy.deepcopy({k: v for k, v in canonical["recipe"].items() if k not in _HASHES})
@@ -3278,12 +3532,19 @@ def _legacy_and_canonical(stores: Stores, legacy: str) -> tuple[dict[str, Any], 
         body["tree"]["anchor_roots"] = [first, first, *others]
         normal, key = _hashes(body)
         return canonical, {**body, "normal_form_hash": normal, "replay_key": key}
+    if legacy == "apart":
+        body = _apart({k: v for k, v in canonical["recipe"].items() if k not in _HASHES})
+        assert recipe_store.form_faults(body) == []
+        normal, key = _hashes(body)
+        return canonical, {**body, "normal_form_hash": normal, "replay_key": key}
     body = _inner_anchored(canonical, [0, 2])
     assert body["roots"] != canonical["recipe"]["roots"]
     return canonical, body
 
 
-@pytest.mark.parametrize("legacy", ["anchorless", "inner-anchored", "doubled-anchors"])
+@pytest.mark.parametrize(
+    "legacy", ["anchorless", "inner-anchored", "apart", "copy-anchored", "doubled-anchors"]
+)
 @pytest.mark.parametrize("stored_form", ["canonical", "legacy"])
 def test_a_legacy_and_a_canonical_write_of_one_recipe_meet_in_either_order(
     legacy: str, stored_form: str

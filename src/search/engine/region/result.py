@@ -368,7 +368,9 @@ class RegionResult:
     # each producer of one, `phase_answer._assemble_definite_answer` and
     # `candidate_collapse._assemble_definite`, includes from the check it makes before the
     # answer launches anything, and which `pipeline._with_scope_choices` states as
-    # `scope_choices`. None on every other result and door.
+    # `scope_choices`, and the merged scope a same-shape merge decides
+    # (`same_shape._collapse_group`), from which its folded parts build their
+    # `stated_choice_not_applied` warnings. None on every other result and door.
     scope_decision: ScopeDecision | None = None
     # The assumptions each reading of a dataset resubmit candidates entry echoed back
     # (`ResubmitCandidate.assumptions`), keyed by the rebuilt reading's spec_id. Its

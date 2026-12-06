@@ -327,6 +327,9 @@ WARNING_CODES: frozenset[str] = frozenset(
         # A fresh DAC2a part with no provider axis reads total ODA where the bilateral
         # default could not apply (region/codes.py).
         "bilateral_reading_unavailable",
+        # A fresh part leaves out a scope choice the request's words state, which the data
+        # cannot serve there (region/codes.py).
+        "stated_choice_not_applied",
         # A replayed selection collapsed to one definite candidate.
         "candidates_collapsed_definite",
         # A replayed selection has no surviving candidates.

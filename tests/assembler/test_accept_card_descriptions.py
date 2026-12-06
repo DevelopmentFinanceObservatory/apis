@@ -1162,11 +1162,14 @@ def _top_donor_card(
     donors: Sequence[str] | str | None = None,
     member: str = "table",
     window: Mapping[str, object],
+    vocabulary: Vocabulary | None = None,
+    input_records: Sequence[DescriptionRecord] = (),
 ) -> WriteReply:
     """A `member` card, by default a table, naming `donors`, one donor or a list, by default
     every donor of `top_donors`, over `window`, from a frame holding each year's top donor to
     Kenya in `years`, by default every year, computed by `steps` after its retrieve, or with
-    no description record when `steps` is `None`."""
+    no description record when `steps` is `None`, in the words of `vocabulary`, by default
+    `_vocabulary()`, with the records of its inputs `input_records`."""
     frame = _described(
         build_resolved_frame(
             frame_ref=_TOP_DONOR_FRAME,
@@ -1188,7 +1191,7 @@ def _top_donor_card(
         ),
         None if steps is None else computed_record(frame_ref=_TOP_DONOR_FRAME, steps=steps),
     )
-    frame_store.put(resolved_frame=frame)
+    frame_store.put(resolved_frame=dataclasses.replace(frame, input_records=input_records))
     return _write(
         _intent(
             frame,
@@ -1201,7 +1204,7 @@ def _top_donor_card(
             },
             window=window,
         ),
-        vocabulary=_vocabulary(),
+        vocabulary=vocabulary or _vocabulary(),
         frame_store=frame_store,
         revision_store=revision_store,
         release_registry=release_registry,
@@ -1358,6 +1361,61 @@ def test_a_table_over_a_per_period_top_one_lists_the_donors_each_year_kept(
         window={"start": "2018", "end": "2022"},
     )
     assert _table_cells(created.resolved_payload) == cells
+
+
+def _malaria_input() -> DescriptionRecord:
+    """The held record of the malaria version a top-donor frame was computed from."""
+    return _record(_frame())
+
+
+@pytest.mark.parametrize(
+    ("steps", "lead"),
+    [
+        pytest.param(
+            [],
+            "Malaria grant disbursements for International Development Association stood at"
+            " US$939 million in 2022; 1 of 2 series reports 2022.",
+            id="retrieve-only",
+        ),
+        pytest.param([_TOP_ONE], None, id="a-top-donor-each-year-sums"),
+        pytest.param(
+            [
+                {
+                    **_TOP_ONE,
+                    "params": {
+                        k: v
+                        for k, v in _TOP_ONE["params"].items()
+                        if k not in ("limit", "aggregation")
+                    },
+                }
+            ],
+            None,
+            id="rank-positions",
+        ),
+        pytest.param([_TOP_ONE, _two_sided("join", left="s1", right="s2")], None, id="a-join"),
+    ],
+)
+def test_a_computed_card_leads_only_with_stored_values(
+    frame_store, revision_store, release_registry, steps, lead
+):
+    """A card drawn from a computed version that retrieves its one input as stored leads as
+    a dataset card does, naming the measure of the version it retrieves.
+    The lead follows filters and per-period ranks with a limit after the retrieve; steps that
+    sum, rank by position or join leave it a gap."""
+    created = _top_donor_card(
+        frame_store,
+        revision_store,
+        release_registry,
+        steps=steps,
+        member="line_chart",
+        window={"start": "2018", "end": "2022"},
+        vocabulary=_vocabulary(measure="Malaria grant disbursements"),
+        input_records=(_malaria_input(),),
+    )
+    description = _description(created.resolved_payload)
+
+    assert description["lead"] == lead
+    assert ("lead" in description["gaps"]) is (lead is None)
 
 
 def test_a_table_over_a_per_period_top_one_describes_only_the_donors_it_lists(

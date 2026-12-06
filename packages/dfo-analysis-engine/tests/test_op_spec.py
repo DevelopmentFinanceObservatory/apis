@@ -3,12 +3,13 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import get_args
 
 import pytest
 from dfo_frame_grammar import ANCHOR_RULE
 from dfo_frame_grammar.grammar import ComposedUnit, StatVarPart, UnitRequest
-from pydantic import ValidationError
+from pydantic import BaseModel, ValidationError
 
 from dfo_analysis_engine.calls import build_op_spec
 from dfo_analysis_engine.frame_ref import FrameRef
@@ -19,13 +20,19 @@ from dfo_analysis_engine.op_spec import (
     CategoryMatchPredicate,
     CompareOpSpec,
     FilterOpSpec,
+    FilterOpSpecRequest,
     GrowthOpSpec,
+    GrowthOpSpecRequest,
     JoinOpSpec,
     OpSpecAdapter,
+    OpSpecRequestAdapter,
     OrderedThresholdPredicate,
+    OrderedThresholdPredicateRequest,
     PlaceLevelPredicate,
     QuotientOfOpSpec,
     RankOpSpec,
+    RankOpSpecRequest,
+    RelativeYear,
     RollingRef,
     ShareOfOpSpec,
     Verb,
@@ -789,3 +796,196 @@ def test_a_malformed_on_list_refuses_op_spec_invalid(on: list[object]) -> None:
         build_op_spec({"verb": "sum_of", "frame_ref": SNAPSHOT_REF, "on": on})
 
     assert caught.value.refusal.code is RefusalCode.OP_SPEC_INVALID
+
+
+# Relative years ---------------------------------------------------------------
+
+RELATIVE = {"anchor": "latest", "offset": 0}
+
+
+def _relative(offset: int) -> dict[str, object]:
+    return {**RELATIVE, "offset": offset}
+
+
+def test_a_requests_window_bounds_and_period_threshold_take_a_relative_year() -> None:
+    assert _growth_of(_relative(-5), RELATIVE).window_start == RelativeYear(
+        anchor="latest", offset=-5
+    )
+    assert _growth_of("2019", RELATIVE).window_end == RelativeYear(anchor="latest", offset=0)
+    assert _rank_request(window_start=RELATIVE, window_end=RELATIVE).window_end is not None
+    assert isinstance(
+        _filter_request(_threshold(value=_relative(-1))).predicates[0].value, RelativeYear
+    )
+
+
+@pytest.mark.parametrize(
+    ("verb", "parameters", "at", "place"),
+    [
+        pytest.param(
+            "growth",
+            {"window_start": RELATIVE, "window_end": "2024"},
+            ("growth", "window_start"),
+            "window_start",
+            id="growth-bound",
+        ),
+        pytest.param(
+            "rank",
+            {"rank_by": ["reporter"], "window_start": "2020", "window_end": RELATIVE},
+            ("rank", "window_end"),
+            "window_end",
+            id="rank-bound",
+        ),
+        pytest.param(
+            "filter",
+            {"predicates": [_threshold(value=RELATIVE)]},
+            ("filter", "predicates", 0, "ordered_threshold", "value"),
+            "the time_period threshold",
+            id="filter-threshold",
+        ),
+    ],
+)
+def test_an_executable_op_spec_holds_no_relative_year(
+    verb: str, parameters: dict[str, object], at: tuple[object, ...], place: str
+) -> None:
+    stated = {"verb": verb, "frame_ref": SNAPSHOT_REF, **parameters}
+
+    with pytest.raises(ValidationError) as raised:
+        OpSpecAdapter.validate_python(stated)
+    with pytest.raises(AnalysisRefused) as refused:
+        build_op_spec(stated)
+
+    assert {error["loc"][: len(at)] for error in raised.value.errors()} == {at}
+    assert refused.value.refusal.code is RefusalCode.OP_SPEC_INVALID
+    assert refused.value.refusal.fix == {
+        "detail": f"{place} is a relative year, which only the analysis door fills from the "
+        "latest period"
+    }
+    assert OpSpecRequestAdapter.validate_python(stated).verb == verb
+
+
+_GROWTH_FIELDS = (
+    "frame_ref",
+    "verb",
+    "window_start",
+    "window_end",
+    "entity_by",
+    "unit",
+    "change",
+    "rolling",
+)
+_RANK_FIELDS = (
+    "frame_ref",
+    "verb",
+    "rank_by",
+    "aggregation",
+    "window_start",
+    "window_end",
+    "unit",
+    "ascending",
+    "per_period",
+    "limit",
+    "rolling",
+    "partition_by",
+    "allow_sparse_breakdowns",
+)
+_FILTER_FIELDS = ("frame_ref", "verb", "predicates", "rolling")
+_THRESHOLD_FIELDS = ("kind", "column", "op", "value", "rolling")
+
+
+@pytest.mark.parametrize(
+    ("model", "fields"),
+    [
+        (GrowthOpSpec, _GROWTH_FIELDS),
+        (GrowthOpSpecRequest, _GROWTH_FIELDS),
+        (RankOpSpec, _RANK_FIELDS),
+        (RankOpSpecRequest, _RANK_FIELDS),
+        (FilterOpSpec, _FILTER_FIELDS),
+        (FilterOpSpecRequest, _FILTER_FIELDS),
+        (OrderedThresholdPredicate, _THRESHOLD_FIELDS),
+        (OrderedThresholdPredicateRequest, _THRESHOLD_FIELDS),
+    ],
+    ids=lambda value: value.__name__ if isinstance(value, type) else None,
+)
+def test_both_op_spec_families_keep_one_field_order(
+    model: type[BaseModel], fields: tuple[str, ...]
+) -> None:
+    """Field order sets the order of a multi-field refusal's detail lines, of a dump's
+    keys, and of a listed schema's properties."""
+    assert tuple(model.model_fields) == fields
+
+
+def _growth_of(start: object, end: object, **fields: object) -> GrowthOpSpecRequest:
+    return GrowthOpSpecRequest.model_validate(
+        {"frame_ref": SNAPSHOT_REF, "window_start": start, "window_end": end, **fields}
+    )
+
+
+def _rank_request(**fields: object) -> RankOpSpecRequest:
+    return RankOpSpecRequest(frame_ref=SNAPSHOT_REF, rank_by=("reporter",), **fields)
+
+
+def _filter_request(*predicates: dict[str, object], **fields: object) -> FilterOpSpecRequest:
+    return FilterOpSpecRequest(frame_ref=SNAPSHOT_REF, predicates=predicates, **fields)
+
+
+@pytest.mark.parametrize(
+    "build",
+    [
+        pytest.param(lambda: _growth_of(RELATIVE, _relative(-1)), id="growth-reversed-offsets"),
+        pytest.param(lambda: _growth_of(RELATIVE, RELATIVE), id="growth-one-year"),
+        pytest.param(
+            lambda: _rank_request(window_start=RELATIVE, window_end=_relative(-1)),
+            id="rank-reversed",
+        ),
+        pytest.param(
+            lambda: _growth_of("2019", RELATIVE, rolling=_rolling(window_end=LATEST)),
+            id="overlay-on-a-relative-bound",
+        ),
+        pytest.param(
+            lambda: _growth_of(_relative(-1), {**RELATIVE, "rule": "half1"}), id="rule-stated"
+        ),
+        pytest.param(lambda: _growth_of(_relative(-1), _relative(1)), id="forward"),
+        pytest.param(
+            lambda: _filter_request(_threshold(column="value", value=RELATIVE)),
+            id="threshold-off-time",
+        ),
+    ],
+)
+def test_a_relative_year_out_of_place_or_order_is_refused(build: Callable[[], object]) -> None:
+    with pytest.raises(ValidationError):
+        build()
+
+
+def test_a_relative_threshold_beside_rolling_is_refused_as_already_following_the_latest() -> None:
+    with pytest.raises(ValidationError) as raised:
+        _filter_request(_threshold(value=RELATIVE, rolling=LATEST), rolling=_rolling())
+
+    assert [(error["type"], error["loc"]) for error in raised.value.errors()] == [
+        ("value_error", ("predicates", 0, "ordered_threshold"))
+    ]
+
+
+def test_a_relative_year_lifts_into_the_rolling_reference_of_the_frame_grammars_rule() -> None:
+    assert RelativeYear(anchor="latest", offset=-4).as_rolling_ref() == RollingRef(
+        anchor="latest", offset=-4, rule=ANCHOR_RULE
+    )
+
+
+def test_a_window_bound_lists_a_relative_year_as_the_model_reads_one() -> None:
+    schema = GrowthOpSpecRequest.model_json_schema()
+    (relative,) = [
+        branch for branch in schema["properties"]["window_start"]["anyOf"] if "properties" in branch
+    ]
+    offset = relative["properties"]["offset"]
+
+    assert relative["required"] == ["anchor", "offset"]
+    assert relative["additionalProperties"] is False
+    assert relative["properties"]["anchor"] == {"const": "latest", "type": "string"}
+    assert (offset["type"], offset["minimum"], offset["maximum"]) == (
+        "integer",
+        MIN_ROLLING_OFFSET,
+        0,
+    )
+    assert offset["description"] == RelativeYear.model_fields["offset"].description
+    # A verb called alone refuses a relative year, so the listing says where it is taken.
+    assert relative["description"]

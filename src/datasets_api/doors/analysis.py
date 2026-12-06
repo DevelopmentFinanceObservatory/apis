@@ -273,6 +273,7 @@ from datasets_api.timings import PhaseTimings, door_call, phase
 from datasets_api.version import DATASETS_CAPABILITY_VERSION
 from dfo_analysis_engine.refusal import AnalysisRefused, RefusalCode, RetryMode
 from dfo_analysis_engine.refusal import Refusal as EngineRefusal
+from dfo_analysis_engine.result import StatVarsSummed
 from dfo_platform import ProblemSpec
 from dfo_platform.caller import CallerHeaderInvalid, CallerUnresolved, resolve_caller
 from dfo_platform.cloud_logging import JSON_FIELDS_ATTR
@@ -318,17 +319,6 @@ class CallerOverShare(Refusal):
             f"this caller already has {share} analysis requests {stage} on this instance, its "
             "share; retry once one of them ends"
         )
-
-
-class StatVarsSummed(BaseModel):
-    """A root whose groupby summed its StatVars into one series, the version it summed into
-    and how many StatVars with data it summed (its `sum_variables` step's `summed.count`)."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    spec_id: str
-    content_version: str
-    count: int = Field(ge=2)
 
 
 class RootVersion(BaseModel):

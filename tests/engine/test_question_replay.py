@@ -20,10 +20,13 @@ import pytest
 from pydantic import ValidationError
 
 from entity_resolution.shared import shared_memberships
-from search.engine.entry import dataset_entries
+from search.engine.asked import QuestionInputs, asked_question
+from search.engine.entry import dataset_entries, dataset_resubmit
 from search.engine.errors import EngineInputError
+from search.engine.region import resubmit_promote
 from search.engine.region.codes import SLOT_DEFAULTED
 from search.models import (
+    MAX_ASKED_NAMES,
     AskedReading,
     AskedSet,
     DatasetResubmitInput,
@@ -319,12 +322,13 @@ def test_a_posted_set_states_what_the_graph_confirms_of_it(
 def test_a_click_keeps_every_other_parts_departures(monkeypatch: pytest.MonkeyPatch):
     """ "ODA to Ethiopia" and "ODA from France to Ethiopia", Ethiopia named without a
     direction in the second, in 2021. A click on any row of either part leaves the other
-    part's departures as they were: the donors read whole with no donor named, and
-    Ethiopia read as the recipient because the part names the provider."""
+    part's departures as they were: the donors read whole with no donor named, which on ODA
+    are the official donors, and Ethiopia read as the recipient because the part names the
+    provider."""
     world._coverage(monkeypatch)
     first = _ask(_oda(world._TO_ETHIOPIA), _oda(_UNDIRECTED_ETHIOPIA, world._FROM_FRANCE))
     assert [[d[0] for d in _departures(part)] for part in first] == [
-        ["whole_total_read"],
+        ["whole_total_read", "official_donors_read"],
         ["direction_inferred"],
     ]
 
@@ -423,7 +427,11 @@ def _in_2020(entry: ResubmitIdentityEntry) -> ResubmitIdentityEntry:
 @pytest.mark.parametrize(
     ("edit", "stated"),
     [
-        pytest.param(_in_2020, ["whole_total_read:inferred", "direction_inferred"], id="date"),
+        pytest.param(
+            _in_2020,
+            ["whole_total_read:inferred", "official_donors_read", "direction_inferred"],
+            id="date",
+        ),
         pytest.param(
             lambda entry: _with_entities(entry, origin=[world._FRA]),
             ["direction_inferred"],
@@ -431,12 +439,12 @@ def _in_2020(entry: ResubmitIdentityEntry) -> ResubmitIdentityEntry:
         ),
         pytest.param(
             lambda entry: _with_entities(entry, destination=[world._DEU]),
-            ["whole_total_read:inferred"],
+            ["whole_total_read:inferred", "official_donors_read"],
             id="place-replaced",
         ),
         pytest.param(
             _recorded_on_the_crs,
-            ["whole_total_read:inferred", "direction_inferred"],
+            ["whole_total_read:inferred", "official_donors_read", "direction_inferred"],
             id="measure-edit-from-another-dataset",
         ),
     ],
@@ -449,7 +457,8 @@ def test_an_edit_states_what_the_question_still_says_of_the_edited_identity(
     """ "ODA in Ethiopia in 2021" reads the official donors' total with no donor named and
     Ethiopia as the recipient. An edit of its entry, which carries no origin, keeps both
     on a date edit, keeps the direction when a donor is named, and drops the direction
-    when the place is replaced, where the donors are still read whole with none named. An
+    when the place is replaced, where the donors are still read whole with none named, the
+    official donors on ODA (`official_donors_read`). An
     entry whose record was made against another dataset, a measure edit from a CRS answer
     reading no side whole, compares no totals, so the donors read whole on DAC2a state that
     none was named."""
@@ -469,6 +478,9 @@ def test_an_edit_states_what_the_question_still_says_of_the_edited_identity(
 
 
 _DAC = "groups/OECD.DAC"
+_DAC_TOTAL_READING = AskedReading(
+    reading="total", ref=_DAC, total="DACCountriesTotal", group_id=_DAC
+)
 
 
 def _dac_coverage(monkeypatch: pytest.MonkeyPatch) -> tuple[str, ...]:
@@ -509,6 +521,10 @@ def test_a_group_read_another_way_after_an_edit_states_the_questions_words(
         "DAC countries",
         "DACCountriesTotal",
     )
+    assert first.asked is not None and first.asked.question is not None
+    readings = first.asked.question.entity_readings
+    assert readings is not None
+    assert readings["DAC countries"] == _DAC_TOTAL_READING
 
     entry = first.entry
     edited = entry.model_copy(
@@ -535,29 +551,55 @@ def test_a_group_read_another_way_after_an_edit_states_the_questions_words(
     assert [(code, asked) for code, _, asked, _, _ in _departures(part)] == [
         ("group_read_as_members", "DAC")
     ]
+    # The edit binds the members, and the record still states what each label names.
+    assert part.asked is not None and part.asked.question is not None
+    assert part.asked.question.entity_readings == readings
 
 
-_DAC_TOTAL_READING = {
-    "reading": "total",
-    "ref": _DAC,
-    "total": "DACCountriesTotal",
-    "group_id": _DAC,
-}
-
-
-def _dac_entry_stating_readings(
-    monkeypatch: pytest.MonkeyPatch, readings: dict[str, Any]
-) -> tuple[ResubmitIdentityEntry, ResubmitIdentityEntry]:
-    """The entry of "ODA from DAC to Ethiopia", and the same entry as a client posts it
-    with `readings` in its question record, as an entry a later revision saved does."""
+def _dac_first_answer(monkeypatch: pytest.MonkeyPatch) -> DefinitePart:
+    """ "ODA from DAC to Ethiopia", answered with the DAC countries' total."""
     _dac_coverage(monkeypatch)
     (first,) = _ask(_oda({"role": "from", "text": "DAC"}, world._TO_ETHIOPIA))
     assert isinstance(first, DefinitePart)
+    return first
+
+
+def test_a_reading_under_a_label_the_record_holds_no_words_for_refuses(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """An entry whose question record states a reading under a label its entity_words
+    lacks refuses at that reading, as invalid input and before any read."""
+    first = _dac_first_answer(monkeypatch)
     entry = first.entry
     assert isinstance(entry, ResubmitIdentityEntry)
-    wire = entry.model_dump(mode="json", by_alias=True, exclude_none=True)
-    wire["asked"]["question"]["entity_readings"] = readings
-    return entry, ResubmitIdentityEntry.model_validate(wire)
+    assert entry.asked is not None and entry.asked.question is not None
+    question = entry.asked.question
+    assert "DAC/members" not in question.entity_words
+    forged = entry.model_copy(
+        update={
+            "asked": entry.asked.model_copy(
+                update={
+                    "question": question.model_copy(
+                        update={
+                            "entity_readings": {
+                                **(question.entity_readings or {}),
+                                "DAC/members": _DAC_TOTAL_READING,
+                            }
+                        }
+                    )
+                }
+            )
+        }
+    )
+
+    with pytest.raises(EngineInputError) as refused:
+        _post([forged])
+
+    assert (refused.value.status, refused.value.code, refused.value.pointer) == (
+        422,
+        "request_invalid",
+        "/input/entries/0/asked/question/entity_readings/DAC~1members",
+    )
 
 
 def _post_dac(entry: ResubmitIdentityEntry) -> Part:
@@ -571,45 +613,6 @@ def _post_dac(entry: ResubmitIdentityEntry) -> Part:
         sdmx=FakeSdmxClient(observations={}, availability={}),
     ).parts
     return part
-
-
-def test_a_posted_reading_is_accepted_and_stated_back(monkeypatch: pytest.MonkeyPatch):
-    """An entry whose question record states the reading each label names (a share saved
-    on a later revision) answers as the entry without it, and the answer states the
-    posted readings back."""
-    plain, stated = _dac_entry_stating_readings(monkeypatch, {"DAC countries": _DAC_TOTAL_READING})
-
-    without = _post_dac(plain)
-    with_readings = _post_dac(stated)
-
-    assert isinstance(with_readings, DefinitePart)
-    assert _departures(with_readings) == _departures(without)
-    assert with_readings.asked is not None and with_readings.asked.question is not None
-    stated_back = with_readings.asked.question.entity_readings
-    assert stated_back is not None
-    assert {
-        label: reading.model_dump(mode="json", exclude_none=True)
-        for label, reading in stated_back.items()
-    } == {"DAC countries": _DAC_TOTAL_READING}
-
-
-def test_a_reading_under_a_label_the_record_holds_no_words_for_refuses(
-    monkeypatch: pytest.MonkeyPatch,
-):
-    """An entry whose question record states a reading under a label its entity_words
-    lacks refuses at that reading, as invalid input and before any read."""
-    _, forged = _dac_entry_stating_readings(monkeypatch, {"DAC/members": _DAC_TOTAL_READING})
-    assert forged.asked is not None and forged.asked.question is not None
-    assert "DAC/members" not in forged.asked.question.entity_words
-
-    with pytest.raises(EngineInputError) as refused:
-        _post_dac(forged)
-
-    assert (refused.value.status, refused.value.code, refused.value.pointer) == (
-        422,
-        "request_invalid",
-        "/input/entries/0/asked/question/entity_readings/DAC~1members",
-    )
 
 
 _STATED_BILATERAL = {
@@ -636,9 +639,9 @@ def _dac_entry_stating_scope(
 
 
 def test_a_posted_stated_scope_is_accepted_and_carried_back(monkeypatch: pytest.MonkeyPatch):
-    """An entry whose question record holds the scope entries its question stated (a share
-    saved on a later revision) answers as the entry without them, and the rebuilt part's
-    record carries them back."""
+    """An entry whose question record holds a stated entry the answer serves, the bilateral
+    scope, answers as the entry without it and states no warning, and the rebuilt part's
+    record carries it back."""
     plain, wire = _dac_entry_stating_scope(monkeypatch, [_STATED_BILATERAL])
     assert plain.asked is not None and plain.asked.question is not None
     assert plain.asked.question.stated_scope is None
@@ -694,6 +697,82 @@ def test_a_malformed_stated_scope_is_refused(
     assert {error["loc"][:3] for error in refused.value.errors()} == {
         ("asked", "question", "stated_scope")
     }
+
+
+def test_a_record_keeps_a_reading_only_beside_its_labels_words(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """A question record keeps the words of at most MAX_ASKED_NAMES labels, the answer's
+    own groups first, and a reading only for a label whose words it keeps, so every label
+    with a reading has words and a label past the bound loses both."""
+    first = _dac_first_answer(monkeypatch)
+    extra = [f"label {i}" for i in range(MAX_ASKED_NAMES)]
+    words = {**dict.fromkeys(extra, "DAC"), "DAC countries": "DAC", "all donors": "all"}
+    readings = dict.fromkeys((*extra, "DAC countries"), _DAC_TOTAL_READING)
+
+    recorded = asked_question(
+        first.spec, QuestionInputs(entity_words=words, entity_readings=readings)
+    )
+
+    kept = [*recorded.entity_words]
+    assert kept == ["DAC countries", *extra[: MAX_ASKED_NAMES - 1]]
+    assert recorded.entity_readings == dict.fromkeys(kept, _DAC_TOTAL_READING)
+
+
+def test_a_resubmit_states_no_reading_its_own_pass_built(monkeypatch: pytest.MonkeyPatch):
+    """A resubmit posts no words for any label, so the region its pass answers holds no
+    reading before the record restores one (`asked.restored_question`), even where a phase
+    built one."""
+    members = _dac_coverage(monkeypatch)
+    (first,) = _ask(_oda({"role": "from", "text": "DAC"}, world._TO_ETHIOPIA))
+    entry = first.entry
+    assert isinstance(entry, ResubmitIdentityEntry)
+
+    def reading(phase: Callable[..., Any]) -> Callable[..., Any]:
+        def run(state):
+            result = phase(state)
+            if result is None:
+                return None
+            return dataclasses.replace(
+                result, entity_readings={"DAC countries": _DAC_TOTAL_READING}
+            )
+
+        return run
+
+    monkeypatch.setattr(
+        resubmit_promote,
+        "_PROMOTE_PHASES",
+        tuple(reading(p) for p in resubmit_promote._PROMOTE_PHASES),
+    )
+    restored = dataset_resubmit.restored_question
+    seen: list[dict[str, AskedReading]] = []
+
+    def spy(region, asked, *, compare):
+        seen.append(dict(region.entity_readings))
+        return restored(region, asked, compare=compare)
+
+    monkeypatch.setattr(dataset_resubmit, "restored_question", spy)
+    edited = entry.model_copy(
+        update={
+            "asked": None,
+            "identity": entry.identity.model_copy(
+                update={"entities": {**entry.identity.entities, "origin": sorted(members)}}
+            ),
+            "entity_groups": {"origin": EntityGroup(label="DAC countries", group_id=_DAC)},
+        }
+    )
+    graph = world._graph()
+    graph._nodes.update({dcid: {"label": dcid, "type": "Country"} for dcid in members})
+
+    (part,) = offline_resolve(
+        ResolveRequest(input=DatasetResubmitInput(entries=[edited])),
+        graph=graph,
+        llm=world._ScriptedLLM(world._VARIABLE),
+        sdmx=FakeSdmxClient(observations={}, availability={}),
+    ).parts
+
+    assert isinstance(part, DefinitePart), part
+    assert seen == [{}]
 
 
 def test_a_bare_identity_post_records_no_question(monkeypatch: pytest.MonkeyPatch):
@@ -786,11 +865,13 @@ def test_a_folded_parts_entry_states_what_the_folded_part_stated(
 def test_a_candidates_set_rebuilt_from_entries_with_no_question_record_holds_no_words():
     """A rebuilt candidates set whose readings restored no question words, as from an entry
     issued before the record existed, holds none (`RegionResult.entity_words` None), so its
-    departures carry no question words, as such a set did."""
+    departures carry no question words, as such a set did. It states no reading of a label
+    either, whatever reading a survivor's pass built."""
     readings = [
         dataclasses.replace(
             _role_bound_region(dcid, origin_dcids=frozenset({"country/FRA"}), earliest_index=0),
             entity_words=None,
+            entity_readings={"DAC countries": _DAC_TOTAL_READING},
         )
         for dcid in ("country/KEN", "country/UGA")
     ]
@@ -811,17 +892,12 @@ def test_a_candidates_set_rebuilt_from_entries_with_no_question_record_holds_no_
 
     assert region.status == "candidates"
     assert region.entity_words is None
+    assert region.entity_readings == {}
 
 
 def test_a_set_takes_a_labels_reading_from_the_survivor_that_supplied_its_words():
     """Two survivors posting one label with different words state the later survivor's
     words and its reading, which is none where it posted none, not the earlier survivor's."""
-    reading = AskedReading(
-        reading="total",
-        ref="groups/OECD.DAC",
-        total="DACCountriesTotal",
-        group_id="groups/OECD.DAC",
-    )
     first, second = (
         dataclasses.replace(
             _role_bound_region(dcid, origin_dcids=frozenset({"country/FRA"}), earliest_index=0),
@@ -829,7 +905,7 @@ def test_a_set_takes_a_labels_reading_from_the_survivor_that_supplied_its_words(
             entity_readings=readings,
         )
         for dcid, words, readings in (
-            ("country/KEN", "the DAC", {"DAC countries": reading}),
+            ("country/KEN", "the DAC", {"DAC countries": _DAC_TOTAL_READING}),
             ("country/UGA", "official donors", {}),
         )
     )
@@ -839,10 +915,10 @@ def test_a_set_takes_a_labels_reading_from_the_survivor_that_supplied_its_words(
         truncated=False,
         candidates=[
             ResubmitCandidate(
-                identity=r.spec.definition.identity,
-                entity_groups=r.spec.resolved.entity_groups,
+                identity=reading.spec.definition.identity,
+                entity_groups=reading.spec.resolved.entity_groups,
             )
-            for r in (first, second)
+            for reading in (first, second)
         ],
     )
 

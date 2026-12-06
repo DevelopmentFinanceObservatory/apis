@@ -14,7 +14,7 @@ from pydantic import (
 from dfo_platform.roles import FlowAccount
 
 from .base import StrictModel
-from .coverage import Coverage, Headline, HeldBack
+from .coverage import Coverage, Headline, HeldBack, YearsWithData
 from .definition import SpecDefinition
 from .entity import EntityGroup, ResolvedEntity, _is_none
 from .grammar import DataCommonsRef, GraphRef, SentenceToken, Shape, Slot, SourceRef, TimeWindow
@@ -738,6 +738,26 @@ class ResolvedSpec(StrictModel):
             "exact latest-year summary for a role-bearing answer (see Headline); "
             "None for a non-role-bearing Spec, which coverage above already answers exactly "
             "or approximately enough that no separate latest-year summary is computed"
+        ),
+    )
+    years_with_data: YearsWithData | None = Field(
+        default=None,
+        exclude_if=_is_none,
+        description=(
+            "the first and last year the answer's series hold data, and, when gaps_known is "
+            "true, the years between them that none holds, whatever window the request named: a year is stated when a read "
+            "of the answer under a window of that year alone counts a row. The years are those "
+            "of the plan the answer builds with its window removed and no opt-in, so under "
+            "latest a series whose data ended long ago sets start_year although the answer "
+            "serves only its newest year. They leave out partly reported and projected years "
+            "and, under a unit request, years the conversion or its exchange rates leave out "
+            "(see YearsWithData). A resubmit with another window elects again unless the "
+            "identity binds its provenance, measurementMethod and unit facets. Absent for a "
+            "composite answer, an answer with no read plan or one read in the years a composite "
+            "serves, a unit request whose conversion or exchange rates cannot be read in "
+            "memory, a role-bearing answer with no coverage artifact or one lacking a served "
+            "StatVar, a standard answer whose facets leave a first or last date unknown, and an "
+            "answer whose series hold no year"
         ),
     )
     download: DownloadFacts | None = Field(

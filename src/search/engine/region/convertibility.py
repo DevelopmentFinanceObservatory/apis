@@ -40,8 +40,6 @@ from materialise.recipes import (
     RecipeNotDeclaredError,
     currency_unmapped_error,
     deflator_missing_error,
-    graph_role_for_spec_role,
-    resolve_deflator_role,
     resolve_entity_currencies,
 )
 from search.engine.clients.graph import Facet
@@ -63,6 +61,8 @@ from search.engine.region.facet_probe import FacetPins, facet_pins
 from search.engine.region.facets import FilteredAnswer, plan_answer
 from search.engine.retrieval.download import deflator_omissions
 from search.engine.retrieval.elected_dataset import NO_DATASETS, ElectedDatasets, provenance_axis
+from search.engine.retrieval.rate_years import FacetKey as _FacetKey
+from search.engine.retrieval.rate_years import converted_years, served_keys
 from search.engine.retrieval.read_plan import (
     BulkPlan,
     Omissions,
@@ -75,13 +75,11 @@ from search.engine.retrieval.read_plan import (
     facet_dates,
     plan_window,
     served_dates,
-    served_role_entities,
     serves_nothing,
     year_of,
 )
 from search.engine.unit.conversion import (
     UNDECIDED,
-    ConversionAvailability,
     ConversionPeriod,
     CountedConversion,
     conversion_period,
@@ -525,10 +523,6 @@ def elected_unit_refs(
 
 type UnitCoverageRefusal = RateCoverageGapError | RecipeNotDeclaredError | NonCurrencyUnitError
 
-type _FacetKey = tuple[str | None, str | None]
-"""A served facet's unit and provenance axis value (`elected_dataset.provenance_axis`, the
-declared dataset's id), the two axes a conversion decision reads."""
-
 type _ServedRows = set[ServedBlock]
 """The rows a plan serves under one facet key, as conversion sees them
 (`member_conversion.ServedBlock`)."""
@@ -596,24 +590,24 @@ def _bulk_member_rows(candidates: Sequence[RoleFacetCandidate], years: YearBound
 
 
 def _served_keys(plan: ReadPlan) -> dict[str, dict[_FacetKey, Callable[[], _ServedRows]]]:
-    """Each `StatVar`'s facet keys `plan` serves rows under, in plan order, each with the
-    expansion of those rows (`_ServedRows`), which runs only for a key whose rows convert.
+    """Each `StatVar`'s facet keys `plan` serves rows under (`rate_years.served_keys`), each
+    with the expansion of those rows (`_ServedRows`), which runs only for a key whose rows
+    convert.
 
-    A pair read keys each observation group's served facets. Under `latest`, check only
-    the year of each group's served period (`PairPlan.series_dates`). A bulk
-    read keys its served members under the lead's unit and provenance, which every facet
-    its group's selection serves (`BulkPlan.selected`) and every facet continuing the lead
-    share."""
+    A pair read expands each observation group's served facets under the key. Under
+    `latest`, check only the year of each group's served period (`PairPlan.series_dates`). A
+    bulk read expands each served member's candidates under the lead's key
+    (`_bulk_member_rows`)."""
+    keys = served_keys(plan)
     if isinstance(plan, BulkPlan):
-        best = plan.elected
-        if best is None:
-            return {}
-        key: _FacetKey = (best.unit, provenance_axis(best))
         return {
-            sv: {key: partial(_bulk_member_rows, plan.served_candidates(sv), plan.member_years(sv))}
-            for sv in plan.served_members
+            sv: {
+                key: partial(_bulk_member_rows, plan.served_candidates(sv), plan.member_years(sv))
+                for key in by_key
+            }
+            for sv, by_key in keys.items()
         }
-    by_sv: dict[str, dict[_FacetKey, list[tuple[PlanSeries, Facet, PlanYears]]]] = {}
+    rows: dict[tuple[str, _FacetKey], list[tuple[PlanSeries, Facet, PlanYears]]] = {}
     for series in plan.served:
         years = plan.years
         if years == "latest":
@@ -623,11 +617,12 @@ def _served_keys(plan: ReadPlan) -> dict[str, dict[_FacetKey, Callable[[], _Serv
                 continue
             years = TimeWindow(start_year=latest, end_year=latest)
         for f in series.group:
-            keys = by_sv.setdefault(series.stat_var, {})
-            keys.setdefault((f.unit, provenance_axis(f)), []).append((series, f, years))
+            rows.setdefault((series.stat_var, (f.unit, provenance_axis(f))), []).append(
+                (series, f, years)
+            )
     return {
-        sv: {key: partial(_pair_rows, served) for key, served in keys.items()}
-        for sv, keys in by_sv.items()
+        sv: {key: partial(_pair_rows, rows[sv, key]) for key in by_key}
+        for sv, by_key in keys.items()
     }
 
 
@@ -1166,12 +1161,9 @@ def unit_request_period(
     reads the answer again over the period's window.
 
     The served years run from the first to the last year the plan serves
-    (`read_plan.served_dates`). The years that convert are those
-    `unit.conversion.ConversionAvailability` gives for the rows the elected units convert
-    (`_reads_tables`): from their facets' currencies into the target currency, or into each
-    currency the role's served entities are named by, and at constant prices through each
-    entity the plan serves on the recipe's deflator role, in the request's base year. The
-    offers read the same availability, so a period never starts before a year they state.
+    (`read_plan.served_dates`). The years that convert are those `converted_years` gives for
+    the rows the elected units convert (`_reads_tables`). The offers read the same
+    availability, so a period never starts before a year they state.
 
     None when the plan serves `latest` or no dated year, its facets name no single recipe or
     a unit outside a currency, no catalogue is loaded, the request's base-year terms are
@@ -1180,42 +1172,18 @@ def unit_request_period(
     if catalogue is None or plan is None or plan.years == "latest":
         return None
     served = _served_span(plan)
-    keys = {
-        key
-        for sv, by_key in _served_keys(plan).items()
-        for key in by_key
-        if _reads_tables(facet_selections(elected.get(sv, ()), key))
-    }
-    if not keys:
+    if served is None:
         return None
-    recipes = {catalogue.recipe(provenance) if provenance else None for _unit, provenance in keys}
-    natives = {nominal_currency(unit) for unit, _provenance in keys}
-    recipe = next(iter(recipes)) if len(recipes) == 1 else None
-    if served is None or recipe is None or None in natives:
-        return None
-    tables = catalogue.tables[recipe.recipe_id]
-    deflator_entities: frozenset[str] = frozenset()
-    try:
-        targets = _target_currencies(plan, unit_request, declared_roles, catalogue)
-        if unit_request.prices == "constant":
-            role = resolve_deflator_role(recipe, declared_roles=declared_roles)
-            deflator_entities = served_role_entities(plan, role)
-    except RecipeNotDeclaredError:
-        return None
-    if not targets:
-        return None
-    availability = ConversionAvailability.of(
-        tables,
-        recipe,
-        natives=[code for code in natives if code is not None],
-        deflator_entities=deflator_entities,
-    )
-    converted = availability.converted_years(
+    converted = converted_years(
+        plan,
+        unit_request,
+        lambda sv, key: _reads_tables(facet_selections(elected.get(sv, ()), key)),
         years=frozenset(range(served[0], served[1] + 1)),
-        targets=targets,
-        prices=unit_request.prices,
-        base_year=unit_request.base_year,
+        declared_roles=declared_roles,
+        catalogue=catalogue,
     )
+    if converted is None:
+        return None
     return conversion_period(served=served, converted=converted)
 
 
@@ -1380,25 +1348,3 @@ def _served_span(plan: ReadPlan) -> tuple[int, int] | None:
         return None
     known = [year for year in years if year is not None]
     return min(known), max(known)
-
-
-def _target_currencies(
-    plan: ReadPlan,
-    unit_request: IdentityUnitRequest,
-    declared_roles: tuple[str, ...],
-    catalogue: ConversionCatalogue,
-) -> frozenset[str]:
-    """The currencies `unit_request` converts the plan's rows into: its ISO code, or each
-    national currency of the entities the plan serves on the role it names
-    (`graph_role_for_spec_role`), leaving out an entity no single currency names, whose
-    rows the conversion omits. Raises `RecipeNotDeclaredError` for a role the members do
-    not declare."""
-    currency = unit_request.currency
-    if isinstance(currency, str):
-        return frozenset({currency})
-    role = graph_role_for_spec_role(spec_role=currency.role, declared_roles=declared_roles)
-    return frozenset(
-        code
-        for entity in served_role_entities(plan, role)
-        if (code := catalogue.national_currencies.get(entity)) is not None
-    )

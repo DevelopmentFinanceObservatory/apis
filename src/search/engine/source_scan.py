@@ -550,18 +550,25 @@ def find_organisations(
     """The organisations `query` names that are no source and no entity, in query order,
     each with the measures it qualifies (`_attach`).
 
-    At each word the longest run of whole words the entity pack stores as an
-    organisation's name or alias (`entity_resolution.pack.organisations_named`) is one,
-    then the scan moves past it, where the query writes it as a name
-    (`_names_an_organisation`). A run is passed over where it overlaps a source the read's
-    `requests` name (`find_source_hits`) or an entity's words, lies inside a longer code
-    label, or is a whole measure: "Global Fund" in "Global Fund disbursements to Kenya" is
-    one, "World Bank" in "Ghana debt service to the World Bank" is one where the read
-    requests no World Bank and a source where it does, and "IDA" in the entity "World Bank
-    IDA" is that entity's."""
+    At each word the longest run of whole words the entity pack stores as an organisation's
+    name or alias (`entity_resolution.pack.organisations_named`) is one, where the query
+    writes it as a name (`_names_an_organisation`). The scan then moves past it. A run
+    overlapping an entity's words is no organisation, and the scan moves past the whole
+    run: "Black Sea Trade and Development Bank" yields nothing where "Black Sea" is an
+    entity's. A run overlapping only sources the read's `requests` name
+    (`find_source_hits`) is no organisation either. The longest shorter run at the same word
+    that ends before the first of those sources is one in its place: "Gates Foundation" in
+    "Gates Foundation World Bank grants" where the pack stores a name running into the
+    requested World Bank. With no such run the scan resumes at the first word after those
+    sources, since the words before a requested source qualify it: "World Bank IDA" yields
+    "IDA" where the read requests the World Bank, and nothing where "IDA" or "World Bank
+    IDA" is an entity's. A run is passed over where it lies inside a longer
+    code label or is a whole measure: "Global Fund" in "Global Fund disbursements to Kenya"
+    is one, "World Bank" in "Ghana debt service to the World Bank" is one where the read
+    requests no World Bank and a source where it does."""
     words = _words(query)
     codes = code_spans(query, index) if codes is None else codes
-    taken = [
+    sources = [
         (hit.start, hit.end)
         for hit in find_source_hits(
             query,
@@ -573,7 +580,9 @@ def find_organisations(
             requests=requests,
         )
     ]
-    taken += [span for spans in _entity_occurrences(entity_spans, words).values() for span in spans]
+    entities = [
+        span for spans in _entity_occurrences(entity_spans, words).values() for span in spans
+    ]
     measure_words = [_folded(measure) for measure in measures]
     measure_spans = [next(iter(_occurrences(measure, words)), None) for measure in measures]
     longest = longest_name_words()
@@ -593,14 +602,37 @@ def find_organisations(
             cursor += 1
             continue
         run = words[cursor : cursor + width]
-        cursor += width
         start, end = run[0].start, run[-1].end
+        if any(s < end and start < e for s, e in entities):
+            cursor += width
+            continue
+        overlapped = [(s, e) for s, e in sources if s < end and start < e]
+        if overlapped:
+            first = min(s for s, _ in overlapped)
+            width = next(
+                (
+                    shorter
+                    for shorter in range(width - 1, 0, -1)
+                    if words[cursor + shorter - 1].end <= first
+                    and _names_an_organisation(query, words[cursor : cursor + shorter])
+                ),
+                0,
+            )
+            if not width:
+                cursor = next(
+                    (
+                        i
+                        for i in range(cursor + 1, len(words))
+                        if words[i].start >= max(e for _, e in overlapped)
+                    ),
+                    len(words),
+                )
+                continue
+            run = words[cursor : cursor + width]
+            start, end = run[0].start, run[-1].end
+        cursor += width
         key = tuple(word.folded for word in run)
-        if (
-            any(s < end and start < e for s, e in taken)
-            or _inside_longer(start, end, codes)
-            or key in measure_words
-        ):
+        if _inside_longer(start, end, codes) or key in measure_words:
             continue
         targets = _attach(key, start, end, measure_words, measure_spans)
         found.append(OrganisationMention(start, end, query[start:end], targets))

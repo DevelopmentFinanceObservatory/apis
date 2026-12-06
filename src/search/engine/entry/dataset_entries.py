@@ -158,11 +158,7 @@ def _set_entity_readings(survivors: list[RegionResult]) -> dict[str, AskedReadin
 
 
 def _build_candidates_region(
-    entry: ResubmitCandidatesEntry,
-    promoted: list[RegionResult],
-    *,
-    index: int,
-    coverage: CoverageSnapshot,
+    entry: ResubmitCandidatesEntry, promoted: list[RegionResult], *, index: int
 ) -> RegionResult:
     """Keep definite promotes in posted order, which `gather` preserves.
     No-data and unsupported promotes both drop. Two or more survivors rebuild
@@ -177,8 +173,7 @@ def _build_candidates_region(
     Candidates that rebuild
     to one spec_id keep the first, with its echo, as a first-pass set keeps one reading
     per spec_id. The part is `degraded` when any promote is, survivor or not: an answer built
-    from what remained stands on less when a promote's reads failed. Each survivor states the
-    official donors its dataset reads under `coverage` (`whole_totals.stating_wholes`).
+    from what remained stands on less when a promote's reads failed.
     """
     degraded = any_degraded(promoted)
     echoes = [
@@ -209,7 +204,7 @@ def _build_candidates_region(
         survivors.append(
             restored_question(
                 dataclasses.replace(
-                    stating_wholes(r, coverage.index, {}),
+                    r,
                     assumption_echo=echo,
                     carried_asked=asked,
                     warnings=(*r.warnings, *warned),
@@ -414,7 +409,10 @@ async def resolve_candidates_entry(
     promoted = await _gather_cancelling_siblings(
         _promote_one(j, candidate) for j, candidate in enumerate(entry.candidates)
     )
-    region = _build_candidates_region(entry, promoted, index=index, coverage=coverage)
+    # Each promote states the official donors its dataset reads (`whole_totals.stating_wholes`).
+    region = _build_candidates_region(
+        entry, [stating_wholes(r, coverage.index, {}) for r in promoted], index=index
+    )
     return dataclasses.replace(region, excluded_sources=excluded)
 
 

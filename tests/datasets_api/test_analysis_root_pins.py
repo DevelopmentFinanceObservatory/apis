@@ -1422,7 +1422,8 @@ def test_a_request_marks_an_unserved_recorded_read_once(monkeypatch: pytest.Monk
     """Two Spec roots read from the stored head, posted under two ids of one dataset, find
     the stated sum's recorded version serving neither its frame nor its file, so each renders
     it again at the head's version and marks the recorded read for render ahead
-    (`LiveRootSource._unserved_marked`). The request marks it once."""
+    (`LiveRootSource._unserved_marked`). The request marks it once, and reads the one record
+    both resolve to as one root (`analysis.merged_roots`), which renews no file."""
     rig = _Rig()
     assert rig.run(_SUMMED, group_by=("time_period",)).status_code == 200
     _, file, frame = _recorded_sum(rig, _SUMMED)
@@ -1451,7 +1452,7 @@ def test_a_request_marks_an_unserved_recorded_read_once(monkeypatch: pytest.Monk
 
     assert response.status_code == 200, response.text
     assert marked.count("mark_recorded_read") == 1
-    _renewed_once(marked)
+    assert not [write for write in marked if write.startswith("renewed ")]
 
 
 @pytest.mark.parametrize("request_kind", ["analysis", "anchor"])

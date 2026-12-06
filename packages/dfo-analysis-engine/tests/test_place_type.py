@@ -20,6 +20,7 @@ from dfo_analysis_engine.place_type import (
     at_one_level,
     enrichment_columns,
     enrichment_role,
+    is_type_column,
     levels_of,
     party_roles_on,
 )
@@ -116,6 +117,11 @@ def test_an_enrichment_column_names_the_role_it_describes(column: str, role: str
     assert enrichment_role(column, roles={PLACE_ROLE, *PARTY_ROLES}) == role
     if role is not None:
         assert column in enrichment_columns(role)
+    assert is_type_column(column) == column.endswith("_type")
+
+
+def test_a_bare_suffix_is_no_type_column() -> None:
+    assert not is_type_column("_type")
 
 
 @pytest.mark.parametrize(

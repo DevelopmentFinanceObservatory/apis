@@ -13,7 +13,7 @@ from collections.abc import Callable
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from functools import partial
-from typing import Any
+from typing import Any, cast
 
 import httpx
 import pytest
@@ -31,7 +31,6 @@ from datasets_api import (
     ledger,
     maintenance,
     pricing,
-    recipe_store,
     store_errors,
 )
 from datasets_api import render as render_module
@@ -42,9 +41,12 @@ from datasets_api.analysis import (
     AnalysisBounds,
     AnalysisRequest,
     DatasetRoot,
+    LocatedRoot,
     PlannedRoot,
     ResolvedRoot,
+    RootPin,
     SpecRoot,
+    StoredHead,
     merged_roots,
     plan_roots,
 )
@@ -500,78 +502,91 @@ def test_a_refused_sum_logs_the_root_it_reads_unsummed(caplog: pytest.LogCapture
     }
 
 
-def test_two_request_roots_reading_one_version_stay_two_roots() -> None:
-    """A Spec root and a dataset root naming the version it reads resolve to one record, and
-    stay two roots of the recipe, as two roots the request names apart."""
-    client, _, root = _rig(sole=True)
-    spec_root = {"spec_id": root["spec_id"], "rendering": root["rendering"]}
-    tree = {
+_COLUMNS = ["provenance", "recipient", "recipient_type", "stat_var", "time_period", "unit", "value"]
+_BY_AXIS = ["testAxis", "time_period"]
+
+
+def _rendered(root: dict, **rendering: Any) -> dict:
+    return {**root, "rendering": {"columns": [], **rendering}}
+
+
+def _share(data: dict, other: dict) -> dict:
+    return {
         "verb": "share_of",
         "arguments": {"on": ["recipient"]},
         "inputs": {
-            "data": _aggregate(spec_root, group_by=["recipient", "time_period"]),
-            "other": root,
+            "data": _aggregate(data, group_by=["recipient", "time_period"]),
+            "other": other,
         },
     }
 
-    response = _post(client, tree)
 
+def _stored(client, tree: dict) -> dict:
+    """The derived root naming the frame `tree` stores."""
+    response = _post(client, tree)
     assert response.status_code == 200, response.text
     (member,) = response.json()["ref"]["members"]
-    derived = client.get(
-        f"/api/datasets/derived/{member['spec']['spec_id']}/{member['content_version']}"
-    ).json()
-    assert len(derived["recipe"]["roots"]) == 2
+    return {"spec_id": member["spec"]["spec_id"], "content_version": member["content_version"]}
 
 
-def _one_root_named_once(node: dict) -> dict:
-    """`node` with every root numbered 0."""
-    if "root" in node:
-        return {**node, "root": 0}
-    inputs = {slot: _one_root_named_once(child) for slot, child in node["inputs"].items()}
-    return {**node, "inputs": inputs}
+def _spellings(spelling: str, client, root: dict) -> tuple[dict, dict]:
+    """A tree naming one root frame of `root` in one spelling, and the same tree with one
+    reach of that frame spelled the way `spelling` names."""
+    by_axis = {"by": _BY_AXIS, "op": "sum"}
+    if spelling == "columns_reordered":
+        stated = _rendered(root, columns=_COLUMNS)
+        return _share(stated, stated), _share(_rendered(root, columns=_COLUMNS[::-1]), stated)
+    if spelling == "groupby_by_reordered":
+        stated = _rendered(root, groupby=by_axis)
+        reordered = _rendered(root, groupby={**by_axis, "by": _BY_AXIS[::-1]})
+        return _share(stated, stated), _share(reordered, stated)
+    if spelling == "beside_a_stored_derivative":
+        stated = _rendered(root, groupby=by_axis)
+        derivative = _stored(client, _aggregate(stated, group_by=["recipient", "time_period"]))
+        reordered = _rendered(root, groupby={**by_axis, "by": _BY_AXIS[::-1]})
+        return _share(stated, derivative), _share(reordered, derivative)
+    if spelling == "summed_on_read_beside_a_stated_sum":
+        stated = _rendered(root, groupby=_SUMMED)
+        return _share(stated, stated), _share(_rendered(root), stated)
+    assert spelling == "spec_root_beside_its_version"
+    spec_root = {"spec_id": root["spec_id"], "rendering": {"columns": []}}
+    return _share(_rendered(root), _rendered(root)), _share(spec_root, _rendered(root))
 
 
-def test_a_stored_row_listing_two_request_roots_reading_one_version_once_answers_a_rerun() -> None:
-    """A row storing a Spec root and the dataset root of the version it reads as one root, as
-    a runner that makes roots holding one record one stores it, names the recipe a run of the
-    same tree computes with two roots, so the run answers the stored frame."""
-    client, store, root = _rig(sole=True)
-    spec_root = {"spec_id": root["spec_id"], "rendering": root["rendering"]}
-    tree = {
-        "verb": "share_of",
-        "arguments": {"on": ["recipient"]},
-        "inputs": {
-            "data": _aggregate(spec_root, group_by=["recipient", "time_period"]),
-            "other": root,
-        },
-    }
-    first = _post(client, tree)
-    assert first.status_code == 200, first.text
-    (member,) = first.json()["ref"]["members"]
-    pair = (member["spec"]["spec_id"], member["content_version"])
-    recipe = LiveRecipeStore(store=store).read_recipe(spec_id=pair[0], content_version=pair[1])
-    assert recipe is not None
-    held, again = recipe.body["roots"]
-    assert held == again
-    merged = recipe_store.canonical_recipe(
-        {**recipe.body, "tree": _one_root_named_once(recipe.body["tree"]), "roots": [held]}
-    )
-    hashes = recipe_store.recipe_hashes(merged)
-    assert hashes != (recipe.normal_form_hash, recipe.replay_key)
-    with store.transaction() as tx:
-        tx.execute(
-            "UPDATE datasets.frame_recipe SET recipe = %s, normal_form_hash = %s, replay_key = %s "
-            "WHERE subject_id = %s AND content_version = %s",
-            (json.dumps(merged), *hashes, *pair),
-        )
+@pytest.mark.parametrize(
+    "spelling",
+    [
+        "columns_reordered",
+        "groupby_by_reordered",
+        "beside_a_stored_derivative",
+        "summed_on_read_beside_a_stated_sum",
+        "spec_root_beside_its_version",
+    ],
+)
+def test_two_spellings_of_one_root_frame_are_one_root_under_one_replay_key(
+    spelling: str,
+) -> None:
+    """Request roots that resolve to one root record are one root of the recipe, however the
+    request spells them: columns or `groupby.by` in another order, a stated rendering beside a
+    stored recipe's root, a sum read for the steps beside the same sum stated, a Spec root beside
+    the version it reads. Both trees then name one frame pair under one replay key, so the
+    second stores nothing that diverges from the first."""
+    client, _, root = _rig(two_axes=True)
+    canonical, respelled = _spellings(spelling, client, root)
 
-    rerun = _post(client, tree)
+    answers = [_post(client, tree) for tree in (canonical, respelled)]
 
-    assert rerun.status_code == 200, rerun.text
-    (answered,) = rerun.json()["ref"]["members"]
-    assert (answered["spec"]["spec_id"], answered["content_version"]) == pair
-    assert answered["spec"]["recipe"]["replay_key"] == hashes[1]
+    assert [answer.status_code for answer in answers] == [200, 200], answers[1].text
+    members = [answer.json()["ref"]["members"][0] for answer in answers]
+    assert members[0]["spec"] == members[1]["spec"]
+    assert members[0]["content_version"] == members[1]["content_version"]
+    keys = [member["spec"]["recipe"]["replay_key"] for member in members]
+    assert keys[0] == keys[1]
+    for member in members:
+        derived = client.get(
+            f"/api/datasets/derived/{member['spec']['spec_id']}/{member['content_version']}"
+        ).json()
+        assert len(derived["recipe"]["roots"]) == 1
 
 
 def test_a_root_merged_under_two_word_sets_keeps_the_refused_sum() -> None:
@@ -609,14 +624,97 @@ def test_a_merged_root_keeps_the_by_its_refused_sum_is_logged_with() -> None:
     )
     working = {"verb": "share_of", "inputs": {"data": {"root": 0}, "other": {"root": 1}}}
 
-    _, (merged,) = merged_roots(
-        working, [unsummed, refused], [PlannedRoot(root=root), PlannedRoot(root=root)]
-    )
+    _, (merged,) = merged_roots(working, [unsummed, refused])
 
     assert (merged.sum_refused, merged.sum_refused_by) == (
         refused.sum_refused,
         refused.sum_refused_by,
     )
+
+
+def _one_record_twice() -> tuple[ResolvedRoot, dict[str, Any]]:
+    root = DatasetRoot(spec_id=f"spec_{'a' * 32}", content_version=f"cv_{'b' * 32}")
+    pair = EngineFrameRef(spec_id=root.spec_id, content_version=root.content_version)
+    record = {"schema_version": 1, "frame": pair.model_dump(), "dataset": pair.model_dump()}
+    working = {"verb": "share_of", "inputs": {"data": {"root": 0}, "other": {"root": 1}}}
+    return ResolvedRoot(frame=pair, dataset=pair, record=record, rendering={}), working
+
+
+@pytest.mark.parametrize("pinned_first", [True, False], ids=["pinned-first", "unpinned-first"])
+def test_a_pinned_and_an_unpinned_root_of_one_record_stay_two(pinned_first: bool) -> None:
+    """The pin refuses a replaced file and keys the answer (`request_key`), so a root pinning a
+    file is never folded into one of the same record that pins none, whichever comes first."""
+    unpinned, working = _one_record_twice()
+    pin = RootPin(
+        spec_id=unpinned.dataset.spec_id,
+        content_version=unpinned.dataset.content_version,
+        artifact_digest="sha256:" + "c" * 64,
+    )
+    pinned = replace(unpinned, pinned=pin)
+    roots = [pinned, unpinned] if pinned_first else [unpinned, pinned]
+
+    _, merged = merged_roots(working, roots)
+
+    assert [root.pinned for root in merged] == [root.pinned for root in roots]
+    alike = replace(unpinned, pinned=pin, record={**unpinned.record, "read_options": {}})
+    assert len(merged_roots(working, [pinned, alike])[1]) == 1
+
+
+def test_a_merged_root_keeps_the_stored_head_either_resolved_to() -> None:
+    """A Spec root under `latest: "stored"` beside the version it resolved to is one root that
+    still names the head (`ResolvedRoot.head`)."""
+    named, working = _one_record_twice()
+    head = StoredHead(
+        spec_id=named.dataset.spec_id,
+        content_version=named.dataset.content_version,
+        freshness="current",
+    )
+
+    _, (merged,) = merged_roots(working, [named, replace(named, head=head)])
+
+    assert merged.head == head
+
+
+def test_two_request_roots_needing_one_rendering_are_bounded_and_made_once() -> None:
+    """Two spellings of one root whose rendering a verification makes in memory read one
+    frame once merged, so the row bound counts it once and the rendering is made once."""
+    spec_id, content_version = f"spec_{'a' * 32}", f"cv_{'b' * 32}"
+    pair = EngineFrameRef(spec_id=spec_id, content_version=content_version)
+    made = ResolvedRoot(
+        frame=pair, dataset=pair, record={"dataset": pair.model_dump()}, rendering={}
+    )
+    reads: list[int] = []
+
+    def read() -> ResolvedRoot:
+        reads.append(1)
+        return made
+
+    def needed() -> analysis.RenderNeeded:
+        return analysis.RenderNeeded(
+            spec_id=spec_id,
+            content_version=content_version,
+            rows=60,
+            options={"groupby": {"by": ["time_period"], "op": "sum"}},
+            read=read,
+        )
+
+    staged = [
+        (PlannedRoot(root=DatasetRoot(spec_id=spec_id, content_version=content_version)), needed()),
+        (PlannedRoot(root=SpecRoot(spec_id=spec_id)), needed()),
+    ]
+
+    analysis._bounded(staged, cap=100)
+
+    class Locating:
+        def locate(self, root: ResolvedRoot) -> LocatedRoot:
+            return LocatedRoot.of(root)
+
+    located = analysis._made_in_memory(
+        staged,
+        source=cast("analysis.RootSource", Locating()),
+        unavailable=analysis._Unavailable(),
+    )
+    assert (len(located), len(reads)) == (2, 1)
 
 
 def test_a_spec_root_under_two_word_sets_reads_one_version(

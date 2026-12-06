@@ -4,6 +4,7 @@ written."""
 
 from __future__ import annotations
 
+import copy
 import dataclasses
 import functools
 import gc
@@ -75,6 +76,7 @@ from ._analysis_doubles import (
     record_frame,
     source,
     step,
+    strip_rolling_rule,
 )
 from ._frame_doubles import (
     FRAME1_PAST_DECODE_CAP,
@@ -89,7 +91,9 @@ from .test_normalise_recipes import (
     _FRAME_LAYOUT,
     _ROLES,
     _hashes,
+    _op,
     _roles_coverage,
+    _root,
     _run,
     _store_recipe,
     _store_version,
@@ -196,6 +200,68 @@ def test_a_root_whose_stored_frame_changed_differs(capsys: pytest.CaptureFixture
     assert line["outcome"] == "differs" and line["family"] == "other"
     assert line["stored"]["output_digest"] != line["computed"]["output_digest"]
     assert _counts(capsys)["severity"] == "ERROR"
+
+
+def test_a_recipe_whose_rolling_entry_does_not_parse_is_unreadable_by_its_verdict(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The verdict reads such a body as no recipe the runner walks (`body_unreadable`), so the
+    replay refuses it as a run storing nothing does, fails nothing, and sorts it by its verbs."""
+    stores = Stores()
+    tree = step(
+        "growth",
+        dataset(AID, AID_V1),
+        entity_by=["destination"],
+        window_start={"anchor": "latest", "offset": -1},
+        window_end={"anchor": "latest", "offset": 0},
+    )
+    ref = run_analysis(
+        AnalysisRequest.model_validate({"tree": tree}),
+        source=source(stores),
+        stores=stores.analysis(),
+    ).evaluation.ref
+    strip_rolling_rule(stores, spec_id=ref.spec_id, content_version=ref.content_version)
+
+    differs, lines = _diff(stores)
+
+    assert differs == 0
+    (line,) = lines
+    assert (line["spec_id"], line["outcome"], line["family"]) == (
+        ref.spec_id,
+        "roots_unreadable",
+        "other",
+    )
+    assert _counts(capsys)["roots_unreadable"] == 1
+
+
+def test_a_recipe_holding_no_roots_is_unreadable_by_its_verdict(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A body without `roots` is no recipe the runner walks, so the replay counts it
+    `roots_unreadable` (`body_unreadable`) and fails nothing."""
+    stores = Stores()
+    _store_root(stores, AID, AID_V1, aid_frame())
+    _analysed(stores, _SUMMED)
+    ((spec_id, content_version),) = stored_recipe_pairs(stores.store)
+    record = stores.recipe_store.read_recipe(spec_id=spec_id, content_version=content_version)
+    assert record is not None
+    rootless = {key: value for key, value in record.body.items() if key != "roots"}
+    with stores.store.transaction() as tx:
+        tx.execute(
+            "UPDATE datasets.frame_recipe SET recipe = %s "
+            "WHERE subject_id = %s AND content_version = %s",
+            (rootless, spec_id, content_version),
+        )
+
+    differs, (line,) = _diff(stores)
+
+    assert differs == 0
+    assert (line["outcome"], line["detail"], line["family"]) == (
+        "roots_unreadable",
+        "body_unreadable",
+        "other",
+    )
+    assert _counts(capsys)["roots_unreadable"] == 1
 
 
 def test_a_root_no_longer_stored_is_unreadable(capsys: pytest.CaptureFixture[str]) -> None:
@@ -515,6 +581,36 @@ def test_a_recipe_storing_its_roots_in_another_order_is_equal(
 
     assert lines == []
     assert differs == 0
+    assert _counts(capsys)["equal"] == 1
+
+
+def test_a_counted_copy_of_a_root_matches_the_root_the_run_merged_it_into(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A run merges two stored roots alike in the members the runner records
+    (`recipe_store.root_merge_key`) and keeps the first; the second, a copy carrying a mint
+    record's `stat_var_count`, still matches the root the run read, so the replay is equal."""
+    stores = Stores()
+    _store_root(stores, AID, AID_V1, aid_frame())
+    _analysed(stores, _COMPARED)
+    ((spec_id, content_version),) = stored_recipe_pairs(stores.store)
+    record = stores.recipe_store.read_recipe(spec_id=spec_id, content_version=content_version)
+    assert record is not None
+    body = copy.deepcopy(dict(record.body))
+    (root,) = body["roots"]
+    body["roots"] = [root, {**root, "stat_var_count": 3}]
+    (second,) = [slot for slot in body["tree"]["inputs"] if slot != "frame_ref"]
+    body["tree"]["inputs"][second]["root"] = 1
+    with stores.store.transaction() as tx:
+        tx.execute(
+            "UPDATE datasets.frame_recipe SET recipe = %s "
+            "WHERE subject_id = %s AND content_version = %s",
+            (body, spec_id, content_version),
+        )
+
+    differs, lines = _diff(stores)
+
+    assert (differs, lines) == (0, [])
     assert _counts(capsys)["equal"] == 1
 
 
@@ -1092,7 +1188,9 @@ def _located(stores: Stores, pair: tuple[str, str]) -> list[str]:
     node = DerivedRoot.model_construct(spec_id=pair[0], content_version=pair[1])
     try:
         # The roots a run storing nothing expands the recipe over, as the runner reads them.
-        roots = analysis._recipe_roots(node, body, stores_answer=False, refuse_unmigrated=True)
+        roots = analysis._recipe_roots(
+            node, body, stores_answer=False, refuse_unmigrated=True, pinned=True
+        )
     except FrameUnavailable as unread:
         return [type(unread).__name__] * len(body["roots"])
     located: list[str] = []
@@ -1256,6 +1354,69 @@ def test_roots_whose_read_options_differ_read_their_own_files_under_one_request(
     _store_recipe(stores, *pair, recipe)
 
     assert _located(stores, pair) == [root["artifact_digest"] for root in roots]
+
+
+def test_roots_alike_but_for_the_file_they_read_read_their_own_files() -> None:
+    """Two copied roots of one version and rendering, each read from its own file, resolve in
+    archived replay to the file each read: the plan keeps them two by the file each pins
+    (`recipe_store.PINNED_FILE`), so neither takes the other's record."""
+    stores = Stores()
+    _store_version(stores, AID, AID_V1, _roles_coverage(_ROLES[_FLOW]))
+    read = {**_FRAME_LAYOUT, "columns": _LABEL_ONLY}
+    # One version links one file under each key, so the two files are linked under the keys
+    # of two render formats, which a root naming its file by digest does not read.
+    roots = [
+        {
+            **_copied(read),
+            "artifact_digest": _link_file(
+                stores, _purpose_file(cell), options=read, render_format=render_format
+            ),
+        }
+        for cell, render_format in (("first", None), ("second", RENDER_FORMAT))
+    ]
+    pair = ("ops_digests", "ocv_digests")
+    recipe = {
+        "schema_version": 2,
+        "tree": _op("compare", {"frame_ref": _root(0), "right_frame_ref": _root(1)}),
+        "roots": roots,
+        "execution_identity": "engine-1",
+    }
+    recipe |= dict(zip(("normal_form_hash", "replay_key"), _hashes(recipe), strict=True))
+    _store_recipe(stores, *pair, recipe)
+
+    assert _located(stores, pair) == [root["artifact_digest"] for root in roots]
+
+
+def test_roots_the_sweep_rewrites_to_one_request_stay_two_roots() -> None:
+    """Two copied roots read from two files with different options, which the sweep rewrites
+    to one request, resolve in archived replay to the file each read before the sweep and
+    after it: the roots stay two (`recipe_store.root_merge_key`), each keeping the
+    `read_options` and `artifact_digest` its file is located by."""
+    stores = Stores()
+    _store_version(stores, AID, AID_V1, _roles_coverage(_ROLES[_FLOW]))
+    roots: list[dict[str, Any]] = []
+    for cell, columns in (("kind", ["kind"]), ("type", ["financingRecipient_type"])):
+        read = {**_FRAME_LAYOUT, "columns": columns}
+        digest = _link_file(stores, _purpose_file(cell), options=read, render_format=None)
+        roots.append({**_copied(read), "artifact_digest": digest})
+    pair = ("ops_files", "ocv_files")
+    recipe = {
+        "tree": _op("compare", {"frame_ref": _root(0), "right_frame_ref": _root(1)}),
+        "roots": roots,
+        "execution_identity": "engine-1",
+    }
+    recipe |= dict(zip(("normal_form_hash", "replay_key"), _hashes(recipe), strict=True))
+    _store_recipe(stores, *pair, recipe)
+    files = [root["artifact_digest"] for root in roots]
+    assert _located(stores, pair) == files
+
+    _run(stores)
+    swept = stores.recipe_store.read_recipe(spec_id=pair[0], content_version=pair[1])
+    assert swept is not None and swept.body["schema_version"] == 2
+    first, second = swept.body["roots"]
+    assert first["options"] == second["options"]
+
+    assert _located(stores, pair) == files
 
 
 @pytest.mark.parametrize("case", _GOLDEN_CASES, ids=lambda case: case.name)

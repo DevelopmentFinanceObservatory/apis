@@ -66,6 +66,11 @@ ASSERTABLE_WARNINGS: frozenset[tuple[str, str]] = frozenset(
         # before it is stored, and the warning follows from the read, the answer's bindings
         # and the code index. A case asserts it only through `exclusions`, by its params.
         ("query_qualifier_dropped", "raw_text"),
+        # scope_decision.stated_scope_warnings emits stated_choice_not_applied where a parsed
+        # part's user_message states a scope option the data cannot serve on the part. The
+        # entry is read from the words by rule (`stated_scope`) and the cause from the code
+        # index and coverage. On raw_text the part's identity depends on extraction.
+        ("stated_choice_not_applied", "parsed"),
     }
 )
 

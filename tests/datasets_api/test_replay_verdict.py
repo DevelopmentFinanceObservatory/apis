@@ -75,10 +75,31 @@ def _with_root(**members: Any) -> dict[str, Any]:
     return {**_BODY, "roots": [{**_BODY["roots"][0], **members}]}
 
 
+# A growth from a fixed 2021 to the latest year, which only a `latest` run fills.
+_GROWTH_TO_THE_LATEST_YEAR = {
+    "op_spec": {
+        "verb": "growth",
+        "parameters": {
+            "window_start": "2021",
+            "entity_by": ["destination"],
+            "rolling": {
+                "window_end": {"anchor": "latest", "offset": 0, "rule": "half1"},
+                "population": [{"spec_id": AID, "bindings": {}}],
+            },
+        },
+    },
+    "inputs": {"frame_ref": {"root": 0}},
+}
+
+
 @pytest.mark.parametrize(
     ("body", "verdict"),
     [
         (_BODY, Replayable((DatasetRoot(**_PAIR, rendering=RootRendering(columns=())),))),
+        (
+            {**_BODY, "tree": _GROWTH_TO_THE_LATEST_YEAR},
+            Replayable((DatasetRoot(**_PAIR, rendering=RootRendering(columns=())),)),
+        ),
         ({**_BODY, "schema_version": 1}, Settleable()),
         (
             {**_BODY, "schema_version": 1, "frozen": "unreproducible"},
@@ -127,6 +148,7 @@ def _with_root(**members: Any) -> dict[str, Any]:
     ],
     ids=[
         "canonical",
+        "latest-year-left-out",
         "version-1",
         "accepted",
         "mark-not-text",

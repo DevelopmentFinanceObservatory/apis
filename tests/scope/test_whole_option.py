@@ -42,7 +42,7 @@ from search.scope.whole import WholeRefusal, derive_whole
 from tests.engine._fake_coverage import FakeCoverageService, build_coverage_index
 from tests.scope import test_provider as provider_fixture
 from tests.scope import test_region as region_fixture
-from tests.scope._axes import switch
+from tests.scope._axes import explicit, switch
 from tests.scope._axes import tables as axes_tables
 
 _TOTAL = provider_fixture._DAC1_TOTAL_ODA
@@ -329,6 +329,22 @@ def test_a_crs_donor_whole_is_summed_on_bilateral_and_refused_on_inclusive():
         "conflicting_requested_options",
         AGENCIES_COUNTED_TWICE,
     )
+
+
+def test_a_stated_provider_entry_the_summed_donor_whole_reads_no_axis_for_is_left_out(
+    monkeypatch,
+):
+    """ "Bilateral ODA from the G7" states `provider:bilateral` in the request's words. The
+    donor side summed over its members reads no provider axis on DAC1, so the whole is
+    posted without that entry, whatever row the part's compile writes for it."""
+    total, _ = _total_base(monkeypatch)
+    facts = _facts()
+    part = _part(total, [explicit("provider:bilateral")], facts=facts)
+
+    whole = _whole(part, "donor", "donor:members", facts=facts)
+
+    assert isinstance(whole, PartScope) and whole.derived is not None
+    assert all(entry.axis != "provider" for entry in whole.entries)
 
 
 def test_a_summed_donor_side_is_served_open_where_a_containing_total_exists(monkeypatch):

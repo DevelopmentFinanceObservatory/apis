@@ -506,13 +506,13 @@ class ReadScope:
         composite, they have each `role_scope_defaulted` warning of `stated`, the warnings the
         read it was elected at raised, counting the composite's parties
         (`CompositeMint.role_scope_warnings`). They also have the decision's
-        `bilateral_reading_unavailable` (`ScopeDecision.warning`)."""
+        warnings (`ScopeDecision.warnings`)."""
         scoped: list[Warning] = []
         if self.minted is not None:
             defaulted = [warning for warning in stated if warning.code == ROLE_SCOPE_DEFAULTED]
             scoped.extend(self.minted.mint.role_scope_warnings(defaulted, spec))
-        if self.decision is not None and self.decision.warning is not None:
-            scoped.append(self.decision.warning)
+        if self.decision is not None:
+            scoped.extend(self.decision.warnings)
         return tuple(warning.model_copy(update={"spec_id": spec.spec_id}) for warning in scoped)
 
 

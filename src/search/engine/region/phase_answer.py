@@ -1389,13 +1389,13 @@ async def _assemble_carve_outs(
 
 
 def _show_decision(state: ResolveState, decision: ScopeDecision | None) -> None:
-    """Add the warning of `decision`, the scope decided for the answer a carve-out refusal
-    shows as its flagged match, to the part's once (`ScopeDecision.warning`): a reading the
+    """Add the warnings of `decision`, the scope decided for the answer a carve-out refusal
+    shows as its flagged match, to the part's once each (`ScopeDecision.warnings`): a reading the
     bilateral default cannot reach says it reads total ODA, as a candidate a refusal shows
     does (`candidate_collapse._shown`)."""
-    warning = None if decision is None else decision.warning
-    if warning is not None and warning not in state.warnings:
-        state.warnings.append(warning)
+    for warning in () if decision is None else decision.warnings:
+        if warning not in state.warnings:
+            state.warnings.append(warning)
 
 
 def _drop_related_read(state: ResolveState) -> None:

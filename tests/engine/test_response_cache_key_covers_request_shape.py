@@ -14,6 +14,9 @@ _EXPECTED_RESOLVE_OPTIONS_FIELDS = frozenset(
         "include_option_coverage",
         "include_observations",
         "include_skills",
+        # Stays out of `scope_document`. A request that sets it bypasses the cache and
+        # gets the same answer.
+        "skip_cache",
     }
 )
 
