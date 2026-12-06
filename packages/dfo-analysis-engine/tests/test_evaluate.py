@@ -39,7 +39,7 @@ from dfo_analysis_engine.identity import (
     mint_toolkit_content_version,
     op_spec_hash_for,
 )
-from dfo_analysis_engine.op_spec import OpSpecAdapter, ParameterInvalid
+from dfo_analysis_engine.op_spec import OpSpecAdapter, OpSpecRequestAdapter, ParameterInvalid
 from dfo_analysis_engine.refusal import AnalysisRefused, RefusalCode
 
 _ROOT = FrameRef(spec_id="spec_" + "a" * 32, content_version="cv_" + "1" * 32)
@@ -54,9 +54,10 @@ def _pair(ref: FrameRef) -> dict[str, str]:
 
 def _node(verb: str, inputs: dict[str, Any], **parameters: Any) -> dict[str, Any]:
     """A derived node of `verb` over `inputs`, its op-spec in canonical form. The
-    frame slots name placeholder pairs, which `evaluate` replaces."""
+    frame slots name placeholder pairs, which `evaluate` replaces. The op-spec parses as
+    a request states it (`OpSpecRequestAdapter`), so a node can contain a relative year."""
     slots = {slot: _pair(_ROOT) for slot in inputs}
-    op_spec = OpSpecAdapter.validate_python({"verb": verb, **parameters, **slots})
+    op_spec = OpSpecRequestAdapter.validate_python({"verb": verb, **parameters, **slots})
     return {"op_spec": json.loads(canonicalize_op_spec(op_spec)), "inputs": inputs}
 
 

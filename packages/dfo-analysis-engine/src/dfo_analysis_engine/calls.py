@@ -167,7 +167,9 @@ from dfo_analysis_engine.op_spec import (
     GrowthOpSpec,
     JoinOpSpec,
     OpSpecAdapter,
-    OrderedThresholdPredicate,
+    OpSpecRequestAdapter,
+    OpSpecRequestVariant,
+    OrderedThresholdPredicateRequest,
     ParameterInvalid,
     Predicate,
     PredicateAdapter,
@@ -211,6 +213,7 @@ __all__ = [
     "VerbCall",
     "admit",
     "build_op_spec",
+    "build_op_spec_request",
     "call_verb",
     "canonical_columns",
     "canonical_predicates",
@@ -433,15 +436,54 @@ def _error_line(error: ErrorDetails) -> str:
 
 
 def build_op_spec(arguments: Mapping[str, Any]) -> OpSpecVariant:
-    """The op-spec `arguments` state, `verb` included.
+    """The op-spec `arguments` state, `verb` included, which an engine runs.
+
+    Raises:
+        AnalysisRefused: `op_spec_invalid`, naming the first place that contains a relative
+            year when `arguments` parse as a request (`build_op_spec_request`) and differ
+            from an executable op-spec only by relative years, which only the analysis
+            door fills, and otherwise detailing the request form's errors.
+    """
+    try:
+        return OpSpecAdapter.validate_python(dict(arguments))
+    except ValidationError as exc:
+        request = build_op_spec_request(arguments)
+        place = _relative_place(request)
+        if place is None:
+            raise AnalysisRefused(Refusal.op_spec_invalid(detail=_validation_detail(exc))) from exc
+        raise AnalysisRefused(
+            Refusal.op_spec_invalid(
+                detail=f"{place} is a relative year, which only the analysis door fills from "
+                "the latest period"
+            )
+        ) from exc
+
+
+def build_op_spec_request(arguments: Mapping[str, Any]) -> OpSpecRequestVariant:
+    """The op-spec `arguments` state as a request may (`OpSpecRequest`), where a window
+    bound or a `time_period` threshold may be a `RelativeYear`.
 
     Raises:
         AnalysisRefused: `op_spec_invalid`.
     """
     try:
-        return OpSpecAdapter.validate_python(dict(arguments))
+        return OpSpecRequestAdapter.validate_python(dict(arguments))
     except ValidationError as exc:
         raise AnalysisRefused(Refusal.op_spec_invalid(detail=_validation_detail(exc))) from exc
+
+
+def _relative_place(op_spec: OpSpecRequestVariant) -> str | None:
+    """The first window bound, by name, or `time_period` threshold of `op_spec` that contains
+    a `RelativeYear`, `None` when none does."""
+    for bound in WINDOW_BOUNDS:
+        if isinstance(getattr(op_spec, bound, None), RelativeYear):
+            return bound
+    for predicate in getattr(op_spec, "predicates", ()):
+        if isinstance(predicate, OrderedThresholdPredicateRequest) and isinstance(
+            predicate.value, RelativeYear
+        ):
+            return f"the {predicate.column} threshold"
+    return None
 
 
 def relative_year(value: object, *, at: str) -> RelativeYear | None:
@@ -484,7 +526,7 @@ def lift_relative_years(parameters: dict[str, Any], *, verb: object) -> bool:
     (`states_relative_year`). The op-spec's rules decide next. A relative window
     bound refuses when the overlay also states that bound
     (`op_spec.check_relative_bound`), as an object or as anything else. A predicate with a relative year must parse as
-    an `OrderedThresholdPredicate`, which takes one as a `time_period` threshold
+    an `OrderedThresholdPredicateRequest`, which takes one as a `time_period` threshold
     that states no `rolling`.
 
     Raises:
@@ -516,7 +558,7 @@ def lift_relative_years(parameters: dict[str, Any], *, verb: object) -> bool:
         if (relative := relative_year(predicate.get("value"), at=f"{at}.value")) is None:
             continue
         try:
-            OrderedThresholdPredicate.model_validate(predicate)
+            OrderedThresholdPredicateRequest.model_validate(predicate)
         except ValidationError as exc:
             invalid = ParameterInvalid(at, exc)
             raise refused_parameter(invalid) from invalid
@@ -529,7 +571,7 @@ def lift_relative_years(parameters: dict[str, Any], *, verb: object) -> bool:
 
 def states_relative_year(parameters: Mapping[str, Any], *, verb: object) -> bool:
     """Whether `parameters`, the parameters of a `verb` op-spec as a request states them,
-    carry a relative year in place of a period: in a window bound, or in the `value` of a
+    contain a relative year in place of a period: in a window bound, or in the `value` of a
     predicate in a `predicates` list. A relative year stands only in a place `verb`'s
     op-spec declares, which a `latest` run fills (`op_spec.latest_fills`), so a caller can
     refuse one elsewhere before it reads any frame.
@@ -1819,8 +1861,6 @@ def checked_call(
                 allow_sparse_breakdowns=op_spec.allow_sparse_breakdowns,
             )
         case RankOpSpec():
-            window_start = _literal_year("window_start", op_spec.window_start)
-            window_end = _literal_year("window_end", op_spec.window_end)
             rank_by = canonical_columns(op_spec.rank_by, description="rank_by")
             partition_by = canonical_columns(op_spec.partition_by, description="partition_by")
             _require_measured([("this frame_ref", frame)])
@@ -1839,8 +1879,8 @@ def checked_call(
                 "rank",
                 lambda: rank_window(
                     checked_rank,
-                    window_start=window_start,
-                    window_end=window_end,
+                    window_start=op_spec.window_start,
+                    window_end=op_spec.window_end,
                     pinned_unit=op_spec.unit,
                     allow_sparse_breakdowns=op_spec.allow_sparse_breakdowns,
                 ),
@@ -1900,27 +1940,7 @@ def _aggregate(
     )
 
 
-def _literal_year[T: str | None](name: str, value: T | RelativeYear) -> T:
-    """`value`, a literal year or unset, or the `op_spec_invalid` refusal for a
-    `RelativeYear` the analysis door did not fill: an op-spec computes on literal
-    years alone."""
-    if isinstance(value, RelativeYear):
-        raise _unfilled(name)
-    return value
-
-
-def _unfilled(name: str) -> AnalysisRefused:
-    return AnalysisRefused(
-        Refusal.op_spec_invalid(
-            detail=f"{name} is a relative year, which only the analysis door fills from the "
-            "latest period"
-        )
-    )
-
-
 def _growth(op_spec: GrowthOpSpec, frame: Input, *, overlapping: frozenset[str]) -> _Outcome:
-    window_start = _literal_year("window_start", op_spec.window_start)
-    window_end = _literal_year("window_end", op_spec.window_end)
     entity_by = canonical_columns(op_spec.entity_by, description="entity_by")
     if frame.span is not None:
         raise AnalysisRefused(Refusal.derived_input_unusable(span=frame.span))
@@ -1930,8 +1950,8 @@ def _growth(op_spec: GrowthOpSpec, frame: Input, *, overlapping: frozenset[str])
         "growth",
         lambda: run_growth(
             frame.frame,
-            window_start=window_start,
-            window_end=window_end,
+            window_start=op_spec.window_start,
+            window_end=op_spec.window_end,
             entity_by=entity_by,
             change=op_spec.change,
             pinned_unit=op_spec.unit,
@@ -1946,7 +1966,7 @@ def _growth(op_spec: GrowthOpSpec, frame: Input, *, overlapping: frozenset[str])
             [frame.marker], dimensionless=op_spec.change == "relative", inherited_stat_var=True
         ),
         own_interval=_interval(
-            start=window_start, end=window_end, observed=result.observed_periods
+            start=op_spec.window_start, end=op_spec.window_end, observed=result.observed_periods
         ),
     )
 
@@ -1985,11 +2005,6 @@ def _rank(
 
 
 def _filter(op_spec: FilterOpSpec, frame: Input) -> _Outcome:
-    for predicate in op_spec.predicates:
-        if isinstance(predicate, OrderedThresholdPredicate) and isinstance(
-            predicate.value, RelativeYear
-        ):
-            raise _unfilled(f"the {predicate.column} threshold")
     predicates = canonical_predicates(op_spec.predicates)
     result = _run(
         "filter",

@@ -57,6 +57,7 @@ from dfo_analysis_engine.calls import (
     VerbCall,
     admit,
     build_op_spec,
+    build_op_spec_request,
     call_verb,
     carry,
     refused_parameter,
@@ -67,7 +68,8 @@ from dfo_analysis_engine.frame_ref import FrameRef
 from dfo_analysis_engine.identity import OpSpecVariant
 from dfo_analysis_engine.op_spec import (
     WINDOW_BOUNDS,
-    OrderedThresholdPredicate,
+    OpSpecRequestVariant,
+    OrderedThresholdPredicateRequest,
     ParameterInvalid,
     Populations,
     RelativeYear,
@@ -417,8 +419,9 @@ def op_specs_parse(tree: Mapping[str, Any]) -> bool:
     fills (`op_spec.latest_fills`), is read only by such a run, which writes every literal
     the references govern from a latest period the frames give. It is parsed with each of
     those literals as the relative year its reference stands for (`_as_relative`), so a rule
-    that orders a filled literal against a fixed one, which holds at some latest periods and
-    not at others, is left to the run.
+    that orders a filled literal against a fixed one, which is true at some latest periods and
+    not at others, is left to the run. Such an op-spec is parsed in its request form
+    (`build_op_spec_request`), which alone contains a relative year.
 
     The tree is taken as one whose derived nodes each have an `op_spec` naming a `verb` and
     `parameters` mapping, and an `inputs` mapping."""
@@ -426,9 +429,11 @@ def op_specs_parse(tree: Mapping[str, Any]) -> bool:
         for node in derived_nodes(tree):
             op_spec = node["op_spec"]
             parameters, relative = _as_relative(op_spec)
-            built = node_op_spec(
-                {**op_spec, "parameters": parameters}, dict.fromkeys(node["inputs"], _SLOT_PAIR)
-            )
+            pairs = dict.fromkeys(node["inputs"], _SLOT_PAIR)
+            if not relative:
+                node_op_spec(op_spec, pairs)
+                continue
+            built = build_op_spec_request({**parameters, **pairs, "verb": op_spec.get("verb")})
             if _holds_relative_year(built, besides=relative):
                 return False
     except AnalysisRefused:
@@ -486,7 +491,7 @@ def _as_relative(op_spec: Mapping[str, Any]) -> tuple[Mapping[str, Any], frozens
     return relative, frozenset(written)
 
 
-def _holds_relative_year(op_spec: OpSpecVariant, *, besides: frozenset[str]) -> bool:
+def _holds_relative_year(op_spec: OpSpecRequestVariant, *, besides: frozenset[str]) -> bool:
     """Whether `op_spec` contains a `RelativeYear` as a window bound or a threshold's value,
     other than at the places `besides` names (`_as_relative`)."""
     bounds = [
@@ -497,7 +502,8 @@ def _holds_relative_year(op_spec: OpSpecVariant, *, besides: frozenset[str]) -> 
     values = [
         predicate.value
         for index, predicate in enumerate(getattr(op_spec, "predicates", None) or ())
-        if isinstance(predicate, OrderedThresholdPredicate) and f"predicates.{index}" not in besides
+        if isinstance(predicate, OrderedThresholdPredicateRequest)
+        and f"predicates.{index}" not in besides
     ]
     return any(isinstance(value, RelativeYear) for value in (*bounds, *values))
 
