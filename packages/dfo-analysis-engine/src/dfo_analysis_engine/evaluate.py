@@ -66,11 +66,13 @@ from dfo_analysis_engine.execution_identity import ExecutionIdentity
 from dfo_analysis_engine.frame_ref import FrameRef
 from dfo_analysis_engine.identity import OpSpecVariant
 from dfo_analysis_engine.op_spec import (
+    WINDOW_BOUNDS,
     OrderedThresholdPredicate,
     ParameterInvalid,
     Populations,
     RelativeYear,
     RollingRef,
+    WindowRolling,
 )
 from dfo_analysis_engine.recipe import check_rolling_place, derived_nodes, pair, rolling_places
 from dfo_analysis_engine.refusal import AnalysisRefused, CompositeComponent, Refusal
@@ -412,54 +414,90 @@ def op_specs_parse(tree: Mapping[str, Any]) -> bool:
     containing one is refused by every run. The overlay's entries are rolling references.
 
     An op-spec that leaves out a literal a rolling reference governs, one a `latest` run
-    fills (`op_spec.latest_fills`), is parsed as a `latest` run places it (`_as_filled`), since
-    only such a run reads it.
+    fills (`op_spec.latest_fills`), is read only by such a run, which writes every literal
+    the references govern from a latest period the frames give. It is parsed with each of
+    those literals as the relative year its reference stands for (`_as_relative`), so a rule
+    that orders a filled literal against a fixed one, which holds at some latest periods and
+    not at others, is left to the run.
 
     The tree is taken as one whose derived nodes each have an `op_spec` naming a `verb` and
     `parameters` mapping, and an `inputs` mapping."""
     try:
         for node in derived_nodes(tree):
             op_spec = node["op_spec"]
-            filled = {**op_spec, "parameters": _as_filled(op_spec)}
-            built = node_op_spec(filled, dict.fromkeys(node["inputs"], _SLOT_PAIR))
-            if _holds_relative_year(built):
+            parameters, relative = _as_relative(op_spec)
+            built = node_op_spec(
+                {**op_spec, "parameters": parameters}, dict.fromkeys(node["inputs"], _SLOT_PAIR)
+            )
+            if _holds_relative_year(built, besides=relative):
                 return False
     except AnalysisRefused:
         return False
     return True
 
 
-# The latest period `_as_filled` places an op-spec's rolling references on. A `latest` run
-# writes every literal they govern from the period its roots have, so the period's value
-# determines no parse.
-_FILL_PERIOD = "2000"
-
-
-def _as_filled(op_spec: Mapping[str, Any]) -> Mapping[str, Any]:
+def _as_relative(op_spec: Mapping[str, Any]) -> tuple[Mapping[str, Any], frozenset[str]]:
     """The parameters of the stored `op_spec`, or, where it leaves out a literal a rolling
-    reference governs, those parameters as a `latest` run places them on one latest period
-    (`_anchored`), which writes every literal the references govern.
+    reference governs, those parameters with every literal a reference governs written as
+    the `RelativeYear` at the reference's offset in place of the reference: the form the
+    analysis door lifted it from. Beside them, where each relative year was written: a window
+    bound by name, a threshold as `predicates.<n>`.
+
+    A window overlay, which then names no bound, is checked as one (`WindowRolling`) and
+    dropped, since an op-spec takes a relative bound beside no overlay entry. A filter keeps its
+    overlay, which may stand beside a relative threshold.
 
     Raises:
-        AnalysisRefused: `op_spec_invalid`, as `_anchored` refuses.
+        AnalysisRefused: `op_spec_invalid`, for a rolling entry that does not parse, a place
+            `recipe.check_rolling_place` refuses under `latest`, or a window overlay
+            `WindowRolling` refuses.
     """
     parameters = op_spec["parameters"]
+    verb = op_spec.get("verb")
     try:
-        left_out = any(key not in holder for holder, key, _ in rolling_places(parameters))
+        places = list(rolling_places(parameters))
+        if all(key in holder for holder, key, _ in places):
+            return parameters, frozenset()
+        for holder, key, _ in places:
+            check_rolling_place(parameters, holder, key, verb=verb, fill=True)
+        relative = copy.deepcopy(dict(parameters))
+        written: set[str] = set()
+        for (holder, key, reference), (copied, _, _) in zip(
+            places, list(rolling_places(relative)), strict=True
+        ):
+            copied[key] = RelativeYear(anchor="latest", offset=reference.offset).model_dump()
+            if holder is parameters:
+                del relative[_ROLLING][key]
+                written.add(key)
+            else:
+                del copied[_ROLLING]
+                index = next(
+                    at for at, stated in enumerate(parameters["predicates"]) if stated is holder
+                )
+                written.add(f"predicates.{index}")
+        if written & set(WINDOW_BOUNDS):
+            try:
+                WindowRolling.model_validate(parameters[_ROLLING])
+            except ValidationError as exc:
+                raise ParameterInvalid(_ROLLING, exc) from exc
+            del relative[_ROLLING]
     except ParameterInvalid as exc:
         raise refused_parameter(exc) from exc
-    if not left_out:
-        return parameters
-    return _anchored(parameters, verb=op_spec.get("verb"), period=_FILL_PERIOD, latest=True)
+    return relative, frozenset(written)
 
 
-def _holds_relative_year(op_spec: OpSpecVariant) -> bool:
-    """Whether `op_spec` contains a `RelativeYear` as a window bound or a threshold's value."""
-    bounds = [getattr(op_spec, bound, None) for bound in ("window_start", "window_end")]
+def _holds_relative_year(op_spec: OpSpecVariant, *, besides: frozenset[str]) -> bool:
+    """Whether `op_spec` contains a `RelativeYear` as a window bound or a threshold's value,
+    other than at the places `besides` names (`_as_relative`)."""
+    bounds = [
+        getattr(op_spec, bound, None)
+        for bound in ("window_start", "window_end")
+        if bound not in besides
+    ]
     values = [
         predicate.value
-        for predicate in getattr(op_spec, "predicates", None) or ()
-        if isinstance(predicate, OrderedThresholdPredicate)
+        for index, predicate in enumerate(getattr(op_spec, "predicates", None) or ())
+        if isinstance(predicate, OrderedThresholdPredicate) and f"predicates.{index}" not in besides
     ]
     return any(isinstance(value, RelativeYear) for value in (*bounds, *values))
 

@@ -30,6 +30,7 @@ from dfo_analysis_engine.evaluate import (
     carried_through,
     evaluate,
     latest_period_of,
+    op_specs_parse,
 )
 from dfo_analysis_engine.execution_identity import current_execution_identity
 from dfo_analysis_engine.frame_ref import FrameRef
@@ -925,6 +926,96 @@ def test_latest_fills_a_rolling_rank_window_the_op_spec_leaves_out() -> None:
     with pytest.raises(AnalysisRefused) as refused:
         evaluate(left_out, _SERIES)
     assert refused.value.code is RefusalCode.OP_SPEC_INVALID
+
+
+def _growth_leaving_out(
+    *, fixed: dict[str, str], population: object = None, **rolling: dict[str, Any]
+) -> dict[str, Any]:
+    """A growth whose `fixed` window bounds are literals and whose `rolling` bounds are left
+    out for a `latest` run to fill, its overlay over `population` or the root's."""
+    tree = _rolling_growth(_ROOT.spec_id, window_start="2022", window_end="2024")
+    parameters = tree["op_spec"]["parameters"]
+    overlay = {"population": population or parameters["rolling"]["population"], **rolling}
+    parameters["rolling"] = overlay
+    for bound in ("window_start", "window_end"):
+        if bound in rolling:
+            del parameters[bound]
+        else:
+            parameters[bound] = fixed[bound]
+    return tree
+
+
+def _filter_leaving_out() -> dict[str, Any]:
+    """A filter whose rolling threshold leaves its `value` out for a `latest` run to fill."""
+    tree = _rolling_filter()
+    del tree["op_spec"]["parameters"]["predicates"][0]["value"]
+    return tree
+
+
+@pytest.mark.parametrize(
+    ("tree", "parses", "runs"),
+    [
+        # The latest period is 2024, after the fixed start, so the run computes 2022 to 2024.
+        pytest.param(
+            _growth_leaving_out(fixed={"window_start": "2022"}, window_end=_LATEST),
+            True,
+            True,
+            id="fixed-start-before-the-latest-period",
+        ),
+        pytest.param(
+            _growth_leaving_out(
+                fixed={"window_end": "2024"}, window_start={**_LATEST, "offset": -2}
+            ),
+            True,
+            True,
+            id="fixed-end-after-the-filled-start",
+        ),
+        # The order of a fixed bound and a filled one depends on the latest period, which only
+        # the run knows, so the run refuses this one.
+        pytest.param(
+            _growth_leaving_out(fixed={"window_start": "2025"}, window_end=_LATEST),
+            True,
+            False,
+            id="fixed-start-after-the-latest-period",
+        ),
+        # Two filled bounds keep their order at every latest period, so no run reads these.
+        pytest.param(
+            _growth_leaving_out(
+                fixed={}, window_start=_LATEST, window_end={**_LATEST, "offset": -2}
+            ),
+            False,
+            False,
+            id="filled-bounds-out-of-order",
+        ),
+        pytest.param(
+            _growth_leaving_out(fixed={"window_start": "2022"}, window_end={**_LATEST, "rule": 1}),
+            False,
+            False,
+            id="rolling-entry-unparsed",
+        ),
+        pytest.param(
+            _growth_leaving_out(
+                fixed={"window_start": "2022"}, population=[{"bindings": {}}], window_end=_LATEST
+            ),
+            False,
+            False,
+            id="population-unparsed",
+        ),
+        pytest.param(_filter_leaving_out(), True, True, id="threshold"),
+    ],
+)
+def test_a_left_out_literal_parses_whatever_the_period_a_run_fills_it_from(
+    tree: dict[str, Any], parses: bool, runs: bool
+) -> None:
+    """`op_specs_parse` reads a left-out literal as the relative year a `latest` run fills,
+    so a fixed bound beside it is ordered against it only by the run, which reads the
+    latest period."""
+    assert op_specs_parse(tree) is parses
+    if runs:
+        evaluate(tree, _SERIES, policy=Policy(latest=True))
+    else:
+        with pytest.raises(AnalysisRefused):
+            evaluate(tree, _SERIES, policy=Policy(latest=True))
 
 
 def test_an_exact_rolling_literal_off_the_latest_period_is_refused() -> None:
