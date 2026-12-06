@@ -72,6 +72,7 @@ from __future__ import annotations
 import concurrent.futures
 import contextvars
 import ctypes
+import functools
 import hashlib
 import json
 import logging
@@ -318,7 +319,10 @@ def build_release_views(loaded: LoadedRelease, *, reuse: ViewReuse | None = None
         lambda served: (served.views.code_index, served.views.measure_index),
     )
     coverage = reuse.view(
-        "coverage", loaded, coverage_view_build, lambda served: served.views.coverage
+        "coverage",
+        loaded,
+        functools.partial(coverage_view_build, code_index=code_index),
+        lambda served: served.views.coverage,
     )
     entities = reuse.view(
         "entities", loaded, entities_view_build, lambda served: served.views.entities

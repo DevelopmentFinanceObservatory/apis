@@ -9,7 +9,9 @@ The parts resolve through the parsed door over the fixture graph of `tests.scope
 with the International Development Association, Bloomberg Philanthropies, Africa's unallocated
 residual and DAC countries' total beside it, and coverage holding CRS health series from the
 United States, France, IDA and Bloomberg Philanthropies to Kenya, from the United States to
-the residual, and DAC1 series for the United States and DAC countries' total.
+the residual, Bloomberg Philanthropies' private development finance for health to Kenya, and
+DAC1 series for the United States and DAC countries' total. The coverage view leaves
+Bloomberg Philanthropies' ODA rows out (`code_index.donor_classes`).
 """
 
 from __future__ import annotations
@@ -21,6 +23,7 @@ from code_index.types import PartyRow
 from search.models import (
     DatasetResubmitInput,
     DefinitePart,
+    NoDataPart,
     ParsedEntity,
     ParsedInput,
     ParsedPart,
@@ -44,6 +47,12 @@ _BLOOMBERG = "BloombergPhilanthropies"
 _AFRICA_UNALLOCATED = "DACAfricaUnallocated"
 _DAC_COUNTRIES = "DACCountriesTotal"
 _YEARS = list(range(2005, 2025))
+# A CRS health member of private development finance (type of flow 30), whose donor side
+# keeps every donor: ODA's leaves the private ones out (`code_index.donor_classes`).
+_PRIVATE_FLOW_MEMBER = (
+    "Amount_FinancialFlow_Gross_Disbursement_CRSTypeOfFlow30_CRSTypeOfFinance110_"
+    "CRSCooperationModalityA02_CRSPurposeCode12110_Nominal"
+)
 
 
 @pytest.fixture(autouse=True)
@@ -64,10 +73,11 @@ def _coverage(monkeypatch: pytest.MonkeyPatch) -> None:
                 for donor in (_USA, _FRA, _IDA, _BLOOMBERG)
             ),
             *((dcid, "crs", _USA, _AFRICA_UNALLOCATED, _YEARS) for dcid in basis._CRS_MEMBERS),
+            (_PRIVATE_FLOW_MEMBER, "crs", _BLOOMBERG, _KEN, _YEARS),
         ],
         role_names={
             **dict.fromkeys(basis._DAC1_MEMBERS, donor_only),
-            **dict.fromkeys(basis._CRS_MEMBERS, flow),
+            **dict.fromkeys((*basis._CRS_MEMBERS, _PRIVATE_FLOW_MEMBER), flow),
         },
         facet_metadata={
             "dac1": FacetMetadata(provenance_id=basis._DAC1, unit="USD"),
@@ -76,8 +86,11 @@ def _coverage(monkeypatch: pytest.MonkeyPatch) -> None:
     )
 
 
-def _spec(request: ResolveRequest, variable: str) -> Spec:
-    members = (*basis._DAC1_MEMBERS, *basis._CRS_MEMBERS)
+def _part(
+    request: ResolveRequest,
+    variable: str,
+    members: tuple[str, ...] = (*basis._DAC1_MEMBERS, *basis._CRS_MEMBERS),
+):
     graph = FakeGraph(
         nodes={
             _USA: {"label": "United States", "type": "Country"},
@@ -107,24 +120,31 @@ def _spec(request: ResolveRequest, variable: str) -> Spec:
     )
     assert isinstance(response, Resolution), response
     (part,) = response.parts
+    return part
+
+
+def _spec(request: ResolveRequest, variable: str) -> Spec:
+    part = _part(request, variable)
     assert isinstance(part, DefinitePart), part
     return part.spec
 
 
-def _health_aid(donor: str, recipient: ParsedEntity | None = None) -> Spec:
-    variable = "health aid"
+def _health_request(
+    donor: str, recipient: ParsedEntity | None = None, variable: str = "health aid"
+) -> ResolveRequest:
     entities = [
         ParsedEntity(text=donor, role_text="from"),
         recipient or ParsedEntity(text="Kenya", role_text="to"),
     ]
-    return _spec(
-        ResolveRequest(
-            input=ParsedInput(
-                parts=[ParsedPart(variable_text=variable, entities=entities, time_text="2019")]
-            )
-        ),
-        variable,
+    return ResolveRequest(
+        input=ParsedInput(
+            parts=[ParsedPart(variable_text=variable, entities=entities, time_text="2019")]
+        )
     )
+
+
+def _health_aid(donor: str, recipient: ParsedEntity | None = None) -> Spec:
+    return _spec(_health_request(donor, recipient), "health aid")
 
 
 def _facts(spec: Spec) -> dict[tuple[str, str], tuple[bool | None, str | None, str | None]]:
@@ -153,12 +173,6 @@ _TO_AFRICA_UNALLOCATED = ParsedEntity(
             id="united-states",
         ),
         pytest.param(
-            "Bloomberg Philanthropies",
-            None,
-            [(("origin", _BLOOMBERG), (False, "party", "private")), _KENYA],
-            id="private-donor",
-        ),
-        pytest.param(
             "United States",
             _TO_AFRICA_UNALLOCATED,
             [
@@ -176,6 +190,50 @@ def test_each_bound_party_states_its_kind_class_and_whether_it_is_multilateral(
     multilateral; every other origin party is marked false, and a recipient carries no
     marker. Each party states its kind and class."""
     assert _facts(_health_aid(donor, recipient)) == dict(facts)
+
+
+def test_a_private_donor_of_private_development_finance_states_its_kind_and_class():
+    """Bloomberg Philanthropies, a private donor, binds on the CRS's health flows of private
+    development finance (type of flow 30), whose donor side keeps every donor, and states its
+    kind and class, and that it is no multilateral."""
+    variable = "health"
+    part = _part(
+        _health_request("Bloomberg Philanthropies", variable=variable),
+        variable,
+        members=(_PRIVATE_FLOW_MEMBER,),
+    )
+
+    assert isinstance(part, DefinitePart), part
+    assert _facts(part.spec) == dict(
+        [(("origin", _BLOOMBERG), (False, "party", "private")), _KENYA]
+    )
+
+
+def test_a_private_donor_has_no_oda():
+    """ODA counts official finance, so the CRS's health aid holds no ODA from Bloomberg
+    Philanthropies, a private donor: the part has no data and departs
+    `official_donors_read` naming it."""
+    part = _part(_health_request("Bloomberg Philanthropies"), "health aid")
+
+    assert isinstance(part, NoDataPart), part
+    assert [(d.code, d.asked) for d in part.departures if d.code == "official_donors_read"] == [
+        ("official_donors_read", "Bloomberg Philanthropies")
+    ]
+
+
+def test_a_private_donor_s_missing_oda_suggests_the_flows_it_reports():
+    """Where the CRS holds Bloomberg Philanthropies' private development finance for health,
+    the no-data part for its health aid suggests the same question with the type of flow
+    left open, from the same donor."""
+    members = (*basis._DAC1_MEMBERS, *basis._CRS_MEMBERS, _PRIVATE_FLOW_MEMBER)
+    part = _part(_health_request("Bloomberg Philanthropies"), "health aid", members=members)
+
+    assert isinstance(part, NoDataPart), part
+    (suggested,) = part.no_data.nearest_real
+    identity = suggested.definition.identity
+    flow = next(slot for slot in identity.slots if slot.property == "crsTypeOfFlow")
+    assert flow.binding.state == "unbound"
+    assert identity.entities["origin"] == [_BLOOMBERG]
 
 
 def test_a_party_the_datasets_give_different_kinds_states_no_facts():

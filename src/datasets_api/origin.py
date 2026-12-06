@@ -55,13 +55,14 @@ from __future__ import annotations
 import logging
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from typing import Final, Literal, Protocol, runtime_checkable
+from typing import TYPE_CHECKING, Final, Literal, Protocol, runtime_checkable
 
 from datasets_api.codes_materialise import ExcludedByRegistry, UnSystemUnavailable
 from datasets_api.manifest_models import CountedRefsModel, WarningModel
 from datasets_api.warnings import DATASETS_WARNING_CATALOGUE
 from dc_graph import GraphCapExceededError, GraphReadError
 from dc_sdmx import Among, ContainedIn
+from dfo_platform.roles import axis_for_role
 from materialise import MaterialisationRequest
 from materialise.facets import binds_no_place
 from materialise.finish import MAX_COUNTED_REFS
@@ -75,6 +76,10 @@ from materialise.place_scope import (
 from materialise.window import Coverage
 from origin_catalogue import UnBlockedPlaces, current_catalogue
 from origin_catalogue.graph import is_un_dcid
+
+if TYPE_CHECKING:
+    from code_index.query import CodeIndex
+    from series_coverage.index import CoverageIndex
 
 logger = logging.getLogger(__name__)
 
@@ -464,6 +469,50 @@ def _un_unserved(
     return tuple(places)
 
 
+def official_donors_warnings(
+    requests: Sequence[MaterialisationRequest],
+    *,
+    coverage_index: CoverageIndex | None,
+    code_index: CodeIndex,
+) -> tuple[WarningModel, ...]:
+    """`official_donors_read` where a request binding no donor role reads a variable whose
+    rows of some private donors the coverage build left out under the request's dataset's
+    member provenances (`ElectedDataset.provenances`), since
+    the variable counts official finance alone there (`CoverageIndex.withheld_donors`): the
+    frame reads the official donors. The message counts the private donors left out, totals
+    aside. None without a coverage snapshot, or where no request leaves one out."""
+    if coverage_index is None:
+        return ()
+    withheld: set[str] = set()
+    for request in requests:
+        if request.dataset is None or any(
+            axis_for_role(role) == "origin" for role in request.role_bindings
+        ):
+            continue
+        withheld.update(
+            coverage_index.withheld_donors(
+                request.stat_var.removeprefix(_DCID_REF_PREFIX), request.dataset.provenances
+            )
+        )
+    if not withheld:
+        return ()
+    members = [
+        dcid
+        for dcid in withheld
+        if (party := code_index.parties.get(dcid)) is None or party.kind != "total"
+    ]
+    _title, detail, severity = DATASETS_WARNING_CATALOGUE["official_donors_read"]
+    count = len(members)
+    left_out = (
+        f" The rows of {count} private {'donor' if count == 1 else 'donors'} were left out."
+        if count
+        else ""
+    )
+    return (
+        WarningModel(code="official_donors_read", severity=severity, message=detail + left_out),
+    )
+
+
 def withheld_by_registry_warning(
     variable: str, withheld: Mapping[str, tuple[str, ...]]
 ) -> WarningModel:
@@ -508,6 +557,7 @@ __all__ = [
     "OriginGap",
     "WithheldReader",
     "catalogue_build_id",
+    "official_donors_warnings",
     "refuse_unserved_empty_probe",
     "refuse_unserved_selection",
     "stale_warnings",

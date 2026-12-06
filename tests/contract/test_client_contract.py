@@ -24,7 +24,6 @@ a `url` exchange fetches from storage, so neither is checked here.
 
 from __future__ import annotations
 
-import copy
 import re
 import tomllib
 from collections.abc import Iterator, Mapping
@@ -376,28 +375,3 @@ def test_the_role_keys_columns_are_the_role_axes():
     """The client contract's frame party columns of each role key are the columns `ROLE_AXES`
     maps to a caller key: the same columns, each under the same key."""
     assert rule("role-keys")["columns"] == ROLE_AXES
-
-
-@pytest.mark.parametrize(
-    ("extra", "admitted"),
-    [
-        pytest.param({}, True, id="recorded"),
-        pytest.param({"role_classes": {"origin": ["official"]}}, True, id="role-classes"),
-        pytest.param({"role_class": {"origin": ["official"]}}, False, id="unknown-key"),
-    ],
-)
-def test_an_identity_restricting_an_open_side_to_classes_validates(
-    served: _Served, extra: dict[str, Any], admitted: bool
-):
-    """A Search answer echoes an opened ODA donor side as `open_roles` with `role_classes`
-    in `Spec.definition.identity`, whose `BaseIdentity` admits no member it does not name,
-    so it must name `role_classes`. The identity is the one the recorded mint request opening
-    DAC2a's donor side posts, with the key added."""
-    (scenario,) = [s for s in _RECORDED if s["name"] == "search-warning-top5"]
-    identity = copy.deepcopy(
-        scenario["exchanges"][1]["request"]["json"]["input"]["definition"]["identity"]
-    )
-    assert identity["open_roles"] == ["origin"]
-    identity.update(extra)
-
-    assert (_errors(served, "/components/schemas/BaseIdentity", identity) == []) is admitted

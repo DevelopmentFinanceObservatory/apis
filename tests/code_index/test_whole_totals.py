@@ -299,8 +299,8 @@ def _party_marked(dcid: str, *markers: dict[str, Any], **extra: Any) -> dict[str
         ([_party_marked("Plain")], [], "whole markers give"),
         (
             [_OFFICIAL, _PRIVATE],
-            [{**_ALL_DONORS, "members": []}],
-            "one or more",
+            [{**_ALL_DONORS, "members": ["DACOfficialDonors"]}],
+            "two or more",
         ),
         (
             [_OFFICIAL, _PRIVATE],
@@ -350,7 +350,7 @@ def _party_marked(dcid: str, *markers: dict[str, Any], **extra: Any) -> dict[str
         "total-class-not-its-markers",
         "total-class-beside-mixed-covers",
         "unmarked-total-with-class",
-        "set-of-none",
+        "set-of-one",
         "set-phrase-twice",
         "set-member-missing",
         "set-member-on-another-axis",

@@ -13,6 +13,7 @@ from collections.abc import Collection, Iterable, Mapping, Sequence
 from typing import TypeGuard, cast, get_args
 
 from code_index.declarations import CODE_SYSTEMS, COMPOSITES, CONCEPTS, QUANTITIES, CodeSystemConfig
+from code_index.donor_classes import official_exclusions, without_excluded
 from code_index.query import CodeIndex, DuplicateDcid, fold_text, partly_stated_five_tuples
 from code_index.tokens import tokenize
 from code_index.types import (
@@ -172,7 +173,13 @@ def parse_index(
     its system's entry of `code_systems` declares, less the concept members and nestings
     naming a code it lacks (`_served_concepts`). A code row without a
     `definition` includes none, as does a measure value or measure label in `parse_measure_axes`.
-    A code row or measure label without `also_called` has none."""
+    A code row or measure label without `also_called` has none.
+
+    Once every check passes it records the private donors each official-finance variable
+    leaves out of its donor side (`CodeIndex.official_exclusions`), then drops each private
+    member's donor-side publication on a table every variable of which counts official finance
+    alone (`code_index.donor_classes.without_excluded`), so no reader of the index sees a
+    private member on DAC2a's donor side."""
     try:
         stamp = _parse_stamp(payload["stamp"])
         declarations = [_parse_declaration(row) for row in payload["declarations"]]
@@ -213,6 +220,7 @@ def parse_index(
     served_concepts, declarations = _served_concepts(
         concepts, served_quantities, declarations, codes, {dataset.id for dataset in datasets}
     )
+    exclusions = official_exclusions(parties, statvars)
     return CodeIndex(
         stamp=stamp,
         declarations=declarations,
@@ -221,7 +229,7 @@ def parse_index(
         datasets=datasets,
         dataset_members=dataset_members,
         party_types=party_types,
-        parties=parties,
+        parties=[without_excluded(party) for party in parties],
         listed_statvars=listed_statvars,
         shape_slot_defaults=shape_slot_defaults,
         broad_readings=broad_readings,
@@ -237,6 +245,7 @@ def parse_index(
         composites=served_composites,
         quantities=served_quantities,
         concepts=served_concepts,
+        official_exclusions=exclusions,
     )
 
 
@@ -916,8 +925,8 @@ def _parse_stated_words(provenance: str, rows: Sequence[Mapping]) -> tuple[State
 
 def _parse_whole_total_set(row: Mapping) -> WholeTotalSet:
     """One `whole_total_sets` row, refusing a phrase that is not a non-empty string, an axis
-    outside the flow axes, no members and a member named twice. `_check_whole_totals` checks the
-    members against the `parties` block."""
+    outside the flow axes and fewer than two members. `_check_whole_totals` checks the members
+    against the `parties` block."""
     phrase, axis, members = row["phrase"], row["axis"], tuple(row["members"])
     if not isinstance(phrase, str) or not fold_text(phrase):
         raise IndexFormatError(f"whole total set {phrase!r} is not a non-empty phrase")
@@ -925,8 +934,8 @@ def _parse_whole_total_set(row: Mapping) -> WholeTotalSet:
         raise IndexFormatError(
             f"whole total set {phrase!r} names axis {axis!r}, outside {sorted(AXIS_LABELS)!r}"
         )
-    if not members or len(set(members)) != len(members):
-        raise IndexFormatError(f"whole total set {phrase!r} needs one or more distinct members")
+    if len(members) < 2 or len(set(members)) != len(members):
+        raise IndexFormatError(f"whole total set {phrase!r} needs two or more distinct members")
     return WholeTotalSet(phrase=phrase, axis=axis, members=members)
 
 

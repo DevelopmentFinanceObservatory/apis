@@ -24,6 +24,7 @@ from materialise import MaterialisationRequest, materialise_group
 from materialise.content_version import recipe_dependency_fingerprint
 from materialise.convert import ConversionRecord
 from materialise.dependencies import (
+    DONOR_MEMBERSHIP,
     Dependencies,
     applied_horizons,
     build_dependencies,
@@ -33,6 +34,7 @@ from materialise.dependencies import (
     refreshed_dependencies,
     run_imported_data,
     serves_several_latest_periods,
+    unstamped_donor_membership,
 )
 from materialise.facets import (
     FacetBinding,
@@ -1053,3 +1055,66 @@ def test_a_run_keys_on_no_import_when_its_election_ranked_a_facet_outside_dfo(
 
     assert result.dependencies.sources == (("OECD_DAC2A", "2026-10-07"),)
     assert result.dependencies.imported_data == (current_release().imported_data if keyed else None)
+
+
+_DAC2A = "provenance/OECDDAC2A"
+_DAC1 = "provenance/OECDDAC1"
+
+
+@pytest.mark.parametrize(
+    ("source", "stamped"),
+    [
+        pytest.param(_DAC2A, True, id="official-finance-table"),
+        pytest.param(CRS_INCLUSIVE, True, id="composite-over-the-crs"),
+        pytest.param(_DAC1, False, id="other-table"),
+    ],
+)
+def test_a_run_over_an_official_finance_table_records_the_donor_membership(source, stamped):
+    """A run whose sources include DAC2a or the CRS, a composite's components counted,
+    records the donor membership it read under, and its stored fingerprint decodes with it; a
+    run over another table records none."""
+    dependencies = build_dependencies(
+        [_request(_STAT_VAR, RequestedWindow(kind="all"))],
+        source_refs=[source],
+        provenance_refresh={},
+        conversion_records=(),
+        latest_years={},
+        candidate_provenances=(),
+        scope_settled=True,
+    )
+
+    expected = DONOR_MEMBERSHIP if stamped else None
+    assert dependencies.donor_membership == expected
+    assert dependencies.as_json().get("donor_membership") == expected
+    decoded = decode_dependencies(dependencies.as_json())
+    assert decoded is not None
+    assert decoded.donor_membership == expected
+
+
+@pytest.mark.parametrize(
+    ("encoded", "unstamped"),
+    [
+        pytest.param(None, False, id="no-fingerprint"),
+        pytest.param({"sources": [{"ref": _DAC2A, "token": "t"}]}, True, id="dac2a-unstamped"),
+        pytest.param(
+            {"sources": [{"ref": _DAC2A, "token": "t"}], "donor_membership": DONOR_MEMBERSHIP},
+            False,
+            id="dac2a-stamped",
+        ),
+        pytest.param(
+            {"sources": [{"ref": _DAC2A, "token": "t"}], "donor_membership": "official_donors/0"},
+            True,
+            id="dac2a-stamped-with-another-membership",
+        ),
+        pytest.param(
+            {"composites": [{"provenance": CRS_INCLUSIVE, "digest": "d"}]},
+            True,
+            id="crs-composite-unstamped",
+        ),
+        pytest.param({"sources": [{"ref": _DAC1, "token": "t"}]}, False, id="dac1"),
+    ],
+)
+def test_a_stored_run_over_an_official_finance_table_without_the_membership_is_unstamped(
+    encoded, unstamped
+):
+    assert unstamped_donor_membership(encoded) is unstamped

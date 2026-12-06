@@ -21,6 +21,7 @@ import numpy as np
 import pyarrow as pa
 import pyarrow.compute as pc
 
+from code_index.donor_classes import OfficialExclusions, excluded_rows
 from dfo_platform.roles import RoleAxis
 from graph_release.format import MASK_EPOCH, MASK_WORDS
 from graph_release.platform import PlatformRefusal
@@ -178,6 +179,41 @@ def coverage_rows(series: pa.Table, role_map: RoleMap) -> pa.Table:
     return _sorted_rows(chunks)
 
 
+def withheld_rows(
+    rows: pa.Table, provenances: Mapping[str, str | None], exclusions: OfficialExclusions
+) -> tuple[pa.Table, dict[tuple[str, str], frozenset[str]]]:
+    """`rows`, coverage rows, less each row whose donor its `(variable, provenance)` excludes
+    (`code_index.donor_classes.excluded_rows`, `exclusions_by_provenance`), and the donors
+    left out, by each `(variable, provenance)` that left one out. `provenances` gives each
+    facet's provenance. Rows keep their order, and each dictionary-encoded key column names
+    only the values its rows hold."""
+    if not exclusions or not rows.num_rows:
+        return rows, {}
+    facets = cast(
+        "pa.DictionaryArray", pc.dictionary_encode(_strings(rows[FACET_COLUMN].combine_chunks()))
+    )
+    facet_provenances = [
+        provenances.get(facet) for facet in cast("list[str]", facets.dictionary.to_pylist())
+    ]
+    keep, withheld = excluded_rows(
+        exclusions,
+        variables=rows[VARIABLE_COLUMN],
+        tables=pa.array(facet_provenances, pa.string()).take(facets.indices),
+        donors=rows[DONOR_COLUMN],
+    )
+    if keep is None:
+        return rows, {}
+    kept = rows.filter(pa.array(keep))
+    for name in _KEY_COLUMNS:
+        position = kept.schema.get_field_index(name)
+        if pa.types.is_dictionary(kept.schema.field(position).type):
+            # Re-encoded, so no dictionary names a party whose rows are gone.
+            column = pc.dictionary_encode(_strings(kept[name]))
+            field = kept.schema.field(position).with_type(column.type)
+            kept = kept.set_column(position, field, column)
+    return kept, withheld
+
+
 def _sorted_rows(chunks: list[pa.Table]) -> pa.Table:
     """`chunks` as one table in `HORIZON.schema`'s column order, key columns over sorted
     dictionaries, rows sorted by the key."""
@@ -240,4 +276,4 @@ def _examples(items: list[str]) -> str:
     return f"{items[:_EXAMPLES]}{more}"
 
 
-__all__ = ["HORIZON", "RoleMap", "coverage_rows", "role_map"]
+__all__ = ["HORIZON", "RoleMap", "coverage_rows", "role_map", "withheld_rows"]

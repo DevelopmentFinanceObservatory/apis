@@ -1030,12 +1030,15 @@ class CoverageIndex:
         *,
         horizon: YearHorizon,
         build_year: int | None = None,
+        withheld: Mapping[tuple[str, str], frozenset[str]] | None = None,
     ) -> None:
         """Dictionary-encodes key columns, sorts rows by `(variable, facet_id)` and ORs each
         pair's year masks into one (`_pair_year_masks`), which `years_held` reads.
 
         `build_year` is the calendar year the coverage was read in, the last year a
         `latest` read elects (`elected_family_year`). None does not set any last year.
+        `withheld` is the donors the build left out by `(variable, provenance)`
+        (`graph_release.coverage.withheld_rows`), which `withheld_donors` reads.
 
         Raises `ValueError` if mask columns differ from `horizon` or a
         `(variable, facet_id, donor, recipient)` key repeats.
@@ -1049,6 +1052,9 @@ class CoverageIndex:
             )
         self._horizon = horizon
         self._build_year = build_year
+        self._withheld: Mapping[tuple[str, str], frozenset[str]] = MappingProxyType(
+            dict(withheld or {})
+        )
         self._table = _group_rows(_dictionary_encode_keys(table))
         self._variable_codes = _code_lookup(self._table[VARIABLE_COLUMN])
         # Non-decreasing after `_group_rows`, so `_run` finds a variable's rows.
@@ -1088,6 +1094,17 @@ class CoverageIndex:
         # bound index's.
         self._held_facets_by_index: weakref.WeakKeyDictionary[CodeIndex, _HeldFacets] = (
             weakref.WeakKeyDictionary()
+        )
+
+    def withheld_donors(self, variable: str, provenances: Iterable[str]) -> frozenset[str]:
+        """The donors whose rows of `variable` under any of `provenances`, a table's member
+        provenances (`CodeIndex.provenances_of`), the build left out, since the variable
+        counts official finance alone there (`code_index.donor_classes`). Empty where it left
+        none out."""
+        return frozenset(
+            donor
+            for provenance in provenances
+            for donor in self._withheld.get((variable, provenance), ())
         )
 
     @property

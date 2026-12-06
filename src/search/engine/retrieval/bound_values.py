@@ -1522,7 +1522,6 @@ def mint_sibling_identity(
     measure_axis_names = {axis.axis for axis in axes}
     base = elected.model_dump(exclude_none=True)
     base.pop("open_roles", None)
-    base.pop("role_classes", None)
     sibling_slots = [slot for slot in base["slots"] if slot["property"] not in measure_axis_names]
     if shape is not None:
         carried_slots = {slot["property"]: slot for slot in sibling_slots}
@@ -2194,6 +2193,17 @@ def identity_dataset(identity: BaseIdentity) -> str | None:
     """
     family = _identity_family(identity)
     return family.provenance if family is not None else None
+
+
+def identity_variables(identity: BaseIdentity) -> tuple[str, tuple[str, ...]] | None:
+    """The dataset elected for `identity`'s family and the statistical variables the Datasets
+    mint serves from it (`_index_served_rows`), or None wherever `identity_dataset` is and
+    where the family serves no row."""
+    family = _identity_family(identity)
+    if family is None or family.provenance is None:
+        return None
+    rows = _index_served_rows(family)
+    return None if not rows else (family.provenance, tuple(row.dcid for row in rows))
 
 
 def shape_slot_properties(shape: ShapeDraft) -> frozenset[str]:

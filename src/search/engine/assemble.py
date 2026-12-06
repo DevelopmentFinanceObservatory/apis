@@ -17,7 +17,6 @@ from search.engine.departures import (
     member_unavailable_fact,
     merged_entity_facts,
     merged_year_facts,
-    official_donors_fact,
     scope_limited_fact,
     spec_departure_facts,
     stated_facts,
@@ -697,7 +696,8 @@ def build_no_data_part(
     An alternate the sentence shows (`alternate_preserves_bound_role`) adds its reading's
     `closest_match` fact (`_with_closest_match`) and its facts in ``reading_facts``, by
     `spec_id` (`RegionResult.unpublished_whole_facts`). The part does not show any data, so no departure
-    text claims it shows anything.
+    text claims it shows anything. Where it shows no alternate it states the flagged match's
+    `official_donors_read` for a private donor the request named, which ODA leaves out.
     A check limited to the values the engine chose for the flagged match adds a
     `scope_limited` departure (`departures.scope_limited_fact`).
     A part whose ``reason`` is unresolved (`NoData.category`) ran no check, so it includes
@@ -714,11 +714,16 @@ def build_no_data_part(
     year_facts = [window_gap_fact] if window_gap_fact and shown_alternate is None else []
     scope_fact = scope_limited_fact(flagged_match) if flagged_match is not None else None
     alternate_facts = (
-        (
-            *reading_facts.get(shown_alternate.spec_id, ()),
-            *([fact] if (fact := official_donors_fact(shown_alternate)) else []),
+        reading_facts.get(shown_alternate.spec_id, ()) if shown_alternate is not None else ()
+    )
+    # A private donor the request named has no ODA, which is why the flagged match has no data.
+    named_facts = (
+        tuple(
+            fact
+            for fact in reading_facts.get(flagged_match.spec_id, ())
+            if fact.code == "official_donors_read" and fact.named
         )
-        if shown_alternate is not None
+        if flagged_match is not None and shown_alternate is None
         else ()
     )
     facts = part_departure_facts(
@@ -728,6 +733,7 @@ def build_no_data_part(
             *year_facts,
             *([scope_fact] if scope_fact else []),
             *alternate_facts,
+            *named_facts,
         ],
         operations=operations,
     )
@@ -934,8 +940,7 @@ def build_candidates_part(
     when the index snapshot is available. ``departure_facts`` are the raised facts that
     apply to every reading the part shows. Read each reading's `member_unavailable` from
     its spec (`member_unavailable_fact`), and its text names the source that reading reads,
-    which ties it to the reading. Each reading whose donor side binds its dataset's official
-    donors states so (`official_donors_fact`), its text naming the dataset too.
+    which ties it to the reading.
     ``reading_facts`` are the facts of each reading by `spec_id`, each naming the dataset
     it applies to (`RegionResult.unpublished_whole_facts`). The part states those of the
     readings it shows, once each. Their text names roles in the flow family every clamped
@@ -976,7 +981,6 @@ def build_candidates_part(
                     *departure_facts,
                     *(fact for spec in clamped for fact in reading_facts.get(spec.spec_id, ())),
                     *(fact for spec in clamped if (fact := member_unavailable_fact(spec))),
-                    *(fact for spec in clamped if (fact := official_donors_fact(spec))),
                 ],
                 operations=operations,
             ),

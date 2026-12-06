@@ -39,8 +39,7 @@ MAX_NOTED_WORD_CHARS = 100
 # Spec and one per set it names, and the longest label or words it records. An entry over a bound is left out.
 MAX_ASKED_NAMES = 8
 MAX_ASKED_NAME_CHARS = 200
-# The totals a side read whole binds, a union of totals at most (`"all donors including private"`
-# binds two).
+# The totals a side read whole binds, a union of totals at most (`"all donors"` binds two).
 MAX_SIDE_ENTITIES = 8
 # The whole populations a part's texts name, and the parties each names.
 MAX_ASKED_POPULATIONS = 8

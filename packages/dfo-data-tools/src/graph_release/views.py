@@ -47,11 +47,16 @@ from typing import Final, cast
 import pyarrow as pa
 import pyarrow.compute as pc
 
+from code_index.donor_classes import (
+    ProvenanceExclusions,
+    exclusions_by_provenance,
+    provenance_exclusions,
+)
 from code_index.loader import check_content_hash, parse_index, parse_measure_axes
 from code_index.query import CodeIndex
 from code_index.types import MeasureIndex
 from dfo_platform.roles import RoleAxis
-from graph_release.coverage import HORIZON, coverage_rows, role_map
+from graph_release.coverage import HORIZON, coverage_rows, role_map, withheld_rows
 from graph_release.entities import ENTITIES_PART, EntityRefused, ReleaseEntities, parse_entities
 from graph_release.format import PLATFORM, LoadedRelease, Manifest
 from graph_release.platform import PlatformRefusal
@@ -127,8 +132,13 @@ def coverage_index(
     facets: pa.Table,
     role_axes: Mapping[str, RoleAxis],
     build_year: int | None,
+    exclusions: ProvenanceExclusions,
 ) -> CoverageIndex:
-    """The `CoverageIndex` of the `series`, `edges` and `facets` parts under `role_axes`.
+    """The `CoverageIndex` of the `series`, `edges` and `facets` parts under `role_axes`, less
+    the rows of each donor an official-finance variable leaves out on a provenance
+    (`exclusions`, `code_index.donor_classes.provenance_exclusions`,
+    `graph_release.coverage.withheld_rows`), which the index records by provenance
+    (`CoverageIndex.withheld_donors`).
 
     Raises `ViewRefused` where `role_map` or `coverage_rows` refuses, or where the rows fail a
     check of `series_coverage.loader.checked_index`.
@@ -136,6 +146,11 @@ def coverage_index(
     try:
         roles = role_map(edges, role_axes)
         rows = coverage_rows(series, roles)
+        rows, withheld = withheld_rows(
+            rows,
+            {facet: held.provenance_id for facet, held in _facet_metadata(facets, rows).items()},
+            exclusions_by_provenance(exclusions),
+        )
         return checked_index(
             rows,
             roles,
@@ -143,6 +158,7 @@ def coverage_index(
             horizon=HORIZON,
             build_year=build_year,
             label="the release's coverage rows",
+            withheld=withheld,
         )
     except (PlatformRefusal, CoverageArtifactError, ValueError) as exc:
         raise ViewRefused(f"the coverage view does not build: {exc}") from exc
@@ -212,15 +228,24 @@ def declared_role_axes(data: bytes) -> Mapping[str, RoleAxis]:
     return cast("Mapping[str, RoleAxis]", role_axes)
 
 
-def coverage_view_build(loaded: LoadedRelease) -> ViewBuild[CoverageIndex]:
+def coverage_view_build(
+    loaded: LoadedRelease, *, code_index: CodeIndex | None = None
+) -> ViewBuild[CoverageIndex]:
     """`coverage_index` over a published release, with the role axes of its `declarations`
-    part and the year of its `read_timestamp` as the build year. Raises `ViewRefused` for a
+    part, the year of its `read_timestamp` as the build year, and the donors its code index
+    leaves out of official-finance variables, by provenance
+    (`code_index.donor_classes.provenance_exclusions`). The key reads those exclusions in
+    place of the `code_index_blocks` part, so a code index that leaves out the same donors
+    keeps the view. `code_index` is the index already built from that part
+    (`code_indexes_view_build`), read in place of parsing it again. Raises `ViewRefused` for a
     release that lacks a part the view reads."""
     try:
         series, edges, facets = (loaded.tables[name] for name in ("series", "edges", "facets"))
         declarations = loaded.blobs[DECLARATIONS_PART]
+        blocks = loaded.blobs[CODE_INDEX_PART]
     except KeyError as exc:
         raise ViewRefused(f"the release holds no {exc.args[0]} part") from exc
+    index = code_index if code_index is not None else _part_code_indexes(data=blocks)[0]
     return view_build(
         loaded,
         coverage_index,
@@ -229,6 +254,7 @@ def coverage_view_build(loaded: LoadedRelease) -> ViewBuild[CoverageIndex]:
         facets=facets,
         role_axes=declared_role_axes(declarations),
         build_year=_read_at(loaded.manifest).year,
+        exclusions=provenance_exclusions(index),
     )
 
 

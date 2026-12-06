@@ -16,9 +16,10 @@ import pyarrow as pa
 import pytest
 
 from dfo_platform.roles import ROLE_AXES
-from graph_release.coverage import HORIZON, coverage_rows, role_map
+from graph_release.coverage import HORIZON, coverage_rows, role_map, withheld_rows
 from graph_release.format import conform_part
 from graph_release.platform import PlatformRefusal
+from graph_release.views import coverage_index
 from series_coverage.schema import RoleNames
 from tests.graph_release.recorded import FIXTURES, platform_parts
 
@@ -96,3 +97,49 @@ def test_coverage_rows_refuse_series_whose_entities_disagree_with_the_roles() ->
 
     assert refused.value.code == "missing_role_declaration"
     assert _TWO_ROLES in str(refused.value)
+
+
+_EXCLUDED = "DACMultilaterals"
+"""A donor the recorded rows hold on `_TWO_ROLES` and on another variable."""
+
+
+def test_withheld_rows_leave_out_a_donor_only_on_the_variable_and_provenance_excluding_it() -> None:
+    """The rows of a donor that `(variable, provenance)` excludes go, and are reported; the
+    donor's rows of another variable, and the rows of a provenance excluding nothing, stay.
+    The coverage view built over the same parts records the donors it left out
+    (`CoverageIndex.withheld_donors`)."""
+    parts = platform_parts()
+    rows = coverage_rows(parts.series, role_map(parts.edges, ROLE_AXES))
+    provenances = {
+        cast("str", row["facet_id"]): cast("str", row["provenance"])
+        for row in parts.facets.to_pylist()
+    }
+    (provenance,) = {
+        provenances[row["facet_id"]] for row in rows.to_pylist() if row["variable"] == _TWO_ROLES
+    }
+    exclusions = {(_TWO_ROLES, provenance): frozenset({_EXCLUDED})}
+
+    kept, withheld = withheld_rows(rows, provenances, exclusions)
+    untouched, none = withheld_rows(rows, dict.fromkeys(provenances, "other"), exclusions)
+
+    def keys(table: pa.Table) -> list[tuple[str, str]]:
+        return sorted((row["variable"], row["donor"]) for row in table.to_pylist())
+
+    dropped = [key for key in keys(rows) if key == (_TWO_ROLES, _EXCLUDED)]
+    assert dropped
+    assert any(v != _TWO_ROLES and d == _EXCLUDED for v, d in keys(kept))
+    assert keys(kept) == [key for key in keys(rows) if key != (_TWO_ROLES, _EXCLUDED)]
+    assert withheld == exclusions
+    assert (untouched, none) == (rows, {})
+
+    view = coverage_index(
+        series=parts.series,
+        edges=parts.edges,
+        facets=parts.facets,
+        role_axes=ROLE_AXES,
+        build_year=2026,
+        exclusions={provenance: {"donors": [_EXCLUDED], "variables": [_TWO_ROLES]}},
+    )
+    assert view.withheld_donors(_TWO_ROLES, [provenance]) == {_EXCLUDED}
+    assert view.withheld_donors(_TWO_ROLES, ["other"]) == frozenset()
+    assert view.num_rows == kept.num_rows

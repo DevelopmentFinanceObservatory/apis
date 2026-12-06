@@ -19,17 +19,11 @@ from collections.abc import Iterable, Mapping, Sequence
 import pytest
 
 from code_index.declarations import DAC2A_INCLUSIVE
-from code_index.role_classes import class_members
 from code_index.shared import get_index, per_index
 from dfo_platform.lru_memo import LruMemo
 from search.engine import core as search_core
 from search.engine.extract import ExtractedDate, ExtractedEntity
 from search.engine.retrieval import bound_values
-from search.engine.retrieval.official_donors import (
-    class_within,
-    lists_beside_official,
-    official_parties,
-)
 from search.engine.sources import mint as mint_module
 from search.engine.sources.mint import GreyedSource, MintedSource, SourceOffer, mint_sources
 from search.engine.spec_id import identity_spec_id
@@ -736,35 +730,3 @@ def test_a_row_that_fails_to_mint_leaves_the_others(
     assert sorted(_offers(menu)) == [_DAC2A]
     (record,) = [r for r in caplog.records if r.name == mint_module.__name__]
     assert record.args == (_IATI, identity_spec_id(origin.identity))
-
-
-def test_a_switch_keeping_an_official_donor_side_open_reads_the_official_donors():
-    """An ODA answer whose donor side is open and restricted to official donors
-    (`role_classes`) offers rows that keep the side open, and each keeps the restriction:
-    the row's identity reads the official donors its own dataset lists there and no private
-    one, and its posted answer says so (`official_donors_read`) where the dataset lists
-    another class of donor beside the official ones."""
-    document = {**_dac2a("DAC2aAidType206"), "entities": {"destination": [_KEN]}}
-    document["open_roles"] = ["origin"]
-    document["role_classes"] = {"origin": ["official"]}
-    origin = _posted_origin(document, elected=_MEASURE)
-    assert origin.identity.role_classes == {"origin": ["official"]}
-
-    switched = {
-        dataset: offer
-        for dataset, offer in _offers(_menu(origin)).items()
-        if not offer.origin and "origin" in (offer.entry.identity.open_roles or ())
-    }
-
-    assert _CRS in switched, "the CRS row leaves the donor side open"
-    for dataset, offer in switched.items():
-        identity = offer.entry.identity
-        assert identity.role_classes == {"origin": ["official"]}, dataset
-        read = class_within(identity)["origin"]
-        assert read == frozenset(official_parties((dataset,))), dataset
-        assert not read & frozenset(
-            class_members(get_index(), axis="origin", datasets=(dataset,), classes=("private",))
-        ), dataset
-        (clicked,) = _post(offer.entry)
-        stated = "official_donors_read" in [d.code for d in clicked.departures]
-        assert stated is lists_beside_official((dataset,)), dataset

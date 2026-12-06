@@ -22,13 +22,14 @@ UN variables out of chunks with the others.
 from __future__ import annotations
 
 import time
-from collections.abc import Generator, Iterator, Mapping, Sequence
+from collections.abc import Generator, Iterable, Iterator, Mapping, Sequence
 from contextlib import AbstractContextManager, contextmanager
 from typing import Final, Literal
 
 import pyarrow as pa
 
-from code_index.shared import dataset_of
+from code_index.donor_classes import excluded_rows
+from code_index.shared import dataset_of, get_index
 from dc_graph import Facet, GraphCapExceededError, GraphDeadlineExceededError, GraphReadError
 from dc_sdmx import (
     REPORTING_ORGANISATION_COLUMN,
@@ -44,6 +45,7 @@ from dc_sdmx import (
     observation_schema,
     place_slices,
 )
+from dfo_platform.roles import axis_for_role
 from materialise.columnar import dataset_cells
 from materialise.errors import MaterialisationUsageError
 from materialise.graph import GraphReader, UnObservationReader
@@ -80,7 +82,8 @@ def stream_observation_batches(
     deadline: float | None = None,
 ) -> Generator[tuple[tuple[str, ...], Iterator[pa.RecordBatch]]]:
     """Yields `(roles, batches)` for `variables`, as `SdmxClient.stream_data_batches` does,
-    each row's `provenance` cell with its dataset's id (`columnar.dataset_cells`).
+    each row's `provenance` cell with its dataset's id (`columnar.dataset_cells`), less each
+    row of a donor its variable leaves out on that dataset (`official_rows`).
 
     Variables with no UN dcid stream through `sdmx` with every argument
     passed on, `time_period` as `LATEST` or a list of exact periods. A UN read takes
@@ -104,7 +107,10 @@ def stream_observation_batches(
             max_rows=max_rows,
             deadline=deadline,
         ) as (streamed_roles, batches):
-            yield streamed_roles, (dataset_cells(batch) for batch in batches)
+            yield (
+                streamed_roles,
+                official_rows(streamed_roles, (dataset_cells(batch) for batch in batches)),
+            )
         return
     if len(un_variables) != len(variables):
         raise MaterialisationUsageError(
@@ -130,6 +136,29 @@ def stream_observation_batches(
             deadline=deadline,
         ),
     )
+
+
+def official_rows(
+    roles: Sequence[str], batches: Iterable[pa.RecordBatch]
+) -> Iterator[pa.RecordBatch]:
+    """`batches`, SDMX observation rows under `roles` whose `provenance` cells hold dataset
+    ids, less each row whose donor its variable excludes on that dataset, since the variable
+    counts official finance alone there (`CodeIndex.official_exclusions`). Rows with no donor
+    role pass unchanged. Every SDMX observation read of a mint or of Search reads through
+    it."""
+    donor = next((role for role in roles if axis_for_role(role) == "origin"), None)
+    exclusions = get_index().official_exclusions
+    if donor is None or not exclusions:
+        yield from batches
+        return
+    for batch in batches:
+        keep, _withheld = excluded_rows(
+            exclusions,
+            variables=batch.column("variableMeasured"),
+            tables=batch.column("provenance"),
+            donors=batch.column(donor),
+        )
+        yield batch if keep is None else batch.filter(pa.array(keep))
 
 
 @contextmanager
@@ -368,6 +397,7 @@ def _check_deadline(deadline: float | None) -> None:
 __all__ = [
     "UN_OBSERVATION_ROLES",
     "UN_READ_MAX_BYTES",
+    "official_rows",
     "stream_observation_batches",
     "un_observation_batches",
 ]

@@ -51,6 +51,7 @@ from search.engine.clients.sdmx import (
     EngineSdmxClient,
     RoleTimePeriod,
     RoleTuple,
+    official_role_series,
 )
 from search.engine.config import settings
 from search.engine.degraded_reads import note_degraded_read
@@ -859,14 +860,18 @@ def _read_and_assemble(
         time_period: RoleTimePeriod,
         entities: Mapping[str, Sequence[str]] = fetch_plan.entities_for_series,
     ) -> _RoleRows:
-        return sdmx.role_series(
-            variables=variables,
-            entities=entities,
-            facet_ids={*plan.served_facet_ids, *plan.continuing},
-            time_period=time_period,
-            max_rows=settings().sdmx_max_rows,
-            max_bytes=settings().sdmx_max_bytes,
-            deadline=deadline,
+        # A widened or fallback read keeps every pair the read returns (`every_pair_of`), so
+        # the rows of a donor the variable leaves out go here, before any pair is chosen.
+        return official_role_series(
+            sdmx.role_series(
+                variables=variables,
+                entities=entities,
+                facet_ids={*plan.served_facet_ids, *plan.continuing},
+                time_period=time_period,
+                max_rows=settings().sdmx_max_rows,
+                max_bytes=settings().sdmx_max_bytes,
+                deadline=deadline,
+            )
         )
 
     estimated_ids = frozenset(

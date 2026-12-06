@@ -134,6 +134,7 @@ from datasets_api.operations.task_client import NullTaskClient, TaskClient
 from datasets_api.origin import (
     OriginGap,
     catalogue_build_id,
+    official_donors_warnings,
     refuse_unserved_empty_probe,
     refuse_unserved_selection,
     un_unavailable_gaps,
@@ -798,10 +799,14 @@ def _origin_findings(
     un_blocked: UnBlockedPlaces,
     graph: GraphReader,
     deadline: float | None,
+    coverage_index: CoverageIndex | None,
+    code_index: CodeIndex,
 ) -> _OriginFindings:
     """The withheld and UN-unavailable findings of a materialisation's reads, from its
-    `probe_empty`, `coverage` and `default_scope`, made under the read scope in context. An
-    empty probe's withheld re-read was made by `refuse_unserved_empty_probe`."""
+    `probe_empty`, `coverage` and `default_scope`, made under the read scope in context, and
+    the official donors a request reads in place of every donor
+    (`origin.official_donors_warnings`). An empty probe's withheld re-read was made by
+    `refuse_unserved_empty_probe`."""
     withheld = (
         None
         if probe_empty
@@ -813,7 +818,9 @@ def _origin_findings(
         )
     )
     return _OriginFindings(
-        warnings=(() if withheld is None else (withheld[1],)) + un_unavailable_warnings(un_blocked),
+        warnings=(() if withheld is None else (withheld[1],))
+        + un_unavailable_warnings(un_blocked)
+        + official_donors_warnings(requests, coverage_index=coverage_index, code_index=code_index),
         gaps=(() if withheld is None else (withheld[2],)) + un_unavailable_gaps(un_blocked),
     )
 
@@ -924,6 +931,7 @@ def _component_findings(
     graph: GraphReader,
     code_index: CodeIndex,
     deadline: float | None,
+    coverage_index: CoverageIndex | None,
 ) -> _OriginFindings:
     """The origin findings of a composite's component runs, each read under its component
     identity's pinned provenances, its warnings once each and its gaps in run order."""
@@ -939,6 +947,8 @@ def _component_findings(
                 un_blocked=run.un_blocked,
                 graph=graph,
                 deadline=deadline,
+                coverage_index=coverage_index,
+                code_index=code_index,
             )
         warnings.extend(warning for warning in findings.warnings if warning not in warnings)
         gaps.extend(findings.gaps)
@@ -1163,6 +1173,7 @@ def describe_version(
                 graph=deps.graph,
                 code_index=deps.code_index,
                 deadline=deps.deadline,
+                coverage_index=coverage_index,
             )
         else:
             assert labelled.un_blocked is not None
@@ -1174,6 +1185,8 @@ def describe_version(
                 un_blocked=labelled.un_blocked,
                 graph=deps.graph,
                 deadline=deps.deadline,
+                coverage_index=coverage_index,
+                code_index=deps.code_index,
             )
         # Every manifest built from `labelled` records the places those warnings name.
         labelled = replace(

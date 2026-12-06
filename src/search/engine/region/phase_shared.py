@@ -469,7 +469,6 @@ async def _elected_flagged_match(
         entities,
         identity_entities=identity_entities,
         open_roles=open_roles,
-        role_classes=state.place.roles.open_role_classes,
         requested_window=requested_window,
         facet_bindings=None,
         facets=None,
@@ -509,7 +508,6 @@ async def _elected_flagged_match(
         requested_window=requested_window,
         identity_entities=identity_entities,
         open_roles=open_roles,
-        role_classes=state.place.roles.open_role_classes,
         # state.bindings (fed to slots above via slot_expansions) is the same
         # bindings list _phase_settle may have forced a qualifier-match
         # value onto. Every caller runs after that phase, so the forced set is final.

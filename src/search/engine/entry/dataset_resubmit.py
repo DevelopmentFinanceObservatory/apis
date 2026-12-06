@@ -166,6 +166,7 @@ from search.engine.region.result import (
 from search.engine.region.scope_decision import bilateral_withheld_warning, scope_facts
 from search.engine.region.sentence_events import answer_events, response_sentence_events
 from search.engine.region.state import EngineOptions
+from search.engine.region.whole_totals import stating_wholes
 from search.engine.response_cache_flow import PartMemoScope
 from search.engine.retrieval.bound_values import identity_dataset
 from search.engine.sources.wire import keeps_origin, listed_sources
@@ -828,7 +829,9 @@ async def handle(
         )
         # After the memo lookup, since the memo keys the payload, which has no exclusion.
         answered = _with_asked_warnings(answered, origin=origin, carried=carried)
-        # The question's words for the part's departures, read against the rebuilt answer.
+        # The official donors its dataset reads, then the question's words for the part's
+        # departures, read against the rebuilt answer.
+        answered = stating_wholes(answered, params.coverage.index, {})
         answered = restored_question(
             answered,
             origin.asked if origin is not None else carried,

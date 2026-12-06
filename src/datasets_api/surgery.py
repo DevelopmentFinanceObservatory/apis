@@ -31,8 +31,7 @@ def apply_scope_surgery(identity: Mapping[str, object], *, scope: Scope) -> dict
     `scope.window` maps to `requested_window`. Empty entities clear all
     bound roles and leave open roles open. An open role the scope binds leaves
     `open_roles`, which is removed when none stays. Empty facets remove the key,
-    matching fresh identity documents. A side the scope's entities set, named or left out,
-    reads what they set, so `role_classes` keeps only the open roles that stay open.
+    matching fresh identity documents.
     """
     document = dict(identity)
 
@@ -43,17 +42,6 @@ def apply_scope_surgery(identity: Mapping[str, object], *, scope: Scope) -> dict
             document["open_roles"] = open_roles
         else:
             document.pop("open_roles", None)
-        role_classes = {
-            role: classes
-            for role, classes in cast(
-                "Mapping[str, Sequence[str]]", identity.get("role_classes", {})
-            ).items()
-            if role in open_roles
-        }
-        if role_classes:
-            document["role_classes"] = role_classes
-        else:
-            document.pop("role_classes", None)
 
     if scope.window is not None:
         document["requested_window"] = window_to_identity(scope.window)

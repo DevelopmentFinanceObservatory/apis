@@ -656,22 +656,34 @@ def _whole_total_unpublished(
 
 
 def _official_donors_read(fact: DepartureFact, _family: FlowFamily | None, shows_data: bool) -> str:
-    """A donor side restricted to the official donors its dataset (`DepartureFact.shown`) lists,
-    `group_size` of them: the classes of donor it lists beside them (`DepartureFact.whole_of`)
-    are outside the answer, and a request naming all donors including private keeps private
-    donors. A no-data part states this for its closest match with data
-    (`only_alternate_has_data`)."""
-    if fact.shown is None or fact.group_size is None:
-        raise ValueError("official_donors_read needs the dataset and the donor count")
+    """A donor side read as the official donors its dataset (`DepartureFact.shown`) reports,
+    since ODA counts official finance: listed where the side is open, summed where it is not
+    (`totalled`), in place of the request's words for a population holding private donors
+    where it named one (`asked`). A private donor the request named (`named`) has no ODA
+    there. The text counts the private donors the dataset leaves out (`group_size`) and says
+    where their flows are: private development finance. A no-data part states this for its
+    closest match with data."""
+    if fact.shown is None:
+        raise ValueError("official_donors_read needs the dataset")
+    if fact.named:
+        return (
+            f"ODA counts official finance, so {fact.shown} has no ODA from '{fact.asked}': "
+            "private donors' flows are private development finance."
+        )
     subject = "This" if shows_data else "The closest match"
-    lead = f"{subject} shows the {fact.group_size} official donors {fact.shown} lists."
-    grouped = "the donors it reports only as a group"
-    if "private" not in fact.whole_of:
-        return f"{lead} {grouped[0].upper()}{grouped[1:]} are outside it."
-    also = f", and so are {grouped}" if "residual" in fact.whole_of else ""
+    action = "totals" if fact.totalled else "lists"
+    asked = f" in place of '{fact.asked}'" if fact.asked is not None else ""
+    lead = (
+        f"{subject} {action} the official donors {fact.shown} reports{asked}, since ODA counts "
+        "official finance."
+    )
+    if fact.group_size is None:
+        return f"{lead} Private donors' flows are private development finance."
+    count = f"{fact.group_size} private {'donor' if fact.group_size == 1 else 'donors'}"
+    verb, left = ("reports", "is") if fact.group_size == 1 else ("report", "are")
     return (
-        f"{lead} Private donors are outside it{also}. To include private donors, ask for all "
-        "donors including private."
+        f"{lead} The {count} that also {verb} to {fact.shown} {left} left out: ask for "
+        "private development finance."
     )
 
 

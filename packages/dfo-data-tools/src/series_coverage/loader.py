@@ -44,12 +44,14 @@ def checked_index(
     horizon: YearHorizon,
     build_year: int | None,
     label: str,
+    withheld: Mapping[tuple[str, str], frozenset[str]] | None = None,
 ) -> CoverageIndex:
     """The `CoverageIndex` over `table`, once every row's mask popcount equals its `n_obs`,
     every facet has metadata, every facet's `observation_period` is one the mask counts
     (`MASK_PERIODS`, `P1Y`) and every row's entities match its variable's role names.
     `table`'s `donor` and `recipient` columns are dictionary-encoded. `label` names the source
-    in errors.
+    in errors. `withheld` is the donors whose rows the caller left out of `table`
+    (`CoverageIndex.withheld_donors`).
 
     Raises `CoverageArtifactError` for a failed check or a table `CoverageIndex` refuses.
     """
@@ -59,7 +61,12 @@ def checked_index(
     _check_role_slots(table, role_names, label=label)
     try:
         return CoverageIndex(
-            table, role_names, facet_metadata, horizon=horizon, build_year=build_year
+            table,
+            role_names,
+            facet_metadata,
+            horizon=horizon,
+            build_year=build_year,
+            withheld=withheld,
         )
     except ValueError as exc:
         raise CoverageArtifactError(f"{label}: {exc}") from exc

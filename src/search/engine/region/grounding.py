@@ -1367,7 +1367,7 @@ def _relaxed_binding_suggestion(
                 deadline=ctx.deadline,
                 open_axes=read_at.roles.open_axes,
                 coverage_snapshot=ctx.coverage,
-                within=read_binding.within_at(read_at),
+                within=read_binding.within,
             )
         return standard_resolve(
             shape=shape,
@@ -1566,7 +1566,6 @@ def _relaxed_binding_suggestion(
                 entities_list,
                 identity_entities=identity_entities,
                 open_roles=mat.open_axes,
-                role_classes=place.roles.open_role_classes,
                 requested_window=requested_window,
                 facet_bindings=None,
                 facets=facets,
@@ -1610,7 +1609,6 @@ def _relaxed_binding_suggestion(
                 confidence=confidence,
                 requested_window=requested_window,
                 open_roles=mat.open_axes,
-                role_classes=place.roles.open_role_classes,
                 inapplicable_slots=inapplicable_slots,
                 unresolved_slots=unresolved_slots,
                 text_recognized_properties=ctx.text_recognized_properties,
@@ -1638,7 +1636,7 @@ def _relaxed_binding_suggestion(
                     mat,
                     boundary_roles=roles.roles,
                     label_of=lambda dcids: [labels.get(dcid, dcid) for dcid in dcids],
-                    unnamed_wholes=place.roles.stated_axes,
+                    unnamed_wholes=place.roles.unnamed_wholes,
                 )
             )
             own_warnings = scoped.warnings(spec, defaulted)

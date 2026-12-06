@@ -224,23 +224,6 @@ def test_dac2a_stacks_its_total_oda_on_its_own_gross_imputed_line_on_either_basi
     assert not imputed.recipe.zero_absent
 
 
-def test_each_component_keeps_the_donor_classes_its_composite_restricts():
-    """A composite whose donor side is open and restricted to official donors
-    (`role_classes`) reads each component under the same restriction, so the mint reads the
-    official donors of each component's table."""
-    identity = _dac2a_oda_identity("Gross", source=_DAC2A_STACKED.provenance)
-    identity["entities"] = {"destination": ["country/KEN"]}
-    identity["open_roles"] = ["origin"]
-    identity["role_classes"] = {"origin": ["official"]}
-
-    components = component_identities(_INDEX, identity)
-
-    assert components is not None
-    assert [component.identity.get("role_classes") for component in components] == [
-        {"origin": ["official"]}
-    ] * len(components)
-
-
 @pytest.mark.parametrize(
     ("dcid", "role"),
     [

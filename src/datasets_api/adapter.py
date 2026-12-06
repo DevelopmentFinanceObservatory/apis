@@ -43,7 +43,6 @@ from code_index.members import (
     pinned_refs,
 )
 from code_index.query import CodeIndex
-from code_index.role_classes import RoleClassUnserved, role_class_members
 from code_index.types import ComponentRole, CompositeDeclaration
 from datasets_api.codes_materialise import (
     CompositeUnservable,
@@ -73,7 +72,6 @@ from datasets_api.shape import StatVarShape, resolve_shape
 from dc_sdmx import Among, EntityFilter
 from dfo_platform.named import cut
 from dfo_platform.problem import Alternative, ProblemIssue
-from dfo_platform.roles import role_key_axis
 from graph_release.context import bound_release_or_none
 from materialise import MaterialisationRequest
 from materialise.errors import (
@@ -425,7 +423,6 @@ def to_materialisation_request(
             if population is not None
             else list(refs)
         )
-    _bind_role_classes(identity, role_bindings, shape=shape, code_index=code_index)
     facets = cast("Mapping[str, Mapping[str, object]]", identity.get("facets", {}))
     facet_bindings: dict[str, FacetBinding] = {}
     for axis, binding in facets.items():
@@ -488,53 +485,6 @@ def to_materialisation_request(
         stat_type=shape.stat_type,
         measurement_denominator=shape.measurement_denominator,
     )
-
-
-def _bind_role_classes(
-    identity: Mapping[str, object],
-    role_bindings: dict[str, EntityFilter],
-    *,
-    shape: StatVarShape,
-    code_index: CodeIndex,
-) -> None:
-    """Restrict each role `identity`'s `role_classes` names, in place in `role_bindings`, to
-    the parties of its classes the elected dataset's tables publish on the role's side
-    (`code_index.role_classes.role_class_members`): an open role reads those parties
-    (`dc_sdmx.Among`, so readers of the names a caller asked for read it as open), and a
-    bound one keeps the refs among them. Raises `IdentityError` (`schema_violation`) where a
-    class is one the dataset does not serve on the side, or the shape was read from the
-    graph, which elects no dataset to read the classes in."""
-    role_classes = cast("Mapping[str, Sequence[str]]", identity.get("role_classes", {}))
-    if not role_classes:
-        return
-    if shape.dataset is None:
-        raise IdentityError(
-            "schema_violation",
-            f"role_classes restricts {', '.join(sorted(role_classes))}, and {shape.stat_var!r} "
-            "is read from the graph, which elects no dataset whose parties have classes",
-        )
-    try:
-        members = role_class_members(code_index, role_classes, dataset=shape.dataset.provenance)
-    except RoleClassUnserved as exc:
-        raise IdentityError("schema_violation", str(exc)) from exc
-    for role, classes in role_classes.items():
-        declared_role = declared_role_for(role, shape.declared_roles)
-        axis = role_key_axis(role)
-        assert declared_role is not None and axis is not None, (
-            f"identity {identity!r} restricts role {role!r} that shape declared_roles "
-            f"{shape.declared_roles!r} does not declare; check_reproducible refuses this"
-        )
-        parties = members[axis]
-        side = "+".join(sorted(classes))
-        held = role_bindings.get(declared_role)
-        if held is None:
-            role_bindings[declared_role] = Among(members=parties, side=side)
-        else:
-            refs = held.members if isinstance(held, Among) else cast("Sequence[str]", held)
-            kept = tuple(ref for ref in refs if ref in set(parties))
-            role_bindings[declared_role] = (
-                Among(members=kept, side=held.side) if isinstance(held, Among) else list(kept)
-            )
 
 
 def identity_requested_window(
@@ -1242,7 +1192,6 @@ def check_reproducible(
     roles = [
         *cast("Mapping[str, object]", identity.get("entities", {})),
         *cast("Sequence[str]", identity.get("open_roles", ())),
-        *cast("Mapping[str, object]", identity.get("role_classes", {})),
     ]
     undeclared = sorted(
         role for role in roles if declared_role_for(role, shape.declared_roles) is None

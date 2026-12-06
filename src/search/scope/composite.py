@@ -156,7 +156,7 @@ def _counted_years(identity: Mapping[str, object], *, facts: ScopeFacts) -> Year
         return YearCounts(counts={})
     counts = coverage.series_by_year(
         variables=variables,
-        bound=bound_roles(identity, index=facts.index),
+        bound=bound_roles(identity),
         first_year=first,
         last_year=last,
         include=window_include(identity),
@@ -207,7 +207,7 @@ def _held_by_donor(
         return {}
     found = coverage.series_years(
         variables=variables,
-        bound=bound_roles(identity, index=facts.index),
+        bound=bound_roles(identity),
         first_year=first,
         last_year=last,
         include=window_include(identity),
@@ -672,7 +672,7 @@ class CompositeMint:
                     ", ".join(item.component.recipe.dataset for item in unlisted),
                 )
                 return None
-            return _served_parties(self.served, coverage, self.facts.index)
+            return _served_parties(self.served, coverage)
 
     def open_axes(
         self, scope: ResolvedScope | None, facts: list[RoleAxisFact] | None
@@ -828,7 +828,7 @@ def _lists_parties(item: ServedComponent, coverage: CoverageIndex) -> bool:
 
 
 def _served_parties(
-    served: Sequence[ServedComponent], coverage: CoverageIndex, index: CodeIndex
+    served: Sequence[ServedComponent], coverage: CoverageIndex
 ) -> dict[Role, frozenset[str]]:
     """Get the frame's providers and recipients from each component's served years
     (`_served_series`) when the snapshot lists its parties (`_lists_parties`)."""
@@ -836,7 +836,7 @@ def _served_parties(
     for item in served:
         if not item.served:
             continue
-        for (_variable, recipient, donor), _held in _served_series(item, coverage, index):
+        for (_variable, recipient, donor), _held in _served_series(item, coverage):
             parties["recipient"].add(recipient)
             parties["donor"].add(donor)
     return {role: frozenset(held - {ABSENT_ENTITY}) for role, held in parties.items()}
@@ -936,10 +936,7 @@ def _stat_vars(
     confirmed = sum(
         len(
             _with_data(
-                item,
-                bound_roles(item.component.identity, index=facts.index),
-                facts.coverage.index,
-                item.served,
+                item, bound_roles(item.component.identity), facts.coverage.index, item.served
             )
         )
         for item in served
@@ -1004,7 +1001,7 @@ def composite_download(
     years: set[int] = set()
     cells: set[tuple[str, str, int]] = set()
     for item in writing:
-        for (_variable, recipient, donor), held in _served_series(item, coverage, facts.index):
+        for (_variable, recipient, donor), held in _served_series(item, coverage):
             cells.update((recipient, donor, year) for year in held)
             if not item.component.recipe.zero_absent:
                 rows += len(held)
@@ -1027,7 +1024,7 @@ def composite_download(
 
 
 def _served_series(
-    item: ServedComponent, coverage: CoverageIndex, index: CodeIndex
+    item: ServedComponent, coverage: CoverageIndex
 ) -> Iterator[tuple[tuple[str, str, str], frozenset[int]]]:
     """Yield each (`StatVar`, recipient, provider) key for `item`'s bound places and the
     years it serves. Read under only its provenance pins (`materialise.composite.component_reads`)
@@ -1037,7 +1034,7 @@ def _served_series(
     with component_reads(item.component.identity):
         found = coverage.series_years(
             variables=sorted(item.members),
-            bound=bound_roles(item.component.identity, index=index),
+            bound=bound_roles(item.component.identity),
             first_year=min(item.served),
             last_year=max(item.served),
             include=window_include(item.component.identity),
@@ -1090,7 +1087,7 @@ def _headline(
             if year in item.served and item.members is not None:
                 identity = item.component.identity
                 key = (
-                    tuple(sorted(bound_roles(identity, index=facts.index).items())),
+                    tuple(sorted(bound_roles(identity).items())),
                     _pins(identity, facts.index),
                     window_include(identity),
                 )

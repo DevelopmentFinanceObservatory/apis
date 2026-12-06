@@ -202,7 +202,6 @@ def related_measures(related: Related, elected: BaseIdentity) -> list[RelatedMea
     base = elected.model_dump(exclude_none=True)
     base.pop("facets", None)
     base.pop("open_roles", None)
-    base.pop("role_classes", None)
     measures: list[RelatedMeasure] = []
     for member in related.members:
         five_tuple = member.five_tuple

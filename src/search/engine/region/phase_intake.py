@@ -49,6 +49,7 @@ from search.engine.region.state import ResolveState, UnLeg, UnPool
 from search.engine.region.whole_totals import (
     containing_totals,
     named_whole,
+    official_variables,
     population_totals,
     side_classes,
 )
@@ -614,11 +615,11 @@ def _prune_shapes_by_listing(
     the shape's declared datasets include there, totals aside (`whole_totals.side_classes`), are
     a subset of the ones the population's markers cover (`WholeMarker.covers`). An open side
     lists every party in its dataset, and a Spec states no class it leaves out, so
-    `"all donors including private"` asked member by member lists on no DAC2a shape, where a
-    residual provider stands beside official and private ones. A population of official
-    donors alone (`"official donors"`, `"all donors"`) lists on every shape whose datasets
-    list official donors, since the side reads those alone
-    (`PlaceAssignment.role_classes`). A total of the bilateral destinations ("developing countries",
+    `"official donors"` asked member by member lists on no CRS shape of private development
+    finance, where private providers stand beside official ones. On a shape whose every
+    dataset counts official finance alone on its variables (`whole_totals.official_variables`),
+    the donor side holds the official donors, so the population of the official donors lists
+    there and opens the side as `open_roles` does. A total of the bilateral destinations ("developing countries",
     `scope_conventions.bilateral_side_total`) covers no class: it lists on a shape whose datasets
     list the bilateral destinations alone (`scope_conventions.lists_bilateral_destinations`), the
     CRS, which has the DAC's recipient list, and DAC2a, whose bilateral composite reads that
@@ -653,10 +654,18 @@ def _prune_shapes_by_listing(
         if all(bilateral_side_total(dcid) for dcid in listed[name]):
             lists = lists_bilateral_destinations(datasets, total_kept=total_kept)
             return set() if lists else None
-        classes = side_classes(state.whole_listed[name], datasets=datasets)
-        if covered[name] == {"official"} and "official" in classes:
-            # The side reads the datasets' official donors alone (`role_classes`).
+        axis = state.whole_listed[name]
+        if (
+            axis == "origin"
+            and covered[name] == {"official"}
+            and datasets
+            and all(
+                official_variables(dataset, tuple(shape.sv_arc_facts or ())) for dataset in datasets
+            )
+        ):
+            # The donor side of an official-finance measure is its official donors.
             return set()
+        classes = side_classes(axis, datasets=datasets)
         return set(classes) - covered[name] if classes else None
 
     def fails(classes: set[PartyClass] | None) -> bool:

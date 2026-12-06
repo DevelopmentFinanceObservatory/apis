@@ -5084,8 +5084,8 @@ _REVIEWED_WHOLE_TOTAL_SETS = (
     WholeTotalSet(
         "all donors including private", "origin", ("DACOfficialDonors", "DACPrivateDonors")
     ),
-    WholeTotalSet("all donors", "origin", ("DACOfficialDonors",)),
-    WholeTotalSet("every donor", "origin", ("DACOfficialDonors",)),
+    WholeTotalSet("all donors", "origin", ("DACOfficialDonors", "DACPrivateDonors")),
+    WholeTotalSet("every donor", "origin", ("DACOfficialDonors", "DACPrivateDonors")),
 )
 
 
@@ -5121,20 +5121,6 @@ def test_the_fixture_index_carries_each_reviewed_whole_total():
     assert {dcid for dcid, row in index.parties.items() if row.whole} == set(_REVIEWED_WHOLE_TOTALS)
     assert index.parties["DACAllRecipients"].marker(_DAC2B) is None
     assert tuple(index.whole_total_sets) == _REVIEWED_WHOLE_TOTAL_SETS
-
-
-def test_a_phrase_naming_one_total_names_the_total_an_unnamed_side_reads():
-    """Each whole total set of one member names the population total of its axis, the one a side
-    the part leaves unnamed binds (`search.engine.region.whole_totals.population_totals`,
-    `place_roles.whole_total_candidates`), so "all donors" and an unnamed donor side count one
-    population, the official donors'."""
-    index = get_index()
-    named = {s.phrase: s.members for s in index.whole_total_sets if len(s.members) == 1}
-    assert named == {
-        "all donors": index.population_totals_by_axis["origin"],
-        "every donor": index.population_totals_by_axis["origin"],
-    }
-    assert index.population_totals_by_axis["origin"] == ("DACOfficialDonors",)
 
 
 def _closure_row(dcid: str, kind: PartyKind, parent: str | None = None) -> PartyRow:

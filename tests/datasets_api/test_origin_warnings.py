@@ -11,6 +11,7 @@ from collections.abc import Mapping, Sequence
 import httpx
 import pytest
 
+from code_index.shared import get_index
 from datasets_api.codes_materialise import ExcludedByRegistry, UnSystemUnavailable
 from datasets_api.doors.definition import classify_definition_exception
 from datasets_api.doors.mint_errors import classify_mint_exception
@@ -18,6 +19,7 @@ from datasets_api.manifest_models import WarningModel
 from datasets_api.origin import (
     WITHHELD_READ_MAX_BYTES,
     WithheldReader,
+    official_donors_warnings,
     refuse_unserved_empty_probe,
     refuse_unserved_selection,
     un_unavailable_gaps,
@@ -37,6 +39,7 @@ from dc_sdmx import ContainedIn, SdmxCapExceededError, SdmxClient, SdmxTransport
 from graph_generation import FakeGeneration, GenerationStamp
 from materialise import FacetBinding, MaterialisationRequest
 from materialise.errors import DefaultFacetUndefinedError
+from materialise.facets import ElectedDataset
 from materialise.place_scope import PlaceScopeReadError
 from materialise.window import Coverage, RequestedWindow
 from origin_catalogue import (
@@ -1132,3 +1135,58 @@ def test_the_mint_door_refuses_a_superseded_or_excluded_variable(variable: str, 
 
     assert resp.status_code == 422, resp.text
     assert (resp.json()["code"], resp.json()["retryable"]) == (code, False)
+
+
+_DAC2A = "provenance/OECDDAC2A"
+_DAC2A_ODA = "Amount_FinancialFlow_Gross_Disbursement_DAC2aAidType206_Nominal"
+
+
+class _Withheld:
+    """A coverage snapshot whose build left Bloomberg Philanthropies and the private donors'
+    total out of DAC2a's ODA."""
+
+    def withheld_donors(self, variable: str, provenances: Sequence[str]) -> frozenset[str]:
+        if variable == _DAC2A_ODA and _DAC2A in provenances:
+            return frozenset({"BloombergPhilanthropies", "DACPrivateDonors"})
+        return frozenset()
+
+
+def _dac2a_request(role_bindings: Mapping[str, object]) -> MaterialisationRequest:
+    return MaterialisationRequest(
+        stat_var=f"dcid:{_DAC2A_ODA}",
+        role_bindings=role_bindings,  # ty: ignore[invalid-argument-type]
+        declared_roles=("financingProvider", "financingRecipient"),
+        facet_bindings={},
+        window=RequestedWindow(kind="all"),
+        dataset=ElectedDataset(
+            provenance=_DAC2A, provenances=(_DAC2A,), recorded_provenances=(_DAC2A,)
+        ),
+    )
+
+
+@pytest.mark.parametrize(
+    ("role_bindings", "warned"),
+    [
+        pytest.param({"financingRecipient": (_KEN,)}, True, id="donor-side-unbound"),
+        pytest.param(
+            {"financingProvider": ("country/FRA",), "financingRecipient": (_KEN,)},
+            False,
+            id="donor-bound",
+        ),
+    ],
+)
+def test_an_unbound_donor_side_of_oda_warns_official_donors_read(
+    role_bindings: Mapping[str, object], warned: bool
+):
+    """A request leaving DAC2a's ODA donor side unbound reads its official donors and warns
+    `official_donors_read`, counting the private donors left out, totals aside; a request
+    binding the donor side reads the donors it names and warns nothing."""
+    warnings = official_donors_warnings(
+        [_dac2a_request(role_bindings)],
+        coverage_index=_Withheld(),  # ty: ignore[invalid-argument-type]
+        code_index=get_index(),
+    )
+
+    assert [
+        (w.code, w.message.endswith("The rows of 1 private donor were left out.")) for w in warnings
+    ] == ([("official_donors_read", True)] if warned else [])

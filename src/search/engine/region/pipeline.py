@@ -141,7 +141,7 @@ from search.engine.region.source_choice import (
 from search.engine.region.state import EngineOptions, PartExclusions, ResolveState
 from search.engine.region.un_system import with_un_unavailable_warning
 from search.engine.region.weak_score import _representative_score_is_weak
-from search.engine.region.whole_totals import whole_total_unpublished_facts
+from search.engine.region.whole_totals import stating_wholes
 from search.engine.region.withheld import elected_series, with_withheld_warning
 from search.engine.retrieval.bound_values import (
     RoleClassWalks,
@@ -796,21 +796,10 @@ def _excluded_from_the_place(result: RegionResult, state: ResolveState) -> Regio
 
 
 def _stating_unpublished_wholes(result: RegionResult, state: ResolveState) -> RegionResult:
-    """`result` with, for each of its Specs, each named whole population whose
-    side the Spec's dataset publishes no total of and reads as unnamed
-    (`whole_totals.whole_total_unpublished_facts`), by `spec_id`
-    (`RegionResult.unpublished_whole_facts`), and so for the alternate a no-data answer
-    shows in its place (`RegionResult.alternate_match`). Such a side warns no
+    """`result` stating the whole populations the request named and the official donors its
+    datasets read (`whole_totals.stating_wholes`). Such a side warns no
     `role_scope_defaulted` (`PlaceRoles.unnamed_wholes`)."""
-    if not state.whole_named:
-        return result
-    shown = (*result.specs, *([result.alternate_match] if result.alternate_match else []))
-    facts = {
-        spec.spec_id: tuple(found)
-        for spec in shown
-        if (found := whole_total_unpublished_facts(spec, state.whole_named))
-    }
-    return dataclasses.replace(result, unpublished_whole_facts=facts) if facts else result
+    return stating_wholes(result, state.coverage.index, state.whole_named)
 
 
 def _with_scope_choices(result: RegionResult) -> RegionResult:

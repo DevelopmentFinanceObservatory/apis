@@ -85,7 +85,6 @@ from search.engine.region.place_roles import (
     PlaceAssignment,
     PlacedRoles,
     PlaceRoleRefusal,
-    official_side,
     placed_roles,
     whole_total_candidates,
 )
@@ -2150,12 +2149,7 @@ def _settle_places(
     keep the first one when the named places have confirmed absence (`_coverage_rank`).
     The answer then reads the years covered by the total. Otherwise list the side's members
     and state where the total's years stop
-    (`departures.whole_total_ended_fact`).
-
-    A donor side the places leave open is restricted to the official donors of `shape`'s
-    datasets where the bindings settled for it read official finance alone
-    (`place_roles.official_side`); the read of the side is then discovered within those
-    donors (`reading.ReadBinding.within_at`)."""
+    (`departures.whole_total_ended_fact`)."""
     if not isinstance(assignment, PlaceAssignment):
         return assignment, _settle_role_bindings(
             state, shape, bindings, claims, RoleKeys(), basis=basis
@@ -2182,10 +2176,6 @@ def _settle_places(
     settled = _settle_role_bindings(
         state, shape, bindings, claims, assignment.role_keys, basis=basis
     )
-    official = official_side(state, shape, assignment, settled.bindings)
-    if official is not None:
-        # The side stays open, so its role keys, and the settled bindings, are unchanged.
-        assignment = official
     if passed is None or window is None:
         return assignment, settled
     whole, total, span = passed

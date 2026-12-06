@@ -30,8 +30,8 @@ from collections.abc import Set as AbstractSet
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Literal, NamedTuple
 
+from code_index.donor_classes import table_exclusions
 from code_index.members import family_declares_roles, reports_overlapping_accounts
-from code_index.role_classes import class_members
 from code_index.shared import get_index, get_measure_index
 from code_index.tokens import Token, tokenize, word_tokens
 from code_index.types import PartyRow, PartyWord
@@ -67,12 +67,6 @@ from search.engine.retrieval.bound_values import (
     shape_five_tuple,
     shape_part_datasets,
     shape_vocabulary,
-)
-from search.engine.retrieval.official_donors import (
-    counts_official_finance,
-    lists_beside_official,
-    lists_private_donors,
-    official_parties,
 )
 from search.engine.retrieval.whole_reading import (
     WholeReading,
@@ -149,10 +143,6 @@ class PlaceAssignment:
     # places are bound (`bind_place_roles`). No `role_scope_defaulted` warning says the
     # request named nothing there.
     unnamed_wholes: frozenset[RoleAxis] = frozenset()
-    # The party classes each open side in `open_axes` reads alone, by axis: `official` on a
-    # donor side that reads ODA (`official_side`), which the minted identity states as its
-    # `role_classes`. A side absent here reads every party.
-    role_classes: Mapping[RoleAxis, tuple[str, ...]] = field(default_factory=dict)
 
     @property
     def role_keys(self) -> RoleKeys:
@@ -226,40 +216,6 @@ class PlaceRoles:
     # (`_closures_reported_apart`). The answer names no group for them, so each party
     # stands apart. A closure one organisation files is named as its party's group.
     reported_apart: frozenset[str] = frozenset()
-    # The party classes each open axis reads alone (`PlaceAssignment.role_classes`), and the
-    # parties of those classes the shape's datasets publish there, which a read of the axis
-    # is discovered within (`reading.ReadBinding.within_at`).
-    role_classes: Mapping[RoleAxis, tuple[str, ...]] = field(default_factory=dict)
-    class_members: Mapping[RoleAxis, frozenset[str]] = field(default_factory=dict)
-
-    @property
-    def stated_axes(self) -> frozenset[RoleAxis]:
-        """The sides whose scope the answer states, so no `role_scope_defaulted` warning
-        says the request named nothing there: `unnamed_wholes`, and each open side restricted
-        to party classes, which `official_donors_read` states."""
-        return self.unnamed_wholes | frozenset(self.open_role_classes)
-
-    @property
-    def open_role_classes(self) -> dict[RoleAxis, tuple[str, ...]]:
-        """`role_classes` on the axes still open (`open_axes`), as the identity states them."""
-        return {
-            axis: classes for axis, classes in self.role_classes.items() if axis in self.open_axes
-        }
-
-
-def _class_members(
-    shape: ShapeDraft, role_classes: Mapping[RoleAxis, tuple[str, ...]]
-) -> dict[RoleAxis, frozenset[str]]:
-    """The parties of each axis's classes in `role_classes` that `shape`'s datasets publish
-    there (`code_index.role_classes.class_members`)."""
-    if not role_classes:
-        return {}
-    index = get_index()
-    datasets = [dataset.id for dataset in declared_datasets(shape, index)]
-    return {
-        axis: frozenset(class_members(index, axis=axis, datasets=datasets, classes=classes))
-        for axis, classes in role_classes.items()
-    }
 
 
 def _required_role_axis(shape: ShapeDraft) -> RoleAxis | None:
@@ -1038,8 +994,6 @@ def placed_roles(
         assignment = dataclasses.replace(
             assignment, unnamed_wholes=assignment.unnamed_wholes | listed
         )
-    if (official := _listed_official_side(state, shape, assignment)) is not None:
-        assignment = official
     parties: dict[EntityRoleKey, tuple[PlaceSet, ...]] = {
         named.axis: (state.party_sets[named.party],)
         for named in _held_party_words(state, shape, assignment)
@@ -1205,29 +1159,34 @@ def _named_wholes(
     of a class it covers (`whole_totals.covers_unpublished`), as the CRS's recipients do for
     "all recipients": summing that side covers every party in the population. A side
     where one population covers and another does not (`"official donors and all donors"` on
-    the CRS) binds both as named parties. Populations of official donors alone named on a
-    donor side (`"official donors"`, `"all donors"`) whose datasets publish no total of them
-    and list another class of donor beside the official ones, as the CRS lists private
-    donors, leave the side open to its official donors (`PlaceAssignment.role_classes`) in
-    place of their total, which holds no data there, where every place named beside them
-    is one of those official donors (`"France and official donors"`). The assignment includes the sides left unnamed
+    the CRS) binds both as named parties. The assignment includes the sides left unnamed
     (`PlaceAssignment.unnamed_wholes`), where each population states itself
     (`whole_totals.whole_total_unpublished_facts`) in place of a `role_scope_defaulted`
-    warning that the request named nothing there."""
+    warning that the request named nothing there.
+
+    A population reads only the parties the shape's datasets count on its side
+    (`official_members`): on DAC2a, whose every variable counts official finance alone,
+    `"all donors"` and `"all donors including private"` read `DACOfficialDonors`."""
     if not state.whole_named or not is_role_bearing(shape):
         return assignment
     declared = role_names_by_axis(shape)
     datasets = [dataset.id for dataset in declared_datasets(shape, get_index())]
     parties = get_index().parties
+    populations = {
+        text: official_members(dcids, datasets=datasets)
+        for text, dcids in state.whole_named.items()
+    }
     covered: dict[RoleAxis, bool] = {}
-    for dcids in state.whole_named.values():
+    for dcids in populations.values():
         axis = parties[dcids[0]].sole_axis()
         if axis in declared and axis not in assignment.sets:
-            covered[axis] = covered.get(axis, True) and covers_unpublished(dcids, datasets=datasets)
+            covered[axis] = covered.get(axis, True) and covers_unpublished(
+                dcids, datasets=datasets, variables=tuple(shape.sv_arc_facts or ())
+            )
     unnamed = frozenset(axis for axis, covers in covered.items() if covers)
     sets = dict(assignment.sets)
     named: dict[RoleAxis, list[tuple[str, ...]]] = {}
-    for dcids in dict.fromkeys(state.whole_named.values()):
+    for dcids in dict.fromkeys(populations.values()):
         axis = parties[dcids[0]].sole_axis()
         if axis not in declared or axis in unnamed:
             continue
@@ -1235,19 +1194,11 @@ def _named_wholes(
         sets[axis] = (*sets.get(axis, ()), *(state.whole_sets[dcid] for dcid in dcids))
     if not named:
         return dataclasses.replace(assignment, unnamed_wholes=unnamed)
-    official = frozenset(
-        axis
-        for axis, populations in named.items()
-        if all(_official_in_place_of(dcids, axis, datasets) for dcids in populations)
-        and _official_among(assignment.sets.get(axis, ()), datasets)
-    )
-    for axis in official:
-        del sets[axis]
     whole = next(
         (
             reading
             for axis, populations in named.items()
-            if axis not in assignment.sets and axis not in official and len(populations) == 1
+            if axis not in assignment.sets and len(populations) == 1
             if (reading := whole_population(populations[0], datasets=datasets)) is not None
         ),
         None,
@@ -1256,134 +1207,30 @@ def _named_wholes(
         dataclasses.replace(
             assignment,
             sets=sets,
-            open_axes=(assignment.open_axes - named.keys()) | official,
+            open_axes=assignment.open_axes - named.keys(),
             whole=whole,
             unnamed_wholes=unnamed,
-            role_classes={
-                **assignment.role_classes,
-                **dict.fromkeys(official, _OFFICIAL_CLASSES),
-            },
         )
     )
 
 
-_OFFICIAL_CLASSES: tuple[str, ...] = ("official",)
-"""The party classes a donor side read as its official donors restricts it to."""
+def official_members(dcids: tuple[str, ...], *, datasets: Sequence[str]) -> tuple[str, ...]:
+    """`dcids`, a whole population's parties, less each that every one of `datasets`
+    publishing it excludes from each of its variables
+    (`code_index.donor_classes.table_exclusions`), where some of the population is left: on
+    DAC2a the private donors' total leaves `"all donors"`, which then reads the official donors'
+    total. A population every party of which is excluded keeps them all, and binds as a named
+    party with no data."""
+    index = get_index()
+    excluded = table_exclusions(index)
 
+    def left_out(dcid: str) -> bool:
+        party = index.parties[dcid]
+        tables = [table for table in datasets if party.publishes(party.sole_axis(), (table,))]
+        return bool(tables) and all(dcid in excluded.get(table, ()) for table in tables)
 
-def _official_only(dcids: Sequence[str]) -> bool:
-    """Whether the whole population `dcids` names covers official donors alone: every
-    class its markers cover (`WholeMarker.covers`) is `official`."""
-    parties = get_index().parties
-    covers = {cls for dcid in dcids for marker in parties[dcid].whole for cls in marker.covers}
-    return covers == {"official"}
-
-
-def _official_in_place_of(dcids: Sequence[str], axis: RoleAxis, datasets: Sequence[str]) -> bool:
-    """Whether a population of official donors alone named on the donor side reads as the
-    side open to the official donors of `datasets` in place of its total: no dataset
-    publishes the total there, one lists another class of donor beside the official ones,
-    and they list official donors (`_named_wholes`)."""
-    if axis != "origin" or not _official_only(dcids) or not lists_beside_official(datasets):
-        return False
-    parties = get_index().parties
-    if any((dataset, axis) in parties[dcid].published for dcid in dcids for dataset in datasets):
-        return False
-    return bool(official_parties(datasets))
-
-
-def _official_among(place_sets: Sequence[PlaceSet], datasets: Sequence[str]) -> bool:
-    """Whether every set of `place_sets`, the places named on the donor side beside a
-    population of official donors, is one official donor of `datasets` named alone, so the
-    side open to the official donors holds it."""
-    official = set(official_parties(datasets))
-    return all(
-        place_set.node is not None and not place_set.expands and place_set.node.dcid in official
-        for place_set in place_sets
-    )
-
-
-def _with_official_origin(assignment: PlaceAssignment) -> PlaceAssignment:
-    """`assignment` with the donor side it leaves open restricted to its official donors."""
-    return dataclasses.replace(
-        assignment, role_classes={**assignment.role_classes, "origin": _OFFICIAL_CLASSES}
-    )
-
-
-def _listed_origin_classes(state: ResolveState) -> set[str] | None:
-    """The classes the populations listed on the donor side cover
-    (`ResolveState.whole_listed`), `None` where none is listed there."""
-    parties = get_index().parties
-    listed = [
-        state.whole_listed_parties[name]
-        for name, axis in state.whole_listed.items()
-        if axis == "origin"
-    ]
-    if not listed:
-        return None
-    return {
-        cls
-        for dcids in listed
-        for dcid in dcids
-        for marker in parties[dcid].whole
-        for cls in marker.covers
-    }
-
-
-def _opened_origin(shape: ShapeDraft, assignment: PlaceAssignment) -> list[str] | None:
-    """The datasets `shape` answers from, where `assignment` leaves its donor side open on a
-    role-bearing shape that declares one; `None` otherwise."""
-    if (
-        "origin" not in assignment.open_axes
-        or assignment.sets.get("origin")
-        or not is_role_bearing(shape)
-        or "origin" not in role_names_by_axis(shape)
-    ):
-        return None
-    return [dataset.id for dataset in declared_datasets(shape, get_index())]
-
-
-def _listed_official_side(
-    state: ResolveState, shape: ShapeDraft, assignment: PlaceAssignment
-) -> PlaceAssignment | None:
-    """`assignment` with the donor side a population of official donors alone opens
-    (`"official donors"` or `"all donors"` asked member by member) restricted to the
-    official donors of `shape`'s datasets (`PlaceAssignment.role_classes`), where those
-    datasets list another class of donor beside them. `None` where no such population is
-    listed, or the datasets list official donors alone, whose open side reads them as they
-    are."""
-    if _listed_origin_classes(state) != {"official"}:
-        return None
-    datasets = _opened_origin(shape, assignment)
-    if datasets is None or not lists_beside_official(datasets) or not official_parties(datasets):
-        return None
-    return _with_official_origin(assignment)
-
-
-def official_side(
-    state: ResolveState,
-    shape: ShapeDraft,
-    assignment: PlaceAssignment,
-    bindings: Sequence[SlotBindingDraft],
-) -> PlaceAssignment | None:
-    """`assignment` with the donor side it leaves open restricted to the official donors of
-    `shape`'s datasets (`PlaceAssignment.role_classes`) where the part names no population
-    there, those datasets list private donors, and `bindings` read official finance alone
-    on them (`official_donors.counts_official_finance`): ODA on DAC2a or the CRS. `None`
-    otherwise, so a side the request opens on private development finance, or one a
-    population covering private donors opens (`"all donors including private"`), reads
-    every donor."""
-    if _listed_origin_classes(state) is not None or "origin" in assignment.role_classes:
-        return None
-    datasets = _opened_origin(shape, assignment)
-    if (
-        datasets is None
-        or not lists_private_donors(datasets)
-        or not counts_official_finance(datasets, bindings)
-        or not official_parties(datasets)
-    ):
-        return None
-    return _with_official_origin(assignment)
+    kept = tuple(dcid for dcid in dcids if not left_out(dcid))
+    return kept or dcids
 
 
 def totalled_axes(state: ResolveState) -> tuple[RoleAxis, ...]:
@@ -1927,8 +1774,6 @@ def settled_roles(shape: ShapeDraft, assignment: PlaceAssignment, places: PlaceL
             destination_dcids=destination_dcids,
             origin_dcids=origin_dcids,
             open_axes=assignment.open_axes,
-            role_classes=assignment.role_classes,
-            class_members=_class_members(shape, assignment.role_classes),
             named_alone=named_alone,
             whole=assignment.whole,
             unnamed_wholes=assignment.unnamed_wholes,
@@ -2206,7 +2051,8 @@ def group_request_names(state: ResolveState) -> dict[str, str]:
     name (`part_sets`), the words of its first text that is no pin, whichever text gave the
     set its reading. Skip labels already posted as separate query texts. A whole population
     the query names (`"all donors"`, `ResolveState.whole_named`) is keyed by the label the side reading it includes
-    (`whole_totals.named_whole_label`)."""
+    (`whole_totals.named_whole_label`), and by the label of its official members where an
+    official-finance table reads those alone (`official_members`)."""
     groups = {
         label: named.name
         for named in part_sets(state).values()
@@ -2223,6 +2069,13 @@ def group_request_names(state: ResolveState) -> dict[str, str]:
         for text, dcids in state.whole_named.items()
         if (label := named_whole_label(dcids)) is not None
     }
+    # A population an official-finance table reads as its official members alone
+    # (`official_members`) includes their label: "all donors" reads "official donors (DAC)".
+    tables = tuple(table_exclusions(get_index()))
+    for text, dcids in state.whole_named.items():
+        kept = official_members(dcids, datasets=tables)
+        if kept != dcids and (label := named_whole_label(kept)) is not None:
+            wholes.setdefault(label, text)
     return {**groups, **wholes}
 
 

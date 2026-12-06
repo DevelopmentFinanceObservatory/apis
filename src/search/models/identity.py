@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from collections.abc import Mapping
 from typing import Annotated, Any, Literal, Self
 
 from pydantic import (
@@ -521,15 +520,6 @@ def _validate_facet_axis_names(data: Any) -> Any:
     return data
 
 
-def without_role_classes(
-    role_classes: Mapping[RoleAxis, list[str]] | None, axis: RoleAxis | None
-) -> dict[RoleAxis, list[str]] | None:
-    """`role_classes` without `axis`'s entry, `None` where no entry is left: an edit that
-    removes or resets a side drops the classes the side was restricted to."""
-    kept = {role: classes for role, classes in (role_classes or {}).items() if role != axis}
-    return kept or None
-
-
 class BaseIdentity(StrictModel):
     """The spec1 identity-core projection document for one Spec: exactly what
     gets hashed to produce its spec_id, serialised once and echoed back
@@ -602,17 +592,6 @@ class BaseIdentity(StrictModel):
         ),
     )
 
-    role_classes: dict[RoleAxis, list[str]] | None = Field(
-        default=None,
-        description=(
-            "the party classes a flow side is restricted to, by flow role, for example "
-            '{"origin": ["official"]}: the official donors with data, each its own series, '
-            "with private donors left out. Each role is open or bound in entities, each "
-            "list is sorted, de-duplicated and non-empty, and the member is omitted when "
-            "it restricts no role. The classes are those the source serves for the role"
-        ),
-    )
-
     @model_validator(mode="before")
     @classmethod
     def _classify_facet_axis_names(cls, data: Any) -> Any:
@@ -656,23 +635,4 @@ class BaseIdentity(StrictModel):
         if isinstance(self.shape, IdentityShapePin):
             raise ValueError("a pinned shape (kind='stat_var') cannot carry open_roles")
         self.open_roles = sorted(set(self.open_roles))
-        return self
-
-    @model_validator(mode="after")
-    def _role_classes_restrict_a_side(self) -> BaseIdentity:
-        # Checked after `_open_roles_unbound_and_described`, which runs first.
-        if not self.role_classes:
-            self.role_classes = None
-            return self
-        sides = set(self.open_roles or ()) | set(self.entities)
-        for role, classes in self.role_classes.items():
-            if role not in sides:
-                raise ValueError(
-                    f"role_classes names role {role!r}, which is neither open nor bound in entities"
-                )
-            if not classes:
-                raise ValueError(f"role_classes[{role!r}] has zero members")
-        self.role_classes = {
-            role: sorted(set(classes)) for role, classes in sorted(self.role_classes.items())
-        }
         return self

@@ -125,13 +125,8 @@ def _markers(party: PartyRow, datasets: Sequence[str]) -> list[WholeMarker] | No
 
 
 def whole_total_set_of(members: frozenset[str]) -> WholeTotalSet | None:
-    """The union whose members are exactly `members` (`WholeTotalSet.is_union`), or `None`. A
-    set of one member names its total under a phrase and is no union, so one total reads as
-    itself, labelled by the code index (`total_label`), however a request named it."""
-    return next(
-        (s for s in get_index().whole_total_sets if s.is_union and frozenset(s.members) == members),
-        None,
-    )
+    """The whole total set whose members are exactly `members`, or `None`."""
+    return next((s for s in get_index().whole_total_sets if frozenset(s.members) == members), None)
 
 
 def whole_reading(

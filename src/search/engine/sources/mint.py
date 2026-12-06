@@ -26,7 +26,6 @@ from code_index.composites import composite_ref
 from code_index.measure_basis import edit_basis
 from code_index.members import canonical_identity
 from code_index.query import CodeIndex, IndexFamily
-from code_index.role_classes import RoleClassUnserved, role_class_members
 from code_index.shared import get_index, get_measure_index
 from code_index.types import MeasureAxis, Quantity, StatVarRow
 from dfo_platform.roles import axis_for_role, role_key_axis
@@ -381,13 +380,6 @@ def _mint(context: _Context, target: str) -> MintedSource:
     if isinstance(parties, str):
         return grey(parties)
     entities, groups, open_roles = parties
-    role_classes = _kept_role_classes(context, entities, open_roles)
-    if role_classes:
-        try:
-            role_class_members(index, role_classes, dataset=target)
-        except RoleClassUnserved:
-            # The side reads parties of classes `target` does not list there.
-            return grey("role_not_published")
 
     document = _document(
         context,
@@ -396,7 +388,6 @@ def _mint(context: _Context, target: str) -> MintedSource:
         partition=dict(wanted),
         entities=entities,
         open_roles=open_roles,
-        role_classes=role_classes,
     )
     minted = _served(context, document, target)
     return _offer(
@@ -789,20 +780,6 @@ def _parties(
     return entities, groups, open_roles
 
 
-def _kept_role_classes(
-    context: _Context, entities: Mapping[str, list[str]], open_roles: Sequence[RoleAxis]
-) -> dict[str, list[str]]:
-    """The origin's `role_classes` on the sides the row still reads open or bound: a side the
-    row leaves open keeps reading the classes the origin restricted it to, and a side the row
-    drops loses them, as a side edit drops them (`models.identity.without_role_classes`)."""
-    kept = set(open_roles) | {axis for key in entities if (axis := role_key_axis(key)) is not None}
-    return {
-        role: list(classes)
-        for role, classes in (context.origin.identity.role_classes or {}).items()
-        if role_key_axis(role) in kept
-    }
-
-
 def _document(
     context: _Context,
     *,
@@ -811,14 +788,12 @@ def _document(
     partition: Mapping[str, str | None],
     entities: Mapping[str, list[str]],
     open_roles: Sequence[RoleAxis],
-    role_classes: Mapping[str, list[str]],
 ) -> dict[str, object]:
     """Build the row's identity with a slot for each property and the partition's value on
     each measure axis. Bind slots in `bound` and leave the rest open. Keep the origin's
     window, or restore a `latest` window and its excluded-year opt-ins if the original
     request was for the latest year. Keep the facets other than the provenance pin and
-    use the partition's basis (`measure_basis.edit_basis`). Keep `role_classes` on the
-    sides that stay (`_kept_role_classes`)."""
+    use the partition's basis (`measure_basis.edit_basis`)."""
     identity = context.origin.identity
     origin = identity.model_dump(mode="json", exclude_none=True)
     slots: list[dict[str, object]] = []
@@ -856,8 +831,6 @@ def _document(
         document["facets"] = facets
     if open_roles:
         document["open_roles"] = list(open_roles)
-    if role_classes:
-        document["role_classes"] = dict(role_classes)
     measured = partition.get("measuredProperty")
     if measured is not None:
         document = edit_basis(

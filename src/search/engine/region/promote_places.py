@@ -18,7 +18,6 @@ from search.engine.region.result import RegionResult
 from search.engine.region.state import identity_served_stat_vars, presence_stat_vars
 from search.engine.retrieval.bound_values import RoleKeys
 from search.engine.retrieval.facts import read_constraints
-from search.engine.retrieval.official_donors import posted_class_within
 from search.engine.shape import ShapeDraft, entities_by_role, is_role_bearing
 from search.role_kinds import graph_types
 
@@ -81,21 +80,13 @@ def _posted_place_roles(
     A directional shape binds its destinations as the where places and keeps its origins. A
     subject shape binds every posted place as its subject, the anchor first. An identity
     has no direction, so no direction is dropped. A directional shape leaves open the
-    axes the identity's `open_roles` name, each restricted to the party classes its
-    `role_classes` names (`official_donors.class_within`). A class the identity's dataset
-    does not serve on the side refuses 422 `request_invalid`."""
+    axes the identity's `open_roles` name."""
     where_dcids = state.standard_where_dcids
     if is_role_bearing(state.shape_draft):
-        identity = state.inp.identity
-        class_members = posted_class_within(identity)
         return PlaceRoles(
             destination_dcids=where_dcids,
             origin_dcids=state.origin_dcids,
-            open_axes=frozenset(identity.open_roles or ()),
-            role_classes={
-                axis: tuple(classes) for axis, classes in (identity.role_classes or {}).items()
-            },
-            class_members=class_members,
+            open_axes=frozenset(state.inp.identity.open_roles or ()),
             resolved_entities=resolved_entities,
             roles=[(dcid, "destination") for dcid in where_dcids]
             + [(dcid, "origin") for dcid in state.origin_dcids],

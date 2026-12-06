@@ -35,7 +35,7 @@ from search.engine.departures import direction_inferred, served_datasets
 from search.engine.errors import EngineInputError
 from search.engine.region.codes import SLOT_DEFAULTED
 from search.engine.region.source_choice import asked_exclusion_warnings
-from search.engine.region.whole_totals import whole_total_unpublished_facts
+from search.engine.region.whole_totals import official_donors_facts, whole_total_unpublished_facts
 from search.engine.retrieval.bound_values import MEASURE_AXIS_SHAPE_FIELDS, identity_dataset
 from search.engine.spec_id import identity_spec_id
 from search.heading.departure_fact import DepartureFact, StatedDirection
@@ -484,7 +484,8 @@ def restored_question[R: RegionResult](region: R, asked: PartAsked | None, *, co
     (`RegionResult.entity_words`, `entity_readings`, `members_in_words`),
     the sides it named (`RegionResult.named_sides`), the place it named without a direction
     (`restated_direction`), and the whole populations it named that the answer's dataset
-    publishes no total of (`whole_totals.whole_total_unpublished_facts`). A part with no
+    publishes no total of (`whole_totals.whole_total_unpublished_facts`), and those holding a
+    donor its dataset leaves out of ODA (`whole_totals.official_donors_facts`). A part with no
     record, a bare identity post's or an entry issued before the record existed, is
     returned as it is, and states its departures without the question's words. Its Spec
     names again each recorded set whose every member a role still binds
@@ -493,9 +494,21 @@ def restored_question[R: RegionResult](region: R, asked: PartAsked | None, *, co
         return region
     spec = _with_named_sets(region.specs[0], asked.question.named_sets)
     question = rebuilt_question(spec, asked.question, compare=compare)
-    unpublished = whole_total_unpublished_facts(
-        spec, {population.words: tuple(population.parties) for population in question.whole_named}
-    )
+    populations = {
+        population.words: tuple(population.parties) for population in question.whole_named
+    }
+    unpublished = [
+        *whole_total_unpublished_facts(spec, populations),
+        *(
+            fact
+            for fact in official_donors_facts(
+                spec,
+                withheld=region.withheld_donors.get(region.specs[0].spec_id, ()),
+                whole_named=populations,
+            )
+            if fact.asked is not None and not fact.named
+        ),
+    ]
     return dataclasses.replace(
         region,
         specs=(spec, *region.specs[1:]),
@@ -505,7 +518,13 @@ def restored_question[R: RegionResult](region: R, asked: PartAsked | None, *, co
         named_sides=frozenset(question.named_sides),
         inferred_facts=(*region.inferred_facts, *restated_direction(spec, question.undirected)),
         unpublished_whole_facts=(
-            {**region.unpublished_whole_facts, spec.spec_id: tuple(unpublished)}
+            {
+                **region.unpublished_whole_facts,
+                spec.spec_id: (
+                    *region.unpublished_whole_facts.get(spec.spec_id, ()),
+                    *unpublished,
+                ),
+            }
             if unpublished
             else region.unpublished_whole_facts
         ),
@@ -702,7 +721,6 @@ def measure_id(identity: BaseIdentity) -> str:
             "requested_window": IdentityWindowAll(),
             "facets": None,
             "open_roles": None,
-            "role_classes": None,
         }
     )
     return "measure_" + identity_spec_id(measure).removeprefix("spec_")

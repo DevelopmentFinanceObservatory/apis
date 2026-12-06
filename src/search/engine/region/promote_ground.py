@@ -608,7 +608,6 @@ def _ground_and_build_spec(
         confidence=_confidence,
         requested_window=_requested_window_for_id(state.date_request),
         open_roles=mat_result.open_axes,
-        role_classes=state.place.roles.open_role_classes,
         inapplicable_slots=inapplicable_slots,
         unresolved_slots=unresolved_slots,
         # Same population record's confirmed half. See the member_count
