@@ -59,6 +59,7 @@ from search.models import (
     ParsedEntity,
     ParsedInput,
     ParsedPart,
+    PartOrigin,
     PartScope,
     ProviderBinding,
     ProviderScope,
@@ -986,6 +987,32 @@ def test_an_entry_whose_record_holds_no_stated_scope_states_none(monkeypatch):
 
     assert _stated(part) == []
     assert part.spec.resolved.scope_choices is None
+
+
+@pytest.mark.parametrize("record", ["origin", "entry"])
+def test_a_kept_origins_record_alone_decides_the_stated_choice(monkeypatch, record):
+    """A part that keeps its origin returns the origin's question record, so it states
+    `stated_choice_not_applied` only where that record holds the stated entry, whatever
+    the entry's own `asked` holds."""
+    _cover(monkeypatch, _FROM_2011)
+    entry = _health_entry(_INCLUSIVE_BEFORE_2011, "2005-2010")
+    assert entry.asked is not None and entry.asked.question is not None
+    question = entry.asked.question.model_copy(update={"stated_scope": None})
+    bare = entry.asked.model_copy(update={"question": question})
+    holding, empty = (entry.asked, bare) if record == "origin" else (bare, entry.asked)
+    origin = PartOrigin(identity=entry.identity, entity_groups=entry.entity_groups, asked=holding)
+
+    (part,) = _health_entries(entry.model_copy(update={"asked": empty, "origin": origin}))
+
+    assert part.origin is not None
+    assert part.asked is not None and part.asked.question is not None
+    assert part.asked.question.stated_scope == holding.question.stated_scope
+    assert [params["cause"] for _, params in _stated(part) if params] == (
+        ["imputed_coverage"] if record == "origin" else []
+    )
+    assert _stated_rows(part) == (
+        [("provider:inclusive", "imputed_coverage")] if record == "origin" else []
+    )
 
 
 def test_a_carried_inclusive_scope_the_imputed_table_covers_in_part_is_dropped(monkeypatch):

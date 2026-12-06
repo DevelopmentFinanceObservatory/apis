@@ -219,16 +219,27 @@ def full_read_deadline_for(deadline: float) -> float:
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
-class _Promoted:
-    """An identity entry's promote: the scope its scope entries compiled to, the scope that
-    judges the stated entries its question record holds where it posts no scope entry
-    (`_served_entry`), the identity it answers, the table identity it read, the part memo
-    key it stores under, the region, which the part memo cached when `stored`, the ms
-    `_served_entry` took."""
+class _Served:
+    """An identity entry as a fresh search would serve it (`_served_entry`): the entry, the
+    scope its scope entries compile to, the scope judging its record's stated entries where
+    it posts none, the identity it answers, the origin it keeps and what it includes of its
+    echoed `asked` where it is its origin (`_part_origin`)."""
 
+    entry: ResubmitIdentityEntry
     scope: PartScope | None
     stated: PartScope | None
     identity: BaseIdentity
+    origin: PartOrigin | None
+    carried: PartAsked | None
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class _Promoted:
+    """An identity entry's promote: the entry as served (`_served_entry`), the table
+    identity it read, the part memo key it stores under, the region, which the part memo
+    cached when `stored`, the ms `_served_entry` took."""
+
+    served: _Served
     read: BaseIdentity
     key: str | None
     region: RegionResult
@@ -238,15 +249,16 @@ class _Promoted:
 
 def _served_entry(
     entry: ResubmitIdentityEntry, *, index: int, coverage: CoverageSnapshot
-) -> tuple[ResubmitIdentityEntry, PartScope | None, PartScope | None]:
+) -> _Served:
     """`entry` with its identity and scope entries as a fresh search of the identity would
     serve them (`resubmit_request.served_posted_identity`), so a no-op resubmit of a fresh
-    answer answers the same Spec; the scope its scope entries compile to
-    (`_compiled_scope`), or its whole's where it asks for one, None when it posts neither;
-    and, where it posts neither, the scope its identity compiles to with no entry, which
-    judges the stated entries its question record holds (`_stated_entries`), None where
-    the record holds none. Every scope reads the stated entries and compiles none of them,
-    so the identity the part answers is the one it answers without them."""
+    answer answers the same Spec, with the scope its scope entries compile to
+    (`_compiled_scope`), or its whole's where it asks for one, the identity it answers and
+    the question record that identity keeps (`_part_origin`). Where it posts neither scope
+    entries nor a whole, the scope its identity compiles to with no entry judges the stated
+    entries that record holds (`_stated_entries`). No scope compiles a stated entry, so the
+    identity the record is chosen for is the one the part answers with them."""
+    posted = entry
     identity, entries = served_posted_identity(
         entry.identity,
         entry.scope_entries,
@@ -255,10 +267,32 @@ def _served_entry(
     )
     if identity is not entry.identity:
         entry = entry.model_copy(update={"identity": identity, "scope_entries": entries})
-    stated = _stated_entries(entry)
     if entry.scope_entries is None and entry.whole is None:
-        return entry, None, _stated_scope(entry, stated, coverage=coverage) if stated else None
-    return entry, _compiled_scope(entry, index=index, coverage=coverage, read=stated), None
+        answered = elect_latest_window(
+            entry.identity, ScopeFacts(index=get_index(), coverage=coverage)
+        )
+        origin, carried = _part_origin(posted, answered)
+        stated = _stated_entries(origin, carried)
+        return _Served(
+            entry=entry,
+            scope=None,
+            stated=_stated_scope(entry, stated, coverage=coverage) if stated else None,
+            identity=answered,
+            origin=origin,
+            carried=carried,
+        )
+    scope = _compiled_scope(entry, index=index, coverage=coverage)
+    origin, carried = _part_origin(posted, scope.compiled.identity)
+    if stated := _stated_entries(origin, carried):
+        scope = _compiled_scope(entry, index=index, coverage=coverage, read=stated)
+    return _Served(
+        entry=entry,
+        scope=scope,
+        stated=None,
+        identity=scope.compiled.identity,
+        origin=origin,
+        carried=carried,
+    )
 
 
 def _stated_scope(
@@ -281,11 +315,11 @@ def _stated_scope(
     return built
 
 
-def _stated_entries(entry: ResubmitIdentityEntry) -> tuple[Entry, ...]:
-    """The stated entries of the question record `entry` echoes, else its origin's, the
-    record `_part_origin` reads (`AskedQuestion.stated_scope`)."""
-    echo = entry.asked if entry.asked is not None or entry.origin is None else entry.origin.asked
-    return posted_stated_scope(None if echo is None else echo.question)
+def _stated_entries(origin: PartOrigin | None, carried: PartAsked | None) -> tuple[Entry, ...]:
+    """The stated entries of the question record a part returns: its kept `origin`'s, else
+    what it includes of its entry's echo (`_part_origin`)."""
+    asked = origin.asked if origin is not None else carried
+    return posted_stated_scope(None if asked is None else asked.question)
 
 
 def _part_origin(
@@ -807,13 +841,9 @@ async def handle(
         and scan families, then the part memo's region for its payload or a fresh
         `resolve_spec_resubmit`."""
         started = now_ms()
-        entry, scope, stated = _served_entry(entry, index=index, coverage=params.coverage)
+        served = _served_entry(entry, index=index, coverage=params.coverage)
         served_entry_ms = now_ms() - started
-        facts = ScopeFacts(index=get_index(), coverage=params.coverage)
-        # A composite posted with no scope entries reads as a compiled one does.
-        identity = (
-            elect_latest_window(entry.identity, facts) if scope is None else scope.compiled.identity
-        )
+        entry, scope, identity = served.entry, served.scope, served.identity
         table = composite_table_identity(
             identity, pointer=f"/input/entries/{index}/identity", coverage=params.coverage
         )
@@ -847,9 +877,7 @@ async def handle(
         stored = memo.lookup(key) if memo is not None and key is not None else None
         if stored is not None:
             return _Promoted(
-                scope=scope,
-                stated=stated,
-                identity=identity,
+                served=served,
                 read=read,
                 key=None,
                 region=stored,
@@ -868,9 +896,7 @@ async def handle(
         except EngineInputError as exc:
             raise _rewrite_pointer(exc, index) from exc
         return _Promoted(
-            scope=scope,
-            stated=stated,
-            identity=identity,
+            served=served,
             read=read,
             key=key,
             region=region,
@@ -892,16 +918,16 @@ async def handle(
             # Stored before any trailing task launches, without its closures.
             if memo is not None and promoted.key is not None:
                 memo.store(promoted.key, region)
-        scope = promoted.scope
+        served = promoted.served
+        scope, origin, carried = served.scope, served.origin, served.carried
         steps = {"served_entry": promoted.served_entry_ms}
-        origin, carried = _part_origin(entry, promoted.identity)
-        if promoted.read is promoted.identity and region.status == "definite":
+        if promoted.read is served.identity and region.status == "definite":
             # It reads coverage and scans families, so it runs off the event loop. The memo
             # stores the region without it, since the posted scope entries decide it.
             region = await asyncio.to_thread(
                 _with_withheld_reading, region, entry, scope, coverage=params.coverage
             )
-        composite = promoted.read is not promoted.identity and region.status == "definite"
+        composite = promoted.read is not served.identity and region.status == "definite"
         if composite:
             started = now_ms()
             # The components read to the deadline the entry's reads ran to, the
@@ -911,7 +937,7 @@ async def handle(
                 if region.reads_deadline is None
                 else dataclasses.replace(component_reads, deadline=region.reads_deadline)
             )
-            region = _as_composite(region, promoted.identity, reads=reads)
+            region = _as_composite(region, served.identity, reads=reads)
             steps["as_composite"] = now_ms() - started
         answered = dataclasses.replace(
             region,
@@ -923,7 +949,7 @@ async def handle(
             variable_text=entry.variable_text,
             earliest_index=index,
             separate=entry.separate,
-            scope_choices=_served_scope(scope, region, stated=promoted.stated),
+            scope_choices=_served_scope(scope, region, stated=served.stated),
             excluded_sources=frozenset(entry.excluded_sources),
             posted_identity=True,
         )
