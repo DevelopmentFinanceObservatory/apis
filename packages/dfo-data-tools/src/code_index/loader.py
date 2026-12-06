@@ -798,11 +798,15 @@ def _check_party_class(party: PartyRow) -> None:
             f"total {party.dcid!r} has whole markers that name different classes "
             f"{sorted(map(str, classes))!r}"
         )
-    expected = classes.pop() if classes else _declared_class({"dcid": party.dcid, "kind": "total"})
+    declared = _declared_class({"dcid": party.dcid, "kind": "total"})
+    expected = classes.pop() if classes else declared
     if party.party_class != expected:
+        source = (
+            "kind override gives" if not classes and declared is not None else "whole markers give"
+        )
         raise IndexFormatError(
-            f"total {party.dcid!r} carries class {party.party_class!r}, but its whole markers "
-            f"or its override give {expected!r}"
+            f"total {party.dcid!r} carries class {party.party_class!r}, but its {source} "
+            f"{expected!r}"
         )
 
 

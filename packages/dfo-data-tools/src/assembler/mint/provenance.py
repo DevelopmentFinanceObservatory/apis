@@ -79,6 +79,9 @@ _WARNING_KIND_BY_CODE: Mapping[str, str] = {
     "origin_catalogue_stale": "provisional",
     # The UN System Data Commons refused reads for some requested places.
     "un_system_unavailable": "coverage_gap",
+    # An official-finance measure's donor side reads its official donors, leaving out the rows
+    # of the private donors that report to the same table.
+    "official_donors_read": "coverage_gap",
 }
 
 

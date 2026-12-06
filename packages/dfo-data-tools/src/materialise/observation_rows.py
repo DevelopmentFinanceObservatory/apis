@@ -158,7 +158,7 @@ def official_rows(
             tables=batch.column("provenance"),
             donors=batch.column(donor),
         )
-        yield batch if keep is None else batch.filter(pa.array(keep))
+        yield batch if keep is None else batch.filter(keep)
 
 
 @contextmanager

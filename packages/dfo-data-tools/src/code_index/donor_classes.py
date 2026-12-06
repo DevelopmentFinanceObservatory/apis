@@ -23,7 +23,6 @@ import dataclasses
 from collections.abc import Iterable, Mapping
 from typing import TYPE_CHECKING, cast
 
-import numpy as np
 import pyarrow as pa
 import pyarrow.compute as pc
 
@@ -199,69 +198,70 @@ def _grouped(exclusions: OfficialExclusions) -> _Grouped:
     return grouped
 
 
-def _codes(column: _Column) -> tuple[pa.Array, np.ndarray]:
-    """`column`, plain or dictionary-encoded strings, as its dictionary and each row's code
-    in it, -1 for a null cell."""
+def _encoded(column: _Column) -> pa.DictionaryArray:
+    """`column`, plain or dictionary-encoded strings, as one dictionary array."""
     if isinstance(column, pa.ChunkedArray):
         if pa.types.is_dictionary(column.type):
             column = column.unify_dictionaries()
         column = column.combine_chunks()
-    encoded = cast(
+    return cast(
         "pa.DictionaryArray",
         column if pa.types.is_dictionary(column.type) else pc.dictionary_encode(column),
     )
-    codes = encoded.indices.fill_null(-1).to_numpy(zero_copy_only=False).astype(np.int64)
-    return encoded.dictionary, codes
 
 
-def _hits(dictionary: pa.Array, value_set: pa.Array) -> np.ndarray:
-    """Whether each entry of `dictionary` is in `value_set`, with a trailing `False` that a
-    null cell's code, -1, reads."""
-    hit = pc.is_in(dictionary, value_set=value_set).fill_null(False)
-    return np.append(hit.to_numpy(zero_copy_only=False), False)
+def _in(column: pa.DictionaryArray, value_set: pa.Array) -> pa.BooleanArray:
+    """Whether each row of `column` is in `value_set`, tested once per dictionary entry and
+    read through the row's index, so a row costs one lookup. A null cell is not."""
+    hit = pc.is_in(column.dictionary, value_set=value_set).fill_null(False)
+    return cast("pa.BooleanArray", pc.take(hit, column.indices).fill_null(False))
 
 
 def excluded_rows(
     exclusions: OfficialExclusions, *, variables: _Column, tables: _Column, donors: _Column
-) -> tuple[np.ndarray | None, dict[tuple[str, str], frozenset[str]]]:
+) -> tuple[pa.BooleanArray | None, dict[tuple[str, str], frozenset[str]]]:
     """Which rows to keep of rows naming `variables`, `tables` and `donors`, columns of equal
     length, plain or dictionary-encoded strings: a mask keeping each row whose donor its
     `(variable, table)` does not exclude (`official_exclusions`), `None` where every row is
     kept, and the donors left out by each `(variable, table)` that left one out. A null cell
-    excludes nothing. Each test reads the columns' dictionary codes, so a row costs a few
-    array lookups."""
+    excludes nothing. Each test runs once per dictionary entry and reads each row through its
+    index, in PyArrow alone, since `materialise` installs without numpy."""
     if not exclusions or not len(donors):
         return None, {}
     grouped = _grouped(exclusions)
-    donor_values, donor_codes = _codes(donors)
-    positions = np.flatnonzero(_hits(donor_values, grouped.union)[donor_codes])
-    if not len(positions):
+    donor_column = _encoded(donors)
+    candidate = _in(donor_column, grouped.union)
+    if not pc.any(candidate).as_py():
         return None, {}
-    donor_codes = donor_codes[positions]
-    taken = pa.array(positions, pa.int64())
-    variable_values, variable_codes = _codes(variables.take(taken))
-    table_values, table_codes = _codes(tables.take(taken))
-    left_out = np.zeros(len(positions), dtype=bool)
+    # The tests below read only the rows whose donor some table excludes.
+    positions = pc.indices_nonzero(candidate)
+    donor_column = cast("pa.DictionaryArray", donor_column.take(positions))
+    variable_column = _encoded(variables.take(positions))
+    table_column = _encoded(tables.take(positions))
+    left_out = pa.repeat(False, len(donor_column))
     for table, excluded, held in grouped.groups:
-        left_out |= (
-            _hits(table_values, pa.array([table], pa.string()))[table_codes]
-            & _hits(variable_values, held)[variable_codes]
-            & _hits(donor_values, excluded)[donor_codes]
-        )
-    if not left_out.any():
+        in_table = _in(table_column, pa.array([table], pa.string()))
+        held_out = pc.and_(in_table, _in(variable_column, held))
+        held_out = pc.and_(held_out, _in(donor_column, excluded))
+        left_out = cast("pa.BooleanArray", pc.or_(left_out, held_out))
+    if not pc.any(left_out).as_py():
         return None, {}
-    keep = np.ones(len(donors), dtype=bool)
-    keep[positions[left_out]] = False
-    found = np.unique(
-        np.stack([variable_codes[left_out], table_codes[left_out], donor_codes[left_out]], axis=1),
-        axis=0,
-    )
-    variable_names = variable_values.to_pylist()
-    table_names = table_values.to_pylist()
-    donor_names = donor_values.to_pylist()
-    withheld: dict[tuple[str, str], set[str]] = {}
-    for variable, table, donor in found.tolist():
-        withheld.setdefault((variable_names[variable], table_names[table]), set()).add(
-            donor_names[donor]
+    found = (
+        pa.table(
+            {
+                "variable": variable_column.filter(left_out).cast(pa.string()),
+                "table": table_column.filter(left_out).cast(pa.string()),
+                "donor": donor_column.filter(left_out).cast(pa.string()),
+            }
         )
-    return keep, {key: frozenset(held) for key, held in withheld.items()}
+        .group_by(["variable", "table", "donor"])
+        .aggregate([])
+        .to_pylist()
+    )
+    withheld: dict[tuple[str, str], set[str]] = {}
+    for row in found:
+        withheld.setdefault((row["variable"], row["table"]), set()).add(row["donor"])
+    return (
+        cast("pa.BooleanArray", pc.invert(pc.replace_with_mask(candidate, candidate, left_out))),
+        {key: frozenset(held) for key, held in withheld.items()},
+    )

@@ -146,15 +146,18 @@ def coverage_index(
     try:
         roles = role_map(edges, role_axes)
         rows = coverage_rows(series, roles)
+        metadata = _facet_metadata(facets, rows)
         rows, withheld = withheld_rows(
             rows,
-            {facet: held.provenance_id for facet, held in _facet_metadata(facets, rows).items()},
+            {facet: held.provenance_id for facet, held in metadata.items()},
             exclusions_by_provenance(exclusions),
         )
+        # The metadata of the facets the rows left hold, as `_facet_metadata` reads it.
+        kept = set(rows[FACET_COLUMN].unique().cast(pa.string()).to_pylist())
         return checked_index(
             rows,
             roles,
-            _facet_metadata(facets, rows),
+            {facet: held for facet, held in metadata.items() if facet in kept},
             horizon=HORIZON,
             build_year=build_year,
             label="the release's coverage rows",

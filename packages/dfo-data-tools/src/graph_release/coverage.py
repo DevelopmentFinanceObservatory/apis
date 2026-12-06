@@ -207,7 +207,7 @@ def withheld_rows(
     )
     if keep is None:
         return rows, {}
-    kept = rows.filter(pa.array(keep))
+    kept = rows.filter(keep)
     for name in _KEY_COLUMNS:
         position = kept.schema.get_field_index(name)
         if pa.types.is_dictionary(kept.schema.field(position).type):
