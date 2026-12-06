@@ -1192,6 +1192,14 @@ _ONE_LEFT_OUT = "The rows of 1 private donor were left out."
             _ONE_LEFT_OUT,
             id="totalled",
         ),
+        *(
+            pytest.param(
+                _oda_request({"financingProvider": (total,), "financingRecipient": (_KEN,)}),
+                None,
+                id=f"official-total-{total}",
+            )
+            for total in ("DACCountriesTotal", "WorldBankGroup", "GroupOfSeven")
+        ),
         pytest.param(
             _oda_request(
                 {
@@ -1240,9 +1248,10 @@ def test_a_donor_side_reading_official_donors_in_place_of_a_party_warns_official
 ):
     """A request whose donor side would read a private donor but for ODA counting official
     finance warns `official_donors_read`, counting the private donors left out, totals aside:
-    an open side, a side totalled by a donor total, a stored "all donors" naming the private
-    donors' total, and a private donor named on CRS ODA, which reports no ODA rows. A side
-    naming official donors alone, and private development finance, warn nothing."""
+    an open side, a side totalled by the official donors' total, a stored "all donors" naming
+    the private donors' total, and a private donor named on CRS ODA, which reports no ODA
+    rows. A side naming official donors alone, or a total of official donors that stands for
+    no side read whole, and private development finance, warn nothing."""
     warnings = official_donors_warnings(
         [request_],
         coverage_index=_Withheld(),  # ty: ignore[invalid-argument-type]

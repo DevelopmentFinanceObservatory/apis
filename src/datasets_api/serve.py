@@ -804,8 +804,8 @@ def _origin_findings(
 ) -> _OriginFindings:
     """The withheld and UN-unavailable findings of a materialisation's reads, from its
     `probe_empty`, `coverage` and `default_scope`, made under the read scope in context, and
-    the official donors a request reads in place of every donor
-    (`origin.official_donors_warnings`). An empty probe's withheld re-read was made by
+    the private donors a request's donor side leaves out of an official-finance measure, open,
+    totalled or named (`origin.official_donors_warnings`). An empty probe's withheld re-read was made by
     `refuse_unserved_empty_probe`."""
     withheld = (
         None

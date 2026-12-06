@@ -2060,8 +2060,8 @@ def group_request_names(state: ResolveState) -> dict[str, tuple[str, AskedReadin
     set its reading. Skip labels already posted as separate query texts. A whole population
     the query names (`"all donors"`, `ResolveState.whole_named`) is keyed by the label the side reading it includes
     (`whole_totals.named_whole_label`), with no reading, since it names several parties, and
-    by the label of its official members where the elected shape's datasets read those alone
-    (`official_members`). A label a reading and its total share ("South of Sahara (DAC)")
+    by the label of its official members where the datasets of the elected shape or of a bind
+    menu alternate read those alone (`official_members`). A label a reading and its total share ("South of Sahara (DAC)")
     names the reading."""
     groups = {
         label: (named.name, _label_reading(named, place_set, kind))
@@ -2076,17 +2076,17 @@ def group_request_names(state: ResolveState) -> dict[str, tuple[str, AskedReadin
         for text, dcids in state.whole_named.items()
         if (label := named_whole_label(dcids)) is not None
     }
-    # A population the elected shape's datasets read as its official members alone
-    # (`official_members`, as `_named_wholes` reads it) includes their label: on DAC2a
+    # A population some shape the part may answer from, the elected one or an alternate of
+    # the bind menu, reads as its official members alone (`official_members`, as
+    # `_named_wholes` reads it over that shape's datasets) includes their label: on DAC2a
     # "all donors" reads "official donors (DAC)".
-    shape = state.shape_draft
-    datasets = (
-        () if shape is None else [dataset.id for dataset in declared_datasets(shape, get_index())]
-    )
-    for text, dcids in state.whole_named.items():
-        kept = official_members(dcids, datasets=datasets)
-        if kept != dcids and (label := named_whole_label(kept)) is not None:
-            wholes.setdefault(label, (text, None))
+    shapes = [] if state.shape_draft is None else [state.shape_draft, *state.capped_shapes]
+    for shape in shapes:
+        datasets = [dataset.id for dataset in declared_datasets(shape, get_index())]
+        for text, dcids in state.whole_named.items():
+            kept = official_members(dcids, datasets=datasets)
+            if kept != dcids and (label := named_whole_label(kept)) is not None:
+                wholes.setdefault(label, (text, None))
     return {**groups, **wholes}
 
 

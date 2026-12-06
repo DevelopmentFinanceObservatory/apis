@@ -177,9 +177,11 @@ _last_grouped: list[_Grouped] = []
 
 def _grouped(exclusions: OfficialExclusions) -> _Grouped:
     """`exclusions` grouped (`_Grouped`), kept for the last mapping grouped, since a reader
-    passes the index's one mapping on every batch."""
-    if _last_grouped and _last_grouped[0].exclusions is exclusions:
-        return _last_grouped[0]
+    passes the index's one mapping on every batch. The kept entry is read once, so a thread
+    grouping another mapping meanwhile cannot hand back its groups."""
+    last = next(iter(_last_grouped), None)
+    if last is not None and last.exclusions is exclusions:
+        return last
     variables: dict[tuple[str, frozenset[str]], list[str]] = {}
     for (variable, table), donors in exclusions.items():
         variables.setdefault((table, donors), []).append(variable)

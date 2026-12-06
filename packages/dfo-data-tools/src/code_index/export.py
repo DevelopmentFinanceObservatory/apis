@@ -334,7 +334,8 @@ def export_parties(
     dataset, sorted). A `party` whose OECD provider code is in `private_providers` has
     the class `private`, every other `party` `official`, on every axis, and every residual
     `residual`. A total in `whole_totals` has the one class its windows cover (`covered_class`),
-    none when they cover more than one, and every other total none; the document refuses to
+    none when they cover more than one, a total whose override declares a class
+    (`KindOverride.party_class`) that class, and every other total none; the document refuses to
     load when two windows of a total name different classes. Its label is its graph name, `None` when the graph gives it
     none. A row includes `whole` only for a total in `whole_totals`, and a marker's `years` only
     for a window with a first year, ending in the last year the dataset publishes the total.
@@ -403,7 +404,11 @@ def export_parties(
         row: dict = {
             "dcid": dcid,
             "kind": kind,
-            "party_class": _party_class(kind, private=dcid in private),
+            "party_class": (
+                override.party_class
+                if override is not None and kind == "total" and override.party_class is not None
+                else _party_class(kind, private=dcid in private)
+            ),
             "label": _graph_label(dcid, party_arcs),
             "types": sorted(set(party_arcs.get("typeOf", ()))),
             "totals": None if total is None else total.group,

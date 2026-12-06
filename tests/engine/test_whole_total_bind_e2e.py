@@ -44,7 +44,7 @@ from search.engine.region import (
 )
 from search.engine.region import pipeline as pipeline_module
 from search.engine.region import trailing as trailing_module
-from search.engine.region.place_roles import query_role_axes
+from search.engine.region.place_roles import group_request_names, query_role_axes
 from search.engine.region.place_set import PlaceNode, PlaceSet
 from search.engine.region.resubmit_request import resubmit_named_groups
 from search.engine.region.state import ResolveState
@@ -111,6 +111,7 @@ _KOR = "country/KOR"
 _TUR = "country/TUR"
 _OFFICIAL = "DACOfficialDonors"
 _PRIVATE = "DACPrivateDonors"
+_OFFICIAL_LABEL = "official donors (DAC)"
 _ALL_RECIPIENTS = "DACAllRecipients"
 _DEVELOPING = "DACDevelopingCountries"
 _VARIABLE = "official development assistance"
@@ -3334,6 +3335,35 @@ def test_all_donors_off_oda_keys_its_words_by_the_set_it_reads_alone(
     asked = answer.entry.asked
     assert asked is not None and asked.question is not None
     assert asked.question.entity_words == {"all donors including private": "all donors"}
+
+
+@pytest.mark.parametrize(
+    ("elected", "menu", "official_keyed"),
+    [
+        pytest.param(_DAC2B, (), False, id="dac2b-alone"),
+        pytest.param(_DAC2B, (_DAC2A,), True, id="dac2b-with-a-dac2a-alternate"),
+        pytest.param(_DAC2A, (), True, id="dac2a"),
+    ],
+)
+def test_all_donors_keys_the_official_label_where_some_shape_reads_official_donors_alone(
+    elected: str, menu: tuple[str, ...], official_keyed: bool
+):
+    """ "All donors" keys the official donors' label by its words where the elected shape or
+    a bind menu alternate answers from DAC2a, which reads that population as its official
+    donors, so a DAC2a alternate's departure quotes "all donors"; DAC2b alone reads both
+    totals and keys only their set's label."""
+    state = SimpleNamespace(
+        entities=[],
+        place_sets={},
+        whole_named={"all donors": (_OFFICIAL, _PRIVATE)},
+        shape_draft=SimpleNamespace(named_dataset=elected),
+        capped_shapes=[SimpleNamespace(named_dataset=dataset) for dataset in menu],
+    )
+
+    words = group_request_names(state)  # ty: ignore[invalid-argument-type]
+
+    assert (_OFFICIAL_LABEL in words) is official_keyed
+    assert all(text == "all donors" for text, _reading in words.values())
 
 
 def test_the_official_donors_total_departs_official_donors_read_on_oda_alone(

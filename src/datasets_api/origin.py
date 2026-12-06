@@ -516,8 +516,10 @@ def _left_out_donors(
     build left out of the variable (`CoverageIndex.withheld_donors`), within the population's
     members. A side binding parties reads each excluded one it names, as "ODA from Bloomberg
     Philanthropies" or a stored "all donors" naming the private donors' total do, and, where
-    it names a total, every donor the coverage build left out, since a total stands for a
-    side read whole. Empty for a request with no elected dataset."""
+    it names a member of a whole total set (`CodeIndex.whole_total_sets`, the official and
+    the private donors' totals), every donor the coverage build left out, since such a total
+    stands for a side read whole. A total of official donors alone, such as DAC countries',
+    leaves no one out. Empty for a request with no elected dataset."""
     if request.dataset is None:
         return frozenset()
     variable = request.stat_var.removeprefix(_DCID_REF_PREFIX)
@@ -548,11 +550,13 @@ def _left_out_donors(
         for donor in held["donors"]
     }
     named = frozenset(binding) & excluded
-    totals = any(
-        (party := code_index.parties.get(dcid)) is not None and party.kind == "total"
-        for dcid in binding
-    )
-    return named | withheld() if totals else named
+    whole = {
+        member
+        for total_set in code_index.whole_total_sets
+        if total_set.axis == "origin"
+        for member in total_set.members
+    }
+    return named | withheld() if whole.intersection(binding) else named
 
 
 def withheld_by_registry_warning(

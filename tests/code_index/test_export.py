@@ -4735,6 +4735,23 @@ def test_a_private_code_on_a_recipient_is_no_donor_to_list():
     ]
 
 
+def test_a_total_takes_the_class_its_kind_override_declares():
+    """A total of private lotteries takes the `private` class its override declares; a total
+    whose override declares none keeps no class."""
+    document = _export_parties(
+        {"LotteryGroup": ("Organization",), "BankGroup": ("Organization",)},
+        kind_overrides={
+            "LotteryGroup": KindOverride("total", "two lotteries", party_class="private"),
+            "BankGroup": KindOverride("total", "two banks"),
+        },
+        axis="origin",
+    )
+    assert {row["dcid"]: row["party_class"] for row in document["parties"]} == {
+        "BankGroup": None,
+        "LotteryGroup": "private",
+    }
+
+
 # The OECD donor codes 1601 to 1650 marked `Private donor` in the donor code list, with the party
 # each names in the graph. Two codes name no published party: 1645 (no node) and 1649
 # (`NovoNordiskFoundation`, a node no dataset publishes).
@@ -4799,7 +4816,9 @@ def test_the_fixture_index_makes_exactly_the_listed_providers_private():
     index = get_index()
     classes = {(row.kind, row.party_class) for row in index.parties.values()}
     private = {dcid for dcid, row in index.parties.items() if row.party_class == "private"}
-    assert private - {"DACPrivateDonors"} == set(_REVIEWED_PRIVATE_PROVIDERS.values())
+    assert private - {"DACPrivateDonors", "PostcodeLotteryGroup"} == set(
+        _REVIEWED_PRIVATE_PROVIDERS.values()
+    )
     assert all(index.parties[dcid].sole_axis() == "origin" for dcid in private)
     # Every other party is official, and every residual reads residual.
     assert classes == {

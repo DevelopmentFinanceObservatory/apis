@@ -12,7 +12,14 @@ import re
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from typing import TypeGuard, cast, get_args
 
-from code_index.declarations import CODE_SYSTEMS, COMPOSITES, CONCEPTS, QUANTITIES, CodeSystemConfig
+from code_index.declarations import (
+    CODE_SYSTEMS,
+    COMPOSITES,
+    CONCEPTS,
+    PARTY_KIND_OVERRIDES,
+    QUANTITIES,
+    CodeSystemConfig,
+)
 from code_index.donor_classes import official_exclusions, without_excluded
 from code_index.query import CodeIndex, DuplicateDcid, fold_text, partly_stated_five_tuples
 from code_index.tokens import tokenize
@@ -42,6 +49,7 @@ from code_index.types import (
     NationalCurrency,
     NotedWord,
     PartlyStatedValue,
+    PartyClass,
     PartyKind,
     PartyRow,
     PartyWord,
@@ -626,7 +634,7 @@ def _parse_party(row: Mapping) -> PartyRow:
     party = PartyRow(
         dcid=row["dcid"],
         kind=row["kind"],
-        party_class=row.get("party_class"),
+        party_class=row.get("party_class") or _declared_class(row),
         totals=row["totals"],
         residuals=tuple(row.get("residuals", ())),
         sums_members=row.get("sums_members", True),
@@ -789,12 +797,23 @@ def _check_party_class(party: PartyRow) -> None:
             f"total {party.dcid!r} has whole markers that name different classes "
             f"{sorted(map(str, classes))!r}"
         )
-    expected = classes.pop() if classes else None
+    expected = classes.pop() if classes else _declared_class({"dcid": party.dcid, "kind": "total"})
     if party.party_class != expected:
         raise IndexFormatError(
             f"total {party.dcid!r} carries class {party.party_class!r}, but its whole markers "
-            f"give {expected!r}"
+            f"or its override give {expected!r}"
         )
+
+
+def _declared_class(row: Mapping) -> PartyClass | None:
+    """The class `PARTY_KIND_OVERRIDES` declares for `row`, a total that applies its override
+    in every dataset (`KindOverride.party_class`), else `None`. A release exported before
+    overrides included a class reads it here, so the Postcode Lottery Group is `private` in
+    every release."""
+    override = PARTY_KIND_OVERRIDES.get(row["dcid"])
+    if override is None or override.datasets is not None or row["kind"] != "total":
+        return None
+    return override.party_class
 
 
 def _parse_stamp(payload: Mapping) -> IndexStamp:
