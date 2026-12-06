@@ -112,6 +112,7 @@ from origin_catalogue import current_catalogue
 from search.engine.asked import (
     carried_asked,
     refuse_inconsistent_populations,
+    refuse_unworded_readings,
     restated_response_warnings,
     restated_warnings,
     restored_question,
@@ -533,15 +534,17 @@ def _with_questions(entry: ResubmitEntry, index: int, edit: _QuestionEdit) -> Re
 def _posted_sets(inp: DatasetResubmitInput) -> list[AskedSet]:
     """Every set the question records of `inp` name, in entry order, each record refused
     first where the code index cannot place its whole populations on one flow side
-    (`asked.refuse_inconsistent_populations`). It reads nothing, so it runs on the loop.
+    (`asked.refuse_inconsistent_populations`) or it states a reading under a label it has
+    no words for (`asked.refuse_unworded_readings`). It reads nothing, so it runs on the loop.
 
     Raises:
-        EngineInputError: request_invalid, 422, for an inconsistent population.
+        EngineInputError: request_invalid, 422, for an inconsistent population or reading.
     """
     posted: list[AskedSet] = []
 
     def collect(pointer: str, question: AskedQuestion) -> AskedQuestion:
         refuse_inconsistent_populations(question, pointer=pointer)
+        refuse_unworded_readings(question, pointer=pointer)
         posted.extend(question.named_sets)
         return question
 
