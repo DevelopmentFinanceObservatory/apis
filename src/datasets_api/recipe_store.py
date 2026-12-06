@@ -664,7 +664,7 @@ def root_merge_key(record: Mapping[str, Any]) -> bytes:
     root `record` locates its frame or file by. Those are the members the runner records
     (`ROOT_RECORD_MEMBERS`), the options its frame was read with
     (`root_options.read_options`), which archived replay reads in place of `options`, and the
-    file it pins, the record's own `PINNED_FILE`, by which archived replay locates a copied
+    file it pins, the record's `PINNED_FILE`, by which archived replay locates a copied
     root (`recipe_replay._recorded_file`). Roots alike
     in all of these locate one frame in one file, and roots that differ in any stay two, so
     no merge drops a file a read of either locates.
@@ -685,7 +685,7 @@ def anchors_by_record(
 ) -> Mapping[str, Any]:
     """The recipe tree `tree` with the anchor roots of its top node that name a root its inputs
     do not reach ordered by the identity of the record each names in `records`
-    (`root_merge_key`), each in a place such a root held, `tree` itself when
+    (`root_merge_key`), each in the place such a root had, `tree` itself when
     there are none or an anchor names no root. Anchor roots name the set of roots a period is
     taken over, and the walk that numbers roots (`canonical_recipe`) numbers a root only an
     anchor reaches where its anchor stands, so two requests listing one set of such roots in
@@ -753,7 +753,7 @@ def merged_recipe(body: Mapping[str, Any]) -> Mapping[str, Any]:
 
 def with_root_index(node: Any, index: Mapping[int, int]) -> Any:
     """The recipe tree node `node` with each root renumbered by `index`, and its anchor roots
-    naming each renumbered root once, since an anchor root that names a root again adds no
+    naming each renumbered root once, since an anchor root that names a root again does not add a
     root to those its period is taken over, in the order first named. A stored recipe's roots
     are renumbered by it (`merged_recipe`). A node that is no object, or an anchor that names
     no root, is kept as it is."""
