@@ -254,12 +254,12 @@ def window_free(plan: ReadPlan) -> ReadPlan | None:
     """The plan the same answer builds with its window removed and no opt-in, whose years
     `answer_years` states. Every plan keeps the groups and facets its window elected, the
     ones a card binding the answer's facets fetches, and reads them over every date: a
-    per-series plan then holds each series whose elected group has a point on any date
-    (`PairPlan.held`), and a bulk plan, whose candidates hold only the pairs of its own year
+    plan read per time series then has each one whose elected group has a point on any date
+    (`PairPlan.held`), and a bulk plan, whose candidates have only the pairs of its year
     list (`BulkPlan.candidates`), reads every pair of them, which no window narrows
     (`coverage.served_rows`). No group is elected again, so stating the years reads nothing
-    beyond the answer's own plan. None for a plan `read_in_years` narrowed
-    (`served_years`), which has dropped series another window holds."""
+    beyond the answer's plan. None for a plan `read_in_years` narrowed
+    (`served_years`), which has dropped time series another window has."""
     if plan.served_years is not None:
         return None
     return replace(plan, years=None, held_runs=None)
@@ -274,23 +274,23 @@ def answer_years(
 ) -> YearsWithData | None:
     """The years `plan`, a plan with its window removed (`window_free`), serves data in
     (`YearsWithData`): the years a read of it under a window of that year alone counts a
-    row in. Each series holds the years of the points its facets keep with no opt-in, so a
-    source's partly reported period and projected facets hold no year. Under a unit request
-    each series keeps the years `conversion` keeps, as the download counts them
-    (`CountedConversion.kept_years`), and only the years `rates` holds
+    row in. Each time series has the years of the points its facets keep with no opt-in, so a
+    source's partly reported period and projected facets have no year. Under a unit request
+    each time series keeps the years `conversion` keeps, as the download counts them
+    (`CountedConversion.kept_years`), and only the years `rates` has
     (`rate_years.request_rate_years`), since the door narrows an answer to the years
     the exchange-rate table rates.
 
     - A role-bearing plan reads the coverage index (`CoverageIndex.series_years`) once,
-      over the rows it holds (`coverage.held_rows`) less those a conversion leaves out
+      over the rows it has (`coverage.held_rows`) less those a conversion leaves out
       (`coverage.coverage_exclusions`).
-    - A standard plan reads its held series' facet metadata alone (`_facet_years`), so it
-      needs no coverage index.
+    - A standard plan reads the facet metadata of its time series alone (`_facet_years`), so it
+      does not need a coverage index.
 
     None when the conversion's effect or its rates cannot be read in memory (`UNDECIDED`), for
     a role-bearing plan with no coverage index or one lacking a member the plan reads, for a
     standard plan with a data-bearing facet whose first or last date is unknown or whose
-    first or last stated year no facet proves (`_years_with_data`), and when no series holds
+    first or last stated year no facet proves (`_years_with_data`), and when no time series has
     a year."""
     if conversion == UNDECIDED or rates == UNDECIDED:
         return None
@@ -340,8 +340,8 @@ def answer_years(
 def _held_series_years(series: PlanSeries) -> tuple[frozenset[int], frozenset[int]] | None:
     """The years a read of `series` over every date serves, as the union of `_facet_years`
     over its group's facets, a continuing facet included, as the download extent counts them
-    (`pair_extent`, `series_point_dates`): those its facets prove hold a point, and those
-    they can hold one in. None when a facet's span has an unknown bound."""
+    (`pair_extent`, `series_point_dates`): those its facets prove have a point, and those
+    they can have one in. None when a facet's span has an unknown bound."""
     proven: set[int] = set()
     possible: set[int] = set()
     for facet in series.group:
@@ -354,12 +354,12 @@ def _held_series_years(series: PlanSeries) -> tuple[frozenset[int], frozenset[in
 
 
 def _facet_years(facet: Facet) -> tuple[frozenset[int], frozenset[int]] | None:
-    """The years `facet` holds under every date with no opt-in: those it proves hold a point,
-    and those it can hold one in. A facet listing all its dates proves the years of the dates
-    it keeps (`kept_points`), and can hold no other. A facet listing none can hold every year
-    of its kept span (`facet_dates`) and proves the span's ends, its own first observation
-    and, unless the partial mark moved it (`kept_dates`), its own last. Both are
-    empty for a facet holding no point, and None when its span has an unknown bound."""
+    """The years `facet` has under every date with no opt-in: those it proves have a point,
+    and those it can have one in. A facet listing all its dates proves the years of the dates
+    it keeps (`kept_points`), and can have no other. A facet listing none can have every year
+    of its kept span (`facet_dates`) and proves the span's ends, its first observation
+    and, unless the partial mark moved it (`kept_dates`), its last. Both are
+    empty for a facet with no point, and None when its span has an unknown bound."""
     if facet.obs_count <= 0:
         return frozenset(), frozenset()
     if facet.dates and facet.dates_complete:
