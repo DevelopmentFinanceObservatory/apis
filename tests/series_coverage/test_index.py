@@ -79,6 +79,46 @@ def _window_index(rows: list[tuple[str, str, str, str, list[int]]]) -> CoverageI
     return CoverageIndex(table, _WINDOW_ROLE_NAMES, horizon=horizon)
 
 
+@pytest.mark.parametrize("donors", ["dictionary", "dictionary_with_null", "plain"])
+def test_excluded_rows_read_the_same_from_every_role_column_encoding(donors: str) -> None:
+    """The excluded-row mask reads a one-chunk dictionary role column by its dictionary and
+    any other column row by row, and both give each row whether its variable excludes its
+    donor. A null donor is excluded by nothing, and an unknown variable excludes nothing."""
+    other = "FixtureStatVar_OtherFlow"
+    table, horizon = coverage_table(
+        [
+            (_WINDOW_SV, _WINDOW_FACET, FRA, KEN, [2020]),
+            (_WINDOW_SV, _WINDOW_FACET, DEU, KEN, [2020]),
+            (other, _WINDOW_FACET, FRA, KEN, [2020]),
+            (other, _WINDOW_FACET, DEU, ETH, [2020]),
+        ]
+    )
+    idx = CoverageIndex(
+        table, {**_WINDOW_ROLE_NAMES, other: _WINDOW_ROLE_NAMES[_WINDOW_SV]}, horizon=horizon
+    )
+    rows = idx._table.combine_chunks()
+    column = cast("pa.DictionaryArray", rows["donor"].chunk(0))
+    if donors == "dictionary_with_null":
+        first = rows["variable"].to_pylist().index(_WINDOW_SV)
+        nulls = pa.array(
+            [i == first and donor == FRA for i, donor in enumerate(column.to_pylist())]
+        )
+        indices = pc.if_else(nulls, pa.scalar(None, column.indices.type), column.indices)
+        column = pa.DictionaryArray.from_arrays(indices, column.dictionary)
+    encoded = column if donors != "plain" else column.cast(pa.string())
+    rows = rows.set_column(rows.schema.get_field_index("donor"), "donor", encoded)
+    excluded = [(_WINDOW_SV, "donor", FRA), (other, "donor", DEU), ("Unknown_Flow", "donor", FRA)]
+
+    expected = [
+        (variable, "donor", donor) in excluded
+        for variable, donor in zip(
+            rows["variable"].to_pylist(), rows["donor"].to_pylist(), strict=True
+        )
+    ]
+    assert expected.count(True) == (1 if donors == "dictionary_with_null" else 2)
+    assert idx._excluded_row_mask(rows, excluded).tolist() == expected
+
+
 def test_filter_candidates_windowed_to_a_year_with_no_data_reports_nothing() -> None:
     # A facet with data only 2020-2024 (no row's year_mask carries a 2015 bit)
     # must not survive a 2015 window at all: no candidate with a zero count,

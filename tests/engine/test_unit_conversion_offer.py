@@ -27,11 +27,14 @@ from materialise.recipes import (
 from search.engine.clients.graph import Facet
 from search.engine.conjoin import assemble_region
 from search.engine.envelope import now_ms
+from search.engine.retrieval.facet_election import merge_role_candidates
 from search.engine.retrieval.facet_policy import NO_DECLARED_POLICIES
 from search.engine.retrieval.facts import FiveTuple
-from search.engine.retrieval.read_plan import PairPlan, PlanSeries, ReadPlan
+from search.engine.retrieval.rate_years import request_rate_years
+from search.engine.retrieval.read_plan import BulkPlan, PairPlan, PlanSeries, ReadPlan
 from search.engine.unit.base_year import TABLE_PROVENANCES
 from search.engine.unit.conversion import (
+    UNDECIDED,
     CountedConversion,
     conversion_unavailable_warning,
     counted_conversion,
@@ -48,6 +51,7 @@ from search.engine.unit.conversion_catalogue import (
 from search.models import (
     ConversionCurrency,
     DownloadFacts,
+    IdentityCurrencyRole,
     IdentityFacetValueRequest,
     IdentityUnitRequest,
     ResolvedFacet,
@@ -57,6 +61,7 @@ from search.models import (
 from tests.engine._builders import conjoin_spec
 from tests.engine._conjoin_fixtures import _PERSON_SHAPE
 from tests.engine._conjoin_fixtures import _region as conjoin_region
+from tests.engine._role_candidates import role_candidate
 from tests.render._helpers import _entity_from, _entity_subject, _entity_to, _ref, _spec
 
 _REFRESH = "2026-09-01"
@@ -381,6 +386,137 @@ def test_a_bare_iso_code_unit_offers_and_counts_its_conversions():
 
     assert counted("INR") is None
     assert isinstance(counted("USD"), CountedConversion)
+
+
+_GTM_GDP = _plan((1990, 2024), (("observationAbout", "country/GTM"),), provenance=_WEO, unit="INR")
+
+
+@pytest.mark.parametrize(
+    ("plan", "currency", "catalogue", "years"),
+    [
+        pytest.param(_INR_PLAN, "USD", _INR_CATALOGUE, _years(1980, 2031), id="dollar-rates"),
+        pytest.param(_INR_PLAN, "INR", _INR_CATALOGUE, None, id="native-current-prices"),
+        pytest.param(_INR_PLAN, "USD", None, UNDECIDED, id="no-catalogue"),
+        pytest.param(
+            _plan((1990, 2024), (("observationAbout", "country/IND"),), provenance=_NO_RECIPE),
+            "EUR",
+            _INR_CATALOGUE,
+            UNDECIDED,
+            id="no-recipe",
+        ),
+        pytest.param(
+            _plan((1990, 2024), (("observationAbout", "country/IND"),), unit="Count"),
+            "EUR",
+            _INR_CATALOGUE,
+            UNDECIDED,
+            id="no-currency-unit",
+        ),
+        pytest.param(
+            _INR_PLAN,
+            IdentityCurrencyRole(role="origin"),
+            _INR_CATALOGUE,
+            UNDECIDED,
+            id="undeclared-role",
+        ),
+        pytest.param(
+            _GTM_GDP,
+            IdentityCurrencyRole(role="observationAbout"),
+            _INR_CATALOGUE,
+            UNDECIDED,
+            id="no-national-currency",
+        ),
+    ],
+)
+def test_request_rate_years_are_the_years_every_rate_the_request_reads_is_held(
+    plan, currency, catalogue, years
+):
+    """Converting India's rupee GDP into dollars reads the rupee and dollar rates, held from
+    1980 to 2030. A current-price rupee request reads none and bounds no year. A conversion
+    the counts cannot read (no catalogue, no recipe, a unit outside the currencies, a role the
+    members do not declare, or a role whose entities no currency names) leaves the years
+    undecided."""
+    request = IdentityUnitRequest(currency=currency, prices="current")
+    facets = {"unit": IdentityFacetValueRequest(request=request)}
+
+    assert request_rate_years(plan, facets, catalogue=catalogue) == years
+
+
+@pytest.mark.parametrize(
+    ("base_year", "years"),
+    [
+        pytest.param(2024, _years(1960, 2031), id="base-year-held"),
+        pytest.param(2022, frozenset(), id="base-year-missing"),
+    ],
+)
+def test_request_rate_years_at_constant_prices_read_the_targets_rate_in_the_base_year(
+    base_year, years
+):
+    """A constant-price euro request reads the dollar rate in each year and the euro rate in
+    the base year alone, so the euro table's missing 2022 bounds no year unless it is the
+    base year, which then leaves no year to convert."""
+    plan = _plan((1990, 2024), (("observationAbout", "country/GTM"),))
+    request = IdentityUnitRequest(currency="EUR", prices="constant", base_year=base_year)
+    facets = {"unit": IdentityFacetValueRequest(request=request)}
+
+    assert request_rate_years(plan, facets, catalogue=_CATALOGUE) == years
+
+
+def test_request_rate_years_read_every_served_currency_and_the_one_the_request_names():
+    """A dollar request over a series served in quetzales and one served in dollars reads
+    the quetzal rate, held from 1980, though the dollar series converts to itself."""
+    quetzales = _plan((1990, 2024), (("observationAbout", "country/GTM"),), unit="CurrencyGTQ")
+    dollars = _plan((1990, 2024), (("observationAbout", "country/DEU"),))
+    plan = PairPlan(
+        members=quetzales.members,
+        years=None,
+        series=quetzales.series + dollars.series,
+        declared=NO_DECLARED_POLICIES,
+    )
+    request = IdentityUnitRequest(currency="USD", prices="current")
+    facets = {"unit": IdentityFacetValueRequest(request=request)}
+
+    assert request_rate_years(plan, facets, catalogue=_CATALOGUE) == _years(1980, 2031)
+
+
+@pytest.mark.parametrize(
+    ("currency", "years"),
+    [
+        pytest.param("USD", None, id="lead-native"),
+        pytest.param("GTQ", _years(1980, 2031), id="lead-converts"),
+    ],
+)
+def test_request_rate_years_of_a_bulk_plan_read_the_lead_s_key_as_the_door_does(currency, years):
+    """A bulk read converts its members under the lead's unit and provenance
+    (`rate_years.served_keys`), as the door does, though a second member's selection serves
+    a facet in euros. A dollar request is natively satisfied and bounds no year, and a
+    quetzal request reads the dollar and quetzal rates alone, so the euro table's missing
+    2022 bounds none."""
+    pair = (("financingRecipient", "country/GTM"),)
+    candidates = {
+        facet_id: role_candidate(
+            facet_id=facet_id,
+            role_tuples=[pair],
+            latest_date="2021",
+            provenance_id=_CRS,
+            unit=unit,
+        )
+        for facet_id, unit in (("FM1", "CurrencyUSD"), ("FM2", "CurrencyEUR"))
+    }
+    plan = BulkPlan(
+        members=("TEST/Flow", "TEST/FlowB"),
+        years=None,
+        facet_id="FM1",
+        selected={"TEST/Flow": ("FM1",), "TEST/FlowB": ("FM2",)},
+        candidates=merge_role_candidates(
+            {"TEST/Flow": [candidates["FM1"]], "TEST/FlowB": [candidates["FM2"]]},
+            ["TEST/Flow", "TEST/FlowB"],
+        ),
+        declared=NO_DECLARED_POLICIES,
+    )
+    request = IdentityUnitRequest(currency=currency, prices="current")
+    facets = {"unit": IdentityFacetValueRequest(request=request)}
+
+    assert request_rate_years(plan, facets, catalogue=_CATALOGUE) == years
 
 
 def test_a_converted_answer_still_offers_conversion():
