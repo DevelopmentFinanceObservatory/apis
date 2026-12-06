@@ -306,11 +306,11 @@ class RegionResult:
     inferred_facts: tuple[DepartureFact, ...] = ()
     # The `whole_total_unpublished` and `official_donors_read` facts of each Spec, by
     # `spec_id`: the whole populations a text names whose side the Spec's dataset reads as
-    # unnamed (`whole_totals.whole_total_unpublished_facts`), and the donor side its dataset
-    # reads as its official donors (`whole_totals.official_donors_facts`). No warning
+    # unnamed (`whole_totals.whole_total_unpublished_facts`), and the provider side its dataset
+    # reads as its official providers (`whole_totals.official_donors_facts`). No warning
     # discloses them.
     unpublished_whole_facts: Mapping[str, tuple[DepartureFact, ...]] = field(default_factory=dict)
-    # The donors whose rows of each Spec's variables the coverage build left out, by
+    # The providers whose rows of each Spec's variables the coverage build left out, by
     # `spec_id`, for the Specs that leave some out (`whole_totals.withheld_donors`), which a
     # rebuilt part's recorded populations are read against (`asked.restored_question`).
     withheld_donors: Mapping[str, frozenset[str]] = field(default_factory=dict)

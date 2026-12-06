@@ -807,7 +807,7 @@ def _excluded_from_the_place(result: RegionResult, state: ResolveState) -> Regio
 
 
 def _stating_unpublished_wholes(result: RegionResult, state: ResolveState) -> RegionResult:
-    """`result` stating the whole populations the request named and the official donors its
+    """`result` stating the whole populations the request named and the official providers its
     datasets read (`whole_totals.stating_wholes`). Such a side warns no
     `role_scope_defaulted` (`PlaceRoles.unnamed_wholes`)."""
     return stating_wholes(result, state.coverage.index, state.whole_named)

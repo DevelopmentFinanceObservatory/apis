@@ -83,7 +83,7 @@ def stream_observation_batches(
 ) -> Generator[tuple[tuple[str, ...], Iterator[pa.RecordBatch]]]:
     """Yields `(roles, batches)` for `variables`, as `SdmxClient.stream_data_batches` does,
     each row's `provenance` cell with its dataset's id (`columnar.dataset_cells`), less each
-    row of a donor its variable leaves out on that dataset (`official_rows`).
+    row of a provider its variable leaves out on that dataset (`official_rows`).
 
     Variables with no UN dcid stream through `sdmx` with every argument
     passed on, `time_period` as `LATEST` or a list of exact periods. A UN read takes
@@ -141,9 +141,9 @@ def stream_observation_batches(
 def official_rows(
     roles: Sequence[str], batches: Iterable[pa.RecordBatch]
 ) -> Iterator[pa.RecordBatch]:
-    """`batches`, SDMX observation rows under `roles` whose `provenance` cells hold dataset
-    ids, less each row whose donor its variable excludes on that dataset, since the variable
-    counts official finance alone there (`CodeIndex.official_exclusions`). Rows with no donor
+    """`batches`, SDMX observation rows under `roles` whose `provenance` cells contain dataset
+    ids, less each row whose provider its variable excludes on that dataset, since the variable
+    counts official finance alone there (`CodeIndex.official_exclusions`). Rows with no provider
     role pass unchanged. Every SDMX observation read of a mint or of Search reads through
     it."""
     donor = next((role for role in roles if axis_for_role(role) == "origin"), None)

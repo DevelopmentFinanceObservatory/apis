@@ -135,7 +135,7 @@ def coverage_index(
     exclusions: ProvenanceExclusions,
 ) -> CoverageIndex:
     """The `CoverageIndex` of the `series`, `edges` and `facets` parts under `role_axes`, less
-    the rows of each donor an official-finance variable leaves out on a provenance
+    the rows of each provider an official-finance variable leaves out on a provenance
     (`exclusions`, `code_index.donor_classes.provenance_exclusions`,
     `graph_release.coverage.withheld_rows`), which the index records by provenance
     (`CoverageIndex.withheld_donors`).
@@ -152,7 +152,7 @@ def coverage_index(
             {facet: held.provenance_id for facet, held in metadata.items()},
             exclusions_by_provenance(exclusions),
         )
-        # The metadata of the facets the rows left hold, as `_facet_metadata` reads it.
+        # The metadata of the facets the rows left name, as `_facet_metadata` reads it.
         kept = set(rows[FACET_COLUMN].unique().cast(pa.string()).to_pylist())
         return checked_index(
             rows,
@@ -235,10 +235,10 @@ def coverage_view_build(
     loaded: LoadedRelease, *, code_index: CodeIndex | None = None
 ) -> ViewBuild[CoverageIndex]:
     """`coverage_index` over a published release, with the role axes of its `declarations`
-    part, the year of its `read_timestamp` as the build year, and the donors its code index
+    part, the year of its `read_timestamp` as the build year, and the providers its code index
     leaves out of official-finance variables, by provenance
     (`code_index.donor_classes.provenance_exclusions`). The key reads those exclusions in
-    place of the `code_index_blocks` part, so a code index that leaves out the same donors
+    place of the `code_index_blocks` part, so a code index that leaves out the same providers
     keeps the view. `code_index` is the index already built from that part
     (`code_indexes_view_build`), read in place of parsing it again. Raises `ViewRefused` for a
     release that lacks a part the view reads."""

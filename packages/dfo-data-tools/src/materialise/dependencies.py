@@ -195,8 +195,8 @@ class Dependencies:
 
 def _official_finance_sources(provenances: Iterable[str]) -> bool:
     """Whether any of `provenances`, each expanded to the tables it serves from
-    (`code_index.composites.provenance_datasets`), is a table whose donor side holds its
-    official donors alone on some variable (`OFFICIAL_DONOR_MEASURES`): DAC2a or the CRS."""
+    (`code_index.composites.provenance_datasets`), is a table whose provider side lists its
+    official providers alone on some variable (`OFFICIAL_DONOR_MEASURES`): DAC2a or the CRS."""
     tables = {row.dataset for row in OFFICIAL_DONOR_MEASURES}
     return any(dataset in tables for ref in provenances for dataset in provenance_datasets(ref))
 
@@ -204,11 +204,11 @@ def _official_finance_sources(provenances: Iterable[str]) -> bool:
 def unstamped_donor_membership(encoded: Mapping[str, object] | None) -> bool:
     """Whether a stored fingerprint `encoded` (`Dependencies.as_json`) records a run whose
     sources or composites include DAC2a or the CRS (`_official_finance_sources`) and not the
-    donor membership deployed now (`DONOR_MEMBERSHIP`). Such a run read private donors' rows
-    where the donor side now holds official donors alone, so its head does not serve: the
+    provider membership deployed now (`DONOR_MEMBERSHIP`). Such a run read private providers' rows
+    where the provider side now lists official providers alone, so its head does not serve: the
     stored-read, recheck-window and freshness-check head rules each refuse it
     (`datasets_api.current`). A head with no fingerprint records no sources and is not
-    refused here; the freshness check rebuilds it on `schema`."""
+    refused here. The freshness check rebuilds it on `schema`."""
     if encoded is None or encoded.get("donor_membership") == DONOR_MEMBERSHIP:
         return False
     refs = [

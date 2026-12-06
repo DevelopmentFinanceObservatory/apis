@@ -962,7 +962,7 @@ async def handle(
             answered = await asyncio.to_thread(
                 _with_stated_warnings, answered, entry, coverage=params.coverage
             )
-        # The official donors its dataset reads, then the question's words for the part's
+        # The official providers its dataset reads, then the question's words for the part's
         # departures, read against the rebuilt answer.
         answered = stating_wholes(answered, params.coverage.index, {})
         answered = restored_question(

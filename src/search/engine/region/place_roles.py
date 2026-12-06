@@ -1225,7 +1225,7 @@ def official_members(dcids: tuple[str, ...], *, datasets: Sequence[str]) -> tupl
     """`dcids`, a whole population's parties, less each that every one of `datasets`
     publishing it excludes from each of its variables
     (`code_index.donor_classes.table_exclusions`), where some of the population is left: on
-    DAC2a the private donors' total leaves `"all donors"`, which then reads the official donors'
+    DAC2a the private providers' total leaves `"all donors"`, which then reads the official providers'
     total. A population every party of which is excluded keeps them all, and binds as a named
     party with no data."""
     index = get_index()

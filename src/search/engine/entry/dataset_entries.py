@@ -409,7 +409,7 @@ async def resolve_candidates_entry(
     promoted = await _gather_cancelling_siblings(
         _promote_one(j, candidate) for j, candidate in enumerate(entry.candidates)
     )
-    # Each promote states the official donors its dataset reads (`whole_totals.stating_wholes`).
+    # Each promote states the official providers its dataset reads (`whole_totals.stating_wholes`).
     region = _build_candidates_region(
         entry, [stating_wholes(r, coverage.index, {}) for r in promoted], index=index
     )

@@ -1,16 +1,16 @@
-"""The donors an official-finance measure counts.
+"""The providers an official-finance measure counts.
 
-ODA is official finance, so a private donor is no member of the donor side of an ODA variable
+ODA is official finance, so a private provider is no member of the provider side of an ODA variable
 (`code_index.scope_conventions.OFFICIAL_DONOR_MEASURES`). `official_exclusions` names, for each
-such variable and each table publishing it, the private donors that table publishes on its
-donor side. Three builds apply it, and every reader reads their output:
+such variable and each table publishing it, the private providers that table publishes on its
+provider side. Three builds apply it, and every reader reads their output:
 
 - the code index loader drops the private members' publications on a table every variable of
   which counts official finance alone, DAC2a's (`official_finance_tables`, `without_excluded`);
-- the coverage view drops the coverage rows of an excluded donor and records the donors it
+- the coverage view drops the coverage rows of an excluded provider and records the providers it
   dropped by provenance (`graph_release.coverage.withheld_rows`), reading the exclusions by
-  provenance (`provenance_exclusions`) in place of the code index;
-- observation ingestion drops an excluded donor's observations from every read
+  provenance (`provenance_exclusions`) in place of the code index.
+- observation ingestion drops an excluded provider's observations from every read
   (`materialise.observation_rows.stream_observation_batches`), and Search's preview drops its
   role series (`search.engine.clients.sdmx.official_role_series`).
 
@@ -46,11 +46,11 @@ def official_finance_tables() -> frozenset[str]:
 def official_exclusions(
     parties: Iterable[PartyRow], statvars: Iterable[StatVarRow]
 ) -> dict[tuple[str, str], frozenset[str]]:
-    """The private donors, totals included, each table publishes on its donor side, by each
+    """The private providers, totals included, each table publishes on its provider side, by each
     `(variable, table)` whose variable counts official finance alone there
     (`OFFICIAL_DONOR_MEASURES`): every DAC2a variable, and each CRS variable whose type of flow
     is ODA (10) or private sector instruments (60). A pair whose table publishes no private
-    donor has no entry. The loader records it before it drops any publication
+    provider has no entry. The loader records it before it drops any publication
     (`without_excluded`), so DAC2a's private members are in it."""
     private: dict[str, set[str]] = {}
     for party in parties:
@@ -75,9 +75,9 @@ def official_exclusions(
 
 @per_index
 def table_exclusions(index: CodeIndex) -> dict[str, frozenset[str]]:
-    """The donors every variable of a table excludes (`CodeIndex.official_exclusions`), by
+    """The providers every variable of a table excludes (`CodeIndex.official_exclusions`), by
     table, for the tables that exclude some on each of their variables: DAC2a's private
-    donors, its private donors' total among them. The CRS excludes them on its ODA flows
+    providers, its private providers' total among them. The CRS excludes them on its ODA flows
     alone, so it has no entry."""
     variables: dict[str, set[str]] = {}
     for statvar in index.statvars:
@@ -99,9 +99,9 @@ ProvenanceExclusions = Mapping[str, Mapping[str, list[str]]]
 @per_index
 def provenance_exclusions(index: CodeIndex) -> dict[str, dict[str, list[str]]]:
     """`index`'s `official_exclusions` by each member provenance of each table
-    (`CodeIndex.provenances_of`): the donors the table leaves out and the variables leaving
-    them out. A table leaves the same donors out of each variable that leaves any out, its
-    private donors (`official_exclusions`), so the two lists hold every pair. The coverage view
+    (`CodeIndex.provenances_of`): the providers the table leaves out and the variables leaving
+    them out. A table leaves the same providers out of each variable that leaves any out, its
+    private providers (`official_exclusions`), so the two lists name every pair. The coverage view
     keys on it and reads it in place of the code index
     (`graph_release.views.coverage_view_build`), so only a change to what is left out moves
     that view."""
@@ -118,7 +118,7 @@ def provenance_exclusions(index: CodeIndex) -> dict[str, dict[str, list[str]]]:
 
 
 def exclusions_by_provenance(exclusions: ProvenanceExclusions) -> OfficialExclusions:
-    """`exclusions` (`provenance_exclusions`) as the donors each `(variable, provenance)`
+    """`exclusions` (`provenance_exclusions`) as the providers each `(variable, provenance)`
     leaves out, the form `excluded_rows` reads."""
     return {
         (variable, provenance): frozenset(held["donors"])
@@ -128,7 +128,7 @@ def exclusions_by_provenance(exclusions: ProvenanceExclusions) -> OfficialExclus
 
 
 def without_excluded(party: PartyRow) -> PartyRow:
-    """`party` less its donor-side publication on each table every variable of which counts
+    """`party` less its provider-side publication on each table every variable of which counts
     official finance alone (`official_finance_tables`), where it is a private member there.
     A total keeps its publication and whole marker: `DACPrivateDonors` stays a member of
     "all donors including private", which a reader filters by `official_exclusions`."""
@@ -162,9 +162,9 @@ type _Column = pa.Array | pa.ChunkedArray
 
 @dataclasses.dataclass(frozen=True, slots=True)
 class _Grouped:
-    """`exclusions` as the donors each table leaves out, with the variables leaving them out:
-    one `(table, donors, variables)` group per distinct donor set of a table, and `union`,
-    every excluded donor."""
+    """`exclusions` as the providers each table leaves out, with the variables leaving them out:
+    one `(table, donors, variables)` group per distinct provider set of a table, and `union`,
+    every excluded provider."""
 
     exclusions: OfficialExclusions
     groups: tuple[tuple[str, pa.Array, pa.Array], ...]
@@ -221,9 +221,9 @@ def excluded_rows(
     exclusions: OfficialExclusions, *, variables: _Column, tables: _Column, donors: _Column
 ) -> tuple[pa.BooleanArray | None, dict[tuple[str, str], frozenset[str]]]:
     """Which rows to keep of rows naming `variables`, `tables` and `donors`, columns of equal
-    length, plain or dictionary-encoded strings: a mask keeping each row whose donor its
+    length, plain or dictionary-encoded strings: a mask keeping each row whose provider its
     `(variable, table)` does not exclude (`official_exclusions`), `None` where every row is
-    kept, and the donors left out by each `(variable, table)` that left one out. A null cell
+    kept, and the providers left out by each `(variable, table)` that left one out. A null cell
     excludes nothing. Each test runs once per dictionary entry and reads each row through its
     index, in PyArrow alone, since `materialise` installs without numpy."""
     if not exclusions or not len(donors):
@@ -233,7 +233,7 @@ def excluded_rows(
     candidate = _in(donor_column, grouped.union)
     if not pc.any(candidate).as_py():
         return None, {}
-    # The tests below read only the rows whose donor some table excludes.
+    # The tests below read only the rows whose provider some table excludes.
     positions = pc.indices_nonzero(candidate)
     donor_column = cast("pa.DictionaryArray", donor_column.take(positions))
     variable_column = _encoded(variables.take(positions))

@@ -890,7 +890,7 @@ BASIS_RESTRICTIONS: tuple[str, ...] = ("crsTypeOfFinance", "crsCooperationModali
 
 @dataclass(frozen=True)
 class OfficialDonorMeasure:
-    """A dataset whose donor side holds only its official donors on the measures that count
+    """A dataset whose provider side lists only its official providers on the measures that count
     official finance alone (`code_index.donor_classes.official_exclusions`). `flow_system` is
     the code system that says which flow a variable reads and `flows` the codes of that system
     that count as ODA, both `None` and empty for a dataset each of whose measures is ODA."""
@@ -900,12 +900,12 @@ class OfficialDonorMeasure:
     flows: tuple[str, ...] = ()
 
 
-# The datasets that list private donors beside official ones on their donor side, and the
-# measures on which those private donors are no members of the donor side. ODA is official
+# The datasets that list private providers beside official ones on their provider side, and the
+# measures on which those private providers are no members of the provider side. ODA is official
 # finance: every DAC2a aid type is an ODA line, and the CRS's ODA flows are type of flow 10
 # and the private sector instruments (flow 60) the grant-equivalent basis counts beside it. A
 # CRS variable of any other flow, such as private development finance (flow 30), keeps every
-# donor.
+# provider.
 OFFICIAL_DONOR_MEASURES: tuple[OfficialDonorMeasure, ...] = (
     OfficialDonorMeasure(dataset=DAC2A),
     OfficialDonorMeasure(

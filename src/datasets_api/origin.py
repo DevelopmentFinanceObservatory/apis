@@ -476,10 +476,10 @@ def official_donors_warnings(
     coverage_index: CoverageIndex | None,
     code_index: CodeIndex,
 ) -> tuple[WarningModel, ...]:
-    """`official_donors_read` where a request's donor side reads the official donors in place
+    """`official_donors_read` where a request's provider side reads the official providers in place
     of a party it would otherwise read, since its variable counts official finance alone under
     the request's dataset's member provenances (`_left_out_donors`). The message counts the
-    private donors left out, totals aside. None where no request leaves one out."""
+    private providers left out, totals aside. None where no request leaves one out."""
     left_out: set[str] = set()
     for request in requests:
         left_out.update(
@@ -508,17 +508,17 @@ def _left_out_donors(
     coverage_index: CoverageIndex | None,
     code_index: CodeIndex,
 ) -> frozenset[str]:
-    """The donors `request`'s donor side would read but for its variable counting official
+    """The providers `request`'s provider side would read but for its variable counting official
     finance alone under its dataset's member provenances
     (`code_index.donor_classes.provenance_exclusions`).
 
-    A side binding no donor, a containment or a population reads every donor the coverage
+    A side binding no provider, a containment or a population reads every provider the coverage
     build left out of the variable (`CoverageIndex.withheld_donors`), within the population's
     members. A side binding parties reads each excluded one it names, as "ODA from Bloomberg
-    Philanthropies" or a stored "all donors" naming the private donors' total do, and, where
+    Philanthropies" or a stored "all donors" naming the private providers' total do, and, where
     it names a member of a whole total set (`CodeIndex.whole_total_sets`, the official and
-    the private donors' totals), every donor the coverage build left out, since such a total
-    stands for a side read whole. A total of official donors alone, such as DAC countries',
+    the private providers' totals), every provider the coverage build left out, since such a total
+    stands for a side read whole. A total of official providers alone, such as DAC countries',
     leaves no one out. Empty for a request with no elected dataset."""
     if request.dataset is None:
         return frozenset()

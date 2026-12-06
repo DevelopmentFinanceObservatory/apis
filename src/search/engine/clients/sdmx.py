@@ -278,7 +278,7 @@ def assert_dfo_role_variables(variables: Sequence[str]) -> None:
 def official_role_series(
     series: Mapping[str, Mapping[tuple[tuple[str, str], ...], Sequence[Facet]]],
 ) -> dict[str, dict[tuple[tuple[str, str], ...], list[Facet]]]:
-    """`series`, a `role_series` result, less each facet of a donor its variable excludes on
+    """`series`, a `role_series` result, less each facet of a provider its variable excludes on
     the facet's dataset, since the variable counts official finance alone there
     (`CodeIndex.official_exclusions`), as a mint's ingestion drops its rows
     (`materialise.observation_rows.official_rows`). A role tuple left with no facet goes."""

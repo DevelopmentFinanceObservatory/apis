@@ -861,7 +861,7 @@ def _read_and_assemble(
         entities: Mapping[str, Sequence[str]] = fetch_plan.entities_for_series,
     ) -> _RoleRows:
         # A widened or fallback read keeps every pair the read returns (`every_pair_of`), so
-        # the rows of a donor the variable leaves out go here, before any pair is chosen.
+        # the rows of a provider the variable leaves out go here, before any pair is chosen.
         return official_role_series(
             sdmx.role_series(
                 variables=variables,

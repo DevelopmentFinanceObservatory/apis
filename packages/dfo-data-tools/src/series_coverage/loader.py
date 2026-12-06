@@ -50,7 +50,7 @@ def checked_index(
     every facet has metadata, every facet's `observation_period` is one the mask counts
     (`MASK_PERIODS`, `P1Y`) and every row's entities match its variable's role names.
     `table`'s `donor` and `recipient` columns are dictionary-encoded. `label` names the source
-    in errors. `withheld` is the donors whose rows the caller left out of `table`
+    in errors. `withheld` is the providers whose rows the caller left out of `table`
     (`CoverageIndex.withheld_donors`).
 
     Raises `CoverageArtifactError` for a failed check or a table `CoverageIndex` refuses.

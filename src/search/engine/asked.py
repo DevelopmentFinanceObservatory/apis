@@ -532,8 +532,8 @@ def restored_question[R: RegionResult](region: R, asked: PartAsked | None, *, co
     (`RegionResult.entity_words`, `entity_readings`, `members_in_words`),
     the sides it named (`RegionResult.named_sides`), the place it named without a direction
     (`restated_direction`), and the whole populations it named that the answer's dataset
-    publishes no total of (`whole_totals.whole_total_unpublished_facts`), and those holding a
-    donor its dataset leaves out of ODA (`whole_totals.official_donors_facts`). A part with no
+    publishes no total of (`whole_totals.whole_total_unpublished_facts`), and those containing a
+    provider its dataset leaves out of ODA (`whole_totals.official_donors_facts`). A part with no
     record, a bare identity post's or an entry issued before the record existed, is
     returned as it is, and states its departures without the question's words. Its Spec
     names again each recorded set whose every member a role still binds

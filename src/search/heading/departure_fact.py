@@ -134,12 +134,12 @@ class DepartureFact:
     leaves unnamed, and the classes of party the dataset covers there; `asked` is the
           request's words for the population.
         - `shown`, `group_size`, `group_dcid`, `totalled`, `asked` and `named`
-          (`official_donors_read`): the name of the dataset whose official donors the donor
-          side reads, the count of private donors it leaves out (None where it leaves out
-          none but a total), the private donors' total it leaves out (None where it leaves
-          out none), whether the side sums the official donors in place of listing them, the
-          request's words for a population holding private donors or for a private donor it
-          named (None where it named neither), and whether `asked` names one donor.
+          (`official_donors_read`): the name of the dataset whose official providers the provider
+          side reads, the count of private providers it leaves out (None where it leaves out
+          none but a total), the private providers' total it leaves out (None where it leaves
+          out none), whether the side sums the official providers in place of listing them, the
+          request's words for a population containing private providers or for a private provider it
+          named (None where it named neither), and whether `asked` names one provider.
         - `excluded` (`group_read_as_members`): the labels of the residuals the total of the
           group counts beside its members ("Africa, unallocated by country (DAC)"), which the
     members leave out, in the code index's order. Empty for a group with no total.

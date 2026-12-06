@@ -182,11 +182,11 @@ def coverage_rows(series: pa.Table, role_map: RoleMap) -> pa.Table:
 def withheld_rows(
     rows: pa.Table, provenances: Mapping[str, str | None], exclusions: OfficialExclusions
 ) -> tuple[pa.Table, dict[tuple[str, str], frozenset[str]]]:
-    """`rows`, coverage rows, less each row whose donor its `(variable, provenance)` excludes
-    (`code_index.donor_classes.excluded_rows`, `exclusions_by_provenance`), and the donors
+    """`rows`, coverage rows, less each row whose provider its `(variable, provenance)` excludes
+    (`code_index.donor_classes.excluded_rows`, `exclusions_by_provenance`), and the providers
     left out, by each `(variable, provenance)` that left one out. `provenances` gives each
     facet's provenance. Rows keep their order, and each dictionary-encoded key column names
-    only the values its rows hold."""
+    only the values its rows contain."""
     if not exclusions or not rows.num_rows:
         return rows, {}
     facets = _dictionary(rows[FACET_COLUMN].unify_dictionaries().combine_chunks())

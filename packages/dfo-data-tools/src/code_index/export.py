@@ -336,7 +336,7 @@ def export_parties(
     `residual`. A total in `whole_totals` has the one class its windows cover (`covered_class`),
     none when they cover more than one, a total whose override applies in every dataset and
     declares a class (`KindOverride.party_class`) that class, as the loader reads it, and every
-    other total none; the document refuses to
+    other total none. The document refuses to
     load when two windows of a total name different classes. Its label is its graph name, `None` when the graph gives it
     none. A row includes `whole` only for a total in `whole_totals`, and a marker's `years` only
     for a window with a first year, ending in the last year the dataset publishes the total.

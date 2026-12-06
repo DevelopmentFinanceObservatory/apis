@@ -774,8 +774,8 @@ def _status_part(
                     raised, [*warnings, *region.unapplied_qualifier_warnings, *envelope_warnings]
                 ),
                 *(
-                    # A folded part shares the merged Spec's donor side, so it states the
-                    # official donors that side reads, as the Spec's resubmit does.
+                    # A folded part shares the merged Spec's provider side, so it states the
+                    # official providers that side reads, as the Spec's resubmit does.
                     (
                         fact
                         for fact in representative.unpublished_whole_facts.get(

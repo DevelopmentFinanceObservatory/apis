@@ -212,8 +212,8 @@ def covers_unpublished(
     as the CRS is. DAC1 and the World Bank's debt statistics are not, so there it binds as a
     named party.
 
-    A dataset each of whose `variables` leaves its private donors out (`official_variables`),
-    as the CRS's ODA flows do, has no private class on its donor side, so there `"official
+    A dataset each of whose `variables` leaves its private providers out (`official_variables`),
+    as the CRS's ODA flows do, has no private class on its provider side, so there `"official
     donors"` reads as every provider it includes, the same sum as a side no text names."""
     index = get_index()
     rows = [index.parties.get(dcid) for dcid in dcids]
@@ -239,7 +239,7 @@ def covers_unpublished(
 
 def official_variables(dataset: str, variables: Collection[str]) -> bool:
     """Whether every one of `variables` that `dataset` publishes, at least one, leaves out
-    the private donors `dataset` publishes, since it counts official finance alone there
+    the private providers `dataset` publishes, since it counts official finance alone there
     (`CodeIndex.official_exclusions`)."""
     index = get_index()
     held = [
@@ -265,7 +265,7 @@ def whole_total_unpublished_facts(
     unnamed because the dataset elected for it publishes no total of the population and
     has no party outside it there (`covers_unpublished`). `asked` is the text, `shown`
     the dataset's name, `over` the side and `whole_of` the classes of party the dataset contains
-    there (`side_classes`), less the private donors where its variables count official
+    there (`side_classes`), less the private providers where its variables count official
     finance alone (`official_variables`). A door that has no words of the request (a resubmit) names no
     population, so it states none."""
     identity = spec.definition.identity
@@ -305,10 +305,10 @@ def whole_total_unpublished_facts(
 
 
 def withheld_donors(spec: Spec, coverage: CoverageIndex) -> frozenset[str]:
-    """The donors whose rows of `spec`'s variables, under the member provenances of the dataset
+    """The providers whose rows of `spec`'s variables, under the member provenances of the dataset
     elected for its identity (`bound_values.identity_variables`), the coverage build left out, since those variables
     count official finance alone there (`CoverageIndex.withheld_donors`). Empty where it left
-    none out, as on the CRS's ODA flows, where no private donor reports."""
+    none out, as on the CRS's ODA flows, where no private provider reports."""
     read = identity_variables(spec.definition.identity)
     if read is None:
         return frozenset()
@@ -322,22 +322,22 @@ def withheld_donors(spec: Spec, coverage: CoverageIndex) -> frozenset[str]:
 def official_donors_facts(
     spec: Spec, *, withheld: Collection[str], whole_named: Mapping[str, tuple[str, ...]]
 ) -> list[DepartureFact]:
-    """`official_donors_read` for `spec`, whose dataset left out `withheld`, the donors whose
+    """`official_donors_read` for `spec`, whose dataset left out `withheld`, the providers whose
     rows of its variables the coverage build dropped (`withheld_donors`): ODA counts official
-    finance, so a donor side reads the official donors alone. A side that binds no donor and
-    a named population depart only where `withheld` is not empty; a named excluded donor
-    departs whether or not the coverage held rows of it, since private donors report no ODA.
+    finance, so a provider side reads the official providers alone. A side that binds no provider and
+    a named population depart only where `withheld` is not empty. A named excluded provider
+    departs whether or not the coverage had rows of it, since private providers report no ODA.
 
-    - A donor side that binds no donor, open or left unnamed, or that reads a whole total
+    - A provider side that binds no provider, open or left unnamed, or that reads a whole total
       (`EntityGroup.whole_of`), states it with no `asked`: `totalled` where the side is not
       open and sums them.
-    - Each whole population a text of the part names (`whole_named`) holding a party the
+    - Each whole population a text of the part names (`whole_named`) containing a party the
       variables exclude (`CodeIndex.official_exclusions`) states it with the text as `asked`:
       `"all donors"` reads `DACOfficialDonors`.
-    - Each excluded donor the side names states it with its label as `asked` and `named`
+    - Each excluded provider the side names states it with its label as `asked` and `named`
       set: the measure has no data for it.
 
-    `shown` is the dataset's name, `group_size` the withheld donors other than totals and
+    `shown` is the dataset's name, `group_size` the withheld providers other than totals and
     `group_dcid` the withheld total, `None` where none is."""
     withheld = frozenset(withheld)
     identity = spec.definition.identity
@@ -403,10 +403,10 @@ def stating_wholes[R: RegionResult](
 ) -> R:
     """`result` with, for each of its Specs, each named whole population (`whole_named`)
     whose side the Spec's dataset publishes no total of and reads as unnamed
-    (`whole_total_unpublished_facts`), and the donor side its dataset reads as its official
-    donors (`official_donors_facts`), added by `spec_id`
+    (`whole_total_unpublished_facts`), and the provider side its dataset reads as its official
+    providers (`official_donors_facts`), added by `spec_id`
     (`RegionResult.unpublished_whole_facts`), and so for the alternate a no-data answer
-    shows in its place (`RegionResult.alternate_match`) and the match it flags. The donors
+    shows in its place (`RegionResult.alternate_match`) and the match it flags. The providers
     each Spec's dataset leaves out (`withheld_donors`, read from `coverage`) are kept by
     `spec_id` (`RegionResult.withheld_donors`). A rebuilt part names no population here: its
     question record restores them (`asked.restored_question`)."""

@@ -2054,9 +2054,9 @@ def _serves_mixed_latest_years(head: SubjectHead) -> bool:
 
 
 def _donor_membership_moved(head: SubjectHead) -> bool:
-    """Whether `head`'s run read DAC2a or the CRS under a donor membership other than the one
+    """Whether `head`'s run read DAC2a or the CRS under a provider membership other than the one
     deployed now (`materialise.dependencies.unstamped_donor_membership`): it read private
-    donors' rows where an ODA donor side now holds official donors alone. Such a head does not
+    providers' rows where an ODA provider side now lists official providers alone. Such a head does not
     serve on any head path, and its next mint rebuilds."""
     return unstamped_donor_membership(head.dependencies)
 
@@ -2087,7 +2087,7 @@ def _labels_repair_due(head: SubjectHead, *, now: datetime, deps: DefinitionDeps
 
 def _head_serves_fresh(head: SubjectHead, *, now: datetime, deps: DefinitionDeps) -> bool:
     """Whether `head` serves by its recheck window alone (`_head_is_fresh`) with no label
-    repair due (`_labels_repair_due`) and its donor membership current
+    repair due (`_labels_repair_due`) and its provider membership current
     (`_donor_membership_moved`)."""
     return (
         _head_is_fresh(head, now=now, deps=deps)
@@ -2108,7 +2108,7 @@ def stored_head_servable(
     includes, confirmed inside `recheck_interval` or materialised less than
     `serve_stale_max_age` (`head_serve_stale_max_age_seconds`) ago. No head, a replaced import,
     a version serving its `latest` members at different years (`_serves_mixed_latest_years`),
-    a run read under another donor membership (`_donor_membership_moved`) and a head past that
+    a run read under another provider membership (`_donor_membership_moved`) and a head past that
     ceiling do not serve.
 
     `serve_stored_head`, `stored_head_version` and the stored-head check
@@ -2137,7 +2137,7 @@ _LABELS_INCOMPLETE = "labels_incomplete"
 # A head whose members serve at different `latest` years rebuilds under the fingerprint
 # member that records those years, the reason the fingerprint check gives the same cause.
 _LATEST_YEARS = "latest_years"
-# A head whose run read DAC2a or the CRS under another donor membership rebuilds under the
+# A head whose run read DAC2a or the CRS under another provider membership rebuilds under the
 # fingerprint member that records it.
 _DONOR_MEMBERSHIP = "donor_membership"
 
@@ -2201,7 +2201,7 @@ def _judge_head(
     """Whether `head`, the head of the served definition `stored`, is current (`serve_current`'s
     head rule). A head whose version serves its `latest` members at different years
     (`_serves_mixed_latest_years`) rebuilds under `latest_years`, and one read under another
-    donor membership (`_donor_membership_moved`) under `donor_membership`, fresh or not, as
+    provider membership (`_donor_membership_moved`) under `donor_membership`, fresh or not, as
     `stored_head_servable` refuses both. A head keyed on an import the bound release does not include rebuilds, and so
     does one the bound catalogue would key on none now (`_catalogue_unkeys`). A head past the
     recheck window and younger than its maximum age (`_max_age`) whose fingerprint matches is

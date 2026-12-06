@@ -656,11 +656,11 @@ def _whole_total_unpublished(
 
 
 def _official_donors_read(fact: DepartureFact, _family: FlowFamily | None, shows_data: bool) -> str:
-    """A donor side read as the official donors its dataset (`DepartureFact.shown`) reports,
+    """A provider side read as the official providers its dataset (`DepartureFact.shown`) reports,
     since ODA counts official finance: listed where the side is open, summed where it is not
-    (`totalled`), in place of the request's words for a population holding private donors
-    where it named one (`asked`). A private donor the request named (`named`) has no ODA
-    there. The text counts the private donors the dataset leaves out (`group_size`) and says
+    (`totalled`), in place of the request's words for a population containing private providers
+    where it named one (`asked`). A private provider the request named (`named`) has no ODA
+    there. The text counts the private providers the dataset leaves out (`group_size`) and says
     where their flows are: private development finance. A no-data part states this for its
     closest match with data."""
     if fact.shown is None:

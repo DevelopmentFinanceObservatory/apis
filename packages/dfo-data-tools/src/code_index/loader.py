@@ -183,11 +183,11 @@ def parse_index(
     `definition` includes none, as does a measure value or measure label in `parse_measure_axes`.
     A code row or measure label without `also_called` has none.
 
-    Once every check passes it records the private donors each official-finance variable
-    leaves out of its donor side (`CodeIndex.official_exclusions`), then drops each private
-    member's donor-side publication on a table every variable of which counts official finance
+    Once every check passes it records the private providers each official-finance variable
+    leaves out of its provider side (`CodeIndex.official_exclusions`), then drops each private
+    member's provider-side publication on a table every variable of which counts official finance
     alone (`code_index.donor_classes.without_excluded`), so no reader of the index sees a
-    private member on DAC2a's donor side."""
+    private member on DAC2a's provider side."""
     try:
         stamp = _parse_stamp(payload["stamp"])
         declarations = [_parse_declaration(row) for row in payload["declarations"]]

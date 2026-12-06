@@ -1037,7 +1037,7 @@ class CoverageIndex:
 
         `build_year` is the calendar year the coverage was read in, the last year a
         `latest` read elects (`elected_family_year`). None does not set any last year.
-        `withheld` is the donors the build left out by `(variable, provenance)`
+        `withheld` is the providers the build left out by `(variable, provenance)`
         (`graph_release.coverage.withheld_rows`), which `withheld_donors` reads.
 
         Raises `ValueError` if mask columns differ from `horizon` or a
@@ -1097,7 +1097,7 @@ class CoverageIndex:
         )
 
     def withheld_donors(self, variable: str, provenances: Iterable[str]) -> frozenset[str]:
-        """The donors whose rows of `variable` under any of `provenances`, a table's member
+        """The providers whose rows of `variable` under any of `provenances`, a table's member
         provenances (`CodeIndex.provenances_of`), the build left out, since the variable
         counts official finance alone there (`code_index.donor_classes`). Empty where it left
         none out."""

@@ -618,7 +618,7 @@ def _prune_shapes_by_listing(
     `"official donors"` asked member by member lists on no CRS shape of private development
     finance, where private providers stand beside official ones. On a shape whose every
     dataset counts official finance alone on its variables (`whole_totals.official_variables`),
-    the donor side holds the official donors, so the population of the official donors lists
+    the provider side lists the official providers, so the population of the official providers lists
     there and opens the side as `open_roles` does. A total of the bilateral destinations ("developing countries",
     `scope_conventions.bilateral_side_total`) covers no class: it lists on a shape whose datasets
     list the bilateral destinations alone (`scope_conventions.lists_bilateral_destinations`), the
@@ -663,7 +663,7 @@ def _prune_shapes_by_listing(
                 official_variables(dataset, tuple(shape.sv_arc_facts or ())) for dataset in datasets
             )
         ):
-            # The donor side of an official-finance measure is its official donors.
+            # The provider side of an official-finance measure is its official providers.
             return set()
         classes = side_classes(axis, datasets=datasets)
         return set(classes) - covered[name] if classes else None
