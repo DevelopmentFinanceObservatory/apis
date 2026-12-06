@@ -64,7 +64,7 @@ def build_part_scope(
     each that compiles in none of them once compile has run is reported in
     `dropped_entries` (a stated entry as `stated_choice_not_applied`, a included one as
     `carried_choice_not_applied`) with the cause `_not_served` gives, unless the compiled
-    choice on its axis holds its option available, as a default can settle it (`_dropped`). With
+    choice on its axis has its option available, as a default can settle it (`_dropped`). With
     `refuse` false an entry compile refuses is dropped and reported the same way with the
     refusal's cause, and the rest compile without it, so the result is always a
     `PartScope`. A provider entry the request's words state is reported, on every one of

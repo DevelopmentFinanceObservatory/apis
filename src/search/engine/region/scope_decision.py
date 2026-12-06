@@ -70,10 +70,10 @@ logger = logging.getLogger(__name__)
 class ScopeDecision:
     """The scope the answer `spec_id` states, built over `facts`; None when it states none.
     `composite` when its compiled identity is a declared composite (`composite_ref`), which
-    the answer's Spec is then minted as (`spec_build.build_spec(composite=)`). `warnings` hold
+    the answer's Spec is then minted as (`spec_build.build_spec(composite=)`). `warnings` contain
     the answer's `bilateral_reading_unavailable` warning where it reads total ODA because the
     bilateral default could not apply (`bilateral_withheld_warning`), which every reading the
-    decision labels carries. A part states its `stated_choice_not_applied` warnings where it
+    decision labels has. A part states its `stated_choice_not_applied` warnings where it
     attaches `scope` (`stated_scope_warnings`)."""
 
     spec_id: str
@@ -486,7 +486,7 @@ def answer_scope(scope: PartScope, *, spec_id: str, composite: bool) -> PartScop
     entries the request's words state that it leaves out (`dropped_entries`), and is `scope`
     unchanged where its compiled identity hashes to `spec_id`. It is None where it leaves
     out no such entry, or compiles an identity other than the answer's, so the part
-    carries neither the rows nor their warnings, and the checks that a scope states its
+    has neither the rows nor their warnings, and the checks that a scope states its
     answer's Spec (`result.unserved_scope_refusal`, `same_shape._collapse_group`) read
     only scopes compiled for it."""
     if scope.choices or composite:
@@ -629,16 +629,16 @@ def stated_scope_warnings(
     are built, from the scope the part states, so each has its `dropped_entries` row and a part
     attaching no scope (a refusal, a no_data part, a candidate, an alternate, a flagged match)
     raises none. `facts` are those the scope was built over, and `withheld` whether the part
-    carries `bilateral_reading_unavailable`.
+    has `bilateral_reading_unavailable`.
 
     One warning per entry the request's words state (explicit, with a text origin) that
     `scope` leaves out for a cause `_CAUSES` lists: the option's unavailability reason,
     `provider_not_offered`, or, on an axis the part has a choice on, `not_served`. A merge
     leftover inside the option served (`option_unknown`), an axis another entry settles
     (`entry_on_axis`) and an axis the part does not count (`axis_absent`) warn nothing. Nor
-    does a stated `provider:bilateral` on a part with no provider choice that carries
+    does a stated `provider:bilateral` on a part with no provider choice that has
     `bilateral_reading_unavailable`, which states why the part reads total ODA. Its params are
-    `axis`, `stated` (the option id), `served` (the option the axis holds, absent where the
+    `axis`, `stated` (the option id), `served` (the option the axis has, absent where the
     part has no choice on it), `cause` and, for `provider_not_offered`, the `why` the stated
     option names, or where the part has no provider choice the one
     `provider.unserved_provider_cause` gives. A dataset_resubmit builds them the same way
@@ -665,7 +665,7 @@ def stated_scope_warnings(
 
 
 def carries_withheld(spec_id: str, warnings: Iterable[Warning]) -> bool:
-    """Whether `warnings`, an answer's, hold `bilateral_reading_unavailable` for its Spec
+    """Whether `warnings`, an answer's, contain `bilateral_reading_unavailable` for its Spec
     `spec_id` (`bilateral_withheld_warning`)."""
     return any(
         warning.code == BILATERAL_READING_UNAVAILABLE and warning.spec_id == spec_id

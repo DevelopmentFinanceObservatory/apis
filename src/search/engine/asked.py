@@ -182,8 +182,8 @@ def stated_scope_rows(scope: PartScope | None) -> tuple[Entry, ...]:
     """The entries the request's words stated that `scope` leaves out: each
     `stated_choice_not_applied` row of its `dropped_entries` whose entry is explicit with a
     text origin, once, in row order. A part's words state one option per axis at most
-    (`stated_scope.read_stated_scope`), and a merge keeps only the rows a part's own words
-    stated (`conjoin._merged_part_scope`), so the rows hold one entry per axis."""
+    (`stated_scope.read_stated_scope`), and a merge keeps only the rows a part's words
+    stated (`conjoin._merged_part_scope`), so the rows list one entry per axis."""
     rows: list[Entry] = []
     for dropped in () if scope is None else scope.dropped_entries:
         entry = dropped.entry

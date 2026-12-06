@@ -845,7 +845,7 @@ def _with_scope_choices(result: RegionResult) -> RegionResult:
     scope is stated as decided. A DAC2a answer with no provider axis that reads total ODA
     because the bilateral default could not apply includes the decision's
     `bilateral_reading_unavailable` warning (`ScopeDecision.warnings`), and a part leaving
-    out a scope choice its words state that the data cannot serve carries its
+    out a scope choice its words state that the data cannot serve has its
     `stated_choice_not_applied` warning (`scope_decision.stated_scope_warnings`).
 
     Each reading a result that is not definite shows in place of a definite answer (its
@@ -905,7 +905,7 @@ async def _with_composite_preview(result: RegionResult, state: ResolveState) -> 
 
 def _stated_warnings(result: RegionResult, decision: ScopeDecision) -> tuple[Warning, ...]:
     """The `stated_choice_not_applied` warnings of the scope `decision` attaches to `result`
-    (`scope_decision.stated_scope_warnings`), withheld where the answer carries
+    (`scope_decision.stated_scope_warnings`), withheld where the answer has
     `bilateral_reading_unavailable`."""
     spec_id = result.spec.spec_id
     return stated_scope_warnings(

@@ -2048,8 +2048,8 @@ def group_request_names(state: ResolveState) -> dict[str, tuple[str, AskedReadin
 
 
 def _set_labels(place_set: PlaceSet) -> Iterator[tuple[str, AskedReadingKind]]:
-    """The labels `place_set` carries with the reading each names, its own label first and
-    its total's second. A label the two share names the set's own reading."""
+    """The labels `place_set` lists with the reading each names, its label first and
+    its total's second. A label the two share names the set's reading."""
     own = place_set.label
     if own is not None:
         yield own, "oecd" if place_set.oecd_read else "node"
@@ -2061,8 +2061,8 @@ def _label_reading(
     named: PlaceSet, place_set: PlaceSet, kind: AskedReadingKind
 ) -> AskedReading | None:
     """The reading a label of `place_set`, the set `named` or its OECD reading, names as
-    `kind`, stated against `named`'s own ref: its node, else its registry id, else its
-    total. None for a set holding none of them."""
+    `kind`, stated against `named`'s ref: its node, else its registry id, else its
+    total. None for a set with none of them."""
     node = None if named.node is None else named.node.dcid
     ref = next((d for d in (node, named.group_id, named.total) if d), None)
     if ref is None:

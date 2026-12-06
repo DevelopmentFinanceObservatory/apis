@@ -1566,7 +1566,7 @@ def without_unoffered_multilateral(
     so the answer serves the words as that party. Anywhere else the entry stays, and the
     scope judges it as any stated provider entry it leaves out (`unserved_provider_cause`),
     as `provider_not_offered` on an aid part and `axis_absent` on a part counting no provider
-    scope, as climate finance or GNI. `state` itself where it holds no such entry, the table
+    scope, as climate finance or GNI. `state` itself where it has no such entry, the table
     offers the option or no party took the words."""
     if not any(_stated_multilateral(entry) for entry in state.entries):
         return state
@@ -1597,7 +1597,7 @@ def _binds_multilateral_party(identity: BaseIdentity, index: CodeIndex) -> bool:
     binds the declared party on the declaration's axis, and every party it binds on each
     axis of the declaration's `where` is of the kind named there
     (`role_kinds.entity_kind_of`, over the graph types the index keeps on the party). DAC2a's
-    flows from `DACMultilaterals` to Kenya do; its flows from them to Africa's total do not."""
+    flows from `DACMultilaterals` to Kenya do. Its flows from them to Africa's total do not."""
     measured = (
         identity.shape.measured_property
         if isinstance(identity.shape, IdentityShapeSchema)
