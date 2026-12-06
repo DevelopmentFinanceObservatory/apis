@@ -26,6 +26,7 @@ from typing import Literal, Protocol, runtime_checkable
 import httpx
 
 import search.engine.config as config  # module-attribute access for runtime-resolved values
+from code_index.shared import get_index
 from dc_sdmx import (
     Among,
     ClaimedSlots,
@@ -52,6 +53,7 @@ from dc_sdmx.client import (
     _pack_variable_chunks,
     _time_period_param,
 )
+from dfo_platform.roles import axis_for_role
 from materialise.place_scope import AWAITED_RESERVE
 from origin_catalogue import DFO, current_catalogue
 from origin_catalogue.origins import UN_ID_PREFIX
@@ -271,6 +273,35 @@ def assert_dfo_role_variables(variables: Sequence[str]) -> None:
             f"role_series was asked for upstream variables {upstream!r}; SDMX serves DFO's "
             "role-bearing variables only"
         )
+
+
+def official_role_series(
+    series: Mapping[str, Mapping[tuple[tuple[str, str], ...], Sequence[Facet]]],
+) -> dict[str, dict[tuple[tuple[str, str], ...], list[Facet]]]:
+    """`series`, a `role_series` result, less each facet of a provider its variable excludes on
+    the facet's dataset, since the variable counts official finance alone there
+    (`CodeIndex.official_exclusions`), as a mint's ingestion drops its rows
+    (`materialise.observation_rows.official_rows`). A role tuple left with no facet goes."""
+    index = get_index()
+    exclusions = index.official_exclusions
+    kept: dict[str, dict[tuple[tuple[str, str], ...], list[Facet]]] = {}
+    for variable, groups in series.items():
+        by_roles = kept.setdefault(variable, {})
+        for role_tuple, facets in groups.items():
+            donor = next(
+                (dcid for role, dcid in role_tuple if axis_for_role(role) == "origin"), None
+            )
+            held = [
+                facet
+                for facet in facets
+                if donor is None
+                or facet.provenance_id is None
+                or donor
+                not in exclusions.get((variable, index.dataset_of(facet.provenance_id)), ())
+            ]
+            if held:
+                by_roles[role_tuple] = held
+    return kept
 
 
 # ---------------------------------------------------------------------------

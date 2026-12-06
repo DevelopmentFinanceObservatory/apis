@@ -25,6 +25,7 @@ beside the members in a `whole_total_available` warning (`whole_total_warnings`)
 
 from __future__ import annotations
 
+import dataclasses
 from collections.abc import Collection, Mapping, Sequence
 from typing import TYPE_CHECKING, cast
 
@@ -45,7 +46,11 @@ from entity_resolution.shared import shared_membership_policy
 from search.engine.extract import DateRequest
 from search.engine.region.codes import WHOLE_TOTAL_AVAILABLE
 from search.engine.region.coverage_series import series_held
-from search.engine.retrieval.bound_values import identity_dataset, served_members
+from search.engine.retrieval.bound_values import (
+    identity_dataset,
+    identity_variables,
+    served_members,
+)
 from search.engine.retrieval.whole_reading import (
     WholeReading,
     YearsAsked,
@@ -73,6 +78,7 @@ from search.render.departures import (
 from search.scope_window import first_read_year
 
 if TYPE_CHECKING:
+    from search.engine.region.result import RegionResult
     from series_coverage.index import CoverageIndex
     from series_coverage.schema import YearHorizon
 
@@ -186,7 +192,9 @@ def with_containing_total(identity: BaseIdentity, *, coverage: CoverageIndex) ->
     return identity.model_copy(update={"entities": dict(sorted(entities.items()))})
 
 
-def covers_unpublished(dcids: Collection[str], *, datasets: Sequence[str]) -> bool:
+def covers_unpublished(
+    dcids: Collection[str], *, datasets: Sequence[str], variables: Collection[str] = ()
+) -> bool:
     """Whether the whole population `dcids` names reads, on a shape answered from
     `datasets`, as its side left unnamed: none of `datasets` publishes any of its parties on
     its side (`PartyRow.publishes`), with a whole marker or without one, those datasets have some
@@ -202,7 +210,11 @@ def covers_unpublished(dcids: Collection[str], *, datasets: Sequence[str]) -> bo
     "Developing Countries, Total") has no marker: it reads so where the datasets are
     declared to have the DAC's recipient list (`scope_conventions.reads_dac_recipient_list`),
     as the CRS is. DAC1 and the World Bank's debt statistics are not, so there it binds as a
-    named party."""
+    named party.
+
+    A dataset each of whose `variables` leaves its private providers out (`official_variables`),
+    as the CRS's ODA flows do, has no private class on its provider side, so there `"official
+    donors"` reads as every provider it includes, the same sum as a side no text names."""
     index = get_index()
     rows = [index.parties.get(dcid) for dcid in dcids]
     if not datasets or not rows or any(row is None for row in rows):
@@ -216,8 +228,26 @@ def covers_unpublished(dcids: Collection[str], *, datasets: Sequence[str]) -> bo
             datasets
         )
     covers = {cls for row in parties for marker in row.whole for cls in marker.covers}
-    classes = side_classes(axis, datasets=datasets)
-    return bool(classes) and set(classes) <= covers
+    classes = {
+        cls
+        for dataset in datasets
+        for cls in side_classes(axis, datasets=(dataset,))
+        if not (cls == "private" and axis == "origin" and official_variables(dataset, variables))
+    }
+    return bool(classes) and classes <= covers
+
+
+def official_variables(dataset: str, variables: Collection[str]) -> bool:
+    """Whether every one of `variables` that `dataset` publishes, at least one, leaves out
+    the private providers `dataset` publishes, since it counts official finance alone there
+    (`CodeIndex.official_exclusions`)."""
+    index = get_index()
+    held = [
+        variable
+        for variable in variables
+        if (row := index.statvar_by_dcid(variable)) is not None and dataset in row.datasets
+    ]
+    return bool(held) and all((variable, dataset) in index.official_exclusions for variable in held)
 
 
 def side_classes(axis: RoleAxis, *, datasets: Sequence[str]) -> tuple[PartyClass, ...]:
@@ -235,12 +265,14 @@ def whole_total_unpublished_facts(
     unnamed because the dataset elected for it publishes no total of the population and
     has no party outside it there (`covers_unpublished`). `asked` is the text, `shown`
     the dataset's name, `over` the side and `whole_of` the classes of party the dataset contains
-    there (`side_classes`). A door that has no words of the request (a resubmit) names no
+    there (`side_classes`), less the private providers where its variables count official
+    finance alone (`official_variables`). A door that has no words of the request (a resubmit) names no
     population, so it states none."""
     identity = spec.definition.identity
-    dataset = identity_dataset(identity)
-    if dataset is None:
+    read = identity_variables(identity)
+    if read is None:
         return []
+    dataset, variables = read
     bound = {
         axis for role, dcids in identity.entities.items() if dcids and (axis := role_key_axis(role))
     }
@@ -252,7 +284,8 @@ def whole_total_unpublished_facts(
     facts: list[DepartureFact] = []
     for text, dcids in whole_named.items():
         axis = parties[dcids[0]].sole_axis()
-        if axis in bound or not covers_unpublished(dcids, datasets=(dataset,)):
+        official = axis == "origin" and official_variables(dataset, variables)
+        if axis in bound or not covers_unpublished(dcids, datasets=(dataset,), variables=variables):
             continue
         facts.append(
             DepartureFact(
@@ -261,10 +294,153 @@ def whole_total_unpublished_facts(
                 asked=text,
                 shown=shown,
                 over=axis,
-                whole_of=side_classes(axis, datasets=(dataset,)),
+                whole_of=tuple(
+                    cls
+                    for cls in side_classes(axis, datasets=(dataset,))
+                    if not (cls == "private" and official)
+                ),
             )
         )
     return facts
+
+
+def withheld_donors(spec: Spec, coverage: CoverageIndex) -> frozenset[str]:
+    """The providers whose rows of `spec`'s variables, under the member provenances of the dataset
+    elected for its identity (`bound_values.identity_variables`), the coverage build left out, since those variables
+    count official finance alone there (`CoverageIndex.withheld_donors`). Empty where it left
+    none out, as on the CRS's ODA flows, where no private provider reports."""
+    read = identity_variables(spec.definition.identity)
+    if read is None:
+        return frozenset()
+    dataset, variables = read
+    provenances = get_index().provenances_of(dataset)
+    return frozenset(
+        donor for variable in variables for donor in coverage.withheld_donors(variable, provenances)
+    )
+
+
+def official_donors_facts(
+    spec: Spec, *, withheld: Collection[str], whole_named: Mapping[str, tuple[str, ...]]
+) -> list[DepartureFact]:
+    """`official_donors_read` for `spec`, whose dataset left out `withheld`, the providers whose
+    rows of its variables the coverage build dropped (`withheld_donors`): ODA counts official
+    finance, so a provider side reads the official providers alone. A side that binds no provider and
+    a named population depart only where `withheld` is not empty. A named excluded provider
+    departs whether or not the coverage had rows of it, since private providers report no ODA.
+
+    - A provider side that binds no provider, open or left unnamed, or that reads a whole total
+      (`EntityGroup.whole_of`), states it with no `asked`: `totalled` where the side is not
+      open and sums them.
+    - Each whole population a text of the part names (`whole_named`) containing a party the
+      variables exclude (`CodeIndex.official_exclusions`) states it with the text as `asked`:
+      `"all donors"` reads `DACOfficialDonors`.
+    - Each excluded provider the side names states it with its label as `asked` and `named`
+      set: the measure has no data for it.
+
+    `shown` is the dataset's name, `group_size` the withheld providers other than totals and
+    `group_dcid` the withheld total, `None` where none is."""
+    withheld = frozenset(withheld)
+    identity = spec.definition.identity
+    read = identity_variables(identity)
+    if read is None:
+        return []
+    dataset, variables = read
+    index = get_index()
+    excluded = {
+        donor
+        for variable in variables
+        for donor in index.official_exclusions.get((variable, dataset), ())
+    }
+    shown = next(
+        (source.label for source in spec.resolved.trace.resolved_sources if source.ref == dataset),
+        index.datasets[dataset].label if dataset in index.datasets else dataset,
+    )
+    totals = sorted(
+        dcid
+        for dcid in withheld
+        if (party := index.parties.get(dcid)) is not None and party.kind_in(dataset) == "total"
+    )
+    bound = [
+        dcid
+        for role, dcids in identity.entities.items()
+        if role_key_axis(role) == "origin"
+        for dcid in dcids
+    ]
+
+    def fact(*, asked: str | None, totalled: bool, named: bool = False) -> DepartureFact:
+        return DepartureFact(
+            code="official_donors_read",
+            binding_ref=role_ref("origin"),
+            asked=asked,
+            shown=shown,
+            over="origin",
+            group_size=len(withheld) - len(totals) or None,
+            group_dcid=totals[0] if totals else None,
+            totalled=totalled,
+            named=named,
+        )
+
+    totalled = "origin" not in (identity.open_roles or ())
+    group = (spec.resolved.entity_groups or {}).get("origin")
+    read_whole = group is not None and bool(group.whole_of)
+    facts: list[DepartureFact] = []
+    if withheld:
+        if not bound or read_whole:
+            facts.append(fact(asked=None, totalled=totalled))
+        for text, dcids in whole_named.items():
+            if excluded.intersection(dcids) and index.parties[dcids[0]].sole_axis() == "origin":
+                facts.append(fact(asked=text, totalled=totalled))
+    for dcid in bound:
+        if dcid in excluded:
+            party = index.parties.get(dcid)
+            label = party.label if party is not None and party.label else dcid
+            facts.append(fact(asked=label, totalled=False, named=True))
+    return facts
+
+
+def stating_wholes[R: RegionResult](
+    result: R, coverage: CoverageIndex, whole_named: Mapping[str, tuple[str, ...]]
+) -> R:
+    """`result` with, for each of its Specs, each named whole population (`whole_named`)
+    whose side the Spec's dataset publishes no total of and reads as unnamed
+    (`whole_total_unpublished_facts`), and the provider side its dataset reads as its official
+    providers (`official_donors_facts`), added by `spec_id`
+    (`RegionResult.unpublished_whole_facts`), and so for the alternate a no-data answer
+    shows in its place (`RegionResult.alternate_match`) and the match it flags. The providers
+    each Spec's dataset leaves out (`withheld_donors`, read from `coverage`) are kept by
+    `spec_id` (`RegionResult.withheld_donors`). A rebuilt part names no population here: its
+    question record restores them (`asked.restored_question`)."""
+    shown = (
+        *result.specs,
+        *([result.alternate_match] if result.alternate_match else []),
+        *(result.flagged_match or ()),
+    )
+    withheld = {spec.spec_id: found for spec in shown if (found := withheld_donors(spec, coverage))}
+    facts = {
+        spec.spec_id: tuple(found)
+        for spec in shown
+        if (
+            found := [
+                *whole_total_unpublished_facts(spec, whole_named),
+                *official_donors_facts(
+                    spec, withheld=withheld.get(spec.spec_id, ()), whole_named=whole_named
+                ),
+            ]
+        )
+    }
+    if not facts and not withheld:
+        return result
+    return dataclasses.replace(
+        result,
+        unpublished_whole_facts={
+            **result.unpublished_whole_facts,
+            **{
+                spec_id: (*result.unpublished_whole_facts.get(spec_id, ()), *found)
+                for spec_id, found in facts.items()
+            },
+        },
+        withheld_donors={**result.withheld_donors, **withheld},
+    )
 
 
 def named_whole(text: str, resolved: str | None) -> tuple[str, ...] | None:

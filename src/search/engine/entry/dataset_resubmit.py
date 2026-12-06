@@ -173,6 +173,7 @@ from search.engine.region.scope_decision import (
 )
 from search.engine.region.sentence_events import answer_events, response_sentence_events
 from search.engine.region.state import EngineOptions
+from search.engine.region.whole_totals import stating_wholes
 from search.engine.response_cache_flow import PartMemoScope
 from search.engine.retrieval.bound_values import identity_dataset
 from search.engine.sources.wire import keeps_origin, listed_sources
@@ -961,7 +962,9 @@ async def handle(
             answered = await asyncio.to_thread(
                 _with_stated_warnings, answered, entry, coverage=params.coverage
             )
-        # The question's words for the part's departures, read against the rebuilt answer.
+        # The official providers its dataset reads, then the question's words for the part's
+        # departures, read against the rebuilt answer.
+        answered = stating_wholes(answered, params.coverage.index, {})
         answered = restored_question(
             answered,
             origin.asked if origin is not None else carried,

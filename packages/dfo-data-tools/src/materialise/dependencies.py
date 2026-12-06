@@ -59,7 +59,12 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, cast
 
-from code_index.composites import PopulationUnavailable, declared_composite_digest
+from code_index.composites import (
+    PopulationUnavailable,
+    declared_composite_digest,
+    provenance_datasets,
+)
+from code_index.scope_conventions import OFFICIAL_DONOR_MEASURES
 from graph_release.context import bound_release_or_none
 from materialise.content_version import recipe_dependency_fingerprint
 from materialise.convert import ConversionRecord
@@ -89,6 +94,14 @@ and any other head holds the frame the materialiser writes now. A head of severa
 recorded before members recorded their period, whose members elected no year, as a
 sub-annual group's do, rebuilds once on the same check, since its record cannot tell two
 periods of one year apart."""
+
+DONOR_MEMBERSHIP = "official_donors/1"
+"""The donor membership a run over an official-finance table reads under: the donor side of
+an ODA variable holds its official donors alone (`code_index.donor_classes`). A run whose
+sources include DAC2a or the CRS records it (`Dependencies.donor_membership`), and a head of
+such a run that lacks it was minted when private donors' rows were read there, so it does not
+serve and rebuilds (`unstamped_donor_membership`). A change to which donors such a side holds
+moves it."""
 
 # The JSON list fields of `Dependencies.as_json`, each with its entry's key and value names.
 _PAIR_FIELDS: tuple[tuple[str, str, str], ...] = (
@@ -121,6 +134,7 @@ class Dependencies:
     held_back: tuple[tuple[str, str | None], ...] = ()
     revisions: tuple[tuple[str, str | None], ...] = ()
     member_sets: tuple[tuple[str, str | None], ...] = ()
+    donor_membership: str | None = None
 
     def as_json(self) -> dict[str, object]:
         """The stored shape, `{"schema", "members", "sources", "conversion_sources",
@@ -131,7 +145,8 @@ class Dependencies:
         that served a period. A run keyed on an import adds `imported_data`, a composite run `composites`, one
         `{"provenance", "digest"}` per composite, and a run of a declared dataset
         `revisions`, one `{"ref", "revision"}` per dataset, and `member_sets`, one
-        `{"ref", "digest"}` per dataset."""
+        `{"ref", "digest"}` per dataset. A run over an official-finance table adds
+        `donor_membership` (`DONOR_MEMBERSHIP`)."""
         encoded: dict[str, object] = {"schema": DEPENDENCIES_SCHEMA, "members": self.members}
         for name, key, value in _PAIR_FIELDS:
             encoded[name] = [{key: ref, value: token} for ref, token in getattr(self, name)]
@@ -173,7 +188,36 @@ class Dependencies:
             encoded["member_sets"] = [
                 {"ref": ref, "digest": digest} for ref, digest in self.member_sets
             ]
+        if self.donor_membership is not None:
+            encoded["donor_membership"] = self.donor_membership
         return encoded
+
+
+def _official_finance_sources(provenances: Iterable[str]) -> bool:
+    """Whether any of `provenances`, each expanded to the tables it serves from
+    (`code_index.composites.provenance_datasets`), is a table whose provider side lists its
+    official providers alone on some variable (`OFFICIAL_DONOR_MEASURES`): DAC2a or the CRS."""
+    tables = {row.dataset for row in OFFICIAL_DONOR_MEASURES}
+    return any(dataset in tables for ref in provenances for dataset in provenance_datasets(ref))
+
+
+def unstamped_donor_membership(encoded: Mapping[str, object] | None) -> bool:
+    """Whether a stored fingerprint `encoded` (`Dependencies.as_json`) records a run whose
+    sources or composites include DAC2a or the CRS (`_official_finance_sources`) and not the
+    provider membership deployed now (`DONOR_MEMBERSHIP`). Such a run read private providers' rows
+    where the provider side now lists official providers alone, so its head does not serve: the
+    stored-read, recheck-window and freshness-check head rules each refuse it
+    (`datasets_api.current`). A head with no fingerprint records no sources and is not
+    refused here. The freshness check rebuilds it on `schema`."""
+    if encoded is None or encoded.get("donor_membership") == DONOR_MEMBERSHIP:
+        return False
+    refs = [
+        entry.get(key)
+        for field, key in (("sources", "ref"), ("composites", "provenance"))
+        for entry in cast("list[Mapping[str, object]]", encoded.get(field) or [])
+        if isinstance(entry, Mapping)
+    ]
+    return _official_finance_sources(ref for ref in refs if isinstance(ref, str))
 
 
 def members_digest(stat_vars: Iterable[str]) -> str:
@@ -316,6 +360,7 @@ def build_dependencies(
             if scope_settled
             else None
         ),
+        donor_membership=DONOR_MEMBERSHIP if _official_finance_sources(sources) else None,
     )
 
 
@@ -459,6 +504,7 @@ def decode_dependencies(encoded: Mapping[str, object]) -> Dependencies | None:
     member_sets = _decode_pairs(encoded.get("member_sets", []), key="ref", value="digest")
     if member_sets is None:
         return None
+    donor_membership = encoded.get("donor_membership")
     return Dependencies(
         members=members,
         sources=pairs["sources"],
@@ -471,6 +517,7 @@ def decode_dependencies(encoded: Mapping[str, object]) -> Dependencies | None:
         composites=composites,
         revisions=revisions,
         member_sets=member_sets,
+        donor_membership=donor_membership if isinstance(donor_membership, str) else None,
     )
 
 
@@ -596,6 +643,7 @@ def refreshed_dependencies(
             (provenance, _composite_digest_now(provenance, code_index=code_index))
             for provenance, _ in stored.composites
         ),
+        donor_membership=stored.donor_membership,
     )
 
 
@@ -677,6 +725,7 @@ def dependency_changes(
 
 __all__ = [
     "DEPENDENCIES_SCHEMA",
+    "DONOR_MEMBERSHIP",
     "Dependencies",
     "applied_horizons",
     "build_dependencies",
@@ -685,4 +734,5 @@ __all__ = [
     "members_digest",
     "refreshed_dependencies",
     "run_imported_data",
+    "unstamped_donor_membership",
 ]

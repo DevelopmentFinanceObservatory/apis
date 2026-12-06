@@ -720,7 +720,8 @@ def _status_part(
     Variable text, restatement, operations, and the declared defaults a definite part
     assumes belong to the original region, even when a merged representative supplies its
     spec. Shared timing appears on the envelope, so part timing excludes it. Folded parts
-    include ``binding_folded``. The representative's warnings appear on its first part. Each
+    include ``binding_folded`` and, of the representative's unpublished facts, only the
+    ``official_donors_read`` that names no population. The representative's warnings appear on its first part. Each
     part of a merge attaches the merged scope with the stated rows its own words earn
     (`_merged_part_scope`) and their ``stated_choice_not_applied`` warnings
     (`_merged_stated_warnings`).
@@ -773,7 +774,15 @@ def _status_part(
                     raised, [*warnings, *region.unapplied_qualifier_warnings, *envelope_warnings]
                 ),
                 *(
-                    ()
+                    # A folded part shares the merged Spec's provider side, so it states the
+                    # official providers that side reads, as the Spec's resubmit does.
+                    (
+                        fact
+                        for fact in representative.unpublished_whole_facts.get(
+                            representative.spec.spec_id, ()
+                        )
+                        if fact.code == "official_donors_read" and fact.asked is None
+                    )
                     if folded
                     else (
                         *representative.inferred_facts,

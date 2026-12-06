@@ -297,6 +297,7 @@ def _party_marked(dcid: str, *markers: dict[str, Any], **extra: Any) -> dict[str
         ([{**_OFFICIAL, "party_class": "private"}], [], "whole markers give"),
         ([{**_RECIPIENTS, "party_class": "official"}], [], "whole markers give"),
         ([_party_marked("Plain")], [], "whole markers give"),
+        ([_party_marked("PostcodeLotteryGroup")], [], "kind override gives 'private'"),
         (
             [_OFFICIAL, _PRIVATE],
             [{**_ALL_DONORS, "members": ["DACOfficialDonors"]}],
@@ -350,6 +351,7 @@ def _party_marked(dcid: str, *markers: dict[str, Any], **extra: Any) -> dict[str
         "total-class-not-its-markers",
         "total-class-beside-mixed-covers",
         "unmarked-total-with-class",
+        "overridden-total-with-another-class",
         "set-of-one",
         "set-phrase-twice",
         "set-member-missing",

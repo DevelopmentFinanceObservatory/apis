@@ -11,6 +11,7 @@ from collections.abc import Mapping, Sequence
 import httpx
 import pytest
 
+from code_index.shared import get_index
 from datasets_api.codes_materialise import ExcludedByRegistry, UnSystemUnavailable
 from datasets_api.doors.definition import classify_definition_exception
 from datasets_api.doors.mint_errors import classify_mint_exception
@@ -18,6 +19,7 @@ from datasets_api.manifest_models import WarningModel
 from datasets_api.origin import (
     WITHHELD_READ_MAX_BYTES,
     WithheldReader,
+    official_donors_warnings,
     refuse_unserved_empty_probe,
     refuse_unserved_selection,
     un_unavailable_gaps,
@@ -33,10 +35,11 @@ from dc_graph import (
     GraphDeadlineExceededError,
     GraphReadError,
 )
-from dc_sdmx import ContainedIn, SdmxCapExceededError, SdmxClient, SdmxTransportError
+from dc_sdmx import Among, ContainedIn, SdmxCapExceededError, SdmxClient, SdmxTransportError
 from graph_generation import FakeGeneration, GenerationStamp
 from materialise import FacetBinding, MaterialisationRequest
 from materialise.errors import DefaultFacetUndefinedError
+from materialise.facets import ElectedDataset
 from materialise.place_scope import PlaceScopeReadError
 from materialise.window import Coverage, RequestedWindow
 from origin_catalogue import (
@@ -1132,3 +1135,129 @@ def test_the_mint_door_refuses_a_superseded_or_excluded_variable(variable: str, 
 
     assert resp.status_code == 422, resp.text
     assert (resp.json()["code"], resp.json()["retryable"]) == (code, False)
+
+
+_DAC2A = "provenance/OECDDAC2A"
+_DAC2A_ODA = "Amount_FinancialFlow_Gross_Disbursement_DAC2aAidType206_Nominal"
+_CRS = "provenance/OECDCreditorReportingSystem"
+_CRS_FLOW = (
+    "Amount_FinancialFlow_Gross_Disbursement_CRSTypeOfFlow{flow}_CRSTypeOfFinance110_"
+    "CRSCooperationModalityA02_CRSPurposeCode12110_Nominal"
+)
+_BLOOMBERG = "BloombergPhilanthropies"
+
+
+class _Withheld:
+    """A coverage snapshot whose build left Bloomberg Philanthropies and the private donors'
+    total out of DAC2a's ODA, and no donor out of the CRS, where private donors report no
+    ODA."""
+
+    def withheld_donors(self, variable: str, provenances: Sequence[str]) -> frozenset[str]:
+        if variable == _DAC2A_ODA and _DAC2A in provenances:
+            return frozenset({_BLOOMBERG, "DACPrivateDonors"})
+        return frozenset()
+
+
+def _oda_request(
+    role_bindings: Mapping[str, object], *, variable: str = _DAC2A_ODA, provenance: str = _DAC2A
+) -> MaterialisationRequest:
+    return MaterialisationRequest(
+        stat_var=f"dcid:{variable}",
+        role_bindings=role_bindings,  # ty: ignore[invalid-argument-type]
+        declared_roles=("financingProvider", "financingRecipient"),
+        facet_bindings={},
+        window=RequestedWindow(kind="all"),
+        dataset=ElectedDataset(
+            provenance=provenance, provenances=(provenance,), recorded_provenances=(provenance,)
+        ),
+    )
+
+
+_ONE_LEFT_OUT = "The rows of 1 private donor were left out."
+
+
+@pytest.mark.parametrize(
+    ("request_", "warned"),
+    [
+        pytest.param(_oda_request({"financingRecipient": (_KEN,)}), _ONE_LEFT_OUT, id="open"),
+        pytest.param(
+            _oda_request({"financingProvider": ("country/FRA",), "financingRecipient": (_KEN,)}),
+            None,
+            id="official-donor-named",
+        ),
+        pytest.param(
+            _oda_request(
+                {"financingProvider": ("DACOfficialDonors",), "financingRecipient": (_KEN,)}
+            ),
+            _ONE_LEFT_OUT,
+            id="totalled",
+        ),
+        *(
+            pytest.param(
+                _oda_request({"financingProvider": (total,), "financingRecipient": (_KEN,)}),
+                None,
+                id=f"official-total-{total}",
+            )
+            for total in ("DACCountriesTotal", "WorldBankGroup", "GroupOfSeven")
+        ),
+        pytest.param(
+            _oda_request(
+                {
+                    "financingProvider": ("DACOfficialDonors", "DACPrivateDonors"),
+                    "financingRecipient": (_KEN,),
+                }
+            ),
+            _ONE_LEFT_OUT,
+            id="stored-all-donors",
+        ),
+        pytest.param(
+            _oda_request(
+                {
+                    "financingProvider": Among(members=("country/FRA",), side="official"),
+                    "financingRecipient": (_KEN,),
+                }
+            ),
+            None,
+            id="population-of-official-donors",
+        ),
+        pytest.param(
+            _oda_request(
+                {
+                    "financingProvider": (_BLOOMBERG,),
+                    "financingRecipient": (_KEN,),
+                },
+                variable=_CRS_FLOW.format(flow=10),
+                provenance=_CRS,
+            ),
+            _ONE_LEFT_OUT,
+            id="private-donor-named-on-crs-oda-with-no-rows",
+        ),
+        pytest.param(
+            _oda_request(
+                {"financingProvider": (_BLOOMBERG,), "financingRecipient": (_KEN,)},
+                variable=_CRS_FLOW.format(flow=30),
+                provenance=_CRS,
+            ),
+            None,
+            id="private-donor-named-on-private-development-finance",
+        ),
+    ],
+)
+def test_a_donor_side_reading_official_donors_in_place_of_a_party_warns_official_donors_read(
+    request_: MaterialisationRequest, warned: str | None
+):
+    """A request whose donor side would read a private donor but for ODA counting official
+    finance warns `official_donors_read`, counting the private donors left out, totals aside:
+    an open side, a side totalled by the official donors' total, a stored "all donors" naming
+    the private donors' total, and a private donor named on CRS ODA, which reports no ODA
+    rows. A side naming official donors alone, or a total of official donors that stands for
+    no side read whole, and private development finance, warn nothing."""
+    warnings = official_donors_warnings(
+        [request_],
+        coverage_index=_Withheld(),  # ty: ignore[invalid-argument-type]
+        code_index=get_index(),
+    )
+
+    assert [(w.code, w.message.endswith(warned or "")) for w in warnings] == (
+        [("official_donors_read", True)] if warned else []
+    )

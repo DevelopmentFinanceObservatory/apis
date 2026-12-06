@@ -30,6 +30,7 @@ from collections.abc import Set as AbstractSet
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Literal, NamedTuple
 
+from code_index.donor_classes import table_exclusions
 from code_index.members import family_declares_roles, reports_overlapping_accounts
 from code_index.shared import get_index, get_measure_index
 from code_index.tokens import Token, tokenize, word_tokens
@@ -1168,21 +1169,31 @@ def _named_wholes(
     the CRS) binds both as named parties. The assignment includes the sides left unnamed
     (`PlaceAssignment.unnamed_wholes`), where each population states itself
     (`whole_totals.whole_total_unpublished_facts`) in place of a `role_scope_defaulted`
-    warning that the request named nothing there."""
+    warning that the request named nothing there.
+
+    A population reads only the parties the shape's datasets count on its side
+    (`official_members`): on DAC2a, whose every variable counts official finance alone,
+    `"all donors"` and `"all donors including private"` read `DACOfficialDonors`."""
     if not state.whole_named or not is_role_bearing(shape):
         return assignment
     declared = role_names_by_axis(shape)
     datasets = [dataset.id for dataset in declared_datasets(shape, get_index())]
     parties = get_index().parties
+    populations = {
+        text: official_members(dcids, datasets=datasets)
+        for text, dcids in state.whole_named.items()
+    }
     covered: dict[RoleAxis, bool] = {}
-    for dcids in state.whole_named.values():
+    for dcids in populations.values():
         axis = parties[dcids[0]].sole_axis()
         if axis in declared and axis not in assignment.sets:
-            covered[axis] = covered.get(axis, True) and covers_unpublished(dcids, datasets=datasets)
+            covered[axis] = covered.get(axis, True) and covers_unpublished(
+                dcids, datasets=datasets, variables=tuple(shape.sv_arc_facts or ())
+            )
     unnamed = frozenset(axis for axis, covers in covered.items() if covers)
     sets = dict(assignment.sets)
     named: dict[RoleAxis, list[tuple[str, ...]]] = {}
-    for dcids in dict.fromkeys(state.whole_named.values()):
+    for dcids in dict.fromkeys(populations.values()):
         axis = parties[dcids[0]].sole_axis()
         if axis not in declared or axis in unnamed:
             continue
@@ -1208,6 +1219,25 @@ def _named_wholes(
             unnamed_wholes=unnamed,
         )
     )
+
+
+def official_members(dcids: tuple[str, ...], *, datasets: Sequence[str]) -> tuple[str, ...]:
+    """`dcids`, a whole population's parties, less each that every one of `datasets`
+    publishing it excludes from each of its variables
+    (`code_index.donor_classes.table_exclusions`), where some of the population is left: on
+    DAC2a the private providers' total leaves `"all donors"`, which then reads the official providers'
+    total. A population every party of which is excluded keeps them all, and binds as a named
+    party with no data."""
+    index = get_index()
+    excluded = table_exclusions(index)
+
+    def left_out(dcid: str) -> bool:
+        party = index.parties[dcid]
+        tables = [table for table in datasets if party.publishes(party.sole_axis(), (table,))]
+        return bool(tables) and all(dcid in excluded.get(table, ()) for table in tables)
+
+    kept = tuple(dcid for dcid in dcids if not left_out(dcid))
+    return kept or dcids
 
 
 def totalled_axes(state: ResolveState) -> tuple[RoleAxis, ...]:
@@ -2029,8 +2059,10 @@ def group_request_names(state: ResolveState) -> dict[str, tuple[str, AskedReadin
     name (`part_sets`), the words of its first text that is no pin, whichever text gave the
     set its reading. Skip labels already posted as separate query texts. A whole population
     the query names (`"all donors"`, `ResolveState.whole_named`) is keyed by the label the side reading it includes
-    (`whole_totals.named_whole_label`), with no reading, since it names several parties.
-    A label a reading and its total share ("South of Sahara (DAC)") names the reading."""
+    (`whole_totals.named_whole_label`), with no reading, since it names several parties, and
+    by the label of its official members where the datasets of the elected shape or of a bind
+    menu alternate read those alone (`official_members`). A label a reading and its total share ("South of Sahara (DAC)")
+    names the reading."""
     groups = {
         label: (named.name, _label_reading(named, place_set, kind))
         for named in part_sets(state).values()
@@ -2044,6 +2076,17 @@ def group_request_names(state: ResolveState) -> dict[str, tuple[str, AskedReadin
         for text, dcids in state.whole_named.items()
         if (label := named_whole_label(dcids)) is not None
     }
+    # A population some shape the part may answer from, the elected one or an alternate of
+    # the bind menu, reads as its official members alone (`official_members`, as
+    # `_named_wholes` reads it over that shape's datasets) includes their label: on DAC2a
+    # "all donors" reads "official donors (DAC)".
+    shapes = [] if state.shape_draft is None else [state.shape_draft, *state.capped_shapes]
+    for shape in shapes:
+        datasets = [dataset.id for dataset in declared_datasets(shape, get_index())]
+        for text, dcids in state.whole_named.items():
+            kept = official_members(dcids, datasets=datasets)
+            if kept != dcids and (label := named_whole_label(kept)) is not None:
+                wholes.setdefault(label, (text, None))
     return {**groups, **wholes}
 
 

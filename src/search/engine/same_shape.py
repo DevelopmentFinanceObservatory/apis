@@ -40,7 +40,7 @@ from search.engine.region.option_coverage import (
     merged_served_filter,
 )
 from search.engine.region.un_system import member_labels
-from search.engine.region.whole_totals import whole_total_unpublished_facts
+from search.engine.region.whole_totals import official_donors_facts, whole_total_unpublished_facts
 from search.engine.retrieval.bound_values import (
     MeasurePartition,
     OpenAxisFact,
@@ -1474,7 +1474,13 @@ def _finalize_merged_region(
         text: tuple(dict.fromkeys(party for r in group for party in r.whole_named.get(text, ())))
         for text in dict.fromkeys(text for r in group for text in r.whole_named)
     }
-    unpublished = whole_total_unpublished_facts(merged_spec, whole_named)
+    withheld = frozenset(
+        donor for r in group for donor in r.withheld_donors.get(r.spec.spec_id, ())
+    )
+    unpublished = [
+        *whole_total_unpublished_facts(merged_spec, whole_named),
+        *official_donors_facts(merged_spec, withheld=withheld, whole_named=whole_named),
+    ]
     merged = dataclasses.replace(
         group[0],
         variable_text=" and ".join(r.variable_text for r in group if r.variable_text),
@@ -1493,6 +1499,7 @@ def _finalize_merged_region(
         entity_refs=_merged_entity_refs(group),
         whole_named=whole_named,
         unpublished_whole_facts=({merged_spec.spec_id: tuple(unpublished)} if unpublished else {}),
+        withheld_donors={merged_spec.spec_id: withheld} if withheld else {},
         # The merged answer states every member's notes, so its `asked` records each word.
         noted_words=tuple(dict.fromkeys(word for r in group for word in r.noted_words)),
         noted_warnings=_dedupe_merged_warnings([w for r in group for w in r.noted_warnings]),

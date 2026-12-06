@@ -507,6 +507,7 @@ class CodeIndex:
         "listed_by_five_tuple",
         "listed_statvars",
         "measure_classes",
+        "official_exclusions",
         "parties",
         "partly_stated_values",
         "party_types",
@@ -553,8 +554,15 @@ class CodeIndex:
         composites: Iterable[CompositeDeclaration] = (),
         quantities: Iterable[Quantity] = (),
         concepts: Iterable[Concept] = (),
+        official_exclusions: Mapping[tuple[str, str], frozenset[str]] | None = None,
     ) -> None:
         self.stamp = stamp
+        self.official_exclusions: Mapping[tuple[str, str], frozenset[str]] = MappingProxyType(
+            dict(official_exclusions or {})
+        )
+        """The private donors each `(variable, table)` of an official-finance measure leaves
+        out of its donor side, recorded before the loader dropped any publication
+        (`code_index.donor_classes.official_exclusions`)."""
         self._composites = {composite.provenance: composite for composite in composites}
         self.quantities = tuple(quantities)
         """The quantities several datasets publish (`Quantity`), each holding the datasets the

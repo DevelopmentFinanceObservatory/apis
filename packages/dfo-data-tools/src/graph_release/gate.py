@@ -28,6 +28,7 @@ import numpy as np
 import pyarrow as pa
 import pyarrow.compute as pc
 
+from code_index.donor_classes import provenance_exclusions
 from dc_graph import parse_arcs
 from dc_graph.errors import GraphCapExceededError, GraphReadError
 from dc_graph.visible_arcs import mixer_target, visible_mask
@@ -500,8 +501,9 @@ def check_views(parts: PlatformParts, *, staged: Sequence[StagedPart]) -> tuple[
     `origin_view_refused` for the `ReleaseOrigin`, and `entities_refused` for entity records
     that do not parse or whose resolver pack does not build (`entity_resolution.shared.check_pack`).
 
-    The coverage view takes its role axes from the staged `declarations` file. The build year
-    only bounds what a read elects, so the view is built without one."""
+    The coverage view takes its role axes from the staged `declarations` file and the rows it
+    leaves out from the staged code index, without any where that does not load. The build
+    year only bounds what a read elects, so the view is built without one."""
     return _views(parts, staged=staged)[0]
 
 
@@ -511,6 +513,14 @@ def _views(
     """`check_views`' findings, and the origin view, `None` when it does not build."""
     written = {part.ref.name: part.path for part in staged if part.ref.layer == DFO}
     findings: list[GateFinding] = []
+    code_index = None
+    try:
+        index = written.get(CODE_INDEX_PART)
+        if index is None:
+            raise ViewRefused(f"no {CODE_INDEX_PART} part is staged")
+        code_index, _measures = staged_code_indexes(read_document(index.read_bytes()))
+    except ViewRefused as refusal:
+        findings.append(GateFinding(GateCode.CODE_INDEX_UNLOADABLE, str(refusal)))
     try:
         declarations = written.get(DECLARATIONS_PART)
         if declarations is None:
@@ -521,16 +531,10 @@ def _views(
             facets=parts.facets,
             role_axes=declared_role_axes(declarations.read_bytes()),
             build_year=None,
+            exclusions={} if code_index is None else provenance_exclusions(code_index),
         )
     except ViewRefused as refusal:
-        findings.append(GateFinding(GateCode.COVERAGE_VIEW_REFUSED, str(refusal)))
-    try:
-        index = written.get(CODE_INDEX_PART)
-        if index is None:
-            raise ViewRefused(f"no {CODE_INDEX_PART} part is staged")
-        staged_code_indexes(read_document(index.read_bytes()))
-    except ViewRefused as refusal:
-        findings.append(GateFinding(GateCode.CODE_INDEX_UNLOADABLE, str(refusal)))
+        findings.insert(0, GateFinding(GateCode.COVERAGE_VIEW_REFUSED, str(refusal)))
     try:
         entities = next(
             (part for part in staged if part.ref.layer == DFO and part.ref.name == ENTITIES_PART),

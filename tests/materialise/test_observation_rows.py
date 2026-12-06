@@ -442,3 +442,31 @@ def test_a_group_of_un_variables_reads_them_in_one_un_fetch(
     assert [sorted(r.url.params.get_list("variable.dcids")) for r in dated] == [
         [UN_VARIABLE, UN_SECOND_VARIABLE]
     ]
+
+
+_DAC2A = "provenance/OECDDAC2A"
+_CRS = "provenance/OECDCreditorReportingSystem"
+_DAC2A_ODA = "Amount_FinancialFlow_Gross_Disbursement_DAC2aAidType206_Nominal"
+_PRIVATE_FLOW_CRS = (
+    "Amount_FinancialFlow_Gross_Disbursement_CRSTypeOfFlow30_CRSTypeOfFinance110_"
+    "CRSCooperationModalityA02_CRSPurposeCode12110_Nominal"
+)
+
+
+def test_official_rows_drop_a_private_donor_only_where_its_variable_counts_official_finance():
+    """Bloomberg Philanthropies' DAC2a ODA row goes; its CRS private development finance row,
+    the United States' row, and every row read under no donor role stay."""
+    batch = pa.RecordBatch.from_pydict(
+        {
+            "variableMeasured": [_DAC2A_ODA, _PRIVATE_FLOW_CRS, _DAC2A_ODA],
+            "provenance": [_DAC2A, _CRS, _DAC2A],
+            "financingProvider": ["BloombergPhilanthropies"] * 2 + ["country/USA"],
+            "value": [1.0, 2.0, 3.0],
+        }
+    )
+
+    (kept,) = observation_rows.official_rows(("financingProvider",), [batch])
+    (unroled,) = observation_rows.official_rows(("financingRecipient",), [batch])
+
+    assert kept.column("value").to_pylist() == [2.0, 3.0]
+    assert unroled is batch

@@ -42,7 +42,8 @@ unavailable, as for a party the index does not list."""
 
 PARTY_CLASS_FIELD = "party_class"
 """The party's class (`official`, `private` or `residual`, `PartyRow.class_of`) in the row's
-dataset, for a total the one class its whole markers cover, empty otherwise. Unavailable where
+dataset, for a total the one class its whole markers cover or, with no marker, the class its
+kind override declares (`KindOverride.party_class`), empty otherwise. Unavailable where
 the kind is (`PARTY_KIND_FIELD`)."""
 
 PARTY_WHOLE_FIELD = "party_whole"

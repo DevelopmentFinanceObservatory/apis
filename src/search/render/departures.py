@@ -655,6 +655,38 @@ def _whole_total_unpublished(
     )
 
 
+def _official_donors_read(fact: DepartureFact, _family: FlowFamily | None, shows_data: bool) -> str:
+    """A provider side read as the official providers its dataset (`DepartureFact.shown`) reports,
+    since ODA counts official finance: listed where the side is open, summed where it is not
+    (`totalled`), in place of the request's words for a population containing private providers
+    where it named one (`asked`). A private provider the request named (`named`) has no ODA
+    there. The text counts the private providers the dataset leaves out (`group_size`) and says
+    where their flows are: private development finance. A no-data part states this for its
+    closest match with data."""
+    if fact.shown is None:
+        raise ValueError("official_donors_read needs the dataset")
+    if fact.named:
+        return (
+            f"ODA counts official finance, so {fact.shown} has no ODA from '{fact.asked}': "
+            "private donors' flows are private development finance."
+        )
+    subject = "This" if shows_data else "The closest match"
+    action = "totals" if fact.totalled else "lists"
+    asked = f" in place of '{fact.asked}'" if fact.asked is not None else ""
+    lead = (
+        f"{subject} {action} the official donors {fact.shown} reports{asked}, since ODA counts "
+        "official finance."
+    )
+    if fact.group_size is None:
+        return f"{lead} Private donors' flows are private development finance."
+    count = f"{fact.group_size} private {'donor' if fact.group_size == 1 else 'donors'}"
+    verb, left = ("reports", "is") if fact.group_size == 1 else ("report", "are")
+    return (
+        f"{lead} The {count} that also {verb} to {fact.shown} {left} left out: ask for "
+        "private development finance."
+    )
+
+
 def _direction_discarded(fact: DepartureFact, _family: FlowFamily | None, shows_data: bool) -> str:
     if fact.over is None:
         raise ValueError("direction_discarded needs the flow axis the place was named on")
@@ -800,6 +832,7 @@ _TEXT_BY_CODE: Final[Mapping[DepartureCode, _TextWriter]] = MappingProxyType(
         "group_read_as_members": _group_read_as_members,
         "whole_total_read": _whole_total_read,
         "whole_total_unpublished": _whole_total_unpublished,
+        "official_donors_read": _official_donors_read,
         "direction_discarded": _direction_discarded,
         "organisation_read_as_source": _organisation_read_as_source,
         "direction_inferred": _direction_inferred,

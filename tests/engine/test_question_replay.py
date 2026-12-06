@@ -322,12 +322,13 @@ def test_a_posted_set_states_what_the_graph_confirms_of_it(
 def test_a_click_keeps_every_other_parts_departures(monkeypatch: pytest.MonkeyPatch):
     """ "ODA to Ethiopia" and "ODA from France to Ethiopia", Ethiopia named without a
     direction in the second, in 2021. A click on any row of either part leaves the other
-    part's departures as they were: the donors read whole with no donor named, and
-    Ethiopia read as the recipient because the part names the provider."""
+    part's departures as they were: the donors read whole with no donor named, which on ODA
+    are the official donors, and Ethiopia read as the recipient because the part names the
+    provider."""
     world._coverage(monkeypatch)
     first = _ask(_oda(world._TO_ETHIOPIA), _oda(_UNDIRECTED_ETHIOPIA, world._FROM_FRANCE))
     assert [[d[0] for d in _departures(part)] for part in first] == [
-        ["whole_total_read"],
+        ["whole_total_read", "official_donors_read"],
         ["direction_inferred"],
     ]
 
@@ -426,7 +427,11 @@ def _in_2020(entry: ResubmitIdentityEntry) -> ResubmitIdentityEntry:
 @pytest.mark.parametrize(
     ("edit", "stated"),
     [
-        pytest.param(_in_2020, ["whole_total_read:inferred", "direction_inferred"], id="date"),
+        pytest.param(
+            _in_2020,
+            ["whole_total_read:inferred", "official_donors_read", "direction_inferred"],
+            id="date",
+        ),
         pytest.param(
             lambda entry: _with_entities(entry, origin=[world._FRA]),
             ["direction_inferred"],
@@ -434,12 +439,12 @@ def _in_2020(entry: ResubmitIdentityEntry) -> ResubmitIdentityEntry:
         ),
         pytest.param(
             lambda entry: _with_entities(entry, destination=[world._DEU]),
-            ["whole_total_read:inferred"],
+            ["whole_total_read:inferred", "official_donors_read"],
             id="place-replaced",
         ),
         pytest.param(
             _recorded_on_the_crs,
-            ["whole_total_read:inferred", "direction_inferred"],
+            ["whole_total_read:inferred", "official_donors_read", "direction_inferred"],
             id="measure-edit-from-another-dataset",
         ),
     ],
@@ -452,7 +457,8 @@ def test_an_edit_states_what_the_question_still_says_of_the_edited_identity(
     """ "ODA in Ethiopia in 2021" reads the official donors' total with no donor named and
     Ethiopia as the recipient. An edit of its entry, which carries no origin, keeps both
     on a date edit, keeps the direction when a donor is named, and drops the direction
-    when the place is replaced, where the donors are still read whole with none named. An
+    when the place is replaced, where the donors are still read whole with none named, the
+    official donors on ODA (`official_donors_read`). An
     entry whose record was made against another dataset, a measure edit from a CRS answer
     reading no side whole, compares no totals, so the donors read whole on DAC2a state that
     none was named."""

@@ -696,7 +696,8 @@ def build_no_data_part(
     An alternate the sentence shows (`alternate_preserves_bound_role`) adds its reading's
     `closest_match` fact (`_with_closest_match`) and its facts in ``reading_facts``, by
     `spec_id` (`RegionResult.unpublished_whole_facts`). The part does not show any data, so no departure
-    text claims it shows anything.
+    text claims it shows anything. Where it does not show an alternate it states the flagged match's
+    `official_donors_read` for a private provider the request named, which ODA leaves out.
     A check limited to the values the engine chose for the flagged match adds a
     `scope_limited` departure (`departures.scope_limited_fact`).
     A part whose ``reason`` is unresolved (`NoData.category`) ran no check, so it includes
@@ -715,6 +716,16 @@ def build_no_data_part(
     alternate_facts = (
         reading_facts.get(shown_alternate.spec_id, ()) if shown_alternate is not None else ()
     )
+    # A private provider the request named has no ODA, which is why the flagged match has no data.
+    named_facts = (
+        tuple(
+            fact
+            for fact in reading_facts.get(flagged_match.spec_id, ())
+            if fact.code == "official_donors_read" and fact.named
+        )
+        if flagged_match is not None and shown_alternate is None
+        else ()
+    )
     facts = part_departure_facts(
         None,
         raised=[
@@ -722,6 +733,7 @@ def build_no_data_part(
             *year_facts,
             *([scope_fact] if scope_fact else []),
             *alternate_facts,
+            *named_facts,
         ],
         operations=operations,
     )

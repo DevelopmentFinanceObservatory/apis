@@ -9,6 +9,7 @@ catalogue job reads from the same rows.
 
 from __future__ import annotations
 
+import copy
 import dataclasses
 import json
 from collections.abc import Callable, Collection
@@ -27,6 +28,7 @@ from graph_release.views import (
     CODE_INDEX_PART,
     DECLARATIONS_PART,
     ViewRefused,
+    coverage_view_build,
     read_document,
     release_code_indexes,
     release_coverage_index,
@@ -50,6 +52,7 @@ from tests.graph_release.recorded import (
 from tests.graph_release.support import (
     build_fixture_index_release,
     build_test_release,
+    build_view_release,
     origin_release,
     release_at_revision,
     release_with,
@@ -176,6 +179,28 @@ def test_a_view_build_is_keyed_only_on_parts_and_json(
     build = view_build(loaded, lambda **_: None, value=argument(loaded))
 
     assert (build.key is not None) is keyed
+
+
+def test_the_coverage_view_key_moves_with_the_donors_left_out_alone(tmp_path: Path) -> None:
+    """The coverage view keys on the donors its code index leaves out of official-finance
+    variables, by provenance (`code_index.donor_classes.provenance_exclusions`): another index
+    leaving out the same donors keeps the key, and one leaving out fewer moves it."""
+    manifest = build_view_release(tmp_path.as_uri())
+    loaded = _open(tmp_path, manifest.release_id)
+    index, _ = release_code_indexes(loaded)
+    assert index.official_exclusions
+    alike = copy.copy(index)
+    fewer = copy.copy(index)
+    dropped = next(iter(index.official_exclusions))
+    fewer.official_exclusions = {
+        key: donors for key, donors in index.official_exclusions.items() if key != dropped
+    }
+
+    key = coverage_view_build(loaded, code_index=index).key
+
+    assert key is not None
+    assert coverage_view_build(loaded, code_index=alike).key == key
+    assert coverage_view_build(loaded, code_index=fewer).key != key
 
 
 def test_the_slice_release_opens_as_both_views(tmp_path: Path) -> None:

@@ -806,3 +806,32 @@ def test_the_fixture_index_files_inflation_adjusted_under_real_value():
         "InflationAdjusted",
         "PurchasingPowerParity",
     )
+
+
+_ODA_CRS = (
+    "Amount_FinancialFlow_Gross_Disbursement_CRSTypeOfFlow10_CRSTypeOfFinance110_"
+    "CRSCooperationModalityA02_CRSPurposeCode12110_Nominal"
+)
+_PRIVATE_FLOW_CRS = _ODA_CRS.replace("CRSTypeOfFlow10", "CRSTypeOfFlow30")
+_DAC2A_ODA = "Amount_FinancialFlow_Gross_Disbursement_DAC2aAidType206_Nominal"
+
+
+def test_the_loader_leaves_private_donors_out_of_official_finance_donor_sides():
+    """The fixture export publishes Bloomberg Philanthropies, a private donor, on the donor
+    side of the CRS and DAC2a. The index records it as excluded from DAC2a's variables and
+    the CRS's ODA, and from no CRS variable of private development finance (type of flow 30),
+    and drops its DAC2a donor publication, since every DAC2a variable counts official
+    finance alone. The private donors' total keeps its DAC2a publication. The Postcode
+    Lottery Group, a total of five private lotteries, exported with no class, reads the
+    `private` class its kind override declares, so DAC2a leaves it out too."""
+    index = load_index(INDEX_FIXTURE)
+    bloomberg = index.parties["BloombergPhilanthropies"]
+
+    assert [
+        "BloombergPhilanthropies" in index.official_exclusions.get(key, ())
+        for key in [(_DAC2A_ODA, _DAC2A), (_ODA_CRS, _CRS), (_PRIVATE_FLOW_CRS, _CRS)]
+    ] == [True, True, False]
+    assert [bloomberg.publishes("origin", {table}) for table in (_CRS, _DAC2A)] == [True, False]
+    assert index.parties["DACPrivateDonors"].publishes("origin", {_DAC2A})
+    assert index.parties["PostcodeLotteryGroup"].party_class == "private"
+    assert "PostcodeLotteryGroup" in index.official_exclusions[_DAC2A_ODA, _DAC2A]

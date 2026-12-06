@@ -9,6 +9,9 @@ from collections.abc import Mapping, Sequence
 
 import pytest
 
+from code_index.donor_classes import exclusions_by_provenance, provenance_exclusions
+from code_index.shared import get_index
+from graph_release.coverage import withheld_rows
 from search.engine import app as search_app
 from search.engine import core as search_core
 from series_coverage.index import CoverageIndex
@@ -41,7 +44,9 @@ def build_coverage_index(
     every DFO import states, since a coverage facet stating none is a cadence of its own
     (`materialise.facets.cadences_by_member`). The loader refuses
     an artifact without an entry for every facet, and the job reads each entry's provenance
-    from the facet's time series.
+    from the facet's time series. As the release's coverage view does, the index leaves out
+    the rows of each donor the code index excludes from an official-finance variable
+    (`graph_release.coverage.withheld_rows`) and records them.
     """
     table, horizon = coverage_table(rows)
     datasets: dict[str, set[str | None]] = {}
@@ -55,8 +60,19 @@ def build_coverage_index(
         for facet_id, found in datasets.items()
     }
     metadata.update(facet_metadata or {})
+    index = get_index()
+    table, withheld = withheld_rows(
+        table,
+        {facet: held.provenance_id for facet, held in metadata.items()},
+        exclusions_by_provenance(provenance_exclusions(index)),
+    )
     return CoverageIndex(
-        table, role_names, facet_metadata=metadata, horizon=horizon, build_year=build_year
+        table,
+        role_names,
+        facet_metadata=metadata,
+        horizon=horizon,
+        build_year=build_year,
+        withheld=withheld,
     )
 
 

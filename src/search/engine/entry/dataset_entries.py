@@ -42,6 +42,7 @@ from search.engine.region.place_options import PlaceOptionsPool
 from search.engine.region.resubmit_request import served_posted_identity
 from search.engine.region.result import any_degraded
 from search.engine.region.state import EngineOptions
+from search.engine.region.whole_totals import stating_wholes
 from search.models import (
     AskedReading,
     Assumption,
@@ -408,7 +409,10 @@ async def resolve_candidates_entry(
     promoted = await _gather_cancelling_siblings(
         _promote_one(j, candidate) for j, candidate in enumerate(entry.candidates)
     )
-    region = _build_candidates_region(entry, promoted, index=index)
+    # Each promote states the official providers its dataset reads (`whole_totals.stating_wholes`).
+    region = _build_candidates_region(
+        entry, [stating_wholes(r, coverage.index, {}) for r in promoted], index=index
+    )
     return dataclasses.replace(region, excluded_sources=excluded)
 
 

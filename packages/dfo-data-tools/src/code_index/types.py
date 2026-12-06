@@ -891,7 +891,9 @@ class PartyRow:
     `party_class` is `private` for a party the export's `PRIVATE_PROVIDERS` lists and
     `official` for every other party, on every axis, and `residual` for a residual. A total
     takes the one class its whole markers cover (`covered_class`), `None` when they cover more
-    than one or it has no marker.
+    than one, and with no marker the class its kind override declares
+    (`code_index.declarations.KindOverride.party_class`: the Postcode Lottery Group is
+    `private`), `None` when it declares none.
 
     `whole` is empty for every row but a whole total: a `total` that has the whole
     population of some classes on its one axis in the datasets it includes a marker for
