@@ -142,8 +142,8 @@ def _set_entity_words(survivors: list[RegionResult]) -> dict[str, str] | None:
 
 def _set_entity_readings(survivors: list[RegionResult]) -> dict[str, AskedReading]:
     """The reading of each label a rebuilt candidates set quotes, from the survivor whose
-    words it quotes for that label (`_set_entity_words`): the last survivor whose record holds
-    the label, and none where that survivor holds no reading of it."""
+    words it quotes for that label (`_set_entity_words`): the last survivor whose record has
+    the label, and none where that survivor has no reading of it."""
     readings: dict[str, AskedReading] = {}
     for r in survivors:
         if r.entity_words is None:

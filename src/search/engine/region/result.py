@@ -567,7 +567,7 @@ class RegionResult:
     entity_words: Mapping[str, str] | None = field(default_factory=dict)
     # The reading of a set the question named that each group label of `entity_words` names
     # (`place_roles.group_request_names`), keyed by that label. A label naming a whole
-    # population has none. The question record carries it (`AskedQuestion.entity_readings`).
+    # population has none. The question record gives it (`AskedQuestion.entity_readings`).
     entity_readings: Mapping[str, AskedReading] = field(default_factory=dict)
     # The words resolution read beside each entity name, where they differ from it
     # (`surface_resolution.resolve_names`): the query's words where they occur in it on the

@@ -197,9 +197,9 @@ class AskedSide(StrictModel):
     )
 
 
-# What an `entity_words` label names of the set the question named: the set itself, by its
-# graph node or, for a group with no node, its registry id; the OECD's reading of a graph
-# region (its DAC group); or the total a dataset publishes for the set or that reading.
+# What an `entity_words` label names of the set the question named: the set itself (by its
+# graph node or, for a group with no node, its registry id), the OECD's reading of a graph
+# region (its DAC group), or the total a dataset publishes for the set or that reading.
 type AskedReadingKind = Literal["node", "oecd", "total"]
 # A dcid or registry id a reading names: an identity string with at least one character
 # that is not whitespace.
@@ -238,9 +238,9 @@ class AskedReading(StrictModel):
 
     @model_validator(mode="after")
     def _built_as_its_kind_is(self) -> AskedReading:
-        """A reading carries what the writer builds for its kind (`place_roles._label_reading`):
+        """A reading has what the writer builds for its kind (`place_roles._label_reading`):
         a 'total' reading names the set's published total, and an 'oecd' reading, the OECD's
-        reading of a region, carries both that total and its registry group."""
+        reading of a region, has both that total and its registry group."""
         if self.reading in ("total", "oecd") and self.total is None:
             raise ValueError(f"a {self.reading} reading carries its total")
         if self.reading == "oecd" and self.group_id is None:

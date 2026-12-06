@@ -534,7 +534,7 @@ def _with_questions(entry: ResubmitEntry, index: int, edit: _QuestionEdit) -> Re
 def _posted_sets(inp: DatasetResubmitInput) -> list[AskedSet]:
     """Every set the question records of `inp` name, in entry order, each record refused
     first where the code index cannot place its whole populations on one flow side
-    (`asked.refuse_inconsistent_populations`) or it states a reading under a label it holds
+    (`asked.refuse_inconsistent_populations`) or it states a reading under a label it has
     no words for (`asked.refuse_unworded_readings`). It reads nothing, so it runs on the loop.
 
     Raises:
