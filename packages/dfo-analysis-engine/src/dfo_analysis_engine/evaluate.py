@@ -343,9 +343,9 @@ def _anchored(
 
 
 def _place(parameters: Mapping[str, Any], holder: Mapping[str, Any], key: str) -> str:
-    """How a refusal names the literal at `holder[key]`, a place
+    """How a refusal gives the literal at `holder[key]`, a place
     `recipe.check_rolling_place` passed: the parameter's name, or the threshold
-    holding it."""
+    containing it."""
     if holder is parameters:
         return key
     return f"the {holder['op']} threshold on {holder['column']}"
@@ -405,11 +405,11 @@ _SLOT_PAIR = {"spec_id": "ops_" + "0" * 32, "content_version": "ocv_" + "0" * 32
 def op_specs_parse(tree: Mapping[str, Any]) -> bool:
     """Whether every derived node of the recipe `tree` states an op-spec the engine parses
     (`node_op_spec`), each of its input slots naming a well-formed pair as a run names it, and
-    holding no `RelativeYear` as a window bound or threshold value. A tree that parses can
+    containing no `RelativeYear` as a window bound or threshold value. A tree that parses can
     still be refused by a run for the frames it reads. One that does not is refused
     `op_spec_invalid` by every run. Only a request states a relative year, which the analysis
     door lifts into the rolling overlay before the tree is stored, so a stored op-spec still
-    holding one is refused by every run; the overlay's own entries are rolling references.
+    containing one is refused by every run. The overlay's entries are rolling references.
 
     An op-spec that leaves out a literal a rolling reference governs, one a `latest` run
     fills (`op_spec.latest_fills`), is parsed as a `latest` run places it (`_as_filled`), since
@@ -430,7 +430,7 @@ def op_specs_parse(tree: Mapping[str, Any]) -> bool:
 
 
 # The latest period `_as_filled` places an op-spec's rolling references on. A `latest` run
-# writes every literal they govern from the period its roots hold, so the period's value
+# writes every literal they govern from the period its roots have, so the period's value
 # determines no parse.
 _FILL_PERIOD = "2000"
 
@@ -454,7 +454,7 @@ def _as_filled(op_spec: Mapping[str, Any]) -> Mapping[str, Any]:
 
 
 def _holds_relative_year(op_spec: OpSpecVariant) -> bool:
-    """Whether `op_spec` holds a `RelativeYear` as a window bound or a threshold's value."""
+    """Whether `op_spec` contains a `RelativeYear` as a window bound or a threshold's value."""
     bounds = [getattr(op_spec, bound, None) for bound in ("window_start", "window_end")]
     values = [
         predicate.value

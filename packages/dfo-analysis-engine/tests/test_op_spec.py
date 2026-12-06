@@ -874,5 +874,5 @@ def test_a_window_bound_lists_a_relative_year_as_the_model_reads_one() -> None:
         0,
     )
     assert offset["description"] == RelativeYear.model_fields["offset"].description
-    # A verb called on its own refuses a relative year, so the listing says where it is taken.
+    # A verb called alone refuses a relative year, so the listing says where it is taken.
     assert relative["description"]

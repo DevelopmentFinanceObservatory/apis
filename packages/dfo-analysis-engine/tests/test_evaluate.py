@@ -833,7 +833,7 @@ def _naming_an_unstated_parameter() -> dict[str, Any]:
 
 
 def _naming(parameter: str) -> Callable[[], dict[str, Any]]:
-    """A rolling growth whose overlay also names `parameter`, which holds no period."""
+    """A rolling growth whose overlay also names `parameter`, which has no period."""
 
     def tree() -> dict[str, Any]:
         tree = _rolling_growth(_ROOT.spec_id, window_start="2022", window_end="2024")

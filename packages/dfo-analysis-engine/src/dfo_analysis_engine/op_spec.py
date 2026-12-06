@@ -35,7 +35,7 @@ and writes the literals.
 
 An offset, in `RollingRef` and in `RelativeYear`, counts periods at the frame's
 grain: one year on an annual frame, one quarter on a quarterly one.
-`RelativeYear` is named for the annual frames most data holds. A `growth` or
+`RelativeYear` is named for the annual frames most data has. A `growth` or
 `rank` window takes annual bounds only (`Year`), so a relative bound there
 filled from a month or a quarter, such as `2024-06`, is refused.
 """
@@ -166,7 +166,7 @@ class RelativeYear(BaseModel):
     threshold. The analysis door lifts it into the op-spec's `rolling`
     overlay (`as_rolling_ref`) and fills the literal year from the tree's
     latest year before the op-spec computes, so `calls.call_verb` refuses an
-    op-spec that still holds one.
+    op-spec that still has one.
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -182,7 +182,7 @@ class RelativeYear(BaseModel):
 
 
 # A `RelativeYear` as a tool lists it: the model's schema without its titles, and a
-# description saying where it is taken, since a verb called on its own (`calls.call_verb`)
+# description saying where it is taken, since a verb called alone (`calls.call_verb`)
 # refuses it.
 _RELATIVE_YEAR_SCHEMA = {
     "type": "object",
@@ -416,7 +416,7 @@ def _check_window_rolling(
 
 def check_relative_bound(name: str, literal: object, ref: RollingRef | None) -> None:
     """Refuse a window bound `name` that is a `RelativeYear` and is also governed by
-    the rolling overlay's `ref`: a relative bound follows the latest year on its own.
+    the rolling overlay's `ref`: a relative bound follows the latest year by itself.
 
     Raises:
         ParameterInvalid: at `rolling.<name>`, when `literal` is relative and `ref`
@@ -1193,14 +1193,14 @@ DECLARED_PARAMETERS: Mapping[str, frozenset[str]] = MappingProxyType(
         for model in get_args(get_args(OpSpec)[0])
     }
 )
-# The parameters that hold a window bound, a period a rolling overlay can govern.
+# The parameters that give a window bound, a period a rolling overlay can govern.
 WINDOW_BOUNDS = ("window_start", "window_end")
 
 
 def latest_fills(verb: object) -> frozenset[str]:
     """The literals a rolling reference may govern on `verb`'s op-spec, each of which a
     `latest` run writes and a stored recipe may therefore leave out: each window bound
-    (`WINDOW_BOUNDS`) the op-spec declares, held in its parameters, and `value`, held in
+    (`WINDOW_BOUNDS`) the op-spec declares, kept in its parameters, and `value`, kept in
     an ordered threshold, when it declares `predicates`. A `verb` no op-spec names
     declares none."""
     declared = DECLARED_PARAMETERS.get(str(verb), frozenset())

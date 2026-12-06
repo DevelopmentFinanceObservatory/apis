@@ -75,7 +75,7 @@ whose rolling anchor it walks with `check_stored_recipe`, which parses every ent
 (`dfo_analysis_engine.recipe.check_rolling_entries`) and raises `StoredRecipeInvalid`
 naming the first that does not parse. The analysis runner expands a derived root's recipe
 only once its verdict lets it (`replay_verdict`), and the verdict refuses a body whose
-rolling entries do not parse, so the runner needs no check of its own.
+rolling entries do not parse, so the runner does not need a check.
 """
 
 from __future__ import annotations
@@ -447,9 +447,9 @@ class RecipeFormRefused(RecipeRefusal):
 
 
 class StoredRecipeInvalid(Refusal):
-    """A stored recipe holds a node, predicate or rolling entry that does not parse
+    """A stored recipe has a node, predicate or rolling entry that does not parse
     (`check_rolling_entries`). A recipe is stored from an op-spec the engine validated, so
-    this is a corrupt store. Maps to non-retryable `internal_error` (500). Its message names
+    this is a corrupt store. Maps to non-retryable `internal_error` (500). Its message gives
     the frame and the entry's location, so the door's one problem line logs both."""
 
     code = "internal_error"
@@ -706,8 +706,8 @@ def root_merge_key(record: Mapping[str, Any], *, pin: str | None = None) -> byte
     root `record` locates its frame or file by. Those are the members the runner records
     (`ROOT_RECORD_MEMBERS`), the options its frame was read with
     (`root_options.read_options`), which archived replay reads in place of `options`, and the
-    file it pins: `pin`, which the analysis route holds apart from the record, else the
-    record's own `PINNED_FILE`, by which archived replay locates a copied root
+    file it pins: `pin`, which the analysis route keeps apart from the record, else the
+    record's `PINNED_FILE`, by which archived replay locates a copied root
     (`recipe_replay._recorded_file`). Roots alike in all of these locate one frame in one
     file, and roots that differ in any stay two, so no merge drops a file a read of either
     locates.
@@ -734,7 +734,7 @@ def anchors_by_record(
 ) -> Mapping[str, Any]:
     """The recipe tree `tree` with the anchor roots of its top node that name a root its inputs
     do not reach ordered by the identity of the root each names (`root_merge_key` of its record in `records` and
-    its pin in `pins`), each in a place such a root held, `tree` itself when
+    its pin in `pins`), each in a place such a root had, `tree` itself when
     there are none or an anchor names no root. Anchor roots name the set of roots a period is
     taken over, and the walk that numbers roots (`canonical_recipe`) numbers a root only an
     anchor reaches where its anchor stands, so two requests listing one set of such roots in
@@ -859,8 +859,8 @@ def recipe_hashes(body: Mapping[str, Any]) -> tuple[str, str]:
 def names_same_recipe(
     stored: Mapping[str, Any], *, stored_hashes: tuple[str, str], record: RecipeRecord
 ) -> bool:
-    """Whether the stored recipe body `stored`, whose row holds `stored_hashes`, and `record`
-    name one recipe: each body reproduces its own hashes, and the two hash alike in the
+    """Whether the stored recipe body `stored`, whose row has `stored_hashes`, and `record`
+    name one recipe: each body reproduces its hashes, and the two hash alike in the
     form the runner stores, its roots that are one root merged and then canonical
     (`_runner_form`, `recipe_hashes`). That is the
     equivalence a repeat write already rests on, so display members, `left_out` and root

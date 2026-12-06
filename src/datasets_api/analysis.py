@@ -3535,7 +3535,7 @@ def merged_roots[R: ResolvedRoot](
     working: dict[str, Any], resolved: Sequence[R]
 ) -> tuple[dict[str, Any], list[R]]:
     """`working` and `resolved` with the roots that are one root (`_merge_key`) made one,
-    numbered by first reach. The record names the frame read, its dataset version and its
+    numbered by first reach. The record gives the frame read, its dataset version and its
     mint options, so two roots containing one record and pinning one file, or none, read one
     frame: one request root reached under two sets of path words (`_Plan.root`) whose words
     imply one rendering, as they do for a root of one `StatVar`, two request roots listing the
@@ -5071,7 +5071,7 @@ def matched_root_variables(
 ) -> dict[int, frozenset[str]] | None:
     """The `stat_var` values of each root of a stored recipe, by its index in the stored tree,
     taken from the root the computation read under the same record, or `None` when a record
-    has no such root. The run numbers its roots in its own order (`_renumbered`), which need
+    has no such root. The run numbers its roots in its order (`_renumbered`), which need
     not be the stored one, and verification and the recipe replay
     (`recipe_replay.replay_recipe`) both match by this. Records are matched without their
     `frame` pair, which a stored run may have named under an earlier derivation of
@@ -5080,11 +5080,11 @@ def matched_root_variables(
     A record matches the root read under the identity roots are merged by
     (`recipe_store.root_merge_key`), else the first read under the members the runner records
     (`recipe_store.ROOT_RECORD_MEMBERS`). Archived replay reads the stored records themselves,
-    so each stored root matches the root read under its own record, and two copies of one
-    record naming two files each match their own. A run of the route records only the members
-    the runner writes, so a stored root carrying the `read_options` the recipe sweep recorded
+    so each stored root matches the root read under its record, and two copies of one
+    record naming two files each match theirs. A run of the route records only the members
+    the runner writes, so a stored root with the `read_options` the recipe sweep recorded
     (`root_options.READ_OPTIONS`) or a copied `artifact_digest` matches the root read under its
-    runner members. Members neither identity holds, such as a mint record's `stat_var_count`,
+    runner members. Members neither identity has, such as a mint record's `stat_var_count`,
     name how a root was judged and are left out."""
 
     def unnamed(record: Mapping[str, Any]) -> bytes:

@@ -142,7 +142,7 @@ def input_slots(op_spec: Mapping[str, Any]) -> list[tuple[str, Mapping[str, Any]
 
 class RollingRefInvalid(ParameterInvalid):
     """An object where a rolling reference sits, at `at`, that does not parse as
-    `RollingRef`. In a stored recipe it is a corrupt recipe; a caller's request
+    `RollingRef`. In a stored recipe it is a corrupt recipe. A caller's request
     maps it to `op_spec_invalid` (`calls.rolling_ref`)."""
 
 
@@ -289,7 +289,7 @@ def rolling_places[P: Mapping[str, Any]](
 
 def _predicates(parameters: Mapping[str, Any]) -> Iterator[tuple[int, Any]]:
     """Each of `parameters`' predicates that is an object, with its index. Unset or
-    null `predicates` hold none. An entry that is no object is the op-spec model's to
+    null `predicates` have none. An entry that is no object is the op-spec model's to
     refuse.
 
     Raises:
@@ -362,9 +362,9 @@ def check_rolling_place(
 ) -> None:
     """Refuse a place `rolling_places` yields that a walk cannot read. An overlay entry
     must name a window bound `verb`'s op-spec declares, and a rolling threshold must
-    state its `op` and `column`; a threshold must sit on an op-spec that declares
+    state its `op` and `column`. A threshold must sit on an op-spec that declares
     `predicates`. With `fill`, the literals a `latest` run writes (`op_spec.latest_fills`)
-    may be left out; without it, `parameters` must hold the bound and the threshold its
+    may be left out; without it, `parameters` must give the bound and the threshold its
     `value`.
 
     Raises:
@@ -396,7 +396,7 @@ def check_rolling_place(
 
 
 def _object_at(value: object, *, at: str) -> Mapping[str, Any]:
-    """`value`, which a recipe holds at `at` as an object.
+    """`value`, which a recipe has at `at` as an object.
 
     Raises:
         ParameterInvalid: `value` is not an object.

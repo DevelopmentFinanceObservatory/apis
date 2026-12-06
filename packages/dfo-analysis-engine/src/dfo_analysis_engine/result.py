@@ -10,7 +10,7 @@ refusal (`refusal.Refusal.as_json`) never goes through `VerbResult`.
 `observed_shape` below. `dropped_key_count` and `right_dropped_key_count` are
 the shape facts a frame cannot state, the keys a verb left out of it.
 `StatVarsSummed` is a fact of the roots a call read, which the verb never
-sees, so `VerbResult` holds none: the analysis answer states it beside the
+sees, so `VerbResult` has none: the analysis answer states it beside the
 summary (`datasets_api.doors.analysis.AnalysisReady.stat_vars_summed`).
 
 Every verb declares version "1" until the toolkit's first release.
@@ -33,9 +33,9 @@ if TYPE_CHECKING:
 
 
 class StatVarsSummed(BaseModel):
-    """A root a call read summed over its StatVars into one series: the dataset version
-    it summed into and how many StatVars with data the sum added (its `sum_variables`
-    step's `summed.count`). A sum covers at least two StatVars."""
+    """A root a call read summed over its indicators into one time series: the dataset version
+    it summed into and how many indicators with data the sum added (its `sum_variables`
+    step's `summed.count`). A sum covers at least two indicators."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 

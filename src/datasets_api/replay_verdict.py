@@ -183,7 +183,7 @@ def _read_roots(body: object, *, pinned: bool = False) -> tuple[DatasetRoot, ...
 
 
 def walks_tree(body: object) -> bool:
-    """Whether the recipe `body` holds a `roots` list and a `tree` the runner walks over them
+    """Whether the recipe `body` has a `roots` list and a `tree` the runner walks over them
     (`_reads_tree`), the first test of rule 1."""
     if not isinstance(body, Mapping):
         return False

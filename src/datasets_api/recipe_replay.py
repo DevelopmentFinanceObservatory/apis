@@ -179,7 +179,7 @@ class StoredRootSource:
             return body
         read = {**body, "roots": [_as_read(root) for root in body["roots"]]}
         # The runner plans the roots pinned (`analysis.compute_analysis`), so two records of
-        # one version and rendering that read two files are two roots, each resolving to its own.
+        # one version and rendering that read two files are two roots, each resolving to its file.
         roots = recorded_roots(read, pinned=True)
         if isinstance(roots, tuple):
             self._records.extend(zip(roots, body["roots"], strict=True))

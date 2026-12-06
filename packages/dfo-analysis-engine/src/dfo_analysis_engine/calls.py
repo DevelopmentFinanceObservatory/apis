@@ -481,9 +481,9 @@ def lift_relative_years(parameters: dict[str, Any], *, verb: object) -> bool:
     whether one was.
 
     A relative year lifts only into a place the op-spec declares
-    (`states_relative_year`). The op-spec's own rules decide next. A relative window
+    (`states_relative_year`). The op-spec's rules decide next. A relative window
     bound refuses when the overlay also states that bound
-    (`op_spec.check_relative_bound`), as an object or as anything else. A predicate holding a relative year must parse as
+    (`op_spec.check_relative_bound`), as an object or as anything else. A predicate with a relative year must parse as
     an `OrderedThresholdPredicate`, which takes one as a `time_period` threshold
     that states no `rolling`.
 
@@ -529,7 +529,7 @@ def lift_relative_years(parameters: dict[str, Any], *, verb: object) -> bool:
 
 def states_relative_year(parameters: Mapping[str, Any], *, verb: object) -> bool:
     """Whether `parameters`, the parameters of a `verb` op-spec as a request states them,
-    hold a relative year in place of a period: in a window bound, or in the `value` of a
+    carry a relative year in place of a period: in a window bound, or in the `value` of a
     predicate in a `predicates` list. A relative year stands only in a place `verb`'s
     op-spec declares, which a `latest` run fills (`op_spec.latest_fills`), so a caller can
     refuse one elsewhere before it reads any frame.
@@ -577,7 +577,7 @@ def _overlay(parameters: dict[str, Any]) -> dict[str, Any]:
 
 def refused_parameter(invalid: ParameterInvalid) -> AnalysisRefused:
     """The `op_spec_invalid` refusal of a request's `invalid` parameter, its detail
-    one line per error, each led by the parameter's location and the error's own
+    one line per error, each led by the parameter's location and the error's
     location inside it, when it has one."""
     error = invalid.error
     if not isinstance(error, ValidationError):

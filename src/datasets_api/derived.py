@@ -418,7 +418,7 @@ def read_derived_manifest(
     Raises:
         SnapshotNotFound, SnapshotRevoked: The version has no record, or is taken down.
         ArtifactExpired: No servable stored frame is left.
-        StoredRecipeInvalid: An anchored recipe holds a rolling entry that does not parse.
+        StoredRecipeInvalid: An anchored recipe has a rolling entry that does not parse.
     """
     now = reads.now()
     stored = read_servable_version(

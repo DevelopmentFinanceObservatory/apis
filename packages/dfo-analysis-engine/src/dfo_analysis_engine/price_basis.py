@@ -29,7 +29,7 @@ def price_basis_reading(
     reading names no basis: "current prices, US dollars".
 
     The frame grammar admits only a basis in `DEFLATION_BASES` at constant
-    prices (`validate_unit_request`), so a `UnitRequest` holds no other. A
+    prices (`validate_unit_request`), so a `UnitRequest` has no other. A
     reading renders text, refusal wording among it, so it names any other
     basis as given and never raises.
     """
