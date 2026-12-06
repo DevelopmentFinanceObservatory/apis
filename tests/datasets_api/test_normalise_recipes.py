@@ -1867,6 +1867,46 @@ def test_a_stored_recipe_differing_by_more_than_its_derived_anchor_roots_diverge
         )
 
 
+@pytest.mark.parametrize(
+    ("stored_pins", "incoming_pin", "matches"),
+    [
+        (["file-a", "file-a"], "file-b", False),
+        (["file-a"], "file-b", False),
+        (["file-a", "file-a"], "file-a", True),
+        ([None, None], "file-b", True),
+    ],
+)
+def test_a_repeat_write_names_the_file_a_stored_root_pins(
+    stored_pins: list[str | None], incoming_pin: str, matches: bool
+):
+    stores = Stores()
+    anchored = _routed(stores, {"tree": _RANKED})
+    recipe = {key: value for key, value in anchored["recipe"].items() if key not in _HASHES}
+    (root,) = recipe["roots"]
+
+    def pinned(file: str | None) -> dict[str, Any]:
+        return root if file is None else {**root, recipe_store.PINNED_FILE: file}
+
+    stored = {**recipe, "roots": [pinned(file) for file in stored_pins]}
+    incoming = {**recipe, "roots": [pinned(incoming_pin)]}
+    stored_hashes = _hashes(stored)
+    incoming_hashes = _hashes(incoming)
+
+    same = recipe_store.names_same_recipe(
+        stored,
+        stored_hashes=stored_hashes,
+        record=recipe_store.RecipeRecord(
+            spec_id=anchored["subject_id"],
+            content_version=anchored["content_version"],
+            normal_form_hash=incoming_hashes[0],
+            replay_key=incoming_hashes[1],
+            body=incoming,
+        ),
+    )
+
+    assert same is matches
+
+
 def test_a_rolling_tree_whose_rolling_roots_the_engine_refuses_is_left_as_it_is(
     capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ):

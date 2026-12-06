@@ -823,11 +823,34 @@ def names_same_recipe(
         incoming = cast("Mapping[str, Any]", record.body)
         if recipe_hashes(incoming) != (record.normal_form_hash, record.replay_key):
             return False
-        return recipe_hashes(_runner_form(stored)) == recipe_hashes(_runner_form(incoming))
+        stored_form = _runner_form(stored)
+        incoming_form = _runner_form(incoming)
+        return recipe_hashes(stored_form) == recipe_hashes(incoming_form) and _pins_agree(
+            stored_form, incoming_form
+        )
     except UNREADABLE_BODY:
         # A body that is no recipe tree the engine reads names no recipe the other could
         # match, and the write diverges as a differing hash does.
         return False
+
+
+def _pins_agree(stored: Mapping[str, Any], incoming: Mapping[str, Any]) -> bool:
+    """Whether the recipes `stored` and `incoming`, both in runner form, name no different
+    file for one root: each root, by place in the merged root lists, that states a
+    `PINNED_FILE` on both sides states the same one. The hashes leave the pin out, and a merge
+    makes two roots one only when they pin alike, so a body whose merged root pins file A
+    would otherwise match one whose root pins file B and replay another file. A root that
+    states a pin on one side only matches as it always has: older rows and rows the runner
+    stores record no pin, and replay reads for them the newest file linked under their frame's
+    pair (`recipe_replay._recorded_file`)."""
+    stored_roots = cast("Sequence[Mapping[str, Any]]", stored["roots"])
+    incoming_roots = cast("Sequence[Mapping[str, Any]]", incoming["roots"])
+    return all(
+        left.get(PINNED_FILE) is None
+        or right.get(PINNED_FILE) is None
+        or left[PINNED_FILE] == right[PINNED_FILE]
+        for left, right in zip(stored_roots, incoming_roots, strict=False)
+    )
 
 
 def _runner_form(body: Mapping[str, Any]) -> Mapping[str, Any]:
