@@ -821,7 +821,8 @@ class KindOverride:
     another dataset publishes, so a dataset that starts publishing it is reviewed first.
 
     `party_class` is the class of a `total` with no whole marker whose members all have one
-    class, `None` where they do not: the Postcode Lottery Group is `private`, as each of its
+    class, `None` where they do not. It applies only with `datasets=None`, where the party is a
+    total in every dataset: the Postcode Lottery Group is `private`, as each of its
     lotteries is (`PRIVATE_PROVIDERS`), so an official-finance measure leaves it out
     (`code_index.donor_classes.official_exclusions`)."""
 

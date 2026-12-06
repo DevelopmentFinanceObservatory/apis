@@ -4737,18 +4737,33 @@ def test_a_private_code_on_a_recipient_is_no_donor_to_list():
 
 def test_a_total_takes_the_class_its_kind_override_declares():
     """A total of private lotteries takes the `private` class its override declares; a total
-    whose override declares none keeps no class."""
+    whose override declares none keeps no class, and a party whose override makes it a total
+    in some datasets only keeps the class of the kind its types give, as the loader reads it
+    (`loader._declared_class`)."""
     document = _export_parties(
-        {"LotteryGroup": ("Organization",), "BankGroup": ("Organization",)},
+        {
+            "LotteryGroup": ("Organization",),
+            "BankGroup": ("Organization",),
+            "TrustFund": ("Organization",),
+        },
         kind_overrides={
             "LotteryGroup": KindOverride("total", "two lotteries", party_class="private"),
             "BankGroup": KindOverride("total", "two banks"),
+            "TrustFund": KindOverride(
+                "total",
+                "a fund",
+                datasets=frozenset({_TEST_PROVENANCE}),
+                reviewed=_BOTH_PROVENANCES,
+                party_class="private",
+            ),
         },
         axis="origin",
+        published_in=_BOTH_PROVENANCES,
     )
     assert {row["dcid"]: row["party_class"] for row in document["parties"]} == {
         "BankGroup": None,
         "LotteryGroup": "private",
+        "TrustFund": "official",
     }
 
 

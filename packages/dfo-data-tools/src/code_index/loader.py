@@ -775,8 +775,9 @@ def _check_party_class(party: PartyRow) -> None:
     """Raises `IndexFormatError` for a class the row cannot include: a `party` reading other
     than `official` or `private`, a residual reading other than `residual`, or a total whose
     markers name different classes or whose class is not the one they name (`covered_class`),
-    `None` for a total with no marker. An index exported before parties included a class
-    therefore refuses to load."""
+    or, for a total with no marker, not the one its kind override declares (`_declared_class`),
+    `None` where it declares none. An index exported before parties included a class therefore
+    refuses to load."""
     if party.kind == "party":
         if party.party_class not in ("official", "private"):
             raise IndexFormatError(

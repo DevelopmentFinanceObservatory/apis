@@ -151,7 +151,8 @@ _ENRICHMENT_COLUMNS: Mapping[str, tuple[str, str]] = {
         "class",
         "Whose money the {noun}'s figures count: `official`, `private` (a foundation or other "
         "private body), or `residual` for a {noun} that holds figures no other {noun} holds. "
-        "A total reads the one class its whole markers cover, and reads empty otherwise.",
+        "A total reads the one class its whole markers cover, or the class declared for it "
+        "because every {noun} it adds up has that class, and reads empty otherwise.",
     ),
     "party_whole": (
         "whole total",
