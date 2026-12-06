@@ -29,6 +29,7 @@ from assembler.limits import (
 )
 from assembler.ports import Continuation, DimensionView, ResolvedFrame, StructuralView
 from assembler.series_id import Coordinates, mint_series_ids
+from dfo_analysis_engine.place_type import is_type_column, levels_of
 from materialise.bundle_columns import MEASUREMENT_METHOD_COLUMN
 from materialise.unit_cells import UnitKeyAmbiguous, bind_unit_key
 
@@ -345,6 +346,22 @@ def _bound_unit_values(values: Sequence[str], *, held: frozenset[str]) -> tuple[
         ) from exc
 
 
+def _cell_values(dimension: str, cell: str) -> frozenset[str]:
+    """The values one `dimension` cell answers to: its levels for a `{role}_type` cell
+    (an untyped cell answers to itself), else the cell."""
+    if not is_type_column(dimension):
+        return frozenset({cell})
+    return levels_of(cell) or frozenset({cell})
+
+
+def _bound_position(dimension: str, cell: str | None, values: tuple[str, ...]) -> int | None:
+    """The position in `values` of the first value `cell` answers to, or None."""
+    if cell is None:
+        return None
+    answers = _cell_values(dimension, cell)
+    return next((index for index, value in enumerate(values) if value in answers), None)
+
+
 def _resolve_by_bindings(
     *,
     selector_index: int,
@@ -371,13 +388,20 @@ def _resolve_by_bindings(
         values = tuple(_binding_values(binding))
         if dimension_name == UNIT_COLUMN:
             values = _bound_unit_values(values, held=legal_values[dimension_name])
-        unknown = [value for value in values if value not in legal_values[dimension_name]]
+        held = frozenset(
+            answer
+            for cell in legal_values[dimension_name]
+            for answer in _cell_values(dimension_name, cell)
+        )
+        unknown = [value for value in values if value not in held]
         if unknown:
             view = dimension_by_name[dimension_name]
             raise BindingInvalid(
                 pointer=f"/select/{escape_pointer_segment(dimension_name)}",
                 dimension=dimension_name,
-                legal_values=view.values,
+                legal_values=(
+                    tuple(sorted(held)) if is_type_column(dimension_name) else view.values
+                ),
                 truncated=view.truncated,
                 detail=f"{dimension_name!r} does not hold value(s) {unknown!r}",
                 labels=labels,
@@ -387,13 +411,17 @@ def _resolve_by_bindings(
     matches = [
         (coordinates, rows)
         for coordinates, rows in groups.items()
-        if all(dict(coordinates).get(dim) in values for dim, values in bound_values.items())
+        if all(
+            _bound_position(dim, dict(coordinates).get(dim), values) is not None
+            for dim, values in bound_values.items()
+        )
     ]
     # Observation group follow each value's position in its binding's list, bindings in select
     # order. The sort is stable, so observation group that tie keep frame order.
     matches.sort(
         key=lambda match: tuple(
-            values.index(cast("str", dict(match[0])[dim])) for dim, values in bound_values.items()
+            cast("int", _bound_position(dim, dict(match[0])[dim], values))
+            for dim, values in bound_values.items()
         )
     )
     if not matches:

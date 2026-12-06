@@ -123,7 +123,8 @@ PRIVATE_CLASS: PartyClass = "private"
 # `false`.
 WHOLE_CELL = "true"
 
-_ENRICHMENT_SUFFIXES = ("_type", "_party_kind", "_party_class", "_party_whole")
+_TYPE_SUFFIX = "_type"
+_ENRICHMENT_SUFFIXES = (_TYPE_SUFFIX, "_party_kind", "_party_class", "_party_whole")
 
 
 def party_roles_on(axis: str) -> tuple[str, ...]:
@@ -134,7 +135,12 @@ def party_roles_on(axis: str) -> tuple[str, ...]:
 
 def type_column(role: str) -> str:
     """The enrichment column naming each `role` place's types: `observationAbout_type`."""
-    return f"{role}_type"
+    return f"{role}{_TYPE_SUFFIX}"
+
+
+def is_type_column(name: str) -> bool:
+    """Whether `name` is some role's `type_column`."""
+    return len(name) > len(_TYPE_SUFFIX) and name.endswith(_TYPE_SUFFIX)
 
 
 def kind_column(role: str) -> str:
