@@ -363,10 +363,10 @@ class AskedQuestion(StrictModel):
         max_length=MAX_ASKED_NAMES,
         description=(
             "the reading each entity_words label names of the set the question named, keyed by "
-            "that label ('DAC countries' names the total DACCountriesTotal of the DAC). A "
-            "rebuilt part states back the readings its posted record holds; no fresh answer "
-            "states any. Its keys are entity_words keys; a label naming a whole population, "
-            "whose parties whole_named lists, has none. None where the record holds none"
+            "that label ('DAC countries' names the total DACCountriesTotal of the DAC). Its keys "
+            "are entity_words keys; a label naming a whole population, whose parties "
+            "whole_named lists, has none. What the answer binds is in Part.entity_refs. None where "
+            "no label names a reading"
         ),
     )
     stated_scope: Annotated[list[StatedEntry], AfterValidator(_one_per_axis)] | None = Field(
@@ -376,9 +376,11 @@ class AskedQuestion(StrictModel):
         description=(
             "the scope entries the question's words stated that the answer left out "
             "(PartScope.dropped_entries with stated_choice_not_applied), each explicit with "
-            "a text origin, at most one per scope axis. A rebuilt part carries back what its "
-            "posted record holds; no fresh answer states any. None where the record holds "
-            "none"
+            "a text origin, at most one per scope axis. A fresh answer records the rows of "
+            "the scope it attaches; a rebuilt part carries back what its posted record "
+            "holds, judges each entry again against the identity it answers and states "
+            "stated_choice_not_applied for each it still leaves out. None where the record "
+            "holds none"
         ),
     )
     named_sides: list[RoleAxis] = Field(

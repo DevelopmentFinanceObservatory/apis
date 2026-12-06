@@ -53,6 +53,15 @@ def test_role_scope_defaulted_on_dataset_resubmit_is_accepted():
     assert warning_violations(case) == []
 
 
+def test_stated_choice_not_applied_is_assertable_on_parsed_alone():
+    """The parsed door posts the part, so the stated scope warning follows from its words;
+    on raw_text the part depends on extraction."""
+    expect = {"definite": {"warnings": ["stated_choice_not_applied"]}}
+    assert warning_violations(_case("parsed-case", "parsed", expect)) == []
+    (violation,) = warning_violations(_case("raw-case", "raw_text", expect))
+    assert "stated_choice_not_applied" in violation
+
+
 def test_warnings_inside_parts_are_checked():
     case = _case(
         "parts-case",

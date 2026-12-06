@@ -14,8 +14,13 @@ Two axes are read:
   naming a provider's core contributions to the multilaterals, "multilateral ODA" (not
   "imputed multilateral ODA") or "to multilaterals" ("what share of US ODA goes to
   multilaterals"), state `provider:multilateral`, DAC1's multilateral ODA. A part whose
-  provider table does not offer any such option, as on the CRS or DAC2a, drops that entry
-  (`provider.without_unoffered_multilateral`), so it is neither applied nor reported. Any
+  provider table does not offer any such option drops that entry only where its answer reads the
+  rows a dataset declares "multilateral" names, as DAC2a's flows from `DACMultilaterals` to
+  a country do (`provider.without_unoffered_multilateral`). Elsewhere the entry is reported
+  as not applied (`provider.unserved_provider_cause`). On an aid part, as on the CRS, the
+  cause is `provider_not_offered`, which warns `stated_choice_not_applied`. On a part
+  counting no provider scope, as climate finance or GNI, it is `axis_absent`, which warns
+  nothing. Any
   other mention of "multilateral" ("multilateral development banks", "bilateral/multilateral", "aid from
   multilaterals", "including multilateral lenders") names a kind of provider and leaves the
   axis unstated, even beside a "bilateral".

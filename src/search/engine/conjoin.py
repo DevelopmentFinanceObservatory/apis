@@ -28,6 +28,8 @@ from search.engine.departures import surviving_facts
 from search.engine.entity_checks import part_entities
 from search.engine.envelope import make_diagnostics, make_query_echo, make_response, now_ms
 from search.engine.errors import EngineInputError
+from search.engine.region.codes import STATED_CHOICE_NOT_APPLIED
+from search.engine.region.scope_decision import carries_withheld, stated_scope_warnings
 from search.engine.region.source_choice import scope_records
 from search.engine.role_text import (
     parsed_directions_contradicted,
@@ -70,7 +72,7 @@ if TYPE_CHECKING:
     from search.engine.region.composite_answer import ComponentReads
     from search.engine.region.result import AmbiguousEntityCandidate as EngineCandidate
     from search.engine.region.result import AmbiguousSource
-    from search.models import GraphRef, Part, QueryEcho
+    from search.models import GraphRef, Part, PartScope, QueryEcho
 
 # ---------------------------------------------------------------------------
 # Warning code and pinned severity/message
@@ -653,6 +655,55 @@ def _build_part(
     return with_entry(part, region)
 
 
+def _merged_part_scope(region: RegionResult, representative: RegionResult) -> PartScope | None:
+    """The scope `region`'s part attaches: `representative`'s, the merged region's where a
+    same-shape merge folded `region` into it, keeping of its `stated_choice_not_applied` rows
+    those whose entry `region`'s own scope holds, applied or dropped. Each row stays on the
+    part whose words stated it, its origin's offsets into that part's text, so a part folded
+    beside "health aid to multilaterals" whose own words are "health aid" has no row for
+    "to multilaterals". Two parts whose words state the same entry at the same offsets both
+    keep its row. `representative`'s scope as it stands where it is `region`."""
+    scope = representative.scope_choices
+    if scope is None or representative is region:
+        return scope
+    own = region.scope_choices
+    stated = (
+        [] if own is None else [*own.entries, *(dropped.entry for dropped in own.dropped_entries)]
+    )
+    return scope.model_copy(
+        update={
+            "dropped_entries": [
+                dropped
+                for dropped in scope.dropped_entries
+                if dropped.code != STATED_CHOICE_NOT_APPLIED or dropped.entry in stated
+            ]
+        }
+    )
+
+
+def _merged_stated_warnings(
+    region: RegionResult, representative: RegionResult, scope: PartScope | None
+) -> tuple[Warning, ...]:
+    """The `stated_choice_not_applied` warnings of `scope`, the one `region`'s part attaches
+    (`_merged_part_scope`), where a same-shape merge folded `region` into `representative`,
+    built from the decision the merged scope came from (`RegionResult.scope_decision`,
+    `scope_decision.stated_scope_warnings`), so each matches a `dropped_entries` row the part
+    carries. The merged region carries none of its members' (`same_shape._collapse_group`).
+    None where `representative` is `region`, whose own warnings already hold them, or where it
+    carries no decision, as on a dataset_resubmit, whose door raises its own
+    (`dataset_resubmit._with_stated_warnings`)."""
+    decision = representative.scope_decision
+    if representative is region or decision is None:
+        return ()
+    spec_id = representative.spec.spec_id
+    return stated_scope_warnings(
+        spec_id,
+        scope,
+        facts=decision.facts,
+        withheld=carries_withheld(spec_id, representative.warnings),
+    )
+
+
 def _status_part(
     region: RegionResult,
     *,
@@ -669,7 +720,10 @@ def _status_part(
     Variable text, restatement, operations, and the declared defaults a definite part
     assumes belong to the original region, even when a merged representative supplies its
     spec. Shared timing appears on the envelope, so part timing excludes it. Folded parts
-    include only ``binding_folded``. The representative's warnings appear on its first part.
+    include ``binding_folded``. The representative's warnings appear on its first part. Each
+    part of a merge attaches the merged scope with the stated rows its own words earn
+    (`_merged_part_scope`) and their ``stated_choice_not_applied`` warnings
+    (`_merged_stated_warnings`).
 
     A raised departure fact reaches the part only while the part's or the envelope's warnings,
     or the request-wide qualifier warnings its region leaves unapplied
@@ -701,6 +755,8 @@ def _status_part(
             warnings = list(representative.warnings)
             if (unavailable := conversion_unavailable_warning(representative.spec)) is not None:
                 warnings.append(unavailable)
+        scope_choices = _merged_part_scope(region, representative)
+        warnings.extend(_merged_stated_warnings(region, representative, scope_choices))
         return build_definite_part(
             representative.spec,
             variable_text=variable_text,
@@ -734,7 +790,7 @@ def _status_part(
             own_spec=None if representative is region else region.spec,
             members_in_words=region.members_in_words,
             named_sides=region.named_sides,
-            scope_choices=representative.scope_choices,
+            scope_choices=scope_choices,
             named_measure=region.named_measure,
             posted_identity=region.posted_identity,
             origin=region.origin,
@@ -742,7 +798,7 @@ def _status_part(
             carried_asked=region.carried_asked,
             asked_exclusions=region.asked_exclusions,
             idle_exclusions=region.idle_exclusions,
-            question=QuestionInputs.of(region, folded=folded),
+            question=QuestionInputs.of(region, folded=folded, scope=scope_choices),
             noted_warnings=representative.noted_warnings,
             stated_warnings=[
                 warning

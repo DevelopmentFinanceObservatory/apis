@@ -44,10 +44,10 @@ from presentation_api.doors.components import build_components_door
 from presentation_api.doors.frames import build_frames_door
 from presentation_api.doors.shares import build_shares_door
 from search.engine.config import SEARCH_RESOLVE_DOORS
-from search.engine.region.codes import BILATERAL_READING_UNAVAILABLE
-from search.engine.region.scope_decision import _withheld_warning
+from search.engine.region.codes import BILATERAL_READING_UNAVAILABLE, STATED_CHOICE_NOT_APPLIED
+from search.engine.region.scope_decision import _NOT_OFFERED_WHYS, _withheld_warning
 from search.models import NoDataReason
-from search.scope.provider import WITHHELD_WHYS, Withheld, WithheldWhy
+from search.scope.provider import WITHHELD_WHYS, NotOfferedWhy, Withheld, WithheldWhy
 from tests.code_registry import registered_endpoints, registered_status_codes
 
 _REGISTRY = load_registry()
@@ -377,3 +377,14 @@ def test_the_bilateral_reading_warning_states_the_registered_reasons_and_no_othe
         warning = _withheld_warning("spec", Withheld(why=why, slot=slot))
         expected = {"why": why} if slot is None else {"why": why, "slot": slot}
         assert (warning.code, warning.params) == (BILATERAL_READING_UNAVAILABLE, expected)
+
+
+def test_the_stated_choice_warning_states_the_registered_reasons_and_no_other():
+    """Every `why` a `provider_not_offered` option can carry (`provider.NotOfferedWhy`, which
+    types every builder) has a message reason on `stated_choice_not_applied`
+    (`scope_decision._NOT_OFFERED_WHYS`), and the registry lists exactly those reasons for
+    the code."""
+    whys = frozenset(get_args(NotOfferedWhy.__value__))
+    assert "constant_prices" in whys
+    assert whys == frozenset(_NOT_OFFERED_WHYS)
+    assert frozenset(WARNING_REASONS[STATED_CHOICE_NOT_APPLIED]) == whys

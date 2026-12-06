@@ -23,6 +23,7 @@ from search.engine.region import resolve_spec_resubmit
 from search.engine.region.pipeline import resolve_variable
 from search.engine.role_text import DoorRole
 from search.models import (
+    AskedReading,
     EntityGroup,
     RawTextInput,
     ResolvedFacet,
@@ -435,8 +436,12 @@ class TestGroupRoleBearingExpansion:
             )
         }
         assert spec.resolved.group_totals == ({"origin": party} if members else {})
-        # The question's words are kept under the total's label, which names a total read.
+        # The question's words are kept under the total's label, which names the group's
+        # total whether the answer binds it or the members.
         assert result.entity_words.get(total_label) == name
+        assert result.entity_readings[total_label] == AskedReading(
+            reading="total", ref=group, total=party, group_id=group
+        )
         codes = [fact.code for fact in spec_departure_facts(spec, operations=())]
         assert ("group_read_as_members" in codes) is members
         # The group's text states what it bound: the total, or the members it reads as led

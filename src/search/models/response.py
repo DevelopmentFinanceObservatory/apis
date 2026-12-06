@@ -244,7 +244,9 @@ class _PartBase(StrictModel):
         default_factory=list,
         description=(
             "this part's own run-health signals. A part folded into an earlier part's "
-            "spec (see DefinitePart.spec) carries binding_folded alone. The merged "
+            "spec (see DefinitePart.spec) carries binding_folded, plus "
+            "stated_choice_not_applied for each stated entry the merged spec's "
+            "scope_choices.dropped_entries lists. The merged "
             "spec's own resolved warnings live only on the first part that carries it. "
             "An unfolded part carries the warnings raised while resolving this part, "
             "plus observations_omitted on a candidates part when response_options."
@@ -410,7 +412,8 @@ class _PartBase(StrictModel):
             "reproduces the response's parts, a stub part's outcome payload aside: the same "
             "status, spec_id, asked, origin and sources. The entry posts the identity a part's scope entries or whole compiled "
             "to, with no scope_entries or whole, so the replayed part states no "
-            "scope_choices of its own. A client editing a part edits this entry, replacing "
+            "scope_choices of its own unless its asked record holds stated_scope, whose "
+            "entries it judges again and states beside the scope it attaches. A client editing a part edits this entry, replacing "
             "identity (and entity_groups, scope_entries or whole where the edit sets them), "
             "and posts every other part's entry verbatim; the door decides whether the "
             "edited part keeps its origin. Every row request in `sources` posts the other "
