@@ -702,9 +702,9 @@ dependencies = [
 
 [package.metadata]
 requires-dist = [
-    { name = "dfo-spec-kit", git = "https://github.com/DevelopmentFinanceObservatory/spec-kit.git?subdirectory=python%2Fspec-kit&rev=e8d4f5ae57271510cd174d97a63f7976b4c5964c" },
-    { name = "dfo-spec-kit-client-contract", git = "https://github.com/DevelopmentFinanceObservatory/spec-kit.git?subdirectory=python%2Fclient-contract&rev=e8d4f5ae57271510cd174d97a63f7976b4c5964c" },
-    { name = "dfo-spec-kit-frame-grammar", extras = ["arrow"], git = "https://github.com/DevelopmentFinanceObservatory/spec-kit.git?subdirectory=python%2Fframe-grammar&rev=e8d4f5ae57271510cd174d97a63f7976b4c5964c" },
+    { name = "dfo-spec-kit", git = "https://github.com/DevelopmentFinanceObservatory/spec-kit.git?subdirectory=python%2Fspec-kit&rev=a9253259191e4fb0ff7de3fd7bd19e74aaaf587a" },
+    { name = "dfo-spec-kit-client-contract", git = "https://github.com/DevelopmentFinanceObservatory/spec-kit.git?subdirectory=python%2Fclient-contract&rev=a9253259191e4fb0ff7de3fd7bd19e74aaaf587a" },
+    { name = "dfo-spec-kit-frame-grammar", extras = ["arrow"], git = "https://github.com/DevelopmentFinanceObservatory/spec-kit.git?subdirectory=python%2Fframe-grammar&rev=a9253259191e4fb0ff7de3fd7bd19e74aaaf587a" },
     { name = "pyarrow", specifier = ">=26.0.1" },
     { name = "pydantic", specifier = ">=2.14.4" },
     { name = "rfc8785", specifier = ">=0.1.4" },
@@ -781,11 +781,11 @@ requires-dist = [
     { name = "dfo-data-tools", extras = ["generation"], marker = "extra == 'resolve'", editable = "packages/dfo-data-tools" },
     { name = "dfo-data-tools", extras = ["sdmx"], marker = "extra == 'coverage'", editable = "packages/dfo-data-tools" },
     { name = "dfo-data-tools", extras = ["sdmx"], marker = "extra == 'formats'", editable = "packages/dfo-data-tools" },
-    { name = "dfo-spec-kit", git = "https://github.com/DevelopmentFinanceObservatory/spec-kit.git?subdirectory=python%2Fspec-kit&rev=e8d4f5ae57271510cd174d97a63f7976b4c5964c" },
-    { name = "dfo-spec-kit-components", git = "https://github.com/DevelopmentFinanceObservatory/spec-kit.git?subdirectory=python%2Fdfo-spec-kit-components&rev=e8d4f5ae57271510cd174d97a63f7976b4c5964c" },
-    { name = "dfo-spec-kit-descriptions", git = "https://github.com/DevelopmentFinanceObservatory/spec-kit.git?subdirectory=python%2Fdescriptions&rev=e8d4f5ae57271510cd174d97a63f7976b4c5964c" },
-    { name = "dfo-spec-kit-frame-grammar", extras = ["arrow"], git = "https://github.com/DevelopmentFinanceObservatory/spec-kit.git?subdirectory=python%2Fframe-grammar&rev=e8d4f5ae57271510cd174d97a63f7976b4c5964c" },
-    { name = "dfo-spec-kit-provenance-docs", git = "https://github.com/DevelopmentFinanceObservatory/spec-kit.git?subdirectory=python%2Fprovenance-docs&rev=e8d4f5ae57271510cd174d97a63f7976b4c5964c" },
+    { name = "dfo-spec-kit", git = "https://github.com/DevelopmentFinanceObservatory/spec-kit.git?subdirectory=python%2Fspec-kit&rev=a9253259191e4fb0ff7de3fd7bd19e74aaaf587a" },
+    { name = "dfo-spec-kit-components", git = "https://github.com/DevelopmentFinanceObservatory/spec-kit.git?subdirectory=python%2Fdfo-spec-kit-components&rev=a9253259191e4fb0ff7de3fd7bd19e74aaaf587a" },
+    { name = "dfo-spec-kit-descriptions", git = "https://github.com/DevelopmentFinanceObservatory/spec-kit.git?subdirectory=python%2Fdescriptions&rev=a9253259191e4fb0ff7de3fd7bd19e74aaaf587a" },
+    { name = "dfo-spec-kit-frame-grammar", extras = ["arrow"], git = "https://github.com/DevelopmentFinanceObservatory/spec-kit.git?subdirectory=python%2Fframe-grammar&rev=a9253259191e4fb0ff7de3fd7bd19e74aaaf587a" },
+    { name = "dfo-spec-kit-provenance-docs", git = "https://github.com/DevelopmentFinanceObservatory/spec-kit.git?subdirectory=python%2Fprovenance-docs&rev=a9253259191e4fb0ff7de3fd7bd19e74aaaf587a" },
     { name = "fastapi", marker = "extra == 'surface'", specifier = ">=0.139.2" },
     { name = "google-auth", extras = ["requests"], marker = "extra == 'generation'", specifier = ">=2.55" },
     { name = "google-auth", extras = ["requests"], marker = "extra == 'sdmx'", specifier = ">=2.55" },
@@ -826,7 +826,7 @@ langfuse = [
 [[package]]
 name = "dfo-spec-kit"
 version = "0.2.0"
-source = { git = "https://github.com/DevelopmentFinanceObservatory/spec-kit.git?subdirectory=python%2Fspec-kit&rev=e8d4f5ae57271510cd174d97a63f7976b4c5964c#e8d4f5ae57271510cd174d97a63f7976b4c5964c" }
+source = { git = "https://github.com/DevelopmentFinanceObservatory/spec-kit.git?subdirectory=python%2Fspec-kit&rev=a9253259191e4fb0ff7de3fd7bd19e74aaaf587a#a9253259191e4fb0ff7de3fd7bd19e74aaaf587a" }
 dependencies = [
     { name = "rfc8785" },
 ]
@@ -834,12 +834,12 @@ dependencies = [
 [[package]]
 name = "dfo-spec-kit-client-contract"
 version = "0.1.0"
-source = { git = "https://github.com/DevelopmentFinanceObservatory/spec-kit.git?subdirectory=python%2Fclient-contract&rev=e8d4f5ae57271510cd174d97a63f7976b4c5964c#e8d4f5ae57271510cd174d97a63f7976b4c5964c" }
+source = { git = "https://github.com/DevelopmentFinanceObservatory/spec-kit.git?subdirectory=python%2Fclient-contract&rev=a9253259191e4fb0ff7de3fd7bd19e74aaaf587a#a9253259191e4fb0ff7de3fd7bd19e74aaaf587a" }
 
 [[package]]
 name = "dfo-spec-kit-components"
 version = "0.1.0"
-source = { git = "https://github.com/DevelopmentFinanceObservatory/spec-kit.git?subdirectory=python%2Fdfo-spec-kit-components&rev=e8d4f5ae57271510cd174d97a63f7976b4c5964c#e8d4f5ae57271510cd174d97a63f7976b4c5964c" }
+source = { git = "https://github.com/DevelopmentFinanceObservatory/spec-kit.git?subdirectory=python%2Fdfo-spec-kit-components&rev=a9253259191e4fb0ff7de3fd7bd19e74aaaf587a#a9253259191e4fb0ff7de3fd7bd19e74aaaf587a" }
 dependencies = [
     { name = "dfo-spec-kit-descriptions" },
 ]
@@ -847,7 +847,7 @@ dependencies = [
 [[package]]
 name = "dfo-spec-kit-descriptions"
 version = "0.3.0"
-source = { git = "https://github.com/DevelopmentFinanceObservatory/spec-kit.git?subdirectory=python%2Fdescriptions&rev=e8d4f5ae57271510cd174d97a63f7976b4c5964c#e8d4f5ae57271510cd174d97a63f7976b4c5964c" }
+source = { git = "https://github.com/DevelopmentFinanceObservatory/spec-kit.git?subdirectory=python%2Fdescriptions&rev=a9253259191e4fb0ff7de3fd7bd19e74aaaf587a#a9253259191e4fb0ff7de3fd7bd19e74aaaf587a" }
 dependencies = [
     { name = "rfc8785" },
 ]
@@ -855,7 +855,7 @@ dependencies = [
 [[package]]
 name = "dfo-spec-kit-frame-grammar"
 version = "0.1.0"
-source = { git = "https://github.com/DevelopmentFinanceObservatory/spec-kit.git?subdirectory=python%2Fframe-grammar&rev=e8d4f5ae57271510cd174d97a63f7976b4c5964c#e8d4f5ae57271510cd174d97a63f7976b4c5964c" }
+source = { git = "https://github.com/DevelopmentFinanceObservatory/spec-kit.git?subdirectory=python%2Fframe-grammar&rev=a9253259191e4fb0ff7de3fd7bd19e74aaaf587a#a9253259191e4fb0ff7de3fd7bd19e74aaaf587a" }
 dependencies = [
     { name = "dfo-spec-kit" },
     { name = "pyarrow" },
@@ -865,7 +865,7 @@ dependencies = [
 [[package]]
 name = "dfo-spec-kit-provenance-docs"
 version = "0.1.0"
-source = { git = "https://github.com/DevelopmentFinanceObservatory/spec-kit.git?subdirectory=python%2Fprovenance-docs&rev=e8d4f5ae57271510cd174d97a63f7976b4c5964c#e8d4f5ae57271510cd174d97a63f7976b4c5964c" }
+source = { git = "https://github.com/DevelopmentFinanceObservatory/spec-kit.git?subdirectory=python%2Fprovenance-docs&rev=a9253259191e4fb0ff7de3fd7bd19e74aaaf587a#a9253259191e4fb0ff7de3fd7bd19e74aaaf587a" }
 dependencies = [
     { name = "markdown-it-py" },
 ]
@@ -3246,7 +3246,7 @@ requires-dist = [
     { name = "dfo-data-tools", extras = ["sdmx"], marker = "extra == 'sdmx'", editable = "packages/dfo-data-tools" },
     { name = "dfo-data-tools", extras = ["surface", "resolve", "coverage", "sdmx"], marker = "extra == 'engine'", editable = "packages/dfo-data-tools" },
     { name = "dfo-evals", extras = ["langfuse"], marker = "extra == 'eval'", git = "https://github.com/DevelopmentFinanceObservatory/evals.git?tag=v0.1.0" },
-    { name = "dfo-spec-kit", marker = "extra == 'engine'", git = "https://github.com/DevelopmentFinanceObservatory/spec-kit.git?subdirectory=python%2Fspec-kit&rev=e8d4f5ae57271510cd174d97a63f7976b4c5964c" },
+    { name = "dfo-spec-kit", marker = "extra == 'engine'", git = "https://github.com/DevelopmentFinanceObservatory/spec-kit.git?subdirectory=python%2Fspec-kit&rev=a9253259191e4fb0ff7de3fd7bd19e74aaaf587a" },
     { name = "fastapi", marker = "extra == 'api'", specifier = ">=0.165.0,<0.166" },
     { name = "google-auth", marker = "extra == 'datasets'", specifier = ">=2.63.1" },
     { name = "google-auth", extras = ["requests"], marker = "extra == 'eval'", specifier = ">=2.63.1" },
@@ -3282,7 +3282,7 @@ lint = [
 ]
 test = [
     { name = "dfo-analysis-engine", editable = "packages/dfo-analysis-engine" },
-    { name = "dfo-spec-kit-client-contract", git = "https://github.com/DevelopmentFinanceObservatory/spec-kit.git?subdirectory=python%2Fclient-contract&rev=e8d4f5ae57271510cd174d97a63f7976b4c5964c" },
+    { name = "dfo-spec-kit-client-contract", git = "https://github.com/DevelopmentFinanceObservatory/spec-kit.git?subdirectory=python%2Fclient-contract&rev=a9253259191e4fb0ff7de3fd7bd19e74aaaf587a" },
     { name = "frictionless", specifier = ">=5.21.0" },
     { name = "pytest", specifier = ">=9.2.0" },
     { name = "pytest-split", specifier = ">=0.10.0" },
