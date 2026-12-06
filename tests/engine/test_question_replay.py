@@ -17,12 +17,14 @@ from collections.abc import Callable
 from typing import Any
 
 import pytest
+from pydantic import ValidationError
 
 from entity_resolution.shared import shared_memberships
 from search.engine.entry import dataset_entries
 from search.engine.errors import EngineInputError
 from search.engine.region.codes import SLOT_DEFAULTED
 from search.models import (
+    AskedReading,
     AskedSet,
     DatasetResubmitInput,
     DefinitePart,
@@ -535,6 +537,165 @@ def test_a_group_read_another_way_after_an_edit_states_the_questions_words(
     ]
 
 
+_DAC_TOTAL_READING = {
+    "reading": "total",
+    "ref": _DAC,
+    "total": "DACCountriesTotal",
+    "group_id": _DAC,
+}
+
+
+def _dac_entry_stating_readings(
+    monkeypatch: pytest.MonkeyPatch, readings: dict[str, Any]
+) -> tuple[ResubmitIdentityEntry, ResubmitIdentityEntry]:
+    """The entry of "ODA from DAC to Ethiopia", and the same entry as a client posts it
+    with `readings` in its question record, as an entry a later revision saved does."""
+    _dac_coverage(monkeypatch)
+    (first,) = _ask(_oda({"role": "from", "text": "DAC"}, world._TO_ETHIOPIA))
+    assert isinstance(first, DefinitePart)
+    entry = first.entry
+    assert isinstance(entry, ResubmitIdentityEntry)
+    wire = entry.model_dump(mode="json", by_alias=True, exclude_none=True)
+    wire["asked"]["question"]["entity_readings"] = readings
+    return entry, ResubmitIdentityEntry.model_validate(wire)
+
+
+def _post_dac(entry: ResubmitIdentityEntry) -> Part:
+    """The part the door answers for the DAC entry over a graph that holds the total."""
+    graph = world._graph()
+    graph._nodes["DACCountriesTotal"] = {"label": "DAC countries", "type": "Country"}
+    (part,) = offline_resolve(
+        ResolveRequest(input=DatasetResubmitInput(entries=[entry])),
+        graph=graph,
+        llm=world._ScriptedLLM(world._VARIABLE),
+        sdmx=FakeSdmxClient(observations={}, availability={}),
+    ).parts
+    return part
+
+
+def test_a_posted_reading_is_accepted_and_stated_back(monkeypatch: pytest.MonkeyPatch):
+    """An entry whose question record states the reading each label names (a share saved
+    on a later revision) answers as the entry without it, and the answer states the
+    posted readings back."""
+    plain, stated = _dac_entry_stating_readings(monkeypatch, {"DAC countries": _DAC_TOTAL_READING})
+
+    without = _post_dac(plain)
+    with_readings = _post_dac(stated)
+
+    assert isinstance(with_readings, DefinitePart)
+    assert _departures(with_readings) == _departures(without)
+    assert with_readings.asked is not None and with_readings.asked.question is not None
+    stated_back = with_readings.asked.question.entity_readings
+    assert stated_back is not None
+    assert {
+        label: reading.model_dump(mode="json", exclude_none=True)
+        for label, reading in stated_back.items()
+    } == {"DAC countries": _DAC_TOTAL_READING}
+
+
+def test_a_reading_under_a_label_the_record_holds_no_words_for_refuses(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """An entry whose question record states a reading under a label its entity_words
+    lacks refuses at that reading, as invalid input and before any read."""
+    _, forged = _dac_entry_stating_readings(monkeypatch, {"DAC/members": _DAC_TOTAL_READING})
+    assert forged.asked is not None and forged.asked.question is not None
+    assert "DAC/members" not in forged.asked.question.entity_words
+
+    with pytest.raises(EngineInputError) as refused:
+        _post_dac(forged)
+
+    assert (refused.value.status, refused.value.code, refused.value.pointer) == (
+        422,
+        "request_invalid",
+        "/input/entries/0/asked/question/entity_readings/DAC~1members",
+    )
+
+
+_STATED_BILATERAL = {
+    "axis": "provider",
+    "option_id": "provider:bilateral",
+    "provenance": "explicit",
+    "origin": {"kind": "text", "text": "bilateral", "start": 0, "end": 9},
+}
+
+
+def _dac_entry_stating_scope(
+    monkeypatch: pytest.MonkeyPatch, stated: list[dict[str, Any]]
+) -> tuple[ResubmitIdentityEntry, dict[str, Any]]:
+    """The entry of "ODA from DAC to Ethiopia", and its wire form with `stated` as its
+    question record's stated_scope, as an entry a later revision saved posts it."""
+    _dac_coverage(monkeypatch)
+    (first,) = _ask(_oda({"role": "from", "text": "DAC"}, world._TO_ETHIOPIA))
+    assert isinstance(first, DefinitePart)
+    entry = first.entry
+    assert isinstance(entry, ResubmitIdentityEntry)
+    wire = entry.model_dump(mode="json", by_alias=True, exclude_none=True)
+    wire["asked"]["question"]["stated_scope"] = stated
+    return entry, wire
+
+
+def test_a_posted_stated_scope_is_accepted_and_carried_back(monkeypatch: pytest.MonkeyPatch):
+    """An entry whose question record holds the scope entries its question stated (a share
+    saved on a later revision) answers as the entry without them, and the rebuilt part's
+    record carries them back."""
+    plain, wire = _dac_entry_stating_scope(monkeypatch, [_STATED_BILATERAL])
+    assert plain.asked is not None and plain.asked.question is not None
+    assert plain.asked.question.stated_scope is None
+
+    without = _post_dac(plain)
+    with_scope = _post_dac(ResubmitIdentityEntry.model_validate(wire))
+
+    assert isinstance(with_scope, DefinitePart) and isinstance(without, DefinitePart)
+    assert _departures(with_scope) == _departures(without)
+    assert [w.code for w in with_scope.warnings] == [w.code for w in without.warnings]
+    assert with_scope.spec.spec_id == without.spec.spec_id
+    assert with_scope.asked is not None and with_scope.asked.question is not None
+    carried = with_scope.asked.question.stated_scope
+    assert carried is not None
+    assert [entry.model_dump(mode="json") for entry in carried] == [
+        {**_STATED_BILATERAL, "concept": None}
+    ]
+    assert isinstance(with_scope.entry, ResubmitIdentityEntry)
+    assert with_scope.entry.asked is not None and with_scope.entry.asked.question is not None
+    assert with_scope.entry.asked.question.stated_scope == carried
+
+
+@pytest.mark.parametrize(
+    "stated",
+    [
+        pytest.param([{**_STATED_BILATERAL, "provenance": "carried"}], id="carried"),
+        pytest.param(
+            [{**_STATED_BILATERAL, "origin": {"kind": "choice", "choice_id": "s:provider"}}],
+            id="choice-origin",
+        ),
+        pytest.param([{**_STATED_BILATERAL, "axis": "unit"}], id="not-a-scope-axis"),
+        pytest.param(
+            [{**_STATED_BILATERAL, "option_id": "measure_basis:gross"}], id="option-off-axis"
+        ),
+        pytest.param([], id="empty"),
+        pytest.param(
+            [_STATED_BILATERAL, {**_STATED_BILATERAL, "option_id": "provider:inclusive"}],
+            id="two-on-one-axis",
+        ),
+        pytest.param([_STATED_BILATERAL] * 7, id="over-the-scope-axes"),
+    ],
+)
+def test_a_malformed_stated_scope_is_refused(
+    stated: list[dict[str, Any]], monkeypatch: pytest.MonkeyPatch
+):
+    """A posted stated_scope holds at most one entry per scope axis, each explicit, read
+    from text, with an option of its axis."""
+    _, wire = _dac_entry_stating_scope(monkeypatch, stated)
+
+    with pytest.raises(ValidationError) as refused:
+        ResubmitIdentityEntry.model_validate(wire)
+
+    assert {error["loc"][:3] for error in refused.value.errors()} == {
+        ("asked", "question", "stated_scope")
+    }
+
+
 def test_a_bare_identity_post_records_no_question(monkeypatch: pytest.MonkeyPatch):
     """A part the question answered records its question even where it states no
     departure; a part built from an identity posted with no `asked` records none."""
@@ -650,3 +811,61 @@ def test_a_candidates_set_rebuilt_from_entries_with_no_question_record_holds_no_
 
     assert region.status == "candidates"
     assert region.entity_words is None
+
+
+def test_a_set_takes_a_labels_reading_from_the_survivor_that_supplied_its_words():
+    """Two survivors posting one label with different words state the later survivor's
+    words and its reading, which is none where it posted none, not the earlier survivor's."""
+    reading = AskedReading(
+        reading="total",
+        ref="groups/OECD.DAC",
+        total="DACCountriesTotal",
+        group_id="groups/OECD.DAC",
+    )
+    first, second = (
+        dataclasses.replace(
+            _role_bound_region(dcid, origin_dcids=frozenset({"country/FRA"}), earliest_index=0),
+            entity_words={"DAC countries": words},
+            entity_readings=readings,
+        )
+        for dcid, words, readings in (
+            ("country/KEN", "the DAC", {"DAC countries": reading}),
+            ("country/UGA", "official donors", {}),
+        )
+    )
+    entry = ResubmitCandidatesEntry(
+        variable_text="aid",
+        ordering="intent_rank",
+        truncated=False,
+        candidates=[
+            ResubmitCandidate(
+                identity=r.spec.definition.identity,
+                entity_groups=r.spec.resolved.entity_groups,
+            )
+            for r in (first, second)
+        ],
+    )
+
+    region = dataset_entries._build_candidates_region(entry, [first, second], index=0)
+
+    assert region.entity_words == {"DAC countries": "official donors"}
+    assert region.entity_readings == {}
+
+
+@pytest.mark.parametrize(
+    "fields",
+    [
+        {"reading": "total", "ref": "africa"},
+        {"reading": "oecd", "ref": "africa", "total": "DACAfrica"},
+        {"reading": "oecd", "ref": "africa", "group_id": "groups/OECD.DAC"},
+        {"reading": "node", "ref": ""},
+        {"reading": "node", "ref": "  "},
+        {"reading": "total", "ref": "africa", "total": ""},
+        {"reading": "oecd", "ref": "africa", "total": "DACAfrica", "group_id": " "},
+    ],
+)
+def test_a_reading_breaking_how_its_kind_is_built_is_refused(fields: dict[str, str]):
+    """A total reading carries its total, an OECD reading its total and its group, and every
+    id a reading names is non-blank."""
+    with pytest.raises(ValidationError):
+        AskedReading.model_validate(fields)

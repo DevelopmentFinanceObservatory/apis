@@ -30,6 +30,7 @@ from typing import TYPE_CHECKING, cast, get_args
 from code_index.scope_conventions import NETTING_BASIS_SLOT, BasisMeasure
 from code_index.shared import get_index, get_measure_index
 from dfo_platform.roles import role_key_axis
+from dfo_platform.validation import pointer_segment
 from search.engine.departures import direction_inferred, served_datasets
 from search.engine.errors import EngineInputError
 from search.engine.region.codes import SLOT_DEFAULTED
@@ -59,6 +60,7 @@ from search.models import (
     AskedMeasure,
     AskedPopulation,
     AskedQuestion,
+    AskedReading,
     AskedSet,
     AskedSide,
     AskedWarning,
@@ -126,6 +128,7 @@ class QuestionInputs:
     built (`of`), which `asked_question` records on the part as `AskedQuestion`.
 
     `entity_words` are the question's words for each name (`RegionResult.entity_words`),
+    `entity_readings` the reading each group label of them names,
     `members_in_words` whether the door asks for a side's members in words,
     `entity_refs` the places the binding matches for each text of the part,
     `every_member_axes` the sides it asked every member of, `whole_named` each whole
@@ -136,6 +139,7 @@ class QuestionInputs:
     dataset note, so its record contains none of them."""
 
     entity_words: Mapping[str, str]
+    entity_readings: Mapping[str, AskedReading] = dataclasses.field(default_factory=dict)
     members_in_words: bool = False
     entity_refs: Mapping[str, tuple[str, ...]] = dataclasses.field(default_factory=dict)
     every_member_axes: frozenset[RoleAxis] = frozenset()
@@ -153,6 +157,7 @@ class QuestionInputs:
             return None
         return cls(
             entity_words=region.entity_words,
+            entity_readings=region.entity_readings,
             members_in_words=region.members_in_words,
             entity_refs=region.entity_refs,
             every_member_axes=region.every_member_axes,
@@ -307,7 +312,8 @@ def asked_question(spec: Spec, question: QuestionInputs) -> AskedQuestion:
     - the question's words for each label a set of the question can take
       (`question.entity_words`, `place_roles.group_request_names`): the graph's, the
       registry's, its OECD reading's and its total's, those of `spec`'s groups first, so a
-      resubmit that reads a set another way still finds its words.
+      resubmit that reads a set another way still finds its words, and the reading of the
+      set each recorded label names (`question.entity_readings`).
     - the flow sides it named: each side whose identity entities include a place a text of
       the part bound (`QuestionInputs.entity_refs`), each side it asked every member of, and
       the side of each whole population it named.
@@ -344,6 +350,11 @@ def asked_question(spec: Spec, question: QuestionInputs) -> AskedQuestion:
         ][:MAX_ASKED_NAMES]
     )
     _note_left_out("entity_words", len(named_words) - len(entity_words))
+    entity_readings = {
+        label: reading
+        for label in entity_words
+        if (reading := question.entity_readings.get(label)) is not None
+    }
     bound = {dcid for refs in question.entity_refs.values() for dcid in refs}
     named = {
         axis
@@ -385,6 +396,7 @@ def asked_question(spec: Spec, question: QuestionInputs) -> AskedQuestion:
     return AskedQuestion(
         members_in_words=question.members_in_words,
         entity_words=entity_words,
+        entity_readings=entity_readings or None,
         named_sides=named_sides,
         whole_sides=_unnamed_whole_sides(spec, frozenset(named_sides)),
         dataset=identity_dataset(identity),
@@ -468,7 +480,8 @@ def restored_question[R: RegionResult](region: R, asked: PartAsked | None, *, co
     """`region`, a definite part the dataset_resubmit door rebuilt, including what its
     question gave its departures (`asked.question`), read against its answer
     (`rebuilt_question`, `compare` on a part that is its origin): the question's words
-    for its groups and its door's form (`RegionResult.entity_words`, `members_in_words`),
+    for its groups, the reading each of their labels names and its door's form
+    (`RegionResult.entity_words`, `entity_readings`, `members_in_words`),
     the sides it named (`RegionResult.named_sides`), the place it named without a direction
     (`restated_direction`), and the whole populations it named that the answer's dataset
     publishes no total of (`whole_totals.whole_total_unpublished_facts`). A part with no
@@ -487,6 +500,7 @@ def restored_question[R: RegionResult](region: R, asked: PartAsked | None, *, co
         region,
         specs=(spec, *region.specs[1:]),
         entity_words=dict(question.entity_words),
+        entity_readings=dict(question.entity_readings or {}),
         members_in_words=question.members_in_words,
         named_sides=frozenset(question.named_sides),
         inferred_facts=(*region.inferred_facts, *restated_direction(spec, question.undirected)),
@@ -521,6 +535,24 @@ def refuse_inconsistent_populations(question: AskedQuestion, *, pointer: str) ->
                 code="request_invalid",
                 status=422,
                 pointer=f"{pointer}/whole_named/{index}/parties",
+            )
+
+
+def refuse_unworded_readings(question: AskedQuestion, *, pointer: str) -> None:
+    """Refuse a posted record stating a reading (`AskedQuestion.entity_readings`) under a
+    label its `entity_words` lacks, since a reading states what a recorded label names.
+    `pointer` is the record's JSON pointer in the request.
+
+    Raises:
+        EngineInputError: request_invalid, 422, at the first such reading.
+    """
+    for label in question.entity_readings or {}:
+        if label not in question.entity_words:
+            raise EngineInputError(
+                "a reading is stated under a label the record holds no words for",
+                code="request_invalid",
+                status=422,
+                pointer=f"{pointer}/entity_readings/{pointer_segment(label)}",
             )
 
 

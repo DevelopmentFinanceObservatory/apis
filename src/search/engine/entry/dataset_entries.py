@@ -43,6 +43,7 @@ from search.engine.region.resubmit_request import served_posted_identity
 from search.engine.region.result import any_degraded
 from search.engine.region.state import EngineOptions
 from search.models import (
+    AskedReading,
     Assumption,
     PartAsked,
     ResubmitCandidate,
@@ -137,6 +138,22 @@ def _set_entity_words(survivors: list[RegionResult]) -> dict[str, str] | None:
     if not restored:
         return None
     return {name: words for held in restored for name, words in held.items()}
+
+
+def _set_entity_readings(survivors: list[RegionResult]) -> dict[str, AskedReading]:
+    """The reading of each label a rebuilt candidates set quotes, from the survivor whose
+    words it quotes for that label (`_set_entity_words`): the last survivor whose record has
+    the label, and none where that survivor has no reading of it."""
+    readings: dict[str, AskedReading] = {}
+    for r in survivors:
+        if r.entity_words is None:
+            continue
+        for label in r.entity_words:
+            if (reading := r.entity_readings.get(label)) is None:
+                readings.pop(label, None)
+            else:
+                readings[label] = reading
+    return readings
 
 
 def _build_candidates_region(
@@ -234,9 +251,11 @@ def _build_candidates_region(
             reading_carried_asked={
                 r.spec.spec_id: r.carried_asked for r in survivors if r.carried_asked is not None
             },
-            # The readings answer one question, so the set quotes its words where any
-            # reading's record contains them, and states each reading's unpublished wholes.
+            # The readings answer one question, so the set quotes its words, and the reading
+            # of each label, where any reading's record contains them, and states each
+            # reading's unpublished wholes.
             entity_words=_set_entity_words(survivors),
+            entity_readings=_set_entity_readings(survivors),
             unpublished_whole_facts={
                 key: facts for r in survivors for key, facts in r.unpublished_whole_facts.items()
             },
