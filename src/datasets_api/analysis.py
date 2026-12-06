@@ -282,6 +282,7 @@ from datasets_api.recipe_store import (
     ReplayKeyHeld,
     RunWarnings,
     RunWarningsRefused,
+    anchors_by_record,
     canonical_recipe,
     canonical_tree,
     pins_without_basis,
@@ -3850,8 +3851,11 @@ def _evaluated_tree(
     engine = _Engine(frames=frames, resolved=resolved, codes=codes)
     # One rule places a recipe's anchor roots, on its top node (`recipe_store.canonical_tree`),
     # before the roots are numbered, so a root only a dropped inner anchor read is not kept.
+    # They are numbered in record order (`recipe_store.anchors_by_record`), so a request
+    # listing them in another order stores the same recipe.
     translated = engine.tree(working)
-    tree, order = _renumbered(dict(canonical_tree(translated)), len(resolved))
+    placed = anchors_by_record(canonical_tree(translated), [root.record for root in resolved])
+    tree, order = _renumbered(dict(placed), len(resolved))
     if _ANCHOR_ROOTS in tree and not translated.get(_ANCHOR_ROOTS):
         # Derived anchor roots, those of a top node stating none or `[]`, are listed in root
         # order, which numbering has only set.
