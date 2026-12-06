@@ -174,9 +174,9 @@ DATASETS_WARNING_CATALOGUE: dict[str, tuple[str, str, str]] = {
     ),
     "official_donors_read": (
         "Official Donors Read",
-        "The frame reads an open or totalled donor side of an official-finance measure, such "
-        "as ODA, as its official donors. Private donors that report to the same table are "
-        "left out unless named.",
+        "The frame reads the donor side of an official-finance measure, such as ODA, as its "
+        "official donors. Private donors that report to the same table are left out of it, "
+        "named or not. They report private development finance.",
         "info",
     ),
     "origin_catalogue_stale": (

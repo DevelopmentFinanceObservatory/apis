@@ -324,7 +324,9 @@ def official_donors_facts(
 ) -> list[DepartureFact]:
     """`official_donors_read` for `spec`, whose dataset left out `withheld`, the donors whose
     rows of its variables the coverage build dropped (`withheld_donors`): ODA counts official
-    finance, so a donor side reads the official donors alone. None where `withheld` is empty.
+    finance, so a donor side reads the official donors alone. A side that binds no donor and
+    a named population depart only where `withheld` is not empty; a named excluded donor
+    departs whether or not the coverage held rows of it, since private donors report no ODA.
 
     - A donor side that binds no donor, open or left unnamed, or that reads a whole total
       (`EntityGroup.whole_of`), states it with no `asked`: `totalled` where the side is not
@@ -338,8 +340,6 @@ def official_donors_facts(
     `shown` is the dataset's name, `group_size` the withheld donors other than totals and
     `group_dcid` the withheld total, `None` where none is."""
     withheld = frozenset(withheld)
-    if not withheld:
-        return []
     identity = spec.definition.identity
     read = identity_variables(identity)
     if read is None:
@@ -383,10 +383,13 @@ def official_donors_facts(
     totalled = "origin" not in (identity.open_roles or ())
     group = (spec.resolved.entity_groups or {}).get("origin")
     read_whole = group is not None and bool(group.whole_of)
-    facts = [] if bound and not read_whole else [fact(asked=None, totalled=totalled)]
-    for text, dcids in whole_named.items():
-        if excluded.intersection(dcids) and index.parties[dcids[0]].sole_axis() == "origin":
-            facts.append(fact(asked=text, totalled=totalled))
+    facts: list[DepartureFact] = []
+    if withheld:
+        if not bound or read_whole:
+            facts.append(fact(asked=None, totalled=totalled))
+        for text, dcids in whole_named.items():
+            if excluded.intersection(dcids) and index.parties[dcids[0]].sole_axis() == "origin":
+                facts.append(fact(asked=text, totalled=totalled))
     for dcid in bound:
         if dcid in excluded:
             party = index.parties.get(dcid)

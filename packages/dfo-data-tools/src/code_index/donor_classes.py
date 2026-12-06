@@ -102,16 +102,14 @@ def provenance_exclusions(index: CodeIndex) -> dict[str, dict[str, list[str]]]:
     """`index`'s `official_exclusions` by each member provenance of each table
     (`CodeIndex.provenances_of`): the donors the table leaves out and the variables leaving
     them out. A table leaves the same donors out of each variable that leaves any out, its
-    private donors, so the two lists hold every pair. The coverage view keys on it and reads
-    it in place of the code index (`graph_release.views.coverage_view_build`), so only a
-    change to what is left out moves that view.
-
-    Raises `ValueError` where a table leaves different donors out of two variables."""
+    private donors (`official_exclusions`), so the two lists hold every pair. The coverage view
+    keys on it and reads it in place of the code index
+    (`graph_release.views.coverage_view_build`), so only a change to what is left out moves
+    that view."""
     donors: dict[str, frozenset[str]] = {}
     variables: dict[str, set[str]] = {}
     for (variable, table), excluded in index.official_exclusions.items():
-        if donors.setdefault(table, excluded) != excluded:
-            raise ValueError(f"{table} leaves different donors out of its variables")
+        donors[table] = excluded
         variables.setdefault(table, set()).add(variable)
     return {
         provenance: {"donors": sorted(donors[table]), "variables": sorted(variables[table])}
@@ -163,6 +161,64 @@ def without_excluded(party: PartyRow) -> PartyRow:
 type _Column = pa.Array | pa.ChunkedArray
 
 
+@dataclasses.dataclass(frozen=True, slots=True)
+class _Grouped:
+    """`exclusions` as the donors each table leaves out, with the variables leaving them out:
+    one `(table, donors, variables)` group per distinct donor set of a table, and `union`,
+    every excluded donor."""
+
+    exclusions: OfficialExclusions
+    groups: tuple[tuple[str, pa.Array, pa.Array], ...]
+    union: pa.Array
+
+
+_last_grouped: list[_Grouped] = []
+
+
+def _grouped(exclusions: OfficialExclusions) -> _Grouped:
+    """`exclusions` grouped (`_Grouped`), kept for the last mapping grouped, since a reader
+    passes the index's one mapping on every batch."""
+    if _last_grouped and _last_grouped[0].exclusions is exclusions:
+        return _last_grouped[0]
+    variables: dict[tuple[str, frozenset[str]], list[str]] = {}
+    for (variable, table), donors in exclusions.items():
+        variables.setdefault((table, donors), []).append(variable)
+    grouped = _Grouped(
+        exclusions=exclusions,
+        groups=tuple(
+            (table, pa.array(sorted(donors), pa.string()), pa.array(held, pa.string()))
+            for (table, donors), held in variables.items()
+        ),
+        union=pa.array(
+            sorted({donor for (_table, donors) in variables for donor in donors}), pa.string()
+        ),
+    )
+    _last_grouped[:] = [grouped]
+    return grouped
+
+
+def _codes(column: _Column) -> tuple[pa.Array, np.ndarray]:
+    """`column`, plain or dictionary-encoded strings, as its dictionary and each row's code
+    in it, -1 for a null cell."""
+    if isinstance(column, pa.ChunkedArray):
+        if pa.types.is_dictionary(column.type):
+            column = column.unify_dictionaries()
+        column = column.combine_chunks()
+    encoded = cast(
+        "pa.DictionaryArray",
+        column if pa.types.is_dictionary(column.type) else pc.dictionary_encode(column),
+    )
+    codes = encoded.indices.fill_null(-1).to_numpy(zero_copy_only=False).astype(np.int64)
+    return encoded.dictionary, codes
+
+
+def _hits(dictionary: pa.Array, value_set: pa.Array) -> np.ndarray:
+    """Whether each entry of `dictionary` is in `value_set`, with a trailing `False` that a
+    null cell's code, -1, reads."""
+    hit = pc.is_in(dictionary, value_set=value_set).fill_null(False)
+    return np.append(hit.to_numpy(zero_copy_only=False), False)
+
+
 def excluded_rows(
     exclusions: OfficialExclusions, *, variables: _Column, tables: _Column, donors: _Column
 ) -> tuple[np.ndarray | None, dict[tuple[str, str], frozenset[str]]]:
@@ -170,36 +226,40 @@ def excluded_rows(
     length, plain or dictionary-encoded strings: a mask keeping each row whose donor its
     `(variable, table)` does not exclude (`official_exclusions`), `None` where every row is
     kept, and the donors left out by each `(variable, table)` that left one out. A null cell
-    excludes nothing."""
+    excludes nothing. Each test reads the columns' dictionary codes, so a row costs a few
+    array lookups."""
     if not exclusions or not len(donors):
         return None, {}
-    union = sorted({donor for excluded in exclusions.values() for donor in excluded})
-    candidate = (
-        pc.is_in(_plain(donors), value_set=pa.array(union, pa.string()))
-        .fill_null(False)
-        .to_numpy(zero_copy_only=False)
-    )
-    positions = np.flatnonzero(candidate)
+    grouped = _grouped(exclusions)
+    donor_values, donor_codes = _codes(donors)
+    positions = np.flatnonzero(_hits(donor_values, grouped.union)[donor_codes])
     if not len(positions):
         return None, {}
-    keep = np.ones(len(donors), dtype=bool)
-    withheld: dict[tuple[str, str], set[str]] = {}
-    for position, variable, table, donor in zip(
-        positions.tolist(),
-        _plain(variables).take(positions).to_pylist(),
-        _plain(tables).take(positions).to_pylist(),
-        cast("list[str]", _plain(donors).take(positions).to_pylist()),
-        strict=True,
-    ):
-        if variable is None or table is None:
-            continue
-        if donor in exclusions.get((variable, table), ()):
-            keep[position] = False
-            withheld.setdefault((variable, table), set()).add(donor)
-    if keep.all():
+    donor_codes = donor_codes[positions]
+    taken = pa.array(positions, pa.int64())
+    variable_values, variable_codes = _codes(variables.take(taken))
+    table_values, table_codes = _codes(tables.take(taken))
+    left_out = np.zeros(len(positions), dtype=bool)
+    for table, excluded, held in grouped.groups:
+        left_out |= (
+            _hits(table_values, pa.array([table], pa.string()))[table_codes]
+            & _hits(variable_values, held)[variable_codes]
+            & _hits(donor_values, excluded)[donor_codes]
+        )
+    if not left_out.any():
         return None, {}
-    return keep, {key: frozenset(found) for key, found in withheld.items()}
-
-
-def _plain(column: _Column) -> _Column:
-    return column.cast(pa.string()) if pa.types.is_dictionary(column.type) else column
+    keep = np.ones(len(donors), dtype=bool)
+    keep[positions[left_out]] = False
+    found = np.unique(
+        np.stack([variable_codes[left_out], table_codes[left_out], donor_codes[left_out]], axis=1),
+        axis=0,
+    )
+    variable_names = variable_values.to_pylist()
+    table_names = table_values.to_pylist()
+    donor_names = donor_values.to_pylist()
+    withheld: dict[tuple[str, str], set[str]] = {}
+    for variable, table, donor in found.tolist():
+        withheld.setdefault((variable_names[variable], table_names[table]), set()).add(
+            donor_names[donor]
+        )
+    return keep, {key: frozenset(held) for key, held in withheld.items()}

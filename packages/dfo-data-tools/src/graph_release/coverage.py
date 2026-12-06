@@ -189,16 +189,20 @@ def withheld_rows(
     only the values its rows hold."""
     if not exclusions or not rows.num_rows:
         return rows, {}
-    facets = cast(
-        "pa.DictionaryArray", pc.dictionary_encode(_strings(rows[FACET_COLUMN].combine_chunks()))
-    )
-    facet_provenances = [
-        provenances.get(facet) for facet in cast("list[str]", facets.dictionary.to_pylist())
-    ]
+    facets = _dictionary(rows[FACET_COLUMN].unify_dictionaries().combine_chunks())
     keep, withheld = excluded_rows(
         exclusions,
         variables=rows[VARIABLE_COLUMN],
-        tables=pa.array(facet_provenances, pa.string()).take(facets.indices),
+        tables=pa.DictionaryArray.from_arrays(
+            facets.indices,
+            pa.array(
+                [
+                    provenances.get(facet)
+                    for facet in cast("list[str]", facets.dictionary.to_pylist())
+                ],
+                pa.string(),
+            ),
+        ),
         donors=rows[DONOR_COLUMN],
     )
     if keep is None:
@@ -207,11 +211,26 @@ def withheld_rows(
     for name in _KEY_COLUMNS:
         position = kept.schema.get_field_index(name)
         if pa.types.is_dictionary(kept.schema.field(position).type):
-            # Re-encoded, so no dictionary names a party whose rows are gone.
-            column = pc.dictionary_encode(_strings(kept[name]))
+            # Compacted, so no dictionary names a party whose rows are gone.
+            column = _compacted(kept[name])
             field = kept.schema.field(position).with_type(column.type)
             kept = kept.set_column(position, field, column)
     return kept, withheld
+
+
+def _compacted(column: pa.ChunkedArray) -> pa.DictionaryArray:
+    """`column`, a dictionary-encoded column, over the entries of its dictionary its rows
+    use, in the dictionary's order, so a sorted dictionary stays sorted."""
+    encoded = cast("pa.DictionaryArray", column.unify_dictionaries().combine_chunks())
+    if encoded.null_count:
+        return cast("pa.DictionaryArray", pc.dictionary_encode(_strings(encoded)))
+    codes = encoded.indices.to_numpy(zero_copy_only=False)
+    used = np.zeros(len(encoded.dictionary), dtype=bool)
+    used[codes] = True
+    renumbered = np.cumsum(used) - 1
+    return pa.DictionaryArray.from_arrays(
+        pa.array(renumbered[codes], encoded.indices.type), encoded.dictionary.filter(pa.array(used))
+    )
 
 
 def _sorted_rows(chunks: list[pa.Table]) -> pa.Table:

@@ -57,6 +57,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final, Literal, Protocol, runtime_checkable
 
+from code_index.donor_classes import provenance_exclusions
 from datasets_api.codes_materialise import ExcludedByRegistry, UnSystemUnavailable
 from datasets_api.manifest_models import CountedRefsModel, WarningModel
 from datasets_api.warnings import DATASETS_WARNING_CATALOGUE
@@ -475,42 +476,83 @@ def official_donors_warnings(
     coverage_index: CoverageIndex | None,
     code_index: CodeIndex,
 ) -> tuple[WarningModel, ...]:
-    """`official_donors_read` where a request binding no donor role reads a variable whose
-    rows of some private donors the coverage build left out under the request's dataset's
-    member provenances (`ElectedDataset.provenances`), since
-    the variable counts official finance alone there (`CoverageIndex.withheld_donors`): the
-    frame reads the official donors. The message counts the private donors left out, totals
-    aside. None without a coverage snapshot, or where no request leaves one out."""
-    if coverage_index is None:
-        return ()
-    withheld: set[str] = set()
+    """`official_donors_read` where a request's donor side reads the official donors in place
+    of a party it would otherwise read, since its variable counts official finance alone under
+    the request's dataset's member provenances (`_left_out_donors`). The message counts the
+    private donors left out, totals aside. None where no request leaves one out."""
+    left_out: set[str] = set()
     for request in requests:
-        if request.dataset is None or any(
-            axis_for_role(role) == "origin" for role in request.role_bindings
-        ):
-            continue
-        withheld.update(
-            coverage_index.withheld_donors(
-                request.stat_var.removeprefix(_DCID_REF_PREFIX), request.dataset.provenances
-            )
+        left_out.update(
+            _left_out_donors(request, coverage_index=coverage_index, code_index=code_index)
         )
-    if not withheld:
+    if not left_out:
         return ()
     members = [
         dcid
-        for dcid in withheld
+        for dcid in left_out
         if (party := code_index.parties.get(dcid)) is None or party.kind != "total"
     ]
     _title, detail, severity = DATASETS_WARNING_CATALOGUE["official_donors_read"]
     count = len(members)
-    left_out = (
+    dropped = (
         f" The rows of {count} private {'donor' if count == 1 else 'donors'} were left out."
         if count
         else ""
     )
-    return (
-        WarningModel(code="official_donors_read", severity=severity, message=detail + left_out),
+    return (WarningModel(code="official_donors_read", severity=severity, message=detail + dropped),)
+
+
+def _left_out_donors(
+    request: MaterialisationRequest,
+    *,
+    coverage_index: CoverageIndex | None,
+    code_index: CodeIndex,
+) -> frozenset[str]:
+    """The donors `request`'s donor side would read but for its variable counting official
+    finance alone under its dataset's member provenances
+    (`code_index.donor_classes.provenance_exclusions`).
+
+    A side binding no donor, a containment or a population reads every donor the coverage
+    build left out of the variable (`CoverageIndex.withheld_donors`), within the population's
+    members. A side binding parties reads each excluded one it names, as "ODA from Bloomberg
+    Philanthropies" or a stored "all donors" naming the private donors' total do, and, where
+    it names a total, every donor the coverage build left out, since a total stands for a
+    side read whole. Empty for a request with no elected dataset."""
+    if request.dataset is None:
+        return frozenset()
+    variable = request.stat_var.removeprefix(_DCID_REF_PREFIX)
+    provenances = request.dataset.provenances
+
+    def withheld() -> frozenset[str]:
+        if coverage_index is None:
+            return frozenset()
+        return frozenset(coverage_index.withheld_donors(variable, provenances))
+
+    binding = next(
+        (
+            binding
+            for role, binding in request.role_bindings.items()
+            if axis_for_role(role) == "origin"
+        ),
+        None,
     )
+    if binding is None or isinstance(binding, ContainedIn):
+        return withheld()
+    if isinstance(binding, Among):
+        return withheld() & frozenset(binding.members)
+    exclusions = provenance_exclusions(code_index)
+    excluded = {
+        donor
+        for provenance in provenances
+        if variable in (held := exclusions.get(provenance, {})).get("variables", ())
+        for donor in held["donors"]
+    }
+    named = frozenset(binding) & excluded
+    totals = any(
+        (party := code_index.parties.get(dcid)) is not None and party.kind == "total"
+        for dcid in binding
+    )
+    return named | withheld() if totals else named
 
 
 def withheld_by_registry_warning(

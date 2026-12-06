@@ -8,10 +8,10 @@ Each bound party states its kind and class (`multilaterals.party_facts`) beside 
 The parts resolve through the parsed door over the fixture graph of `tests.scope.test_basis`
 with the International Development Association, Bloomberg Philanthropies, Africa's unallocated
 residual and DAC countries' total beside it, and coverage holding CRS health series from the
-United States, France, IDA and Bloomberg Philanthropies to Kenya, from the United States to
-the residual, Bloomberg Philanthropies' private development finance for health to Kenya, and
-DAC1 series for the United States and DAC countries' total. The coverage view leaves
-Bloomberg Philanthropies' ODA rows out (`code_index.donor_classes`).
+United States, France and IDA to Kenya, from the United States to the residual, Bloomberg
+Philanthropies' private development finance for health to Kenya, and DAC1 series for the
+United States and DAC countries' total. Bloomberg Philanthropies, a private donor, reports no
+ODA, as in the CRS itself.
 """
 
 from __future__ import annotations
@@ -70,7 +70,7 @@ def _coverage(monkeypatch: pytest.MonkeyPatch) -> None:
             *(
                 (dcid, "crs", donor, _KEN, _YEARS)
                 for dcid in basis._CRS_MEMBERS
-                for donor in (_USA, _FRA, _IDA, _BLOOMBERG)
+                for donor in (_USA, _FRA, _IDA)
             ),
             *((dcid, "crs", _USA, _AFRICA_UNALLOCATED, _YEARS) for dcid in basis._CRS_MEMBERS),
             (_PRIVATE_FLOW_MEMBER, "crs", _BLOOMBERG, _KEN, _YEARS),

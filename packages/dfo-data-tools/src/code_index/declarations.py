@@ -1211,10 +1211,11 @@ DAC_RECIPIENT_LIST_DATASETS: tuple[str, ...] = (
 )
 
 # Whole totals read as one population under a phrase. The members cover disjoint classes of party
-# and are published together in one dataset (`code_index.loader._check_whole_totals`). Official
-# plus private providers is 4,578.4m for Ethiopia 2021 (4,267.6m and 310.8m). `All donors` and
-# `every donor` name the same population as `all donors including private`. The first phrase
-# labels it.
+# and are published together in one dataset (`code_index.loader._check_whole_totals`). `All
+# donors` and `every donor` name the same population as `all donors including private`. The
+# first phrase labels it. On an official-finance measure the population reads its official
+# members alone (`search.engine.region.place_roles.official_members`): DAC2a's ODA reads
+# `DACOfficialDonors`.
 WHOLE_TOTAL_SETS: tuple[WholeTotalSet, ...] = (
     WholeTotalSet(
         phrase="all donors including private",

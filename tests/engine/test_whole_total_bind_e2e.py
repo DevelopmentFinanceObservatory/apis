@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import copy
 import dataclasses
+import sys
 from types import MappingProxyType, SimpleNamespace
 from typing import Any, cast
 
@@ -878,6 +879,44 @@ def test_an_alternate_match_states_the_total_its_reading_lists_beside(
             match.spec_id,
             {"total": _OFFICIAL, "total_label": "official donors (DAC)", "whole_of": "official"},
         )
+    ]
+
+
+_BLOOMBERG = "BloombergPhilanthropies"
+
+
+def test_oda_from_a_named_private_foundation_has_no_data_and_says_why(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """ "ODA from Bloomberg Philanthropies to Ethiopia": DAC2a publishes the foundation on
+    its donor side, but ODA counts official finance, so the index drops that publication and
+    the part has no data. It departs `official_donors_read` naming the foundation, though the
+    coverage holds no private donor's rows to leave out."""
+    original = _graph
+
+    def graph(**kwargs: Any) -> FakeGraph:
+        held = original(**kwargs)
+        held._nodes[_BLOOMBERG] = {"label": "Bloomberg Philanthropies", "type": "Organization"}
+        return held
+
+    monkeypatch.setattr(sys.modules[__name__], "_graph", graph)
+    _coverage(monkeypatch, private=False)
+
+    (answer,) = _resolve(
+        {
+            "entities": [_TO_ETHIOPIA, {"role": "from", "text": "Bloomberg Philanthropies"}],
+            "time": "2021",
+            "variable": _VARIABLE,
+        }
+    ).parts
+
+    assert isinstance(answer, NoDataPart), answer
+    assert answer.no_data.reason == "no_observations"
+    match = answer.no_data.flagged_match
+    assert match is not None
+    assert _origin(match) == [_BLOOMBERG]
+    assert [(d.code, d.asked, d.shown) for d in answer.departures] == [
+        ("official_donors_read", "Bloomberg Philanthropies", "OECD DAC2a")
     ]
 
 
@@ -3271,6 +3310,30 @@ def test_a_total_dac2b_publishes_unmarked_binds_as_a_named_party(
         for departure in answer.departures
         if departure.code in ("whole_total_read", "whole_total_unpublished")
     ] == []
+
+
+def test_all_donors_off_oda_keys_its_words_by_the_set_it_reads_alone(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """ "All donors" on DAC2b's other official flows reads the official and private donors'
+    totals, since DAC2b counts no official finance alone, so the question record keys the
+    words by that set's label alone and not by the official donors' label DAC2a reads."""
+    _coverage(monkeypatch)
+    answer = _dac2b_part(
+        monkeypatch,
+        {
+            "entities": [_TO_ETHIOPIA, {"role": "from", "text": "all donors"}],
+            "time": "2020",
+            "variable": "other official flows",
+        },
+        origin=_OFFICIAL,
+        destination=_ETH,
+    )
+
+    assert isinstance(answer.entry, ResubmitIdentityEntry)
+    asked = answer.entry.asked
+    assert asked is not None and asked.question is not None
+    assert asked.question.entity_words == {"all donors including private": "all donors"}
 
 
 def test_the_official_donors_total_departs_official_donors_read_on_oda_alone(

@@ -106,8 +106,8 @@ _EXCLUDED = "DACMultilaterals"
 def test_withheld_rows_leave_out_a_donor_only_on_the_variable_and_provenance_excluding_it() -> None:
     """The rows of a donor that `(variable, provenance)` excludes go, and are reported; the
     donor's rows of another variable, and the rows of a provenance excluding nothing, stay.
-    The coverage view built over the same parts records the donors it left out
-    (`CoverageIndex.withheld_donors`)."""
+    Each key column keeps a sorted dictionary of the values its rows hold. The coverage view
+    built over the same parts records the donors it left out (`CoverageIndex.withheld_donors`)."""
     parts = platform_parts()
     rows = coverage_rows(parts.series, role_map(parts.edges, ROLE_AXES))
     provenances = {
@@ -131,6 +131,12 @@ def test_withheld_rows_leave_out_a_donor_only_on_the_variable_and_provenance_exc
     assert keys(kept) == [key for key in keys(rows) if key != (_TWO_ROLES, _EXCLUDED)]
     assert withheld == exclusions
     assert (untouched, none) == (rows, {})
+    for name in ("variable", "facet_id", "donor", "recipient"):
+        # Each key column's dictionary stays sorted and names only the values its rows hold,
+        # as `coverage_rows` builds them.
+        column = cast("pa.DictionaryArray", kept[name].combine_chunks())
+        held = cast("list[str]", kept[name].to_pylist())
+        assert column.dictionary.to_pylist() == sorted(set(held)), name
 
     view = coverage_index(
         series=parts.series,
