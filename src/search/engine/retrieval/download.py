@@ -359,9 +359,13 @@ def _facet_years(facet: Facet) -> tuple[frozenset[int], frozenset[int]] | None:
     it keeps (`kept_points`), and can have no other. A facet listing none can have every year
     of its kept span (`facet_dates`) and proves the span's ends, its first observation
     and, unless the partial mark moved it (`kept_dates`), its last. Both are
-    empty for a facet with no point, and None when its span has an unknown bound."""
+    empty for a facet with no point, and None when its span has an unknown bound: a bound
+    the facet does not state (`earliest_date`, `latest_date`) is unknown when its listed dates
+    are an incomplete sample, since the sample's first and last need not be the facet's."""
     if facet.obs_count <= 0:
         return frozenset(), frozenset()
+    if not facet.dates_complete and (facet.earliest_date is None or facet.latest_date is None):
+        return None
     if facet.dates and facet.dates_complete:
         held = frozenset(
             year

@@ -332,6 +332,26 @@ def test_an_undated_span_whose_last_date_the_partial_mark_moved_states_no_years(
     assert answer_years(plan, _EMPTY_INDEX, conversion=None, rates=None) is None
 
 
+@pytest.mark.parametrize("stated_end", ["earliest_date", "latest_date"])
+def test_an_incomplete_date_sample_does_not_bound_a_span(stated_end: str) -> None:
+    """Two dates sampled from a facet that states one end leave the other end unknown, so
+    no years are stated even though the sample alone would give 2019 to 2020."""
+    bounds = {"earliest_date": None, "latest_date": None}
+    bounds[stated_end] = "2019" if stated_end == "earliest_date" else "2020"
+    facet = Facet(
+        obs_count=3,
+        facet_id="a",
+        provenance_id=_PROVENANCE,
+        observation_period="P1Y",
+        dates=("2019", "2020"),
+        dates_complete=False,
+        **bounds,
+    )
+    plan = _standard_plan({_PLACE: [facet]})
+
+    assert answer_years(plan, _EMPTY_INDEX, conversion=None, rates=None) is None
+
+
 def test_a_standard_series_with_an_unknown_bound_states_no_years() -> None:
     """A facet whose first date is unknown leaves the years unknown, also beside a facet
     whose dates are known."""
