@@ -9,6 +9,9 @@ refusal (`refusal.Refusal.as_json`) never goes through `VerbResult`.
 `role_keys` and `stat_var_count` are read off the result frame via
 `observed_shape` below. `dropped_key_count` and `right_dropped_key_count` are
 the shape facts a frame cannot state, the keys a verb left out of it.
+`StatVarsSummed` is a fact of the roots a call read, which the verb never
+sees, so `VerbResult` has none: the analysis answer states it beside the
+summary (`datasets_api.doors.analysis.AnalysisReady.stat_vars_summed`).
 
 Every verb declares version "1" until the toolkit's first release.
 """
@@ -27,6 +30,18 @@ if TYPE_CHECKING:
     from collections.abc import Mapping
 
     from dfo_frame_grammar import Frame
+
+
+class StatVarsSummed(BaseModel):
+    """A root a call read summed over its indicators into one time series: the dataset version
+    it summed into and how many indicators with data the sum added (its `sum_variables`
+    step's `summed.count`). A sum covers at least two indicators."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    spec_id: str
+    content_version: str
+    count: int = Field(ge=2)
 
 
 class VerbResult(BaseModel):

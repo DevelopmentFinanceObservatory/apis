@@ -3,6 +3,7 @@ SQLite-backed dataset store, so the runner publishes and writes recipes through 
 
 from __future__ import annotations
 
+import copy
 import dataclasses
 from collections.abc import Mapping
 from datetime import UTC, datetime
@@ -355,3 +356,18 @@ def ref_of(*members: tuple[str, str]) -> dict[str, Any]:
             for spec_id, content_version in members
         ],
     }
+
+
+def strip_rolling_rule(stores: Stores, *, spec_id: str, content_version: str) -> None:
+    """Drop `rule` from `rolling.window_start` in the pair's stored recipe, a growth over a
+    rolling window, so that entry does not parse as a `RollingRef`."""
+    record = stores.recipe_store.read_recipe(spec_id=spec_id, content_version=content_version)
+    assert record is not None
+    recipe = copy.deepcopy(dict(record.body))
+    del recipe["tree"]["op_spec"]["parameters"]["rolling"]["window_start"]["rule"]
+    with stores.store.transaction() as tx:
+        tx.execute(
+            "UPDATE datasets.frame_recipe SET recipe = %s "
+            "WHERE subject_id = %s AND content_version = %s",
+            (recipe, spec_id, content_version),
+        )
