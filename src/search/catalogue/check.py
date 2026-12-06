@@ -73,6 +73,7 @@ DATA_DESCRIBING_DEPARTURES: Final[frozenset[DepartureCode]] = frozenset(
         "group_read_as_members",
         "whole_total_read",
         "whole_total_unpublished",
+        "official_donors_read",
         "direction_inferred",
         "organisation_read_as_party",
         "scope_limited",
@@ -84,7 +85,8 @@ DATA_DESCRIBING_DEPARTURES: Final[frozenset[DepartureCode]] = frozenset(
 """Departures that describe the data the answer shows without changing what
 was asked: the values are modelled, a named group was read as its members, a
 flow side was read as the total its source publishes for its whole population, or as
-every party its source holds there where it publishes no such total, a place named
+every party its source holds there where it publishes no such total, a donor side was read
+as the official donors its source lists, a place named
 without a direction was read in the one direction holding data there, an organisation was
 read as a party to the flow, a check covered only some values, a multilateral agency named
 as a recipient was read as total ODA to it, a question naming no dataset was answered from

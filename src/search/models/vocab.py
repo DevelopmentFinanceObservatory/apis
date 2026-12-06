@@ -125,6 +125,7 @@ DepartureCode = Literal[
     "group_read_as_members",
     "whole_total_read",
     "whole_total_unpublished",
+    "official_donors_read",
     "direction_discarded",
     "organisation_read_as_source",
     "direction_inferred",

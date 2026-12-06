@@ -670,6 +670,7 @@ def measure_id(identity: BaseIdentity) -> str:
             "requested_window": IdentityWindowAll(),
             "facets": None,
             "open_roles": None,
+            "role_classes": None,
         }
     )
     return "measure_" + identity_spec_id(measure).removeprefix("spec_")

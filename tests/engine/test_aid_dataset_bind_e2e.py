@@ -352,6 +352,8 @@ def _plain_aid_identity() -> dict:
 
 
 _E = "education aid"
+# The classes a ranking over the CRS's ODA donors restricts the donor side to.
+_OFFICIAL_DONORS = {"role_classes": {"origin": ["official"]}}
 
 
 def _assert_imputed_part(spec: Spec) -> None:
@@ -375,17 +377,19 @@ def _assert_imputed_part(spec: Spec) -> None:
 
 
 @pytest.mark.parametrize(
-    ("query", "variable", "member_count", "open_roles"),
+    ("query", "variable", "member_count", "ranked"),
     [
-        ("top donors of education aid to Kenya", _E, CRS_MEMBER_COUNT, ["origin"]),
-        (f"{_E} to Kenya", _E, CRS_MEMBER_COUNT, None),
-        ("total aid to Kenya", "aid", _PLAIN_AID_MEMBER_COUNT, None),
-        ("top 5 donantes de ayuda a Kenia", "aid", _PLAIN_AID_MEMBER_COUNT, ["origin"]),
+        ("top donors of education aid to Kenya", _E, CRS_MEMBER_COUNT, True),
+        (f"{_E} to Kenya", _E, CRS_MEMBER_COUNT, False),
+        ("total aid to Kenya", "aid", _PLAIN_AID_MEMBER_COUNT, False),
+        ("top 5 donantes de ayuda a Kenia", "aid", _PLAIN_AID_MEMBER_COUNT, True),
     ],
 )
 def test_a_question_naming_no_dataset_answers_the_crs(
-    query: str, variable: str, member_count: int, open_roles: list[str] | None
+    query: str, variable: str, member_count: int, ranked: bool
 ):
+    """A question naming no dataset answers the CRS. A ranking runs over the donors, and
+    on the CRS's ODA flows that side stays open, restricted to official donors."""
     response, llm = _resolve(query, variable)
 
     (spec,) = _specs(response)
@@ -399,9 +403,9 @@ def test_a_question_naming_no_dataset_answers_the_crs(
     assert AID_TYPE not in _bound(spec)
     assert "source" not in _bound(spec)
     plain = education_aid_identity() if variable == _E else _plain_aid_identity()
-    if open_roles is not None:
-        plain["open_roles"] = open_roles
-    assert spec.definition.identity.open_roles == open_roles
+    if ranked:
+        plain.update({"open_roles": ["origin"], **_OFFICIAL_DONORS})
+    assert spec.definition.identity.open_roles == (["origin"] if ranked else None)
     assert spec.spec_id == _spec_id(plain)
 
 
@@ -425,13 +429,19 @@ def test_a_recipient_total_on_a_crs_only_shape_is_counted_on_the_crs_convention(
 
 
 def test_a_ranked_education_aid_question_asks_every_donor_and_keeps_its_operation():
-    """The rank runs over donors, so the part leaves the donor open. The CRS declares the
-    donor, and the identity states it beside the plain CRS one."""
+    """The rank runs over donors, so the part leaves the donor open. Education aid on the
+    CRS counts ODA flows alone, so the side is restricted to official donors, and says so.
+    The identity states the open role and the class beside the plain CRS one."""
     response, _llm = _resolve("top donors of education aid to Kenya", "education aid")
 
     (spec,) = _specs(response)
-    assert spec.definition.identity.open_roles == ["origin"]
-    assert spec.spec_id == _spec_id({**education_aid_identity(), "open_roles": ["origin"]})
+    identity = spec.definition.identity
+    assert identity.open_roles == ["origin"]
+    assert "origin" not in identity.entities
+    assert spec.spec_id == _spec_id(
+        {**education_aid_identity(), "open_roles": ["origin"], **_OFFICIAL_DONORS}
+    )
+    assert [d.code for d in response.parts[0].departures].count("official_donors_read") == 1
     assert spec.spec_id != EDUCATION_AID_SPEC_ID
     assert response.parts[0].operations == [
         Operation(verb="rank", phrase="top donors", over="origin")

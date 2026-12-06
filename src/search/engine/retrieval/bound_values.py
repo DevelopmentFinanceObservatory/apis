@@ -1522,6 +1522,7 @@ def mint_sibling_identity(
     measure_axis_names = {axis.axis for axis in axes}
     base = elected.model_dump(exclude_none=True)
     base.pop("open_roles", None)
+    base.pop("role_classes", None)
     sibling_slots = [slot for slot in base["slots"] if slot["property"] not in measure_axis_names]
     if shape is not None:
         carried_slots = {slot["property"]: slot for slot in sibling_slots}

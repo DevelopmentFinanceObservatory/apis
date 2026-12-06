@@ -1146,16 +1146,24 @@ def marked_datasets(parties: Iterable[PartyRow]) -> frozenset[str]:
 class WholeTotalSet:
     """Whole totals read as one population under a phrase.
 
-    `phrase` is the query wording that names the union (`all donors including private`), `axis` the
-    flow axis it stands on, and `members` the dcids of the whole totals it joins, which
+    `phrase` is the query wording that names the population (`all donors including private`),
+    `axis` the flow axis it stands on, and `members` the dcids of the whole totals it joins, which
     are each marked in at least one dataset where all are marked
     (`marked_datasets`), and cover disjoint classes there, so their sum counts no
-    party twice (`code_index.loader._check_whole_totals`).
+    party twice (`code_index.loader._check_whole_totals`). A set of one member names that
+    total under the phrase (`all donors` names `DACOfficialDonors`); a set of two or more is a
+    union (`is_union`).
     """
 
     phrase: str
     axis: RoleAxis
     members: tuple[str, ...]
+
+    @property
+    def is_union(self) -> bool:
+        """Whether the set joins two or more totals, which a side binds as one population
+        labelled by the phrase. A set of one member binds its total as the total itself."""
+        return len(self.members) > 1
 
 
 NATIONAL_CURRENCY_ROLES = ("observationAbout", "origin", "destination")

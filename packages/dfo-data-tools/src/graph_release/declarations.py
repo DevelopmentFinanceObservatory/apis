@@ -82,6 +82,7 @@ _MODULE_TABLES: Final[tuple[tuple[ModuleType, str], ...]] = (
     (scope_conventions, "DONOR_ORGANISATIONS"),
     (scope_conventions, "INCLUSIVE_SOURCES"),
     (scope_conventions, "MEASURE_BASIS_CONVENTIONS"),
+    (scope_conventions, "OFFICIAL_DONOR_MEASURES"),
     (scope_conventions, "OPTION_LABELS"),
     (scope_conventions, "PROVIDER_CONVENTIONS"),
     (scope_conventions, "PROVIDER_SCOPE_RULES"),

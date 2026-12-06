@@ -12,6 +12,7 @@ from collections.abc import Iterator
 from typing import get_args
 
 import pytest
+from pydantic import ValidationError
 
 from search.engine.retrieval.bound_values import canonicalise_identity
 from search.engine.spec_id import identity_spec_id, mint_identity
@@ -20,6 +21,7 @@ from search.models import (
     EntitiesBinding,
     Entry,
     ScopeReasonCode,
+    SideBinding,
 )
 from search.scope.compile import Compiled, Refusal, compile
 from search.scope.edits import ScopeTableError, apply_binding
@@ -395,3 +397,41 @@ def test_an_entities_edit_refuses_to_empty_a_role():
             EntitiesBinding(role="destination", add=[]),
             [EntitiesBinding(role="destination", add=[RESIDUAL])],
         )
+
+
+_OFFICIAL_SIDE: BaseIdentity = BASE.model_copy(
+    update={
+        "entities": {"destination": BASE.entities["destination"]},
+        "open_roles": ["origin"],
+        "role_classes": {"origin": ["official"]},
+    }
+)
+
+
+@pytest.mark.parametrize(
+    ("refs", "entities", "open_roles"),
+    [
+        pytest.param(["country/USA"], {"origin": ["country/USA"]}, None, id="named"),
+        pytest.param([], {}, ["origin"], id="opened-again"),
+    ],
+)
+def test_a_side_edit_drops_the_classes_the_side_was_restricted_to(
+    refs: list[str], entities: dict[str, list[str]], open_roles: list[str] | None
+):
+    """A side option sets the donor side to what it names, so the official restriction an
+    opened ODA donor side carried goes with it: the named side reads the donor named, and
+    the side opened again reads every donor."""
+    edited = apply_binding(_OFFICIAL_SIDE, SideBinding(role="origin", refs=refs), [])
+
+    assert edited.role_classes is None
+    assert edited.open_roles == open_roles
+    assert {k: v for k, v in edited.entities.items() if k == "origin"} == entities
+
+
+def test_a_role_class_on_a_side_neither_open_nor_bound_refuses():
+    """`role_classes` restricts a side, so it names a role that is open or bound."""
+    document = _OFFICIAL_SIDE.model_dump(exclude_none=True)
+    document["open_roles"] = []
+
+    with pytest.raises(ValidationError, match="neither open nor bound"):
+        BaseIdentity.model_validate(document)

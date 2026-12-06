@@ -886,3 +886,31 @@ BASIS_MEASURES: tuple[BasisMeasure, ...] = (
 # instrument and the modality. A part restricted on one is counted as a sector part is. The
 # code index has no channel system, so no channel code restricts a part.
 BASIS_RESTRICTIONS: tuple[str, ...] = ("crsTypeOfFinance", "crsCooperationModality")
+
+
+@dataclass(frozen=True)
+class OfficialDonorMeasure:
+    """A dataset whose open donor side Search reads as its official donors on the measures
+    that count official finance alone. `flow_system` is the code system that says which flow
+    a binding reads and `flows` the codes of that system that count as ODA, both `None` and
+    empty for a dataset each of whose measures is ODA."""
+
+    dataset: str
+    flow_system: str | None = None
+    flows: tuple[str, ...] = ()
+
+
+# The datasets that list private donors beside official ones on their donor side, and the
+# measures on which those private donors fall outside the answer. ODA is official finance:
+# every DAC2a aid type is an ODA line, and the CRS's ODA flows are type of flow 10 and the
+# private sector instruments (flow 60) the grant-equivalent basis counts beside it. A CRS
+# binding of any other flow, such as private development finance (flow 30), keeps the side
+# open.
+OFFICIAL_DONOR_MEASURES: tuple[OfficialDonorMeasure, ...] = (
+    OfficialDonorMeasure(dataset=DAC2A),
+    OfficialDonorMeasure(
+        dataset=CRS,
+        flow_system=ODA_FLOW_SYSTEM,
+        flows=(ODA_FLOW, CRS_FLOW_PRIVATE_SECTOR_INSTRUMENTS),
+    ),
+)

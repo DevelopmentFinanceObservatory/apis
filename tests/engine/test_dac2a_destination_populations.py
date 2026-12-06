@@ -37,7 +37,8 @@ from search.engine.region import (
     scope_decision,
 )
 from search.engine.region.state import ResolveState
-from search.engine.retrieval import role_resolve
+from search.engine.retrieval import retrieve, role_resolve
+from search.engine.retrieval.official_donors import official_parties
 from search.models import (
     BaseIdentity,
     ChoiceOrigin,
@@ -899,8 +900,8 @@ def test_an_inclusive_answer_lists_the_parties_its_role_axis_fact_counts(
     _patched_coverage(monkeypatch, _IMPUTED_ONLY)
     served_parties = scope_composite._served_parties
 
-    def reaching_a_total(served: Any, coverage: Any) -> Any:
-        held = served_parties(served, coverage)
+    def reaching_a_total(served: Any, coverage: Any, index: Any) -> Any:
+        held = served_parties(served, coverage, index)
         return {**held, "recipient": held["recipient"] | {_ALL_RECIPIENTS}}
 
     monkeypatch.setattr(scope_composite, "_served_parties", reaching_a_total)
@@ -988,13 +989,15 @@ def test_a_fresh_answer_naming_no_destination_states_the_scope_of_its_own_identi
     total, and that read never changes the part's identity or the scope decided on it: the
     answer and its scope's base name no destination, and France's part keeps its provider
     switch to total ODA, contributions included. The one read names the population's
-    total, `DACDevelopingCountries`, and the composite identity names none."""
+    total, `DACDevelopingCountries`, and the composite identity names none. The ranking
+    opens the donor side on ODA, so its read discovers the donors within the official ones
+    (`role_classes`)."""
     _patched_coverage(monkeypatch, held)
     recorded = _table_reads(monkeypatch)
 
     part = _resolve_fresh(scenario, held=held)
 
-    assert recorded == [_TableRead("answer", False, (_DEVELOPING,))]
+    assert recorded == [_TableRead("answer", scenario == "D2-ranking", (_DEVELOPING,))]
     identity = part.spec.definition.identity
     assert "destination" not in identity.entities
     assert (identity.facets or {}).get("provenance") == IdentityBindingValue(ref=_BILATERAL)
@@ -1605,4 +1608,36 @@ def test_a_plain_switch_to_total_oda_on_the_developing_countries_composite_still
     assert (refused.value.code, refused.value.pointer) == (
         "requested_option_unavailable",
         "/input/entries/0/scope_entries/0",
+    )
+
+
+def test_a_resubmit_reads_the_donor_classes_its_identity_restricts_and_refuses_unserved_ones(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The ranking's identity restricts its open donor side to official donors, so its
+    resubmit reads that side within them, as the fresh answer did. A class the dataset does
+    not serve on the side refuses before any read."""
+    _patched_coverage(monkeypatch, _AT_TOTAL_NET)
+    fresh = _resolve_fresh("D2-ranking", held=_AT_TOTAL_NET)
+    identity = fresh.spec.definition.identity
+    assert identity.role_classes == {"origin": ["official"]}
+    origins: list[frozenset[str] | None] = []
+    resolve = role_resolve.graph_confirm_resolve
+
+    def spy(*args: Any, **kwargs: Any) -> Any:
+        origins.append((kwargs.get("within") or {}).get("origin"))
+        return resolve(*args, **kwargs)
+
+    monkeypatch.setattr(retrieve, "graph_confirm_resolve", spy)
+
+    again = _resolve_resubmit(identity, held=_AT_TOTAL_NET)
+
+    assert again.spec.spec_id == fresh.spec.spec_id
+    assert origins == [frozenset(official_parties((_DAC2A,)))]
+    unserved = identity.model_copy(update={"role_classes": {"origin": ["sovereign"]}})
+    with pytest.raises(EngineInputError) as refused:
+        _resolve_resubmit(unserved, held=_AT_TOTAL_NET)
+    assert (refused.value.code, refused.value.pointer) == (
+        "request_invalid",
+        "/input/entries/0/identity/role_classes/origin",
     )

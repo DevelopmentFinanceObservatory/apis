@@ -25,6 +25,7 @@ from search.engine.region.resubmit_request import pinned_provenance_scope
 from search.engine.region.result import RegionResult
 from search.engine.region.state import EngineOptions
 from search.engine.region.un_system import with_un_unavailable_warning
+from search.engine.retrieval.official_donors import posted_class_within
 from search.engine.spec_id import identity_spec_id
 from search.models import BaseIdentity, ResubmitIdentityPayload
 from search.scope.composite import CompositeMint, served_components
@@ -131,6 +132,8 @@ def resolve_spec_resubmit(
     """
     check_described_arm(inp.identity.shape, pointer="/input/identity/shape")
     check_not_composite(inp.identity, pointer="/input/identity/facets/provenance")
+    # A class the dataset does not serve refuses before any read counts the side.
+    posted_class_within(inp.identity)
     _options = options if options is not None else EngineOptions()
     # Built before the identity's provenance pin narrows the catalogue.
     mint = (

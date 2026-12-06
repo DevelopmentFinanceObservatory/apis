@@ -511,7 +511,7 @@ def _materialise_alt_shapes(
                     open_axes=read_at.roles.open_axes,
                     coverage=coverage,
                     facet_batch=facet_batch,
-                    within=read_binding.within,
+                    within=read_binding.within_at(read_at),
                 )
 
             reads = ElectedReads(

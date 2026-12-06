@@ -1210,27 +1210,23 @@ DAC_RECIPIENT_LIST_DATASETS: tuple[str, ...] = (
     _ONE_CLIMATE_FINANCE,
 )
 
-# Whole totals read as one population under a phrase. The members cover disjoint classes of party
-# and are published together in one dataset (`code_index.loader._check_whole_totals`). Official
-# plus private providers is 4,578.4m for Ethiopia 2021 (4,267.6m and 310.8m). `All donors` and
-# `every donor` name the same population as `all donors including private`. The first phrase
-# labels it.
+# Whole totals read as one population under a phrase. A set of two or more members is a union:
+# the members cover disjoint classes of party and are published together in one dataset
+# (`code_index.loader._check_whole_totals`). Official plus private providers is 4,578.4m for
+# Ethiopia 2021 (4,267.6m and 310.8m). A set of one member names that total under the phrase.
+# ODA is official finance, so `all donors` and `every donor` name the official providers' total,
+# the population the OECD's "Official Donors, Total" and the World Bank's net ODA received
+# count, and the total a donor side the request leaves unnamed reads
+# (`search.engine.region.place_roles.whole_total_candidates`). Private donors join only where
+# the request asks for them: `all donors including private`, or `private donors` by name.
 WHOLE_TOTAL_SETS: tuple[WholeTotalSet, ...] = (
     WholeTotalSet(
         phrase="all donors including private",
         axis="origin",
         members=("DACOfficialDonors", "DACPrivateDonors"),
     ),
-    WholeTotalSet(
-        phrase="all donors",
-        axis="origin",
-        members=("DACOfficialDonors", "DACPrivateDonors"),
-    ),
-    WholeTotalSet(
-        phrase="every donor",
-        axis="origin",
-        members=("DACOfficialDonors", "DACPrivateDonors"),
-    ),
+    WholeTotalSet(phrase="all donors", axis="origin", members=("DACOfficialDonors",)),
+    WholeTotalSet(phrase="every donor", axis="origin", members=("DACOfficialDonors",)),
 )
 
 

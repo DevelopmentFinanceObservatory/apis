@@ -194,7 +194,9 @@ def test_a_composite_candidate_listing_no_member_drops_the_defaulted_scope_warni
     state = SimpleNamespace(
         opposite_labels=lambda dcids: list(dcids),
         mat_result=mat,
-        place=SimpleNamespace(roles=SimpleNamespace(roles={}, unnamed_wholes=frozenset())),
+        place=SimpleNamespace(
+            roles=SimpleNamespace(roles={}, unnamed_wholes=frozenset(), stated_axes=frozenset())
+        ),
         warnings=[warning],
     )
     entry = SimpleNamespace(

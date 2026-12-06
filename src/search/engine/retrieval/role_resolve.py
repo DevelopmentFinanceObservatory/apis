@@ -574,6 +574,10 @@ def _confirm_role_bearing(
             destination_result.also_defaulted_axis = companion_open_axis
         return destination_result
 
+    if not origin_dcids and "origin" in names and (members := within.get("origin")) is not None:
+        # An open origin restricted to members (a donor side read as its official donors)
+        # reads them alone, one group per provider as an open origin does.
+        origin_dcids = sorted(members)
     coverage_index = coverage_snapshot.index
     bound_roles: BoundRoles = {}
     if subject_dcids:
@@ -1117,6 +1121,8 @@ def graph_confirm_resolve(
         open_origin_dcids = coverage_index.open_axis(
             variables=surviving_svs, axis="donor", bound={"recipient": frozenset(subject_dcids)}
         )
+        if (members := (within or {}).get("origin")) is not None:
+            open_origin_dcids &= members
 
     # No member confirmed, or none has a point in the years the request judges by
     # (`read_plan.misses_judged_years`). Data the members have at the place in other years

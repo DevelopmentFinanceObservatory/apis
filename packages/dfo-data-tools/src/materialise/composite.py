@@ -69,6 +69,7 @@ from code_index.members import (
     index_family,
     pinned_refs,
 )
+from code_index.role_classes import role_class_members
 from code_index.types import ComponentRecipe, ComponentRole, CompositeDeclaration, PartyRow
 from dfo_platform.columns import PROVENANCE_COLUMN
 from dfo_platform.roles import role_key_axis
@@ -176,10 +177,15 @@ def family_variables(index: CodeIndex, identity: Mapping[str, object]) -> list[s
     return [row.dcid for row in family.rows]
 
 
-def bound_roles(identity: Mapping[str, object]) -> BoundRoles:
+def bound_roles(identity: Mapping[str, object], *, index: CodeIndex) -> BoundRoles:
     """The places `identity` binds on each coverage role, every entities key read by the
     coverage role of the flow axis it names (`role_key_axis`, `AXIS_COVERAGE_ROLES`), as
-    `code_index.composites` binds a component's destinations."""
+    `code_index.composites` binds a component's destinations. A side `identity`'s
+    `role_classes` restrict reads the parties of those classes the elected dataset
+    publishes there (`code_index.role_classes.role_class_members`), as the mint reads it:
+    all of them where the side is open, the places named among them where it is bound.
+    Raises `code_index.role_classes.RoleClassUnserved` for a class the dataset does not
+    serve on the side."""
     entities = cast("Mapping[str, Sequence[str]]", identity.get("entities") or {})
     bound: dict[Role, frozenset[str]] = {}
     for key, dcids in entities.items():
@@ -187,6 +193,21 @@ def bound_roles(identity: Mapping[str, object]) -> BoundRoles:
         if axis is not None and dcids:
             role = AXIS_COVERAGE_ROLES[axis]
             bound[role] = bound.get(role, frozenset()) | frozenset(dcids)
+    role_classes = cast("Mapping[str, Sequence[str]]", identity.get("role_classes") or {})
+    if not role_classes:
+        return bound
+    try:
+        family = index_family(index, identity_family_query(index, identity))
+    except SourceNotInFamily:
+        family = None
+    if family is None or family.provenance is None:
+        # No dataset is elected, so no row is read on any side.
+        return bound
+    members = role_class_members(index, role_classes, dataset=family.provenance)
+    for axis, parties in members.items():
+        role = AXIS_COVERAGE_ROLES[axis]
+        held = bound.get(role)
+        bound[role] = frozenset(parties) if held is None else held & frozenset(parties)
     return bound
 
 
@@ -213,7 +234,9 @@ def held_years(
     if not variables:
         return frozenset()
     return coverage.years_held(
-        variables=variables, bound=bound_roles(identity), include=window_include(identity)
+        variables=variables,
+        bound=bound_roles(identity, index=index),
+        include=window_include(identity),
     )
 
 

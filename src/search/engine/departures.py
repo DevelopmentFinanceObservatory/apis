@@ -50,6 +50,7 @@ from code_index.scope_conventions import destination_side
 from code_index.shared import get_index
 from dfo_platform.roles import role_key_axis
 from search.engine.retrieval.bound_values import identity_dataset
+from search.engine.retrieval.official_donors import official_donor_role, official_parties
 from search.heading.departure_fact import (
     DepartureFact,
     PartyReason,
@@ -350,7 +351,9 @@ def spec_departure_facts(
     flow role a group read as members names the residuals the role binds beside them, and
     those its total counts that the role leaves out and the served dataset publishes on
     that role. Its size counts the members alone. A group read as its total
-    departs nothing. A side read whole (`EntityGroup.whole_of`) departs as
+    departs nothing. A donor side bound to its dataset's official donors departs
+    `official_donors_read` (`official_donors_fact`) in place of a group read as members, and
+    none of its donors departs `entity_unavailable`. A side read whole (`EntityGroup.whole_of`) departs as
     `whole_total_read`, which names the population and the way back to its members, in the
     question's words where the part's door asks for members in them (`members_in_words`),
     and states that nothing was named on it where the request named nothing on the side: a
@@ -381,7 +384,14 @@ def spec_departure_facts(
     if spec is None:
         return facts
     words = entity_words if entity_words is not None else NO_ENTITY_WORDS
-    facts.extend(_unavailable_entity_facts(spec, entity_words=words))
+    # An official donor side stands for the side asked in full, as an open side does, so
+    # the donors it binds with no values depart nothing.
+    official = official_donors_fact(spec)
+    facts.extend(
+        fact
+        for fact in _unavailable_entity_facts(spec, entity_words=words)
+        if official is None or fact.binding_ref != official.binding_ref
+    )
     if left_out := member_unavailable_fact(spec):
         facts.append(left_out)
     facts.extend(year_facts)
@@ -390,7 +400,11 @@ def spec_departure_facts(
     facts.extend(_codes_summed_facts(spec))
     if modelled := _modelled_fact(spec):
         facts.append(modelled)
+    if official is not None:
+        facts.append(official)
     for role, group in (spec.resolved.entity_groups or {}).items():
+        if official is not None and role_ref(role) == official.binding_ref:
+            continue
         if group.whole_of:
             facts.append(
                 _whole_total_fact(
@@ -1078,6 +1092,43 @@ def _scope_window_facts(spec: Spec) -> list[DepartureFact]:
             )
         )
     return facts
+
+
+def official_donors_fact(spec: Spec) -> DepartureFact | None:
+    """`official_donors_read` where `spec`'s identity restricts its donor side to official
+    donors (`official_donors.official_donor_role`), as Search does for a donor side asked for
+    in full on ODA, on a dataset that lists donors of another class beside them. The fact
+    follows from the identity, so a resubmit states it too. `shown` names the dataset,
+    `group_size` counts the official donors it lists (`official_donors.official_parties`),
+    and `whole_of` is the other classes of donor the dataset lists there, which the answer
+    leaves out."""
+    identity = spec.definition.identity
+    found = official_donor_role(identity)
+    if found is None:
+        return None
+    key, tables = found
+    index = get_index()
+    others = {
+        cls
+        for table in tables
+        for cls in index.side_classes.get(("origin", table), ())
+        if cls != "official"
+    }
+    if not others:
+        return None
+    dataset = identity_dataset(identity)
+    shown = next(
+        (source.label for source in spec.resolved.trace.resolved_sources if source.ref == dataset),
+        index.datasets[tables[0]].label if tables[0] in index.datasets else dataset,
+    )
+    return DepartureFact(
+        code="official_donors_read",
+        binding_ref=role_ref(key),
+        shown=shown,
+        over="origin",
+        group_size=len(official_parties(tables)),
+        whole_of=tuple(sorted(others)),
+    )
 
 
 def _core_contribution_facts(spec: Spec) -> list[DepartureFact]:

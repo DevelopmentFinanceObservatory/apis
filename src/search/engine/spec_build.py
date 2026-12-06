@@ -1364,6 +1364,7 @@ def answer_identity(
     *,
     identity_entities: list[Entity] | None,
     open_roles: Collection[RoleAxis],
+    role_classes: Mapping[RoleAxis, Collection[str]] | None = None,
     requested_window: RequestedWindow | None,
     facet_bindings: dict[str, IdentityFacetBinding] | None,
     facets: dict[str, ResolvedFacet] | None,
@@ -1396,6 +1397,7 @@ def answer_identity(
         slots,
         entities=hashed_entities,
         open_roles=open_roles,
+        role_classes=role_classes,
         requested_window=requested_window,
         explicit_facets=facet_bindings,
     )
@@ -1456,6 +1458,7 @@ def build_spec(
     requested_window: RequestedWindow | None = None,
     identity_entities: list[Entity] | None = None,
     open_roles: Collection[RoleAxis],
+    role_classes: Mapping[RoleAxis, Collection[str]] | None = None,
     inapplicable_slots: list[str] | None = None,
     unresolved_slots: list[str] | None = None,
     rendered_sentence: str | None = None,
@@ -1539,6 +1542,9 @@ def build_spec(
             identity when displayed entities collapse origin and destination.
         open_roles: The flow axes the identity asks for member by member, none bound by
             the hashed entities.
+        role_classes: The party classes each open role reads alone
+            (`place_roles.PlaceRoles.open_role_classes`), stated as the identity's
+            `role_classes`.
         named_groups: The groups the request named. A role whose identity entities are
             exactly one group's members includes that group on
             ``ResolvedSpec.entity_groups`` (`role_entity_groups`), and every group a role
@@ -1601,6 +1607,7 @@ def build_spec(
             entities,
             identity_entities=identity_entities,
             open_roles=open_roles,
+            role_classes=role_classes,
             requested_window=requested_window,
             facet_bindings=facet_bindings,
             facets=facets,

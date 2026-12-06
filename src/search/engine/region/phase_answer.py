@@ -451,7 +451,7 @@ def _install_filtered_answer(
             members=stated_scope_members(mat_result, filtered.plan),
             boundary_roles=state.place.roles.roles,
             label_of=state.opposite_labels,
-            unnamed_wholes=state.place.roles.unnamed_wholes,
+            unnamed_wholes=state.place.roles.stated_axes,
         )
 
 
@@ -931,6 +931,7 @@ def _decide_answer_scope(
         state.entity_objects,
         identity_entities=state.identity_entities,
         open_roles=mat_result.open_axes,
+        role_classes=state.place.roles.open_role_classes,
         requested_window=requested_window_from_date_request(state.date_request),
         facet_bindings=setup.facet_bindings,
         facets=state.answer_facets,
@@ -1264,6 +1265,7 @@ def _build_definite_spec(
         requested_window=requested_window_from_date_request(state.date_request),
         identity_entities=state.identity_entities,
         open_roles=mat_result.open_axes,
+        role_classes=state.place.roles.open_role_classes,
         inapplicable_slots=state.inapplicable_slots,
         unresolved_slots=state.unresolved_slots,
         # Use qualifier bindings after election vetting and repair.

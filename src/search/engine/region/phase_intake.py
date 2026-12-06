@@ -614,8 +614,11 @@ def _prune_shapes_by_listing(
     the shape's declared datasets include there, totals aside (`whole_totals.side_classes`), are
     a subset of the ones the population's markers cover (`WholeMarker.covers`). An open side
     lists every party in its dataset, and a Spec states no class it leaves out, so
-    `"official donors"` asked member by member lists on no CRS shape, where private providers
-    stand beside official ones. A total of the bilateral destinations ("developing countries",
+    `"all donors including private"` asked member by member lists on no DAC2a shape, where a
+    residual provider stands beside official and private ones. A population of official
+    donors alone (`"official donors"`, `"all donors"`) lists on every shape whose datasets
+    list official donors, since the side reads those alone
+    (`PlaceAssignment.role_classes`). A total of the bilateral destinations ("developing countries",
     `scope_conventions.bilateral_side_total`) covers no class: it lists on a shape whose datasets
     list the bilateral destinations alone (`scope_conventions.lists_bilateral_destinations`), the
     CRS, which has the DAC's recipient list, and DAC2a, whose bilateral composite reads that
@@ -651,6 +654,9 @@ def _prune_shapes_by_listing(
             lists = lists_bilateral_destinations(datasets, total_kept=total_kept)
             return set() if lists else None
         classes = side_classes(state.whole_listed[name], datasets=datasets)
+        if covered[name] == {"official"} and "official" in classes:
+            # The side reads the datasets' official donors alone (`role_classes`).
+            return set()
         return set(classes) - covered[name] if classes else None
 
     def fails(classes: set[PartyClass] | None) -> bool:

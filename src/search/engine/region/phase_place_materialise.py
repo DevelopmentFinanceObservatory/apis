@@ -161,6 +161,7 @@ from search.engine.region.place_roles import (
     first_spellings,
     holds_whole_total,
     names_a_place,
+    official_side,
     placed_roles,
     request_named_groups,
     undirected_place_name,
@@ -1877,7 +1878,9 @@ def _judged_assignment(
     offers on a side they leave unnamed (`place_roles.whole_total_candidates`) whose indicators
     those bindings, named and in canonical form under that total's role keys, stand
     (`candidates._served_alternate`, `place_roles.holds_whole_total`), else its places as
-    bound (`state.alternate_place_roles`). A breakdown copy's bindings keep the elected
+    bound (`state.alternate_place_roles`), with a donor side they leave open restricted to
+    official donors where those bindings read official finance alone, as the elected
+    shape's is (`place_roles.official_side`). A breakdown copy's bindings keep the elected
     shape's sampled claims, which select no statistical variables until the walk confirms them."""
     placed = state.alternate_place_roles[index]
     for whole in whole_total_candidates(state, state.capped_shapes[index], placed):
@@ -1888,7 +1891,8 @@ def _judged_assignment(
         pinned = canonical_pin_bindings(served_shape, served_bindings, whole.role_keys)
         if holds_whole_total(state, served_shape, whole, without_sampled_claims(pinned)):
             return whole
-    return placed
+    official = official_side(state, shape, placed, bindings)
+    return placed if official is None else official
 
 
 def _start_alternate_walks(
@@ -2461,7 +2465,7 @@ def _elected_read(
             open_axes=read_at.roles.open_axes,
             coverage=state.coverage,
             facet_batch=facet_batch,
-            within=read_binding.within,
+            within=read_binding.within_at(read_at),
         )
 
     reads = ElectedReads(
@@ -3266,7 +3270,7 @@ async def _phase_materialise(state: ResolveState) -> RegionResult | None:
         boundary_roles=state.place.roles.roles,
         label_of=state.opposite_labels,
         warnings=state.warnings,
-        unnamed_wholes=state.place.roles.unnamed_wholes,
+        unnamed_wholes=state.place.roles.stated_axes,
     )
     # A discovered scope exceeding its year limit is unsupported. Handle it before data checks.
     if isinstance(outcome, UnsupportedMaterialise):

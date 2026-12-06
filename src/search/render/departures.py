@@ -655,6 +655,26 @@ def _whole_total_unpublished(
     )
 
 
+def _official_donors_read(fact: DepartureFact, _family: FlowFamily | None, shows_data: bool) -> str:
+    """A donor side restricted to the official donors its dataset (`DepartureFact.shown`) lists,
+    `group_size` of them: the classes of donor it lists beside them (`DepartureFact.whole_of`)
+    are outside the answer, and a request naming all donors including private keeps private
+    donors. A no-data part states this for its closest match with data
+    (`only_alternate_has_data`)."""
+    if fact.shown is None or fact.group_size is None:
+        raise ValueError("official_donors_read needs the dataset and the donor count")
+    subject = "This" if shows_data else "The closest match"
+    lead = f"{subject} shows the {fact.group_size} official donors {fact.shown} lists."
+    grouped = "the donors it reports only as a group"
+    if "private" not in fact.whole_of:
+        return f"{lead} {grouped[0].upper()}{grouped[1:]} are outside it."
+    also = f", and so are {grouped}" if "residual" in fact.whole_of else ""
+    return (
+        f"{lead} Private donors are outside it{also}. To include private donors, ask for all "
+        "donors including private."
+    )
+
+
 def _direction_discarded(fact: DepartureFact, _family: FlowFamily | None, shows_data: bool) -> str:
     if fact.over is None:
         raise ValueError("direction_discarded needs the flow axis the place was named on")
@@ -800,6 +820,7 @@ _TEXT_BY_CODE: Final[Mapping[DepartureCode, _TextWriter]] = MappingProxyType(
         "group_read_as_members": _group_read_as_members,
         "whole_total_read": _whole_total_read,
         "whole_total_unpublished": _whole_total_unpublished,
+        "official_donors_read": _official_donors_read,
         "direction_discarded": _direction_discarded,
         "organisation_read_as_source": _organisation_read_as_source,
         "direction_inferred": _direction_inferred,

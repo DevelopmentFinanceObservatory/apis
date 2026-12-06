@@ -36,6 +36,7 @@ from search.models import (
     SlotBinding,
     YearSpan,
 )
+from search.models.identity import without_role_classes
 
 BindingKind = Literal["slot", "entities", "shape", "provider", "side"]
 IdentityMember = Literal["slots", "entities", "shape", "facets", "requested_window"]
@@ -167,7 +168,8 @@ def _edit_side(
     """Set the option's role to the parties it names, or, for an option summing the side
     over its members, state the side open (`open_roles`): a role neither named nor open
     reads the dataset's default for the side, which a containing total may bind
-    (`whole_totals.with_containing_total`)."""
+    (`whole_totals.with_containing_total`). The side the option sets reads every party it
+    names or holds, so the classes the identity restricted it to (`role_classes`) go."""
     assert isinstance(binding, SideBinding)
     entities = {key: dcids for key, dcids in identity.entities.items() if key != binding.role}
     axis = role_key_axis(binding.role)
@@ -177,7 +179,11 @@ def _edit_side(
     elif axis is not None:
         open_roles = sorted({*open_roles, axis})
     return identity.model_copy(
-        update={"entities": dict(sorted(entities.items())), "open_roles": open_roles or None}
+        update={
+            "entities": dict(sorted(entities.items())),
+            "open_roles": open_roles or None,
+            "role_classes": without_role_classes(identity.role_classes, axis),
+        }
     )
 
 
@@ -228,6 +234,7 @@ def spanning_destinations(held: BaseIdentity, edited: BaseIdentity) -> BaseIdent
         update={
             "entities": dict(sorted({**edited.entities, "destination": spanning}.items())),
             "open_roles": open_roles or None,
+            "role_classes": without_role_classes(edited.role_classes, "destination"),
         }
     )
 

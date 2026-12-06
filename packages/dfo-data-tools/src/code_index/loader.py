@@ -916,8 +916,8 @@ def _parse_stated_words(provenance: str, rows: Sequence[Mapping]) -> tuple[State
 
 def _parse_whole_total_set(row: Mapping) -> WholeTotalSet:
     """One `whole_total_sets` row, refusing a phrase that is not a non-empty string, an axis
-    outside the flow axes and fewer than two members. `_check_whole_totals` checks the members
-    against the `parties` block."""
+    outside the flow axes, no members and a member named twice. `_check_whole_totals` checks the
+    members against the `parties` block."""
     phrase, axis, members = row["phrase"], row["axis"], tuple(row["members"])
     if not isinstance(phrase, str) or not fold_text(phrase):
         raise IndexFormatError(f"whole total set {phrase!r} is not a non-empty phrase")
@@ -925,8 +925,8 @@ def _parse_whole_total_set(row: Mapping) -> WholeTotalSet:
         raise IndexFormatError(
             f"whole total set {phrase!r} names axis {axis!r}, outside {sorted(AXIS_LABELS)!r}"
         )
-    if len(members) < 2 or len(set(members)) != len(members):
-        raise IndexFormatError(f"whole total set {phrase!r} needs two or more distinct members")
+    if not members or len(set(members)) != len(members):
+        raise IndexFormatError(f"whole total set {phrase!r} needs one or more distinct members")
     return WholeTotalSet(phrase=phrase, axis=axis, members=members)
 
 

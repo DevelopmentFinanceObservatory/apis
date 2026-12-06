@@ -853,7 +853,7 @@ def _carrier_flags(cand: _Candidate, *, elected: bool) -> _CarrierFlags:
     return _CarrierFlags(
         role_declaration_unverified=cand.mat.role_declaration_unverified,
         open_origin_defaulted=cand.mat.open_origin_dcids is not None
-        and "origin" not in cand.place.roles.unnamed_wholes,
+        and "origin" not in cand.place.roles.stated_axes,
         membership_unverified=cand.mat.membership_unverified,
         role_names=axis_role_names(cand.mat),
     )
@@ -910,6 +910,7 @@ def _candidate_identity(
         groundwork.entities,
         identity_entities=groundwork.identity_entities,
         open_roles=cand.mat.open_axes,
+        role_classes=cand.place.roles.open_role_classes,
         requested_window=requested_window_from_date_request(cand.date_request),
         facet_bindings=facet_bindings,
         facets=groundwork.facets,
@@ -1062,6 +1063,7 @@ def _finish_candidate(
         requested_window=requested_window_from_date_request(cand.date_request),
         identity_entities=groundwork.identity_entities,
         open_roles=cand_mat.open_axes,
+        role_classes=cand.place.roles.open_role_classes,
         inapplicable_slots=groundwork.inapplicable_slots,
         unresolved_slots=groundwork.unresolved_slots,
         measure_partition=cand_measure_partition,
@@ -1251,7 +1253,7 @@ def restate_scope_warning(state: ResolveState, entries: Sequence[_GroundedCandid
         members=members,
         boundary_roles=state.place.roles.roles,
         label_of=state.opposite_labels,
-        unnamed_wholes=state.place.roles.unnamed_wholes,
+        unnamed_wholes=state.place.roles.stated_axes,
         state_count=len(distinct) <= 1,
     )
 

@@ -350,6 +350,22 @@ class ReadBinding:
     within: Within = None
     totals: Mapping[RoleAxis, tuple[str, ...]] = dataclasses.field(default_factory=dict)
 
+    def within_at(self, place: PlaceContext) -> Within:
+        """The members each open axis of a read at `place` is discovered within: `within`,
+        narrowed on each axis `place` restricts to party classes to the parties of those
+        classes (`PlaceRoles.class_members`)."""
+        classed = {
+            axis: members
+            for axis, members in place.roles.class_members.items()
+            if axis in place.roles.open_axes
+        }
+        if not classed:
+            return self.within
+        held = dict(self.within or {})
+        for axis, members in classed.items():
+            held[axis] = held[axis] & members if axis in held else members
+        return held
+
     def places(self, axis: RoleAxis, dcids: Sequence[str]) -> list[str]:
         """`dcids`, the places a read binds on `axis`, followed by the totals it binds there."""
         return [*dcids, *(dcid for dcid in self.totals.get(axis, ()) if dcid not in dcids)]
@@ -855,6 +871,8 @@ def _pre_read_identity(
         document["entities"] = entities
     if place.roles.open_axes:
         document["open_roles"] = sorted(place.roles.open_axes)
+    if role_classes := place.roles.open_role_classes:
+        document["role_classes"] = {axis: list(classes) for axis, classes in role_classes.items()}
     if dataset := bound_source(bindings) or shape.named_dataset:
         document["facets"] = {"provenance": {"state": "value", "ref": dataset}}
     return BaseIdentity.model_validate(canonical_identity(index, document))

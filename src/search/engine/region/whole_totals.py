@@ -4,8 +4,10 @@ The code index marks a total as whole in a dataset where it has every party of s
 on its one axis (`code_index.types.WholeMarker.covers`): `"Official Donors, Total"`
 (`DACOfficialDonors`) covers every `official` provider in DAC2a and DAC2b, and "All Recipients,
 Total" (`DACAllRecipients`) every `official` and `residual` recipient in DAC2a from 1984. It
-also names unions of whole totals read as one population (`code_index.types.WholeTotalSet`):
-`"all donors including private"` is the official providers' total and the private providers'.
+also names whole totals under a phrase (`code_index.types.WholeTotalSet`): `"all donors"` and
+`"every donor"` name the official providers' total, the one a donor side left unnamed reads, and
+the union `"all donors including private"` is the official providers' total and the private
+providers'.
 
 A side reads as its whole population (`retrieval.whole_reading.whole_reading`) where it binds
 exactly one whole total whose marker covers the `official` class, or exactly the members of one
@@ -46,6 +48,7 @@ from search.engine.extract import DateRequest
 from search.engine.region.codes import WHOLE_TOTAL_AVAILABLE
 from search.engine.region.coverage_series import series_held
 from search.engine.retrieval.bound_values import identity_dataset, served_members
+from search.engine.retrieval.official_donors import official_donor_role
 from search.engine.retrieval.whole_reading import (
     WholeReading,
     YearsAsked,
@@ -272,8 +275,9 @@ def named_whole(text: str, resolved: str | None) -> tuple[str, ...] | None:
     none: the members of the whole total set whose phrase it is, else the one party it
     resolved to (`resolved`) when some dataset marks that party as covering the `official`
     class or it is a total of the bilateral destinations
-    (`scope_conventions.bilateral_side_total`). `"All donors"` is a phrase of the official and
-    private providers' set. `"official donors"` resolves to `DACOfficialDonors`. `"developing
+    (`scope_conventions.bilateral_side_total`). `"All donors"` and `"every donor"` are phrases
+    of `DACOfficialDonors` alone, `"all donors including private"` of the official and private
+    providers' union. `"official donors"` resolves to `DACOfficialDonors`. `"developing
     countries"` resolves to `DACDevelopingCountries`; `"private donors"` resolves to
     `DACPrivateDonors`, which covers private providers alone, and names a party, not a
     population."""
@@ -377,12 +381,9 @@ def whole_total_warnings(
             if (reading := whole_reading((dcid,), datasets=datasets, years=years)) is not None
         ]
 
-    readings = [
-        reading
-        for fact in spec.resolved.role_axis_facts or ()
-        for reading in readings_of(fact.role)
-        if served(reading)
-    ]
+    listed = [fact.role for fact in spec.resolved.role_axis_facts or ()]
+    official = official_donor_role(identity) is not None
+    readings = [reading for axis in listed for reading in readings_of(axis) if served(reading)]
     return [
         Warning(
             code=WHOLE_TOTAL_AVAILABLE,
@@ -390,7 +391,9 @@ def whole_total_warnings(
             message=(
                 _population_message(reading, within[reading.axis])
                 if reading.axis in within
-                else _available_message(reading, dataset=dataset)
+                else _available_message(
+                    reading, dataset=dataset, official=official and reading.axis == "origin"
+                )
             ),
             spec_id=spec.spec_id,
             params={
@@ -433,16 +436,17 @@ def _identity_window(window: IdentityWindow) -> TimeWindow | None:
     )
 
 
-def _available_message(reading: WholeReading, *, dataset: str) -> str:
+def _available_message(reading: WholeReading, *, dataset: str, official: bool = False) -> str:
     """The `whole_total_available` message for a side whose dataset publishes `reading`:
         what the total represents, and how a sum of the listed members differs from it. A provider
     total that has no private provider says the listed providers include them where `dataset`
-    publishes private providers on that side."""
+    publishes private providers on that side, unless the side lists the official donors alone
+    (`official`)."""
     noun = WHOLE_MEMBER_NOUNS.get(reading.axis, "member")
     population = whole_population_text(reading.axis, reading.whole_of)
     holds = whole_residual_text(reading.whole_of)
     side = side_classes(reading.axis, datasets=(dataset,))
-    private = private_outside(reading.axis, reading.whole_of, side)
+    private = not official and private_outside(reading.axis, reading.whole_of, side)
     differs = " includes private donors and" if private else ""
     return (
         f"The source publishes the total of {population} as {reading.label}{holds}; "

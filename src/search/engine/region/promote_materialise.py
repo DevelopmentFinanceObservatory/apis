@@ -43,7 +43,7 @@ from search.engine.retrieval.retrieve import (
 )
 from search.engine.shape import identity_shape_for, is_role_bearing
 from search.engine.spec_build import build_slot, build_unsupported_definition, pair_slot_drafts
-from search.models import GraphRef, IdentityFacetBinding, TimeWindow, Unsupported
+from search.models import GraphRef, IdentityFacetBinding, RoleAxis, TimeWindow, Unsupported
 
 type MaterialiseResult = Materialised | NoDataDraft | MaterialisedCandidates | UnsupportedDraft
 
@@ -248,7 +248,7 @@ def _phase_materialise(state: _PromoteState) -> RegionResult | None:
             default_presence=state.place.presence_for(state.default_presence),
             open_axes=state.place.roles.open_axes,
             coverage=state.coverage,
-            within=population_members(state.inp.populations),
+            within=_within(state),
         )
 
     # The standard materialise probe uses the representative `StatVar`.
@@ -268,8 +268,9 @@ def _phase_materialise(state: _PromoteState) -> RegionResult | None:
         boundary_roles=state.place.roles.roles,
         label_of=state.opposite_labels,
         warnings=state.warnings,
-        # A resubmit has no words of the request, so it names no whole population.
-        unnamed_wholes=(),
+        # A resubmit has no words of the request, so it names no whole population. A side
+        # its identity restricts to party classes states its scope in a departure.
+        unnamed_wholes=state.place.roles.stated_axes,
     )
     # A discovered scope's bounds refuse the read
     # (retrieval/role_scope.py's discover_role_scope). Terminal here, ahead
@@ -321,6 +322,17 @@ def _phase_materialise(state: _PromoteState) -> RegionResult | None:
         mat_result = state.mat_result = dataclasses.replace(mat_result, family_total_absent=None)
     _refuse_unserved_open_roles(state, mat_result)
     return None
+
+
+def _within(state: _PromoteState) -> dict[RoleAxis, frozenset[str]]:
+    """The members each open axis of the resubmit's read is discovered within: the
+    population a composite binds the role to (`identity_edit.population_members`), narrowed
+    to the parties of the classes the identity restricts the side to
+    (`PlaceRoles.class_members`)."""
+    within = population_members(state.inp.populations)
+    for axis, members in state.place.roles.class_members.items():
+        within[axis] = within[axis] & members if axis in within else members
+    return within
 
 
 def _refuse_unserved_open_roles(state: _PromoteState, mat_result: Materialised) -> None:

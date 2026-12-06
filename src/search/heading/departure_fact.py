@@ -133,6 +133,9 @@ class DepartureFact:
           that publishes no total of the whole population the request named, the side it
     leaves unnamed, and the classes of party the dataset covers there; `asked` is the
           request's words for the population.
+        - `shown`, `group_size` and `whole_of` (`official_donors_read`): the name of the
+          dataset whose official donors the donor side binds, their count, and the other
+          classes of donor the dataset lists there, which the answer leaves out.
         - `excluded` (`group_read_as_members`): the labels of the residuals the total of the
           group counts beside its members ("Africa, unallocated by country (DAC)"), which the
     members leave out, in the code index's order. Empty for a group with no total.

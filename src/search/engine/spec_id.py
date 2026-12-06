@@ -228,13 +228,16 @@ def build_identity_projection(
     *,
     entities: list[Entity] | None = None,
     open_roles: Collection[RoleAxis],
+    role_classes: Mapping[RoleAxis, Collection[str]] | None = None,
     requested_window: RequestedWindow | None = None,
     explicit_facets: Mapping[str, IdentityFacetBinding] | None = None,
 ) -> dict:
     """Build the canonical spec1 identity document without minting a hash.
 
     ``shape`` is an identity-core wire member. ``open_roles`` are the axes asked for member
-    by member, written sorted and omitted when empty. ``explicit_facets`` adds posted
+    by member, written sorted and omitted when empty. ``role_classes`` restricts open roles
+    to party classes; an entry for a role that is not open is left out, since a role the
+    identity no longer opens has no side to restrict. ``explicit_facets`` adds posted
     measurementMethod/unit bindings beside source-slot provenance. Each slot an invariant of
     the dataset the identity names fixes, left unbound, binds the invariant's value
     (`code_index.members.canonical_identity`). The
@@ -251,6 +254,13 @@ def build_identity_projection(
     }
     if open_roles:
         projection["open_roles"] = sorted(set(open_roles))
+    restricted = {
+        role: sorted(set(classes))
+        for role, classes in (role_classes or {}).items()
+        if role in open_roles and classes
+    }
+    if restricted:
+        projection["role_classes"] = dict(sorted(restricted.items()))
     facets = _facets_member(slots, explicit_facets)
     if facets:
         projection["facets"] = facets
@@ -305,6 +315,7 @@ def build_spec_identity(
     *,
     entities: list[Entity] | None = None,
     open_roles: Collection[RoleAxis],
+    role_classes: Mapping[RoleAxis, Collection[str]] | None = None,
     requested_window: RequestedWindow | None = None,
     explicit_facets: Mapping[str, IdentityFacetBinding] | None = None,
 ) -> tuple[str, BaseIdentity]:
@@ -319,6 +330,7 @@ def build_spec_identity(
         slots,
         entities=entities,
         open_roles=open_roles,
+        role_classes=role_classes,
         requested_window=requested_window,
         explicit_facets=explicit_facets,
     )

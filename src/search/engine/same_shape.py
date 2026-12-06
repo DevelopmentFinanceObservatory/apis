@@ -1845,6 +1845,7 @@ def _merge_group(
     identity_entities = _union_identity_entities(group)
     # The merge gate requires all members to use the base's open roles.
     open_roles = base_spec.definition.identity.open_roles or ()
+    role_classes = base_spec.definition.identity.role_classes
     # Shared identity facets pass through. build_spec derives provenance from merged slots.
     facet_bindings = base_spec.definition.identity.facets
     facets = _merge_resolved_facets(group, bound_facet_axes)
@@ -1859,6 +1860,7 @@ def _merge_group(
         entities,
         identity_entities=identity_entities,
         open_roles=open_roles,
+        role_classes=role_classes,
         requested_window=requested_window,
         facet_bindings=facet_bindings,
         facets=facets,
@@ -1890,6 +1892,7 @@ def _merge_group(
         entities=entities,
         identity_entities=identity_entities,
         open_roles=open_roles,
+        role_classes=role_classes,
         requested_window=requested_window,
         coverage=counted.coverage if counted is not None else _merge_coverage(group, base_spec),
         headline=headline,

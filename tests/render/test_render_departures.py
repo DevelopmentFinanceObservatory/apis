@@ -856,6 +856,46 @@ _CASES: list[tuple[DepartureFact, str | None, str]] = [
     ),
     (
         DepartureFact(
+            code="official_donors_read",
+            binding_ref="origin:",
+            shown="OECD DAC2a",
+            over="origin",
+            group_size=116,
+            whole_of=("private", "residual"),
+        ),
+        "aid",
+        "This shows the 116 official donors OECD DAC2a lists. Private donors are outside it, and "
+        "so are the donors it reports only as a group. To include private donors, ask for all "
+        "donors including private.",
+    ),
+    (
+        DepartureFact(
+            code="official_donors_read",
+            binding_ref="origin:",
+            shown="OECD Creditor Reporting System (CRS)",
+            over="origin",
+            group_size=123,
+            whole_of=("private",),
+        ),
+        "aid",
+        "This shows the 123 official donors OECD Creditor Reporting System (CRS) lists. Private "
+        "donors are outside it. To include private donors, ask for all donors including private.",
+    ),
+    (
+        DepartureFact(
+            code="official_donors_read",
+            binding_ref="origin:",
+            shown="OECD DAC2b",
+            over="origin",
+            group_size=60,
+            whole_of=("residual",),
+        ),
+        "aid",
+        "This shows the 60 official donors OECD DAC2b lists. The donors it reports only as a "
+        "group are outside it.",
+    ),
+    (
+        DepartureFact(
             code="whole_total_unpublished",
             binding_ref="where:",
             asked="all recipients",
@@ -1290,6 +1330,20 @@ _NO_DATA_CASES: list[tuple[DepartureFact, str | None, str]] = [
         "You asked for all donors. OECD Creditor Reporting System (CRS) publishes no total of "
         "every donor, so the closest match covers every donor it holds with data, private "
         "donors among them.",
+    ),
+    (
+        DepartureFact(
+            code="official_donors_read",
+            binding_ref="origin:",
+            shown="OECD Creditor Reporting System (CRS)",
+            over="origin",
+            group_size=123,
+            whole_of=("private",),
+        ),
+        "aid",
+        "The closest match shows the 123 official donors OECD Creditor Reporting System (CRS) "
+        "lists. Private donors are outside it. To include private donors, ask for all donors "
+        "including private.",
     ),
     (
         DepartureFact(
