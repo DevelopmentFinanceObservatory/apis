@@ -4,7 +4,7 @@ This pure function resolves code-system values from `StatVarRow.constraint_prope
 decoded `stat_var_<code_system>` cell has the code's dcid (`CodeRow.dcid`), so a relabelled
 code keeps its cell. Labels are read where output identifies a code: the long layout's
 `<code_system>_label` (`dfo_data_tools.materialise.output.projection`) and the presentation frame's labels.
-`dfo_data_tools.materialise.output.reshape.decode_columns` applies the plan. The index is already in memory, so
+`dfo_data_tools.materialise.output.pivot.decode_columns` applies the plan. The index is already in memory, so
 planning does not need any I/O or cache.
 """
 
@@ -17,7 +17,8 @@ import pyarrow.compute as pc
 
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import StatVarRow
-from dfo_data_tools.materialise.output.reshape import DecodePlan, TableLike
+from dfo_data_tools.materialise.output.pivot import DecodePlan
+from dfo_data_tools.materialise.output.reshape import TableLike
 from dfo_data_tools.platform.vocabulary.columns import PROVENANCE_COLUMN
 
 _STAT_VAR_COLUMN = "stat_var"

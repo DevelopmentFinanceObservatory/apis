@@ -1,5 +1,5 @@
 """The Arrow decode of a frame slice (`render._decode_in_arrow`) against the row decode it
-stands in for (`dfo_data_tools.materialise.output.reshape.decode_columns`): the same rows, warnings, refusals and
+stands in for (`dfo_data_tools.materialise.output.pivot.decode_columns`): the same rows, warnings, refusals and
 written files, over seeded frames and through a whole frame-layout render."""
 
 from __future__ import annotations
@@ -18,7 +18,7 @@ from datasets_api.move_facts import serving_facts_stamp
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import CodeRow, CodeSystemDeclaration
 from dfo_data_tools.materialise.output.formats import ArrowRows, Rendering, write_csv, write_parquet
-from dfo_data_tools.materialise.output.reshape import decode_columns
+from dfo_data_tools.materialise.output.pivot import decode_columns
 from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
 from dfo_data_tools.materialise.reads.graph import GraphReader
 from dfo_data_tools.materialise.vocabulary.errors import MaterialisationUsageError

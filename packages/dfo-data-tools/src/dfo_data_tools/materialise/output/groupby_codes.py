@@ -49,17 +49,19 @@ from dfo_frame_grammar import (
 from dfo_analysis_engine.vocabulary.sums import summed_total
 from dfo_data_tools.indexes.source_facts.method_status import method_status_classes
 from dfo_data_tools.materialise.output.formats import canonical_frame_rows
+from dfo_data_tools.materialise.output.pivot import (
+    DecodePlan,
+    _refuse_duplicate_requests,
+)
 from dfo_data_tools.materialise.output.reshape import (
     _MEASUREMENT_METHOD_COLUMN,
     _STAT_VAR_COLUMN,
     _VALUE_COLUMN,
-    DecodePlan,
     ExpectedPopulation,
     Table,
     _cell_sort_key,
     _GroupbySumFoldPlan,
     _plan_groupby_sum_fold,
-    _refuse_duplicate_requests,
     classify_columns,
     enrichment_unavailable_warning,
     groupby_sum,
