@@ -52,7 +52,7 @@ from dfo_data_tools.indexes.binding.catalogue import bound_catalogue, current_ca
 from dfo_data_tools.indexes.binding.release import bound_release, current_release
 from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import Catalogue
 from dfo_data_tools.indexes.source_facts.member_folds import dataset_policies
-from dfo_data_tools.materialise.facets.facets import (
+from dfo_data_tools.materialise.facets.candidates import (
     FACET_AXES,
     BreadthUnread,
     MemberProbe,
@@ -60,6 +60,8 @@ from dfo_data_tools.materialise.facets.facets import (
     SeriesCounts,
     coverage_probe,
     read_as_datasets,
+)
+from dfo_data_tools.materialise.facets.facets import (
     subject_probe,
 )
 from dfo_data_tools.materialise.facets.group_facets import group_served

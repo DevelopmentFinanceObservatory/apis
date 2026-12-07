@@ -16,7 +16,7 @@ from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.entity_resolution.admission import Admission
 from dfo_data_tools.indexes.entity_resolution.resolver import EntityResolver
 from dfo_data_tools.indexes.skills_index.shared import SharedSkillsIndex
-from dfo_data_tools.materialise.facets.facets import VariableBreadthReader
+from dfo_data_tools.materialise.facets.candidates import VariableBreadthReader
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from dfo_data_tools.materialise.reads.graph import GraphReader
 from dfo_data_tools.platform.generation.protocol import GenerationProvider

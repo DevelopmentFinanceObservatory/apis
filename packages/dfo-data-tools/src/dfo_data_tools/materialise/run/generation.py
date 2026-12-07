@@ -60,40 +60,31 @@ from dfo_data_tools.materialise.conversion.series_conversion import (
     SeriesKey,
     series_key,
 )
-from dfo_data_tools.materialise.facets.facets import (
+from dfo_data_tools.materialise.facets.candidates import (
     _SUBJECT_ROLE_ONLY,
     FACET_AXES,
     CollectionFacetProbe,
     CoverageAdmission,
     FacetBinding,
-    FacetElection,
-    FacetSelection,
     MemberProbe,
-    ProvenanceRefresh,
     RowAdmission,
     VariableBreadth,
-    _alternatives,
     _bound_roles_for_coverage,
     _probe_provenance_refresh,
     admitted_candidates,
-    cadences_by_member,
-    continued_election,
-    continuing_facet_ids,
     dataset_candidates,
-    declared_default_policies,
     default_scope_of,
-    facet_election,
     fetch_role_bindings,
-    joint_dispatch_facet_ids,
-    joint_matches,
-    probe_collection_candidates,
-    probe_facets,
-    probe_from_candidates,
     read_as_datasets,
     request_scope_key,
     role_bearing_facet_candidates,
-    select_facet,
-    selected_continued_series,
+)
+from dfo_data_tools.materialise.facets.facets import (
+    cadences_by_member,
+    declared_default_policies,
+    probe_collection_candidates,
+    probe_facets,
+    probe_from_candidates,
 )
 from dfo_data_tools.materialise.facets.group_facets import (
     _as_issue,
@@ -105,6 +96,18 @@ from dfo_data_tools.materialise.facets.held_runs import HeldRun, read_runs
 from dfo_data_tools.materialise.facets.national_currency import (
     CoverageGap,
     narrow_to_national_currency,
+)
+from dfo_data_tools.materialise.facets.selection import (
+    FacetElection,
+    FacetSelection,
+    _alternatives,
+    continued_election,
+    continuing_facet_ids,
+    facet_election,
+    joint_dispatch_facet_ids,
+    joint_matches,
+    select_facet,
+    selected_continued_series,
 )
 from dfo_data_tools.materialise.frames import columnar
 from dfo_data_tools.materialise.frames.columnar import row_positions
@@ -132,7 +135,12 @@ from dfo_data_tools.materialise.rates.recipes import (
     NonCurrencyUnitError,
     resolve_entity_currencies,
 )
-from dfo_data_tools.materialise.reads.graph import Facet, GraphReader, GraphReadError
+from dfo_data_tools.materialise.reads.graph import (
+    Facet,
+    GraphReader,
+    GraphReadError,
+    ProvenanceRefresh,
+)
 from dfo_data_tools.materialise.reads.place_scope import (
     NO_DEFAULT_SCOPE,
     AvailabilityReader,

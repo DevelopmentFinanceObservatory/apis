@@ -75,7 +75,7 @@ from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNam
 from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
 from dfo_data_tools.indexes.statvar_members.digest import member_digest
 from dfo_data_tools.indexes.statvar_members.types import FiveTuple
-from dfo_data_tools.materialise.facets.facets import ElectedDataset
+from dfo_data_tools.materialise.facets.candidates import ElectedDataset
 from dfo_data_tools.platform.vocabulary.roles import RoleAxis
 from search.engine.bind import (
     SlotBindingDraft,

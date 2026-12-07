@@ -29,7 +29,7 @@ from datasets_api.shape import StatVarShape
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import DatasetDeclaration, IndexStamp, StatVarRow
 from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
-from dfo_data_tools.materialise.facets.facets import ElectedDataset
+from dfo_data_tools.materialise.facets.candidates import ElectedDataset
 from dfo_data_tools.materialise.facets.group_facets import select_group_facets
 from dfo_data_tools.materialise.reads.graph import Facet
 from dfo_data_tools.materialise.vocabulary.errors import FacetNotAvailableError

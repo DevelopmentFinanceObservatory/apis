@@ -27,10 +27,12 @@ from dfo_data_tools.indexes.series_coverage.coverage_types import BoundRoles, Ro
 from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
 from dfo_data_tools.indexes.series_coverage.schema import RoleNames
 from dfo_data_tools.indexes.statvar_members.role_elections import covers_role_keys
+from dfo_data_tools.materialise.facets.candidates import (
+    role_bearing_facet_candidates_of,
+)
 from dfo_data_tools.materialise.facets.facets import (
     currency_native_matches,
     facet_axis_value,
-    role_bearing_facet_candidates_of,
 )
 from dfo_data_tools.materialise.reads.enrichment import read_party_kinds
 from dfo_data_tools.materialise.reads.graph import GraphReader
@@ -290,7 +292,7 @@ class RoleServedFilter:
     (`CoverageIndex.served_extent`). It is served when the coverage index has a row of it
     at the answer's bound roles with a point inside `years` in a facet its elected dataset
     publishes, the rows the role paths elect a facet from
-    (`dfo_data_tools.materialise.facets.facets.role_bearing_facets`). Use the union of years across those facets. For
+    (`dfo_data_tools.materialise.facets.candidates.role_bearing_facets`). Use the union of years across those facets. For
     `latest`, count groups with data in the shared year elected over all members' rows
     (`CoverageIndex.elected_family_year`, `CoverageIndex.series_years`). `probe_entities` maps each
     declared role name to its bound entities (`coverage_probe_role_entities`). A role it
@@ -1348,7 +1350,7 @@ def _observed_facets(
     `facet_refusals.facet_refusal` judges unwindowed. Include a facet in the window if it
     has a point under `years`, and count the points every plan
     election weighs it by (`read_plan.points_in_years`).
-    Role-bearing statistical variables read `dfo_data_tools.materialise.facets.facets.role_bearing_facets` over the coverage index
+    Role-bearing statistical variables read `dfo_data_tools.materialise.facets.candidates.role_bearing_facets` over the coverage index
     instead: the bound roles' rows within `years`, with a role the map omits left open, the
     rows the role paths' refusals judge, each containing the points served under `years`
     (`read_plan.opt_in`): with no opt-in, none of a source's partial period and none of a

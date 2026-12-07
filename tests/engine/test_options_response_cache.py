@@ -20,7 +20,7 @@ from dfo_data_tools.indexes.binding.catalogue import note_un_blocked_places, rec
 from dfo_data_tools.indexes.binding.read_identity import ReadIdentity
 from dfo_data_tools.indexes.binding.release import bound_release
 from dfo_data_tools.indexes.series_coverage.shared import get_coverage_service
-from dfo_data_tools.materialise.facets.facets import bound_variable_breadth
+from dfo_data_tools.materialise.facets.candidates import bound_variable_breadth
 from dfo_data_tools.materialise.reads.graph import Facet as MaterialiseFacet
 from dfo_data_tools.materialise.reads.graph import GraphReadError
 from dfo_data_tools.platform.generation.fake import FakeGeneration

@@ -45,8 +45,8 @@ from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import Catalogue
 from dfo_data_tools.indexes.unit_words.currency_nouns import currency_noun
 from dfo_data_tools.indexes.unit_words.price_basis import price_basis, price_basis_phrase
 from dfo_data_tools.indexes.unit_words.unit_class import classify_unit
+from dfo_data_tools.materialise.facets.candidates import unit_currency_code
 from dfo_data_tools.materialise.facets.facet_profile import FacetProfile
-from dfo_data_tools.materialise.facets.facets import unit_currency_code
 from dfo_data_tools.platform.wire.response_model import ResponseModel
 from graph_api.refs import DOCUMENTATION_PATH, NodeRef
 

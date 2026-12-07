@@ -77,7 +77,7 @@ from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.origin_catalogue.serving.graph_options import build_graph_client
 from dfo_data_tools.indexes.origin_catalogue.serving.service import CatalogueService
 from dfo_data_tools.indexes.series_coverage.shared import ServedCoverage
-from dfo_data_tools.materialise.facets.facets import VariableBreadthReader
+from dfo_data_tools.materialise.facets.candidates import VariableBreadthReader
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
 from dfo_data_tools.materialise.reads.graph import GraphReader

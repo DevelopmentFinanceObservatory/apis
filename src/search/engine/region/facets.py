@@ -17,7 +17,7 @@ from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.views.labels import PRICE_BASIS_AXIS
 from dfo_data_tools.indexes.origin_catalogue.serving.unit_hold import UnitHold, UnitRefHold
 from dfo_data_tools.indexes.unit_words.price_basis import PricesKind
-from dfo_data_tools.materialise.facets.facets import nominal_currency
+from dfo_data_tools.materialise.facets.candidates import nominal_currency
 from dfo_data_tools.materialise.facets.national_currency import NationalCurrencyHold
 from dfo_data_tools.materialise.vocabulary.errors import FacetBindingUnsupportedError
 from search.engine.clients.graph import Facet

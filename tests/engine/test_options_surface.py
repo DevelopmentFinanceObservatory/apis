@@ -17,7 +17,7 @@ from dfo_data_tools.indexes.binding.catalogue import (
     un_unavailability_record,
 )
 from dfo_data_tools.indexes.series_coverage.schema import RoleNames
-from dfo_data_tools.materialise.facets.facets import ElectedDataset, bound_variable_breadth
+from dfo_data_tools.materialise.facets.candidates import ElectedDataset, bound_variable_breadth
 from dfo_data_tools.materialise.reads.graph import Facet as MaterialiseFacet
 from dfo_data_tools.materialise.reads.graph import GraphReadError, SubjectPage
 from search.engine.config import settings

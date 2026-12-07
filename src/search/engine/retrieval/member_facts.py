@@ -10,7 +10,7 @@ from typing import Protocol
 
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.model.types import StatVarRow
-from dfo_data_tools.materialise.facets.facets import ElectedDataset
+from dfo_data_tools.materialise.facets.candidates import ElectedDataset
 from search.engine.retrieval.facts import (
     FiveTuple,
     read_constraints,

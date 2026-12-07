@@ -18,12 +18,14 @@ import httpx
 import pytest
 
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
-from dfo_data_tools.materialise.facets import facets as facets_module
-from dfo_data_tools.materialise.facets.facets import (
+from dfo_data_tools.materialise.facets import facets as facets_facets
+from dfo_data_tools.materialise.facets.candidates import (
     CollectionFacetProbe,
     CoverageAdmission,
     MemberProbe,
     PlaceAdmission,
+)
+from dfo_data_tools.materialise.facets.facets import (
     probe_collection_candidates,
     probe_collection_facets,
 )
@@ -739,7 +741,7 @@ def test_candidates_of_a_role_bearing_group_bound_to_an_empty_entity_list_match_
 def test_group_over_the_probe_pair_cap_is_refused_before_any_request_when_no_probe_is_supplied(
     monkeypatch,
 ):
-    monkeypatch.setattr(facets_module, "_MAX_COLLECTION_PROBE_PAIRS", 1)
+    monkeypatch.setattr(facets_facets, "_MAX_COLLECTION_PROBE_PAIRS", 1)
     graph = _RecordingGraph()
     sdmx, sdmx_requests = _about_sdmx({_BARE_A: _COUNTRY_X, _BARE_B: _COUNTRY_X})
 

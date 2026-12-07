@@ -16,16 +16,18 @@ import pytest
 
 from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
-from dfo_data_tools.materialise.facets.facets import (
+from dfo_data_tools.materialise.facets.candidates import (
     DEPLOYMENT_FACET_POLICY,
     CoverageAdmission,
     FacetBinding,
-    joint_dispatch_facet_ids,
 )
 from dfo_data_tools.materialise.facets.group_facets import (
     _group_pool,
     elect_group,
     select_group_facets,
+)
+from dfo_data_tools.materialise.facets.selection import (
+    joint_dispatch_facet_ids,
 )
 from dfo_data_tools.materialise.reads.graph import Facet, FacetDefaultPolicy
 from dfo_data_tools.materialise.run.generation import (
@@ -856,7 +858,7 @@ def test_a_group_continues_its_series_with_the_same_sources_estimates(
 
 # --- Unit-axis `state="request"` group selection --------------------------
 
-from dfo_data_tools.materialise.facets.facets import UnitRequest  # noqa: E402
+from dfo_data_tools.materialise.facets.candidates import UnitRequest  # noqa: E402
 from dfo_data_tools.materialise.rates.recipes import NonCurrencyUnitError  # noqa: E402
 
 _GROUP_UNIT_REQUEST_USD_CURRENT = UnitRequest(currency="USD", prices="current")

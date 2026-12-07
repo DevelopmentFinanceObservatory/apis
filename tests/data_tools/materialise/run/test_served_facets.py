@@ -6,9 +6,11 @@ from __future__ import annotations
 
 import pytest
 
-from dfo_data_tools.materialise.facets.facets import (
+from dfo_data_tools.materialise.facets.candidates import (
     FacetBinding,
     admitted_candidates,
+)
+from dfo_data_tools.materialise.facets.selection import (
     joint_dispatch_facet_ids,
 )
 from dfo_data_tools.materialise.reads.graph import Facet

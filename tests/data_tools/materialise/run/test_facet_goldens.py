@@ -8,7 +8,7 @@ import pytest
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
-from dfo_data_tools.materialise.facets.facets import (
+from dfo_data_tools.materialise.facets.candidates import (
     DEPLOYMENT_FACET_POLICY,
     DEPLOYMENT_FACET_POLICY_VERSION,
     FacetBinding,

@@ -15,18 +15,20 @@ import pytest
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
 from dfo_data_tools.indexes.origin_catalogue.tables.origins import BASE, DFO, UN_SYSTEM
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
-from dfo_data_tools.materialise.facets.facets import (
+from dfo_data_tools.materialise.facets.candidates import (
     CoverageAdmission,
     ElectedDataset,
     bound_coverage_facets,
     bound_coverage_facets_of,
     coverage_probe,
     dataset_candidates,
-    probe_collection_candidates,
     role_bearing_facet_candidates,
     role_bearing_facet_candidates_by_donor,
     role_bearing_facet_candidates_of,
     role_bearing_facets,
+)
+from dfo_data_tools.materialise.facets.facets import (
+    probe_collection_candidates,
 )
 from dfo_data_tools.materialise.facets.group_facets import select_group_facets
 from dfo_data_tools.materialise.reads.graph import Facet

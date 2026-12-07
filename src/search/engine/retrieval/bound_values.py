@@ -2847,7 +2847,7 @@ def identity_member_facts(shape: ShapeDraft) -> tuple[dict[str, MemberFacts], bo
 
 def _exact_member_facts(shape: ShapeDraft, query: FamilyQuery) -> dict[str, MemberFacts]:
     """An exact member set as it stands, each member that is a row of the family the index
-    elects for `query` including the elected dataset (`dfo_data_tools.materialise.facets.facets.ElectedDataset`, as
+    elects for `query` including the elected dataset (`dfo_data_tools.materialise.facets.candidates.ElectedDataset`, as
     `IndexMemberFacts.read_dataset` builds it). A query the index does not decide, or whose
     election refuses, leaves every member without one."""
     exact: dict[str, MemberFacts] = {

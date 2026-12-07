@@ -48,7 +48,7 @@ from dfo_data_tools.indexes.origin_catalogue.tables.origins import (
     DFO,
     DataCommons,
 )
-from dfo_data_tools.materialise.facets.facets import role_bearing_facet_candidates_by_donor
+from dfo_data_tools.materialise.facets.candidates import role_bearing_facet_candidates_by_donor
 from dfo_data_tools.materialise.rates.recipe_bodies import RECIPE_BODIES
 from dfo_data_tools.platform.telemetry.timings import phase
 from dfo_data_tools.platform.vocabulary.declared_roles import (

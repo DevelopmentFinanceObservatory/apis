@@ -24,7 +24,7 @@ import pytest
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.datacommons.sdmx.results import observation_schema
 from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
-from dfo_data_tools.materialise.facets.facets import FacetSelection
+from dfo_data_tools.materialise.facets.selection import FacetSelection
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from dfo_data_tools.materialise.rates.recipe_bodies import RECIPE_BODIES
 from dfo_data_tools.materialise.reads.graph import Facet

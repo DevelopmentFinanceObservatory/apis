@@ -1,4 +1,4 @@
-"""A dispatch serves one observation period (`dfo_data_tools.materialise.facets.facets.dispatch_cadence`), and a
+"""A dispatch serves one observation period (`dfo_data_tools.materialise.facets.selection.dispatch_cadence`), and a
 group serves one for every member.
 
 #347: the UN graph publishes Kenya's ILO unemployment rate as an annual (`P1Y`) and a
@@ -19,14 +19,18 @@ from dfo_frame_grammar import count_periods
 
 from dfo_data_tools.assembler.core.frame_view import compute_structural_view
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
-from dfo_data_tools.materialise.facets.facets import (
-    Cadence,
+from dfo_data_tools.materialise.facets.candidates import (
     FacetBinding,
     PlaceAdmission,
-    joint_dispatch_facet_ids,
+)
+from dfo_data_tools.materialise.facets.facets import (
+    Cadence,
     subject_probe,
 )
 from dfo_data_tools.materialise.facets.group_facets import select_group_facets
+from dfo_data_tools.materialise.facets.selection import (
+    joint_dispatch_facet_ids,
+)
 from dfo_data_tools.materialise.reads.graph import Facet, FacetDefaultPolicy
 from dfo_data_tools.materialise.run import generation
 from dfo_data_tools.materialise.run.generation import (

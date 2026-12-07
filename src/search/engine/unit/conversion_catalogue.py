@@ -40,7 +40,7 @@ from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.indexes.source_facts.member_folds import dataset_recipe_id
 from dfo_data_tools.indexes.unit_words.currency_codes import ISO_4217_CODES
 from dfo_data_tools.materialise.conversion.convert import converted_facets, deflator_key
-from dfo_data_tools.materialise.facets.facets import unit_currency_code
+from dfo_data_tools.materialise.facets.candidates import unit_currency_code
 from dfo_data_tools.materialise.facets.national_currency import read_national_currencies
 from dfo_data_tools.materialise.rates.rate_tables import (
     RateTable,

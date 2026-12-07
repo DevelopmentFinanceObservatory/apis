@@ -40,6 +40,9 @@ from dfo_data_tools.indexes.origin_catalogue.tables.schema import (
     CatalogueManifest,
 )
 from dfo_data_tools.materialise.facets import facet_profile
+from dfo_data_tools.materialise.facets.candidates import (
+    bound_variable_breadth,
+)
 from dfo_data_tools.materialise.facets.facet_profile import (
     FacetProfile,
     FacetProfileCache,
@@ -49,7 +52,6 @@ from dfo_data_tools.materialise.facets.facet_profile import (
 )
 from dfo_data_tools.materialise.facets.facets import (
     Cadence,
-    bound_variable_breadth,
     probe_collection_candidates,
 )
 from dfo_data_tools.materialise.facets.group_facets import (

@@ -182,7 +182,7 @@ from dfo_data_tools.indexes.code_index.model.types import CompositeDeclaration, 
 from dfo_data_tools.indexes.code_index.views.members import absent_reads_zero_in
 from dfo_data_tools.indexes.series_coverage.index import CoverageIndex, Estimate
 from dfo_data_tools.materialise.conversion.series_conversion import SeriesConversion, SeriesKey
-from dfo_data_tools.materialise.facets.facets import (
+from dfo_data_tools.materialise.facets.candidates import (
     CollectionFacetProbe,
 )
 from dfo_data_tools.materialise.facets.held_runs import HeldRun

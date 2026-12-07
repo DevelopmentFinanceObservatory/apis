@@ -49,11 +49,13 @@ from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY
 from dfo_data_tools.indexes.source_facts.member_folds import status_of
 from dfo_data_tools.materialise.conversion.convert import ConversionRecord
 from dfo_data_tools.materialise.conversion.series_conversion import SeriesConversion
-from dfo_data_tools.materialise.facets.facets import (
+from dfo_data_tools.materialise.facets.candidates import (
     FacetBinding,
-    FacetSelection,
     UnitRequest,
     merge_facets_by_series,
+)
+from dfo_data_tools.materialise.facets.selection import (
+    FacetSelection,
 )
 from dfo_data_tools.materialise.frames.facet_collapse import FacetRank, FacetRankStats, facet_rank
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
@@ -711,7 +713,7 @@ def _annual(facet: Facet) -> bool:
     - its dates read annual (`Facet.reads_annual`), or it includes a `P1Y` observation
       period and no merged facet's dates read otherwise (`Facet.annual_evidence` is not
       False). Coverage's years (`Facet.dates_coarsened`) and a merge of coverage facets
-      alone (`dfo_data_tools.materialise.facets.facets.merge_facets`) state no evidence either way."""
+      alone (`dfo_data_tools.materialise.facets.candidates.merge_facets`) state no evidence either way."""
     own = (*facet.dates, facet.earliest_date, facet.latest_date)
     if not all(date is None or (len(date) == 4 and date.isdigit()) for date in own):
         return False
@@ -843,7 +845,7 @@ def _estimated_dates(
     """The dates of the rows of `rows` including a measurement method the measurement-method
     classification classes estimated under the row's provenance
     (`dfo_data_tools.indexes.source_facts.member_folds.status_of`), as the rows of a continuation
-    (`dfo_data_tools.materialise.facets.facets.FacetSelection.continued_by`) do."""
+    (`dfo_data_tools.materialise.facets.selection.FacetSelection.continued_by`) do."""
     date = columns.index("time_period")
     method, provenance = columns.index("measurementMethod"), columns.index("provenance")
     return frozenset(
