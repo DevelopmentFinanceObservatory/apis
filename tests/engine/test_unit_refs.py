@@ -7,7 +7,8 @@ import logging
 
 import pytest
 
-from dfo_data_tools.datacommons.graph.client import GraphClient, GraphTransport
+from dfo_data_tools.datacommons.graph.client import GraphClient
+from dfo_data_tools.datacommons.graph.transport import GraphTransport
 from search.engine.errors import GraphDeadlineFailure
 from search.engine.unit.refs import (
     PRICES_UNREAD,

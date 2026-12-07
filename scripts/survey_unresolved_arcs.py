@@ -20,7 +20,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal, NamedTuple
 
-from dfo_data_tools.datacommons.graph.client import NODE_PATH
+from dfo_data_tools.datacommons.graph.transport import NODE_PATH
 from search.engine.clients.graph_client import LiveGraphClient
 from search.eval.cases import CandidatesExpect, load_cases
 from search.eval.live_clients import bind_run_catalogue

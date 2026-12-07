@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import pytest
 
-import dfo_data_tools.datacommons.graph.client
+import dfo_data_tools.datacommons.graph.transport
 from dfo_data_tools.datacommons.graph.wire.records import UNRESOLVED_NODE
 from dfo_data_tools.platform.vocabulary.declared_roles import roles_by_axis
 from search.engine.clients.graph_client import LiveGraphClient
@@ -34,7 +34,9 @@ def test_dual_provenance_ispartof_still_yields_one_parent_for_set_ref(monkeypatc
         assert prop == "->[name]"
         return {"data": {"Agg": {"arcs": {"name": {"nodes": [{"value": "Aggregate Label"}]}}}}}
 
-    monkeypatch.setattr(dfo_data_tools.datacommons.graph.client.GraphTransport, "post", fake_post)
+    monkeypatch.setattr(
+        dfo_data_tools.datacommons.graph.transport.GraphTransport, "post", fake_post
+    )
     client = LiveGraphClient(base="http://fake")
 
     result = detect_set_ref(value_dcids=["c1", "c2"], graph=client)
@@ -59,7 +61,9 @@ def test_dual_provenance_observation_properties_resolves_role_axes_instead_of_ra
             }
         }
 
-    monkeypatch.setattr(dfo_data_tools.datacommons.graph.client.GraphTransport, "post", fake_post)
+    monkeypatch.setattr(
+        dfo_data_tools.datacommons.graph.transport.GraphTransport, "post", fake_post
+    )
     client = LiveGraphClient(base="http://fake")
 
     arcs = client.node_arcs("sv/FLOW")
@@ -91,7 +95,9 @@ def test_dual_provenance_genuinely_conflicting_roles_still_raise(monkeypatch) ->
             }
         }
 
-    monkeypatch.setattr(dfo_data_tools.datacommons.graph.client.GraphTransport, "post", fake_post)
+    monkeypatch.setattr(
+        dfo_data_tools.datacommons.graph.transport.GraphTransport, "post", fake_post
+    )
     client = LiveGraphClient(base="http://fake")
 
     arcs = client.node_arcs("sv/AMBIGUOUS")
@@ -119,7 +125,9 @@ def test_dual_provenance_unresolvable_qualifier_still_reports_unresolved_node(mo
             }
         }
 
-    monkeypatch.setattr(dfo_data_tools.datacommons.graph.client.GraphTransport, "post", fake_post)
+    monkeypatch.setattr(
+        dfo_data_tools.datacommons.graph.transport.GraphTransport, "post", fake_post
+    )
     client = LiveGraphClient(base="http://fake")
 
     arcs = client.node_arcs("sv/UNRESOLVABLE_QUAL")

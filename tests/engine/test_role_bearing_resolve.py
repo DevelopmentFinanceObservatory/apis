@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from dfo_data_tools.datacommons.graph.client import _declared_role_refresh_deadline
+from dfo_data_tools.datacommons.graph.reads.node_arcs import _declared_role_refresh_deadline
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import IndexStamp, StatVarRow
 from dfo_data_tools.indexes.series_coverage.schema import RoleNames

@@ -3,8 +3,10 @@ The fake graph models `->*` range lookup followed by paged `<-typeOf` reads."""
 
 import pytest
 
-from dfo_data_tools.datacommons.graph.client import GraphClient, GraphTransport
+from dfo_data_tools.datacommons.graph.client import GraphClient
 from dfo_data_tools.datacommons.graph.errors import GraphNotAdvancingError, GraphReadError
+from dfo_data_tools.datacommons.graph.reads import arc_walks
+from dfo_data_tools.datacommons.graph.transport import GraphTransport
 
 _PAGE_SIZE = 500
 
@@ -118,7 +120,6 @@ def test_enum_members_max_pages_exceeded_raises(monkeypatch) -> None:
     """A token still present after _ENUM_MEMBERS_TYPEOF_MAX_PAGES pages raises
     rather than returning a partial member list -- guards a graph that keeps
     advancing forever without ever finishing."""
-    import dfo_data_tools.datacommons.graph.client as graph_module
 
     def fake_post(self, path, payload, *, deadline=None):
         prop = payload["property"]
@@ -138,4 +139,4 @@ def test_enum_members_max_pages_exceeded_raises(monkeypatch) -> None:
     with pytest.raises(GraphReadError, match="still reported a nextToken") as raised:
         client.enum_members("prop1")
     assert isinstance(raised.value.__cause__, GraphNotAdvancingError)
-    assert graph_module._ENUM_MEMBERS_TYPEOF_MAX_PAGES > 0
+    assert arc_walks._ENUM_MEMBERS_TYPEOF_MAX_PAGES > 0

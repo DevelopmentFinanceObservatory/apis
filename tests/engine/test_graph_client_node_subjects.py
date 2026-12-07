@@ -5,8 +5,8 @@ from typing import cast
 
 import pytest
 
-import dfo_data_tools.datacommons.graph.client
 import dfo_data_tools.datacommons.graph.errors
+import dfo_data_tools.datacommons.graph.transport
 from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline, request_deadline
 from dfo_data_tools.platform.single_flight_cache import WaitTimeout
 from search.engine.clients.graph import EngineGraphClient, SubjectsCoverage, SubjectsPage
@@ -32,7 +32,9 @@ def test_node_subjects_many_maps_every_coverage_flag_onto_subjects_page(monkeypa
         }
 
     client = LiveGraphClient(base="http://fake")
-    monkeypatch.setattr(dfo_data_tools.datacommons.graph.client.GraphTransport, "post", fake_post)
+    monkeypatch.setattr(
+        dfo_data_tools.datacommons.graph.transport.GraphTransport, "post", fake_post
+    )
     result = client.node_subjects_many(
         ["complete/LEAD", "capped/LEAD"], property="typeOf", max_results=1
     )
@@ -52,7 +54,9 @@ def test_node_subjects_many_repeated_token_raises_graph_infra_error(monkeypatch)
         }
 
     client = LiveGraphClient(base="http://fake")
-    monkeypatch.setattr(dfo_data_tools.datacommons.graph.client.GraphTransport, "post", fake_post)
+    monkeypatch.setattr(
+        dfo_data_tools.datacommons.graph.transport.GraphTransport, "post", fake_post
+    )
     with pytest.raises(GraphInfraError):
         client.node_subjects_many(["leaf/NODE"], property="typeOf", max_results=10)
 
@@ -159,7 +163,7 @@ def test_node_subjects_many_reads_a_complete_page_once_until_clear(monkeypatch) 
     posts: list[dict] = []
     client = LiveGraphClient(base="http://fake")
     monkeypatch.setattr(
-        dfo_data_tools.datacommons.graph.client.GraphTransport, "post", _subjects_post(posts)
+        dfo_data_tools.datacommons.graph.transport.GraphTransport, "post", _subjects_post(posts)
     )
 
     def read(*dcids: str) -> dict[str, SubjectsPage]:
@@ -196,7 +200,7 @@ def test_a_warm_resubmit_reads_no_group_members(monkeypatch) -> None:
     posts: list[dict] = []
     client = LiveGraphClient(base="http://fake")
     monkeypatch.setattr(
-        dfo_data_tools.datacommons.graph.client.GraphTransport, "post", _subjects_post(posts)
+        dfo_data_tools.datacommons.graph.transport.GraphTransport, "post", _subjects_post(posts)
     )
 
     cold = resubmit_named_groups(payload, graph=client, deadline=None)

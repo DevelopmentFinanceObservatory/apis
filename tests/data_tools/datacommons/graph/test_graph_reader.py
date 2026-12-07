@@ -12,16 +12,20 @@ import httpx
 import pytest
 
 import dfo_data_tools.datacommons.graph.client as graph_module
+from dfo_data_tools.datacommons.graph import transport as graph_transport
 from dfo_data_tools.datacommons.graph.client import (
     GraphClient,
-    GraphOmittedDcidsError,
-    NodeArcReads,
 )
 from dfo_data_tools.datacommons.graph.errors import (
     GraphCapExceededError,
     GraphDeadlineExceededError,
     GraphNotAdvancingError,
+    GraphOmittedDcidsError,
     GraphReadError,
+)
+from dfo_data_tools.datacommons.graph.reads import arc_walks, node_arcs
+from dfo_data_tools.datacommons.graph.reads.node_arcs import (
+    NodeArcReads,
 )
 from dfo_data_tools.datacommons.graph.wire.arc_spec import (
     _arc_spec,
@@ -482,7 +486,7 @@ def test_post_retries_a_timeout_with_budget_left_then_succeeds(monkeypatch):
     )
 
     assert len(requests) == 2
-    assert sleeps == [graph_module._RETRY_BACKOFF_SECONDS[0]]
+    assert sleeps == [graph_transport._RETRY_BACKOFF_SECONDS[0]]
     assert facets["country/KEN"] != []
 
 
@@ -522,7 +526,7 @@ def test_post_repeated_timeouts_with_budget_left_exhaust_retries(monkeypatch):
 
     assert not isinstance(excinfo.value, GraphDeadlineExceededError)
     assert len(requests) == 3
-    assert sleeps == list(graph_module._RETRY_BACKOFF_SECONDS)
+    assert sleeps == list(graph_transport._RETRY_BACKOFF_SECONDS)
 
 
 def test_timeout_exception_with_no_deadline_raises_plain_graph_read_error():
@@ -944,7 +948,7 @@ def test_a_single_dcid_continuation_that_cannot_finish_raises_the_read_error(
     sent: list[str | None],
     cause: type[Exception] | None,
 ):
-    monkeypatch.setattr(graph_module, "_NODE_ARCS_MANY_MAX_PAGES", 2)
+    monkeypatch.setattr(node_arcs, "_NODE_ARCS_MANY_MAX_PAGES", 2)
     transport, requests = _sequenced(pages)
 
     with pytest.raises(GraphReadError) as raised:
@@ -960,7 +964,7 @@ def test_a_single_dcid_continuation_that_cannot_finish_raises_the_read_error(
 def test_a_single_dcid_continuation_finishing_on_the_last_page_is_read(
     monkeypatch: pytest.MonkeyPatch,
 ):
-    monkeypatch.setattr(graph_module, "_NODE_ARCS_MANY_MAX_PAGES", 2)
+    monkeypatch.setattr(node_arcs, "_NODE_ARCS_MANY_MAX_PAGES", 2)
     transport, requests = _sequenced([_KENYA_PAGES[0], _KENYA_PAGES[2]])
 
     result = _reader(transport).node_all_arc_targets_many(
@@ -2142,7 +2146,7 @@ def test_node_subjects_single_sparse_page_does_not_raise_and_still_completes():
 def test_node_subjects_reads_on_through_pages_that_only_repeat_subjects():
     # A listing names a subject once per declaring provenance, so pages past the stuck limit
     # can repeat subjects read before. Each page has entries and a fresh token: progress.
-    limit = graph_module._NODE_SUBJECTS_STUCK_PAGE_LIMIT
+    limit = arc_walks._NODE_SUBJECTS_STUCK_PAGE_LIMIT
     responses = [_subject_page_body(["a"], next_token="tok0")]
     responses += [_subject_page_body(["a"], next_token=f"tok{i}") for i in range(1, limit + 2)]
     responses += [_subject_page_body(["a", "b"])]
@@ -2183,7 +2187,7 @@ def test_node_subjects_raises_on_a_token_it_already_followed():
 
 def test_node_subjects_sustained_zero_dcids_raises_graph_not_advancing_error():
     # Empty pages count toward the limit from the first request.
-    limit = graph_module._NODE_SUBJECTS_STUCK_PAGE_LIMIT
+    limit = arc_walks._NODE_SUBJECTS_STUCK_PAGE_LIMIT
     responses = [_subject_page_body([], next_token=f"tok{i}") for i in range(limit)]
     requests: list[httpx.Request] = []
 
@@ -2202,7 +2206,7 @@ def test_node_subjects_except_graph_read_error_catches_both_not_advancing_signal
     # GraphNotAdvancingError subclasses GraphReadError, so an existing
     # `except GraphReadError` handler keeps catching it unchanged, whether
     # it came from a repeated token or sustained no-progress on fresh ones.
-    limit = graph_module._NODE_SUBJECTS_STUCK_PAGE_LIMIT
+    limit = arc_walks._NODE_SUBJECTS_STUCK_PAGE_LIMIT
     repeated_token_body = _subject_page_body(["a"], next_token="tok1")
     fresh_token_no_progress = [_subject_page_body([], next_token=f"tok{i}") for i in range(limit)]
 
@@ -2238,7 +2242,7 @@ def test_node_subjects_page_budget_exhausted_with_real_progress_raises_graph_rea
     monkeypatch: pytest.MonkeyPatch,
 ):
     # New dcids on both pages avoid the stuck-cursor error; the page bound raises `GraphReadError`.
-    monkeypatch.setattr(graph_module, "_NODE_SUBJECTS_MAX_PAGES", 2)
+    monkeypatch.setattr(arc_walks, "_NODE_SUBJECTS_MAX_PAGES", 2)
     responses = [
         json.dumps(
             {
@@ -2741,7 +2745,7 @@ def test_post_retries_500_then_succeeds_two_requests_one_backoff(monkeypatch):
 
     assert label == "Kenya"
     assert len(requests) == 2
-    assert sleeps == [graph_module._RETRY_BACKOFF_SECONDS[0]]
+    assert sleeps == [graph_transport._RETRY_BACKOFF_SECONDS[0]]
 
 
 def test_post_retries_500_on_every_attempt_raises_after_max_attempts(monkeypatch):
@@ -2761,7 +2765,7 @@ def test_post_retries_500_on_every_attempt_raises_after_max_attempts(monkeypatch
 
     assert excinfo.value.upstream_status == 500
     assert len(requests) == 3
-    assert sleeps == list(graph_module._RETRY_BACKOFF_SECONDS)
+    assert sleeps == list(graph_transport._RETRY_BACKOFF_SECONDS)
 
 
 def test_post_never_retries_a_404():
@@ -2818,7 +2822,7 @@ def test_post_retries_a_connect_error_under_a_deadline(monkeypatch):
     )
 
     assert len(requests) == 2
-    assert sleeps == [graph_module._RETRY_BACKOFF_SECONDS[0]]
+    assert sleeps == [graph_transport._RETRY_BACKOFF_SECONDS[0]]
 
 
 def test_timeout_bounded_by_reader_timeout_not_deadline_is_retried():
@@ -2975,7 +2979,7 @@ def test_post_retries_a_503_then_succeeds_with_no_explicit_max_attempts(monkeypa
 
     assert label == "Kenya"
     assert len(requests) == 2
-    assert sleeps == [graph_module._RETRY_BACKOFF_SECONDS[0]]
+    assert sleeps == [graph_transport._RETRY_BACKOFF_SECONDS[0]]
 
 
 def test_post_max_attempts_zero_raises_value_error():
@@ -2996,14 +3000,14 @@ def test_each_response_logs_its_path_status_and_elapsed_ms(
 ):
     """A response slower than `_SLOW_RESPONSE_SECONDS` logs at WARNING with the threshold."""
     clock = iter([100.0, 100.0 + elapsed_s])
-    monkeypatch.setattr(graph_module, "perf_counter", lambda: next(clock))
+    monkeypatch.setattr(graph_transport, "perf_counter", lambda: next(clock))
     reader = _reader(
         httpx.MockTransport(lambda _request: httpx.Response(status_code, json={"data": {}})),
         max_attempts=1,
     )
 
     with (
-        caplog.at_level("DEBUG", logger="dfo_data_tools.datacommons.graph.client"),
+        caplog.at_level("DEBUG", logger="dfo_data_tools.datacommons.graph.transport"),
         contextlib.suppress(GraphReadError),
     ):
         reader.post("/v2/node", {"nodes": ["country/KEN"]})
@@ -3011,11 +3015,13 @@ def test_each_response_logs_its_path_status_and_elapsed_ms(
     timings = [
         (record.levelname, record.args)
         for record in caplog.records
-        if record.name == "dfo_data_tools.datacommons.graph.client"
+        if record.name == "dfo_data_tools.datacommons.graph.transport"
     ]
     assert len(timings) == 1
     logged_level, args = timings[0]
     assert logged_level == level
     assert args[:3] == ("POST", "/core/api/v2/node", status_code)
     assert args[3] == pytest.approx(elapsed_s * 1000)
-    assert args[4:] == ((graph_module._SLOW_RESPONSE_SECONDS * 1000,) if level == "WARNING" else ())
+    assert args[4:] == (
+        (graph_transport._SLOW_RESPONSE_SECONDS * 1000,) if level == "WARNING" else ()
+    )

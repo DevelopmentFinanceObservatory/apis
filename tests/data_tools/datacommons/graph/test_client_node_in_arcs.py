@@ -4,9 +4,11 @@ import pytest
 
 from dfo_data_tools.datacommons.graph.client import (
     GraphClient,
-    GraphTransport,
 )
 from dfo_data_tools.datacommons.graph.errors import GraphReadError
+from dfo_data_tools.datacommons.graph.transport import (
+    GraphTransport,
+)
 from dfo_data_tools.datacommons.graph.wire.records import (
     ArcTarget,
     InArcs,

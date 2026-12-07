@@ -3,15 +3,17 @@
 import httpx
 import pytest
 
-import dfo_data_tools.datacommons.graph.client as graph_module
 from dfo_data_tools.datacommons.graph.client import (
     GraphClient,
-    GraphTransport,
 )
 from dfo_data_tools.datacommons.graph.errors import (
     GraphNotAdvancingError,
     GraphOmittedDcidsError,
     GraphReadError,
+)
+from dfo_data_tools.datacommons.graph.reads import arc_walks, node_arcs
+from dfo_data_tools.datacommons.graph.transport import (
+    GraphTransport,
 )
 from dfo_data_tools.datacommons.graph.wire.records import (
     UNRESOLVED_NODE,
@@ -196,7 +198,7 @@ def test_node_arcs_many_page_budget_exhausted_raises(monkeypatch) -> None:
     # budget can stop it. The page budget is lowered to 2 and exactly 2
     # responses are queued, so an undetected regression that keeps paging
     # exhausts the queue and fails with IndexError instead of hanging.
-    monkeypatch.setattr(graph_module, "_NODE_ARCS_MANY_MAX_PAGES", 2)
+    monkeypatch.setattr(node_arcs, "_NODE_ARCS_MANY_MAX_PAGES", 2)
     responses = [
         {
             "data": {"country/KEN": {"arcs": {"typeOf": {"nodes": []}}}},
@@ -350,7 +352,7 @@ def test_child_places_batch_multi_page_response_stitched_per_parent(monkeypatch)
 
 
 def test_child_places_batch_page_budget_exhausted_raises(monkeypatch) -> None:
-    monkeypatch.setattr(graph_module, "_ARC_SPEC_MAX_PAGES", 2)
+    monkeypatch.setattr(arc_walks, "_ARC_SPEC_MAX_PAGES", 2)
     responses = [
         {"data": {"africa": {"arcs": {"containedInPlace+": {"nodes": []}}}}, "nextToken": "tok1"},
         {"data": {"africa": {"arcs": {"containedInPlace+": {"nodes": []}}}}, "nextToken": "tok2"},

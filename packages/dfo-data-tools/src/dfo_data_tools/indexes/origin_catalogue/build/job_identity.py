@@ -8,7 +8,8 @@ from functools import cache
 from importlib import resources
 from typing import Final, Literal, Protocol
 
-from dfo_data_tools.datacommons.graph.client import UNRESOLVED_NODE, Facet, GraphClient, SubjectPage
+from dfo_data_tools.datacommons.graph.client import Facet, GraphClient, SubjectPage
+from dfo_data_tools.datacommons.graph.wire.records import UNRESOLVED_NODE
 from dfo_data_tools.indexes.origin_catalogue.serving.card_facts import (
     CHILD_PROPERTIES,
     DOCUMENT_PROPERTIES,

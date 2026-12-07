@@ -770,7 +770,7 @@ def test_budget_bounds_individual_probes_and_the_graph_logs_the_unprobed_count(m
     )
     lookup = EnrichmentLookup(graph)
 
-    with caplog.at_level("INFO", logger="dfo_data_tools.datacommons.graph.client"):
+    with caplog.at_level("INFO", logger="dfo_data_tools.datacommons.graph.reads.node_arcs"):
         result = lookup.lookup(["country/AAA", "country/BBB"])
 
     assert len(requests) == 3

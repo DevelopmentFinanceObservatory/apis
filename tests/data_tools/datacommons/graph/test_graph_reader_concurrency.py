@@ -10,8 +10,9 @@ import time
 import httpx
 import pytest
 
-from dfo_data_tools.datacommons.graph.client import GraphClient, GraphTransport
+from dfo_data_tools.datacommons.graph.client import GraphClient
 from dfo_data_tools.datacommons.graph.errors import GraphDeadlineExceededError
+from dfo_data_tools.datacommons.graph.transport import GraphTransport
 
 
 def _reader(

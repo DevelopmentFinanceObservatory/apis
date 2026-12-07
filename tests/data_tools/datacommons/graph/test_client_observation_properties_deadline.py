@@ -15,13 +15,19 @@ import pytest
 
 import dfo_data_tools.datacommons.graph.client as graph_module
 import dfo_data_tools.platform.single_flight_cache as single_flight_module
+from dfo_data_tools.datacommons.graph import transport
 from dfo_data_tools.datacommons.graph.client import (
     GraphClient,
-    GraphTransport,
-    declared_role_refresh_deadline,
 )
 from dfo_data_tools.datacommons.graph.errors import (
     GraphReadError,
+)
+from dfo_data_tools.datacommons.graph.reads import node_arcs
+from dfo_data_tools.datacommons.graph.reads.node_arcs import (
+    declared_role_refresh_deadline,
+)
+from dfo_data_tools.datacommons.graph.transport import (
+    GraphTransport,
 )
 from dfo_data_tools.platform.runtime.request_deadline import request_deadline
 
@@ -65,6 +71,8 @@ def _use_clock(monkeypatch: pytest.MonkeyPatch, clock: _FakeClock) -> None:
     """Drive the client's chunk scheduler and the single-flight cache's waits from one clock."""
     patched = _PatchedTime(clock)
     monkeypatch.setattr(graph_module, "time", patched)
+    monkeypatch.setattr(node_arcs, "time", patched)
+    monkeypatch.setattr(transport, "time", patched)
     monkeypatch.setattr(single_flight_module, "time", patched)
 
 

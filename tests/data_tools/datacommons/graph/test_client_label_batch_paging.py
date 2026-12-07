@@ -3,8 +3,9 @@ Small chunks exercise multi-request paths without large fixtures."""
 
 import pytest
 
-from dfo_data_tools.datacommons.graph.client import GraphClient, GraphTransport
+from dfo_data_tools.datacommons.graph.client import GraphClient
 from dfo_data_tools.datacommons.graph.errors import GraphReadError
+from dfo_data_tools.datacommons.graph.transport import GraphTransport
 
 
 def _name_body(dcids: list[str]) -> dict:

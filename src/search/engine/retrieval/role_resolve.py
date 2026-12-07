@@ -7,7 +7,7 @@ from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
-from dfo_data_tools.datacommons.graph.client import declared_role_refresh_deadline
+from dfo_data_tools.datacommons.graph.reads.node_arcs import declared_role_refresh_deadline
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.views.members import absent_readings
 from dfo_data_tools.indexes.statvar_members.role_elections import (
