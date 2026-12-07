@@ -976,7 +976,7 @@ from dfo_data_tools.indexes.binding.release import bound_served_release
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.model.types import PartyRow
-from dfo_data_tools.indexes.origin_catalogue.serving.graph import build_graph_client
+from dfo_data_tools.indexes.origin_catalogue.serving.graph_options import build_graph_client
 from dfo_data_tools.indexes.origin_catalogue.serving.service import get_catalogue_service
 from dfo_data_tools.indexes.series_coverage.shared import get_coverage_service
 from dfo_data_tools.materialise.frames.content_version import mint_version_from_digest

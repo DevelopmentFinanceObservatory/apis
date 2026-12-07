@@ -47,7 +47,7 @@ from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import (
     SourceDocumentation,
     partial_period_of,
 )
-from dfo_data_tools.indexes.origin_catalogue.serving.graph import UN_BASE_URL
+from dfo_data_tools.indexes.origin_catalogue.serving.graph_options import UN_BASE_URL
 from dfo_data_tools.indexes.origin_catalogue.tables import (
     node_reads,
 )

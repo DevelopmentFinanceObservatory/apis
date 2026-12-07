@@ -50,7 +50,7 @@ from typing import TYPE_CHECKING, Final, Protocol, TypedDict
 
 from dfo_data_tools.datacommons.graph.client import GraphClient, SubjectPage
 from dfo_data_tools.datacommons.graph.errors import GraphCapExceededError, GraphReadError
-from dfo_data_tools.indexes.origin_catalogue.serving import graph as origin_graph
+from dfo_data_tools.indexes.origin_catalogue.serving import graph_options as origin_graph
 from dfo_data_tools.materialise.vocabulary.errors import UpstreamResponseError
 from dfo_data_tools.release import format as format_module
 from dfo_data_tools.release.format import (
@@ -220,7 +220,7 @@ class _GraphClientOptions(TypedDict, total=False):
 
 def _graph_client_options() -> _GraphClientOptions:
     """The `GraphClient` options the running tree's builders set from the environment:
-    `duplicate_lone_node_reads` from `dfo_data_tools.indexes.origin_catalogue.serving.graph.DUPLICATE_LONE_NODE_READS_ENV`, read
+    `duplicate_lone_node_reads` from `dfo_data_tools.indexes.origin_catalogue.serving.graph_options.DUPLICATE_LONE_NODE_READS_ENV`, read
     where the tree has it, since a tree whose code predates the setting runs this file too and
     its `GraphClient` does not take any such argument."""
     from_env = getattr(origin_graph, "duplicate_lone_node_reads_from_env", None)

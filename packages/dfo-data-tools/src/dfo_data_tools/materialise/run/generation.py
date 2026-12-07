@@ -40,7 +40,7 @@ from dfo_data_tools.datacommons.sdmx.results import (
 )
 from dfo_data_tools.indexes.binding.catalogue import CatalogueNotBound, current_catalogue
 from dfo_data_tools.indexes.code_index.model.shared import dataset_of
-from dfo_data_tools.indexes.origin_catalogue.serving.graph import is_un_dcid
+from dfo_data_tools.indexes.origin_catalogue.serving.graph_reads import is_un_dcid
 from dfo_data_tools.indexes.origin_catalogue.serving.stat_type_units import with_stated_unit
 from dfo_data_tools.indexes.series_coverage.coverage_types import SeriesSelection
 from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, RoleNames

@@ -103,7 +103,7 @@ from dfo_data_tools.indexes.code_index.views.members import (
     shared_pins,
 )
 from dfo_data_tools.indexes.code_index.views.ratio_twins import RatioClass, RatioTwins, ratio_twins
-from dfo_data_tools.indexes.origin_catalogue.serving.graph import mirrored_arcs
+from dfo_data_tools.indexes.origin_catalogue.serving.graph_reads import mirrored_arcs
 from dfo_data_tools.indexes.origin_catalogue.tables.families import FamilyKey
 from dfo_data_tools.indexes.origin_catalogue.tables.origins import UN_ID_PREFIX
 from dfo_data_tools.indexes.statvar_members.cache import (
@@ -3114,7 +3114,7 @@ async def read_held_families(shapes: Iterable[ShapeDraft]) -> None:
 
 def _held_members(key: FamilyKey) -> _HeldMembers:
     """Every member of family `key` included in the bound catalogue's tables, in table order, with
-    the arcs the tables provide for it (`dfo_data_tools.indexes.origin_catalogue.serving.graph.mirrored_arcs`), read once a
+    the arcs the tables provide for it (`dfo_data_tools.indexes.origin_catalogue.serving.graph_reads.mirrored_arcs`), read once a
     request (`held_family_memo`) and shared by every request that references it (`_held_decodes`),
     with one decode at a time per family. Reads no graph. Empty when the tables have no
     member."""

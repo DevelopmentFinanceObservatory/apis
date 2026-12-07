@@ -46,11 +46,15 @@ from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import (
     SourceRef,
 )
 from dfo_data_tools.indexes.origin_catalogue.serving.graph import (
+    OriginGraphClient,
+)
+from dfo_data_tools.indexes.origin_catalogue.serving.graph_options import (
     DUPLICATE_LONE_NODE_READS_ENV,
     UN_DUPLICATE_LONE_NODE_READS_ENV,
-    OriginGraphClient,
-    UnGeneration,
     build_graph_client,
+)
+from dfo_data_tools.indexes.origin_catalogue.serving.graph_reads import (
+    UnGeneration,
     is_un_dcid,
 )
 from dfo_data_tools.indexes.origin_catalogue.serving.unit_hold import (

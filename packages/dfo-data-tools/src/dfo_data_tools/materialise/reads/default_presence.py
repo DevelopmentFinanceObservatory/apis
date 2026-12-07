@@ -12,7 +12,7 @@ from dfo_data_tools.datacommons.graph.errors import GraphDeadlineExceededError
 from dfo_data_tools.datacommons.sdmx.errors import SdmxCapExceededError
 from dfo_data_tools.datacommons.sdmx.slots import ClaimRefusedError, claiming
 from dfo_data_tools.indexes.binding.catalogue import current_source_scope, unit_lifted_reads
-from dfo_data_tools.indexes.origin_catalogue.serving.graph import is_un_dcid
+from dfo_data_tools.indexes.origin_catalogue.serving.graph_reads import is_un_dcid
 from dfo_data_tools.materialise.reads.place_scope import (
     _GATEWAY_STATUSES,
     _READ_FAILURES,

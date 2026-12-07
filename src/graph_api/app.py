@@ -80,13 +80,17 @@ from dfo_data_tools.indexes.entity_resolution.shared import (
     release_shared,
 )
 from dfo_data_tools.indexes.origin_catalogue.serving.graph import (
+    OriginGraphClient,
+)
+from dfo_data_tools.indexes.origin_catalogue.serving.graph_options import (
     ARCS_CACHE_SIZE,
     LABEL_TYPE_CACHE_SIZE,
     OBS_CACHE_SIZE,
     OBS_PROPERTIES_CACHE_SIZE,
-    OriginGraphClient,
-    UnGeneration,
     build_graph_client,
+)
+from dfo_data_tools.indexes.origin_catalogue.serving.graph_reads import (
+    UnGeneration,
 )
 from dfo_data_tools.indexes.origin_catalogue.serving.service import get_catalogue_service
 from dfo_data_tools.indexes.series_coverage.shared import ServedCoverage, get_coverage_service
@@ -255,7 +259,7 @@ def graph_surface(
     resolver leaves the membership policy for its caller to publish. `un_graph` feeds the UN
     terms route for an injected graph. A live surface ignores it and reads the UN deployment's
     client, and an injected graph without it serves no UN terms. `un_generation` stamps the
-    UN terms cache, `dfo_data_tools.indexes.origin_catalogue.serving.graph.UnGeneration` when `None`, the UN node view
+    UN terms cache, `dfo_data_tools.indexes.origin_catalogue.serving.graph_reads.UnGeneration` when `None`, the UN node view
     cache and the search answers that read the UN deployment. `view_graph` and `un_view_graph` feed the node view route's mixer and UN reads for an
     injected graph. A live surface ignores them and reads the mixer's and the UN deployment's
     clients. An injected graph without `view_graph` answers the route 503, and one without

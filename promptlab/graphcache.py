@@ -28,7 +28,7 @@ from pydantic import TypeAdapter
 
 from dfo_data_tools.datacommons.graph.client import ArcTarget, FacetDefaultPolicy, parse_arc_targets
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
-from dfo_data_tools.indexes.origin_catalogue.serving.graph import UnAvailabilityClient
+from dfo_data_tools.indexes.origin_catalogue.serving.graph_reads import UnAvailabilityClient
 from dfo_data_tools.platform.generation.stamp import GenerationStamp
 from search.engine.clients.graph import (
     DetectedSV,

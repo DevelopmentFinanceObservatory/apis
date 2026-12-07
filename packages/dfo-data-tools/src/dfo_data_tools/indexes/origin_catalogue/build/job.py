@@ -99,7 +99,7 @@ stopped running.
 Environment: `ORIGIN_CATALOGUE_URI` (`gs://` or `file://`),
 `ORIGIN_CATALOGUE_BQ_CONNECTION` and `DATASETS_GRAPH_BASE_URL` (our mixer's
 API root, including `/core/api`) are required. `UN_GRAPH_BASE_URL`, the UN
-deployment's API root, defaults to `dfo_data_tools.indexes.origin_catalogue.serving.graph.UN_BASE_URL`. The
+deployment's API root, defaults to `dfo_data_tools.indexes.origin_catalogue.serving.graph_options.UN_BASE_URL`. The
 serving surfaces read the same variable with the same default, so the build
 and serving read one UN deployment. `UN_SITE_BASE_URL`, the UN site root that serves the group counts, defaults
 to `UN_GRAPH_BASE_URL` without its `/core/api`. `DATASETS_GRAPH_TOKEN` is optional.
@@ -201,13 +201,15 @@ from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import (
     SourceRef,
     entry_ref,
 )
-from dfo_data_tools.indexes.origin_catalogue.serving.graph import (
+from dfo_data_tools.indexes.origin_catalogue.serving.graph_options import (
     DUPLICATE_LONE_NODE_READS_ENV,
     UN_BASE_URL,
     UN_BASE_URL_ENV,
     UN_DUPLICATE_LONE_NODE_READS_ENV,
-    UN_OBSERVATION_GET_URL_BUDGET_BYTES,
     duplicate_lone_node_reads_from_env,
+)
+from dfo_data_tools.indexes.origin_catalogue.serving.graph_reads import (
+    UN_OBSERVATION_GET_URL_BUDGET_BYTES,
 )
 from dfo_data_tools.indexes.origin_catalogue.tables.arc_tables import (
     ArcTables,

@@ -67,7 +67,7 @@ from dfo_data_tools.indexes.code_index.views.donor_classes import (
     private_donors_left_out,
     provenance_exclusions,
 )
-from dfo_data_tools.indexes.origin_catalogue.serving.graph import is_un_dcid
+from dfo_data_tools.indexes.origin_catalogue.serving.graph_reads import is_un_dcid
 from dfo_data_tools.materialise.facets.facets import binds_no_place
 from dfo_data_tools.materialise.reads.default_presence import (
     read_default_presence,

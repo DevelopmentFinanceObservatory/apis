@@ -34,7 +34,7 @@ from tests.fixtures import PINNED_DATE, _arc_type_of, detect_legs_to_json
 from tests.fixtures.keys import fixture_key
 
 if TYPE_CHECKING:
-    from dfo_data_tools.indexes.origin_catalogue.serving.graph import UnAvailabilityClient
+    from dfo_data_tools.indexes.origin_catalogue.serving.graph_reads import UnAvailabilityClient
     from dfo_data_tools.platform.generation.stamp import GenerationStamp
     from search.eval.cases import Case
 

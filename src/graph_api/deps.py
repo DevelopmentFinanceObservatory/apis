@@ -98,7 +98,7 @@ class NodeViews:
     """The node view route's state: the mixer's client and the caches of the views read from
     it and of its refusals, keyed under the mixer's generation, and the UN deployment's
     client and its two caches, keyed under the UN deployment's
-    (`dfo_data_tools.indexes.origin_catalogue.serving.graph.UnGeneration`). `reads` runs the views' reads, apart from the
+    (`dfo_data_tools.indexes.origin_catalogue.serving.graph_reads.UnGeneration`). `reads` runs the views' reads, apart from the
     flights the view caches run on. `un_reader`, `un` and `un_misses` are `None` on a surface
     with no UN reader, which reads no node from the UN deployment."""
 

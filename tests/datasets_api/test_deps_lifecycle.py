@@ -21,7 +21,7 @@ from datasets_api.shutdown import ShutdownBudget
 from dfo_data_tools.datacommons.sdmx.client import DATA_HEDGE_AFTER_SECONDS
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.shared import get_index
-from dfo_data_tools.indexes.origin_catalogue.serving.graph import (
+from dfo_data_tools.indexes.origin_catalogue.serving.graph_options import (
     ARCS_CACHE_SIZE,
     LABEL_TYPE_CACHE_SIZE,
     OBS_CACHE_SIZE,
