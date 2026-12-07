@@ -78,7 +78,7 @@ from dfo_data_tools.indexes.code_index.exchange.export_statvars import (
     export_value_parents,
     listed_dcids,
 )
-from dfo_data_tools.indexes.code_index.exchange.loader import content_hash
+from dfo_data_tools.indexes.code_index.exchange.loader_checks import content_hash
 from dfo_data_tools.indexes.code_index.model.declarations import (
     CODE_SYSTEMS,
     DATASETS,

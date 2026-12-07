@@ -34,7 +34,8 @@ from dfo_data_tools.indexes.code_index.exchange.export_codes import (
 from dfo_data_tools.indexes.code_index.exchange.export_statvars import (
     SOURCE_CODE_UNIT_DRIFT,
 )
-from dfo_data_tools.indexes.code_index.exchange.loader import content_hash, parse_index
+from dfo_data_tools.indexes.code_index.exchange.loader import parse_index
+from dfo_data_tools.indexes.code_index.exchange.loader_checks import content_hash
 from dfo_data_tools.indexes.code_index.model import declarations as code_index_declarations
 from dfo_data_tools.indexes.code_index.model import scope_conventions
 from dfo_data_tools.indexes.code_index.model.composites import provenance_datasets
