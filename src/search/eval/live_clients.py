@@ -14,8 +14,8 @@ from dataclasses import dataclass
 
 from dfo_data_tools.indexes.binding.catalogue import bind_catalogue, bound_catalogue
 from dfo_data_tools.indexes.binding.release import bind_release, bound_served_release
+from dfo_data_tools.indexes.origin_catalogue.serving.service import get_catalogue_service
 from graph_release.service import get_release_service
-from origin_catalogue.service import get_catalogue_service
 from search.engine.clients.graph_client import LiveGraphClient
 from search.engine.clients.sdmx import LiveSdmxClient
 from search.engine.config import settings

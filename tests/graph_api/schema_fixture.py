@@ -7,7 +7,7 @@ from collections.abc import Mapping, Sequence
 from dfo_data_tools.datacommons.graph.client import ArcSubject, ArcTarget
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import IndexStamp, StatVarRow
-from tests.origin_catalogue.fake_catalogue import FakeCatalogue
+from tests.data_tools.indexes.origin_catalogue.fake_catalogue import FakeCatalogue
 
 from .conftest import FakeGraphNodeReader
 

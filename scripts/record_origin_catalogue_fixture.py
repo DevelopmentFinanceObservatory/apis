@@ -2,9 +2,9 @@
 
 Search loads an origin catalogue at startup, so the docker job in ``ci.yml`` mounts the sample
 build, ``tests/fixtures/origin_catalogue``, into its read-only container. The sample holds
-``tests.origin_catalogue.support.sample_tables()``, the UN tables of
+``tests.data_tools.indexes.origin_catalogue.support.sample_tables()``, the UN tables of
 ``sample_un_mirror()`` and the arc tables of ``sample_arc_tables()``, encoded and published by the catalogue job's own writer
-(``origin_catalogue.artifact``), and ``tests/origin_catalogue/test_fixture.py`` fails when the
+(``dfo_data_tools.indexes.origin_catalogue.serving.artifact``), and ``tests/data_tools/indexes/origin_catalogue/serving/test_fixture.py`` fails when the
 committed files stop matching it.
 
 ``tests/fixtures/origin_catalogue_eval`` holds a build the catalogue job published from the
@@ -31,11 +31,15 @@ from pathlib import Path
 _REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(_REPO_ROOT))
 
-from origin_catalogue.artifact import load_catalogue  # noqa: E402
-from origin_catalogue.schema import FORMAT_ROOT, POINTER_FILE, VERSIONS_PREFIX  # noqa: E402
-from origin_catalogue.service import DEFAULT_MAX_RESIDENT_BYTES  # noqa: E402
+from dfo_data_tools.indexes.origin_catalogue.serving.artifact import load_catalogue  # noqa: E402
+from dfo_data_tools.indexes.origin_catalogue.serving.service import DEFAULT_MAX_RESIDENT_BYTES  # noqa: E402
+from dfo_data_tools.indexes.origin_catalogue.tables.schema import (  # noqa: E402
+    FORMAT_ROOT,
+    POINTER_FILE,
+    VERSIONS_PREFIX,
+)
 from scripts.stage_origin_catalogue_fixture import stage_fixture  # noqa: E402
-from tests.origin_catalogue.support import (  # noqa: E402
+from tests.data_tools.indexes.origin_catalogue.support import (  # noqa: E402
     FIXTURE_BUILD_ID,
     FIXTURE_DIR,
     publish_sample,

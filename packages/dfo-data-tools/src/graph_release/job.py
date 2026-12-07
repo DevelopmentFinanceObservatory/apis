@@ -78,6 +78,10 @@ from pydantic_settings import SettingsConfigDict
 from dfo_data_tools.datacommons.graph.client import GraphClient, SubjectPage
 from dfo_data_tools.datacommons.graph.errors import GraphCapExceededError, GraphReadError
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
+from dfo_data_tools.indexes.origin_catalogue.serving.graph import (
+    DUPLICATE_LONE_NODE_READS_ENV,
+    duplicate_lone_node_reads_from_env,
+)
 from dfo_data_tools.platform.generation.serving_revision import (
     CloudRunAdmin,
     ServingRevision,
@@ -139,7 +143,6 @@ from graph_release.platform import PlatformRefusal, build_platform_parts, stage_
 from graph_release.publish import PublishStatus, prune_releases, publish_release
 from graph_release.reads import Snapshot, read_ingested_imports, read_inputs, snapshot_at
 from materialise.errors import UpstreamResponseError
-from origin_catalogue.graph import DUPLICATE_LONE_NODE_READS_ENV, duplicate_lone_node_reads_from_env
 
 logger = logging.getLogger(__name__)
 
@@ -191,7 +194,7 @@ BUILDER_MODULES: Final[Mapping[str, tuple[str, ...]]] = {
     "dfo_data_tools.platform.generation": ("serving_revision.py",),
     "dfo_data_tools.indexes.code_index.exchange": ("export.py", "loader.py"),
     "dfo_data_tools.indexes.code_index.model": ("query.py", "scope_conventions.py", "types.py"),
-    "origin_catalogue": ("arc_tables.py", "families.py"),
+    "dfo_data_tools.indexes.origin_catalogue.tables": ("arc_tables.py", "families.py"),
     "series_coverage": ("index.py", "loader.py", "schema.py"),
 }
 """The modules whose source `builder_code_hash` covers: what reads, builds, gates and publishes

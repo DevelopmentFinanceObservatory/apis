@@ -39,6 +39,15 @@ from dfo_data_tools.indexes.binding.catalogue import (
 from dfo_data_tools.indexes.code_index.model.query import IndexFamily
 from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
 from dfo_data_tools.indexes.code_index.views.labels import index_family_label
+from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import (
+    SourceRef,
+)
+from dfo_data_tools.indexes.origin_catalogue.serving.graph import arcs_mirrored
+from dfo_data_tools.indexes.origin_catalogue.tables.families import FamilyKey, FamilySummary
+from dfo_data_tools.indexes.origin_catalogue.tables.origins import (
+    DFO,
+    DataCommons,
+)
 from dfo_data_tools.platform.telemetry.timings import phase
 from dfo_data_tools.platform.vocabulary.declared_roles import (
     DegenerateObservationProperties,
@@ -46,15 +55,6 @@ from dfo_data_tools.platform.vocabulary.declared_roles import (
 )
 from materialise.facets import role_bearing_facet_candidates_by_donor
 from materialise.recipe_bodies import RECIPE_BODIES
-from origin_catalogue.catalogue import (
-    SourceRef,
-)
-from origin_catalogue.families import FamilyKey, FamilySummary
-from origin_catalogue.graph import arcs_mirrored
-from origin_catalogue.origins import (
-    DFO,
-    DataCommons,
-)
 from search.engine.clients.graph import EngineGraphClient, force_full_facets, stand_in
 from search.engine.config import settings
 from search.engine.degraded_reads import fail_open_reads, note_lost_read

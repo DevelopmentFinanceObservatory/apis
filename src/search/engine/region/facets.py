@@ -15,10 +15,10 @@ from typing import TYPE_CHECKING, Final, Literal, Protocol, assert_never, get_ar
 from dfo_data_tools.indexes.code_index.model.composites import provenance_account
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.views.labels import PRICE_BASIS_AXIS, PricesKind
+from dfo_data_tools.indexes.origin_catalogue.serving.unit_hold import UnitHold, UnitRefHold
 from materialise.errors import FacetBindingUnsupportedError
 from materialise.facets import nominal_currency
 from materialise.national_currency import NationalCurrencyHold
-from origin_catalogue.unit_hold import UnitHold, UnitRefHold
 from search.engine.clients.graph import Facet
 from search.engine.errors import EngineInfraError
 from search.engine.extract import DateRequest

@@ -1222,7 +1222,7 @@ class PopulationKind(StrEnum):
 
     The index takes precedence. Derivation uses a catalogue family only when the index
     lacks one for that five-tuple (`derive.derive_shapes`). The catalogue summarises
-    each family from its table members (`origin_catalogue.families`). A complete
+    each family from its table members (`dfo_data_tools.indexes.origin_catalogue.tables.families`). A complete
     catalogue family therefore qualifies as having members as well.
     """
 

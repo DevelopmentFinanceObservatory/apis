@@ -43,6 +43,7 @@ from dfo_data_tools.datacommons.graph.errors import (
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.datacommons.sdmx.errors import SdmxClientError
 from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.origin_catalogue.serving.graph import is_un_dcid
 from dfo_data_tools.indexes.source_facts.member_folds import status_of
 from dfo_data_tools.platform.runtime.executor import submit_with_context
 from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
@@ -84,7 +85,6 @@ from materialise.recipes import (
 )
 from materialise.series_conversion import SeriesConversion
 from materialise.window import RequestedWindow, latest_period
-from origin_catalogue.graph import is_un_dcid
 from search.engine.clients.graph import EngineGraphClient, Facet
 from search.engine.clients.sdmx import EngineSdmxClient
 from search.engine.config import settings

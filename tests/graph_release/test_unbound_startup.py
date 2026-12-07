@@ -37,13 +37,13 @@ from presentation_api.app import presentation_surface
 from search.engine.app import search_surface
 from series_coverage.shared import get_coverage_service
 from skills_api.app import skills_surface
+from tests.data_tools.indexes.origin_catalogue.fake_catalogue import fake_catalogue_service
 from tests.datasets_api._artifact_doubles import FakeArtifactStore
 from tests.datasets_api._operation_store import FakeOperationDatasetStore
 from tests.datasets_api.test_worker_app import _complete_run, _submit, _task_body
 from tests.engine._fake_sdmx import FakeSdmxClient
 from tests.fixtures import FakeGraph, FakeLLM
 from tests.graph_release.support import build_view_release
-from tests.origin_catalogue.fake_catalogue import fake_catalogue_service
 
 pytestmark = pytest.mark.unbound_release
 

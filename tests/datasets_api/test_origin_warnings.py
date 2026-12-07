@@ -52,6 +52,12 @@ from dfo_data_tools.indexes.binding.catalogue import (
     un_unavailability_record,
 )
 from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.origin_catalogue.serving.graph import build_graph_client
+from dfo_data_tools.indexes.origin_catalogue.tables.origins import (
+    BASE,
+    DFO,
+    UN_SYSTEM,
+)
 from dfo_data_tools.platform.generation.fake import FakeGeneration
 from dfo_data_tools.platform.generation.stamp import GenerationStamp
 from materialise.errors import DefaultFacetUndefinedError
@@ -59,20 +65,14 @@ from materialise.facets import ElectedDataset, FacetBinding
 from materialise.pipeline import MaterialisationRequest
 from materialise.place_scope import PlaceScopeReadError
 from materialise.window import Coverage, RequestedWindow
-from origin_catalogue.graph import build_graph_client
-from origin_catalogue.origins import (
-    BASE,
-    DFO,
-    UN_SYSTEM,
-)
-from tests.materialise._scope_availability import ScopeAvailability
-from tests.materialise.conftest import FakeGraphReader
-from tests.origin_catalogue.fake_catalogue import (
+from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
     provenance_row,
     restrictive_catalogue,
     un_mirror,
     un_variable,
 )
+from tests.materialise._scope_availability import ScopeAvailability
+from tests.materialise.conftest import FakeGraphReader
 
 from ._prewrite import prewrite
 
@@ -1097,10 +1097,10 @@ def _both_deployments(request: httpx.Request) -> httpx.Response:
 def test_the_mint_door_refuses_a_superseded_or_excluded_variable(variable: str, code: str):
     from spec_registry import LiveSpecRegistry
     from spec_registry.reader import LiveSpecReader
+    from tests.data_tools.indexes.origin_catalogue.fake_catalogue import fake_catalogue_service
     from tests.datasets_api import test_un_doors as doors
     from tests.datasets_api._app_factories import make_client
     from tests.datasets_api.conftest import FakeDatasetStore
-    from tests.origin_catalogue.fake_catalogue import fake_catalogue_service
 
     snapshot = restrictive_catalogue(
         provenances=[

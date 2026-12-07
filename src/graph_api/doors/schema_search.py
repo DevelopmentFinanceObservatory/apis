@@ -19,7 +19,7 @@ The legs run at once, each until `SCHEMA_SEARCH_LEG_SECONDS` from the request's 
   where the bound catalogue serves the UN origin. Each keeps its first `INDICATOR_CANDIDATES`
   candidates in the resolver's order that score at least `SCHEMA_SEARCH_SCORE_FLOOR` and are
   typed `StatisticalVariable` or name no type
-  (`origin_catalogue.graph.parse_indicator_candidates`), skipping a candidate that fails the
+  (`dfo_data_tools.indexes.origin_catalogue.serving.graph.parse_indicator_candidates`), skipping a candidate that fails the
   parser's checks, and each fails independently.
 
 Hits come dcid first, then names, then every indicator leg's merged by descending score, ties
@@ -70,6 +70,12 @@ from pydantic import StringConstraints
 from dfo_data_tools.datacommons.graph.client import ArcTarget, display_name
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
 from dfo_data_tools.indexes.binding.release import served_content_key
+from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import Catalogue
+from dfo_data_tools.indexes.origin_catalogue.serving.graph import (
+    IndicatorCandidate,
+    is_un_dcid,
+    parse_indicator_candidates,
+)
 from dfo_data_tools.platform.generation.protocol import GenerationProvider
 from dfo_data_tools.platform.generation.provider import UNKNOWN_GENERATION
 from dfo_data_tools.platform.generation.stamp import ttu_from_stamp_key
@@ -99,8 +105,6 @@ from graph_api.schema_models import (
     SearchSource,
 )
 from materialise.graph import GraphReadError
-from origin_catalogue.catalogue import Catalogue
-from origin_catalogue.graph import IndicatorCandidate, is_un_dcid, parse_indicator_candidates
 
 logger = logging.getLogger(__name__)
 
@@ -157,7 +161,7 @@ type SearchQuery = Annotated[
 
 
 class IndicatorResolver(Protocol):
-    """The indicator `/v2/resolve` `origin_catalogue.graph.OriginGraphClient` posts."""
+    """The indicator `/v2/resolve` `dfo_data_tools.indexes.origin_catalogue.serving.graph.OriginGraphClient` posts."""
 
     def resolve_indicators(
         self, query: str, *, target: str, un: bool = False, deadline: float | None = None

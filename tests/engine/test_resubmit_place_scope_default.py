@@ -27,6 +27,7 @@ from tests.data_tools.indexes.code_index.aid_identity import (
     IMPUTED_PROVENANCE,
     education_aid_identity,
 )
+from tests.data_tools.indexes.origin_catalogue.fake_catalogue import listing
 from tests.datasets_api._graph_doubles import FakeMintGraphReader
 from tests.datasets_api._member_bounds import mint_bounds
 from tests.engine._base_identity import make_base, make_identity
@@ -40,7 +41,6 @@ from tests.engine._harness import (
     with_member_arcs,
 )
 from tests.fixtures import FakeGraph
-from tests.origin_catalogue.fake_catalogue import listing
 
 pytestmark = pytest.mark.usefixtures("request_log")
 

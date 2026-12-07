@@ -11,7 +11,7 @@ from fastapi.testclient import TestClient
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue, current_catalogue
 from dfo_data_tools.platform.runtime.executor import submit_with_context
 from dfo_data_tools.platform.web.app import Surface, create_app
-from tests.origin_catalogue.fake_catalogue import restrictive_catalogue
+from tests.data_tools.indexes.origin_catalogue.fake_catalogue import restrictive_catalogue
 
 _SNAPSHOT = restrictive_catalogue(build_id="request-scope-build")
 

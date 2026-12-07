@@ -15,6 +15,8 @@ import pytest
 
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.datacommons.sdmx.errors import SdmxResponseError
+from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import Catalogue
+from dfo_data_tools.indexes.origin_catalogue.tables.origins import BASE, DFO
 from materialise.facets import (
     FacetBinding,
     UnitRequest,
@@ -34,11 +36,12 @@ from materialise.pipeline import (
     materialise_preview,
 )
 from materialise.window import RequestedWindow
-from origin_catalogue.catalogue import Catalogue
-from origin_catalogue.origins import BASE, DFO
+from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
+    provenance_row,
+    restrictive_catalogue,
+)
 from tests.materialise._scope_availability import NO_SCOPE_READ
 from tests.materialise.conftest import FakeGraphReader, only_chunk
-from tests.origin_catalogue.fake_catalogue import provenance_row, restrictive_catalogue
 
 _VARIABLE = "Count_Person"
 _OTHER = "Count_Household"

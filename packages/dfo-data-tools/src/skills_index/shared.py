@@ -22,8 +22,8 @@ from typing import TYPE_CHECKING
 
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
 from dfo_data_tools.indexes.binding.release import bound_release
+from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import Catalogue
 from dfo_data_tools.platform.runtime.singleton import RefCountedSingleton
-from origin_catalogue.catalogue import Catalogue
 from skills_index.build import build_index
 from skills_index.config import (
     SKILLS_INDEX_FIRST_BUILD_RETRY_CEILING_SECONDS,

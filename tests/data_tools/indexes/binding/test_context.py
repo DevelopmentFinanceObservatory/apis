@@ -21,15 +21,15 @@ from dfo_data_tools.indexes.binding.catalogue import (
     recording_un_blocked_places,
     unbind_catalogue,
 )
-from origin_catalogue.catalogue import (
+from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import (
     Catalogue,
     SeriesAdmission,
 )
-from origin_catalogue.origins import (
+from dfo_data_tools.indexes.origin_catalogue.tables.origins import (
     BASE,
     UN_SYSTEM,
 )
-from tests.origin_catalogue.fake_catalogue import (
+from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
     FakeCatalogue,
     provenance_row,
     restrictive_catalogue,

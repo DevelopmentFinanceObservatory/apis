@@ -22,6 +22,7 @@ from search.models import (
 )
 from series_coverage.schema import FacetMetadata, RoleNames
 from series_coverage.shared import CoverageSnapshot
+from tests.data_tools.indexes.origin_catalogue.fake_catalogue import listing
 from tests.engine._binders import elected_reply
 from tests.engine._fake_coverage import (
     FIXTURE_PROVENANCE,
@@ -34,7 +35,6 @@ from tests.engine._fake_sdmx import FakeSdmxClient
 from tests.engine._harness import walk_options
 from tests.engine._quantity import NO_QUANTITY
 from tests.fixtures import FakeGraph, make_resolver
-from tests.origin_catalogue.fake_catalogue import listing
 
 pytestmark = pytest.mark.usefixtures("request_log")
 

@@ -397,7 +397,7 @@ def test_a_unit_hold_is_lifted_for_the_scope_read_and_shares_its_memo():
     (`dfo_data_tools.indexes.binding.catalogue.unit_held_reads`) counts every unit too: the countries fallback reads
     with the hold lifted, and the scope it memoises answers the unheld request."""
     from dfo_data_tools.indexes.binding.catalogue import current_unit_hold, unit_held_reads
-    from origin_catalogue.unit_hold import UnitRefHold
+    from dfo_data_tools.indexes.origin_catalogue.serving.unit_hold import UnitRefHold
 
     holds = []
 

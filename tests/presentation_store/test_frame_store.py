@@ -103,6 +103,7 @@ from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.model.types import CodeRow, IndexStamp
 from dfo_data_tools.indexes.code_index.views.members import canonical_identity
+from dfo_data_tools.indexes.origin_catalogue.tables.origins import BASE
 from dfo_data_tools.platform.generation.fake import FakeGeneration
 from dfo_data_tools.platform.generation.stamp import GenerationStamp
 from dfo_data_tools.platform.telemetry.timings import PhaseTimings, collecting
@@ -112,7 +113,6 @@ from materialise.continued_series import ContinuedSeries
 from materialise.formats import CANONICAL_FRAME_MEDIA_TYPE, read_frame1
 from materialise.graph import GraphReadError
 from materialise.provenance_doc import PROVENANCE_NAME_PROPERTIES, SourceDocumentNotFound
-from origin_catalogue.origins import BASE
 from presentation_store import frame_store
 from presentation_store.frame_store import (
     FRAME1_MEDIA_TYPE,
@@ -133,6 +133,12 @@ from tests.data_tools.indexes.code_index.aid_identity import (
     IMPUTED_PROVENANCE,
     imputed_education_aid_identity,
 )
+from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
+    FakeCatalogue,
+    documenting,
+    provenance_row,
+)
+from tests.data_tools.indexes.origin_catalogue.serving import test_graph as origin_graph
 from tests.datasets_api._version_record_store import FakeVersionRecordDatasetStore
 from tests.fixtures.provenance import arc_targets
 from tests.graph_release.support import release_at_revision
@@ -140,8 +146,6 @@ from tests.materialise._canonical_frame import (
     canonical_frame_parquet,
     stored_canonical_frame_959f8bc,
 )
-from tests.origin_catalogue import test_graph as origin_graph
-from tests.origin_catalogue.fake_catalogue import FakeCatalogue, documenting, provenance_row
 
 _NOW = datetime(2026, 1, 1, tzinfo=UTC)
 

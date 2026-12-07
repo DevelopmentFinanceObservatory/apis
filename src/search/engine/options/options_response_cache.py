@@ -83,11 +83,11 @@ import rfc8785
 
 import search.engine.config as config  # module-attribute access for runtime-resolved values
 from dfo_data_tools.indexes.binding.read_identity import ReadIdentity
+from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import Catalogue
 from dfo_data_tools.platform.generation.protocol import GenerationProvider
 from dfo_data_tools.platform.generation.provider import UNKNOWN_GENERATION
 from dfo_data_tools.platform.single_flight_cache import SingleFlightCache
 from dfo_data_tools.platform.vocabulary.declared_roles import RoleAxis
-from origin_catalogue.catalogue import Catalogue
 from search.engine.degraded_reads import recording_degraded_reads
 from search.engine.options.population_memo import _population_key
 from search.engine.options.resolve import ResolvedOptionsTarget

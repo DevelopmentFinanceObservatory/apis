@@ -1,8 +1,8 @@
 """The member walk's reverse read for a five-tuple and slot bindings (`reverse_request`).
 
 `dfo_data_tools.indexes.statvar_members.enumerate` sends it, and the origin catalogue job stores its answer for the
-largest base families (`origin_catalogue.walk_table`). The job hashes this module into the
-walk table's build identity (`origin_catalogue.job.walk_code`), so a change to the request
+largest base families (`dfo_data_tools.indexes.origin_catalogue.build.walk_table`). The job hashes this module into the
+walk table's build identity (`dfo_data_tools.indexes.origin_catalogue.build.job.walk_code`), so a change to the request
 rebuilds the table, and an edit elsewhere in the walk does not.
 """
 
@@ -75,7 +75,7 @@ def reverse_request(five_tuple: FiveTuple, slots: Mapping[str, SlotBinding]) -> 
     """The reverse read `dfo_data_tools.indexes.statvar_members.enumerate._reverse_query` sends, subjects by
     `measuredProperty` with safe five-tuple and slot filters. The narrower measured-property arc avoids the much broader
     population axis. The origin catalogue job stores the answer to this request for the
-    largest base families (`origin_catalogue.walk_table`), so its key is the walk's by
+    largest base families (`dfo_data_tools.indexes.origin_catalogue.build.walk_table`), so its key is the walk's by
     construction. Raises `MemberQueryUnanchored` when `measured_property` is absent."""
     if five_tuple.measured_property is None:
         raise MemberQueryUnanchored(five_tuple)

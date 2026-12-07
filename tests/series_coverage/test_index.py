@@ -32,7 +32,11 @@ from series_coverage.index import (
 )
 from series_coverage.schema import FacetMetadata, RoleNames, YearHorizon
 from tests._group_order import reverse_group_by
-from tests.origin_catalogue.fake_catalogue import FakeCatalogue, dev_provenance_nodes, documenting
+from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
+    FakeCatalogue,
+    dev_provenance_nodes,
+    documenting,
+)
 from tests.series_coverage.support import (
     _ROWS,
     BUILD_EPOCH_YEAR,

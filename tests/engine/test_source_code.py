@@ -28,11 +28,11 @@ from dfo_data_tools.indexes.code_index.model.types import (
     StatVarRow,
 )
 from dfo_data_tools.indexes.code_index.views.ratio_twins import ratio_twins
+from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import ProvenanceRow, SourceRef
+from dfo_data_tools.indexes.origin_catalogue.serving.graph import admit_facets
+from dfo_data_tools.indexes.origin_catalogue.tables.families import FamilyKey
+from dfo_data_tools.indexes.origin_catalogue.tables.origins import DFO
 from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
-from origin_catalogue.catalogue import ProvenanceRow, SourceRef
-from origin_catalogue.families import FamilyKey
-from origin_catalogue.graph import admit_facets
-from origin_catalogue.origins import DFO
 from search.engine import fanout, interpret
 from search.engine.bind import CandidateMenu, ShapeRating, SlotBindingDraft, _UniversalBindOutput
 from search.engine.binders import (
@@ -99,6 +99,8 @@ from search.models import (
 from search.models.identity import IdentityBindingSet
 from series_coverage.schema import FacetMetadata, RoleNames
 from tests.data_tools.indexes.code_index.support import INDEX_FIXTURE, load_index
+from tests.data_tools.indexes.origin_catalogue.fake_catalogue import FakeCatalogue
+from tests.data_tools.indexes.origin_catalogue.support import build_arc_tables
 from tests.datasets_api._graph_doubles import FakeMintGraphReader
 from tests.datasets_api._member_bounds import mint_bounds
 from tests.engine._binders import FakeAsk, RatingBinder
@@ -107,8 +109,6 @@ from tests.engine._fake_sdmx import FakeSdmxClient
 from tests.engine._harness import member_walk_reader
 from tests.engine._quantity import NO_QUANTITY, NO_RATING
 from tests.fixtures import FakeGraph, make_resolver
-from tests.origin_catalogue.fake_catalogue import FakeCatalogue
-from tests.origin_catalogue.support import build_arc_tables
 
 _IDS = "provenance/WorldBankInternationalDebtStatistics"
 _CRS = "provenance/OECDCreditorReportingSystem"
@@ -2462,7 +2462,7 @@ def _weo_index() -> CodeIndex:
 
 class _AdmittingGraph(FakeGraph):
     """A `FakeGraph` whose facet reads admit only the facets the bound catalogue admits
-    (`origin_catalogue.graph.admit_facets`), as the deployment's graph client does, so a
+    (`dfo_data_tools.indexes.origin_catalogue.serving.graph.admit_facets`), as the deployment's graph client does, so a
     read under `scoped_reads` sees only its scope's provenances."""
 
     def observation_facets(
@@ -2781,7 +2781,7 @@ def test_a_national_currency_pin_reads_the_facets_a_mint_of_its_binding_serves(p
         ConversionCatalogue,
         bound_conversion_catalogue,
     )
-    from tests.origin_catalogue.fake_catalogue import FakeCatalogue
+    from tests.data_tools.indexes.origin_catalogue.fake_catalogue import FakeCatalogue
 
     graph = _weo_graph(others={place: [(_DAC1, "CurrencyKES"), (_DAC1, "CurrencyUSD")]})
     published = FakeGraph.observation_facets(graph, stat_var=_WEO_GDP, entity=place)
@@ -2977,8 +2977,8 @@ def test_a_unit_pin_judges_emptied_places_by_the_candidate_it_answers_for(
         note_unit_emptied,
         unit_held_reads,
     )
-    from origin_catalogue.unit_hold import UnitRefHold
-    from tests.origin_catalogue.fake_catalogue import FakeCatalogue
+    from dfo_data_tools.indexes.origin_catalogue.serving.unit_hold import UnitRefHold
+    from tests.data_tools.indexes.origin_catalogue.fake_catalogue import FakeCatalogue
 
     def _place(dcids):
         return SimpleNamespace(

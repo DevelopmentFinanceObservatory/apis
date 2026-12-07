@@ -968,6 +968,8 @@ from dfo_data_tools.indexes.binding.release import bound_served_release
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.model.types import PartyRow
+from dfo_data_tools.indexes.origin_catalogue.serving.graph import build_graph_client
+from dfo_data_tools.indexes.origin_catalogue.serving.service import get_catalogue_service
 from dfo_data_tools.platform.publication.jobs import emit
 from dfo_data_tools.platform.vocabulary.columns import REPORTING_ORGANISATION_COLUMN
 from dfo_data_tools.platform.vocabulary.roles import AXIS_LABELS, ROLE_AXES
@@ -994,8 +996,6 @@ from materialise.statistics import (
     SeriesFigures,
     SeriesStatisticsSink,
 )
-from origin_catalogue.graph import build_graph_client
-from origin_catalogue.service import get_catalogue_service
 from series_coverage.shared import get_coverage_service
 from spec_registry import LiveSpecReader, recompute_identity
 from spec_registry.errors import IdentityQuarantined

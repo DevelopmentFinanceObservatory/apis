@@ -15,6 +15,7 @@ from datasets_api.codes_materialise import UnSystemUnavailable
 from datasets_api.doors.mint_errors import classify_mint_exception
 from datasets_api.serve import DescribedVersion
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
+from dfo_data_tools.indexes.origin_catalogue.serving.graph import OriginGraphClient
 from materialise.errors import DefaultFacetUndefinedError
 from materialise.facets import (
     CollectionFacetProbe,
@@ -26,7 +27,6 @@ from materialise.pipeline import (
 )
 from materialise.place_scope import DefaultPlaceScope
 from materialise.window import RequestedWindow
-from origin_catalogue.graph import OriginGraphClient
 from tests.materialise._scope_availability import ScopeAvailability, ScopeTransport
 from tests.materialise.test_observation_rows import (
     _sdmx_never_called,

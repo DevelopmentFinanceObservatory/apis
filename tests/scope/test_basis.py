@@ -28,8 +28,8 @@ from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmx
 from dfo_data_tools.indexes.code_index.model.declarations import DAC1
 from dfo_data_tools.indexes.code_index.model.scope_conventions import BASIS_MEASURES
 from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.origin_catalogue.tables.origins import BASE
 from materialise.rate_tables import RateTableCache
-from origin_catalogue.origins import BASE
 from search.engine.assemble import with_scope_choices
 from search.engine.bind import SlotBindingDraft
 from search.engine.binders import JevBinder, StatedWordsRequest
@@ -91,6 +91,7 @@ from search.scope.basis import (
 )
 from search.scope.edits import apply_binding
 from series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
+from tests.data_tools.indexes.origin_catalogue.fake_catalogue import FakeCatalogue, provenance_row
 from tests.engine._binders import FakeAsk, FixedBinder, MenuRecordingBinder, elected_reply
 from tests.engine._fake_coverage import patch_coverage
 from tests.engine._fake_sdmx import FakeSdmxClient
@@ -110,7 +111,6 @@ from tests.materialise._rate_table_support import (
     recipe_table_bodies,
 )
 from tests.materialise.conftest import FakeGraphReader
-from tests.origin_catalogue.fake_catalogue import FakeCatalogue, provenance_row
 
 _USA = "country/USA"
 _G7 = "GroupOfSeven"

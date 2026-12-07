@@ -25,6 +25,7 @@ from dfo_data_tools.indexes.code_index.model.declarations import (
     DAC2A_BILATERAL,
 )
 from dfo_data_tools.indexes.code_index.model.scope_conventions import destination_side
+from dfo_data_tools.indexes.origin_catalogue.tables.origins import BASE, DFO, UN_SYSTEM, DataCommons
 from materialise.content_version import recipe_dependency_fingerprint
 from materialise.convert import ConversionRecord
 from materialise.dependencies import (
@@ -50,9 +51,14 @@ from materialise.graph import Facet
 from materialise.pipeline import MaterialisationRequest, materialise_group
 from materialise.recipe_bodies import RECIPE_BODIES
 from materialise.window import LatestYear, RequestedWindow, election_window
-from origin_catalogue.origins import BASE, DFO, UN_SYSTEM, DataCommons
 from series_coverage.schema import FacetMetadata, RoleNames
 from tests.data_tools.indexes.code_index.support import INDEX_FIXTURE
+from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
+    FakeCatalogue,
+    dev_provenance_nodes,
+    documenting,
+    provenance_row,
+)
 from tests.engine._fake_coverage import build_coverage_index
 from tests.materialise._ledger import (
     LEDGER,
@@ -64,12 +70,6 @@ from tests.materialise._ledger import (
     bound_ledger_index,
 )
 from tests.materialise.conftest import FakeGraphReader
-from tests.origin_catalogue.fake_catalogue import (
-    FakeCatalogue,
-    dev_provenance_nodes,
-    documenting,
-    provenance_row,
-)
 
 
 def _parse_index():

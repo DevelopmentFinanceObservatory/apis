@@ -32,14 +32,18 @@ from dfo_data_tools.indexes.code_index.model.query import CodeIndex, row_five_tu
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.model.types import DatasetDeclaration
 from dfo_data_tools.indexes.code_index.views.members import canonical_identity, elected_pins
+from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import (
+    Catalogue,
+    ProvenanceRow,
+    SourceRef,
+)
+from dfo_data_tools.indexes.origin_catalogue.tables.origins import DFO
 from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
 from dfo_data_tools.indexes.statvar_members.digest import member_digest
 from entity_resolution.group_wordings import EntityResolutionError
 from entity_resolution.resolver import EntityResolver
 from materialise.errors import UpstreamVersionChangedError
 from materialise.rate_tables import RateTableInvalidError
-from origin_catalogue.catalogue import Catalogue, ProvenanceRow, SourceRef
-from origin_catalogue.origins import DFO
 from search.engine import degraded_reads as degraded_reads_module
 from search.engine import exclusion_read
 from search.engine.bind import ShapeRating, SlotBindingDraft, _UniversalBindOutput
@@ -91,6 +95,7 @@ from tests.data_tools.indexes.code_index.aid_identity import (
     education_aid_identity,
     imputed_education_aid_identity,
 )
+from tests.data_tools.indexes.origin_catalogue.fake_catalogue import FakeCatalogue
 from tests.datasets_api._graph_doubles import FakeMintGraphReader
 from tests.datasets_api._member_bounds import mint_bounds
 from tests.engine._binders import FakeAsk, RatingBinder, ReplyBinder, nominee_ratings
@@ -100,7 +105,6 @@ from tests.engine._harness import make_request, offline_events, offline_resolve
 from tests.engine._quantity import NO_QUANTITY, NO_RATING
 from tests.engine._source_scopes import part_scope
 from tests.fixtures import FakeGraph, FakeLLM
-from tests.origin_catalogue.fake_catalogue import FakeCatalogue
 
 _KEN = "country/KEN"
 _FRA = "country/FRA"

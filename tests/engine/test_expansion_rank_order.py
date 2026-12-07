@@ -9,9 +9,9 @@ from typing import cast
 import pytest
 
 from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.origin_catalogue.tables.origins import BASE, UN_SYSTEM
 from entity_resolution.admission import Admission
 from entity_resolution.resolver import EntityResolver
-from origin_catalogue.origins import BASE, UN_SYSTEM
 from search.engine.clients.graph import EngineGraphClient
 from search.engine.clients.sdmx import EngineSdmxClient
 from search.engine.config import settings
@@ -30,17 +30,17 @@ from search.engine.region.state import ResolveState
 from search.engine.retrieval import derive
 from search.engine.retrieval.derive import _EXPANSION_RANK_EPSILON, derive_shapes
 from search.engine.shape import ShapeDraft, SlotKeyDraft
+from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
+    FakeCatalogue,
+    provenance_row,
+    restrictive_catalogue,
+)
 from tests.engine._builders import place_sets
 from tests.engine._discover_fixtures import _std_sv_arcs
 from tests.engine._fake_coverage import empty_coverage_snapshot
 from tests.engine._quantity import QuantityReadOnlyLLM
 from tests.engine._source_scopes import part_scope
 from tests.fixtures import FakeGraph
-from tests.origin_catalogue.fake_catalogue import (
-    FakeCatalogue,
-    provenance_row,
-    restrictive_catalogue,
-)
 
 # derive_shapes: expansion rank stamping and pool order
 

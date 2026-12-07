@@ -16,9 +16,14 @@ import pytest
 from dfo_data_tools.indexes.binding.catalogue import current_source_scope
 from dfo_data_tools.indexes.code_index.model.scope_conventions import BASIS_MEASURES
 from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import (
+    Catalogue,
+    DatasetRef,
+    ProvenanceRow,
+    SourceRef,
+)
+from dfo_data_tools.indexes.origin_catalogue.tables.origins import BASE, UN_SYSTEM
 from dfo_data_tools.platform.vocabulary.roles import role_wording
-from origin_catalogue.catalogue import Catalogue, DatasetRef, ProvenanceRow, SourceRef
-from origin_catalogue.origins import BASE, UN_SYSTEM
 from search.engine.clients.graph import (
     DetectedSV,
     EngineGraphClient,
@@ -85,6 +90,7 @@ from search.models import (
 )
 from search.observations import provenance_facet_ref
 from series_coverage.shared import CoverageSnapshot
+from tests.data_tools.indexes.origin_catalogue.fake_catalogue import FakeCatalogue
 from tests.engine import test_pool_election as pools
 from tests.engine._binders import nominee_ratings
 from tests.engine._fake_coverage import empty_coverage_snapshot
@@ -94,7 +100,6 @@ from tests.engine.test_admissibility_table import _FACETS, _GDP_SOLE_OPTION, _no
 from tests.engine.test_ids_index_sourcing import _crs_arcs, _derive_one, _ids_shape
 from tests.engine.test_parsed_pipeline import _fertility_kenya_part
 from tests.fixtures import FakeGraph, _load_json, make_resolver
-from tests.origin_catalogue.fake_catalogue import FakeCatalogue
 
 _WDI = "dc/base/WorldDevelopmentIndicators"
 _CENSUS = "dc/base/Kenya_Census"

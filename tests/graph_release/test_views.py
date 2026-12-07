@@ -25,6 +25,8 @@ from dfo_data_tools.indexes.code_index.exchange.loader import (
     IndexFormatError,
     content_hash,
 )
+from dfo_data_tools.indexes.origin_catalogue.tables.arc_tables import ArcTablesBuilder
+from dfo_data_tools.indexes.origin_catalogue.tables.families import summarise_table
 from graph_release.dfo import build_dfo_parts, dfo_inputs
 from graph_release.format import DFO, LoadedRelease, PartRef, open_release
 from graph_release.origin import release_origin
@@ -41,8 +43,6 @@ from graph_release.views import (
     staged_code_indexes,
     view_build,
 )
-from origin_catalogue.arc_tables import ArcTablesBuilder
-from origin_catalogue.families import summarise_table
 from presentation_api.app import presentation_surface
 from series_coverage.index import CoverageIndex
 from tests.data_tools.indexes.code_index.support import INDEX_FIXTURE, load_index, load_measure_axes

@@ -124,7 +124,7 @@ from search.observations import provenance_refs
 from search.scope.state import ScopeState
 
 if TYPE_CHECKING:
-    from origin_catalogue.catalogue import Catalogue
+    from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import Catalogue
     from search.engine.place import ConsultedPresence
     from search.engine.region.place_context import PlaceContext, UnsettledPlace
     from search.engine.region.reading import ElectionFacts, ReadBinding

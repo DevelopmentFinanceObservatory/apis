@@ -40,6 +40,7 @@ from dfo_data_tools.datacommons.sdmx.results import (
 )
 from dfo_data_tools.indexes.binding.catalogue import CatalogueNotBound, current_catalogue
 from dfo_data_tools.indexes.code_index.model.shared import dataset_of
+from dfo_data_tools.indexes.origin_catalogue.serving.graph import is_un_dcid
 from dfo_data_tools.platform.runtime.executor import submit_with_context
 from dfo_data_tools.platform.telemetry.timings import phase, record_elapsed
 from materialise import columnar
@@ -143,7 +144,6 @@ from materialise.window import (
     compute_applied_window,
     latest_period,
 )
-from origin_catalogue.graph import is_un_dcid
 from series_coverage.coverage_types import SeriesSelection
 from series_coverage.schema import ABSENT_ENTITY, RoleNames
 

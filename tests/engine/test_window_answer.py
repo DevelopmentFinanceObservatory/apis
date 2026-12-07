@@ -40,6 +40,10 @@ from search.models import CoverageBare, HeldKind, Part, TimeWindow
 from search.render.plan import render_sentence
 from search.scope_window import ScopeWindowSettings
 from series_coverage.schema import FacetMetadata, RoleNames
+from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
+    dev_provenance_nodes,
+    documenting,
+)
 from tests.engine import test_place_scope_default as place_scope_default
 from tests.engine import test_role_bearing_pipeline_e2e as role_bearing
 from tests.engine._binders import ReplyBinder, elected_reply
@@ -47,7 +51,6 @@ from tests.engine._fake_coverage import FakeCoverageService, empty_coverage_snap
 from tests.engine._fake_sdmx import FakeSdmxClient
 from tests.engine._quantity import NO_QUANTITY
 from tests.fixtures import FakeGraph, make_resolver
-from tests.origin_catalogue.fake_catalogue import dev_provenance_nodes, documenting
 
 _PERSON = "Count_Person"
 _HOUSEHOLD = "Count_Household"

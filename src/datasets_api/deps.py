@@ -73,14 +73,14 @@ from dfo_data_tools.datacommons.sdmx.client import DATA_HEDGE_AFTER_SECONDS, Sdm
 from dfo_data_tools.indexes.binding.release import current_release
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.origin_catalogue.serving.graph import build_graph_client
+from dfo_data_tools.indexes.origin_catalogue.serving.service import CatalogueService
 from dfo_data_tools.platform.runtime.build import build_commit
 from graph_release.service import Release, ReleaseService
 from materialise.enrichment import EnrichmentLookup
 from materialise.facets import VariableBreadthReader
 from materialise.graph import GraphReader
 from materialise.rate_tables import RateTableCache
-from origin_catalogue.graph import build_graph_client
-from origin_catalogue.service import CatalogueService
 from series_coverage.shared import ServedCoverage
 from spec_registry import LiveSpecRegistry, SpecRegistry
 from spec_registry.reader import LiveSpecReader, SpecReader

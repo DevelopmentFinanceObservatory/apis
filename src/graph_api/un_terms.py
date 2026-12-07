@@ -12,7 +12,7 @@ page they hit, and the pages already read are kept:
   next wait would not leave `UN_TERMS_MIN_READ_SECONDS` before the build's deadline for the
   page's read, raises `UnTermsRateLimitedError`, which includes the response's `Retry-After`.
 - The graph sometimes answers a page with a token the listing has already been given. The page
-  is requested again after each of `origin_catalogue.node_reads.REPEATED_PAGE_WAITS_SECONDS`
+  is requested again after each of `dfo_data_tools.indexes.origin_catalogue.tables.node_reads.REPEATED_PAGE_WAITS_SECONDS`
   (1, 2 and 4 s), while the wait leaves `UN_TERMS_MIN_READ_SECONDS` before the deadline, and
   then raises `dc_graph.GraphNotAdvancingError`, as does a listing that passes `MAX_PAGES` or
   whose pages do not add any subject and no new provenance of a subject for `STALLED_PAGE_LIMIT` pages.
@@ -48,6 +48,12 @@ from typing import Final, Protocol
 
 from dfo_data_tools.datacommons.graph.client import ArcSubject
 from dfo_data_tools.datacommons.graph.errors import GraphNotAdvancingError, GraphReadError
+from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import Catalogue
+from dfo_data_tools.indexes.origin_catalogue.tables.node_reads import (
+    MAX_PAGES,
+    REPEATED_PAGE_WAITS_SECONDS,
+    STALLED_PAGE_LIMIT,
+)
 from graph_api.schema_document import (
     TERM_LISTING_CAP,
     SchemaListingTruncatedError,
@@ -57,12 +63,6 @@ from graph_api.schema_document import (
     schema_term,
 )
 from graph_api.schema_models import SchemaTerms
-from origin_catalogue.catalogue import Catalogue
-from origin_catalogue.node_reads import (
-    MAX_PAGES,
-    REPEATED_PAGE_WAITS_SECONDS,
-    STALLED_PAGE_LIMIT,
-)
 
 logger = logging.getLogger(__name__)
 

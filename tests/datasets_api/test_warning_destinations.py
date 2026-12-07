@@ -16,8 +16,8 @@ from dfo_spec_kit.registry import REGISTRY
 
 from assembler.mint.provenance import _WARNING_KIND_BY_CODE
 from datasets_api.warnings import DATASETS_WARNING_CATALOGUE
+from dfo_data_tools.indexes.origin_catalogue.serving.service import get_catalogue_service
 from materialise.bundle import BUNDLE_CODE_CATALOGUE
-from origin_catalogue.service import get_catalogue_service
 
 from . import test_manifest_facet_warnings as facet_fixture
 from ._description_doubles import (

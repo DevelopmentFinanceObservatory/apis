@@ -23,6 +23,10 @@ import pytest
 from dfo_data_tools.datacommons.graph.client import parse_arcs
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
 from dfo_data_tools.indexes.binding.release import ReleaseNotBound, bound_release
+from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import CatalogueSnapshot
+from dfo_data_tools.indexes.origin_catalogue.tables.arc_tables import ArcTablesBuilder
+from dfo_data_tools.indexes.origin_catalogue.tables.families import FamilyKey
+from dfo_data_tools.indexes.origin_catalogue.tables.frozen_arcs import served_arcs
 from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator, _weight
 from dfo_data_tools.indexes.statvar_members.digest import member_digest, member_family_of
 from dfo_data_tools.indexes.statvar_members.enumerate import (
@@ -45,11 +49,9 @@ from dfo_data_tools.platform.generation.config import (
 from dfo_data_tools.platform.generation.stamp import UNKNOWN_KEY
 from dfo_data_tools.platform.runtime.request_deadline import request_deadline
 from graph_release.service import Release, ReleaseService
-from origin_catalogue.arc_tables import ArcTablesBuilder
-from origin_catalogue.catalogue import CatalogueSnapshot
-from origin_catalogue.families import FamilyKey
-from origin_catalogue.frozen_arcs import served_arcs
 from search.engine.degraded_reads import fail_open_reads, recording_degraded_reads
+from tests.data_tools.indexes.origin_catalogue.fake_catalogue import restrictive_catalogue
+from tests.data_tools.indexes.origin_catalogue.support import build_labelled
 from tests.data_tools.indexes.statvar_members.conftest import (
     _KENYA_LIFE_EXPECTANCY_ARCS,
     FakeMemberArcReader,
@@ -64,8 +66,6 @@ from tests.graph_release.support import (
     origin_release,
     release_at_revision,
 )
-from tests.origin_catalogue.fake_catalogue import restrictive_catalogue
-from tests.origin_catalogue.support import build_labelled
 
 _KENYA_FIVE_TUPLE = FiveTuple(
     population_type="Person", measured_property="lifeExpectancy", stat_type="measuredValue"

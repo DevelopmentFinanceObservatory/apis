@@ -10,10 +10,13 @@ import asyncio
 import functools
 from contextlib import AsyncExitStack
 
+from dfo_data_tools.indexes.origin_catalogue.serving.service import (
+    CatalogueService,
+    get_catalogue_service,
+)
 from dfo_data_tools.platform.generation.protocol import GenerationProvider
 from dfo_data_tools.platform.generation.shared import acquire_shared, release_shared
 from materialise.place_scope import clear_memo, memo_stats
-from origin_catalogue.service import CatalogueService, get_catalogue_service
 
 PLACE_SCOPE_MEMO_NAME = "datasets.default_place_scope"
 """The memo's registration name on the datasets surface. The worker app registers its own."""

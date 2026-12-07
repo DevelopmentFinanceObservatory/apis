@@ -33,7 +33,7 @@ declarations refuse the release.
 
 The eval gate copies this file outside its checkouts and runs it as a script in each tree's
 environment (`scripts/stage_eval_data.py`), so it imports only the DFO layer's functions,
-`dc_graph`, `materialise.errors` and `origin_catalogue.graph`, reads every name a tree may lack
+`dc_graph`, `materialise.errors` and `dfo_data_tools.indexes.origin_catalogue.serving.graph`, reads every name a tree may lack
 with `getattr`, and each app serves the code index its tree builds.
 """
 
@@ -50,6 +50,7 @@ from typing import TYPE_CHECKING, Final, Protocol, TypedDict
 
 from dfo_data_tools.datacommons.graph.client import GraphClient, SubjectPage
 from dfo_data_tools.datacommons.graph.errors import GraphCapExceededError, GraphReadError
+from dfo_data_tools.indexes.origin_catalogue.serving import graph as origin_graph
 from graph_release import declarations as declarations_module
 from graph_release import dfo as dfo_module
 from graph_release import format as format_module
@@ -75,7 +76,6 @@ from graph_release.format import (
 )
 from graph_release.platform import PlatformParts
 from materialise.errors import UpstreamResponseError
-from origin_catalogue import graph as origin_graph
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -220,7 +220,7 @@ class _GraphClientOptions(TypedDict, total=False):
 
 def _graph_client_options() -> _GraphClientOptions:
     """The `GraphClient` options the running tree's builders set from the environment:
-    `duplicate_lone_node_reads` from `origin_catalogue.graph.DUPLICATE_LONE_NODE_READS_ENV`, read
+    `duplicate_lone_node_reads` from `dfo_data_tools.indexes.origin_catalogue.serving.graph.DUPLICATE_LONE_NODE_READS_ENV`, read
     where the tree has it, since a tree whose code predates the setting runs this file too and
     its `GraphClient` does not take any such argument."""
     from_env = getattr(origin_graph, "duplicate_lone_node_reads_from_env", None)

@@ -20,10 +20,14 @@ from unittest.mock import patch
 import pytest
 from fastapi.testclient import TestClient
 
-import origin_catalogue.service as catalogue_service_module
+import dfo_data_tools.indexes.origin_catalogue.serving.service as catalogue_service_module
 from dfo_data_tools.indexes.binding.catalogue import CatalogueNotBound, current_catalogue
 from search.engine.app import create_app
 from search.engine.extract import Extraction, ExtractionResult
+from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
+    FakeCatalogue,
+    fake_catalogue_service,
+)
 from tests.engine._fake_sdmx import FakeSdmxClient
 from tests.engine._harness import PINNED_DATE
 from tests.engine._options_fixtures import (
@@ -34,7 +38,6 @@ from tests.engine._options_fixtures import (
 )
 from tests.engine.test_place_options_trailing import _fertility_kenya_materialise_with_population
 from tests.fixtures import FakeGraph, FakeLLM, make_resolver
-from tests.origin_catalogue.fake_catalogue import FakeCatalogue, fake_catalogue_service
 
 _REQUEST_BUILD = "request-catalogue"
 

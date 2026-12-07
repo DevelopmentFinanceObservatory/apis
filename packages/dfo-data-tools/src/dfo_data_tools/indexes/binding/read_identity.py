@@ -1,6 +1,6 @@
 """What decides the answer a routed graph read gives, for caches of such answers.
 
-A read through `origin_catalogue.graph.OriginGraphClient` is answered by the backends the
+A read through `dfo_data_tools.indexes.origin_catalogue.serving.graph.OriginGraphClient` is answered by the backends the
 reader reads (`source_key`), by our mixer's serving revision (the generation stamp's token), by
 the tables of the origin catalogue build bound to the request, and, for a member walk's reverse
 read and its page's arcs, by the build's walk table while the bound graph release comes from the

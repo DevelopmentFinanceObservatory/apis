@@ -57,6 +57,7 @@ from dfo_data_tools.datacommons.graph.client import display_name
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
 from dfo_data_tools.indexes.binding.release import served_content_key
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import Catalogue
 from dfo_data_tools.platform.generation.protocol import GenerationProvider
 from dfo_data_tools.platform.runtime.executor import submit_with_context
 from dfo_data_tools.platform.single_flight_cache import SingleFlightCache
@@ -80,7 +81,6 @@ from materialise.errors import UpstreamResponseError
 from materialise.facet_profile import FacetProfile, ProfileOutcome
 from materialise.graph import GraphReadError
 from materialise.national_currency import read_national_currencies
-from origin_catalogue.catalogue import Catalogue
 
 if TYPE_CHECKING:
     from graph_api.deps import GraphDeps

@@ -25,11 +25,11 @@ from dfo_data_tools.datacommons.graph.errors import (
     GraphCapExceededError,
     GraphDeadlineExceededError,
 )
+from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import Catalogue
+from dfo_data_tools.indexes.origin_catalogue.tables.families import FamilyKey
 from dfo_data_tools.platform.runtime.executor import submit_with_context
 from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline, request_deadline
 from dfo_data_tools.platform.single_flight_cache import WaitTimeout
-from origin_catalogue.catalogue import Catalogue
-from origin_catalogue.families import FamilyKey
 from search.engine import degraded_reads
 from search.engine.bind import SlotBindingDraft
 from search.engine.clients.graph import EngineGraphClient

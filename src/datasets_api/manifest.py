@@ -103,6 +103,7 @@ from dfo_data_tools.datacommons.graph.errors import GraphReadError
 from dfo_data_tools.indexes.binding.catalogue import CatalogueNotBound, current_catalogue
 from dfo_data_tools.indexes.binding.release import current_release
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import Catalogue
 from dfo_data_tools.indexes.source_facts.held_back import (
     HeldKind,
     Judgement,
@@ -138,7 +139,6 @@ from materialise.series_conversion import (
 from materialise.statistics import SeriesFigures
 from materialise.trace import ManifestTrace
 from materialise.window import Coverage, LatestYear, ReadSeries, RequestedWindow
-from origin_catalogue.catalogue import Catalogue
 from series_coverage.coverage_types import MissingYear, SeriesSelection, YearCount
 from series_coverage.index import CoverageIndex, LatestRead, Role, series_keys
 from series_coverage.schema import ABSENT_ENTITY, DONOR_COLUMN, RECIPIENT_COLUMN, VARIABLE_COLUMN

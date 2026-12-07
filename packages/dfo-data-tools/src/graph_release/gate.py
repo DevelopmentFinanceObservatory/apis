@@ -34,6 +34,7 @@ from dfo_data_tools.datacommons.graph.visible_arcs import mixer_target, visible_
 from dfo_data_tools.datacommons.sdmx.errors import SdmxClientError, SdmxQueryError
 from dfo_data_tools.datacommons.sdmx.results import SdmxDataResult
 from dfo_data_tools.indexes.code_index.views.donor_classes import provenance_exclusions
+from dfo_data_tools.indexes.origin_catalogue.build.arc_reads import DFO_VARIABLE_TYPE
 from dfo_data_tools.indexes.statvar_members.enumerate import (
     DEFAULT_SUBJECT_CEILING,
     five_tuple_arcs_match,
@@ -63,7 +64,6 @@ from graph_release.views import (
     read_document,
     staged_code_indexes,
 )
-from origin_catalogue.arc_reads import DFO_VARIABLE_TYPE
 from series_coverage.schema import VARIABLE_COLUMN
 
 MIXER_CHANGED_CAP: Final[int] = 500

@@ -18,7 +18,7 @@ A coverage facet with no provenance, or one the catalogue does not admit, adds t
 `variable_rows` gives one `VariableRow` per `StatVar` of the union, sorted by dcid. `origins`
 names the groups that include it, in `ORIGIN_GROUPS` order. `datasets` names, sorted and once each,
 the Dataset refs that have it. A provenance's ref is its source-index entry
-(`origin_catalogue.catalogue.entry_ref`, its parent Dataset, else the provenance), unless that entry
+(`dfo_data_tools.indexes.origin_catalogue.serving.catalogue.entry_ref`, its parent Dataset, else the provenance), unless that entry
 has some member provenances of a declared code index dataset and not all of them
 (`split_dataset`). Such an entry is no Dataset ref, since the code index records variables by
 dataset and not by member, and `GET /api/graph/node/{dcid}/members?relation=variables` refuses
@@ -69,8 +69,18 @@ import pyarrow as pa
 
 from dfo_data_tools.datacommons.graph.client import display_name
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
-from origin_catalogue.catalogue import CatalogueSnapshot, ProvenanceRow, entry_ref
-from origin_catalogue.origins import BASE, DFO, UN_ID_PREFIX, UN_SYSTEM, OriginId
+from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import (
+    CatalogueSnapshot,
+    ProvenanceRow,
+    entry_ref,
+)
+from dfo_data_tools.indexes.origin_catalogue.tables.origins import (
+    BASE,
+    DFO,
+    UN_ID_PREFIX,
+    UN_SYSTEM,
+    OriginId,
+)
 from series_coverage.index import CoverageIndex
 from series_coverage.schema import FACET_COLUMN, VARIABLE_COLUMN
 

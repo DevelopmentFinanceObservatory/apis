@@ -19,6 +19,8 @@ from dfo_data_tools.datacommons.sdmx.client import EntityFilter, SdmxClient
 from dfo_data_tools.datacommons.sdmx.errors import SdmxHttpError
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
 from dfo_data_tools.indexes.binding.release import bound_release, bound_release_or_none
+from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import Catalogue
+from dfo_data_tools.indexes.origin_catalogue.tables.origins import BASE, DFO
 from dfo_data_tools.platform.generation.fake import FakeGeneration
 from graph_release.service import ReleaseService
 from materialise import (
@@ -38,10 +40,12 @@ from materialise.pipeline import (
     materialise_spec,
 )
 from materialise.window import RequestedWindow
-from origin_catalogue.catalogue import Catalogue
-from origin_catalogue.origins import BASE, DFO
 from series_coverage.schema import FacetMetadata, RoleNames
 from series_coverage.shared import CoverageSnapshot, get_coverage_service
+from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
+    provenance_row,
+    restrictive_catalogue,
+)
 from tests.engine._fake_coverage import FakeCoverageService, build_coverage_index
 from tests.graph_release.support import (
     SECOND_VIEW_RELEASES,
@@ -51,7 +55,6 @@ from tests.graph_release.support import (
 from tests.materialise._ledger import LEDGER, NORTH, SOUTH, bound_ledger_index
 from tests.materialise._scope_availability import ScopeAvailability
 from tests.materialise.conftest import FakeGraphReader
-from tests.origin_catalogue.fake_catalogue import provenance_row, restrictive_catalogue
 
 _MAX_BYTES = 2 * 1024 * 1024
 _ABOUT = "observationAbout"

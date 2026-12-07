@@ -66,6 +66,7 @@ from search.models import (
 )
 from search.scope.state import ScopeIntake
 from series_coverage.shared import CoverageSnapshot
+from tests.data_tools.indexes.origin_catalogue.fake_catalogue import FakeCatalogue
 from tests.engine._binders import KeyedBinder
 from tests.engine._fake_coverage import empty_coverage_snapshot
 from tests.engine._harness import (
@@ -74,7 +75,6 @@ from tests.engine._harness import (
     observe_answer,
     offline_resolve,
 )
-from tests.origin_catalogue.fake_catalogue import FakeCatalogue
 
 _BUILD_COMMIT = "test-build"
 _MODEL = "test-model"

@@ -23,6 +23,7 @@ from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmx
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.tokens import word_tokens
+from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import Catalogue
 from dfo_data_tools.platform.runtime.build import build_commit
 from dfo_data_tools.platform.telemetry.trace import get_trace_id
 from entity_resolution.admission import Admission
@@ -31,7 +32,6 @@ from entity_resolution.resolver import EntityResolver
 from entity_resolution.types import Resolved
 from materialise.graph import GraphReader
 from materialise.rate_tables import RateTableCache
-from origin_catalogue.catalogue import Catalogue
 from search.engine.assemble import (
     _surviving_qualifier_warnings,
     build_no_data_part,

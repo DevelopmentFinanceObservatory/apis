@@ -22,6 +22,7 @@ from search.models import (
     SlotKey,
     SlotValue,
 )
+from tests.data_tools.indexes.origin_catalogue.fake_catalogue import listing
 from tests.engine._base_identity import (
     PERSON_COUNT_SHAPE,
     make_identity,
@@ -32,7 +33,6 @@ from tests.engine._fake_coverage import empty_coverage_snapshot
 from tests.engine._fake_sdmx import FakeSdmxClient
 from tests.engine._harness import walk_options
 from tests.fixtures import FakeGraph, fixture_provenance_names
-from tests.origin_catalogue.fake_catalogue import listing
 
 pytestmark = pytest.mark.usefixtures("request_log")
 

@@ -55,6 +55,7 @@ from search.models import (
     ResolveRequest,
     Warning,
 )
+from tests.data_tools.indexes.origin_catalogue.fake_catalogue import FakeCatalogue
 from tests.engine._fake_sdmx import FakeSdmxClient
 from tests.engine._harness import (
     PINNED_DATE,
@@ -64,7 +65,6 @@ from tests.engine._harness import (
 )
 from tests.engine.test_place_options_trailing import _fertility_kenya_materialise_with_population
 from tests.fixtures import FakeGraph, FakeLLM, make_resolver
-from tests.origin_catalogue.fake_catalogue import FakeCatalogue
 
 _CASES = [c for c in load_cases() if c.door in ("raw_text", "parsed")]
 

@@ -21,7 +21,7 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-import origin_catalogue.service as catalogue_service_module
+import dfo_data_tools.indexes.origin_catalogue.serving.service as catalogue_service_module
 from artifact_store import Tier
 from assembler.mint.provenance import _partial_period
 from assembler.ports import FrameRef
@@ -54,14 +54,14 @@ from tests.data_tools.indexes.code_index.aid_identity import (
     IMPUTED_PROVENANCE,
     education_aid_identity,
 )
-from tests.engine._fake_coverage import FakeCoverageService, build_coverage_index
-from tests.materialise import test_composite as composite_test
-from tests.origin_catalogue.fake_catalogue import (
+from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
     FakeCatalogue,
     dev_provenance_nodes,
     documenting,
     fake_catalogue_service,
 )
+from tests.engine._fake_coverage import FakeCoverageService, build_coverage_index
+from tests.materialise import test_composite as composite_test
 
 from ._artifact_doubles import FakeArtifactStore
 from ._deps_doubles import settings_with

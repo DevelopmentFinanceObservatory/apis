@@ -25,6 +25,7 @@ from typing import Annotated, Final
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError
 
+from dfo_data_tools.indexes.origin_catalogue.tables.origins import BASE, DFO, UN_SYSTEM
 from dfo_data_tools.platform.publication import POINTER_FILE, VERSIONS_PREFIX
 from dfo_data_tools.platform.publication.jobs import prune_versions
 from dfo_data_tools.platform.publication.uri import (
@@ -35,7 +36,6 @@ from dfo_data_tools.platform.publication.uri import (
     write_uri_bytes_if_unchanged,
 )
 from graph_release.format import FORMAT as GRAPH_RELEASE_FORMAT
-from origin_catalogue.origins import BASE, DFO, UN_SYSTEM
 
 logger = logging.getLogger(__name__)
 

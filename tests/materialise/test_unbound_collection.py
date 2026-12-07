@@ -15,6 +15,7 @@ import pytest
 
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.indexes.binding.release import current_release
+from dfo_data_tools.indexes.origin_catalogue.tables.origins import DFO
 from materialise import facets as facets_module
 from materialise import (
     place_scope,
@@ -36,7 +37,7 @@ from materialise.pipeline import (
     materialise_spec,
 )
 from materialise.window import RequestedWindow
-from origin_catalogue.origins import DFO
+from tests.data_tools.indexes.origin_catalogue.fake_catalogue import FakeCatalogue, provenance_row
 from tests.materialise._group_support import (
     _BARE_A,
     _BARE_B,
@@ -50,7 +51,6 @@ from tests.materialise._group_support import (
 )
 from tests.materialise._scope_availability import ScopeAvailability
 from tests.materialise.conftest import FakeGraphReader
-from tests.origin_catalogue.fake_catalogue import FakeCatalogue, provenance_row
 
 _ABOUT = "observationAbout"
 _KEN = "country/KEN"

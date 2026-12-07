@@ -7,7 +7,7 @@ the document they read: it adds rows while their distinct ids stay within
 `CHECK_MAX_READ_IDS`, and always takes the first. `check_rows` answers each node a row names
 from the document and reads every other named id once, in one `node_arcs_many` call, for its
 `typeOf` and `name`, with no probe budget. It reads no ancestry. The served reader,
-`origin_catalogue.graph.OriginGraphClient`, answers an id the origin catalogue's arc tables have
+`dfo_data_tools.indexes.origin_catalogue.serving.graph.OriginGraphClient`, answers an id the origin catalogue's arc tables have
 from those tables, a node with zero arcs in those tables as absent, and reads every other id from the
 graph. There an id a batch answers empty is read again alone, so `None` is the graph's answer
 for that id read alone. A node with neither a type nor a name reads as absent, and a node with a
@@ -37,7 +37,7 @@ up to 3 times on a 5xx answer or a transport error. Every read includes the chec
 
 No read can decide three kinds of cell, so each gets its finding with no read: a string outside
 dcid syntax, a number or a boolean gets `not_a_node`, and an id of the UN origin on a
-deployment that does not serve it (`origin_catalogue.graph.is_un_dcid`) gets
+deployment that does not serve it (`dfo_data_tools.indexes.origin_catalogue.serving.graph.is_un_dcid`) gets
 `origin_not_served`. Every other id outside the document is read, whatever the range of its
 property.
 
@@ -103,6 +103,8 @@ from dfo_data_tools.indexes.code_index.views.constraint_values import (
     ConstraintValueFault,
     constraint_value_fault,
 )
+from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import Catalogue
+from dfo_data_tools.indexes.origin_catalogue.serving.graph import is_un_dcid
 from graph_api.dataset_usage import SHAPE_FIELDS
 from graph_api.reader import GraphNodeReader
 from graph_api.routing import DcidConvertor
@@ -119,8 +121,6 @@ from graph_api.schema_models import (
     SchemaDocument,
     SchemaFinding,
 )
-from origin_catalogue.catalogue import Catalogue
-from origin_catalogue.graph import is_un_dcid
 
 _CLASS: Final[str] = "Class"
 _PROPERTY: Final[str] = "Property"
@@ -257,7 +257,7 @@ def plan_reads(
         rows: the candidate definitions, at least one.
         lookup: the schema document's lookup.
         un_served: whether the deployment serves the UN origin, whose ids
-            `origin_catalogue.graph.is_un_dcid` names.
+            `dfo_data_tools.indexes.origin_catalogue.serving.graph.is_un_dcid` names.
     """
     unread = _Unread(lookup, un_served)
     ids: set[str] = set()

@@ -56,6 +56,7 @@ from search.models import (
 )
 from search.render.plan import render_sentence
 from series_coverage.schema import FacetMetadata, RoleNames
+from tests.data_tools.indexes.origin_catalogue.fake_catalogue import listing
 from tests.engine._fake_coverage import (
     FIXTURE_PROVENANCE,
     FakeCoverageService,
@@ -92,7 +93,6 @@ from tests.engine.test_cited_sources import (
 )
 from tests.fixtures import FakeGraph
 from tests.materialise.conftest import FakeGraphReader
-from tests.origin_catalogue.fake_catalogue import listing
 
 _CLAND = "country/CCC"
 _GRAPH_METHODS = frozenset(

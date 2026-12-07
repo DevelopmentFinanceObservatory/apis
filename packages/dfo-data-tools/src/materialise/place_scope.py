@@ -138,10 +138,10 @@ from dfo_data_tools.datacommons.sdmx.slots import (
     claiming,
 )
 from dfo_data_tools.indexes.binding.catalogue import current_source_scope, unit_lifted_reads
+from dfo_data_tools.indexes.origin_catalogue.serving.graph import is_un_dcid
 from dfo_data_tools.platform.generation.stamp import GenerationStamp, ttu_from_stamp_key
 from dfo_data_tools.platform.runtime.request_deadline import detached_context
 from materialise.errors import MaterialisationUsageError
-from origin_catalogue.graph import is_un_dcid
 
 logger = logging.getLogger(__name__)
 
@@ -304,7 +304,7 @@ class AvailabilityReader(Protocol):
 
 class PresenceReader(Protocol):
     """The graph reads the default scope takes. `dc_graph.GraphClient`,
-    `origin_catalogue.graph.OriginGraphClient` and Search's graph clients satisfy it."""
+    `dfo_data_tools.indexes.origin_catalogue.serving.graph.OriginGraphClient` and Search's graph clients satisfy it."""
 
     def generation_stamp(self) -> GenerationStamp:
         """The stamp the client's caches key on, without I/O."""

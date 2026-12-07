@@ -20,8 +20,11 @@ from pathlib import Path
 import httpx
 
 from dfo_data_tools.datacommons.graph.client import GraphClient
+from dfo_data_tools.indexes.origin_catalogue.serving.graph import (
+    DUPLICATE_LONE_NODE_READS_ENV,
+    duplicate_lone_node_reads_from_env,
+)
 from dfo_data_tools.platform.cloud_run_auth import cloud_run_auth
-from origin_catalogue.graph import DUPLICATE_LONE_NODE_READS_ENV, duplicate_lone_node_reads_from_env
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
 _DEFAULT_PLACE_TYPES_OUT = (

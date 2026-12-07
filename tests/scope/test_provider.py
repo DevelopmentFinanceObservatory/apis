@@ -99,6 +99,7 @@ from search.scope.rules import AXIS_RULES
 from search.scope.state import AxisRecord, ScopeState
 from search.scope.tables import AxisTable, PartFacts, ScopeFacts
 from series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
+from tests.data_tools.indexes.origin_catalogue.fake_catalogue import listing
 from tests.engine._fake_coverage import (
     FakeCoverageService,
     build_coverage_index,
@@ -108,7 +109,6 @@ from tests.engine._fake_coverage import (
 from tests.engine._fake_sdmx import FakeSdmxClient
 from tests.engine._harness import offline_events, offline_resolve
 from tests.fixtures import FakeGraph
-from tests.origin_catalogue.fake_catalogue import listing
 from tests.scope import test_basis as basis
 from tests.scope._axes import carried, explicit, switch
 from tests.scope.test_basis import _crs_member, _graph, _PickingLLM

@@ -23,6 +23,18 @@ from dfo_data_tools.indexes.binding.catalogue import (
 )
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import (
+    Catalogue,
+    CatalogueSnapshot,
+    DatasetRef,
+    ProvenanceRow,
+    SourceRef,
+)
+from dfo_data_tools.indexes.origin_catalogue.serving.service import get_catalogue_service
+from dfo_data_tools.indexes.origin_catalogue.tables.origins import (
+    BASE,
+    DFO,
+)
 from dfo_data_tools.platform.generation.provider import UNKNOWN_GENERATION
 from dfo_data_tools.platform.web.app import Surface, create_app
 from dfo_data_tools.platform.web.doors import combine_classifiers, flatten
@@ -46,22 +58,13 @@ from graph_api.doors.schema import new_schema_cache
 from graph_api.doors.sources import new_provenance_doc_cache
 from graph_api.version import GRAPH_CAPABILITY_VERSION
 from materialise.graph import GraphReadError
-from origin_catalogue.catalogue import (
-    Catalogue,
-    CatalogueSnapshot,
-    DatasetRef,
-    ProvenanceRow,
-    SourceRef,
-)
-from origin_catalogue.origins import (
-    BASE,
-    DFO,
-)
-from origin_catalogue.service import get_catalogue_service
 from series_coverage.shared import get_coverage_service
+from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
+    FakeCatalogue,
+    restrictive_catalogue,
+)
 from tests.datasets_api._release_doubles import bound_index
 from tests.materialise._ledger import LEDGER, MEMBERS, NORTH, SOLO, SOLO_MEMBER, SOUTH, ledger_index
-from tests.origin_catalogue.fake_catalogue import FakeCatalogue, restrictive_catalogue
 
 from .conftest import FakeGraphNodeReader, make_client, make_resolver
 

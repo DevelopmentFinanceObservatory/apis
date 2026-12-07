@@ -1,10 +1,10 @@
 """The origin catalogue's DFO half, read from a release: each DFO variable's arcs and the
 family summaries of the DFO variables.
 
-The catalogue job reads both from Spanner (`origin_catalogue.arc_reads.read_dfo_arcs`): a DFO
+The catalogue job reads both from Spanner (`dfo_data_tools.indexes.origin_catalogue.build.arc_reads.read_dfo_arcs`): a DFO
 variable has observations in Spanner and a `typeOf StatisticalVariable` declaration.
 Its arcs are its `Edge` rows with each target as its `Node` row gives it
-(`origin_catalogue.arc_tables.spanner_wire_arcs`). A release copies those rows. `series` stores
+(`dfo_data_tools.indexes.origin_catalogue.tables.arc_tables.spanner_wire_arcs`). A release copies those rows. `series` stores
 the variables with observations, `edges` every edge of each (less the predicates the mixer
 never returns, which no served read shows), and `nodes` the row of every target. A target
 DFO's Spanner has no row for is a base Data Commons node, which the job names from our mixer
@@ -15,7 +15,7 @@ same import.
 `ReleaseService` builds the view as a release opens, or takes the served release's view when
 both releases have the same `series`, `edges` and `nodes` parts
 (`graph_release.service.ViewReuse`), and it is on the `Release`.
-`origin_catalogue.catalogue.CatalogueSnapshot` reads it through `served_origin` for the DFO
+`dfo_data_tools.indexes.origin_catalogue.serving.catalogue.CatalogueSnapshot` reads it through `served_origin` for the DFO
 variables' arcs and joins its summaries to the catalogue's base ones.
 
 The view also has the release's `ReleaseGraphReader`, built once as the release opens, which
@@ -33,19 +33,28 @@ import numpy as np
 import pyarrow as pa
 import pyarrow.compute as pc
 
+from dfo_data_tools.indexes.origin_catalogue.build.arc_reads import DFO_VARIABLE_TYPE
+from dfo_data_tools.indexes.origin_catalogue.tables.arc_tables import (
+    ArcTablesBuilder,
+    SpannerNode,
+    spanner_wire_arcs,
+)
+from dfo_data_tools.indexes.origin_catalogue.tables.families import (
+    FamilyKey,
+    FamilySummary,
+    base_without,
+    summarise_table,
+)
+from dfo_data_tools.indexes.origin_catalogue.tables.un_mirror import UnArc
 from dfo_data_tools.platform.runtime.lru_memo import LruMemo
 from graph_release.dfo import ReleaseGraphReader
 from graph_release.format import LoadedRelease
 from graph_release.platform import PlatformRefusal
 from graph_release.views import ViewBuild, ViewRefused, view_build
-from origin_catalogue.arc_reads import DFO_VARIABLE_TYPE
-from origin_catalogue.arc_tables import ArcTablesBuilder, SpannerNode, spanner_wire_arcs
-from origin_catalogue.families import FamilyKey, FamilySummary, base_without, summarise_table
-from origin_catalogue.un_mirror import UnArc
 
 if TYPE_CHECKING:
+    from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import Catalogue
     from dfo_data_tools.indexes.statvar_members.types import FiveTuple
-    from origin_catalogue.catalogue import Catalogue
 
 _TYPE_OF: Final[str] = "typeOf"
 # Catalogue builds `ReleaseOrigin.base_families_without_dfo` keeps: the served one and the one
@@ -57,7 +66,7 @@ _BASE_WITHOUT_DFO_BUILDS: Final[int] = 4
 class ReleaseOrigin:
     """A release's DFO variables, each with its arc rows in dcid order (`arcs`), and the
     summary of each family of them (`families`), as the catalogue job's `dfo` arc table and
-    `origin_catalogue.families.summarise_table` over it give them. `reader` answers graph reads
+    `dfo_data_tools.indexes.origin_catalogue.tables.families.summarise_table` over it give them. `reader` answers graph reads
     over the DFO variables' edges and the nodes those edges join."""
 
     arcs: Mapping[str, tuple[UnArc, ...]]
@@ -79,7 +88,7 @@ class ReleaseOrigin:
     ) -> Mapping[FamilyKey, FamilySummary | None]:
         """Catalogue build `build_id`'s base summaries, `families` over its `base` arc table,
         again for each family a base variable this release lists as DFO belongs to, without
-        those variables (`origin_catalogue.families.base_without`). Computed once per build while
+        those variables (`dfo_data_tools.indexes.origin_catalogue.tables.families.base_without`). Computed once per build while
         the build is among the last `_BASE_WITHOUT_DFO_BUILDS` read."""
         found = self._base_without_dfo.get(build_id)
         if found is None:
@@ -127,7 +136,7 @@ class ReleaseOrigin:
 def origin_view(*, series: pa.Table, edges: pa.Table, nodes: pa.Table) -> ReleaseOrigin:
     """The `ReleaseOrigin` of the `series`, `edges` and `nodes` parts. Raises `ViewRefused`
     for a target whose `Node` row is neither an entity nor a literal
-    (`origin_catalogue.arc_tables.spanner_wire_target`)."""
+    (`dfo_data_tools.indexes.origin_catalogue.tables.arc_tables.spanner_wire_target`)."""
     # Unique before decoding: the `series` column has millions of observation-group rows.
     observed = set(cast("list[str]", series["variable_measured"].unique().to_pylist()))
     subjects, predicates, objects = (

@@ -22,9 +22,9 @@ import pytest
 from pydantic import SecretStr
 
 from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.origin_catalogue.tables.families import FamilyKey
 from entity_resolution.admission import Admission
 from entity_resolution.resolver import EntityResolver
-from origin_catalogue.families import FamilyKey
 from search.engine import bind as bind_module
 from search.engine.bind import (
     _MEASURING_BIND_SYSTEM_PROMPT,

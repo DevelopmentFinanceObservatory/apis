@@ -29,6 +29,7 @@ from dfo_data_tools.datacommons.graph.client import (
 )
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue, current_unit_hold
 from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.origin_catalogue.serving.graph import held_facets
 from dfo_data_tools.platform.generation.fake import FakeGeneration
 from dfo_data_tools.platform.generation.stamp import GenerationStamp
 from entity_resolution.membership import (
@@ -42,7 +43,6 @@ from entity_resolution.membership import (
 from entity_resolution.resolver import EntityResolver
 from entity_resolution.shared import acquire_shared, shared_memberships
 from entity_resolution.types import GraphLookup
-from origin_catalogue.graph import held_facets
 from search.engine.clients.graph import (
     DetectedSV,
     Detection,
@@ -149,7 +149,7 @@ def fixture_provenance_names(*extra: str) -> dict[str, str]:
     """Each provenance the fixture graph's observations carry (`graph_obs.json`), and each in
     `extra`, named by its fixture node's label, else by its dcid's last segment, the import
     name the graph names a base provenance by. A test lists them in its catalogue
-    (`tests.origin_catalogue.fake_catalogue.listing`), as production's lists every provenance
+    (`tests.data_tools.indexes.origin_catalogue.fake_catalogue.listing`), as production's lists every provenance
     it admits."""
     found = re.findall(r'"provenanceId": "([^"]+)"', (_FIXTURES_DIR / "graph_obs.json").read_text())
     nodes = _load_json("graph_nodes.json")
@@ -843,7 +843,7 @@ class FakeGraph:
         key = f"{stat_var}|{entity}"
         raw = self._obs.get(key, [])
         # The deployment's client admits facets under the bound catalogue's unit hold
-        # (`origin_catalogue.graph.admit_facets`); the fixture applies the hold alone.
+        # (`dfo_data_tools.indexes.origin_catalogue.serving.graph.admit_facets`); the fixture applies the hold alone.
         facets = [
             Facet(
                 earliest_date=f.get("earliestDate"),

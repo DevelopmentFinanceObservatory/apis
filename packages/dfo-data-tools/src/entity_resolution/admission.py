@@ -1,7 +1,7 @@
 """Check role admission against `rangeIncludes` and its classes' `subClassOf` closure.
 
 Both arcs are read through the graph lookup's `node_arcs_many`. Through the origin client
-(`origin_catalogue.graph.OriginGraphClient`), a role property and the classes its range reaches
+(`dfo_data_tools.indexes.origin_catalogue.serving.graph.OriginGraphClient`), a role property and the classes its range reaches
 are answered from the request's catalogue, whose arc tables have every role property with its
 `rangeIncludes` and the `subClassOf` chain of each class in that range; a class outside them,
 such as an entity's type below the range, is read from the graph. Reads use

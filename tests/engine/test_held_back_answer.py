@@ -3,7 +3,7 @@ its window (`resolved.coverage.held_back`), and a window the request's words clo
 held-back years it names (`region.facets.settled_opt_in`). Engine tests pin today to 2026.
 
 The partial fixture is a CRS-sourced series to 2025, which the dev graph marks partial from
-2025 (`tests.origin_catalogue.fake_catalogue.dev_provenance_nodes`). The projected fixture
+2025 (`tests.data_tools.indexes.origin_catalogue.fake_catalogue.dev_provenance_nodes`). The projected fixture
 is an IDS-shaped series: reported to 2025 under no method, then `Estimated`, a declared
 projection pair (`member_folds.projection_methods`), from 2026 to 2030."""
 
@@ -17,7 +17,7 @@ from typing import Any, cast
 import pytest
 
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
-from origin_catalogue.origins import DFO
+from dfo_data_tools.indexes.origin_catalogue.tables.origins import DFO
 from search.engine.departures import DepartureFact, spec_departure_facts
 from search.engine.errors import EngineInputError
 from search.engine.extract import DateRequest, dates_to_request
@@ -32,16 +32,16 @@ from search.engine.time_bind import parse_time_text
 from search.models import HeldBack, IdentityWindowLatest, IdentityWindowRange, Spec, TimeWindow
 from search.render.departures import departure_text
 from search.render.plan import render_sentence
+from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
+    dev_provenance_nodes,
+    documenting,
+    provenance_row,
+)
 from tests.engine._binders import elected_reply
 from tests.engine._fake_coverage import empty_coverage_snapshot
 from tests.engine._fake_sdmx import FakeSdmxClient
 from tests.engine._quantity import NO_QUANTITY
 from tests.fixtures import FakeGraph, make_resolver
-from tests.origin_catalogue.fake_catalogue import (
-    dev_provenance_nodes,
-    documenting,
-    provenance_row,
-)
 
 _PERSON = "Count_Person"
 _ZETA = "country/ZZZ"

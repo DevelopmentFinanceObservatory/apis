@@ -15,7 +15,7 @@ import pytest
 from dfo_data_tools.indexes.code_index.model import shared as code_index_shared
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import DatasetDeclaration, IndexStamp, StatVarRow
-from origin_catalogue.origins import BASE
+from dfo_data_tools.indexes.origin_catalogue.tables.origins import BASE
 from search.engine.bind import DraftBindingEvidence, SlotBindingDraft, claim_needs_walk
 from search.engine.region.phase_election import (
     _keep_the_noun_pinned_property,
@@ -26,9 +26,12 @@ from search.engine.region.phase_election import (
 from search.engine.region.unrealisable import _with_forced_values
 from search.engine.retrieval.derive import derive_shapes
 from search.engine.shape import ShapeDraft, SlotKeyDraft
+from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
+    provenance_row,
+    restrictive_catalogue,
+)
+from tests.data_tools.indexes.origin_catalogue.support import build_arc_tables
 from tests.fixtures import FakeGraph
-from tests.origin_catalogue.fake_catalogue import provenance_row, restrictive_catalogue
-from tests.origin_catalogue.support import build_arc_tables
 
 _FLOW = "crsTypeOfFlow"
 

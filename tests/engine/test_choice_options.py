@@ -16,10 +16,10 @@ from contextlib import nullcontext as _no_catalogue
 import pytest
 from fastapi.testclient import TestClient
 
-import origin_catalogue.service as catalogue_service_module
+import dfo_data_tools.indexes.origin_catalogue.serving.service as catalogue_service_module
+from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import ProvenanceRow, SourceRef
+from dfo_data_tools.indexes.origin_catalogue.tables.origins import DFO
 from entity_resolution.admission import Admission
-from origin_catalogue.catalogue import ProvenanceRow, SourceRef
-from origin_catalogue.origins import DFO
 from search.engine.binders import GeminiBinder
 from search.engine.concurrency import scoped_concurrency
 from search.engine.config import SEARCH_MAX_PARTS
@@ -31,6 +31,10 @@ from search.engine.quantity_read import QuantityOutput
 from search.engine.region.result import RegionResult
 from search.models import DatasetResubmitInput, ParsedPart, ResubmitPlaceholderEntry
 from series_coverage.schema import RoleNames
+from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
+    FakeCatalogue,
+    fake_catalogue_service,
+)
 from tests.engine._binders import elected_reply
 from tests.engine._fake_coverage import empty_coverage_snapshot, patch_coverage
 from tests.engine._fake_sdmx import FakeSdmxClient
@@ -38,7 +42,6 @@ from tests.engine._harness import materialise_double_from_obs, with_member_arcs
 from tests.engine._quantity import NO_QUANTITY
 from tests.engine._search_app import search_app
 from tests.fixtures import FakeGraph, FakeLLM, _load_json, make_resolver
-from tests.origin_catalogue.fake_catalogue import FakeCatalogue, fake_catalogue_service
 
 _FERTILITY = "fertility rate"
 _COD = "country/COD"

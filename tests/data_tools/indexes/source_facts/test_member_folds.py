@@ -16,6 +16,8 @@ import pytest
 
 from dfo_data_tools.datacommons.sdmx.results import observation_schema
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
+from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import CardFacts, Licence
+from dfo_data_tools.indexes.origin_catalogue.tables.origins import BASE, DFO
 from dfo_data_tools.indexes.source_facts import member_folds
 from dfo_data_tools.indexes.source_facts.member_folds import (
     dataset_name,
@@ -39,8 +41,12 @@ from materialise.graph import Facet, FacetDefaultPolicy
 from materialise.held_runs import read_runs
 from materialise.recipes import RecipeNotDeclaredError, resolve_recipe
 from materialise.reported_share import fold_observations, reported_share
-from origin_catalogue.catalogue import CardFacts, Licence
-from origin_catalogue.origins import BASE, DFO
+from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
+    FakeCatalogue,
+    dev_provenance_nodes,
+    documenting,
+    provenance_row,
+)
 from tests.materialise._ledger import (
     LEDGER,
     NORTH,
@@ -51,12 +57,6 @@ from tests.materialise._ledger import (
     bound_ledger_index,
 )
 from tests.materialise.conftest import FakeGraphReader
-from tests.origin_catalogue.fake_catalogue import (
-    FakeCatalogue,
-    dev_provenance_nodes,
-    documenting,
-    provenance_row,
-)
 
 _STAT_VAR = "dcid:Amount_Ledger"
 _ESTIMATED = "Estimated"

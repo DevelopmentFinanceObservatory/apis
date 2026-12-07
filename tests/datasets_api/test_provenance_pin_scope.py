@@ -14,14 +14,17 @@ import pytest
 from datasets_api.adapter import pinned_provenance_scope, provenance_pin
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.origin_catalogue.serving.graph import build_graph_client
+from dfo_data_tools.indexes.origin_catalogue.tables.origins import BASE, DFO
 from materialise.facets import FacetBinding, joint_dispatch_facet_ids, probe_collection_facets
 from materialise.generation import _select_member_facets
 from materialise.pipeline import MaterialisationRequest
 from materialise.window import RequestedWindow
-from origin_catalogue.graph import build_graph_client
-from origin_catalogue.origins import BASE, DFO
+from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
+    provenance_row,
+    restrictive_catalogue,
+)
 from tests.materialise._ledger import LEDGER, NORTH, PLAIN, SOLO, SOLO_MEMBER, SOUTH, ledger_index
-from tests.origin_catalogue.fake_catalogue import provenance_row, restrictive_catalogue
 
 _CRS = "provenance/OECDCreditorReportingSystem"
 _WDI = "dc/base/WorldDevelopmentIndicators"
