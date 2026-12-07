@@ -15,6 +15,7 @@ import logging
 import math
 import sys
 import threading
+import time
 from collections.abc import Callable
 from concurrent.futures import Future
 from datetime import UTC, datetime
@@ -30,6 +31,8 @@ from dataset_store import snapshot as snapshot_module
 from dataset_store.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader, StoredArtifactLocation
 from datasets_api import analysis, current, ledger, move_facts, pricing, recipe_replay, render
 from datasets_api.config import DatasetsBuildSettings
+from datasets_api.current import DefinitionDeps
+from datasets_api.doors import mint as mint_door
 from datasets_api.manifest_models import FactsKey, facts_row
 from datasets_api.mint_models import MintOptions
 from datasets_api.move_facts import serving_facts_stamp
@@ -38,23 +41,32 @@ from datasets_api.operations import move_facts_refill
 from datasets_api.operations.move_facts_refill import (
     REFILL_MARKER,
     FactsUnread,
+    FactsUnreadable,
     RefillOutcome,
     RefillQueueDeps,
     ensure_refill,
     queue_move_facts_refill,
+    read_listed_facts,
     refill_move_facts,
     refill_target,
 )
 from datasets_api.operations.task_client import FakeTaskClient
-from datasets_api.operations.task_create_pool import InlineTaskCreates, TaskCreates
+from datasets_api.operations.task_create_pool import (
+    InlineTaskCreates,
+    TaskCreatePool,
+    TaskCreates,
+)
 from datasets_api.operations.worker import OperationTransientFailure, run_operation
+from datasets_api.recipe_store import LiveRecipeStore
 from datasets_api.render import (
     FileMoveFacts,
     RenderedDefinition,
     artifact_rendering,
     render_and_store,
 )
-from datasets_api.version_store import enriched_rendering_key
+from datasets_api.shutdown import ShutdownBudget
+from datasets_api.store_errors import DatasetsStoreUnavailable
+from datasets_api.version_store import LiveVersionLister, enriched_rendering_key
 from datasets_api.versions import NO_PARTY_ROLE, ArtifactRecord
 from dc_graph import GraphCapExceededError
 from graph_release.context import bound_release, current_release
@@ -62,7 +74,10 @@ from graph_release.service import Release
 from materialise import formats
 from tests.engine._fake_coverage import build_coverage_index
 
+from . import test_analysis_summed_roots as summed_roots
+from . import test_exports
 from ._deps_doubles import fake_deps
+from ._description_doubles import _FakeHeadStore
 from ._operation_store import CutInOperationStore, cut_in_task_client, cutting_in
 from ._release_doubles import IndexServingRelease
 from ._version_record_store import FakeVersionRecordDatasetStore
@@ -1465,14 +1480,7 @@ def test_a_file_read_under_another_coverage_release_is_read_again_under_it(
     serving other coverage data is served, a serve of the file finds no row under its key and
     queues a refill, which reads the facts again against the new release's coverage and
     stores them beside the earlier release's row."""
-    first = dataclasses.replace(current_release(), service=None)
-    manifest = dataclasses.replace(first.loaded.manifest, import_execution_id="import-later")
-    later = dataclasses.replace(
-        first,
-        loaded=dataclasses.replace(first.loaded, manifest=manifest),
-        views=dataclasses.replace(first.views, coverage=build_coverage_index([], role_names={})),
-    )
-    assert later.imported_data != first.imported_data
+    first, later = _later_coverage_release()
     releases = _SwappedReleases(first)
     operation_stores: list[LiveOperationStore] = []
 
@@ -1523,6 +1531,452 @@ def test_a_file_read_under_another_coverage_release_is_read_again_under_it(
     assert [row["stamp"] for row in rows] == [earlier_read["stamp"], identity["stamp"]]
     assert rows[0] == earlier_read
     assert rows[1]["facts"] is not None
+
+
+def _flow_frame_rig(
+    monkeypatch: pytest.MonkeyPatch, *, task_creates: TaskCreates | None = None
+) -> tuple[Any, LiveOperationStore, FakeTaskClient, _SwappedReleases, Release, Any]:
+    """A client over the DAC2a flow of `test_exports`, two providers' flows to Kenya, whose
+    release service `_SwappedReleases` serves the first release, with its operation store,
+    task client, release service, a later release serving other coverage data
+    (`_later_coverage_release`), the deps its analysis ran with and the mint dfo-ai makes of
+    the flow's frame: a bare frame-layout Parquet file with the default enrichment.
+    `task_creates` runs the client's task creates, inline by default."""
+    first, later = _later_coverage_release()
+    releases = _SwappedReleases(first)
+    operation_stores: list[LiveOperationStore] = []
+
+    def operation_store(store: FakeVersionRecordDatasetStore) -> LiveOperationStore:
+        operation_stores.append(LiveOperationStore(store=store, backlog_max=20))
+        return operation_stores[-1]
+
+    tasks = FakeTaskClient()
+    store = FakeVersionRecordDatasetStore()
+    client = summed_roots._client(
+        graph=test_exports._graph(),
+        sdmx_transport=test_exports._sdmx_transport(),
+        version_store=store,
+        head_writer=_FakeHeadStore(),
+        code_index=test_exports._code_index(),
+        coverage=test_exports._coverage_service(),
+        recipe_store=LiveRecipeStore(store=store),
+        version_lister=LiveVersionLister(store=store),
+        operation_store=operation_store(store),
+        task_client=tasks,
+        task_creates=task_creates or InlineTaskCreates(),
+        release=releases,
+    )
+    captured = _captured_deps(monkeypatch)
+    mint = test_exports._DATASETS["flow"].mint
+    minted = mint(client, _DEFAULT_FLOW_MINT)
+    root = {
+        "spec_id": minted["definition"]["spec_id"],
+        "content_version": minted["content_version"],
+    }
+    assert _post(client, _aggregate(root, group_by=["time_period"])).status_code == 200
+    deps = dataclasses.replace(captured[-1], deadline=None)
+    return client, operation_stores[0], tasks, releases, later, (minted, deps)
+
+
+# The mint dfo-ai's `get_data` makes of every public frame (`place_types`).
+_DEFAULT_FLOW_MINT = {
+    "format": "parquet",
+    "bundle": False,
+    "layout": "frame",
+    "enrichment": "default",
+}
+
+
+def _later_coverage_release() -> tuple[Release, Release]:
+    """The bound release, and a later one serving other coverage data, whose facts stamp
+    differs (`move_facts.coverage_key`)."""
+    first = dataclasses.replace(current_release(), service=None)
+    manifest = dataclasses.replace(first.loaded.manifest, import_execution_id="import-later")
+    later = dataclasses.replace(
+        first,
+        loaded=dataclasses.replace(first.loaded, manifest=manifest),
+        views=dataclasses.replace(first.views, coverage=build_coverage_index([], role_names={})),
+    )
+    assert later.imported_data != first.imported_data
+    return first, later
+
+
+def _frame_entry(manifest: dict[str, Any]) -> dict[str, Any]:
+    (entry,) = (
+        artifact
+        for artifact in manifest["artifacts"]
+        if artifact["rendering"].get("layout") == "frame"
+    )
+    return entry
+
+
+def _failed_inline_read(*_args: Any, **_kwargs: Any) -> RefillOutcome:
+    raise FactsUnread("the facts' deadline passed")
+
+
+@pytest.mark.parametrize("door", ["snapshot", "mint_read_failed"])
+def test_a_flow_frame_file_whose_facts_stamp_moved_regains_its_facts_through_the_datasets_doors(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, door: str
+) -> None:
+    """A DAC2a flow frame file minted as dfo-ai mints it states its move facts. Once a release
+    serving other coverage data moves the facts stamp, the file has no row under the serving
+    key: the snapshot door, and a mint whose inline read of the facts ends unread, list it
+    with no facts, log why once, and queue its refill, as an analysis root's read does. A
+    reader that reads facts from these doors alone gains them once the refill runs."""
+    client, operations, tasks, releases, later, (minted, deps) = _flow_frame_rig(monkeypatch)
+    spec_id, content_version = minted["definition"]["spec_id"], minted["content_version"]
+    snapshot_path = f"/api/datasets/{spec_id}/{content_version}"
+    stated = _frame_entry(client.get(snapshot_path).json())
+    assert stated["move_facts"] == minted["move_facts"]
+    assert minted["move_facts"]["roles"]
+    assert _refill_identities(operations, tasks) == []
+
+    releases.serve_release(later)
+    with caplog.at_level(logging.INFO, logger=move_facts_refill.logger.name):
+        if door == "snapshot":
+            served = client.get(snapshot_path).json()
+        else:
+            with monkeypatch.context() as failing:
+                failing.setattr(move_facts_refill, "_refill", _failed_inline_read)
+                served = test_exports._DATASETS["flow"].mint(client, _DEFAULT_FLOW_MINT)
+
+    assert "move_facts" not in _frame_entry(served)
+    assert [
+        record.getMessage().split(" ", 1)[0]
+        for record in caplog.records
+        if stated["artifact_digest"] in record.getMessage()
+    ] == [move_facts_refill.MOVE_FACTS_UNREAD_MARKER]
+    (identity,) = _refill_identities(operations, tasks)
+    assert identity["artifact_digest"] == stated["artifact_digest"]
+    # The worker serves the later release, so its deps read its stamp.
+    deps = dataclasses.replace(deps, facts_coverage=move_facts.coverage_key(later))
+    with bound_release(later):
+        run_operation(
+            operation=_claim(operations, tasks, final=False), deps=deps, operation_store=operations
+        )
+    regained = _frame_entry(client.get(snapshot_path).json())
+    assert regained["move_facts"] == stated["move_facts"]
+
+
+def _file_reads(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """The digests the refill's reads of a file's bytes ask for, from the call on."""
+    reads: list[str] = []
+    real = move_facts_refill._file_bytes
+
+    def spy(deps: Any, locations: Any, *, artifact_digest: str) -> bytes | None:
+        reads.append(artifact_digest)
+        return real(deps, locations, artifact_digest=artifact_digest)
+
+    monkeypatch.setattr(move_facts_refill, "_file_bytes", spy)
+    return reads
+
+
+def test_a_stamp_moved_flow_frame_answers_its_first_mint_with_its_move_facts(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Once the facts stamp moved, the first mint of a DAC2a flow frame served from its version
+    on record reads the file's facts inline, stores them under the serving key and answers
+    with them, so dfo-ai's `get_data` gets them on its first call. It queues no refill, and a
+    later read finds the stored row."""
+    client, operations, tasks, releases, later, (minted, _deps) = _flow_frame_rig(monkeypatch)
+    releases.serve_release(later)
+    reads = _file_reads(monkeypatch)
+
+    served = test_exports._DATASETS["flow"].mint(client, _DEFAULT_FLOW_MINT)
+
+    entry = _frame_entry(served)
+    assert served["move_facts"] == minted["move_facts"]
+    assert reads == [entry["artifact_digest"]]
+    assert _refill_identities(operations, tasks) == []
+    path = f"/api/datasets/{served['definition']['spec_id']}/{served['content_version']}"
+    assert _frame_entry(client.get(path).json())["move_facts"] == minted["move_facts"]
+
+
+def test_a_mint_whose_files_state_facts_under_the_serving_stamp_reads_no_file(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A head hit while the facts stamp holds answers with the facts its links store, starts no
+    inline read and reads no file for them, so the inline read costs a current mint nothing."""
+    client, operations, tasks, _releases, _later, (minted, _deps) = _flow_frame_rig(monkeypatch)
+    reads = _file_reads(monkeypatch)
+    inline: list[object] = []
+    monkeypatch.setattr(
+        mint_door,
+        "read_listed_facts",
+        lambda *args, **kwargs: inline.append(kwargs) or read_listed_facts(*args, **kwargs),
+    )
+
+    served = test_exports._DATASETS["flow"].mint(client, _DEFAULT_FLOW_MINT)
+
+    assert served["move_facts"] == minted["move_facts"]
+    assert inline == []
+    assert reads == []
+    assert _refill_identities(operations, tasks) == []
+
+
+class _FailingReads:
+    """`reader`, whose `failing` read raises the store failure a lost connection does."""
+
+    def __init__(self, reader: Any, failing: str) -> None:
+        self._reader = reader
+        self._failing = failing
+
+    def __getattr__(self, name: str) -> Any:
+        if name == self._failing:
+            raise DatasetsStoreUnavailable("the connection was reset")
+        return getattr(self._reader, name)
+
+
+def _inline_reads(
+    monkeypatch: pytest.MonkeyPatch, *, failing: str | None = None
+) -> list[DefinitionDeps]:
+    """The deps each inline read of the mint door starts with, from the call on. With
+    `failing`, that read of the store raises in each of them."""
+    started: list[DefinitionDeps] = []
+
+    def spy(deps: DefinitionDeps, **kwargs: Any) -> Any:
+        started.append(deps)
+        if failing is not None:
+            deps = dataclasses.replace(
+                deps, snapshot_reader=_FailingReads(deps.snapshot_reader, failing)
+            )
+        return read_listed_facts(deps, **kwargs)
+
+    monkeypatch.setattr(mint_door, "read_listed_facts", spy)
+    return started
+
+
+def _unread_lines(caplog: pytest.LogCaptureFixture, digest: str) -> list[str]:
+    return [
+        record.getMessage().split(" ", 1)[0]
+        for record in caplog.records
+        if record.getMessage().startswith(move_facts_refill.MOVE_FACTS_UNREAD_MARKER)
+        and digest in record.getMessage()
+    ]
+
+
+@pytest.mark.parametrize("failing", ["read_artifact_locations", "read_version"])
+def test_a_store_failure_in_the_inline_read_answers_the_mint_without_facts(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, failing: str
+) -> None:
+    """A store read of the mint door's inline read that fails, the link read or the version
+    read, leaves the mint answering its manifest with no facts for the file, logged once, and
+    the file's refill queued: the mint itself never fails for its facts."""
+    client, operations, tasks, releases, later, (_minted, _deps) = _flow_frame_rig(monkeypatch)
+    releases.serve_release(later)
+    started = _inline_reads(monkeypatch, failing=failing)
+
+    with caplog.at_level(logging.INFO, logger=move_facts_refill.logger.name):
+        served = test_exports._DATASETS["flow"].mint(client, _DEFAULT_FLOW_MINT)
+
+    entry = _frame_entry(served)
+    assert "move_facts" not in entry
+    assert len(started) == 1
+    assert _unread_lines(caplog, entry["artifact_digest"]) == [
+        move_facts_refill.MOVE_FACTS_UNREAD_MARKER
+    ]
+    (identity,) = _refill_identities(operations, tasks)
+    assert identity["artifact_digest"] == entry["artifact_digest"]
+
+
+@pytest.mark.parametrize(
+    ("left_s", "reads"),
+    [
+        # Less than the join and `MOVE_FACTS_INLINE_FLOOR_S` left: no read starts.
+        (move_facts_refill.REFILL_OFFER_JOIN_SECONDS + 1.0, False),
+        # Enough left: the read starts, bound by the mint's deadline less the join.
+        (move_facts_refill.REFILL_OFFER_JOIN_SECONDS + 3.0, True),
+    ],
+)
+def test_the_inline_read_ends_by_the_mint_s_deadline(
+    monkeypatch: pytest.MonkeyPatch, left_s: float, reads: bool
+) -> None:
+    """The mint door's inline read of the listed files' facts shares one deadline, the
+    earlier of `MOVE_FACTS_INLINE_BUDGET_S` from its start and the mint's deadline less
+    `REFILL_OFFER_JOIN_SECONDS`, which its facts' reads check. Near the mint's deadline it
+    starts no read, answers without facts in time and queues the refill."""
+    client, operations, tasks, releases, later, (minted, _deps) = _flow_frame_rig(monkeypatch)
+    releases.serve_release(later)
+    started = _inline_reads(monkeypatch)
+    deadlines: list[float] = []
+    monkeypatch.setattr(
+        mint_door,
+        "_sdmx_deadline",
+        lambda _timeout: deadlines.append(time.monotonic() + left_s) or deadlines[-1],
+    )
+    file_reads = _file_reads(monkeypatch)
+
+    served = test_exports._DATASETS["flow"].mint(client, _DEFAULT_FLOW_MINT)
+
+    (deadline,) = deadlines
+    assert time.monotonic() < deadline
+    entry = _frame_entry(served)
+    if reads:
+        (read_deps,) = started
+        assert read_deps.work_deadline is not None
+        assert read_deps.work_deadline <= deadline - move_facts_refill.REFILL_OFFER_JOIN_SECONDS
+        assert served["move_facts"] == minted["move_facts"]
+        assert file_reads == [entry["artifact_digest"]]
+        assert _refill_identities(operations, tasks) == []
+    else:
+        assert started == []
+        assert file_reads == []
+        assert "move_facts" not in entry
+        (identity,) = _refill_identities(operations, tasks)
+        assert identity["artifact_digest"] == entry["artifact_digest"]
+
+
+# How long after the inline read starts its deadline passes in the `during_frame` row: long
+# enough for the record reads before the frame fetch, which take milliseconds here.
+_DEADLINE_DURING_FRAME_S = 1.0
+
+
+@pytest.mark.parametrize("passes", ["before_frame", "during_frame"])
+def test_an_inline_read_past_its_deadline_fetches_no_stored_object(
+    monkeypatch: pytest.MonkeyPatch, passes: str
+) -> None:
+    """The artifact store's reads take no deadline, so the inline read starts no fetch of the
+    stored frame or of the file once its deadline has passed, whether it passed before the
+    frame's fetch or while the frame was fetched: the mint answers without the facts and
+    queues the refill."""
+    client, operations, tasks, releases, later, (_minted, _deps) = _flow_frame_rig(monkeypatch)
+    releases.serve_release(later)
+    deadlines: list[float] = []
+
+    def passing(deps: DefinitionDeps, **kwargs: Any) -> Any:
+        lead = 0.0 if passes == "before_frame" else _DEADLINE_DURING_FRAME_S
+        deadlines.append(time.monotonic() + lead)
+        return read_listed_facts(dataclasses.replace(deps, work_deadline=deadlines[-1]), **kwargs)
+
+    monkeypatch.setattr(mint_door, "read_listed_facts", passing)
+    frames: list[object] = []
+    real_frame = move_facts_refill.linked_stored_frame
+
+    def slow_frame(*args: Any, **kwargs: Any) -> Any:
+        frames.append(args)
+        frame = real_frame(*args, **kwargs)
+        # The fetch outlasts the deadline.
+        time.sleep(max(0.0, deadlines[-1] - time.monotonic()) + 0.01)
+        return frame
+
+    monkeypatch.setattr(move_facts_refill, "linked_stored_frame", slow_frame)
+    file_reads = _file_reads(monkeypatch)
+
+    served = test_exports._DATASETS["flow"].mint(client, _DEFAULT_FLOW_MINT)
+
+    entry = _frame_entry(served)
+    assert "move_facts" not in entry
+    assert len(frames) == (0 if passes == "before_frame" else 1)
+    assert file_reads == []
+    (identity,) = _refill_identities(operations, tasks)
+    assert identity["artifact_digest"] == entry["artifact_digest"]
+
+
+def test_a_version_past_async_max_rows_reads_no_facts_inline(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A mint of a version of more rows than `DATASETS_ASYNC_MAX_ROWS` starts no inline read
+    of its files' facts: it answers without them, logs why once and queues the refill, whose
+    worker reads frames of any size."""
+    client, operations, tasks, releases, later, (minted, deps) = _flow_frame_rig(monkeypatch)
+    assert minted["coverage"]["rows"] > 1
+    monkeypatch.setattr(deps.settings, "async_max_rows", minted["coverage"]["rows"] - 1)
+    releases.serve_release(later)
+    started = _inline_reads(monkeypatch)
+
+    with caplog.at_level(logging.INFO, logger=move_facts_refill.logger.name):
+        served = test_exports._DATASETS["flow"].mint(client, _DEFAULT_FLOW_MINT)
+
+    entry = _frame_entry(served)
+    assert started == []
+    assert "move_facts" not in entry
+    assert len(_unread_lines(caplog, entry["artifact_digest"])) == 1
+    (identity,) = _refill_identities(operations, tasks)
+    assert identity["artifact_digest"] == entry["artifact_digest"]
+
+
+def _unreadable(*_args: Any, **_kwargs: Any) -> Any:
+    raise FactsUnreadable("gone", "no stored frame serving the version is left")
+
+
+def _nothing_read(*_args: Any, **_kwargs: Any) -> tuple[bool, None]:
+    return False, None
+
+
+@pytest.mark.parametrize(
+    ("ending", "final"),
+    [
+        (_unreadable, False),
+        # The last delivery's read ended unread, as one past its time or a name read.
+        (_failed_inline_read, True),
+        (_nothing_read, False),
+    ],
+    ids=["unreadable", "retries_spent", "nothing"],
+)
+def test_a_file_whose_refill_completed_with_no_row_is_read_inline_again(
+    monkeypatch: pytest.MonkeyPatch, ending: Callable[..., Any], final: bool
+) -> None:
+    """A refill operation that completed with nothing stored is terminal under its catalogue
+    build, whatever ended it: facts no read gets, a last delivery whose read ended unread,
+    or a read that found nothing to do. The row records no reason, so the next mint of the
+    file reads its facts inline again and answers with them once the read succeeds."""
+    client, operations, tasks, releases, later, (minted, deps) = _flow_frame_rig(monkeypatch)
+    releases.serve_release(later)
+    with monkeypatch.context() as ended:
+        ended.setattr(move_facts_refill, "_refill", ending)
+        test_exports._DATASETS["flow"].mint(client, _DEFAULT_FLOW_MINT)
+        operation = _claim(operations, tasks, final=final)
+        deps = dataclasses.replace(deps, facts_coverage=move_facts.coverage_key(later))
+        with bound_release(later):
+            run_operation(
+                operation=operation,
+                deps=deps,
+                operation_store=operations,
+                is_final_attempt=final,
+            )
+    done = operations.get(operation.id)
+    assert done is not None
+    assert done.state == "done"
+    started = _inline_reads(monkeypatch)
+
+    served = test_exports._DATASETS["flow"].mint(client, _DEFAULT_FLOW_MINT)
+
+    assert len(started) == 1
+    assert served["move_facts"] == minted["move_facts"]
+
+
+@pytest.mark.parametrize("door", ["snapshot", "mint"])
+def test_a_door_answers_once_the_refill_queue_it_offered_has_run(
+    monkeypatch: pytest.MonkeyPatch, door: str
+) -> None:
+    """The snapshot and mint doors join the refill queue they offer on the task create pool
+    before they answer, so the queue's task create runs while the request holds the CPU."""
+    pool = TaskCreatePool(workers=1, capacity=4)
+    try:
+        client, operations, tasks, releases, later, (minted, _deps) = _flow_frame_rig(
+            monkeypatch, task_creates=pool
+        )
+        assert pool.wait_idle(5.0)
+        releases.serve_release(later)
+        real = move_facts_refill.queue_served_refills
+
+        def slow(*args: Any, **kwargs: Any) -> None:
+            # Longer than the door's own work, shorter than its join.
+            time.sleep(move_facts_refill.REFILL_OFFER_JOIN_SECONDS / 2)
+            real(*args, **kwargs)
+
+        monkeypatch.setattr(move_facts_refill, "queue_served_refills", slow)
+        spec_id, content_version = minted["definition"]["spec_id"], minted["content_version"]
+        if door == "snapshot":
+            served = client.get(f"/api/datasets/{spec_id}/{content_version}").json()
+        else:
+            monkeypatch.setattr(move_facts_refill, "_refill", _failed_inline_read)
+            served = test_exports._DATASETS["flow"].mint(client, _DEFAULT_FLOW_MINT)
+
+        (identity,) = _refill_identities(operations, tasks)
+        assert identity["artifact_digest"] == _frame_entry(served)["artifact_digest"]
+    finally:
+        pool.shutdown(ShutdownBudget(total_seconds=1.0))
 
 
 def test_a_door_reads_only_the_serving_stamp_s_rows_of_a_file(

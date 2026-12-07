@@ -5,9 +5,11 @@ A stored read past its head's recheck window records the check's row in the requ
 so the create runs while the read resolves, reads and builds the rest of its answer. The pool
 has `TASK_CREATE_WORKERS` threads and at most `TASK_CREATE_CAPACITY` creates queued or
 running. A create offered to a full pool, or to one shut down, is refused and leaves the row
-undispatched. The pool starts no thread until its first create. An analysis root read hands it the
-queue of a move facts refill too (`analysis_roots.LiveRootSource._offer_refills`), which no
-door joins and which a later read queues again if it is refused or freezes.
+undispatched. The pool starts no thread until its first create. A door that lists a file whose
+move facts are unread hands it the queue of the file's refill too
+(`move_facts_refill.offer_served_refills`), which the door joins for at most
+`move_facts_refill.REFILL_OFFER_JOIN_SECONDS` and a later read queues again if it is refused
+or outlives the join.
 
 Cloud Run throttles an instance's CPU once no request is in flight, so a create still running
 after its response left could freeze until the next request and outlive its deadline. A door
@@ -112,8 +114,8 @@ class OfferedCreates:
             _done, pending = await asyncio.wait(waiting, timeout=timeout)
             if pending:
                 logger.warning(
-                    "%d head check task create(s) still running when the request's join "
-                    "ended; a later read retries any that fail",
+                    "%d task create(s) still running when the request's join ended; a "
+                    "later read retries any that fail",
                     len(pending),
                 )
         timings.record(JOIN_PHASE, (time.perf_counter() - started) * 1000)

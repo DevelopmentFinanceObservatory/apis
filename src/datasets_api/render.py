@@ -68,7 +68,17 @@ import tempfile
 import time
 import zipfile
 from collections import Counter
-from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
+from collections.abc import (
+    Callable,
+    Collection,
+    Generator,
+    Iterable,
+    Iterator,
+    Mapping,
+    Sequence,
+)
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from enum import StrEnum
@@ -3205,6 +3215,24 @@ shorter budget deferred such frames from about 1.2M rows, paying the time and th
 work in the worker's refill. The facts take 15 to 19% of a CRS-like mint, and the budget moves
 no memory."""
 
+_LEFT_UNREAD: ContextVar[set[str] | None] = ContextVar("move_facts_left_unread", default=None)
+
+
+@contextmanager
+def noting_facts_left_unread() -> Generator[set[str]]:
+    """The digests of the files whose move facts a render inside the block leaves unread
+    (`MoveFactsTap.deferred`), which their queued refill reads. A render on another thread
+    notes them too when that thread runs under a copy of the block's context, as the work
+    executor's jobs do (`ContextCarryingExecutor`), since the copy shares the set; a thread
+    of a plain pool sees no block. Today's render runs on the mint's job thread."""
+    noted: set[str] = set()
+    token = _LEFT_UNREAD.set(noted)
+    try:
+        yield noted
+    finally:
+        _LEFT_UNREAD.reset(token)
+
+
 _MOVE_FACTS_MARGIN_S = 9.0
 """The time a render's move facts leave before the render's deadline, for their one late step
 (`_MOVE_FACTS_BUDGET_S`) and the mint's own work after the render. The heaviest is a derived
@@ -4068,6 +4096,8 @@ def render_and_store(
             # queues the refill (`operations.move_facts_refill`). A file that cannot state
             # facts is a read of none.
             unread = tap.states_facts and (facts_deadline is None or tap.deferred)
+            if unread and (noted := _LEFT_UNREAD.get()) is not None:
+                noted.add(artifact.artifact_digest)
             artifact = artifact.model_copy(
                 update={
                     "move_facts": None if unread else facts,

@@ -44,6 +44,7 @@ from presentation_api.app import presentation_surface
 from presentation_api.doors.shares import SHARES_DEPS_SLOT
 from presentation_api.newest_frames import NewestNotReady, NewestPending, NewestUnreplayable
 from presentation_store import LiveShareStore, PresentationStoreUnavailable
+from tests.presentation_api.conftest import SlowCreates
 from tests.presentation_api.test_shares_door import _Allowances
 from tests.presentation_store.conftest import FakePresentationStore
 
@@ -278,6 +279,21 @@ def test_a_live_slots_card_is_drawn_on_the_frame_its_data_serves(
     assert resp.headers["x-dfo-checked-at"] == _START.isoformat()
     assert door.newest.asked == [_STORED]
     assert door.newest.renderings == [_rendering(_STORED)]
+
+
+def test_a_live_slot_answers_once_the_task_create_its_check_offered_has_run(door: _Door):
+    """A live slot's newest-data check offers the refill queue of a file whose move facts are
+    unread to the task create pool, and the door joins it before it answers."""
+    share = door.share(door.card(), latest=True)
+    creates = SlowCreates()
+    door.newest.during = creates.offer
+    try:
+        resp = door.slot_card(share["id"])
+
+        assert resp.status_code == 200, resp.json()
+        assert creates.ran.is_set()
+    finally:
+        creates.close()
 
 
 def _frameless_card_etag(share_id: str, body: Mapping[str, Any], *, mode: str) -> str:

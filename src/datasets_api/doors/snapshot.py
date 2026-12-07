@@ -11,9 +11,13 @@ name the path id, so a click honours the revocations the request did (`render.li
 `output_options` uses the current capability document. Each listed file states the move facts
 stored for it (`ArtifactEntryModel.move_facts`), so a reader picks one rendering's facts by
 its digest when the files state different ones and the manifest's shared `move_facts` is
-absent. Working artefacts expire 30 days after `stored_at`. Pinned artefacts are permanent. An
-empty servable listable-artefact set returns `artifact_expired`. Revocation returns
-`snapshot_revoked` before expiry is checked.
+absent. A listed file with no read of its facts stored under the serving key, as after the code
+index or the release coverage moved the facts stamp, states none and has its refill queue
+offered (`move_facts_refill.offer_served_refills`), which the door joins before it answers, for
+at most `REFILL_OFFER_JOIN_SECONDS`. A reader that reads facts here alone gains them once the
+worker's refill stores them. Working artefacts expire 30 days after `stored_at`. Pinned
+artefacts are permanent. An empty servable listable-artefact set returns `artifact_expired`.
+Revocation returns `snapshot_revoked` before expiry is checked.
 
 Reads run on the surface's read executor (`datasets_api.deps`). Full capacity or
 shutdown returns retryable 503 `SnapshotBackpressure`. A broken executor logs and
@@ -83,6 +87,8 @@ from datasets_api.manifest_models import (
 )
 from datasets_api.move_facts import serving_facts_stamp, stored_judged
 from datasets_api.openapi_examples import ContentVersionPath, SpecIdPath
+from datasets_api.operations.move_facts_refill import ServedRefillQueue, offer_served_refills
+from datasets_api.operations.task_create_pool import joining_creates
 from datasets_api.output_options import derive_output_options
 from datasets_api.refusals import classify_datasets_refusal
 from datasets_api.render import (
@@ -562,6 +568,8 @@ def build_snapshot_door(*, deps: DepsCell) -> DoorContribution:
         current = deps.get()
 
         def _read(subject_id: str, subject_ids: tuple[str, ...]) -> Manifest:
+            code_index = current.code_index
+            stamp = serving_facts_stamp(code_index)
             manifest = read_snapshot_manifest(
                 id=subject_id,
                 content_version=content_version,
@@ -570,9 +578,23 @@ def build_snapshot_door(*, deps: DepsCell) -> DoorContribution:
                 now=current.now,
                 settings=current.settings,
                 revoked_under=subject_ids,
-                enrichment_digest=current.code_index.enrichment_digest,
-                move_facts_stamp=serving_facts_stamp(current.code_index),
-                code_index=current.code_index,
+                enrichment_digest=code_index.enrichment_digest,
+                move_facts_stamp=stamp,
+                code_index=code_index,
+            )
+            offer_served_refills(
+                ServedRefillQueue(
+                    settings=current.settings,
+                    operation_store=current.operation_store,
+                    task_client=current.task_client,
+                    snapshot_reader=current.snapshot_reader,
+                    code_index=code_index,
+                    facts_stamp=stamp,
+                ),
+                task_creates=current.task_creates,
+                subject_id=subject_id,
+                content_version=content_version,
+                artifacts=manifest.artifacts,
             )
             return with_retention(
                 manifest,
@@ -582,17 +604,20 @@ def build_snapshot_door(*, deps: DepsCell) -> DoorContribution:
             )
 
         with door_call("snapshot", logger=logger, delivers=True) as call:
-            manifest = await current.read_executor.run(
-                functools.partial(
-                    run_with_timings,
-                    read_under_served_id,
-                    call.timings,
-                    id=id,
-                    spec_reader=current.spec_reader,
-                    read=_read,
-                ),
-                refuse=SnapshotBackpressure,
-            )
+            # A listing with unread facts offers its refill queue, which runs before the
+            # response.
+            async with joining_creates(call.timings):
+                manifest = await current.read_executor.run(
+                    functools.partial(
+                        run_with_timings,
+                        read_under_served_id,
+                        call.timings,
+                        id=id,
+                        spec_reader=current.spec_reader,
+                        read=_read,
+                    ),
+                    refuse=SnapshotBackpressure,
+                )
             record_manifest(manifest)
         return call.delivered(
             JSONResponse(
