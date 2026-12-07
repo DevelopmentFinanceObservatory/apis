@@ -7,7 +7,7 @@ import json
 from collections.abc import Sequence
 from pathlib import Path
 
-from dfo_data_tools.indexes.code_index.exchange.export import ExportReader
+from dfo_data_tools.indexes.code_index.exchange.export_codes import ExportReader
 from dfo_data_tools.indexes.code_index.exchange.loader import parse_index, parse_measure_axes
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import ImpliedValue, MeasureIndex
