@@ -13,6 +13,7 @@ import threading
 import httpx
 import pytest
 
+import dfo_data_tools.materialise.reads.default_presence
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.indexes.binding.release import current_release
 from dfo_data_tools.indexes.origin_catalogue.tables.origins import DFO
@@ -24,9 +25,6 @@ from dfo_data_tools.materialise.facets.facets import (
     probe_collection_candidates,
     probe_collection_facets,
     probe_facets,
-)
-from dfo_data_tools.materialise.reads import (
-    place_scope,
 )
 from dfo_data_tools.materialise.run.generation import _plan_collection_chunks
 from dfo_data_tools.materialise.run.pipeline import (
@@ -392,7 +390,9 @@ def _wide_mint(graph: FakeGraphReader) -> tuple[str, dict[str, int]]:
 def test_a_cold_mint_past_the_cold_read_cap_mints_what_a_warm_re_mint_mints(monkeypatch):
     # Twenty cold StatVars past a cap of four probe reads. The mint settles every read
     # whatever the cap.
-    monkeypatch.setattr(place_scope, "MAX_COLD_READS_PER_REQUEST", 4)
+    monkeypatch.setattr(
+        dfo_data_tools.materialise.reads.default_presence, "MAX_COLD_READS_PER_REQUEST", 4
+    )
     requests = [_subject_only(bare) for bare in _WIDE]
 
     graph = _wide_graph()
@@ -415,8 +415,12 @@ def test_a_probe_that_does_not_settle_reads_its_members_under_the_cold_read_cap(
     """A cap of one probe read. The second member's read is past it and still running, so a
     group probe that does not settle takes its countries without waiting for it, and holds no
     settle thread or GET slot reserved for a read a call waits on."""
-    monkeypatch.setattr(place_scope, "MAX_COLD_READS_PER_REQUEST", 1)
-    monkeypatch.setattr(place_scope, "EVERY_PLACE_SECONDS", 30.0)
+    monkeypatch.setattr(
+        dfo_data_tools.materialise.reads.default_presence, "MAX_COLD_READS_PER_REQUEST", 1
+    )
+    monkeypatch.setattr(
+        dfo_data_tools.materialise.reads.default_presence, "EVERY_PLACE_SECONDS", 30.0
+    )
     held, other = _WIDE[:2]
     graph = _wide_graph()
     scopes = ScopeAvailability(data=_WIDE_DATA)
