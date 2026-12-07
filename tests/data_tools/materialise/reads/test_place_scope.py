@@ -18,6 +18,7 @@ from concurrent.futures import Executor, Future, ThreadPoolExecutor, wait
 import httpx
 import pytest
 
+import dfo_data_tools.materialise.reads.default_presence
 from dfo_data_tools.datacommons.graph.errors import GraphDeadlineExceededError, GraphReadError
 from dfo_data_tools.datacommons.sdmx.client import (
     EntityFilter,
@@ -30,12 +31,16 @@ from dfo_data_tools.datacommons.sdmx.errors import (
 )
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue, current_catalogue
 from dfo_data_tools.materialise.reads import place_scope
-from dfo_data_tools.materialise.reads.place_scope import (
-    AVAILABILITY_WORKERS,
+from dfo_data_tools.materialise.reads.default_presence import (
     MAX_EVERY_PLACE,
     MAX_EVERY_PLACE_BYTES,
-    NO_DEFAULT_SCOPE,
     SETTLE_DEADLINE_SECONDS,
+    default_place_scope,
+    read_default_presence,
+)
+from dfo_data_tools.materialise.reads.place_scope import (
+    AVAILABILITY_WORKERS,
+    NO_DEFAULT_SCOPE,
     SETTLE_SECONDS,
     AvailabilityReader,
     DefaultPlaceScope,
@@ -44,10 +49,8 @@ from dfo_data_tools.materialise.reads.place_scope import (
     PlaceScopeDeadlineError,
     PlaceScopeReadError,
     clear_memo,
-    default_place_scope,
     is_worldwide,
     memo_stats,
-    read_default_presence,
     scope_of_places,
     scope_places,
 )
@@ -62,7 +65,7 @@ _KEN, _TGO, _UGA = "country/KEN", "country/TGO", "country/UGA"
 _NAIROBI, _AFRICA = "wikidataId/Q3870", "africa"
 _COUNTRIES = (_UGA, _KEN, _TGO)
 _UN_VARIABLE = "undata/who/MORT_U5_RATE"
-_QUEUE_BOUND = place_scope.MAX_QUEUED_SETTLES
+_QUEUE_BOUND = dfo_data_tools.materialise.reads.default_presence.MAX_QUEUED_SETTLES
 _CALLER: contextvars.ContextVar[str | None] = contextvars.ContextVar("caller", default=None)
 
 
@@ -70,7 +73,11 @@ _CALLER: contextvars.ContextVar[str | None] = contextvars.ContextVar("caller", d
 def _fresh_memo(monkeypatch) -> Iterator[None]:
     # A request waits for its read to end, so a read slowed past the production window by a
     # loaded machine still answers. A test that cuts a read sets the window to zero.
-    monkeypatch.setattr(place_scope, "EVERY_PLACE_SECONDS", SETTLE_DEADLINE_SECONDS)
+    monkeypatch.setattr(
+        dfo_data_tools.materialise.reads.default_presence,
+        "EVERY_PLACE_SECONDS",
+        SETTLE_DEADLINE_SECONDS,
+    )
     _drain()
     clear_memo()
     yield
@@ -807,7 +814,9 @@ def test_a_probe_left_unsettled_is_read_again_when_a_later_call_consults_it(monk
     """`D`'s read outlasts the first call's window, so `D` is a countries fallback there. A
     later call that consults `D` reads it again, from the memo its read settled, and holds
     it settled."""
-    monkeypatch.setattr(place_scope, "EVERY_PLACE_SECONDS", 0.0)
+    monkeypatch.setattr(
+        dfo_data_tools.materialise.reads.default_presence, "EVERY_PLACE_SECONDS", 0.0
+    )
     release = threading.Event()
     availability = _Availability(data=[("D", _AFRICA)], blocked={"D": release})
     graph = _Graph(admitted=_ADMITTED)
@@ -1059,7 +1068,9 @@ def test_a_check_waits_for_the_places_another_check_is_reading(first_error, read
 
 
 def test_a_read_past_the_requests_wait_settles_in_the_background(monkeypatch):
-    monkeypatch.setattr(place_scope, "EVERY_PLACE_SECONDS", 0.0)
+    monkeypatch.setattr(
+        dfo_data_tools.materialise.reads.default_presence, "EVERY_PLACE_SECONDS", 0.0
+    )
     release = threading.Event()
     availability = _Availability(data=[("D", _AFRICA), ("D", _KEN)], blocked={"D": release})
     graph = _Graph(admitted=_ADMITTED)
@@ -1088,7 +1099,9 @@ def test_a_read_past_the_requests_wait_settles_in_the_background(monkeypatch):
 
 
 def test_a_cut_read_that_ends_in_a_gateway_status_memoises_nothing(monkeypatch):
-    monkeypatch.setattr(place_scope, "EVERY_PLACE_SECONDS", 0.0)
+    monkeypatch.setattr(
+        dfo_data_tools.materialise.reads.default_presence, "EVERY_PLACE_SECONDS", 0.0
+    )
     release = threading.Event()
     availability = _Availability(
         errors={"D": SdmxHttpError("unavailable", upstream_status=503)}, blocked={"D": release}
@@ -1103,7 +1116,9 @@ def test_a_cut_read_that_ends_in_a_gateway_status_memoises_nothing(monkeypatch):
 
 
 def test_requests_for_a_stat_var_in_flight_share_its_one_read(monkeypatch):
-    monkeypatch.setattr(place_scope, "EVERY_PLACE_SECONDS", 0.0)
+    monkeypatch.setattr(
+        dfo_data_tools.materialise.reads.default_presence, "EVERY_PLACE_SECONDS", 0.0
+    )
     release = threading.Event()
     availability = _Availability(data=[("D", _KEN)], blocked={"D": release})
     graph = _Graph(admitted=_ADMITTED)
@@ -1124,7 +1139,9 @@ def test_requests_for_a_stat_var_in_flight_share_its_one_read(monkeypatch):
 
 
 def test_a_request_on_another_backend_starts_its_own_read(monkeypatch):
-    monkeypatch.setattr(place_scope, "EVERY_PLACE_SECONDS", 0.0)
+    monkeypatch.setattr(
+        dfo_data_tools.materialise.reads.default_presence, "EVERY_PLACE_SECONDS", 0.0
+    )
     release = threading.Event()
     graph = _Graph(admitted=_ADMITTED)
     first = _Availability(data=[("D", _KEN)], blocked={"D": release}, source="mixer-a")
@@ -1159,7 +1176,9 @@ def test_a_queued_read_past_its_settle_deadline_ends_unread_and_unmemoised(monke
     graph = _Graph(admitted=_ADMITTED)
     read_default_presence(graph=graph, availability=availability, stat_vars=["A"], consulted=["A"])
     # `D` is queued behind `A` with a bound already past.
-    monkeypatch.setattr(place_scope, "SETTLE_DEADLINE_SECONDS", 0.0)
+    monkeypatch.setattr(
+        dfo_data_tools.materialise.reads.default_presence, "SETTLE_DEADLINE_SECONDS", 0.0
+    )
     read_default_presence(graph=graph, availability=availability, stat_vars=["D"], consulted=["D"])
 
     release.set()
@@ -1185,10 +1204,12 @@ def test_a_read_past_its_settle_deadline_is_not_memoised():
 
 def _one_settle_thread(monkeypatch) -> ThreadPoolExecutor:
     pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="place-scope-test")
-    monkeypatch.setattr(place_scope, "_pool", pool)
+    monkeypatch.setattr(dfo_data_tools.materialise.reads.default_presence, "_pool", pool)
     monkeypatch.setattr(place_scope, "AVAILABILITY_WORKERS", 1)
     monkeypatch.setattr(place_scope, "AWAITED_RESERVE", 0)
-    monkeypatch.setattr(place_scope, "EVERY_PLACE_SECONDS", 0.0)
+    monkeypatch.setattr(
+        dfo_data_tools.materialise.reads.default_presence, "EVERY_PLACE_SECONDS", 0.0
+    )
     return pool
 
 
@@ -1200,7 +1221,11 @@ def test_a_call_arriving_at_a_busy_pool_waits_its_window_for_its_read(monkeypatc
     availability = _Availability(data=[("D", _AFRICA)], blocked={"A": release})
     graph = _Graph(admitted=_ADMITTED)
     read_default_presence(consulted=(), graph=graph, availability=availability, stat_vars=["A"])
-    monkeypatch.setattr(place_scope, "EVERY_PLACE_SECONDS", SETTLE_DEADLINE_SECONDS)
+    monkeypatch.setattr(
+        dfo_data_tools.materialise.reads.default_presence,
+        "EVERY_PLACE_SECONDS",
+        SETTLE_DEADLINE_SECONDS,
+    )
     threading.Timer(0.2, release.set).start()
 
     presence = read_default_presence(
@@ -1218,11 +1243,15 @@ def test_reads_no_call_waits_for_leave_threads_for_reads_a_call_waits_for(monkey
     one of the two settle threads. `U2` waits while `U1` runs, and a later call's `B` takes
     the free thread at once."""
     pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="place-scope-test")
-    monkeypatch.setattr(place_scope, "_pool", pool)
+    monkeypatch.setattr(dfo_data_tools.materialise.reads.default_presence, "_pool", pool)
     monkeypatch.setattr(place_scope, "AVAILABILITY_WORKERS", 2)
     monkeypatch.setattr(place_scope, "AWAITED_RESERVE", 1)
-    monkeypatch.setattr(place_scope, "MAX_COLD_READS_PER_REQUEST", 1)
-    monkeypatch.setattr(place_scope, "EVERY_PLACE_SECONDS", 2.0)
+    monkeypatch.setattr(
+        dfo_data_tools.materialise.reads.default_presence, "MAX_COLD_READS_PER_REQUEST", 1
+    )
+    monkeypatch.setattr(
+        dfo_data_tools.materialise.reads.default_presence, "EVERY_PLACE_SECONDS", 2.0
+    )
     release = threading.Event()
     availability = _Availability(
         data=[("A", _KEN), ("B", _AFRICA)], blocked={"U1": release, "U2": release}
@@ -1287,7 +1316,7 @@ def test_a_read_two_lanes_hold_runs_once(monkeypatch):
     availability = _Availability(data=[("W1", _KEN)], blocked={"W0": release})
     graph = _Graph(admitted=_ADMITTED)
     ended, resolve = threading.Event(), threading.Event()
-    end_flight = place_scope._end_flight
+    end_flight = dfo_data_tools.materialise.reads.default_presence._end_flight
 
     def end_and_hold(key, flight, *, outcome=None):
         end_flight(key, flight, outcome=outcome)
@@ -1295,7 +1324,9 @@ def test_a_read_two_lanes_hold_runs_once(monkeypatch):
             ended.set()
             assert resolve.wait(timeout=5)
 
-    monkeypatch.setattr(place_scope, "_end_flight", end_and_hold)
+    monkeypatch.setattr(
+        dfo_data_tools.materialise.reads.default_presence, "_end_flight", end_and_hold
+    )
     read_default_presence(
         graph=graph, availability=availability, stat_vars=["W0", "W1"], consulted=["W0", "W1"]
     )
@@ -1306,7 +1337,7 @@ def test_a_read_two_lanes_hold_runs_once(monkeypatch):
     assert ended.wait(timeout=5)
 
     # `W1` has ended its flight and not yet resolved it; a call arriving now dispatches.
-    place_scope._dispatch()
+    dfo_data_tools.materialise.reads.default_presence._dispatch()
     resolve.set()
     pool.shutdown(wait=True)
 
@@ -1322,10 +1353,12 @@ def test_reads_a_call_stopped_waiting_for_leave_threads_for_a_later_consulted_re
     and `U4` waits, so the later call's consulted `B` takes the free thread inside its
     window."""
     pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="place-scope-test")
-    monkeypatch.setattr(place_scope, "_pool", pool)
+    monkeypatch.setattr(dfo_data_tools.materialise.reads.default_presence, "_pool", pool)
     monkeypatch.setattr(place_scope, "AVAILABILITY_WORKERS", 2)
     monkeypatch.setattr(place_scope, "AWAITED_RESERVE", 1)
-    monkeypatch.setattr(place_scope, "EVERY_PLACE_SECONDS", 0.0)
+    monkeypatch.setattr(
+        dfo_data_tools.materialise.reads.default_presence, "EVERY_PLACE_SECONDS", 0.0
+    )
     released = {sv: threading.Event() for sv in ("U1", "U2", "U3", "U4")}
     availability = _Availability(data=[("B", _AFRICA)], blocked=released)
     graph = _Graph(admitted=_ADMITTED)
@@ -1338,7 +1371,9 @@ def test_reads_a_call_stopped_waiting_for_leave_threads_for_a_later_consulted_re
     assert "U3" not in availability.read_stat_vars()
     released["U2"].set()
     flights["U2"].result(timeout=5)
-    monkeypatch.setattr(place_scope, "EVERY_PLACE_SECONDS", 2.0)
+    monkeypatch.setattr(
+        dfo_data_tools.materialise.reads.default_presence, "EVERY_PLACE_SECONDS", 2.0
+    )
 
     later = read_default_presence(
         graph=graph, availability=availability, stat_vars=[], consulted=["B"]
@@ -1382,7 +1417,9 @@ def test_reads_every_caller_left_leave_a_thread_and_a_get_slot_for_a_later_consu
     try:
         with pytest.MonkeyPatch.context() as patch:
             # Each call waits while its GET takes a slot, then its window ends.
-            patch.setattr(place_scope, "EVERY_PLACE_SECONDS", 2.0)
+            patch.setattr(
+                dfo_data_tools.materialise.reads.default_presence, "EVERY_PLACE_SECONDS", 2.0
+            )
             with ThreadPoolExecutor(max_workers=len(held)) as calls:
                 presences = list(
                     calls.map(
@@ -1411,7 +1448,7 @@ def test_reads_no_call_waits_for_past_the_queue_bound_are_dropped(monkeypatch):
     waiting at once with `B` and `C` queued, so `C`, queued last, is dropped unread and
     unmemoised, and `B` runs once `A` ends."""
     pool = _one_settle_thread(monkeypatch)
-    monkeypatch.setattr(place_scope, "MAX_QUEUED_SETTLES", 1)
+    monkeypatch.setattr(dfo_data_tools.materialise.reads.default_presence, "MAX_QUEUED_SETTLES", 1)
     release = threading.Event()
     availability = _Availability(data=[("B", _KEN), ("C", _KEN)], blocked={"A": release})
     graph = _Graph(admitted=_ADMITTED)
@@ -1431,12 +1468,14 @@ def test_reads_no_call_waits_for_past_the_queue_bound_are_dropped(monkeypatch):
 
 def test_a_read_no_call_waits_for_arriving_at_a_full_queue_is_dropped(monkeypatch):
     pool = _one_settle_thread(monkeypatch)
-    monkeypatch.setattr(place_scope, "MAX_QUEUED_SETTLES", 0)
+    monkeypatch.setattr(dfo_data_tools.materialise.reads.default_presence, "MAX_QUEUED_SETTLES", 0)
     release = threading.Event()
     availability = _Availability(data=[("D", _AFRICA)], blocked={"A": release})
     graph = _Graph(admitted=_ADMITTED)
     read_default_presence(graph=graph, availability=availability, stat_vars=["A"], consulted=["A"])
-    monkeypatch.setattr(place_scope, "MAX_COLD_READS_PER_REQUEST", 0)
+    monkeypatch.setattr(
+        dfo_data_tools.materialise.reads.default_presence, "MAX_COLD_READS_PER_REQUEST", 0
+    )
 
     presence = read_default_presence(
         graph=graph, availability=availability, stat_vars=["D"], consulted=["D"]
@@ -1453,7 +1492,9 @@ def test_a_read_no_call_waits_for_arriving_at_a_full_queue_is_dropped(monkeypatc
 def test_a_lone_request_reads_on_every_settle_thread(monkeypatch):
     """A request queueing more reads than the pool has threads runs one on each thread, in
     `stat_vars` order, and the rest as threads free. It waits for every one of them."""
-    monkeypatch.setattr(place_scope, "EVERY_PLACE_SECONDS", 0.0)
+    monkeypatch.setattr(
+        dfo_data_tools.materialise.reads.default_presence, "EVERY_PLACE_SECONDS", 0.0
+    )
     release = threading.Event()
     wide = [f"W{i:02}" for i in range(40)]
     availability = _Availability(data=[], blocked=dict.fromkeys(wide, release))
@@ -1476,7 +1517,9 @@ def test_a_request_arriving_beside_a_queue_takes_the_next_free_thread(monkeypatc
     """One request queues 60 reads past the pool's threads. Another request's cold StatVar
     is queued too, as every thread runs a read, and the first thread to free reads it ahead
     of the first request's queue, so it settles while that queue still waits."""
-    monkeypatch.setattr(place_scope, "EVERY_PLACE_SECONDS", 0.0)
+    monkeypatch.setattr(
+        dfo_data_tools.materialise.reads.default_presence, "EVERY_PLACE_SECONDS", 0.0
+    )
     # The first request leaves its reads, so without this a later read a call waits on
     # starts at once on a reserved thread rather than queueing.
     monkeypatch.setattr(place_scope, "AWAITED_RESERVE", 0)
@@ -1514,7 +1557,9 @@ def test_a_request_joining_a_read_deep_in_another_queue_runs_it_in_its_own_turn(
     """One request queues 60 reads past the pool's threads. Another request wants one of
     them, deep in that queue: it joins the flight and puts it in its own lane, so the first
     thread to free reads it ahead of the queue, and the first request's lane drops it."""
-    monkeypatch.setattr(place_scope, "EVERY_PLACE_SECONDS", 0.0)
+    monkeypatch.setattr(
+        dfo_data_tools.materialise.reads.default_presence, "EVERY_PLACE_SECONDS", 0.0
+    )
     # The first request leaves its reads, so without this a later read a call waits on
     # starts at once on a reserved thread rather than queueing.
     monkeypatch.setattr(place_scope, "AWAITED_RESERVE", 0)
@@ -1549,7 +1594,9 @@ def test_a_request_joining_a_read_deep_in_another_queue_runs_it_in_its_own_turn(
 
 
 def test_stat_vars_past_the_cold_read_cap_take_countries_and_settle(monkeypatch):
-    monkeypatch.setattr(place_scope, "MAX_COLD_READS_PER_REQUEST", 1)
+    monkeypatch.setattr(
+        dfo_data_tools.materialise.reads.default_presence, "MAX_COLD_READS_PER_REQUEST", 1
+    )
     availability = _Availability(data=[("A", _KEN), ("D", _AFRICA)])
     graph = _Graph(admitted=_ADMITTED)
 
@@ -1583,7 +1630,9 @@ def test_the_cold_read_cap_counts_probes_across_a_requests_known_presence(
 ):
     """`A`'s probe spends the request's cap. A top-up probing `D` takes its countries, and
     one consulting `D` waits for its read."""
-    monkeypatch.setattr(place_scope, "MAX_COLD_READS_PER_REQUEST", 1)
+    monkeypatch.setattr(
+        dfo_data_tools.materialise.reads.default_presence, "MAX_COLD_READS_PER_REQUEST", 1
+    )
     availability = _Availability(data=[("A", _KEN), ("D", _AFRICA)])
     graph = _Graph(admitted=_ADMITTED)
     known = read_default_presence(
@@ -1614,7 +1663,9 @@ class _InlineExecutor(Executor):
 def test_an_inline_executor_runs_the_read_without_deadlocking(monkeypatch):
     """The read is submitted after the memo lock is released, so a pool that runs it at once,
     on the requesting thread, takes the lock freely."""
-    monkeypatch.setattr(place_scope, "_pool", _InlineExecutor())
+    monkeypatch.setattr(
+        dfo_data_tools.materialise.reads.default_presence, "_pool", _InlineExecutor()
+    )
     availability = _Availability(data=[("D", _AFRICA)])
     result: list[DefaultPlaceScope] = []
     worker = threading.Thread(
@@ -1637,7 +1688,7 @@ def test_a_failed_submission_ends_the_flight_with_its_error(monkeypatch):
         def submit(self, fn, /, *args, **kwargs):
             raise RuntimeError("cannot schedule new futures after shutdown")
 
-    monkeypatch.setattr(place_scope, "_pool", _ShutDown())
+    monkeypatch.setattr(dfo_data_tools.materialise.reads.default_presence, "_pool", _ShutDown())
 
     with pytest.raises(RuntimeError, match="after shutdown"):
         default_place_scope("D", graph=_Graph(), availability=_Availability(data=[("D", _KEN)]))
@@ -1655,7 +1706,7 @@ def test_a_pool_task_cancelled_before_it_runs_ends_its_flight(monkeypatch):
             task.cancel()
             return task
 
-    monkeypatch.setattr(place_scope, "_pool", _Cancelling())
+    monkeypatch.setattr(dfo_data_tools.materialise.reads.default_presence, "_pool", _Cancelling())
     availability = _Availability(data=[("D", _AFRICA)])
     result: list[DefaultPresence] = []
     # A settling read waits up to `SETTLE_DEADLINE_SECONDS`; it sees the cancellation at once.
@@ -1684,7 +1735,9 @@ def test_a_pool_task_cancelled_before_it_runs_ends_its_flight(monkeypatch):
 
 
 def test_a_cancelled_flight_leaves_at_once_and_its_read_still_memoises(monkeypatch):
-    monkeypatch.setattr(place_scope, "EVERY_PLACE_SECONDS", 0.0)
+    monkeypatch.setattr(
+        dfo_data_tools.materialise.reads.default_presence, "EVERY_PLACE_SECONDS", 0.0
+    )
     release = threading.Event()
     availability = _Availability(data=[("D", _AFRICA)], blocked={"D": release})
     graph = _Graph(admitted=_ADMITTED)
@@ -1732,7 +1785,9 @@ def test_a_flight_started_inside_a_request_runs_detached_from_its_deadline():
 
 
 def test_a_settling_read_waits_past_the_requests_window(monkeypatch):
-    monkeypatch.setattr(place_scope, "EVERY_PLACE_SECONDS", 0.0)
+    monkeypatch.setattr(
+        dfo_data_tools.materialise.reads.default_presence, "EVERY_PLACE_SECONDS", 0.0
+    )
     release = threading.Event()
     availability = _Availability(data=[("D", _AFRICA)], blocked={"D": release})
     threading.Timer(0.05, release.set).start()
@@ -1750,7 +1805,9 @@ def test_a_settling_read_waits_past_the_requests_window(monkeypatch):
 
 
 def test_a_settling_read_joins_a_flight_another_request_cut(monkeypatch):
-    monkeypatch.setattr(place_scope, "EVERY_PLACE_SECONDS", 0.0)
+    monkeypatch.setattr(
+        dfo_data_tools.materialise.reads.default_presence, "EVERY_PLACE_SECONDS", 0.0
+    )
     release = threading.Event()
     availability = _Availability(data=[("D", _AFRICA)], blocked={"D": release})
     graph = _Graph(admitted=_ADMITTED)
@@ -1768,7 +1825,9 @@ def test_a_settling_read_joins_a_flight_another_request_cut(monkeypatch):
 @pytest.mark.parametrize("queue", [_QUEUE_BOUND, 0], ids=["queue", "full-queue"])
 def test_a_settling_read_waits_out_a_saturated_pool(monkeypatch, queue):
     pool = _one_settle_thread(monkeypatch)
-    monkeypatch.setattr(place_scope, "MAX_QUEUED_SETTLES", queue)
+    monkeypatch.setattr(
+        dfo_data_tools.materialise.reads.default_presence, "MAX_QUEUED_SETTLES", queue
+    )
     release = threading.Event()
     availability = _Availability(data=[("D", _AFRICA)], blocked={"A": release})
     graph = _Graph(admitted=_ADMITTED)
@@ -1785,7 +1844,9 @@ def test_a_settling_read_waits_out_a_saturated_pool(monkeypatch, queue):
 
 
 def test_a_settling_read_takes_no_per_request_cap(monkeypatch):
-    monkeypatch.setattr(place_scope, "MAX_COLD_READS_PER_REQUEST", 0)
+    monkeypatch.setattr(
+        dfo_data_tools.materialise.reads.default_presence, "MAX_COLD_READS_PER_REQUEST", 0
+    )
     availability = _Availability(data=[("A", _KEN), ("D", _AFRICA)])
 
     presence = read_default_presence(
@@ -1849,7 +1910,9 @@ def test_a_settling_read_takes_countries_on_a_transient_outcome_and_marks_it(err
 
 
 def test_a_settling_read_past_its_settle_deadline_is_transient(monkeypatch):
-    monkeypatch.setattr(place_scope, "SETTLE_DEADLINE_SECONDS", 0.0)
+    monkeypatch.setattr(
+        dfo_data_tools.materialise.reads.default_presence, "SETTLE_DEADLINE_SECONDS", 0.0
+    )
     availability = _Availability(data=[("D", _AFRICA)])
 
     presence = read_default_presence(

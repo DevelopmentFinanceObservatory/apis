@@ -45,8 +45,8 @@ from dfo_data_tools.materialise.frames.statistics import SeriesStatisticsFile
 from dfo_data_tools.materialise.output.profile import MeasuredProfile
 from dfo_data_tools.materialise.output.reshape import TableLike
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
+from dfo_data_tools.materialise.reads.default_presence import read_default_presence
 from dfo_data_tools.materialise.reads.graph import Facet, GraphReader
-from dfo_data_tools.materialise.reads.place_scope import read_default_presence
 from dfo_data_tools.materialise.run.dependencies import Dependencies, build_dependencies
 from dfo_data_tools.materialise.run.finish import (
     _build_warnings,

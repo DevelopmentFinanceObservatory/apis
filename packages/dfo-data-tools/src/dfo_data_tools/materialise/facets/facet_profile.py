@@ -63,12 +63,14 @@ from dfo_data_tools.materialise.facets.facets import (
     subject_probe,
 )
 from dfo_data_tools.materialise.facets.group_facets import group_served
+from dfo_data_tools.materialise.reads.default_presence import (
+    MAX_EVERY_PLACE,
+    read_default_presence,
+)
 from dfo_data_tools.materialise.reads.graph import Facet, FacetDefaultPolicy
 from dfo_data_tools.materialise.reads.place_scope import (
-    MAX_EVERY_PLACE,
     AvailabilityReader,
     PresenceReader,
-    read_default_presence,
 )
 from dfo_data_tools.platform.generation.protocol import GenerationProvider
 from dfo_data_tools.platform.runtime.executor import submit_with_context

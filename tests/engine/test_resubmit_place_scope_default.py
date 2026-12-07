@@ -9,10 +9,10 @@ import dataclasses
 
 import pytest
 
+import dfo_data_tools.materialise.reads.default_presence
 from datasets_api.adapter import resolve_definition_members
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
-from dfo_data_tools.materialise.reads import place_scope
 from search.engine.region import (
     NO_MEMBER_HAS_DATA_AT_PLACE,
     PLACE_SCOPE_DEFAULTED,
@@ -159,12 +159,14 @@ def test_a_resubmit_over_an_unsettled_default_scope_is_degraded(monkeypatch):
         subject_observations={_SV: {_COUNTRIES[0]: []}},
         scope_availability=graph.scope_availability,
     )
-    read = place_scope.read_default_presence
+    read = dfo_data_tools.materialise.reads.default_presence.read_default_presence
 
     def _unsettled_read(**kwargs):
         return dataclasses.replace(read(**kwargs), unsettled=frozenset({_SV}))
 
-    monkeypatch.setattr(place_scope, "read_default_presence", _unsettled_read)
+    monkeypatch.setattr(
+        dfo_data_tools.materialise.reads.default_presence, "read_default_presence", _unsettled_read
+    )
 
     region = resolve_spec_resubmit(
         inp=_entity_less_input(),

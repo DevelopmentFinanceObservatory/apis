@@ -14,6 +14,7 @@ from typing import cast
 import httpx
 import pytest
 
+import dfo_data_tools.materialise.reads.default_presence
 from dfo_data_tools.indexes.origin_catalogue.tables.origins import BASE, DFO, UN_SYSTEM
 from dfo_data_tools.indexes.origin_catalogue.tables.un_mirror import UnArc, UnVariable
 from dfo_data_tools.indexes.statvar_members.digest import member_digest
@@ -1505,7 +1506,9 @@ def test_a_held_family_s_served_members_settle_on_a_cold_request_past_the_cold_r
     members' scopes, so with room for one cold probe read the first request still reads and
     waits for both, outside the cap, and answers settled and undegraded. A second request
     reads both scopes from the memo, starting no availability read, and answers the same."""
-    monkeypatch.setattr(place_scope, "MAX_COLD_READS_PER_REQUEST", 1)
+    monkeypatch.setattr(
+        dfo_data_tools.materialise.reads.default_presence, "MAX_COLD_READS_PER_REQUEST", 1
+    )
     bind_catalogue(
         restrictive_catalogue(
             provenances=[provenance_row("undata/p/WHO", UN_SYSTEM, segment="who")],
@@ -1538,13 +1541,13 @@ def test_a_held_family_s_served_members_settle_on_a_cold_request_past_the_cold_r
         resolve={},
     )
     submitted: list[object] = []
-    submit = place_scope._submit
+    submit = dfo_data_tools.materialise.reads.default_presence._submit
 
     def spy(read) -> None:
         submitted.append(read.key)
         submit(read)
 
-    monkeypatch.setattr(place_scope, "_submit", spy)
+    monkeypatch.setattr(dfo_data_tools.materialise.reads.default_presence, "_submit", spy)
 
     def ask():
         return asyncio.run(

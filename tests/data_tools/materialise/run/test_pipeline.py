@@ -26,8 +26,9 @@ from dfo_data_tools.materialise.facets.facets import (
 )
 from dfo_data_tools.materialise.facets.group_facets import _as_issue
 from dfo_data_tools.materialise.frames.content_version import mint_version
+from dfo_data_tools.materialise.reads.default_presence import MAX_EVERY_PLACE
 from dfo_data_tools.materialise.reads.graph import Facet
-from dfo_data_tools.materialise.reads.place_scope import MAX_EVERY_PLACE, DefaultPlaceScope
+from dfo_data_tools.materialise.reads.place_scope import DefaultPlaceScope
 from dfo_data_tools.materialise.run import finish as finish_module
 from dfo_data_tools.materialise.run.pipeline import (
     MaterialisationRequest,
