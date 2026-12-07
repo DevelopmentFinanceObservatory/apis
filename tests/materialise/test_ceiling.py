@@ -13,8 +13,7 @@ from materialise.errors import MaterialisationError, OverCeilingError
 from materialise.facets import CoverageAdmission, FacetSelection
 from materialise.generation import _collect_surviving_batches
 from materialise.window import Coverage, RequestedWindow
-
-from ._table_support import table_from_cells
+from tests.materialise._table_support import table_from_cells
 
 
 def _coverage(rows: int) -> Coverage:

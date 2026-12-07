@@ -28,8 +28,7 @@ from materialise.graph import Facet
 from materialise.pipeline import MaterialisationResult, PreviewResult
 from materialise.reshape import RollupNotSummableError, classify_columns, groupby_sum
 from materialise.window import RequestedWindow
-
-from ._weo_recorded import (
+from tests.materialise._weo_recorded import (
     ECUADOR,
     FRANCE,
     KENYA,
@@ -44,7 +43,7 @@ from ._weo_recorded import (
     recorded_values,
     rows,
 )
-from .conftest import only_chunk
+from tests.materialise.conftest import only_chunk
 
 _REPORTED = RequestedWindow(kind="range", start_year=2016, end_year=2024)
 _LOCAL = {

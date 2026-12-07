@@ -11,8 +11,7 @@ from materialise.graph import UNRESOLVED_NODE, parse_arcs
 from statvar_members.enumerate import MultiValuedConstraint, enumerate_members
 from statvar_members.types import FiveTuple
 from tests.materialise._dup_arcs_fixtures import doubled_wire_arcs
-
-from .conftest import FakeMemberArcReader
+from tests.statvar_members.conftest import FakeMemberArcReader
 
 _KENYA_FIVE_TUPLE = FiveTuple(
     population_type="Person", measured_property="lifeExpectancy", stat_type="measuredValue"

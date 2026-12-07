@@ -40,9 +40,8 @@ from materialise.recipes import (
     resolve_entity_currencies,
     resolve_recipe,
 )
-
-from ._dup_arcs_fixtures import doubled_wire_arcs
-from .conftest import FakeGraphReader
+from tests.materialise._dup_arcs_fixtures import doubled_wire_arcs
+from tests.materialise.conftest import FakeGraphReader
 
 _DAC_PROVENANCE = "provenance/OECDCreditorReportingSystem"
 _DAC_RECIPE = "ConversionRecipeDAC"

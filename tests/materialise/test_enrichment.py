@@ -43,8 +43,7 @@ from materialise.enrichment import (
     row_party_cell,
 )
 from tests.graph_release.support import KEYED_ALIKE_CHANGES, release_keyed_alike
-
-from .conftest import FakeGraphReader
+from tests.materialise.conftest import FakeGraphReader
 
 _FIXTURES = Path(__file__).parent.parent / "fixtures"
 _DEBT = "Amount_FinancialFlow_Debt_Nominal"

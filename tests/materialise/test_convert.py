@@ -31,8 +31,7 @@ from materialise.errors import MaterialisationUsageError, UpstreamResponseError
 from materialise.rate_tables import RATE_TABLE_SCHEMA, RateTable, RateTableKind
 from materialise.recipe_bodies import RECIPE_BODIES
 from materialise.recipes import ConversionRecipe, RateCoverageGapError
-
-from ._table_support import table_from_cells
+from tests.materialise._table_support import table_from_cells
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 _DAC = RECIPE_BODIES["ConversionRecipeDAC"]

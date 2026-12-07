@@ -19,9 +19,8 @@ from materialise import (
 from materialise.facets import probe_collection_facets
 from materialise.graph import Facet
 from materialise.window import RequestedWindow
-
-from ._group_support import _BARE_B, _BARE_C, _BOUND_FACETS, _SHARED_FACET
-from .conftest import FakeGraphReader
+from tests.materialise._group_support import _BARE_B, _BARE_C, _BOUND_FACETS, _SHARED_FACET
+from tests.materialise.conftest import FakeGraphReader
 
 _ABOUT = "observationAbout"
 _KEN = "country/KEN"

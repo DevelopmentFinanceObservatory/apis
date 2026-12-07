@@ -20,9 +20,8 @@ from statvar_members import (
     enumerate_members,
 )
 from statvar_members.enumerate import RoleClassElection
-
-from .conftest import FakeMemberArcReader
-from .role_grid import (
+from tests.statvar_members.conftest import FakeMemberArcReader
+from tests.statvar_members.role_grid import (
     LABELS,
     MOVED_LABELS,
     NESTED,

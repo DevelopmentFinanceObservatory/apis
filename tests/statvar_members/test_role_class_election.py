@@ -44,8 +44,11 @@ from statvar_members.enumerate import (
     _SingleReads,
 )
 from statvar_members.types import FiveTuple
-
-from .conftest import FakeMemberArcReader, FlakyMemberArcReader, SequencedMemberArcReader
+from tests.statvar_members.conftest import (
+    FakeMemberArcReader,
+    FlakyMemberArcReader,
+    SequencedMemberArcReader,
+)
 
 _RECIPIENT = ("financingRecipient",)
 _PAIR = ("financingProvider", "financingRecipient")

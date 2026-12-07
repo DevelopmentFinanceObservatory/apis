@@ -11,8 +11,7 @@ from __future__ import annotations
 import pytest
 
 from description.facts import ComputedFacts, InputVersion
-
-from .test_accept_compose import _GNI, _ODA, _describe_version, _quotient_record
+from tests.description.test_accept_compose import _GNI, _ODA, _describe_version, _quotient_record
 
 
 def _without_ids(*, labelled: bool) -> list[InputVersion]:

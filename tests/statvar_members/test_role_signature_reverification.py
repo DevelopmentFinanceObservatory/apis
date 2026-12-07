@@ -6,8 +6,7 @@ import pytest
 
 from statvar_members.enumerate import _REPROBE_BUDGET, MemberRoleDisagreement, enumerate_members
 from statvar_members.types import FiveTuple
-
-from .conftest import FlakyMemberArcReader
+from tests.statvar_members.conftest import FlakyMemberArcReader
 
 _FIVE_TUPLE = FiveTuple(
     population_type="Person", measured_property="count", stat_type="measuredValue"

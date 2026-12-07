@@ -17,8 +17,7 @@ import pytest
 from assembler.errors import WriteRefused
 from assembler.pipeline import write_component
 from assembler.write_token import CreateRequestInvalid, write_token_digest
-
-from ._pipeline_support import _malaria_intent
+from tests.assembler._pipeline_support import _malaria_intent
 
 
 def _client_token() -> str:

@@ -16,9 +16,8 @@ from assembler.pipeline import write_component
 from assembler.ports import FrameRef
 from assembler.rolling import ROLLING_WINDOW_INVERTED
 from assembler.testing import build_resolved_frame
-
-from ._catalogue import with_line_chart_cap
-from ._pipeline_support import _multi_recipient_frame, computed_record
+from tests.assembler._catalogue import with_line_chart_cap
+from tests.assembler._pipeline_support import _multi_recipient_frame, computed_record
 
 # -- line chart series cap ----------------------------------------------------
 

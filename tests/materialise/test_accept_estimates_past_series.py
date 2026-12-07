@@ -28,8 +28,7 @@ from materialise.facets import FacetBinding, UnitRequest
 from materialise.graph import Facet
 from materialise.recipes import RateCoverageGapError
 from materialise.window import RequestedWindow
-
-from ._weo_recorded import (
+from tests.materialise._weo_recorded import (
     ECUADOR,
     ESTIMATED,
     FRANCE,
@@ -374,7 +373,7 @@ def test_a_joined_candidates_choice_reports_the_figures_the_ranking_compared():
 def test_each_series_continues_past_its_own_last_reported_year(
     call, national_currency, end_year, estimated
 ):
-    from .test_accept_national_currency import _national_currency
+    from tests.materialise.test_accept_national_currency import _national_currency
 
     window = RequestedWindow(
         kind="range", start_year=2020, end_year=end_year, include=frozenset({"projected"})

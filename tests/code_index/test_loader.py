@@ -19,9 +19,8 @@ from code_index.query import (
     UnknownPartyParent,
 )
 from code_index.types import ANY_DATASET
+from tests.code_index.conftest import FIXTURE_PATH
 from tests.code_index.support import INDEX_FIXTURE, load_index, load_measure_axes
-
-from .conftest import FIXTURE_PATH
 
 
 def test_loads_the_fixture_into_a_code_index(code_index: CodeIndex):

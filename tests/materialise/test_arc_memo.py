@@ -3,8 +3,7 @@
 from __future__ import annotations
 
 from materialise.arc_memo import MemoGraphReader
-
-from .conftest import FakeGraphReader
+from tests.materialise.conftest import FakeGraphReader
 
 _ARCS = {
     "CurrencyEUR": {"typeOf": ("CurrencyUnit",), "nationalCurrencyOf": ("country/FRA",)},

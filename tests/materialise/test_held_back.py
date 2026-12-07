@@ -32,11 +32,10 @@ from materialise.pipeline import MaterialisationResult
 from materialise.window import RequestedWindow, election_window
 from origin_catalogue import CatalogueNotBound, bound_catalogue
 from origin_catalogue import context as catalogue_context
+from tests.materialise import _weo_recorded
+from tests.materialise._weo_recorded import Values, mint, mint_group, preview, rows
+from tests.materialise.conftest import only_chunk
 from tests.origin_catalogue.fake_catalogue import dev_provenance_nodes, documenting
-
-from . import _weo_recorded
-from ._weo_recorded import Values, mint, mint_group, preview, rows
-from .conftest import only_chunk
 
 _CRS = "provenance/OECDCreditorReportingSystem"
 _IDS = "provenance/WorldBankInternationalDebtStatistics"

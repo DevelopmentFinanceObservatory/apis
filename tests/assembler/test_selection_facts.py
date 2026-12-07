@@ -19,8 +19,7 @@ from assembler.testing import (
 )
 from description.facts import Coordinate, ReportedValue, SelectionFacts, Span
 from description.steps import ComposedUnit, SimpleUnit, VariableSide
-
-from ._pipeline_support import _multi_recipient_frame, _stored_resolved_frame
+from tests.assembler._pipeline_support import _multi_recipient_frame, _stored_resolved_frame
 
 _FRAME_REF = FrameRef(spec_id="spec_" + "c" * 32, content_version="cv_" + "d" * 32)
 

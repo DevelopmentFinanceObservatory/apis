@@ -32,8 +32,7 @@ from entity_resolution import (
 from entity_resolution.membership import DEFAULT_PROJECTION, MembershipPolicy
 from entity_resolution.shared import shared_memberships
 from entity_resolution.types import DEFAULT_KINDS
-
-from .conftest import FakeGraphLookup
+from tests.entity_resolution.conftest import FakeGraphLookup
 
 _LAST_RUNG_ARC = "<-description->dcid"
 _LAGOS_STATE, _LAGOS_CITY = "wikidataId/Q815913", "wikidataId/Q8673"

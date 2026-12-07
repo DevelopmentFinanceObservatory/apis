@@ -22,9 +22,8 @@ from materialise.generation import _select_member_facets
 from materialise.graph import Facet, FacetDefaultPolicy
 from materialise.group_facets import select_group_facets
 from materialise.window import RequestedWindow
-
-from ._group_support import _STAT_VAR_A, _STAT_VAR_B, _request
-from .conftest import FakeGraphReader
+from tests.materialise._group_support import _STAT_VAR_A, _STAT_VAR_B, _request
+from tests.materialise.conftest import FakeGraphReader
 
 _WINDOW = RequestedWindow(kind="range", start_year=2020, end_year=2024)
 _DECLARED = Facet(

@@ -18,8 +18,7 @@ from entity_resolution.group_wordings import (
     build_group_wordings,
     normalize_key,
 )
-
-from .conftest import FakeGraphLookup
+from tests.entity_resolution.conftest import FakeGraphLookup
 
 
 def test_each_wording_resolves_to_the_group_it_was_generated_for(shared_resolver):

@@ -52,8 +52,7 @@ from graph_generation.config import (
 from graph_generation.stamp import UNKNOWN_KEY
 from graph_release.context import bound_release, current_release, current_views
 from graph_release.entities import ReleaseEntities
-
-from .conftest import FakeGraphLookup
+from tests.entity_resolution.conftest import FakeGraphLookup
 
 _UNUSED_GRAPH_NAME = ("graph-name-should-not-be-used",)
 

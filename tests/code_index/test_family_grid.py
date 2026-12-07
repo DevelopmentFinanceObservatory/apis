@@ -17,16 +17,15 @@ from code_index.members import (
     index_family,
 )
 from code_index.query import CodeIndex
-from tests.code_index.support import INDEX_FIXTURE, load_index
-
-from .family_grid import (
+from tests.code_index.family_grid import (
     asked_family,
     five_tuple_rows,
     grid_identities,
     role_class_rows,
     shared_five_tuples,
 )
-from .test_elect_dataset import (
+from tests.code_index.support import INDEX_FIXTURE, load_index
+from tests.code_index.test_elect_dataset import (
     _CHANNEL,
     _PLAIN,
     _TABLES,

@@ -81,8 +81,7 @@ from description.vocabulary import (
     build_vocabulary,
     vocabulary_revision,
 )
-
-from ._pipeline_support import _malaria_intent, computed_record
+from tests.assembler._pipeline_support import _malaria_intent, computed_record
 
 _CRS = "provenance/OECDCreditorReportingSystem"
 _CRS_NAME = "OECD Creditor Reporting System (CRS)"

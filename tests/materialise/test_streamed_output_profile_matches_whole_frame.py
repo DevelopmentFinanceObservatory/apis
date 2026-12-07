@@ -13,8 +13,7 @@ from materialise.profile import OutputProfile
 from series_coverage.index import CoverageIndex
 from series_coverage.schema import FacetMetadata, RoleNames
 from tests.engine._fake_coverage import build_coverage_index
-
-from ._group_support import (
+from tests.materialise._group_support import (
     _BARE_A,
     _BARE_B,
     _BARE_C,
@@ -30,7 +29,7 @@ from ._group_support import (
     _request,
     _sdmx_client_for,
 )
-from .conftest import FakeGraphReader
+from tests.materialise.conftest import FakeGraphReader
 
 _STAT_VAR_D = "dcid:Stat_D"
 _BARE_D = "Stat_D"

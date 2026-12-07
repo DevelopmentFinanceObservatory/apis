@@ -57,8 +57,7 @@ from statvar_members.types import (
 from tests.graph_release.support import release_keyed_alike, release_of_import
 from tests.origin_catalogue.fake_catalogue import restrictive_catalogue
 from tests.origin_catalogue.support import build_arc_tables
-
-from .conftest import (
+from tests.statvar_members.conftest import (
     _KENYA_LIFE_EXPECTANCY_ARCS,
     FakeMemberArcReader,
     FakeSubjectPage,

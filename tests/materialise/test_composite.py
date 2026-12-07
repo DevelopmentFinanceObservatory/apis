@@ -46,8 +46,7 @@ from materialise.profile import (
 from materialise.statistics import SeriesStatisticsSink, compute_series_statistics_table
 from materialise.trace import ManifestTrace
 from materialise.window import Coverage, RequestedWindow
-
-from .conftest import FakeGraphReader
+from tests.materialise.conftest import FakeGraphReader
 
 _ROLES = ("financingProvider", "financingRecipient")
 _DONOR = "country/USA"

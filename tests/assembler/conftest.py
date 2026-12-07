@@ -9,8 +9,7 @@ import pytest
 
 from assembler.catalogue import CatalogueRelease, load_release
 from assembler.fakes import FakeFrameStore, FakeReleaseRegistry, FakeRevisionStore
-
-from ._catalogue import resolved_catalogue_dir
+from tests.assembler._catalogue import resolved_catalogue_dir
 
 
 @pytest.fixture(scope="session")

@@ -18,8 +18,7 @@ from materialise.window import RequestedWindow
 from series_coverage.index import CoverageIndex
 from series_coverage.schema import FacetMetadata, RoleNames
 from tests.engine._fake_coverage import build_coverage_index
-
-from .conftest import FakeGraphReader, only_chunk
+from tests.materialise.conftest import FakeGraphReader, only_chunk
 
 _STAT_VAR = "dcid:MalariaGrantDisbursements"
 # The graph and SDMX wires key on the bare dcid -- `probe_facets`/

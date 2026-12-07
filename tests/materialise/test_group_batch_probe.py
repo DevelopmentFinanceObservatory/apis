@@ -34,8 +34,7 @@ from materialise.facets import (
 )
 from materialise.graph import Facet
 from materialise.window import RequestedWindow
-
-from ._group_support import (
+from tests.materialise._group_support import (
     _BARE_A,
     _BARE_B,
     _BARE_C,
@@ -50,8 +49,8 @@ from ._group_support import (
     _request,
     _sdmx_client_for,
 )
-from ._scope_availability import NO_SCOPE_READ, ScopeAvailability
-from .conftest import FakeGraphReader
+from tests.materialise._scope_availability import NO_SCOPE_READ, ScopeAvailability
+from tests.materialise.conftest import FakeGraphReader
 
 _ABOUT = "observationAbout"
 _COUNTRY_X = "country/XXX"

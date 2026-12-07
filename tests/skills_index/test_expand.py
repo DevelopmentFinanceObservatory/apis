@@ -9,8 +9,7 @@ from __future__ import annotations
 
 from skills_index.expand import expand_skill
 from skills_index.types import ReachedNode
-
-from .conftest import FakeSkillsGraph
+from tests.skills_index.conftest import FakeSkillsGraph
 
 
 def _nodes_by_dcid(nodes: tuple[ReachedNode, ...]) -> dict[str, ReachedNode]:

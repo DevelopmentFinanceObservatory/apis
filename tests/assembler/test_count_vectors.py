@@ -4,8 +4,12 @@ dfo-apis' own resolver and limit checks give today."""
 from __future__ import annotations
 
 from assembler.catalogue import CatalogueRelease
-
-from .count_vectors import REGENERATE_COMMAND, VECTORS_PATH, build_vectors, render_vectors
+from tests.assembler.count_vectors import (
+    REGENERATE_COMMAND,
+    VECTORS_PATH,
+    build_vectors,
+    render_vectors,
+)
 
 
 def test_the_chart_count_vectors_are_current(release: CatalogueRelease):

@@ -9,8 +9,7 @@ import pytest
 
 from assembler.mint.validate import component_registry
 from assembler.pipeline import write_component
-
-from ._pipeline_support import (
+from tests.assembler._pipeline_support import (
     _bar_chart_intent,
     _malaria_intent,
     _stat_card_intent,

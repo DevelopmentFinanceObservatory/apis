@@ -27,9 +27,8 @@ from dc_graph import (
     parse_arc_targets,
 )
 from dc_graph.client import GraphOmittedDcidsError, _arc_spec
+from tests.dc_graph.conftest import read_fixture_text
 from tests.dc_graph.lone_name_mixer import wire_nodes
-
-from .conftest import read_fixture_text
 
 
 def _reader(

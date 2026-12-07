@@ -11,9 +11,8 @@ import pytest
 
 from code_index import IndexFormatError, parse_index
 from code_index.types import NationalCurrency
+from tests.code_index.conftest import FIXTURE_PATH
 from tests.code_index.support import INDEX_FIXTURE, load_index
-
-from .conftest import FIXTURE_PATH
 
 _IDS = "provenance/WorldBankInternationalDebtStatistics"
 _WEO = "provenance/IMFWorldEconomicOutlook"

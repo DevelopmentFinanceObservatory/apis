@@ -37,9 +37,8 @@ from materialise.window import LatestYear, RequestedWindow
 from series_coverage.index import CoverageIndex
 from series_coverage.schema import FacetMetadata, RoleNames
 from tests.engine._fake_coverage import build_coverage_index
-
-from ._rate_table_support import RateTableServer
-from .conftest import FakeGraphReader, only_chunk
+from tests.materialise._rate_table_support import RateTableServer
+from tests.materialise.conftest import FakeGraphReader, only_chunk
 
 _BASE_URL = "https://datacommons.one.org/core/api"
 

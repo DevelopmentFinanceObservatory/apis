@@ -8,8 +8,7 @@ import pytest
 
 from code_index import CodeIndex
 from code_index.types import CodeRow, CodeSystemDeclaration, IndexStamp, StatVarRow
-
-from .conftest import FIXTURE_PATH
+from tests.code_index.conftest import FIXTURE_PATH
 
 _FIXTURE_CODES = json.loads(FIXTURE_PATH.read_text())["codes"]
 

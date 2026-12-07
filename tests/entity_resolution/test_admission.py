@@ -24,10 +24,9 @@ from graph_generation.config import (
 from graph_generation.stamp import UNKNOWN_KEY
 from origin_catalogue.graph import OriginGraphClient, UnGeneration
 from tests.dc_graph.lone_name_mixer import wire_nodes
+from tests.entity_resolution.conftest import FakeGraphLookup
 from tests.origin_catalogue.fake_catalogue import restrictive_catalogue
 from tests.origin_catalogue.support import build_arc_tables
-
-from .conftest import FakeGraphLookup
 
 _NODES: dict[str, dict[str, tuple[str, ...]]] = {
     # Class chains converge on Place or Thing.

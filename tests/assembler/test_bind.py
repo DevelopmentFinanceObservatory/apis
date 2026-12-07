@@ -12,8 +12,7 @@ from assembler.frame_view import compute_structural_view
 from assembler.ports import FrameRef, ResolvedFrame
 from assembler.resolve import resolve_selectors
 from assembler.testing import FIXTURE_RETRIEVED_ON, build_resolved_frame
-
-from ._pipeline_support import _stored_resolved_frame
+from tests.assembler._pipeline_support import _stored_resolved_frame
 
 _FRAME_REF = FrameRef(spec_id="spec_" + "a" * 32, content_version="cv_" + "b" * 32)
 

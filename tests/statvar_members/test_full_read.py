@@ -21,8 +21,7 @@ from statvar_members.enumerate import (
     enumerate_members,
 )
 from statvar_members.types import FiveTuple
-
-from .conftest import FakeMemberArcReader, FakeSubjectPage
+from tests.statvar_members.conftest import FakeMemberArcReader, FakeSubjectPage
 
 _FIVE_TUPLE = FiveTuple(
     population_type="Person", measured_property="count", stat_type="measuredValue"

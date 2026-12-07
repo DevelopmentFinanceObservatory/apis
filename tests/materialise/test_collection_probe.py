@@ -28,9 +28,8 @@ from materialise.window import RequestedWindow
 from series_coverage.index import CoverageIndex
 from series_coverage.schema import FacetMetadata, RoleNames
 from tests.engine._fake_coverage import build_coverage_index
-
-from ._scope_availability import NO_SCOPE_READ
-from .conftest import FakeGraphReader
+from tests.materialise._scope_availability import NO_SCOPE_READ
+from tests.materialise.conftest import FakeGraphReader
 
 _COUNTRIES = ("country/KEN", "country/TGO", "country/ETH")
 _OTHER_COUNTRIES = ("country/USA", "country/CAN")

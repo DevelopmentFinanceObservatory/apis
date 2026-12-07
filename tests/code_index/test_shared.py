@@ -13,9 +13,8 @@ from code_index import CodeIndex
 from code_index.shared import get_index, get_measure_index, per_index, per_index_read
 from graph_release.context import ReleaseNotBound, bound_release, current_release
 from graph_release.service import Release
+from tests.code_index.conftest import FIXTURE_PATH
 from tests.code_index.support import load_index
-
-from .conftest import FIXTURE_PATH
 
 pytestmark = pytest.mark.unbound_release
 

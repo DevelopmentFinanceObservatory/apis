@@ -6,8 +6,7 @@ import pytest
 
 from dc_sdmx.errors import SdmxResponseError
 from dc_sdmx.results import parse_data_csv
-
-from .conftest import read_fixture_text
+from tests.dc_sdmx.conftest import read_fixture_text
 
 
 def test_header_only_has_no_rows():

@@ -10,12 +10,7 @@ from __future__ import annotations
 import pytest
 
 from assembler.pipeline import get_component, write_component
-
-from ._pipeline_support import (
-    _bar_chart_intent,
-    _malaria_intent,
-    _stat_card_intent,
-)
+from tests.assembler._pipeline_support import _bar_chart_intent, _malaria_intent, _stat_card_intent
 
 
 def _write(

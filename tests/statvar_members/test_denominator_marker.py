@@ -11,8 +11,7 @@ import pytest
 
 from statvar_members.enumerate import _REPROBE_BUDGET, MemberRoleDisagreement, enumerate_members
 from statvar_members.types import UNRESOLVED_NODE, FiveTuple
-
-from .conftest import FakeMemberArcReader, FlakyMemberArcReader
+from tests.statvar_members.conftest import FakeMemberArcReader, FlakyMemberArcReader
 
 _UNBOUND = ("unbound",)
 

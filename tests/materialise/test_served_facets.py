@@ -16,9 +16,8 @@ from materialise.facets import (
 from materialise.generation import _select_member_facets
 from materialise.graph import Facet
 from materialise.window import RequestedWindow
-
-from ._group_support import served_alone
-from .conftest import FakeGraphReader
+from tests.materialise._group_support import served_alone
+from tests.materialise.conftest import FakeGraphReader
 
 _VARIABLE = "Count_Person"
 
