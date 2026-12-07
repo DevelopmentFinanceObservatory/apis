@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 
 import dfo_data_tools.indexes.origin_catalogue.serving.service as catalogue_service_module
-from dfo_data_tools.indexes.origin_catalogue.serving.artifact import CatalogueArtifactError
+from dfo_data_tools.indexes.origin_catalogue.serving.artifact_tables import CatalogueArtifactError
 from dfo_data_tools.indexes.origin_catalogue.serving.service import CatalogueUriMissingError
 
 

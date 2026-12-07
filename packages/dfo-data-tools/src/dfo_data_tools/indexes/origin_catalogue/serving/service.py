@@ -32,8 +32,10 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from dfo_data_tools.indexes.binding.catalogue import current_build_id
 from dfo_data_tools.indexes.origin_catalogue.serving.artifact import (
-    DEFAULT_MAX_RESIDENT_BYTES,
     load_catalogue,
+)
+from dfo_data_tools.indexes.origin_catalogue.serving.artifact_tables import (
+    DEFAULT_MAX_RESIDENT_BYTES,
     read_published_pointer,
 )
 from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import Catalogue

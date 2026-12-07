@@ -16,6 +16,7 @@ from typing import Any, cast
 
 import pytest
 
+import dfo_data_tools.indexes.origin_catalogue.serving.artifact_tables
 from dfo_data_tools.datacommons.graph.client import (
     UNRESOLVED_NODE,
     GraphClient,
@@ -31,9 +32,11 @@ from dfo_data_tools.indexes.origin_catalogue.serving import (
     artifact,
 )
 from dfo_data_tools.indexes.origin_catalogue.serving.artifact import (
-    DEFAULT_MAX_RESIDENT_BYTES,
     load_catalogue,
     read_un_mirror,
+)
+from dfo_data_tools.indexes.origin_catalogue.serving.artifact_tables import (
+    DEFAULT_MAX_RESIDENT_BYTES,
 )
 from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import (
     BaseTables,
@@ -855,11 +858,11 @@ def test_the_base_arc_code_hashes_the_node_reads_and_not_the_un_enumeration():
     """A UN enumeration edit keeps the carried base arcs: the base arc modules take
     only the `UnArc` row type from `un_mirror.py`, and the reads they share with the UN
     tables live in `node_reads.py`, which both code hashes cover."""
-    assert catalogue_job.BASE_ARC_MODULES == (
+    assert (
         (f"{_ROOT}.build", "arc_reads.py"),
         (_TABLES, "arc_tables.py"),
         (_TABLES, "node_reads.py"),
-    )
+    ) == catalogue_job.BASE_ARC_MODULES
     assert (_TABLES, "node_reads.py") in catalogue_job.UN_MIRROR_MODULES
     for package, name in catalogue_job.BASE_ARC_MODULES:
         tree = ast.parse((resources.files(package) / name).read_text())
@@ -1963,7 +1966,10 @@ def test_a_build_missing_a_un_entry_s_facts_is_refused_from_format_7(
     (build / "manifest.json").write_text(json.dumps(manifest))
 
     if format_version >= 7:
-        with pytest.raises(artifact.CatalogueArtifactError, match="dataset_facts"):
+        with pytest.raises(
+            dfo_data_tools.indexes.origin_catalogue.serving.artifact_tables.CatalogueArtifactError,
+            match="dataset_facts",
+        ):
             artifact.read_build_un_tables(build.as_uri())
         return
     found = artifact.read_build_un_tables(build.as_uri())
@@ -1993,7 +1999,10 @@ def test_a_format_7_build_whose_un_files_differ_from_the_manifest_checksum_is_re
         who["publisher"] = "Somebody else"
     facts.write_text(json.dumps(entries))
 
-    with pytest.raises(artifact.CatalogueArtifactError, match="SHA-256"):
+    with pytest.raises(
+        dfo_data_tools.indexes.origin_catalogue.serving.artifact_tables.CatalogueArtifactError,
+        match="SHA-256",
+    ):
         artifact.read_build_un_tables(build.as_uri())
 
 

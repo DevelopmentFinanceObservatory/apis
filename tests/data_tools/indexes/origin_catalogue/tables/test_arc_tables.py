@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from dfo_data_tools.indexes.origin_catalogue.serving.artifact import _encode_arc_tables
+from dfo_data_tools.indexes.origin_catalogue.serving.artifact_tables import _encode_arc_tables
 from dfo_data_tools.indexes.origin_catalogue.tables.arc_tables import (
     ArcTables,
     ArcTablesBuilder,

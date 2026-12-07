@@ -194,7 +194,7 @@ NO_WALK_SELECTION: Final = WalkSelection()
 @dataclass(frozen=True, slots=True)
 class WalkPagesManifest:
     """The walk pages' part of a manifest: their row counts, their size in memory once
-    decoded (`dfo_data_tools.indexes.origin_catalogue.serving.artifact.decode_walk_pages`), and the selection they were
+    decoded (`dfo_data_tools.indexes.origin_catalogue.serving.artifact_tables.decode_walk_pages`), and the selection they were
     read for. The walk arc rows count in `ArcTablesManifest`."""
 
     row_counts: Mapping[str, int] = field(default_factory=dict)
@@ -206,7 +206,7 @@ class WalkPagesManifest:
 class FamilyTablesManifest:
     """The family tables' part of a manifest: the number of family rows over the arc
     tables (`families`) and over the UN tables (`un_families`), and the tables' size in
-    memory once decoded (`dfo_data_tools.indexes.origin_catalogue.serving.artifact.decode_family_tables`)."""
+    memory once decoded (`dfo_data_tools.indexes.origin_catalogue.serving.artifact_tables.decode_family_tables`)."""
 
     row_counts: Mapping[str, int] = field(default_factory=dict)
     resident_bytes: int = 0
