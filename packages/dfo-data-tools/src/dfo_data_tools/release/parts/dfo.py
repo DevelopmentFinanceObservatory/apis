@@ -56,12 +56,14 @@ from dfo_data_tools.datacommons.graph.visible_arcs import mixer_target, visible_
 from dfo_data_tools.indexes.code_index.exchange.export import (
     CoverageJoin,
     DatasetMembers,
-    ExportRefused,
-    PartyPublication,
     check_member_series,
     export_index,
     index_bytes,
     resolve_dataset_members,
+)
+from dfo_data_tools.indexes.code_index.exchange.export_codes import (
+    ExportRefused,
+    PartyPublication,
 )
 from dfo_data_tools.indexes.code_index.exchange.loader import parse_index
 from dfo_data_tools.indexes.entity_resolution.pack.entities import (
@@ -747,7 +749,7 @@ def _variable_facets(
 class PlaceUnits(Mapping[str, Mapping[str, frozenset[tuple[str, str | None]]]]):
     """The `(place, unit)` pair of each indicator of a variable (`entity1` and its facet's unit)
     under each provenance, by variable. Only a national-currency indicator-code pin reads it
-    (`dfo_data_tools.indexes.code_index.exchange.export._check_national_currency_pins`), for its code's few statistical variables, so a
+    (`dfo_data_tools.indexes.code_index.exchange.export_statvars._check_national_currency_pins`), for its code's few statistical variables, so a
     variable's indicators are grouped by place when it is first asked for (`grouped`), and the
     release's millions of indicators are never grouped by place whole."""
 
@@ -831,7 +833,7 @@ def _parties(inputs: DfoInputs, datasets: set[str]) -> dict[str, PartyPublicatio
 
 
 class ReleaseGraphReader:
-    """`dfo_data_tools.indexes.code_index.exchange.export.ExportReader` over the `edges` and `nodes` parts, answering as the
+    """`dfo_data_tools.indexes.code_index.exchange.export_codes.ExportReader` over the `edges` and `nodes` parts, answering as the
     mixer's `/v2/node` reads do after `dfo_data_tools.datacommons.graph.visible_arcs.visible_mask`.
 
     A node counts as present when it has an edge or its `Node` row includes a name, value or types. A

@@ -25,7 +25,7 @@ from dfo_data_tools.datacommons.graph.errors import GraphReadError
 from dfo_data_tools.datacommons.graph.visible_arcs import IMPORT_ADDED_CONSTRAINT_PROPERTIES
 from dfo_data_tools.datacommons.sdmx.errors import SdmxQueryError, SdmxTransportError
 from dfo_data_tools.datacommons.sdmx.results import SdmxDataResult, SdmxObservation
-from dfo_data_tools.indexes.code_index.exchange.export import WHOLE_MARKER_IN_COMPOSITE
+from dfo_data_tools.indexes.code_index.exchange.export_codes import WHOLE_MARKER_IN_COMPOSITE
 from dfo_data_tools.indexes.code_index.model.composites import provenance_datasets
 from dfo_data_tools.indexes.code_index.model.declarations import (
     CRS_INCLUSIVE,

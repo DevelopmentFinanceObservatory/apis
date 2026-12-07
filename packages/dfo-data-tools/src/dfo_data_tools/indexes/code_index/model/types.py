@@ -721,7 +721,7 @@ class Concept:
     assistance, so `oda` lists `dac2bAidType`. A code system neither a member binds nor
     `absent` names is undeclared for the concept. The export gives the codes of the members
     binding one code with relation `exact` each other's labels and synonyms as synonyms
-    (`dfo_data_tools.indexes.code_index.exchange.export._apply_concept_groups`)."""
+    (`dfo_data_tools.indexes.code_index.exchange.export_codes._apply_concept_groups`)."""
 
     id: str
     members: tuple[ConceptMember, ...]
@@ -766,7 +766,7 @@ class CompositeDeclaration:
     A composite of one component reads that component's table's whole markers, and one of
     several components reads none (`PartyRow.marker_over`). The export refuses a whole marker
     in any table of a composite of several tables
-    (`dfo_data_tools.indexes.code_index.exchange.export.check_composite_whole_totals`). A whole total under a composite of
+    (`dfo_data_tools.indexes.code_index.exchange.export_codes.check_composite_whole_totals`). A whole total under a composite of
     several components needs a marker declared on the composite, backed by a
     composition check on recorded data."""
 

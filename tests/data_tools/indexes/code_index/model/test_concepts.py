@@ -61,7 +61,7 @@ def _production_codes() -> dict[str, str]:
 @pytest.mark.parametrize("graph", ["dev", "production"])
 def test_every_concept_member_names_a_code_each_recorded_graph_holds(index: CodeIndex, graph: str):
     """The export refuses a concept naming a code of an enumerated system that the graph does
-    not hold (`dfo_data_tools.indexes.code_index.exchange.export._check_concepts`), so each concept member must name codes
+    not hold (`dfo_data_tools.indexes.code_index.exchange.export_codes._check_concepts`), so each concept member must name codes
     that dev's graph (`INDEX_FIXTURE`), which holds IATI, holds, and the members production
     builds with, IATI withheld, must name codes production's graph holds. Production withholds
     IATI's `iatiTransactionType` with every member binding it, and the codes only IATI's

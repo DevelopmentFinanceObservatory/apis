@@ -22,8 +22,10 @@ import pytest
 
 from dfo_data_tools.indexes.code_index.exchange.export import (
     DATASET_WITHOUT_MEMBERS,
-    ExportRefused,
     resolve_dataset_members,
+)
+from dfo_data_tools.indexes.code_index.exchange.export_codes import (
+    ExportRefused,
 )
 from dfo_data_tools.platform.publication.jobs import ImportKey
 from dfo_data_tools.release.format import EDGES, FACETS, IMPORTS, NODES, SERIES
