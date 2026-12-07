@@ -865,8 +865,8 @@ _CASES: list[tuple[DepartureFact, str | None, str]] = [
         ),
         "aid",
         "This lists the official donors OECD DAC2a reports, since ODA counts official finance. "
-        "The 46 private donors that also report to OECD DAC2a are left out: ask for private "
-        "development finance.",
+        "46 private donors that report to this table, such as foundations, are left out because "
+        "they report private development finance, which is outside official finance.",
     ),
     (
         DepartureFact(
@@ -880,8 +880,8 @@ _CASES: list[tuple[DepartureFact, str | None, str]] = [
         ),
         "aid",
         "This totals the official donors OECD DAC2a reports in place of 'all donors', since ODA "
-        "counts official finance. The 1 private donor that also reports to OECD DAC2a is left "
-        "out: ask for private development finance.",
+        "counts official finance. 1 private donor that reports to this table is left out "
+        "because it reports private development finance, which is outside official finance.",
     ),
     (
         DepartureFact(
@@ -1357,8 +1357,9 @@ _NO_DATA_CASES: list[tuple[DepartureFact, str | None, str]] = [
         ),
         "aid",
         "The closest match lists the official donors OECD DAC2a reports, since ODA counts "
-        "official finance. The 2 private donors that also report to OECD DAC2a are left out: "
-        "ask for private development finance.",
+        "official finance. 2 private donors that report to this table, such as foundations, are "
+        "left out because they report private development finance, which is outside official "
+        "finance.",
     ),
     (
         DepartureFact(

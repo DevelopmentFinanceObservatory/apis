@@ -285,6 +285,74 @@ def test_a_mint_record_of_variables_the_index_does_not_hold_has_no_dimensions() 
     assert record.index_stamp is None
 
 
+def test_a_mint_record_of_variables_the_index_does_not_hold_lists_its_open_roles() -> None:
+    """A role the definition binds to several entities varies, though the index holds none
+    of the variables to derive constraint dimensions through."""
+    manifest = _family_raw()
+    trace = _with_trace(
+        manifest,
+        resolved_stat_vars=[
+            {"ref": "dcid:Count_Person", "roles": ["recipient"], "observation_count": 3}
+        ],
+    )
+
+    record = _mint(
+        manifest,
+        trace=trace,
+        figures=_figures(roles=(_RECIPIENTS,)),
+        definition=_with_entities(manifest, {"destination": ["country/NGA", "country/KEN"]}),
+    )
+
+    assert record.variables is not None
+    assert record.variables.dimensions is not None
+    assert [
+        (dimension.property, [(value.value, value.variables) for value in dimension.values or []])
+        for dimension in record.variables.dimensions
+    ] == [("financingRecipient", [("country/KEN", 1), ("country/NGA", 2)])]
+    assert record.index_stamp == _bound_stamp()
+
+
+@pytest.mark.parametrize(
+    ("shape_denominator", "stated", "expected"),
+    [
+        pytest.param(None, [None], None, id="control-no-denominator"),
+        pytest.param("Count_Person", [None], "Count_Person", id="the-shape-names-it"),
+        pytest.param({"unresolved": True}, ["PerCapita"], "PerCapita", id="the-variable-states-it"),
+        pytest.param(
+            {"unresolved": True}, ["PerCapita", "Count_Person"], None, id="variables-differ"
+        ),
+    ],
+)
+def test_the_shape_records_the_measurement_denominator(
+    shape_denominator: object, stated: list[str | None], expected: str | None
+) -> None:
+    manifest = _family_raw()
+    definition = manifest["definition"]
+    identity = definition["identity"]
+    shape = {**identity["shape"], "measurement_denominator": shape_denominator}
+    entries = [
+        {
+            "ref": f"dcid:Var{n}",
+            "roles": ["recipient"],
+            "observation_count": 1,
+            "stat_type": "measuredValue",
+            "measurement_denominator": denominator,
+        }
+        for n, denominator in enumerate(stated)
+    ]
+
+    variables = _mint(
+        manifest,
+        trace=_with_trace(manifest, resolved_stat_vars=entries),
+        definition={**definition, "identity": {**identity, "shape": shape}},
+    ).variables
+
+    assert variables is not None
+    assert [
+        item.value for item in variables.shape if item.property == "measurementDenominator"
+    ] == ([expected] if expected is not None else [])
+
+
 @pytest.mark.parametrize(
     ("counts", "member_count", "expected"),
     [

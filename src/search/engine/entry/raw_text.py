@@ -32,7 +32,6 @@ from origin_catalogue import Catalogue, current_catalogue
 from search.engine.assemble import (
     _surviving_qualifier_warnings,
     build_no_data_part,
-    skills_index_incomplete_warning,
     skills_index_unavailable_warning,
     unapplied_qualifier_warnings,
 )
@@ -637,9 +636,6 @@ async def _empty_query_response(
             skills_index_unavailable_warning(
                 include_skills=params.include_skills, skills_index=params.skills_index
             ),
-            skills_index_incomplete_warning(
-                include_skills=params.include_skills, skills_index=params.skills_index
-            ),
         )
         if w is not None
     ]
@@ -821,9 +817,6 @@ async def _no_variables_response(
         w
         for w in (
             skills_index_unavailable_warning(
-                include_skills=params.include_skills, skills_index=params.skills_index
-            ),
-            skills_index_incomplete_warning(
                 include_skills=params.include_skills, skills_index=params.skills_index
             ),
         )

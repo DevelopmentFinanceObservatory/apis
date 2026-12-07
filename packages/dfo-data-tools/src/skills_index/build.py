@@ -59,6 +59,7 @@ from __future__ import annotations
 import logging
 import re
 import threading
+import time
 from collections.abc import Callable, Hashable, Sequence
 from concurrent.futures import Future
 from dataclasses import dataclass, field
@@ -92,6 +93,8 @@ from skills_index.config import (
     SKILLS_BREADTH_COUNT_MAX_RESULTS,
     SKILLS_BREADTH_WARN_STATVARS,
     SKILLS_CORPUS_CONTENT_BUDGET_BYTES,
+    SKILLS_GRAPH_READ_ATTEMPTS,
+    SKILLS_GRAPH_READ_RETRY_INITIAL_SECONDS,
     SKILLS_ROSTER_MAX_RESULTS,
     TUPLE_PROPERTIES,
     UNDECODABLE_CONTENT_ARC,
@@ -542,7 +545,8 @@ def _assemble_skills(
     """
     skills: dict[str, SkillEntry] = {}
     node_to_skills: dict[str, list[SkillMatch]] = {}
-    reach_graph = _ReadCountingGraph(graph)
+    # `graph` reads through the build's own counter, which already tries each read again.
+    reach_graph = _ReadCountingGraph(graph, attempts=1, retry_initial_s=0.0, sleep=_pause)
     attachments_by_skill = {
         skill_id: _skill_attachments(state, classified, skill_id) for skill_id in state.skill_ids
     }
@@ -741,15 +745,34 @@ def _failed_targets(attachments: Sequence[Attachment], classified: _ClassifiedTa
     ]
 
 
+def _pause(seconds: float) -> None:
+    """Waits between tries of a graph read that raised (`_ReadCountingGraph`)."""
+    time.sleep(seconds)
+
+
 class _ReadCountingGraph:
     """A `SkillsGraph` that counts the reads that return and those that raise, and keeps
     the last error raised, so the build can tell a graph outage from a failure confined
     to some reads. Safe to read through from several threads: a read asked for while an
     identical one is in flight waits for that read and takes its result or error, so the
-    pair is one read and counts once."""
+    pair is one read and counts once.
 
-    def __init__(self, graph: SkillsGraph) -> None:
+    A read that raises is tried again, up to `attempts` tries in all, waiting
+    `retry_initial_s` and then twice as long before each further try (`sleep`). Only a read
+    whose every try raised counts as failed and raises."""
+
+    def __init__(
+        self,
+        graph: SkillsGraph,
+        *,
+        attempts: int,
+        retry_initial_s: float,
+        sleep: Callable[[float], None],
+    ) -> None:
         self._graph = graph
+        self._attempts = attempts
+        self._retry_initial_s = retry_initial_s
+        self._sleep = sleep
         self._lock = threading.Lock()
         self._in_flight: dict[Hashable, Future[Any]] = {}
         self.succeeded = 0
@@ -763,7 +786,7 @@ class _ReadCountingGraph:
         if flight is not own:
             return flight.result()
         try:
-            result = read()
+            result = self._retried(read)
         except BaseException as exc:
             with self._lock:
                 del self._in_flight[key]
@@ -777,6 +800,17 @@ class _ReadCountingGraph:
             self.succeeded += 1
         own.set_result(result)
         return result
+
+    def _retried[T](self, read: Callable[[], T]) -> T:
+        """`read()`, tried again after an `Exception` until `attempts` tries have raised."""
+        delay = self._retry_initial_s
+        for _ in range(self._attempts - 1):
+            try:
+                return read()
+            except Exception:
+                self._sleep(delay)
+                delay *= 2
+        return read()
 
     def node_arcs_many(
         self,
@@ -866,13 +900,24 @@ def build_index(
     max_depth: int = DEFAULT_MAX_DEPTH,
     max_nodes: int = DEFAULT_MAX_NODES,
     max_results_per_lead: int = DEFAULT_MAX_RESULTS_PER_LEAD,
+    read_attempts: int | None = None,
+    read_retry_initial_s: float = SKILLS_GRAPH_READ_RETRY_INITIAL_SECONDS,
+    sleep: Callable[[float], None] | None = None,
 ) -> SkillsIndex:
     """Reads the `AgentSkill` roster and builds its `SkillsIndex`.
 
-    Expansion uses the supplied depth, node, and per-lead result limits. The index counts
-    the graph reads that raised (`SkillsIndex.failed_reads`).
+    Expansion uses the supplied depth, node, and per-lead result limits. A graph read that
+    raises is tried again, `read_attempts` tries in all, waiting `read_retry_initial_s` and
+    then twice as long before each further try. The index counts the graph reads whose every
+    try raised (`SkillsIndex.failed_reads`). `read_attempts` is `SKILLS_GRAPH_READ_ATTEMPTS`
+    when `None`, and `sleep` waits between tries, `_pause` when `None`.
     """
-    reads = _ReadCountingGraph(graph)
+    reads = _ReadCountingGraph(
+        graph,
+        attempts=read_attempts if read_attempts is not None else SKILLS_GRAPH_READ_ATTEMPTS,
+        retry_initial_s=read_retry_initial_s,
+        sleep=sleep if sleep is not None else _pause,
+    )
     reference_graph = DecodedTextGraph(reads, max_decoded_bytes=SKILL_REFERENCE_MAX_BYTES)
     graph = DecodedTextGraph(reads, max_decoded_bytes=SKILL_BODY_MAX_BYTES)
     state = _IndexBuildState()

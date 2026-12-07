@@ -138,13 +138,15 @@ class VariableFacts(Stored):
     """The population of a `spec_` version.
 
     `shape` holds each member the definition's shape names, by graph property
-    (`populationType`, `measuredProperty`, `statType`, `measurementQualifier`), in that order;
-    a definition that pins one variable names none. The measure is named from `shape` and
+    (`populationType`, `measuredProperty`, `statType`, `measurementQualifier`), in that order,
+    then the `measurementDenominator` the shape or the resolved variables state; a definition
+    that pins one variable names none. The measure is named from `shape` and
     `fixed` together, as Search keys a measure partition. `variable` is the bare dcid of the
     one variable the definition resolved to, and `None` when it resolved to several or none;
-    a title with no measure label names it. `fixed` keeps the definition's order. `dimensions` is `None` when the code index lists no
-    family for the version's variables, as for a base family such as `Count_Person`, and on a
-    backfilled collapse whose frame's columns nothing recorded.
+    a title with no measure label names it. `fixed` keeps the definition's order. Where the code index lists no
+    family for the version's variables, as for a base family such as `Count_Person`,
+    `dimensions` holds the open roles alone, and is `None` when there are none; it is `None`
+    too on a backfilled collapse whose frame's columns nothing recorded.
     `admitted_at_mint` is the population the definition admitted; `admitted_from` says
     whether it is the family's member count or, on a body stored without one, the resolved
     variables. `with_data` is `None` on a body stored without observation counts. `family` is

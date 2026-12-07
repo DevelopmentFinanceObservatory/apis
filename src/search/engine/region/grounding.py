@@ -16,13 +16,13 @@ from typing import TYPE_CHECKING, Final
 
 from code_index import LevelOption
 from code_index.members import offers_slot
+from code_index.party_kinds import PartySplit, party_split
 from code_index.shared import get_index
 from code_index.types import ANY_AXIS
 from dfo_platform.columns import plural_noun, role_noun
 from dfo_platform.executor import submit_with_context
 from dfo_platform.roles import GENERIC_ROLE_WORDING, residual_members_text, role_key_axis
 from materialise import GraphReader
-from materialise.enrichment import PartySplit, party_split
 from materialise.roles import axis_noun, roles_by_axis
 from search.engine.bind import SlotBindingDraft, sole_option_properties
 from search.engine.clients.graph import EngineGraphClient
@@ -381,7 +381,7 @@ def role_scope_defaulted_message(
     it (`axis_role_names`), the noun its frame column is named by.
 
     `member_count` is how many members of the open axis the materialised read plan serves
-    (`Materialised.scope_member_dcids`, split by `enrichment.party_split`), totals left out,
+    (`Materialised.scope_member_dcids`, split by `code_index.party_kinds.party_split`), totals left out,
     and `residual_count` how many of them are residual members, which the warning names
     apart from the parties. `member_count` is None for a
     response whose answers serve different members, which the warning then counts as every
@@ -461,7 +461,7 @@ def role_scope_defaulted_warnings(
     A discovered scope reports how many parties the answer serves (`members`, by default
     `mat.scope_member_dcids`, those of the materialised read plan), leaving out the totals
     the code index declares in the datasets of `mat.sv_dcids` as the role's
-    `RoleAxisFact.member_count` does (`enrichment.party_split`), naming its residual members
+    `RoleAxisFact.member_count` does (`code_index.party_kinds.party_split`), naming its residual members
     apart, or with `state_count`
     false every member with data, and any bound opposite-role entities. A second open axis
     adds an unqualified warning. A bound
@@ -521,7 +521,7 @@ def _scope_party_split(
     mat: Materialised, members: Collection[str] | None, *, role: str
 ) -> PartySplit:
     """`members`, the members of the open `role`, as the warning counts them: split into
-    parties and residual members by `enrichment.party_split` on the role's axis
+    parties and residual members by `code_index.party_kinds.party_split` on the role's axis
     (`role_key_axis`), read in the datasets that publish `mat`'s statistical variables, totals left
     out."""
     index = get_index()

@@ -265,3 +265,19 @@ def excluded_rows(
         cast("pa.BooleanArray", pc.invert(pc.replace_with_mask(candidate, candidate, left_out))),
         {key: frozenset(held) for key, held in withheld.items()},
     )
+
+
+def private_donors_left_out(count: int) -> str:
+    """The sentence that says `count` private donors, `count` above zero, are left out of an
+    official-finance measure's provider side, and why. Datasets' `official_donors_read`
+    warning and Search's `official_donors_read` departure both state it."""
+    if count == 1:
+        return (
+            "1 private donor that reports to this table is left out because it reports "
+            "private development finance, which is outside official finance."
+        )
+    return (
+        f"{count} private donors that report to this table, such as foundations, are left "
+        "out because they report private development finance, which is outside official "
+        "finance."
+    )

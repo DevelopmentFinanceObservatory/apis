@@ -265,6 +265,32 @@ def test_axis_names_come_from_code_systems_and_labelled_measure_axes(prop: str, 
         pytest.param(
             _FLOW_SHAPE, {"financialFlowType": "Commitment"}, None, id="no-label-covers-it"
         ),
+        pytest.param(
+            {**_FLOW_SHAPE, "measurementDenominator": "Count_Person"},
+            {"financialFlowType": "ServicingPayment", "debtor": "Government"},
+            MeasureWords(
+                "external debt service per capita",
+                frozenset({"financialFlowType"}),
+                f"{_DEBT_SERVICE} Per capita figures divide it by the population.",
+            ),
+            id="a-per-head-denominator-names-the-noun-per-capita",
+        ),
+        pytest.param(
+            {**_FLOW_SHAPE, "measurementDenominator": "PerCapita"},
+            {"financialFlowType": "Disbursement", "nettingBasis": "Gross"},
+            MeasureWords(
+                "gross disbursements per capita",
+                frozenset({"financialFlowType", "nettingBasis"}),
+                f"{_GROSS_DISBURSEMENTS} Per capita figures divide it by the population.",
+            ),
+            id="a-per-head-denominator-names-the-partition-label-per-capita",
+        ),
+        pytest.param(
+            {**_FLOW_SHAPE, "measurementDenominator": "Amount_EconomicActivity_GDP"},
+            {"financialFlowType": "ServicingPayment", "debtor": "Government"},
+            None,
+            id="any-other-denominator-leaves-the-measure-unnamed",
+        ),
     ],
 )
 def test_measure_is_the_partition_label_else_the_measure_noun(

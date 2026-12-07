@@ -22,9 +22,9 @@ dependencies = [
 # See the root pyproject.toml's dfo-spec-kit source comment for the
 # pin-consistency invariant these three revs must satisfy: every spec-kit source in the
 # workspace moves together as one rev.
-dfo-spec-kit = { git = "https://github.com/DevelopmentFinanceObservatory/spec-kit.git", rev = "f59404e144331a1944c41072e78bd7b22bb8aa84", subdirectory = "python/spec-kit" }
-dfo-spec-kit-frame-grammar = { git = "https://github.com/DevelopmentFinanceObservatory/spec-kit.git", rev = "f59404e144331a1944c41072e78bd7b22bb8aa84", subdirectory = "python/frame-grammar" }
-dfo-spec-kit-client-contract = { git = "https://github.com/DevelopmentFinanceObservatory/spec-kit.git", rev = "f59404e144331a1944c41072e78bd7b22bb8aa84", subdirectory = "python/client-contract" }
+dfo-spec-kit = { path = "/Users/jorge/repos/dfo-spec-kit-worktrees/envelope-warning-code/python/spec-kit", editable = true }
+dfo-spec-kit-frame-grammar = { path = "/Users/jorge/repos/dfo-spec-kit-worktrees/envelope-warning-code/python/frame-grammar", editable = true }
+dfo-spec-kit-client-contract = { path = "/Users/jorge/repos/dfo-spec-kit-worktrees/envelope-warning-code/python/client-contract", editable = true }
 
 [build-system]
 requires = ["uv_build>=0.11,<0.12"]

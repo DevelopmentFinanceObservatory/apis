@@ -409,6 +409,7 @@ def test_a_bundle_is_stored_only_when_complete(
             degraded_leg=degraded_leg,
             trailing_incomplete=trailing_incomplete,
             refused_at_build=frozenset(),
+            skills_index_incomplete=False,
         )
         is storable
     )
@@ -464,6 +465,7 @@ def test_a_un_warning_blocks_storage_only_for_a_failed_read(
             degraded_leg=False,
             trailing_incomplete=False,
             refused_at_build=refused_at_build,
+            skills_index_incomplete=False,
         )
         is storable
     )

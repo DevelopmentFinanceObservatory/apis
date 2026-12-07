@@ -2134,7 +2134,7 @@ def test_provenance_warnings_translate_each_mapped_code_to_its_envelope_kind(
     )
     provenance = _mint_line_chart_provenance(resolved_frame=resolved_frame, release=release)
     assert provenance["warnings"] == [
-        {"kind": expected_kind, "detail": "a manifest-authored detail"}
+        {"kind": expected_kind, "code": code, "detail": "a manifest-authored detail"}
     ]
 
 
@@ -2156,8 +2156,8 @@ def test_provenance_warnings_translate_independently_and_preserve_order(release)
     )
     provenance = _mint_line_chart_provenance(resolved_frame=resolved_frame, release=release)
     assert provenance["warnings"] == [
-        {"kind": "provisional", "detail": "no live revision"},
-        {"kind": "coverage_gap", "detail": "short of scope"},
+        {"kind": "provisional", "code": "revision_unavailable", "detail": "no live revision"},
+        {"kind": "coverage_gap", "code": "coverage_below_scope", "detail": "short of scope"},
     ]
 
 
@@ -2249,7 +2249,9 @@ def test_a_coverage_warning_names_its_members_by_label(release, members, expecte
 
     provenance = _mint_line_chart_provenance(resolved_frame=resolved_frame, release=release)
 
-    assert provenance["warnings"] == [{"kind": "coverage_gap", "detail": expected}]
+    assert provenance["warnings"] == [
+        {"kind": "coverage_gap", "code": "coverage_below_scope", "detail": expected}
+    ]
     assert warned_refs(manifest=resolved_frame.manifest) == [
         ref for field in members.values() for ref in field["refs"]
     ]
@@ -2309,7 +2311,11 @@ def test_a_counted_field_warning_names_what_it_counts_by_label(
     provenance = _mint_line_chart_provenance(resolved_frame=resolved_frame, release=release)
 
     assert provenance["warnings"] == [
-        {"kind": "coverage_gap", "detail": f"The message. {lead}: {named} and 1 more."}
+        {
+            "kind": "coverage_gap",
+            "code": code,
+            "detail": f"The message. {lead}: {named} and 1 more.",
+        }
     ]
     assert warned_refs(manifest=resolved_frame.manifest) == refs
 
@@ -2382,7 +2388,9 @@ def test_a_withheld_provenance_field_states_its_count_and_each_distinct_name(
 
     provenance = _mint_line_chart_provenance(resolved_frame=resolved_frame, release=release)
 
-    assert provenance["warnings"] == [{"kind": "coverage_gap", "detail": f"{message} {detail}"}]
+    assert provenance["warnings"] == [
+        {"kind": "coverage_gap", "code": "withheld_by_registry", "detail": f"{message} {detail}"}
+    ]
     assert warned_refs(manifest=resolved_frame.manifest) == []
 
 

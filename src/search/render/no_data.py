@@ -80,7 +80,7 @@ _NO_DATA_PHRASES: dict[str, str] = {
     ),
     "entity_not_resolved": "Could not use the place named in this query. Try a different place name.",
     "entity_ambiguous": (
-        "An entity named in this query matches more than one entity in the graph. Be more specific."
+        "An entity named in this query matches more than one entity in the graph."
     ),
     "entity_role_not_admitted": (
         "An entity named in this query is not the kind of entity this query's data is reported for."
@@ -499,8 +499,8 @@ def _ambiguous_tail(
     named = [c.strip() for c in candidates or () if c and c.strip()]
     if named:
         candidate_list = join_labels([f'"{c}"' for c in named])
-        return f" {verb} more than one entity: {candidate_list}. Be more specific."
-    return f" {verb} more than one entity in the graph. Be more specific."
+        return f" {verb} more than one entity: {candidate_list}."
+    return f" {verb} more than one entity in the graph."
 
 
 def _source_phrase(

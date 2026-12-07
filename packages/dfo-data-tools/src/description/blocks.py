@@ -19,6 +19,7 @@ from dfo_descriptions import description_schema
 from dfo_frame_grammar import STAT_VAR_COLUMN
 from pydantic import MISSING
 
+from code_index.party_kinds import party_split
 from code_index.query import CodeIndex
 from description.caveats_text import caveat_text
 from description.facts import (
@@ -299,8 +300,8 @@ def _open_dimension(
     record: DescriptionRecord, dimension: DimensionFacts, words: Words, path: str
 ) -> Wire:
     """`count` values have data. `top` leads with up to `TOP_VALUES` of them in
-    `ranked_values` order, and `more` counts the rest. A dimension whose values are
-    unknown serves `count: null` with a gap, and no `top`, `more` or values link."""
+    `ranked_values` order, and `more` counts the rest. A flow role also states
+    `party_kinds` (`_party_kinds`). A dimension whose values are unknown serves `count: null` with a gap, and no `top`, `more` or values link."""
     wire: Wire = {"property": words.property(dimension.property, f"{path}.property")}
     if dimension.within is not None:
         wire["within"] = words.ref(dimension.within, f"{path}.within")
@@ -323,7 +324,47 @@ def _open_dimension(
     wire["top"] = top
     wire["more"] = len(dimension.values) - len(top)
     wire["values"] = values_link(record, dimension.property)
+    if (kinds := _party_kinds(record, dimension, words, path)) is not None:
+        wire["party_kinds"] = kinds
     return wire
+
+
+def _party_kinds(
+    record: DescriptionRecord, dimension: DimensionFacts, words: Words, path: str
+) -> Wire | None:
+    """How many of a flow role's values are parties, group totals and residual members, split
+    as search counts an open role's members (`code_index.party_kinds.party_split`, which
+    counts as a party a value the index does not list, and every value when all are totals),
+    in the record's sources. `example_total` names one group total when there is one: a total
+    that is not the side's whole total in those sources ahead of one that is, then the one
+    held by the most variables, by label, then by ref. `None` for a dimension that is not a
+    flow role, and for a `partial` one, whose values miss some members."""
+    axis = axis_for_role(dimension.property)
+    if axis is None or dimension.values is None or dimension.partial:
+        return None
+    parties = words.vocabulary.index.parties
+    sources = [count.source for count in record.series.by_source_unit or () if count.source]
+    held = {value.value: value.variables for value in dimension.values}
+    split = party_split(held, axis=axis, parties=parties, datasets=sources)
+    listed = {*split.parties, *split.residuals}
+    totals = [ref for ref in held if ref not in listed]
+    kinds: Wire = {
+        "party": len(split.parties),
+        "total": len(totals),
+        "residual": len(split.residuals),
+    }
+    if totals:
+
+        def whole(ref: str) -> bool:
+            row = parties.get(ref)
+            return row is not None and any(row.marker_over(s) is not None for s in sources)
+
+        example = min(
+            totals,
+            key=lambda ref: (whole(ref), -held[ref], words.name(ref) or ref, ref),
+        )
+        kinds["example_total"] = words.ref(example, f"{path}.party_kinds.example_total")
+    return kinds
 
 
 def variable_counts(variables: VariableFacts, words: Words) -> Wire:

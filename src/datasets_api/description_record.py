@@ -102,7 +102,7 @@ from description.steps import (
 )
 from description.steps_text import bound_entities
 from description.stored import LONG_TEXT_MAX_LENGTH, TEXT_MAX_LENGTH, clipped
-from description.vocabulary import Vocabulary
+from description.vocabulary import MEASUREMENT_DENOMINATOR, Vocabulary
 from dfo_platform.cloud_logging import JSON_FIELDS_ATTR
 from dfo_platform.columns import PROVENANCE_COLUMN
 from dfo_platform.roles import FlowFamily, axis_for_role, declared_role_for
@@ -117,6 +117,7 @@ from materialise.statistics import (
     fold_series_figures,
     summarise_series,
 )
+from materialise.trace import stated_five_tuples
 
 logger = logging.getLogger(__name__)
 
@@ -1260,9 +1261,9 @@ def variable_facts(
     role the trace indicates the mint declared and the definition leaves open is a dimension whose
     values are unknown. A constraint's values count
     the variables with data that have each, or every resolved variable where the trace records
-    no observation counts. `dimensions`, role dimensions included, is `None` when the index
-    has none of the variables. A constraint dimension is `partial` when a variable with data
-    is missing from the index.
+    no observation counts. When the index has none of the variables, `dimensions` holds the
+    role dimensions alone, and is `None` when there are none. A constraint dimension is
+    `partial` when a variable with data is missing from the index.
     """
     identity = cast("Mapping[str, object]", definition["identity"])
     resolved = _resolved(trace)
@@ -1278,14 +1279,15 @@ def variable_facts(
     rows = [row for ref in counted if (row := code_index.statvar_by_dcid(ref)) is not None]
     declared = _declared_roles(trace, roles or ())
     fixed, open_slots = _bindings(identity, code_index, declared=declared)
-    dimensions = None
+    role_dims = (
+        role_dimensions(identity, roles)
+        if roles is not None
+        else _unread_role_dimensions(identity, declared)
+    )
+    dimensions = role_dims or None
     if any(code_index.statvar_by_dcid(ref) is not None for ref, _ in resolved):
         dimensions = [
-            *(
-                role_dimensions(identity, roles)
-                if roles is not None
-                else _unread_role_dimensions(identity, declared)
-            ),
+            *role_dims,
             *_dimensions(
                 rows,
                 open_slots=open_slots,
@@ -1294,11 +1296,19 @@ def variable_facts(
             ),
         ]
     shape = cast("Mapping[str, object]", identity.get("shape", {}))
+    denominator = bounded_text(_measurement_denominator(shape, trace))
     return VariableFacts(
         shape=[
-            FixedValue(property=prop, value=value)
-            for member, prop in _SHAPE_PROPERTIES.items()
-            if (value := bounded_text(shape.get(member))) is not None
+            *(
+                FixedValue(property=prop, value=value)
+                for member, prop in _SHAPE_PROPERTIES.items()
+                if (value := bounded_text(shape.get(member))) is not None
+            ),
+            *(
+                [FixedValue(property=MEASUREMENT_DENOMINATOR, value=denominator)]
+                if denominator is not None
+                else []
+            ),
         ],
         variable=bounded_text(resolved[0][0]) if len(resolved) == 1 else None,
         fixed=fixed,
@@ -1308,6 +1318,23 @@ def variable_facts(
         with_data=with_data,
         family=minted_flow_family(identity, trace, code_index=code_index),
     )
+
+
+def _measurement_denominator(
+    shape: Mapping[str, object], trace: Mapping[str, object]
+) -> str | None:
+    """The `measurementDenominator` the identity's shape names, else the one every variable
+    the trace resolved states (`materialise.trace.stated_five_tuples`), else `None`. A shape
+    whose denominator search left unresolved names none, and the trace's graph read of the
+    variable states it (`PerCapita` for base Data Commons' per capita GDP)."""
+    if isinstance(named := shape.get("measurement_denominator"), str):
+        return named
+    entries = cast("Sequence[Mapping[str, object]]", trace.get("resolved_stat_vars", ()))
+    stated = stated_five_tuples(entries)
+    if not entries or len(stated) < len(entries):
+        return None
+    denominators = {five_tuple.measurement_denominator for five_tuple in stated.values()}
+    return denominators.pop() if len(denominators) == 1 else None
 
 
 def minted_flow_family(

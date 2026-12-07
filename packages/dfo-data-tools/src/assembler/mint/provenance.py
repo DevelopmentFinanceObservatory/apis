@@ -277,7 +277,9 @@ def _named_items(counted: Mapping[str, object], field: _RefField) -> list[tuple[
 def _translate_warnings(
     warnings: Sequence[Mapping[str, object]], *, labels: Mapping[str, str]
 ) -> list[dict[str, object]]:
-    """Maps manifest warnings to the envelope's closed `{kind, detail}` vocabulary.
+    """Maps manifest warnings to the envelope's `{kind, code, detail}`: `kind` from the closed
+    vocabulary, and `code`, the manifest's own code, so a reader can choose by code which
+    warnings it shows.
 
     A warning's `detail` is its message, then, for each counted field it includes, the field's
     lead words and its refs' `labels`, the bare dcid where `labels` has none, each followed
@@ -304,7 +306,11 @@ def _translate_warnings(
             room = (_WARNING_DETAIL_MAX - len(detail)) // (len(present) - index)
             detail += _named_refs(field, names, count=cast(int, counted["count"]), budget=room)
         translated.append(
-            {"kind": _WARNING_KIND_BY_CODE[code], "detail": detail[:_WARNING_DETAIL_MAX]}
+            {
+                "kind": _WARNING_KIND_BY_CODE[code],
+                "code": code,
+                "detail": detail[:_WARNING_DETAIL_MAX],
+            }
         )
     return translated
 

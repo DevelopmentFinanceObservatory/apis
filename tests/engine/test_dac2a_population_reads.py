@@ -124,6 +124,9 @@ def test_a_resubmit_offers_the_population_total_in_place_of_the_spanning_one(
 
     totals = {w.params["total"] for w in part.warnings if w.code == "whole_total_available"}
     assert totals == {_DEVELOPING}
+    assert {w.message for w in part.warnings if w.code == "whole_total_available"} == {
+        'The source also publishes a total for developing countries, "developing countries (DAC)".'
+    }
 
 
 @pytest.mark.parametrize("destination", [_AGENCY, _ALL_RECIPIENTS])

@@ -34,8 +34,8 @@ from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+from code_index.party_kinds import party_split
 from code_index.shared import get_index
-from materialise.enrichment import party_split
 from search.engine.clients.graph import Facet
 from search.engine.retrieval.elected_dataset import provenance_axis
 from search.engine.retrieval.read_plan import (
@@ -133,7 +133,7 @@ def scope_members(plan: ReadPlan, form: CoverageForm) -> list[str]:
     served groups in dispatch order. An answer lists it as its scope (`ResolvedSpec.scope`),
     totals included. Coverage's open-role breadth dimension, the `role_scope_defaulted`
     warning and the role's `RoleAxisFact.member_count` count it without its totals
-    (`enrichment.party_split`), so the three agree."""
+    (`code_index.party_kinds.party_split`), so the three agree."""
     if isinstance(plan, BulkPlan):
         return sorted(plan.pair_members)
     if form.open_axis is not None:
@@ -151,7 +151,7 @@ def _open_role_dim(
     """The breadth dimension of an open `role`: how many of its `members` a frame minted
     `without_party_totals` contains on its axis (`series_coverage.coverage_types.
     COVERAGE_ROLE_AXES`), its parties and residual members together, and how many of them
-    are residual (`enrichment.party_split`), read in the datasets that publish `sv_dcids`,
+    are residual (`code_index.party_kinds.party_split`), read in the datasets that publish `sv_dcids`,
     as the role's axis fact and warning count them."""
     index = get_index()
     split = party_split(

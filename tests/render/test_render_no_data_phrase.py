@@ -39,8 +39,7 @@ from search.render.tokens import sentence_from_plan
         ),
         (
             "entity_ambiguous",
-            "An entity named in this query matches more than one entity in the graph. "
-            "Be more specific.",
+            "An entity named in this query matches more than one entity in the graph.",
         ),
         (
             "entity_role_not_admitted",
@@ -183,12 +182,12 @@ def test_no_data_phrase_variable_term_strips_surrounding_whitespace():
         (
             "entity_ambiguous",
             ["World Bank"],
-            '"World Bank" matches more than one entity in the graph. Be more specific.',
+            '"World Bank" matches more than one entity in the graph.',
         ),
         (
             "entity_ambiguous",
             ["World Bank", "IFC"],
-            '"World Bank" and "IFC" match more than one entity in the graph. Be more specific.',
+            '"World Bank" and "IFC" match more than one entity in the graph.',
         ),
         (
             "entity_role_not_admitted",
@@ -232,7 +231,7 @@ def test_no_data_phrase_entity_term_interpolates(reason, entity_terms, expected)
             ],
             '"World Bank" matches more than one entity: "International Bank for '
             'Reconstruction and Development" and "International Development '
-            'Association". Be more specific.',
+            'Association".',
         ),
     ],
 )

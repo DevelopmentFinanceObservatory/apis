@@ -57,7 +57,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final, Literal, Protocol, runtime_checkable
 
-from code_index.donor_classes import provenance_exclusions
+from code_index.donor_classes import private_donors_left_out, provenance_exclusions
 from datasets_api.codes_materialise import ExcludedByRegistry, UnSystemUnavailable
 from datasets_api.manifest_models import CountedRefsModel, WarningModel
 from datasets_api.warnings import DATASETS_WARNING_CATALOGUE
@@ -479,7 +479,8 @@ def official_donors_warnings(
     """`official_donors_read` where a request's provider side reads the official providers in place
     of a party it would otherwise read, since its variable counts official finance alone under
     the request's dataset's member provenances (`_left_out_donors`). The message counts the
-    private providers left out, totals aside. None where no request leaves one out."""
+    private providers left out, totals aside. None where no request leaves one out other than
+    a total."""
     left_out: set[str] = set()
     for request in requests:
         left_out.update(
@@ -492,14 +493,17 @@ def official_donors_warnings(
         for dcid in left_out
         if (party := code_index.parties.get(dcid)) is None or party.kind != "total"
     ]
-    _title, detail, severity = DATASETS_WARNING_CATALOGUE["official_donors_read"]
     count = len(members)
-    dropped = (
-        f" The rows of {count} private {'donor' if count == 1 else 'donors'} were left out."
-        if count
-        else ""
+    if not count:
+        return ()
+    _title, _detail, severity = DATASETS_WARNING_CATALOGUE["official_donors_read"]
+    return (
+        WarningModel(
+            code="official_donors_read",
+            severity=severity,
+            message=private_donors_left_out(count),
+        ),
     )
-    return (WarningModel(code="official_donors_read", severity=severity, message=detail + dropped),)
 
 
 def _left_out_donors(

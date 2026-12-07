@@ -93,6 +93,15 @@ SKILL_BODY_MAX_BYTES = 256 * 1024
 # This 128 MiB budget reserves an eighth for skill content.
 SKILLS_CORPUS_CONTENT_BUDGET_BYTES = 128 * 1024 * 1024
 
+# A graph read that raises is tried again up to twice inside the build, after 1 and then
+# 2 seconds, before the build counts it failed and leaves its skill unconfirmed. A build that
+# starts beside an instance's cold start loses reads to a graph answering in tens of
+# seconds; retrying in place keeps those builds from serving an index that may omit skills
+# until the next build. The bound adds at most 3 seconds to each distinct read that fails
+# for good.
+SKILLS_GRAPH_READ_ATTEMPTS = 3
+SKILLS_GRAPH_READ_RETRY_INITIAL_SECONDS = 1.0
+
 # A failed build, or a build with a failed graph read, retries after 2 seconds. Doors return
 # 503 while `SharedSkillsIndex.index` is `None`; once a generation binds, it keeps serving
 # through later failures.

@@ -36,14 +36,17 @@ from code_index.types import MeasureIndex, label_for_pairs
 from description.stored import DEFINITION_MAX_LENGTH, clipped
 from dfo_platform.roles import GENERIC_ROLE_WORDING, ROLE_WORDING, FlowFamily, RoleWording
 from unit_words.currency_nouns import CURRENCY_NOUNS, CURRENCY_SINGULAR_NOUNS
-from unit_words.unit_class import classify_unit
+from unit_words.unit_class import classify_unit, is_per_head_denominator
 
-COMPOSER_VERSION: Final = "8"
+COMPOSER_VERSION: Final = "9"
 """The version of how the composer phrases sentences from the same words. Raising it moves
 every `voc_` revision. An edit to the packaged word tables moves the revision on its own
 (`vocabulary_revision`)."""
 
 _PUBLISHERS_FILE: Final = "publishers.json"
+
+MEASUREMENT_DENOMINATOR: Final = "measurementDenominator"
+"""The shape property naming what a measure is divided by (`VariableFacts.shape`)."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -150,6 +153,11 @@ class Vocabulary:
         measure noun (`MeasureIndex.nouns`) over the shape and constraints ("external debt
         service"), as the Graph service names a variable's measure. Its definition is the
         matched label's or noun's.
+
+        A `measurementDenominator` in `shape` that the matched label or noun does not key on
+        divides the measure: a per-head one (`unit_words.unit_class.is_per_head_denominator`)
+        over anything but a count of persons, which is a share of the population, names it
+        "per capita" ("GDP per capita"); any other leaves the measure unnamed.
         """
         pairs = [
             (axis.axis, (shape if axis.kind == "shape" else constraints).get(axis.axis))
@@ -162,25 +170,37 @@ class Vocabulary:
             match = bound_code_label(
                 match, {prop: (value,) for prop, value in constraints.items()}, index=self.index
             )
-            return MeasureWords(
-                label=compose_measure_label(match, self.measure_index.values),
-                definition=_definition(match.definition),
-                stated=frozenset(
-                    axis.axis
-                    for axis in self.measure_index.axes
-                    if axis.kind == "constraint" and axis.axis in constraints
-                )
-                | {prop for prop, value in match.named_values if constraints.get(prop) == value},
+            return _divided(
+                MeasureWords(
+                    label=compose_measure_label(match, self.measure_index.values),
+                    definition=_definition(match.definition),
+                    stated=frozenset(
+                        axis.axis
+                        for axis in self.measure_index.axes
+                        if axis.kind == "constraint" and axis.axis in constraints
+                    )
+                    | {
+                        prop for prop, value in match.named_values if constraints.get(prop) == value
+                    },
+                ),
+                shape=shape,
+                divides=True,
             )
         noun = label_for_pairs([*shape.items(), *constraints.items()], self.measure_index.nouns)
         if noun is None:
             return None
-        return MeasureWords(
-            label=noun.label,
-            definition=_definition(noun.definition),
-            stated=frozenset(
-                prop for prop, value in constraints.items() if (prop, value) not in noun.uncovered
+        return _divided(
+            MeasureWords(
+                label=noun.label,
+                definition=_definition(noun.definition),
+                stated=frozenset(
+                    prop
+                    for prop, value in constraints.items()
+                    if (prop, value) not in noun.uncovered
+                ),
             ),
+            shape=shape,
+            divides=(MEASUREMENT_DENOMINATOR, shape.get(MEASUREMENT_DENOMINATOR)) in noun.uncovered,
         )
 
     def unit_noun(self, unit: str) -> str | None:
@@ -343,6 +363,30 @@ def build_vocabulary(
 def _word(text: str | None) -> str | None:
     """Clip `text` to the label length limit. Return `None` for empty or blank input."""
     return clipped(text) if text is not None and text.strip() else None
+
+
+def _divided(
+    words: MeasureWords, *, shape: Mapping[str, str], divides: bool
+) -> MeasureWords | None:
+    """`words` for a measure whose `shape` may name a `measurementDenominator`, which
+    `divides` it when the matched label leaves it unstated (`Vocabulary.measure`)."""
+    denominator = shape.get(MEASUREMENT_DENOMINATOR)
+    if denominator is None or not divides:
+        return words
+    counts_persons = (
+        shape.get("populationType") == "Person" and shape.get("measuredProperty") == "count"
+    )
+    if not is_per_head_denominator(denominator) or counts_persons:
+        return None
+    return MeasureWords(
+        label=f"{words.label} per capita",
+        stated=words.stated,
+        definition=_definition(
+            f"{words.definition} Per capita figures divide it by the population."
+            if words.definition is not None
+            else None
+        ),
+    )
 
 
 def _definition(text: str | None) -> str | None:

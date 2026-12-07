@@ -5,6 +5,7 @@ from __future__ import annotations
 import dataclasses
 import json
 import threading
+from typing import Any
 
 import pytest
 
@@ -764,7 +765,58 @@ def test_a_failing_chunk_leaves_its_skills_unknown_and_marks_the_index_incomplet
         ("skill_build_unconfirmed", "skill/skill-a")
     ]
     assert index.may_omit_published_skills is True
-    assert len(graph.arc_calls) == 2
+    # The failing chunk is tried three times before the build counts it failed.
+    assert [dcids for dcids, _ in graph.arc_calls].count(("skill/skill-a",)) == 3
+    assert [dcids for dcids, _ in graph.arc_calls].count(("skill/skill-b",)) == 1
+
+
+class _FailsFirstReads(FakeSkillsGraph):
+    """A `FakeSkillsGraph` whose first `failures` subject reads past the roster raise, as a
+    graph's reads do while an instance's cold start keeps it answering past its timeouts."""
+
+    def __init__(self, *, failures: int, **fake: Any) -> None:
+        super().__init__(**fake)
+        self._failures = failures
+        self._lock = threading.Lock()
+
+    def node_subjects_many(self, dcids, *, property, max_results):
+        with self._lock:
+            if property != "typeOf" and self._failures > 0:
+                self._failures -= 1
+                raise RuntimeError("simulated graph read timeout")
+        return super().node_subjects_many(dcids, property=property, max_results=max_results)
+
+
+@pytest.mark.parametrize(
+    ("failures", "waits", "failed_reads"),
+    [
+        pytest.param(0, [], 0, id="control-no-read-fails"),
+        pytest.param(2, [1.0, 2.0], 0, id="the-third-try-reads"),
+        pytest.param(3, [1.0, 2.0], 1, id="past-the-bound-the-read-fails"),
+    ],
+)
+def test_a_graph_read_that_raises_is_tried_again_before_the_build_counts_it_failed(
+    failures: int, waits: list[float], failed_reads: int
+):
+    """The skill's first read past the roster fails `failures` times, as reads do while the
+    graph warms up. Two tries more, after 1 and 2 seconds, serve a complete index with the
+    skill matchable; a third failure counts the read failed, leaves the skill unconfirmed and
+    marks the index incomplete."""
+    graph = _FailsFirstReads(
+        failures=failures,
+        subjects={**_roster("skill-a"), ("Person", "populationType"): ["sv-1"]},
+        arcs={"skill/skill-a": skill_node("skill-a") | {"skillAppliesTo": ("Person",)}},
+    )
+    slept: list[float] = []
+
+    index = build_index(graph=graph, sleep=slept.append)
+
+    assert slept == waits
+    assert (
+        index.failed_reads,
+        index.may_omit_published_skills,
+        index.skills["skill-a"].reach.excluded,
+    ) == (failed_reads, bool(failed_reads), bool(failed_reads))
 
 
 def test_every_chunk_failing_reraises_instead_of_returning_an_empty_catalogue(monkeypatch):

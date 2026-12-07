@@ -958,7 +958,7 @@ def test_a_side_names_the_entities_its_words_do_not_state(
 
 
 _NAME_BY_COMPOSER_VERSION = {
-    "8": "gross ODA disbursements (United Kingdom) per gross ODA disbursements (France)",
+    "9": "gross ODA disbursements (United Kingdom) per gross ODA disbursements (France)",
 }
 """The name each composer version gives a quotient whose step narrows its sides apart."""
 
