@@ -33,7 +33,7 @@ from dfo_data_tools.indexes.series_coverage.coverage_types import Role, SeriesSe
 from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
-from dfo_data_tools.indexes.statvar_members.enumerate import (
+from dfo_data_tools.indexes.statvar_members.member_groups import (
     DegenerateObservationProperties,
     MemberEnumerationTooLarge,
     MemberRoleDisagreement,

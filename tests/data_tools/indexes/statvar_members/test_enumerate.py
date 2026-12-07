@@ -7,19 +7,21 @@ import inspect
 import pytest
 
 from dfo_data_tools.indexes.statvar_members.enumerate import (
-    _EXTRA_CANDIDATE_PROBE_BUDGET,
     _REPROBE_BUDGET,
-    CANDIDATE_CAP,
-    Member,
-    MemberEnumerationTooLarge,
     MemberQueryUnanchored,
-    MemberRoleDisagreement,
-    MultiValuedConstraint,
-    NotAStatisticalVariable,
     SlotBinding,
     _Confirmer,
     enumerate_members,
     group_of_arcs,
+)
+from dfo_data_tools.indexes.statvar_members.member_groups import (
+    _EXTRA_CANDIDATE_PROBE_BUDGET,
+    CANDIDATE_CAP,
+    Member,
+    MemberEnumerationTooLarge,
+    MemberRoleDisagreement,
+    MultiValuedConstraint,
+    NotAStatisticalVariable,
 )
 from dfo_data_tools.indexes.statvar_members.types import UNRESOLVED_NODE, FiveTuple
 from tests.data_tools.indexes.statvar_members.conftest import (

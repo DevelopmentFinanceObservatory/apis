@@ -10,15 +10,17 @@ from types import SimpleNamespace
 
 import pytest
 
-import dfo_data_tools.indexes.statvar_members.enumerate as enumerate_module
+from dfo_data_tools.indexes.statvar_members import member_groups
 from dfo_data_tools.indexes.statvar_members.enumerate import (
+    SlotBinding,
+    enumerate_members,
+)
+from dfo_data_tools.indexes.statvar_members.member_groups import (
     CANDIDATE_CAP,
     MemberEnumerationTooLarge,
     MemberGroup,
     MemberReadDeadline,
     MultiValuedConstraint,
-    SlotBinding,
-    enumerate_members,
 )
 from dfo_data_tools.indexes.statvar_members.types import FiveTuple
 from tests.data_tools.indexes.statvar_members.conftest import FakeMemberArcReader, FakeSubjectPage
@@ -302,7 +304,7 @@ def test_a_conflict_leaves_a_full_read_past_its_deadline_to_the_deadline(
     monkeypatch: pytest.MonkeyPatch,
 ):
     clock = [10.0]
-    monkeypatch.setattr(enumerate_module, "time", SimpleNamespace(monotonic=lambda: clock[0]))
+    monkeypatch.setattr(member_groups, "time", SimpleNamespace(monotonic=lambda: clock[0]))
     arcs, _ = _page_with_a_conflict()
 
     with pytest.raises(MemberReadDeadline):
@@ -355,7 +357,7 @@ def test_a_read_past_the_deadline_refuses_with_the_window_it_was_reading(
     monkeypatch: pytest.MonkeyPatch, deadline: float, considered: int, cap: int
 ):
     clock = [10.0]
-    monkeypatch.setattr(enumerate_module, "time", SimpleNamespace(monotonic=lambda: clock[0]))
+    monkeypatch.setattr(member_groups, "time", SimpleNamespace(monotonic=lambda: clock[0]))
     reader = _StallingFullRead(_family("Count_Person_Age"), clock)
 
     with pytest.raises(MemberReadDeadline) as exc_info:
@@ -395,7 +397,7 @@ def test_the_full_read_runs_under_its_own_deadline(monkeypatch: pytest.MonkeyPat
     """The page reads under `deadline`, 50; the full read runs to 60 under
     `full_read_deadline`, 90, and settles."""
     clock = [10.0]
-    monkeypatch.setattr(enumerate_module, "time", SimpleNamespace(monotonic=lambda: clock[0]))
+    monkeypatch.setattr(member_groups, "time", SimpleNamespace(monotonic=lambda: clock[0]))
     reader = _SlowFullRead(_family("Count_Person_Age"), clock)
 
     group = enumerate_members(
@@ -414,7 +416,7 @@ def test_the_full_read_runs_under_its_own_deadline(monkeypatch: pytest.MonkeyPat
 
 def test_the_full_read_deadline_defaults_to_the_deadline(monkeypatch: pytest.MonkeyPatch):
     clock = [10.0]
-    monkeypatch.setattr(enumerate_module, "time", SimpleNamespace(monotonic=lambda: clock[0]))
+    monkeypatch.setattr(member_groups, "time", SimpleNamespace(monotonic=lambda: clock[0]))
     reader = _SlowFullRead(_family("Count_Person_Age"), clock)
 
     with pytest.raises(MemberReadDeadline) as exc_info:

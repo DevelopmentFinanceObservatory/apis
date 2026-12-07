@@ -37,7 +37,7 @@ from dfo_data_tools.indexes.origin_catalogue.tables.arc_tables import (
 )
 from dfo_data_tools.indexes.origin_catalogue.tables.schema import FAMILIES_FILE, WalkRequest
 from dfo_data_tools.indexes.origin_catalogue.tables.un_mirror import wire_arcs
-from dfo_data_tools.indexes.statvar_members.enumerate import CANDIDATE_CAP, _reverse_query
+from dfo_data_tools.indexes.statvar_members.member_groups import CANDIDATE_CAP, _reverse_query
 from dfo_data_tools.indexes.statvar_members.types import FiveTuple
 from tests.data_tools.indexes.origin_catalogue.support import (
     BUILT_AT,

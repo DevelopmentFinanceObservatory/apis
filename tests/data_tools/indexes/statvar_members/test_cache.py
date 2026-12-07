@@ -31,6 +31,9 @@ from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator, _weig
 from dfo_data_tools.indexes.statvar_members.digest import member_digest, member_family_of
 from dfo_data_tools.indexes.statvar_members.enumerate import (
     _REPROBE_BUDGET,
+    SlotBinding,
+)
+from dfo_data_tools.indexes.statvar_members.member_groups import (
     DEFAULT_MEMBER_CAP,
     DegenerateObservationProperties,
     MemberEnumerationTooLarge,
@@ -39,7 +42,6 @@ from dfo_data_tools.indexes.statvar_members.enumerate import (
     MemberRoleDisagreement,
     MultiValuedConstraint,
     NotAStatisticalVariable,
-    SlotBinding,
 )
 from dfo_data_tools.indexes.statvar_members.types import UNRESOLVED_NODE, FiveTuple
 from dfo_data_tools.platform.generation.config import (

@@ -15,10 +15,14 @@ from collections.abc import Callable, Collection
 import pytest
 
 from dfo_data_tools.indexes.statvar_members.enumerate import (
+    enumerate_members,
+)
+from dfo_data_tools.indexes.statvar_members.member_groups import (
     MemberRoleDisagreement,
+)
+from dfo_data_tools.indexes.statvar_members.role_elections import (
     RoleClassElection,
     elect_role_class,
-    enumerate_members,
 )
 from tests.data_tools.indexes.statvar_members.conftest import FakeMemberArcReader
 from tests.data_tools.indexes.statvar_members.role_grid import (

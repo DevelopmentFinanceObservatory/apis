@@ -45,7 +45,7 @@ from typing import Any
 
 import pytest
 
-import dfo_data_tools.indexes.statvar_members.enumerate as member_enumerate
+from dfo_data_tools.indexes.statvar_members import role_elections
 from dfo_data_tools.materialise.reads import default_presence, place_scope
 
 # One request's duration in loop seconds: a power of two, so sums of ticks are exact.
@@ -193,7 +193,7 @@ class VirtualRequests:
         free = frozenset(free)
         monkeypatch.setattr(default_presence, "_pool", self._executor_type()())
         monkeypatch.setattr(place_scope, "_check_pool", self._executor_type()())
-        monkeypatch.setattr(member_enumerate, "map_in_threads", self._map_in_threads)
+        monkeypatch.setattr(role_elections, "map_in_threads", self._map_in_threads)
         for owner in doubles:
             for name, method in list(vars(owner).items()):
                 if not name.startswith("_") and name not in free and inspect.isfunction(method):

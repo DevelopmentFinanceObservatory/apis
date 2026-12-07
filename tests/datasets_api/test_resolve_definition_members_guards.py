@@ -30,7 +30,7 @@ from dfo_data_tools.indexes.statvar_members.digest import (
     MemberFamily,
     member_digest,
 )
-from dfo_data_tools.indexes.statvar_members.enumerate import (
+from dfo_data_tools.indexes.statvar_members.member_groups import (
     CANDIDATE_CAP,
     MemberReadDeadline,
 )

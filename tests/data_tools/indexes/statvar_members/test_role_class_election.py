@@ -23,21 +23,26 @@ from collections.abc import Mapping
 import pytest
 
 import dfo_data_tools.indexes.statvar_members.enumerate as enumerate_module
+from dfo_data_tools.indexes.statvar_members import role_elections
 from dfo_data_tools.indexes.statvar_members.enumerate import (
     _ROLE_PROBE_BUDGET,
+    _Confirmer,
+    _settle_role_absence,
+    enumerate_members,
+)
+from dfo_data_tools.indexes.statvar_members.member_groups import (
     _SINGLE_READ_CONCURRENCY,
     CANDIDATE_CAP,
     Member,
     MemberRoleDisagreement,
-    _Confirmer,
-    _settle_role_absence,
     _SingleReads,
+)
+from dfo_data_tools.indexes.statvar_members.role_elections import (
     antichain_minimal_ids,
     covers_role_keys,
     elect_role_class,
     elect_role_class_of,
     electing_role_keys,
-    enumerate_members,
     role_class_facts,
 )
 from dfo_data_tools.indexes.statvar_members.types import (
@@ -623,7 +628,7 @@ def _undisplaced(
     order: list[str],
 ) -> tuple[str, ...]:
     """The ids of `order` the election's twin collapse keeps, in their order."""
-    displaced = enumerate_module._displaced(role_class_facts(constraints_by_id, roles_by_id), order)
+    displaced = role_elections._displaced(role_class_facts(constraints_by_id, roles_by_id), order)
     return tuple(item_id for item_id in order if item_id not in displaced)
 
 

@@ -7,10 +7,12 @@ import pytest
 import dfo_data_tools.indexes.statvar_members.enumerate as enumerate_module
 from dfo_data_tools.indexes.statvar_members.enumerate import (
     _REPROBE_BUDGET,
-    Member,
     _Confirmer,
     _reverify_antichain,
     enumerate_members,
+)
+from dfo_data_tools.indexes.statvar_members.member_groups import (
+    Member,
 )
 from dfo_data_tools.indexes.statvar_members.types import FiveTuple
 from tests.data_tools.indexes.statvar_members.conftest import (

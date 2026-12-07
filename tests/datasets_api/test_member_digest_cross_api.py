@@ -20,7 +20,7 @@ from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.views.members import FamilyQuery
 from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
 from dfo_data_tools.indexes.statvar_members.digest import member_digest
-from dfo_data_tools.indexes.statvar_members.enumerate import MemberGroup
+from dfo_data_tools.indexes.statvar_members.member_groups import MemberGroup
 from search.engine.retrieval.bound_values import StatedMembers, WalkedMembers, stated_members
 from search.models import BaseIdentity
 from tests.engine.test_crs_family_member_digest import _EXTRA_SV, _RECALLED_SV

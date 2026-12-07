@@ -114,20 +114,24 @@ from dfo_data_tools.indexes.statvar_members.digest import (
     member_family_of,
 )
 from dfo_data_tools.indexes.statvar_members.enumerate import (
+    group_of_arcs,
+)
+from dfo_data_tools.indexes.statvar_members.member_groups import (
     DegenerateObservationProperties as MemberDegenerateObservationProperties,
 )
-from dfo_data_tools.indexes.statvar_members.enumerate import (
+from dfo_data_tools.indexes.statvar_members.member_groups import (
     MemberEnumerationTooLarge,
     MemberRoleDisagreement,
     MultiValuedConstraint,
     NotAStatisticalVariable,
-    RoleClassElection,
-    elect_role_class,
-    group_of_arcs,
 )
 from dfo_data_tools.indexes.statvar_members.reverse import (
     MemberQueryUnanchored,
     SlotBinding,
+)
+from dfo_data_tools.indexes.statvar_members.role_elections import (
+    RoleClassElection,
+    elect_role_class,
 )
 from dfo_data_tools.indexes.statvar_members.types import FiveTuple as MemberFiveTuple
 from dfo_data_tools.platform.runtime.lru_memo import LruMemo
@@ -191,7 +195,7 @@ if TYPE_CHECKING:
     from dfo_data_tools.indexes.series_coverage.coverage_types import BoundRoles
     from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
     from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
-    from dfo_data_tools.indexes.statvar_members.enumerate import MemberGroup
+    from dfo_data_tools.indexes.statvar_members.member_groups import MemberGroup
     from dfo_data_tools.materialise.reads.graph import GraphReader
     from search.engine.bind import SlotBindingDraft
     from search.engine.clients.graph import EngineGraphClient
@@ -3226,7 +3230,7 @@ def query_members(shape: ShapeDraft, query: FamilyQuery) -> tuple[dict[str, Memb
 def _matches_query_slots(member: MemberFacts, slots: Mapping[str, SlotBinding]) -> bool:
     """Whether `member` is one the graph walk confirms for `slots`: every constraint it
     asserts has a slot key specifying an allowed value, and it asserts every bound slot
-    (`dfo_data_tools.indexes.statvar_members.enumerate._confirm_member`)."""
+    (`dfo_data_tools.indexes.statvar_members.role_elections._confirm_member`)."""
     asserted = asserted_constraint_properties(member)
     if asserted is None or not asserted <= slots.keys():
         return False

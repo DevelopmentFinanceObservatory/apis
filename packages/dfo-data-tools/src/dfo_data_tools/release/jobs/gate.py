@@ -43,12 +43,14 @@ from dfo_data_tools.indexes.entity_resolution.pack.entities import (
 from dfo_data_tools.indexes.entity_resolution.shared import PackRefused, check_pack
 from dfo_data_tools.indexes.origin_catalogue.build.arc_reads import DFO_VARIABLE_TYPE
 from dfo_data_tools.indexes.series_coverage.schema import VARIABLE_COLUMN
-from dfo_data_tools.indexes.statvar_members.enumerate import (
+from dfo_data_tools.indexes.statvar_members.member_groups import (
     DEFAULT_SUBJECT_CEILING,
-    five_tuple_arcs_match,
 )
 from dfo_data_tools.indexes.statvar_members.reverse import (
     five_tuple_reverse_filters,
+)
+from dfo_data_tools.indexes.statvar_members.role_elections import (
+    five_tuple_arcs_match,
 )
 from dfo_data_tools.indexes.statvar_members.types import (
     FiveTuple,

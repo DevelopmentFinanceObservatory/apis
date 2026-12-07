@@ -80,7 +80,7 @@ from dfo_data_tools.indexes.statvar_members.digest import (
     MemberFamily,
     member_family_of,
 )
-from dfo_data_tools.indexes.statvar_members.enumerate import (
+from dfo_data_tools.indexes.statvar_members.member_groups import (
     DegenerateObservationProperties,
     MemberEnumerationTooLarge,
     MemberRoleDisagreement,

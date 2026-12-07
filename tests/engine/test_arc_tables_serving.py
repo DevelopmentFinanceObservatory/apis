@@ -42,7 +42,7 @@ from dfo_data_tools.indexes.origin_catalogue.tables.un_mirror import (
     UnArc,
     UnVariable,
 )
-from dfo_data_tools.indexes.statvar_members.enumerate import MultiValuedConstraint
+from dfo_data_tools.indexes.statvar_members.member_groups import MultiValuedConstraint
 from dfo_data_tools.materialise.reads.place_scope import DefaultPlaceScope, DefaultPresence
 from dfo_data_tools.release.serving.service import Release, ReleaseService
 from scripts.stage_origin_catalogue_fixture import stage_fixture

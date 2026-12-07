@@ -14,7 +14,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from dfo_data_tools.indexes.code_index.views.members import SourceNotInFamily
-from dfo_data_tools.indexes.statvar_members.enumerate import (
+from dfo_data_tools.indexes.statvar_members.member_groups import (
     DEFAULT_MEMBER_CAP,
     MemberRoleDisagreement,
     MultiValuedConstraint,
