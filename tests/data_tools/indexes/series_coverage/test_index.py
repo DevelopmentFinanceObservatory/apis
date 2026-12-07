@@ -107,7 +107,7 @@ def test_excluded_rows_read_the_same_from_every_role_column_encoding(donors: str
     idx = CoverageIndex(
         table, {**_WINDOW_ROLE_NAMES, other: _WINDOW_ROLE_NAMES[_WINDOW_SV]}, horizon=horizon
     )
-    rows = idx._table.combine_chunks()
+    rows = idx._rows.table.combine_chunks()
     column = cast("pa.DictionaryArray", rows["donor"].chunk(0))
     if donors == "dictionary_with_null":
         first = rows["variable"].to_pylist().index(_WINDOW_SV)
@@ -1178,8 +1178,8 @@ _KEY_COLUMNS = ("variable", "facet_id", "donor", "recipient")
 
 def test_loaded_index_holds_key_columns_dictionary_encoded(index) -> None:
     for name in _KEY_COLUMNS:
-        assert pa.types.is_dictionary(index._table.schema.field(name).type), name
-        assert index._table[name].num_chunks == 1, name
+        assert pa.types.is_dictionary(index._rows.table.schema.field(name).type), name
+        assert index._rows.table[name].num_chunks == 1, name
 
 
 def test_plain_string_table_is_dictionary_encoded_and_answers_in_str() -> None:
@@ -1190,7 +1190,7 @@ def test_plain_string_table_is_dictionary_encoded_and_answers_in_str() -> None:
         ]
     )
     for name in _KEY_COLUMNS:
-        assert pa.types.is_dictionary(idx._table.schema.field(name).type), name
+        assert pa.types.is_dictionary(idx._rows.table.schema.field(name).type), name
     donors = idx.open_axis(variables=[_WINDOW_SV], axis="donor")
     assert donors == {FRA, DEU}
     assert all(type(donor) is str for donor in donors)
@@ -1207,7 +1207,7 @@ def test_multi_chunk_table_is_unified_into_one_chunk() -> None:
     chunked = pa.concat_tables([first, second])
     assert chunked["donor"].num_chunks == 2
     idx = CoverageIndex(chunked, _WINDOW_ROLE_NAMES, horizon=horizon)
-    assert idx._table["donor"].num_chunks == 1
+    assert idx._rows.table["donor"].num_chunks == 1
     pairs = idx.pair_rows(variables=[_WINDOW_SV]).pairs(variable=_WINDOW_SV, facet_id=_WINDOW_FACET)
     assert {(d, r) for d, r, _n_obs in pairs} == {(FRA, KEN), (DEU, ETH)}
 
@@ -1635,11 +1635,11 @@ def test_index_rows_are_grouped_by_sorted_variable_and_facet(
     for name in _KEY_COLUMNS:
         dictionary = cast(
             "list[str]",
-            cast("pa.DictionaryArray", idx._table[name].chunk(0)).dictionary.to_pylist(),
+            cast("pa.DictionaryArray", idx._rows.table[name].chunk(0)).dictionary.to_pylist(),
         )
         assert dictionary == sorted(dictionary), name
     keys = list(
-        zip(*(idx._table[name].to_pylist() for name in ("variable", "facet_id")), strict=True)
+        zip(*(idx._rows.table[name].to_pylist() for name in ("variable", "facet_id")), strict=True)
     )
     assert keys == sorted(keys)
     groups = idx.pair_rows(variables=list(_GROUPED_VARIABLES)).groups()
@@ -1691,7 +1691,7 @@ def test_dictionaries_repeating_a_value_answer_like_plain_strings(chunks: int) -
         assert idx.headline(variables=variables, bound=bound) == plain.headline(
             variables=variables, bound=bound
         )
-    assert idx._table.equals(plain._table)
+    assert idx._rows.table.equals(plain._rows.table)
 
 
 def test_repeated_series_key_across_repeated_dictionary_codes_is_refused() -> None:
@@ -2021,7 +2021,7 @@ def test_lookups_pass_only_the_requested_variables_rows_to_any_kernel(
     marked = largest.pop("flatnonzero", 0)
     assert max(largest.values()) <= len(variables) * _ONE_GROUP_SIZE, largest
     assert probed == idx.num_rows
-    assert marked == len(idx._variable_codes) < idx.num_rows
+    assert marked == len(idx._rows.variable_codes) < idx.num_rows
     assert decoded
     assert max(decoded) <= len(variables), decoded
 
