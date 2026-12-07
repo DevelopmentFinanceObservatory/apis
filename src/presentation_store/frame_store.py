@@ -213,11 +213,6 @@ from assembler.ports import (
     RollingAnchor,
     StructuralView,
 )
-from code_index.composites import provenance_datasets
-from code_index.labels import family_label
-from code_index.query import CodeIndex
-from code_index.shared import get_index, get_measure_index
-from code_index.types import MeasureIndex
 from dataset_store.clock import Clock, utc_now
 from dataset_store.snapshot import (
     ArtifactNotFound,
@@ -273,6 +268,11 @@ from description.world_bank import WORLD_BANK_NAMESPACE
 from dfo_data_tools.datacommons.graph.client import label_or_self_name
 from dfo_data_tools.datacommons.graph.read_tally import tallying_reads
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue, current_words_build
+from dfo_data_tools.indexes.code_index.model.composites import provenance_datasets
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
+from dfo_data_tools.indexes.code_index.model.types import MeasureIndex
+from dfo_data_tools.indexes.code_index.views.labels import family_label
 from dfo_data_tools.platform.generation.stamp import GenerationStamp
 from dfo_data_tools.platform.runtime.executor import submit_with_context
 from dfo_data_tools.platform.telemetry.timings import phase
@@ -2155,7 +2155,7 @@ class LiveFrameStore:
     ) -> tuple[Mapping[str, object], dict[str, SourceDocumentFacts], bool]:
         """`stored_manifest` with the citation of a derived frame's distinct `provenance` refs,
         in row order, a declared composite's cited by its component tables
-        (`code_index.composites.provenance_datasets`) as a version of it is, shaped as a dataset
+        (`dfo_data_tools.indexes.code_index.model.composites.provenance_datasets`) as a version of it is, shaped as a dataset
         version manifest's `citation`, each source with its documentation and the text written
         for the `retrieved` date; what each source's document says, and whether every read
         behind them completed. The line routes through the DFO as the steps its description

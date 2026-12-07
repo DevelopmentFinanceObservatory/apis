@@ -37,9 +37,9 @@ import rfc8785
 from pydantic import JsonValue
 
 import search.engine.config as config  # module-attribute access for runtime-resolved values
-from code_index.members import family_query_digest
 from dfo_data_tools.indexes.binding.read_identity import ReadIdentity, reader_identity
 from dfo_data_tools.indexes.binding.release import served_content_key
+from dfo_data_tools.indexes.code_index.views.members import family_query_digest
 from dfo_data_tools.platform.generation.protocol import GenerationProvider
 from dfo_data_tools.platform.generation.provider import UNKNOWN_GENERATION
 from dfo_data_tools.platform.single_flight_cache import AlreadyInFlight, SingleFlightCache

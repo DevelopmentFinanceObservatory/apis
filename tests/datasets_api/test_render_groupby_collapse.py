@@ -8,12 +8,17 @@ from __future__ import annotations
 import dfo_frame_grammar
 import pytest
 
-from code_index.query import CodeIndex
-from code_index.types import CodeRow, CodeSystemDeclaration, IndexStamp, StatVarRow
 from datasets_api.mint_models import GroupbyOptions, MintOptions
 from datasets_api.render import (
     _RenderReads,
     _reshape,
+)
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.model.types import (
+    CodeRow,
+    CodeSystemDeclaration,
+    IndexStamp,
+    StatVarRow,
 )
 from materialise.content_version import mint_version
 from materialise.enrichment import EnrichmentLookup

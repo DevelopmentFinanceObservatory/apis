@@ -29,7 +29,6 @@ from artifact_store import ArtifactLocation, ArtifactNotFoundError, ArtifactStor
 from artifact_store.errors import ArtifactWriteError
 from artifact_store.inventory import LiveArtifactInventory
 from artifact_store.store import StoredArtifact, Tier
-from code_index.shared import get_index
 from dataset_store import ConnectionPool, LiveDatasetStore
 from dataset_store.migrate import MIGRATIONS_DIR, apply_pending
 from dataset_store.snapshot import (
@@ -102,6 +101,7 @@ from datasets_api.versions import (
     SubjectHead,
     VersionRecord,
 )
+from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.statvar_members.digest import MemberFamily
 from dfo_data_tools.platform.wire.caller import Caller
 from materialise.trace import UNKNOWN_FAMILY, RecordedFamily, StatedFamily
@@ -113,7 +113,7 @@ from spec_registry import (
     SpecRegistryStoreError,
     recompute_identity,
 )
-from tests.code_index.aid_identity import (
+from tests.data_tools.indexes.code_index.aid_identity import (
     AID_TYPE,
     IMPUTED_PROVENANCE,
     imputed_education_aid_identity,

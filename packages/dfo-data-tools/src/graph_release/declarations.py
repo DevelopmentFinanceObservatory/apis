@@ -1,9 +1,9 @@
 """DFO's hand-written declarations, the one input of the DFO layer beside the platform parts.
 
 `Declarations` has what `graph_release.dfo` and `graph_release.platform` pass on: the
-code-index declarations `code_index.export` takes as arguments, the quantities and concepts
+code-index declarations `dfo_data_tools.indexes.code_index.exchange.export` takes as arguments, the quantities and concepts
 among them, `ROLE_AXES` and the authored rows. `declarations_json` serialises them with the
-tables read by `code_index.export`, `dfo_data_tools.datacommons.graph.visible_arcs` and `search.scope` from their
+tables read by `dfo_data_tools.indexes.code_index.exchange.export`, `dfo_data_tools.datacommons.graph.visible_arcs` and `search.scope` from their
 modules (the synonym tables, short names, composites, measure value texts, slot plain names, the
 scope conventions and `IMPORT_ADDED_CONSTRAINT_PROPERTIES`), so the declarations hash moves when
 any input of the DFO layer does.
@@ -26,15 +26,16 @@ from dataclasses import dataclass
 from types import ModuleType
 from typing import Final, cast
 
-from code_index import declarations as code_index_declarations
-from code_index import multilaterals, scope_conventions
-from code_index.declarations import (
+from dfo_data_tools.datacommons.graph.visible_arcs import IMPORT_ADDED_CONSTRAINT_PROPERTIES
+from dfo_data_tools.indexes.code_index.model import declarations as code_index_declarations
+from dfo_data_tools.indexes.code_index.model import multilaterals, scope_conventions
+from dfo_data_tools.indexes.code_index.model.declarations import (
     CodeSystemConfig,
     KindOverride,
     TotalGroup,
     WholePopulationTotal,
 )
-from code_index.types import (
+from dfo_data_tools.indexes.code_index.model.types import (
     BroadReading,
     CompositeDeclaration,
     Concept,
@@ -52,7 +53,6 @@ from code_index.types import (
     UnitPin,
     WholeTotalSet,
 )
-from dfo_data_tools.datacommons.graph.visible_arcs import IMPORT_ADDED_CONSTRAINT_PROPERTIES
 from dfo_data_tools.platform.vocabulary.roles import ROLE_AXES, RoleAxis
 from graph_release.authored import AUTHORED, Authored
 
@@ -264,7 +264,7 @@ def withhold_datasets(declarations: Declarations, names: Collection[str]) -> Dec
     withheld datasets alone goes and a scoped one loses them, as do a whole total's datasets,
     a whole total set naming a total that went, a source code unit and a partly stated value
     of a withheld dataset, a quantity's datasets, caveats and scopes (the quantity going when
-    fewer than two datasets remain, as `code_index.loader` serves it), and a concept's members
+    fewer than two datasets remain, as `dfo_data_tools.indexes.code_index.exchange.loader` serves it), and a concept's members
     binding a removed system and its `absent` entries naming one, and a member's codes that
     only a withheld dataset defines (`MemberCodes.dataset_codes`), the member going when a code
     system is left with no code and the concept when no member remains.
@@ -273,7 +273,7 @@ def withhold_datasets(declarations: Declarations, names: Collection[str]) -> Dec
 
     Raises `WithholdRefused` where a name matches no declared dataset, where it names a
     dataset that is not `opt_in`, so the core tables can never be withheld, where a declared
-    composite (`code_index.declarations.COMPOSITES`) reads a withheld dataset, since the
+    composite (`dfo_data_tools.indexes.code_index.model.declarations.COMPOSITES`) reads a withheld dataset, since the
     export and every serving process read the composites from their module, where a remaining
     dataset's invariants, a composite's component or a remaining code system's default names
     a removed code system, and where a remaining quantity scopes a dataset to a concept that

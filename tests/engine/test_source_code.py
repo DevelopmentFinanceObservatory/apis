@@ -16,13 +16,18 @@ from typing import Any, cast
 
 import pytest
 
-from code_index import shared as code_index_shared
-from code_index.query import CodeIndex, row_five_tuple
-from code_index.ratio_twins import ratio_twins
-from code_index.shared import get_index
-from code_index.types import IndexStamp, NationalCurrency, SourceCodeRow, StatVarRow
 from datasets_api.adapter import resolve_definition_members
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
+from dfo_data_tools.indexes.code_index.model import shared as code_index_shared
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex, row_five_tuple
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.code_index.model.types import (
+    IndexStamp,
+    NationalCurrency,
+    SourceCodeRow,
+    StatVarRow,
+)
+from dfo_data_tools.indexes.code_index.views.ratio_twins import ratio_twins
 from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
 from origin_catalogue.catalogue import ProvenanceRow, SourceRef
 from origin_catalogue.families import FamilyKey
@@ -93,7 +98,7 @@ from search.models import (
 )
 from search.models.identity import IdentityBindingSet
 from series_coverage.schema import FacetMetadata, RoleNames
-from tests.code_index.support import INDEX_FIXTURE, load_index
+from tests.data_tools.indexes.code_index.support import INDEX_FIXTURE, load_index
 from tests.datasets_api._graph_doubles import FakeMintGraphReader
 from tests.datasets_api._member_bounds import mint_bounds
 from tests.engine._binders import FakeAsk, RatingBinder
@@ -2088,7 +2093,7 @@ def _family_id(families: Mapping, row: StatVarRow | None) -> int | None:
 
 def test_every_code_over_role_twin_denominators_derives_one_shape(bind_catalogue):
     """Every source code of the packaged index whose StatVars are classes of one ratio
-    family (`code_index.ratio_twins`: IDS's currency and creditor-type shares of the PPG and
+    family (`dfo_data_tools.indexes.code_index.views.ratio_twins`: IDS's currency and creditor-type shares of the PPG and
     total debt stocks) derives one shape, as a stock code and its by-creditor StatVar do."""
     index = load_index(INDEX_FIXTURE)
     families = ratio_twins(index)
@@ -2298,7 +2303,7 @@ def _named(denominator: str) -> NamedDenominator:
 def test_a_named_denominator_holds_each_ratio_class_to_its_base(
     family, denominator, named, expected, bind_catalogue, monkeypatch
 ):
-    """DT.CUR.USDL.ZS's shares as one ratio family (`code_index.ratio_twins`) divide by one
+    """DT.CUR.USDL.ZS's shares as one ratio family (`dfo_data_tools.indexes.code_index.views.ratio_twins`) divide by one
     base, the PPG stock, so that stock named matches either class once the election resolves
     it (`bound_values.on_ratio_class`), and the by-creditor stock named refuses the
     aggregate share, matching only the shape still spanning both classes. An index holding
@@ -2390,7 +2395,7 @@ def test_a_ratio_code_refuses_a_by_creditor_base_its_roles_do_not_elect(
 
 
 # WEO files its GDP StatVar under two codes: NGDPD in US dollars and NGDP in each place's
-# national currency (`code_index.declarations.SOURCE_CODE_UNITS`). WEO publishes GDP in US
+# national currency (`dfo_data_tools.indexes.code_index.model.declarations.SOURCE_CODE_UNITS`). WEO publishes GDP in US
 # dollars everywhere and in national currency where it has one; the graph names Panama's
 # currency the balboa, which WEO does not publish, and no currency names World. Ghana's GDP
 # here is held only in cedis.

@@ -52,9 +52,9 @@ from typing import Any
 
 import pytest
 
-from code_index.shared import get_index
 from datasets_api.adapter import to_materialisation_request
 from datasets_api.shape import StatVarShape
+from dfo_data_tools.indexes.code_index.model.shared import get_index
 from materialise.errors import DefaultFacetUndefinedError, MaterialisationError
 from materialise.pipeline import MaterialisationRequest, materialise_preview
 from materialise.rate_tables import RateTableCache

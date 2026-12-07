@@ -13,10 +13,10 @@ from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import Literal, NamedTuple, Protocol
 
-from code_index.flow_family import flow_family
-from code_index.labels import PRICE_BASIS_AXIS
-from code_index.party_kinds import PartySplit, party_split
-from code_index.shared import get_index
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.code_index.views.flow_family import flow_family
+from dfo_data_tools.indexes.code_index.views.labels import PRICE_BASIS_AXIS
+from dfo_data_tools.indexes.code_index.views.party_kinds import PartySplit, party_split
 from dfo_data_tools.indexes.unit_words.currency_nouns import currency_noun
 from dfo_data_tools.indexes.unit_words.price_basis import (
     PriceBasis,
@@ -785,7 +785,7 @@ def _open_role_reading(
     """Return the text and entities naming an open role, or None when nothing is known.
 
     The scope's members on that axis split as the role axis fact splits them
-    (`code_index.party_kinds.party_split`, in ``datasets``, the provenances of the served statistical variables). A
+    (`dfo_data_tools.indexes.code_index.views.party_kinds.party_split`, in ``datasets``, the provenances of the served statistical variables). A
     scope of one member names that member, and one whose members leave one party beside
     its totals and residual members names that party, with its residual members after it
     ("Ethiopia and 2 unallocated amounts"), where the role's `RoleAxisFact`, when there is
@@ -846,7 +846,7 @@ def _scope_split(
     axis: RoleAxis, members: Sequence[ResolvedEntity], *, datasets: Collection[str]
 ) -> PartySplit:
     """The scope's `members` on `axis`, split as the role axis fact splits them
-    (`code_index.party_kinds.party_split`), in `datasets`, the provenances the answer serves."""
+    (`dfo_data_tools.indexes.code_index.views.party_kinds.party_split`), in `datasets`, the provenances the answer serves."""
     return party_split(
         [member.ref for member in members],
         axis=axis,

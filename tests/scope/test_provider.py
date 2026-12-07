@@ -19,8 +19,13 @@ from typing import cast
 
 import pytest
 
-from code_index.composites import DECLARED_COMPOSITES, CompositeNotServable, component_identities
-from code_index.scope_conventions import (
+from dfo_data_tools.indexes.binding.catalogue import bound_catalogue, scoped_reads
+from dfo_data_tools.indexes.code_index.model.composites import (
+    DECLARED_COMPOSITES,
+    CompositeNotServable,
+    component_identities,
+)
+from dfo_data_tools.indexes.code_index.model.scope_conventions import (
     BILATERAL_SOURCES,
     INCLUSIVE_SOURCES,
     OPTION_LABELS,
@@ -28,8 +33,7 @@ from code_index.scope_conventions import (
     PROVIDER_SCOPE_RULES,
     PUBLISHED_PROVIDER_SCOPES,
 )
-from code_index.shared import get_index, get_measure_index
-from dfo_data_tools.indexes.binding.catalogue import bound_catalogue, scoped_reads
+from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
 from search.engine import departures
 from search.engine.asked import excluded_datasets_of
 from search.engine.assemble import ScopeNotServedError, with_scope_choices
@@ -4393,7 +4397,7 @@ _UNCLASSIFIED = "DACRecipientOnNoSide"
 
 def test_a_dac2a_total_naming_a_destination_on_no_side_keeps_total_oda():
     """A donor's DAC2a rows at a destination `destination_side` cannot place leave the bilateral
-    population unavailable (`code_index.composites.population_check`): its members would
+    population unavailable (`dfo_data_tools.indexes.code_index.model.composites.population_check`): its members would
     leave the destination out without a word, and the mint refuses the composite. A fresh
     part keeps total ODA, and its bilateral option is not offered for that reason."""
     facts = _dac2a_facts(_ALL_YEARS, destinations=(_KEN, _UNCLASSIFIED))
@@ -4701,7 +4705,7 @@ def test_a_dac2a_answer_whose_provenance_set_names_a_composite_states_no_core_co
     monkeypatch,
 ):
     """A definition naming a composite in a provenance set cannot be read as a published
-    total (`code_index.composites.composite_ref` refuses it), so the core-contribution
+    total (`dfo_data_tools.indexes.code_index.model.composites.composite_ref` refuses it), so the core-contribution
     departure reads none rather than raising while the answer's departures are stated."""
     patch_coverage(
         monkeypatch,

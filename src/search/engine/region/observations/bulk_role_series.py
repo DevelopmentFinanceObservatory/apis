@@ -35,9 +35,9 @@ from dataclasses import dataclass, replace
 from functools import partial
 from typing import NamedTuple
 
-from code_index.shared import get_index
 from dfo_data_tools.datacommons.sdmx.errors import SdmxCapExceededError
 from dfo_data_tools.datacommons.sdmx.results import is_observed
+from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.source_facts.member_folds import status_of
 from materialise.facet_collapse import (
     CollapseCell,

@@ -23,11 +23,11 @@ from dataclasses import dataclass, replace
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from code_index.query import CodeIndex
-from code_index.shared import get_index, get_measure_index
-from code_index.tokens import word_tokens
-from code_index.types import CodeRow
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
+from dfo_data_tools.indexes.code_index.model.types import CodeRow
+from dfo_data_tools.indexes.code_index.tokens import word_tokens
 from entity_resolution.resolver import EntityResolver
 from entity_resolution.types import Resolution, Resolved
 from search.engine.clients.graph import (

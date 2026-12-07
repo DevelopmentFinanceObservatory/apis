@@ -15,9 +15,6 @@ import pyarrow.parquet as pq
 import pytest
 from pydantic import ValidationError
 
-from code_index.query import CodeIndex
-from code_index.shared import get_index
-from code_index.types import CodeSystemDeclaration, IndexStamp, StatVarRow
 from dataset_store.snapshot import ManifestFacts, StoredVersion
 from datasets_api.config import DatasetsBuildSettings
 from datasets_api.manifest import (
@@ -52,6 +49,13 @@ from dfo_data_tools.indexes.binding.catalogue import (
     bound_catalogue,
 )
 from dfo_data_tools.indexes.binding.release import current_release
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.code_index.model.types import (
+    CodeSystemDeclaration,
+    IndexStamp,
+    StatVarRow,
+)
 from dfo_data_tools.platform.vocabulary.roles import FlowFamily, role_wording
 from materialise.dependencies import Dependencies
 from materialise.enrichment import (
@@ -1366,7 +1370,7 @@ def _with_resolved_stat_var_a(result: MaterialisationResult) -> MaterialisationR
 def test_assemble_manifest_never_reads_the_process_singleton(monkeypatch):
     # A singleton lookup would fail this test.
     monkeypatch.setattr(
-        "code_index.shared.get_index",
+        "dfo_data_tools.indexes.code_index.model.shared.get_index",
         lambda: (_ for _ in ()).throw(AssertionError("must not read the process singleton")),
     )
     frame = _statistics_fixture_frame()

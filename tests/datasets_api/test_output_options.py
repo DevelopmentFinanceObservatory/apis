@@ -6,12 +6,12 @@ import functools
 
 import pytest
 
-from code_index.shared import get_index
 from datasets_api.capabilities import CapabilityFormat, build_capabilities
 from datasets_api.config import DatasetsBuildSettings
 from datasets_api.manifest import frame_code_systems
 from datasets_api.output_options import derive_output_options
 from dfo_data_tools.indexes.binding.release import current_release
+from dfo_data_tools.indexes.code_index.model.shared import get_index
 from materialise.profile import ColumnProfile, EnrichmentCoverage, OutputProfile, PivotFeasibility
 
 _CAPABILITY_VERSION = "cap-v1"

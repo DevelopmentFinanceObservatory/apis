@@ -3,7 +3,7 @@ shape the code index does not carry, the one shape whose slot taxonomy grounding
 (`promote_shape._reads_slot_taxonomy`).
 
 The recorded set is every declared composite's table identity and component identities,
-derived from one composite identity per declaration (`code_index.composites`), over a fixture
+derived from one composite identity per declaration (`dfo_data_tools.indexes.code_index.model.composites`), over a fixture
 graph holding every StatVar of the fixture code index. The OECD headline's identities post a
 `dacTypeOfFinance` slot their members do not declare, so they are the ones that reach the
 sample.
@@ -19,16 +19,16 @@ from typing import Any
 
 import pytest
 
-from code_index.composites import component_identities, table_identity
-from code_index.declarations import COMPOSITES
-from code_index.shared import get_index
+from dfo_data_tools.indexes.code_index.model.composites import component_identities, table_identity
+from dfo_data_tools.indexes.code_index.model.declarations import COMPOSITES
+from dfo_data_tools.indexes.code_index.model.shared import get_index
 from search.engine.config import settings
 from search.engine.region import promote_shape, resolve_spec_resubmit
 from search.engine.region.state import EngineOptions
 from search.engine.retrieval.bound_values import served_members
 from search.models import BaseIdentity, ResubmitIdentityPayload
 from series_coverage.schema import ABSENT_ENTITY, RoleNames
-from tests.code_index.aid_identity import education_aid_identity
+from tests.data_tools.indexes.code_index.aid_identity import education_aid_identity
 from tests.datasets_api._graph_doubles import FakeMintGraphReader
 from tests.engine._axis_doubles import AxisConfirmingGraphReader, axis_confirming_reader
 from tests.engine._base_identity import PERSON_COUNT_SHAPE, make_identity, subject_entity

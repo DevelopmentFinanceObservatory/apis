@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
-from code_index.declarations import DATASETS
+from dfo_data_tools.indexes.code_index.model.declarations import DATASETS
 from search.models import RESOLVE_RESPONSE_ADAPTER, SCHEMA_VERSION, ResolveRequest
 
 
 def _with_declared_datasets(request_schema: dict) -> dict:
-    """List the declared datasets (`code_index.declarations.DATASETS`), in rank order, as the
+    """List the declared datasets (`dfo_data_tools.indexes.code_index.model.declarations.DATASETS`), in rank order, as the
     values a parsed part's `provenance` takes: one `const` per dataset, titled with its label,
     described by its description and flagged with `x-opt-in`. The declarations are code, so
     the schema and the capability version that hashes it are fixed per process. Reading the

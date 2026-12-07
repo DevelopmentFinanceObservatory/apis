@@ -26,7 +26,7 @@ from google.api_core.exceptions import ServiceUnavailable
 from google.auth.exceptions import RefreshError
 from pydantic import ValidationError
 
-import code_index.export as code_index_export
+import dfo_data_tools.indexes.code_index.exchange.export as code_index_export
 from dfo_data_tools.datacommons.graph.client import SubjectPage
 from dfo_data_tools.datacommons.graph.errors import GraphReadError
 from dfo_data_tools.datacommons.sdmx.results import SdmxDataResult, SdmxObservation

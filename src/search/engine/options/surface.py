@@ -14,13 +14,13 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, cast
 
-from code_index.shared import get_index
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.indexes.binding.catalogue import (
     current_catalogue,
     recording_un_blocked_places,
     unit_lifted_reads,
 )
+from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.platform.runtime.build import build_commit
 from entity_resolution.shared import shared_membership_policy
 from materialise.enrichment import read_party_kinds

@@ -13,7 +13,7 @@ from dataclasses import replace
 import pytest
 import rfc8785
 
-from code_index.members import FamilyQuery
+from dfo_data_tools.indexes.code_index.views.members import FamilyQuery
 from dfo_data_tools.indexes.statvar_members.digest import MemberFamily
 from dfo_data_tools.indexes.statvar_members.enumerate import Member, MemberGroup
 from dfo_data_tools.indexes.statvar_members.types import FiveTuple
@@ -25,7 +25,7 @@ from search.engine.retrieval.bound_values import (
     walk_key,
 )
 from search.engine.spec_id import mint_identity
-from tests.code_index.aid_identity import education_aid_identity
+from tests.data_tools.indexes.code_index.aid_identity import education_aid_identity
 
 _FIVE_TUPLE = FiveTuple(population_type="Person", measured_property="count")
 _QUERY = FamilyQuery(_FIVE_TUPLE, slots={"gender": ("unbound",)}, source=None)

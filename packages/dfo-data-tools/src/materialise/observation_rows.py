@@ -11,7 +11,7 @@ later stage reads them as it reads SDMX rows, and the read fails as an SDMX
 read does.
 
 A row's `provenance` cell has its dataset's id from the read on
-(`code_index.shared.dataset_of`). A row of a declared dataset's member provenance has the
+(`dfo_data_tools.indexes.code_index.model.shared.dataset_of`). A row of a declared dataset's member provenance has the
 dataset's id and names the member in `reporting_organisation`, and a plain table's row has
 its provenance and names none.
 
@@ -29,8 +29,6 @@ from typing import Final, Literal
 
 import pyarrow as pa
 
-from code_index.donor_classes import excluded_rows
-from code_index.shared import dataset_of, get_index
 from dfo_data_tools.datacommons.graph.client import (
     Facet,
 )
@@ -57,6 +55,8 @@ from dfo_data_tools.datacommons.sdmx.results import (
     observation_columns,
     observation_schema,
 )
+from dfo_data_tools.indexes.code_index.model.shared import dataset_of, get_index
+from dfo_data_tools.indexes.code_index.views.donor_classes import excluded_rows
 from dfo_data_tools.platform.vocabulary.roles import axis_for_role
 from materialise.columnar import dataset_cells
 from materialise.errors import MaterialisationUsageError

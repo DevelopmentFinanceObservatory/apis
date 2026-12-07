@@ -1,5 +1,5 @@
 """A resubmit of an identity that binds measure axes serves the family a Datasets mint of it
-serves (`code_index.members.index_family`): members asserting a slot the identity omits stay
+serves (`dfo_data_tools.indexes.code_index.views.members.index_family`): members asserting a slot the identity omits stay
 out (conformance-search C184, conformance-datasets C157), and a measure axis bound to a set
 serves every value of the set.
 
@@ -12,9 +12,9 @@ from __future__ import annotations
 
 import dataclasses
 
-from code_index.members import index_family
-from code_index.query import CodeIndex
-from code_index.shared import get_index, get_measure_index
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
+from dfo_data_tools.indexes.code_index.views.members import index_family
 from search.engine.clients.graph import Facet
 from search.engine.region import resolve_spec_resubmit
 from search.engine.region.state import EngineOptions

@@ -7,12 +7,17 @@ from __future__ import annotations
 import pytest
 from dfo_frame_grammar import Frame
 
-from code_index.query import CodeIndex
-from code_index.types import CodeRow, CodeSystemDeclaration, IndexStamp, StatVarRow
 from datasets_api import render
 from datasets_api.mint_models import GroupbyOptions, MintOptions
 from datasets_api.move_facts import serving_facts_stamp
 from datasets_api.render import render_and_store
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.model.types import (
+    CodeRow,
+    CodeSystemDeclaration,
+    IndexStamp,
+    StatVarRow,
+)
 from materialise import groupby_codes
 from materialise.enrichment import EnrichmentLookup
 from materialise.errors import OverCeilingError

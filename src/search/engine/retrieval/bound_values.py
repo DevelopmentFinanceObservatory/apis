@@ -1,9 +1,9 @@
 """Shared bound-value and measure-family logic for Search resolvers.
 
-Every election reads a `code_index.members.FamilyQuery`: `identity_query` builds
+Every election reads a `dfo_data_tools.indexes.code_index.views.members.FamilyQuery`: `identity_query` builds
 it from an identity, as the Datasets mint does, and `shape_query` from a shape and
 its bound values. `shape_member_facts` resolves a query through
-`code_index.members.index_family`, the function the mint resolves through, and
+`dfo_data_tools.indexes.code_index.views.members.index_family`, the function the mint resolves through, and
 reads recall arcs only for a population the index does not decide.
 `five_tuple_member_facts` reads the index rows of a shape's five-tuple that the datasets
 its part may answer from publish (`shape_for_part`), for slot keys and taxonomy values.
@@ -45,9 +45,35 @@ from dataclasses import dataclass, field, replace
 from enum import StrEnum
 from typing import TYPE_CHECKING, Literal, NamedTuple, cast
 
-from code_index.composites import PopulationUnavailable, table_identity
-from code_index.labels import PRICE_BASIS_AXIS, is_price_basis, rows_held_codes
-from code_index.members import (
+from dfo_data_tools.datacommons.graph.client import parse_arcs
+from dfo_data_tools.datacommons.graph.errors import GraphDeadlineExceededError, GraphReadError
+from dfo_data_tools.indexes.binding.catalogue import current_catalogue, current_source_scope
+from dfo_data_tools.indexes.binding.release import served_content_key
+from dfo_data_tools.indexes.code_index.model.composites import PopulationUnavailable, table_identity
+from dfo_data_tools.indexes.code_index.model.query import IndexFamily, row_five_tuple
+from dfo_data_tools.indexes.code_index.model.scope_conventions import (
+    BASIS_MEASURES,
+    NETTING_BASIS_SLOT,
+    BasisMeasure,
+)
+from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index, per_index
+from dfo_data_tools.indexes.code_index.model.types import (
+    Bound,
+    BoundSet,
+    DatasetDeclaration,
+    MeasureAxis,
+    MeasurePartitionLabel,
+    PartitionLabelMatch,
+    PropertyBinding,
+    label_for_pairs,
+    summable_axes,
+)
+from dfo_data_tools.indexes.code_index.views.labels import (
+    PRICE_BASIS_AXIS,
+    is_price_basis,
+    rows_held_codes,
+)
+from dfo_data_tools.indexes.code_index.views.members import (
     DatasetFamily,
     DatasetScope,
     FamilyQuery,
@@ -76,25 +102,7 @@ from code_index.members import (
     reports_overlapping_accounts,
     shared_pins,
 )
-from code_index.query import IndexFamily, row_five_tuple
-from code_index.ratio_twins import RatioClass, RatioTwins, ratio_twins
-from code_index.scope_conventions import BASIS_MEASURES, NETTING_BASIS_SLOT, BasisMeasure
-from code_index.shared import get_index, get_measure_index, per_index
-from code_index.types import (
-    Bound,
-    BoundSet,
-    DatasetDeclaration,
-    MeasureAxis,
-    MeasurePartitionLabel,
-    PartitionLabelMatch,
-    PropertyBinding,
-    label_for_pairs,
-    summable_axes,
-)
-from dfo_data_tools.datacommons.graph.client import parse_arcs
-from dfo_data_tools.datacommons.graph.errors import GraphDeadlineExceededError, GraphReadError
-from dfo_data_tools.indexes.binding.catalogue import current_catalogue, current_source_scope
-from dfo_data_tools.indexes.binding.release import served_content_key
+from dfo_data_tools.indexes.code_index.views.ratio_twins import RatioClass, RatioTwins, ratio_twins
 from dfo_data_tools.indexes.statvar_members.cache import (
     shared_enumerator,
 )
@@ -176,8 +184,8 @@ from search.models import (
 )
 
 if TYPE_CHECKING:
-    from code_index.query import CodeIndex
-    from code_index.types import MeasureIndex, StatVarRow
+    from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+    from dfo_data_tools.indexes.code_index.model.types import MeasureIndex, StatVarRow
     from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
     from dfo_data_tools.indexes.statvar_members.enumerate import MemberGroup
     from materialise.graph import GraphReader
@@ -209,7 +217,7 @@ def _index_five_tuples(index: CodeIndex) -> frozenset[FiveTuple]:
 
 
 # Cache each family the index resolves, by index object id, with the same finaliser, and
-# by the slots that decide it (`code_index.members.deciding_query`), so unbound slots no
+# by the slots that decide it (`dfo_data_tools.indexes.code_index.views.members.deciding_query`), so unbound slots no
 # row declares share one entry. One answer resolves its family as it is materialised,
 # counted, and finalised, and each resolution scans every index row. An election that
 # refuses raises each time, as its outcome is not kept. Oldest entries go first once the
@@ -243,7 +251,7 @@ def _family_rows(family: DatasetFamily | None) -> int:
 
 
 def _resolved_family(index: CodeIndex, query: FamilyQuery) -> DatasetFamily | None:
-    """`code_index.members.index_family` for `query`, read once per index."""
+    """`dfo_data_tools.indexes.code_index.views.members.index_family` for `query`, read once per index."""
     key = id(index)
     deciding = deciding_query(index, query)
     query_key = family_query_digest(deciding)
@@ -312,7 +320,7 @@ def label_for_partition(
     partition: MeasurePartition, labels: Sequence[MeasurePartitionLabel]
 ) -> PartitionLabelMatch | None:
     """Match authored labels to `partition.values` by subset containment, with the codes its
-    members declare (`code_index.labels.rows_held_codes`) where the index includes every member.
+    members declare (`dfo_data_tools.indexes.code_index.views.labels.rows_held_codes`) where the index includes every member.
 
     The largest match wins. A tie raises `ValueError`.
     """
@@ -340,7 +348,7 @@ _held_codes_memo = _new_held_codes_memo()
 
 def _members_held_codes(index: CodeIndex, members: tuple[str, ...]) -> frozenset[tuple[str, str]]:
     """The codes inferred from constraints shared across `members`
-    (`code_index.labels.rows_held_codes`). If `index` lacks any member, return an empty set.
+    (`dfo_data_tools.indexes.code_index.views.labels.rows_held_codes`). If `index` lacks any member, return an empty set.
     Cache by member set and index."""
     memo = _held_codes_memo(index)
     if (found := memo.get(members)) is not None:
@@ -896,7 +904,7 @@ def _measure_family_rows(
     (`shape.declares_shape_roles`). An empty row declaration means
     `observationAbout`. Shapes without declared roles skip this check.
 
-    The rows are one dataset's: `code_index.members.elect_dataset` applies the election
+    The rows are one dataset's: `dfo_data_tools.indexes.code_index.views.members.elect_dataset` applies the election
     the mint applies, over every property `query` binds, measure axes included, and the
     dataset it names, on each five-tuple apart, as the mint elects the family of an
     identity on that five-tuple: the role class one five-tuple's rows elect does not narrow
@@ -1808,7 +1816,7 @@ def slot_expansions(bindings: Sequence[SlotBindingDraft]) -> dict[str, Expansion
     property_dcid.
 
     Reads the same process-wide code index ``bound_values_from_bindings``
-    itself reads (``code_index.shared.get_index``), so the two can never
+    itself reads (``dfo_data_tools.indexes.code_index.model.shared.get_index``), so the two can never
     disagree about what was added. Omit a property from the result when
     ``Expansion.added`` would be empty, as with a flat code
     system (crsTypeOfFlow), a property this index has no code row for at
@@ -1837,7 +1845,7 @@ def slot_expansions(bindings: Sequence[SlotBindingDraft]) -> dict[str, Expansion
 def _identity_document(identity: BaseIdentity) -> Mapping[str, object]:
     """Return `identity` as the document a reader of one table's family reads: the document
     the Datasets mint reads, or for a composite the identity its option was set on
-    (`code_index.composites.table_identity`). Refuses a composite whose population is
+    (`dfo_data_tools.indexes.code_index.model.composites.table_identity`). Refuses a composite whose population is
     unavailable as Search's doors refuse it (`identity_edit.population_refusal`)."""
     document = identity.model_dump(mode="json", exclude_none=True)
     try:
@@ -1849,7 +1857,7 @@ def _identity_document(identity: BaseIdentity) -> Mapping[str, object]:
 def identity_query(identity: BaseIdentity) -> FamilyQuery:
     """Return the `FamilyQuery` of a described `identity`.
 
-    The reader is the Datasets mint's, `code_index.members.identity_family_query`, over the
+    The reader is the Datasets mint's, `dfo_data_tools.indexes.code_index.views.members.identity_family_query`, over the
     document the mint reads: the identity's five-tuple, its slots widened to their
     descendants, and the dataset its provenance facet names. A composite reads the family of
     the identity its option was set on (`_identity_document`).
@@ -1874,8 +1882,8 @@ def part_source(
     The part is served from one of its tables: the dataset the shape names
     (`ShapeDraft.named_dataset`), else the one elected among the tables a part naming none
     may answer the shape from (`part_datasets`), by the election every door runs
-    (`code_index.members.family_among`). That table's naming identity must resolve rows in
-    the index (`code_index.members.index_family`), which is what naming it does at the
+    (`dfo_data_tools.indexes.code_index.views.members.family_among`). That table's naming identity must resolve rows in
+    the index (`dfo_data_tools.indexes.code_index.views.members.index_family`), which is what naming it does at the
     mint. The identity Search mints names only the open roles the elected members serve
     (`DatasetFamily.role_keys` of that election), so the naming identity is read under
     those: a table whose rows tie under the open keys the part asks, and serve under the
@@ -1944,7 +1952,7 @@ def part_source(
 
 def _named_family(index: CodeIndex, query: FamilyQuery) -> DatasetFamily | None:
     """The family the index resolves for `query`, which names a dataset
-    (`code_index.members.index_family`), or `None` where the election refuses the dataset
+    (`dfo_data_tools.indexes.code_index.views.members.index_family`), or `None` where the election refuses the dataset
     as outside the family the query's slot keys select."""
     try:
         return _resolved_family(index, query)
@@ -2062,7 +2070,7 @@ def index_decides_membership(identity: BaseIdentity) -> bool:
 
     The test is the Datasets mint's: a described identity whose deciding slot keys cover
     every constraint property of at least one index row of its five-tuple
-    (`code_index.members.index_decides`). A pinned identity names its one `StatVar` and
+    (`dfo_data_tools.indexes.code_index.views.members.index_decides`). A pinned identity names its one `StatVar` and
     reads no index row.
     """
     if identity.shape.kind == "stat_var":
@@ -2073,7 +2081,7 @@ def index_decides_membership(identity: BaseIdentity) -> bool:
 def _identity_family(identity: BaseIdentity) -> DatasetFamily | None:
     """The family the code index resolves for `identity`, or None.
 
-    The resolution is the Datasets mint's, `code_index.members.index_family`, over the
+    The resolution is the Datasets mint's, `dfo_data_tools.indexes.code_index.views.members.index_family`, over the
     identity's `identity_query`. None for a pinned identity, when the index does not decide
     the identity's membership, and when the election refuses.
     """
@@ -2130,7 +2138,7 @@ def served_members(identity: BaseIdentity) -> frozenset[str] | None:
 
     An identity the index decides serves the antichain-minimal rows of the family the index
     resolves (`_index_served_rows`). Any other serves the members the index's listed rows
-    elect (`code_index.members.listed_group`), the antichain-minimal members the graph walk
+    elect (`dfo_data_tools.indexes.code_index.views.members.listed_group`), the antichain-minimal members the graph walk
     would elect. `None` for a pinned identity, for one the graph walk decides, and wherever the mint refuses:
     a provenance outside the five-tuple's publishers (`SourceNotInFamily`), a tied or empty
     family, an `observationAbout` member, an empty or truncated group, or candidates the
@@ -2178,7 +2186,7 @@ def elects_within(identity: BaseIdentity, dcids: Collection[str]) -> bool:
 
 def refuse_source_outside_family(identity: BaseIdentity, *, pointer: str) -> None:
     """Refuse `facet_not_available` when `identity` names a dataset that does not publish
-    its five-tuple while another dataset does (`code_index.members.index_family`), whatever
+    its five-tuple while another dataset does (`dfo_data_tools.indexes.code_index.views.members.index_family`), whatever
     slots it declares, as the Datasets mint refuses it. The resubmit and the options door
     read a posted identity through it. `pointer` is the door's path to the identity's
     provenance facet."""
@@ -2353,7 +2361,7 @@ def part_datasets(
 ) -> tuple[str, ...]:
     """The datasets a part under the source scope `scope`, `None` for none, may answer
     `shape` from, in serving order: the datasets publishing the shape
-    (`_publishing_datasets`) that `code_index.members.eligible_among` keeps, so the family
+    (`_publishing_datasets`) that `dfo_data_tools.indexes.code_index.views.members.eligible_among` keeps, so the family
     is not selected again by the shape's slot keys. Shape candidacy stamps them on the
     shape (`ShapeDraft.datasets`)."""
     index = index or get_index()
@@ -2635,10 +2643,10 @@ def apply_slot_summability(
     yields a complete aggregate for the family `identity` denotes.
 
     True for a slot whose property is a declared-summable code system
-    (``code_index.types.summable_axes``, the axes the datasets door's ``groupby``
+    (``dfo_data_tools.indexes.code_index.model.types.summable_axes``, the axes the datasets door's ``groupby``
     collapses), when the dataset elected for the family (``identity_dataset``) reads an
     absent observation as zero over the answer's `years`
-    (``code_index.members.absence_reads_zero_over``, the reading the mint's sum applies to a
+    (``dfo_data_tools.indexes.code_index.views.members.absence_reads_zero_over``, the reading the mint's sum applies to a
     member with no rows). A dataset declaring ``members_report_overlapping_accounts`` reads
     zero there only when each admitted member provenance has an observation in every one
     of `years` (``CoverageIndex.provenance_years``). The members judged are those
@@ -2758,7 +2766,7 @@ def serving_member_rows(
     shape: ShapeDraft, index: CodeIndex, query: FamilyQuery
 ) -> tuple[tuple[str, ...] | None, tuple[StatVarRow, ...]]:
     """The datasets that serve `shape` under `query` and their rows of its five-tuple:
-    the dataset of the family the index elects for `query` (`code_index.members
+    the dataset of the family the index elects for `query` (`dfo_data_tools.indexes.code_index.views.members
     .index_family`, as `shape_member_facts` reads the answer's members), when it is one
     stamped on the shape. A shape stamped with one dataset is served by it, and an
     unstamped shape, or one whose query elects no stamped dataset, by every dataset its
@@ -2865,7 +2873,7 @@ def shape_member_facts(
     those alone. Returns (member_facts_by_sv, index_sourced).
 
     `query` is the shape's `shape_query` or an identity's `identity_query`. The family is
-    `code_index.members.index_family`'s, the function the Datasets mint resolves an
+    `dfo_data_tools.indexes.code_index.views.members.index_family`'s, the function the Datasets mint resolves an
     identity through, so both read the same rows for the same query: one dataset's rows,
     the dataset the query's five-tuple belongs to.
 
@@ -2875,7 +2883,7 @@ def shape_member_facts(
     (`_exact_member_facts`), as the same member includes it on a first answer.
 
     For a recall sample the index answers whenever it decides the query's membership
-    (`code_index.members.index_decides`). A query whose values match no row, and
+    (`dfo_data_tools.indexes.code_index.views.members.index_decides`). A query whose values match no row, and
     one whose election refuses (the named dataset publishes no matching row), return an
     empty population with `index_sourced=True`: the mint refuses the same identity, so no
     recall member stands in for the family.
@@ -3191,7 +3199,7 @@ def index_open_role_keys(query: FamilyQuery) -> frozenset[str] | None:
     resolves none.
 
     Asked again with these open keys alone, the index elects the same dataset, rows, keys
-    and tie (`code_index.members.elect_dataset`). A different subset of the requested open
+    and tie (`dfo_data_tools.indexes.code_index.views.members.elect_dataset`). A different subset of the requested open
     keys can elect another dataset, for example when three datasets compete."""
     family = _resolved_family(get_index(), query)
     if family is None:
@@ -3404,7 +3412,7 @@ class RoleClassWalks:
     (`statvar_members.shared_enumerator` unless `enumerator` is given), to learn the
     members an identity the code index does not decide resolves to, which recalled
     members cannot settle. A family including a row the index lists outside its code systems
-    (`code_index.members.listed_group`) is elected from the index, as the mint elects it,
+    (`dfo_data_tools.indexes.code_index.views.members.listed_group`) is elected from the index, as the mint elects it,
     and reads no graph. Reuse the walk for the same query across a request's elected
     shape, passes and alternates.
 
@@ -4033,7 +4041,7 @@ def _elected_ratio_class(shape: ShapeDraft, query: FamilyQuery) -> RatioClass:
 
     The role-class election (`_recall_role_election`) runs over every index row of the
     family's classes (`RatioClass.rows`), the rows the listed election
-    (`code_index.members.listed_group`) elects from once the shape is resolved, so the
+    (`dfo_data_tools.indexes.code_index.views.members.listed_group`) elects from once the shape is resolved, so the
     class follows from the query and the release alone. The elected role set names its
     class (`RatioTwins.class_of`). When the election decides nothing, the class is
     `_unelected_ratio_class`'s. An exact shape (`ShapeDraft.sv_arc_facts_complete`) and a
@@ -4157,7 +4165,7 @@ def shape_pins(shape: ShapeDraft, index: CodeIndex | None = None) -> Mapping[str
 
 def shape_invariants(shape: ShapeDraft, index: CodeIndex | None = None) -> Mapping[str, str]:
     """The invariants the dataset `shape`'s part names declares (`ShapeDraft.named_dataset`),
-    mapped to their values, as `code_index.members.elected_invariants` reads them. A part
+    mapped to their values, as `dfo_data_tools.indexes.code_index.views.members.elected_invariants` reads them. A part
     that names no dataset implies none. The query declares the shape's what and how slot
     keys unbound, as `shape_query` does."""
     query = replace(shape_query(shape, (), ()), source=shape.named_dataset)
@@ -4165,7 +4173,7 @@ def shape_invariants(shape: ShapeDraft, index: CodeIndex | None = None) -> Mappi
 
 
 def canonicalise_identity(identity: BaseIdentity) -> BaseIdentity:
-    """`identity` in its canonical form (`code_index.members.canonical_identity`): each slot
+    """`identity` in its canonical form (`dfo_data_tools.indexes.code_index.views.members.canonical_identity`): each slot
     an invariant of the dataset the identity names fixes binds the invariant's value, and an
     identity that names no dataset keeps its bindings. Every Search door that reads a posted
     identity reads it through this function, so an identity naming a dataset posted with an
@@ -4298,7 +4306,7 @@ def canonical_pin_bindings(
     shape: ShapeDraft, bindings: Sequence[SlotBindingDraft], role_keys: RoleKeys
 ) -> list[SlotBindingDraft]:
     """`bindings` in the canonical form of the identity minted from them
-    (`code_index.members.invariant_bindings`): each invariant slot of the dataset the part
+    (`dfo_data_tools.indexes.code_index.views.members.invariant_bindings`): each invariant slot of the dataset the part
     names that `bindings` leave unbound, or draw no draft for, bound to its value as a
     `sole_option` draft. The query is the `shape_query` of `shape`, `bindings` and
     `role_keys`, which names the dataset the source binding names, as the identity minted
@@ -4353,7 +4361,7 @@ def member_family(
     `constraint_properties` select (`CodeIndex.family_of`) when they have every constraint
     property of one of its rows (`IndexFamily.covers`). That is the condition under which
     the Datasets mint resolves an identity with those slot keys through the index
-    (`code_index.members.index_covers_slot_keys`). A debt variable beside CRS flows lists
+    (`dfo_data_tools.indexes.code_index.views.members.index_covers_slot_keys`). A debt variable beside CRS flows lists
     none of the `crs*` properties every CRS row includes, so the graph walk decides its
     family."""
     index = index or get_index()
@@ -4390,7 +4398,7 @@ def five_tuple_families(
 
 
 def ratio_twins_of(five_tuple: FiveTuple, index: CodeIndex | None = None) -> RatioTwins | None:
-    """The ratio family (`code_index.ratio_twins.RatioTwins`) one of whose role classes is
+    """The ratio family (`dfo_data_tools.indexes.code_index.views.ratio_twins.RatioTwins`) one of whose role classes is
     `five_tuple`, or None. The ratio's aggregate and its by-creditor twin, which divides by
     the by-creditor stock, are two classes of one family."""
     return ratio_twins(index or get_index()).get(_member_five_tuple(five_tuple))
@@ -4399,7 +4407,7 @@ def ratio_twins_of(five_tuple: FiveTuple, index: CodeIndex | None = None) -> Rat
 def prepare_index_views() -> None:
     """Loads the release's code index and measure index and builds the views of the index
     that search reads on every resolve: its five-tuples (`index_carries_five_tuple`), its
-    ratio families (`ratio_twins_of`) and the member views (`code_index.members.prepare_member_views`). Each is otherwise built
+    ratio families (`ratio_twins_of`) and the member views (`dfo_data_tools.indexes.code_index.views.members.prepare_member_views`). Each is otherwise built
     by the first request that reads it, about 135 ms on the dev release's code index."""
     index = get_index()
     get_measure_index()

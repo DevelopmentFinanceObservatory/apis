@@ -14,7 +14,6 @@ import pytest
 from fastapi.testclient import TestClient
 
 from artifact_store import ArtifactStore
-from code_index.shared import get_index
 from dataset_store.snapshot import LiveSnapshotReader
 from datasets_api.config import DatasetsBuildSettings
 from datasets_api.doors.meta import _resolve_operation
@@ -40,6 +39,7 @@ from datasets_api.version import DATASETS_CAPABILITY_VERSION
 from datasets_api.versions import NullVersionRecordWriter
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
+from dfo_data_tools.indexes.code_index.model.shared import get_index
 from materialise.graph import GraphReader
 from materialise.trace import UNKNOWN_FAMILY
 from origin_catalogue.catalogue import Catalogue

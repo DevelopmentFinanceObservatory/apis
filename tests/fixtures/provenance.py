@@ -5,9 +5,9 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from functools import cache
 
-from code_index.query import CodeIndex
-from code_index.shared import get_index
 from dfo_data_tools.datacommons.graph.client import ArcTarget
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.model.shared import get_index
 
 
 @cache

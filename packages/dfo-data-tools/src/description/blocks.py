@@ -19,8 +19,6 @@ from dfo_descriptions import description_schema
 from dfo_frame_grammar import STAT_VAR_COLUMN
 from pydantic import MISSING
 
-from code_index.party_kinds import party_split
-from code_index.query import CodeIndex
 from description.caveats_text import caveat_text
 from description.facts import (
     CaveatFact,
@@ -39,6 +37,8 @@ from description.facts import (
 from description.steps import ComposedUnit, SimpleUnit, Step, Unit, VariableSide, VersionRef
 from description.vocabulary import MeasureWords, Vocabulary
 from description.world_bank import world_bank_definition
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.views.party_kinds import party_split
 from dfo_data_tools.indexes.unit_words.currency_nouns import CURRENCY_NOUNS
 from dfo_data_tools.platform.vocabulary.roles import FlowFamily, axis_for_role
 
@@ -333,7 +333,7 @@ def _party_kinds(
     record: DescriptionRecord, dimension: DimensionFacts, words: Words, path: str
 ) -> Wire | None:
     """How many of a flow role's values are parties, group totals and residual members, split
-    as search counts an open role's members (`code_index.party_kinds.party_split`, which
+    as search counts an open role's members (`dfo_data_tools.indexes.code_index.views.party_kinds.party_split`, which
     counts as a party a value the index does not list, and every value when all are totals),
     in the record's sources. `example_total` names one group total when there is one: a total
     that is not the side's whole total in those sources ahead of one that is, then the one

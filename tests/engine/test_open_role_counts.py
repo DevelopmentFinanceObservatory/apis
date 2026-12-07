@@ -1,5 +1,5 @@
 """An open role's members split into countable parties and residual members
-(`code_index.party_kinds.party_split`), and every surface that counts the role states the same
+(`dfo_data_tools.indexes.code_index.views.party_kinds.party_split`), and every surface that counts the role states the same
 split: the role axis fact, the `role_scope_defaulted` warning, coverage's open-role dimension,
 a composite's scope and the heading. DAC2a's recipients of IDA hold 81 countries and 10
 regional "unallocated" lines beside the totals over them, so the frame holds 91 members, of
@@ -14,7 +14,7 @@ from typing import Any
 
 import pytest
 
-from code_index.types import PartyRow, RoleAxis
+from dfo_data_tools.indexes.code_index.model.types import PartyRow, RoleAxis
 from dfo_data_tools.platform.vocabulary.roles import GENERIC_ROLE_WORDING, ROLE_WORDING
 from search.engine.region import grounding
 from search.engine.retrieval import coverage

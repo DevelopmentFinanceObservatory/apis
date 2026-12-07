@@ -37,12 +37,12 @@ from dataclasses import dataclass, field, replace
 from functools import partial
 from typing import TYPE_CHECKING, Protocol, Self, cast
 
-from code_index.shared import get_index
 from dfo_data_tools.datacommons.graph.errors import (
     GraphReadError,
 )
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.datacommons.sdmx.errors import SdmxClientError
+from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.source_facts.member_folds import status_of
 from dfo_data_tools.platform.runtime.executor import submit_with_context
 from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline

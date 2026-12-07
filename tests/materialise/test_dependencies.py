@@ -14,14 +14,18 @@ from typing import Any, cast
 import httpx
 import pytest
 
-import code_index.composites as composites_module
-from code_index.composites import declared_composite_digest
-from code_index.declarations import COMPOSITES, CRS_INCLUSIVE, DAC2A_BILATERAL
-from code_index.loader import parse_index
-from code_index.scope_conventions import destination_side
+import dfo_data_tools.indexes.code_index.model.composites as composites_module
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
 from dfo_data_tools.indexes.binding.release import current_release
+from dfo_data_tools.indexes.code_index.exchange.loader import parse_index
+from dfo_data_tools.indexes.code_index.model.composites import declared_composite_digest
+from dfo_data_tools.indexes.code_index.model.declarations import (
+    COMPOSITES,
+    CRS_INCLUSIVE,
+    DAC2A_BILATERAL,
+)
+from dfo_data_tools.indexes.code_index.model.scope_conventions import destination_side
 from materialise import composite as composite_module
 from materialise.content_version import recipe_dependency_fingerprint
 from materialise.convert import ConversionRecord
@@ -51,7 +55,7 @@ from materialise.stated_unit import stated_unit_of
 from materialise.window import LatestYear, RequestedWindow, election_window
 from origin_catalogue.origins import BASE, DFO, UN_SYSTEM, DataCommons
 from series_coverage.schema import FacetMetadata, RoleNames
-from tests.code_index.support import INDEX_FIXTURE
+from tests.data_tools.indexes.code_index.support import INDEX_FIXTURE
 from tests.engine._fake_coverage import build_coverage_index
 from tests.materialise._ledger import (
     LEDGER,

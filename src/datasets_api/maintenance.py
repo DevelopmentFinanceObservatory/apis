@@ -137,7 +137,7 @@ record names only a `spec_` or `ops_` version. Versions recorded last come first
 described before older ones that may fail for want of them. It reads each
 version's stored facts, its observation-group statistics artefact while a tier has it, else its body's
 inline statistics, an `ops_` version's stored frame, and the image's code index
-(`code_index.shared.get_index`). Status counts come from the statistics through the fold a mint
+(`dfo_data_tools.indexes.code_index.model.shared.get_index`). Status counts come from the statistics through the fold a mint
 uses, and a version's period count is unknown without a known grain. An `ops_` version whose
 frame no tier has gets a record whose observation-group facts are unknown. Each record is inserted with
 `ON CONFLICT DO NOTHING`, so a valid record a mint or publish wrote first stands and a second
@@ -787,9 +787,6 @@ from artifact_store import (
     Tier,
 )
 from artifact_store.errors import ArtifactIntegrityError
-from code_index.query import CodeIndex
-from code_index.shared import get_index
-from code_index.types import PartyRow
 from dataset_store import DatasetStore, Transaction
 from dataset_store.connection import default_is_broken
 from dataset_store.errors import DatasetStoreError, PoolTimeoutError
@@ -972,6 +969,9 @@ from dfo_analysis_engine.rolling import rolling_roots
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
 from dfo_data_tools.indexes.binding.release import bound_served_release
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.code_index.model.types import PartyRow
 from dfo_data_tools.platform.publication.jobs import emit
 from dfo_data_tools.platform.vocabulary.columns import REPORTING_ORGANISATION_COLUMN
 from dfo_data_tools.platform.vocabulary.roles import AXIS_LABELS, ROLE_AXES
@@ -3992,7 +3992,7 @@ def run_backfill_reporters_combined(
 ) -> int:
     """Give every raw dataset version row, and every party-totals cut, the reporter warning a
     fresh mint of its frame stores under `overlapping`, the served overlap policy
-    (`code_index.members.overlapping_reporters`), and that policy's stamp
+    (`dfo_data_tools.indexes.code_index.views.members.overlapping_reporters`), and that policy's stamp
     (`datasets.version_record.reporter_policy_key`), unless `dry_run`; emit the count of each
     `ReportersCombinedOutcome`, with the bytes of the stored frames the run fetches and the
     rows it reads of them, and return the number of versions that failed.
@@ -4791,7 +4791,7 @@ def _pins_one_stat_var(definition: Mapping[str, object]) -> bool:
     (`adapter.resolve_definition_members`). A `spec_id` is the hash of its identity, so every
     version of the spec has that `StatVar` and no other, and a summed and an unsummed read of
     it are one rendering for good. A composite cannot pin a `StatVar`
-    (`code_index.composites.component_identities`)."""
+    (`dfo_data_tools.indexes.code_index.model.composites.component_identities`)."""
     identity = definition.get("identity")
     shape = identity.get("shape") if isinstance(identity, Mapping) else None
     return isinstance(shape, Mapping) and shape.get("kind") == "stat_var"

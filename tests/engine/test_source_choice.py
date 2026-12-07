@@ -13,9 +13,9 @@ from typing import Literal, cast
 
 import pytest
 
-from code_index.scope_conventions import BASIS_MEASURES
-from code_index.shared import get_index
 from dfo_data_tools.indexes.binding.catalogue import current_source_scope
+from dfo_data_tools.indexes.code_index.model.scope_conventions import BASIS_MEASURES
+from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.platform.vocabulary.roles import role_wording
 from origin_catalogue.catalogue import Catalogue, DatasetRef, ProvenanceRow, SourceRef
 from origin_catalogue.origins import BASE, UN_SYSTEM
@@ -329,7 +329,7 @@ def test_a_part_scoped_to_a_source_the_index_holds_no_rows_of_elects_its_pin_s_q
 ):
     """A part naming a source whose rows the code index does not hold (IDS lists rows,
     WEO has none) binds no source in the bindings its members are elected from, as its
-    pinned identity names no dataset (`code_index.members.named_dataset`), so the query
+    pinned identity names no dataset (`dfo_data_tools.indexes.code_index.views.members.named_dataset`), so the query
     built after election equals the identity's."""
     shape = shape_for_part(shape_of(), SourceScope(allowed=frozenset({provenance}), named=True))
     rep_sv = next(iter(shape.sv_arc_facts or {}))

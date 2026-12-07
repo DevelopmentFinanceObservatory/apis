@@ -12,17 +12,6 @@ from types import MappingProxyType
 
 import pytest
 
-from code_index.labels import HOW_CONNECTIVES, ROLE_CLASS_PROPERTIES
-from code_index.query import CodeIndex
-from code_index.types import (
-    CodeRow,
-    CodeSystemDeclaration,
-    IndexStamp,
-    MeasureAxis,
-    MeasureIndex,
-    MeasurePartitionLabel,
-    MeasureValueRow,
-)
 from description import vocabulary
 from description.vocabulary import (
     MeasureWords,
@@ -33,10 +22,21 @@ from description.vocabulary import (
     publisher_names,
     vocabulary_revision,
 )
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.model.types import (
+    CodeRow,
+    CodeSystemDeclaration,
+    IndexStamp,
+    MeasureAxis,
+    MeasureIndex,
+    MeasurePartitionLabel,
+    MeasureValueRow,
+)
+from dfo_data_tools.indexes.code_index.views.labels import HOW_CONNECTIVES, ROLE_CLASS_PROPERTIES
 from dfo_data_tools.indexes.unit_words.currency_nouns import CURRENCY_NOUNS, CURRENCY_SINGULAR_NOUNS
 from dfo_data_tools.platform.vocabulary.roles import GENERIC_ROLE_WORDING, ROLE_WORDING
 from origin_catalogue.registry import load_registry
-from tests.code_index.support import INDEX_FIXTURE, load_index, load_measure_axes
+from tests.data_tools.indexes.code_index.support import INDEX_FIXTURE, load_index, load_measure_axes
 
 _CRS = "provenance/OECDCreditorReportingSystem"
 _OECD = "dc/s/OrganisationForEconomicCo-operationAndDevelopmentOecd"
@@ -367,7 +367,7 @@ def test_per_capita_keeps_a_qualifier_after_a_comma_at_the_end(denominator: str 
 def test_a_bound_iati_transaction_type_names_the_measure():
     """IATI's transaction types share the gross disbursement partition, so a definition
     fixing expenditure (type 4) names its measure by the type's short name and definition,
-    and states the type (`code_index.labels.bound_code_label`)."""
+    and states the type (`dfo_data_tools.indexes.code_index.views.labels.bound_code_label`)."""
     words = _vocabulary(
         index=load_index(INDEX_FIXTURE), measure_index=load_measure_axes(INDEX_FIXTURE)
     )

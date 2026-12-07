@@ -3,7 +3,7 @@ datasets publish, and read that dataset's pins as implied.
 
 The Datasets mint (`resolve_definition_members`), the options door (`options_population`)
 and the Search resubmit (`canonicalise_identity`, `refuse_source_outside_family`) each read
-the identity through `code_index.members`. On a synthetic index where two default datasets
+the identity through `dfo_data_tools.indexes.code_index.views.members`. On a synthetic index where two default datasets
 share a five-tuple and one row, and an opt-in dataset alone publishes another, every door
 serves the same dataset and the same members whether the identity binds that dataset's pins
 or leaves them unbound, and both forms canonicalise to one identity.
@@ -15,9 +15,14 @@ from typing import cast
 
 import pytest
 
-from code_index.query import CodeIndex
-from code_index.types import CodeSystemDeclaration, DatasetDeclaration, IndexStamp, StatVarRow
 from datasets_api.adapter import resolve_definition_members
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.model.types import (
+    CodeSystemDeclaration,
+    DatasetDeclaration,
+    IndexStamp,
+    StatVarRow,
+)
 from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
 from materialise.errors import FacetNotAvailableError
 from materialise.facets import ElectedDataset

@@ -84,11 +84,11 @@ from typing import Annotated, Any, Literal
 from fastapi import APIRouter, Path, Query, Request, Response
 from pydantic import ConfigDict, Field, TypeAdapter, ValidationError
 
-from code_index.query import CodeIndex, code_order
-from code_index.shared import get_index
-from code_index.types import CodeRow
 from dfo_data_tools.datacommons.graph.client import display_name
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex, code_order
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.code_index.model.types import CodeRow
 from dfo_data_tools.platform.web.doors import DoorContribution, path_registry_endpoints
 from dfo_data_tools.platform.web.examples import openapi_example
 from dfo_data_tools.platform.web.static_response import gapped_public_json

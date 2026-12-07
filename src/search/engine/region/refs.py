@@ -16,9 +16,9 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
 
-from code_index.shared import get_index
 from dfo_data_tools.datacommons.graph.presence import presence_checked
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
+from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.platform.vocabulary.roles import FlowFamily
 from dfo_data_tools.platform.wire.named import named_capped
 from materialise.provenance_doc import ProvenanceNameReader, provenance_names

@@ -1,4 +1,4 @@
-"""The two counts an open role's split states (`code_index.party_kinds.party_split`) agree with the frame
+"""The two counts an open role's split states (`dfo_data_tools.indexes.code_index.views.party_kinds.party_split`) agree with the frame
 the default download holds and with what a ranking counts there, over DAC2a's recipients in
 the packaged code index: its member count is the distinct members on the frame's column
 that are no totals, and its party count, the member count less the residual members, is
@@ -12,11 +12,11 @@ import io
 import pyarrow as pa
 import pyarrow.parquet as pq
 
-from code_index.declarations import DAC2A
-from code_index.party_kinds import party_split
-from code_index.shared import get_index
 from datasets_api.analysis_roots import frame_from_frame_layout
 from dfo_analysis_engine.engine.rank import run_rank
+from dfo_data_tools.indexes.code_index.model.declarations import DAC2A
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.code_index.views.party_kinds import party_split
 from materialise.enrichment import PARTY_KIND_FIELD, party_cell
 
 _ROLE = "financingRecipient"

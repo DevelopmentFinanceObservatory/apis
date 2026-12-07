@@ -45,8 +45,8 @@ from typing import TYPE_CHECKING, cast
 
 import pytest
 
-from code_index.types import StatVarRow
 from datasets_api.adapter import resolve_definition_members
+from dfo_data_tools.indexes.code_index.model.types import StatVarRow
 from dfo_data_tools.indexes.statvar_members.cache import (
     MemberEnumerator,
 )

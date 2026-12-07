@@ -2212,7 +2212,7 @@ _FOLD_FINGERPRINTS = {
     6: "a4d92287a1936bf4af275423d3c69e4f9a4ade201f5fa196d62addb2e047b0ed",
     7: "0d117ff38f3231356ca68af9edb9ca4dcee484e06abaffed608901bb36b79787",
     8: "7359c4d08fb64007bf5998ab4fbe3e41e6f71ce82d94cd07c49bf03c425b482b",
-    9: "fec434e248644e81fc79e668b8142d1c17da7fe93075638b1f9f73776acdc12e",
+    9: "77a122b1bf5bfaadaac9634a925220dba9a449ab8aaa36dc152cad4be24e5c6a",
 }
 
 # The checkout's root, whose source files outside `.venv` hold the repository's own modules.
@@ -2402,8 +2402,8 @@ def _fold_fingerprint() -> str:
     [
         ("datasets_api.groupby", "declared_axes_present"),
         ("datasets_api.groupby", "contributing_dcids"),
-        ("code_index.types", "summable_axes"),
-        ("code_index.members", "absent_member_reads_zero"),
+        ("dfo_data_tools.indexes.code_index.model.types", "summable_axes"),
+        ("dfo_data_tools.indexes.code_index.views.members", "absent_member_reads_zero"),
         ("datasets_api.decode", "build_decode_plan"),
     ],
 )

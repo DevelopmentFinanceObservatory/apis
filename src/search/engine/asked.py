@@ -27,8 +27,11 @@ from contextvars import ContextVar
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, cast, get_args
 
-from code_index.scope_conventions import NETTING_BASIS_SLOT, BasisMeasure
-from code_index.shared import get_index, get_measure_index
+from dfo_data_tools.indexes.code_index.model.scope_conventions import (
+    NETTING_BASIS_SLOT,
+    BasisMeasure,
+)
+from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
 from dfo_data_tools.platform.vocabulary.roles import role_key_axis
 from dfo_data_tools.platform.wire.validation import pointer_segment
 from search.engine.departures import direction_inferred, served_datasets

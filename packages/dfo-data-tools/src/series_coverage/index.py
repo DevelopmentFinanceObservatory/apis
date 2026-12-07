@@ -29,10 +29,10 @@ import pyarrow as pa
 import pyarrow.compute as pc
 from dfo_frame_grammar.rolling import ANCHOR_SHARE
 
-from code_index.query import CodeIndex
-from code_index.shared import get_index
 from dfo_data_tools.datacommons.sdmx.client import DEFAULT_PLANNING_LANES, plan_request_chunks
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue, current_source_scope
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.source_facts.held_back import (
     HELD_KINDS,
     cut_catalogue,
@@ -1099,7 +1099,7 @@ class CoverageIndex:
     def withheld_donors(self, variable: str, provenances: Iterable[str]) -> frozenset[str]:
         """The providers whose rows of `variable` under any of `provenances`, a table's member
         provenances (`CodeIndex.provenances_of`), the build left out, since the variable
-        counts official finance alone there (`code_index.donor_classes`). Empty where it left
+        counts official finance alone there (`dfo_data_tools.indexes.code_index.views.donor_classes`). Empty where it left
         none out."""
         return frozenset(
             donor
@@ -1161,7 +1161,7 @@ class CoverageIndex:
 
     def _held_facets(self) -> _HeldFacets:
         """What the exclusion cut reads of each facet of `_facet_ids` under the bound
-        release's code index (`code_index.shared.get_index`), built once per code index.
+        release's code index (`dfo_data_tools.indexes.code_index.model.shared.get_index`), built once per code index.
         Raises `dfo_data_tools.indexes.binding.release.ReleaseNotBound` when no release is bound."""
         index = get_index()
         found = self._held_facets_by_index.get(index)
@@ -2363,7 +2363,7 @@ class CoverageIndex:
         over the whole horizon (`_provenance_years`). Empty for a provenance no facet of the
         index names. A dataset declaring `members_report_overlapping_accounts` reads an
         absent observation as zero only in these years of the row's member
-        (`code_index.members.absent_reads_zero_in`)."""
+        (`dfo_data_tools.indexes.code_index.views.members.absent_reads_zero_in`)."""
         return self._provenance_years.get(provenance, frozenset())
 
     @cached_property
@@ -2425,7 +2425,7 @@ class CoverageIndex:
         of the row's facet: a declared dataset's member provenance, null for a facet with no
         metadata or no provenance. Every facet of the index is read, whatever the request's
         source scope, since the member filing an observation group is a fact of the release
-        (`code_index.export.check_member_series`). The rows read are the variables' rows at
+        (`dfo_data_tools.indexes.code_index.exchange.export.check_member_series`). The rows read are the variables' rows at
         `bound`'s role values (`_series_positions`), and a variable the index does not cover
         adds none."""
         rows = self._table.take(self._series_positions(variables, bound)).combine_chunks()

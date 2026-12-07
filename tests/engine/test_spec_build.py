@@ -6,8 +6,8 @@ from dataclasses import replace
 
 import pytest
 
-from code_index.members import antichain_minimal_rows
-from code_index.shared import get_index
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.code_index.views.members import antichain_minimal_rows
 from dfo_data_tools.indexes.statvar_members.digest import member_family_of
 from entity_resolution.shared import shared_membership_policy
 from search.engine.bind import SlotBindingDraft
@@ -53,7 +53,7 @@ from search.models import (
     Spec,
     StatVar,
 )
-from tests.code_index.aid_identity import (
+from tests.data_tools.indexes.code_index.aid_identity import (
     CRS_MEMBER_COUNT,
     CRS_MEMBERS_WITHOUT_MODALITY,
     IMPUTED_PROVENANCE,

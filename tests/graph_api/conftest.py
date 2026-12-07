@@ -13,13 +13,13 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from code_index.shared import get_index
 from dfo_data_tools.datacommons.graph.client import (
     ArcSubject,
     ArcSubjectPage,
     ArcTarget,
     SubjectsCoverageFlag,
 )
+from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.platform.generation.protocol import GenerationProvider
 from dfo_data_tools.platform.web.app import create_app
 from entity_resolution.resolver import EntityResolver

@@ -9,11 +9,11 @@ bound when the served identity's `entities` name an entity on its axis
 (`datasets_api.surgery.apply_scope_surgery`). Every other party role of the frame is open.
 
 For each open party role, in column-name order, the rows whose party the code index declares a
-`total` in the row's dataset (`code_index.party_kinds.party_kind_of` for the row's `provenance`)
+`total` in the row's dataset (`dfo_data_tools.indexes.code_index.views.party_kinds.party_kind_of` for the row's `provenance`)
 can be left out, each role reading the rows the roles before it kept. A party can be a total in
-one dataset and a party in another (`code_index.types.PartyRow.dataset_kinds`), so the cut keys
+one dataset and a party in another (`dfo_data_tools.indexes.code_index.model.types.PartyRow.dataset_kinds`), so the cut keys
 on the party and the dataset together. A composite's rows read the kind of its component
-tables (`code_index.types.PartyRow.kinds_over`), so a cut of the DAC2a bilateral composite
+tables (`dfo_data_tools.indexes.code_index.model.types.PartyRow.kinds_over`), so a cut of the DAC2a bilateral composite
 leaves out the IMF trust funds that DAC2A declares a total, though the CRS declares them a
 party. Parties of kind `party` or `residual`, and parties the index declares no kind for,
 stay. A bound role is left alone whatever its parties' kinds.
@@ -71,9 +71,9 @@ from dfo_frame_grammar import (
 )
 from pydantic import JsonValue
 
-from code_index.party_kinds import party_kind_of
-from code_index.types import PartyRow
 from datasets_api.manifest_models import PartyTotalsKeptSeriesModel, PartyTotalsLeftOutModel
+from dfo_data_tools.indexes.code_index.model.types import PartyRow
+from dfo_data_tools.indexes.code_index.views.party_kinds import party_kind_of
 from dfo_data_tools.platform.vocabulary.columns import (
     PROVENANCE_COLUMN,
     REPORTING_ORGANISATION_COLUMN,

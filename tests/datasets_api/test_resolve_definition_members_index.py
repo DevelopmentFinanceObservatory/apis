@@ -13,8 +13,6 @@ from unittest import mock
 
 import pytest
 
-from code_index.query import CodeIndex
-from code_index.types import DatasetDeclaration, IndexStamp, StatVarRow
 from datasets_api.adapter import (
     MemberReadBounds,
     ResolvedMembers,
@@ -28,13 +26,15 @@ from datasets_api.codes_materialise import (
 from datasets_api.kinds.spec_id import _resolve_members
 from datasets_api.mint_models import Scope
 from datasets_api.shape import StatVarShape
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.model.types import DatasetDeclaration, IndexStamp, StatVarRow
 from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
 from graph_release.dfo import ReleaseGraphReader
 from materialise.errors import FacetNotAvailableError
 from materialise.facets import ElectedDataset
 from materialise.graph import Facet
 from materialise.group_facets import select_group_facets
-from tests.code_index.aid_identity import (
+from tests.data_tools.indexes.code_index.aid_identity import (
     AID_TYPE,
     CRS_MEMBER_COUNT,
     CRS_MEMBERS_WITHOUT_MODALITY,
@@ -46,7 +46,7 @@ from tests.code_index.aid_identity import (
     education_aid_identity,
     imputed_education_aid_identity,
 )
-from tests.code_index.support import INDEX_FIXTURE, load_index
+from tests.data_tools.indexes.code_index.support import INDEX_FIXTURE, load_index
 
 from ._graph_doubles import FakeMintGraphReader
 from ._member_bounds import mint_bounds

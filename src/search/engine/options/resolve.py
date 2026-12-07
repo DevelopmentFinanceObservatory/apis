@@ -60,7 +60,7 @@ itself, since this door builds no `ShapeDraft` to hand that function.
   `population.declared_roles` -- `options_population` has already settled
   the population's single agreed role signature (both sources elect one
   role class through `statvar_members.elect_role_class`: an index-sourced
-  population through `code_index.members.index_family`, a graph-sourced one
+  population through `dfo_data_tools.indexes.code_index.views.members.index_family`, a graph-sourced one
   inside `statvar_members.enumerate_members`), so this
   reads that signature rather than issuing a fresh `graph.node_arcs_batch`
   fetch.
@@ -92,9 +92,9 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import cast
 
-from code_index.flow_family import flow_family
-from code_index.scope_conventions import RolePopulation
-from code_index.shared import get_index
+from dfo_data_tools.indexes.code_index.model.scope_conventions import RolePopulation
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.code_index.views.flow_family import flow_family
 from dfo_data_tools.platform.vocabulary.declared_roles import RoleAxis, roles_by_axis
 from dfo_data_tools.platform.wire.named import cut, named_capped
 from dfo_data_tools.platform.wire.problem import Alternative

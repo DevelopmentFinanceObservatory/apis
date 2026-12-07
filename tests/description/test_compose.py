@@ -12,8 +12,6 @@ from typing import Any
 
 import pytest
 
-from code_index.query import CodeIndex
-from code_index.types import PartyRow, WholeMarker
 from description import blocks as description_blocks
 from description.caveats_text import reporters_combined_text
 from description.compose import change_step, describe_card, describe_version
@@ -44,6 +42,8 @@ from description.steps import (
 )
 from description.stored import TEXT_MAX_LENGTH
 from description.vocabulary import SourceDocumentFacts, Vocabulary, build_vocabulary
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.model.types import PartyRow, WholeMarker
 from tests.description._kit import validate_description
 from tests.description.test_accept_compose import (
     _BASIC_HEALTH,
@@ -2014,8 +2014,8 @@ def test_a_value_reads_in_words(value: float, unit: Unit, words: str | None) -> 
 def test_a_value_per_person_reads_per_person() -> None:
     """A composed unit over a variable the code index lists as a count of people reads "per
     person"; one over a constrained count keeps its label."""
-    from code_index.types import StatVarRow
     from description.lead_text import value_words
+    from dfo_data_tools.indexes.code_index.model.types import StatVarRow
 
     def count(dcid: str, constraints: dict[str, str]) -> StatVarRow:
         return StatVarRow(

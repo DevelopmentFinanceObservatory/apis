@@ -13,8 +13,8 @@ from collections.abc import Sequence
 
 import pytest
 
-from code_index.shared import get_index
-from code_index.types import BroadReading
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.code_index.model.types import BroadReading
 from search.engine.bind import ShapeRating, SlotBindingDraft, _UniversalBindOutput
 from search.engine.bind_repair import apply_broad_readings
 from search.engine.core import resolve_async

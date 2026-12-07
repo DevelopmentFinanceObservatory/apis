@@ -16,9 +16,9 @@ import pytest
 
 import dfo_data_tools.datacommons.graph.client
 import dfo_data_tools.datacommons.graph.client as dc_graph_client
-from code_index.query import CodeIndex
-from code_index.types import IndexStamp, StatVarRow
 from dfo_data_tools.indexes.binding.catalogue import note_un_blocked_places
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.model.types import IndexStamp, StatVarRow
 from origin_catalogue.origins import BASE, DFO, UN_SYSTEM
 from search.engine.clients import graph_client
 from search.engine.clients.graph import DetectedSV, DetectLegs, admit_legs

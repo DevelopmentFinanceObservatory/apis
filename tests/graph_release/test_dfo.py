@@ -19,11 +19,8 @@ import pyarrow as pa
 import pyarrow.compute as pc
 import pytest
 
-from code_index import declarations as code_index_declarations
-from code_index import scope_conventions
-from code_index.composites import provenance_datasets
-from code_index.declarations import CRS_INCLUSIVE, WholePopulationTotal, WholeWindow
-from code_index.export import (
+from dfo_data_tools.datacommons.graph.client import GraphClient, SubjectPage, parse_arcs
+from dfo_data_tools.indexes.code_index.exchange.export import (
     DATASET_MEMBER_CLAIMED_TWICE,
     DATASET_MEMBERS_SHARE_SERIES,
     SOURCE_CODE_UNIT_DRIFT,
@@ -32,9 +29,16 @@ from code_index.export import (
     ExportRefused,
     check_member_series,
 )
-from code_index.loader import content_hash, parse_index
-from code_index.types import NationalCurrency
-from dfo_data_tools.datacommons.graph.client import GraphClient, SubjectPage, parse_arcs
+from dfo_data_tools.indexes.code_index.exchange.loader import content_hash, parse_index
+from dfo_data_tools.indexes.code_index.model import declarations as code_index_declarations
+from dfo_data_tools.indexes.code_index.model import scope_conventions
+from dfo_data_tools.indexes.code_index.model.composites import provenance_datasets
+from dfo_data_tools.indexes.code_index.model.declarations import (
+    CRS_INCLUSIVE,
+    WholePopulationTotal,
+    WholeWindow,
+)
+from dfo_data_tools.indexes.code_index.model.types import NationalCurrency
 from graph_release import declarations as release_declarations
 from graph_release.coverage import role_map
 from graph_release.declarations import DECLARATIONS, Declarations

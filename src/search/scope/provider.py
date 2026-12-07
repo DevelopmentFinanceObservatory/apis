@@ -5,11 +5,11 @@ the core contributions alone.
 The inclusive scope binds a stacked composite of the part's bilateral flows and an imputed
 multilateral line as the identity's source. On the CRS the bilateral scope removes it. Each
 table that offers the scope declares its composite and the measure bases it adds on
-(`code_index.scope_conventions.INCLUSIVE_SOURCES`): the CRS with ONE's imputed multilateral
+(`dfo_data_tools.indexes.code_index.model.scope_conventions.INCLUSIVE_SOURCES`): the CRS with ONE's imputed multilateral
 table on gross disbursements, and DAC2a's total ODA with its imputed multilateral ODA on
 gross and net flows. The axis is present on a part the CRS serves and on a provider's published
 total (`provider_rule`). A published total has the scope its declared row names
-(`code_index.scope_conventions.PUBLISHED_PROVIDER_SCOPES`): DAC1's total ODA the contributions
+(`dfo_data_tools.indexes.code_index.model.scope_conventions.PUBLISHED_PROVIDER_SCOPES`): DAC1's total ODA the contributions
 scope, its bilateral ODA the bilateral scope and its multilateral ODA the multilateral scope,
 and DAC2a's total ODA the contributions scope, since it lists the multilateral agencies among
 its recipients and counts the provider's core contributions to them. Each DAC1 total offers the
@@ -17,7 +17,7 @@ others' scopes as options binding their aid types. A sibling option covers a yea
 has data for the sibling that year. A latest-year request uses the year elected for the
 pool (`_published_table`). DAC2a's bilateral scope binds a
 composite of its total ODA that reads the bilateral destinations alone
-(`code_index.scope_conventions.BILATERAL_SOURCES`): countries, regions and the DAC's
+(`dfo_data_tools.indexes.code_index.model.scope_conventions.BILATERAL_SOURCES`): countries, regions and the DAC's
 unallocated lines. One rule reads the destinations a part names (`destination_rule`): on a part
 naming a multilateral agency the bilateral and inclusive scopes are unavailable
 (`multilateral_destination`, naming the agency), and on a part naming all recipients they read
@@ -34,7 +34,7 @@ or a pool naming a multilateral whose outflows the line attributes to its funder
 basis the source does not add on it conflicts with the measure-basis option
 (`AxisTable.conflicts`).
 
-The default is declared (`code_index.scope_conventions.PROVIDER_CONVENTIONS`): a named provider's
+The default is declared (`dfo_data_tools.indexes.code_index.model.scope_conventions.PROVIDER_CONVENTIONS`): a named provider's
 total of a CRS sector or recipient part counts both, when they cover every year asked for.
 `settle_provider` applies it, or the part's explicit or included entry, on the parsed door,
 where the answer can serve it (`_served_in_pass`). A fresh DAC2a part counting total ODA
@@ -54,7 +54,8 @@ from dataclasses import dataclass
 from datetime import date
 from typing import Literal, cast, get_args
 
-from code_index.composites import (
+from dfo_data_tools.indexes.binding.catalogue import pinned_reads
+from dfo_data_tools.indexes.code_index.model.composites import (
     CompositeNotServable,
     PopulationUnavailable,
     component_identities,
@@ -63,9 +64,8 @@ from code_index.composites import (
     table_identity,
     without_composite,
 )
-from code_index.members import SourceNotInFamily, identity_family_query, index_family
-from code_index.query import CodeIndex
-from code_index.scope_conventions import (
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.model.scope_conventions import (
     BASIS_MEASURES,
     BILATERAL_SOURCES,
     DONOR_ORGANISATIONS,
@@ -82,7 +82,11 @@ from code_index.scope_conventions import (
     PublishedProviderScope,
     destination_side,
 )
-from dfo_data_tools.indexes.binding.catalogue import pinned_reads
+from dfo_data_tools.indexes.code_index.views.members import (
+    SourceNotInFamily,
+    identity_family_query,
+    index_family,
+)
 from dfo_data_tools.platform.vocabulary.roles import RoleAxis, role_key_axis
 from materialise.composite import spans
 from search.catalogue.counts import COUNTRY_PREFIX
@@ -265,7 +269,7 @@ def inclusive_reach(identity: BaseIdentity, facts: ScopeFacts, *, composite: str
     identity is `identity` (`InclusiveReach`), read from the coverage snapshot in memory: the
     years every component serves (`composite.served_components`), so a line that reads a
     missing row as unknown leaves out the years it contains none in. Raises
-    `code_index.composites.CompositeNotServable` where the imputed line cannot serve what
+    `dfo_data_tools.indexes.code_index.model.composites.CompositeNotServable` where the imputed line cannot serve what
     `identity` binds."""
     document = identity.model_dump(mode="json", exclude_none=True)
     served = served_components(_with_composite(document, composite), facts=facts)
@@ -535,7 +539,7 @@ def _destinations(identity: BaseIdentity) -> list[str]:
 class DestinationRule:
     """How the composite of `source` (`BilateralSource`), which reads the bilateral
     destinations of `source`'s total alone, reads the destinations a part names, each placed
-    by `code_index.scope_conventions.destination_side` in `source`'s dataset: `multilateral`,
+    by `dfo_data_tools.indexes.code_index.model.scope_conventions.destination_side` in `source`'s dataset: `multilateral`,
     the first one on the multilateral side, None when none is, where the composite has no
     row and the part reads the total itself; `spanning`, `source`'s total
     of both sides, None when the part does not name it, which the composite reads at the
@@ -600,9 +604,9 @@ def _destination_rule(
 
 def _population_unavailable(composite: str, facts: ScopeFacts) -> bool:
     """Whether a component of `composite` reads a population of destinations that is
-    unavailable in `facts`' indexes (`code_index.composites.population_check`): a destination
+    unavailable in `facts`' indexes (`dfo_data_tools.indexes.code_index.model.composites.population_check`): a destination
     the code index or the coverage snapshot has that
-    `code_index.scope_conventions.destination_side` cannot place, which the mint refuses to
+    `dfo_data_tools.indexes.code_index.model.scope_conventions.destination_side` cannot place, which the mint refuses to
     read."""
     return population_check(facts.index, facts.coverage.index).refusal(composite) is not None
 
@@ -615,7 +619,7 @@ def _bilateral_option(identity: BaseIdentity, rule: DestinationRule, facts: Scop
     destination, whose flows are core contributions the composite leaves out, and not
     offered (`provider_not_offered`) where the composite's population is unavailable (why
     `destination_unclassified`, `_population_unavailable`) or the composite refuses what
-    `identity` binds (`code_index.composites.CompositeNotServable`, `_composite_fault`: why
+    `identity` binds (`dfo_data_tools.indexes.code_index.model.composites.CompositeNotServable`, `_composite_fault`: why
     `slot_not_served` naming the slot at fault, or `option_not_covered` where the window reaches
     none of the composite's years). Otherwise it serves the years its one component serves
     (`_composite_years`), judged as a sibling total is (`_sibling_option`,
@@ -691,7 +695,7 @@ def _composite_years(
     """Years with data for the total in `identity` and those served by `composite` over `read`, from the components it binds
     (`composite.served_components`): a population's members on an open destination, so a
     provider whose rows sit at the DAC's totals alone contains none. Raises
-    `code_index.composites.CompositeNotServable` as `composite.served_components` does."""
+    `dfo_data_tools.indexes.code_index.model.composites.CompositeNotServable` as `composite.served_components` does."""
     document = _with_composite(read.model_dump(mode="json", exclude_none=True), composite)
     served = served_components(document, facts=facts)
     covered = frozenset[int].intersection(*(c.served for c in served)) if served else frozenset()
@@ -1434,7 +1438,7 @@ def _providers_not_offered(
     and, for two or more providers, none is a multilateral whose outflows the table attributes to others (`REDISTRIBUTED_PROVIDERS`). A pool that includes a multilateral absent from the table, IDA beside the US, would add IDA's outflows to the US share of them.
     Otherwise the why is `all_providers` for a part naming no provider, whose total never adds
     imputed numbers, `provider` for one provider the table does not include, and
-    `pooled_providers` for several. Raises `code_index.composites.CompositeNotServable` where
+    `pooled_providers` for several. Raises `dfo_data_tools.indexes.code_index.model.composites.CompositeNotServable` where
     the imputed table cannot serve what `identity` binds."""
     providers = identity.entities.get("origin") or []
     if not providers:

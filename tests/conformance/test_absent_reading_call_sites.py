@@ -12,7 +12,7 @@ from collections.abc import Mapping
 
 import pytest
 
-from code_index.shared import get_index
+from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.statvar_members.types import AbsentReading
 
 _REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]

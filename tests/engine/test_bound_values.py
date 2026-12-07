@@ -10,9 +10,13 @@ from dataclasses import replace
 
 import pytest
 
-from code_index import members
-from code_index.members import DatasetScope, FamilyQuery, family_query_digest
-from code_index.shared import get_index
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.code_index.views import members
+from dfo_data_tools.indexes.code_index.views.members import (
+    DatasetScope,
+    FamilyQuery,
+    family_query_digest,
+)
 from dfo_data_tools.indexes.statvar_members.reverse import SlotBinding
 from dfo_data_tools.indexes.statvar_members.types import FiveTuple
 from search.engine.bind import DraftBindingEvidence, DraftBindingKind, SlotBindingDraft

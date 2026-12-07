@@ -14,8 +14,8 @@ from types import SimpleNamespace
 import pytest
 from fastapi.testclient import TestClient
 
-from code_index.scope_conventions import REGION_READINGS
-from code_index.shared import get_index
+from dfo_data_tools.indexes.code_index.model.scope_conventions import REGION_READINGS
+from dfo_data_tools.indexes.code_index.model.shared import get_index
 from entity_resolution.shared import shared_membership_policy
 from search.engine.app import DEGRADED_LEG_HEADER
 from search.engine.concurrency import create_owned_task
@@ -62,7 +62,7 @@ from search.models import Entry as ScopeEntry
 from search.render.plan import render_sentence
 from search.scope import rules as scope_rules
 from search.scope.tables import AxisTable
-from tests.code_index.aid_identity import education_aid_identity
+from tests.data_tools.indexes.code_index.aid_identity import education_aid_identity
 from tests.engine._axis_doubles import (
     TOTAL_POPULATION_INDIA_FAMILY,
     axis_confirming_reader,
@@ -1756,7 +1756,7 @@ def test_parsed_fanout_timeout_cancels_a_completed_sibling_parsed_trailing_tasks
 
     The deadline passes on the fake clock once the completed leg has launched
     both stand-ins, so the leg's own work never races it. The request runs on
-    an empty process code index, as after `tests/code_index/test_shared.py`
+    an empty process code index, as after `tests/data_tools/indexes/code_index/model/test_shared.py`
     reset it, so the leg parses the index (about 0.2 s) before it launches."""
     clock = frozen_monotonic_clock(monkeypatch)
     search_settings(request_timeout_s=DEADLINE_TIMEOUT_S)

@@ -21,9 +21,9 @@ from typing import cast
 import pytest
 from fastapi.testclient import TestClient
 
-from code_index.shared import get_index
 from datasets_api.adapter import resolve_definition_members
 from dfo_data_tools.datacommons.graph.errors import GraphDeadlineExceededError, GraphReadError
+from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.statvar_members.cache import (
     MemberEnumerator,
 )

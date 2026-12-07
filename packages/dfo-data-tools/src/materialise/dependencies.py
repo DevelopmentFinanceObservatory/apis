@@ -31,7 +31,7 @@ unchanged definition, each member a token that exists today.
   the graph, so a mark can change while `lastDataRefreshDate` stays the same, and this member moves the
   head with it (`dfo_data_tools.indexes.source_facts.held_back`).
 - `composites`: for a composite run, the composite provenance with the digest of the
-  declaration the run composed it by (`code_index.composites.composite_digest`).
+  declaration the run composed it by (`dfo_data_tools.indexes.code_index.model.composites.composite_digest`).
 - `imported_data`: the bound graph release's digest of the import it copied and the serving
   views a mint reads (`graph_release.service.Release.imported_data`) when only DFO has each
   member `StatVar` and every provenance the run read, rate tables included, is one the bound
@@ -59,14 +59,14 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, cast
 
-from code_index.composites import (
+from dfo_data_tools.indexes.binding.catalogue import CatalogueNotBound, current_catalogue
+from dfo_data_tools.indexes.binding.release import bound_release_or_none
+from dfo_data_tools.indexes.code_index.model.composites import (
     PopulationUnavailable,
     declared_composite_digest,
     provenance_datasets,
 )
-from code_index.scope_conventions import OFFICIAL_DONOR_MEASURES
-from dfo_data_tools.indexes.binding.catalogue import CatalogueNotBound, current_catalogue
-from dfo_data_tools.indexes.binding.release import bound_release_or_none
+from dfo_data_tools.indexes.code_index.model.scope_conventions import OFFICIAL_DONOR_MEASURES
 from dfo_data_tools.indexes.source_facts.member_folds import (
     members_of,
     partial_marks,
@@ -82,7 +82,7 @@ from origin_catalogue.catalogue import Undocumented
 from origin_catalogue.origins import DFO
 
 if TYPE_CHECKING:
-    from code_index.query import CodeIndex
+    from dfo_data_tools.indexes.code_index.model.query import CodeIndex
     from materialise.pipeline import MaterialisationRequest
     from series_coverage.index import CoverageIndex
 
@@ -206,7 +206,7 @@ class Dependencies:
 
 def _official_finance_sources(provenances: Iterable[str]) -> bool:
     """Whether any of `provenances`, each expanded to the tables it serves from
-    (`code_index.composites.provenance_datasets`), is a table whose provider side lists its
+    (`dfo_data_tools.indexes.code_index.model.composites.provenance_datasets`), is a table whose provider side lists its
     official providers alone on some variable (`OFFICIAL_DONOR_MEASURES`): DAC2a or the CRS."""
     tables = {row.dataset for row in OFFICIAL_DONOR_MEASURES}
     return any(dataset in tables for ref in provenances for dataset in provenance_datasets(ref))
@@ -595,7 +595,7 @@ def refreshed_dependencies(
     Each stored composite takes the digest of the declaration deployed now under
     `code_index` (`declared_composite_digest`), `None` for one absent from the current declaration or one
     reading a population of destinations `code_index` cannot place
-    (`code_index.composites.PopulationUnavailable`), which is logged as
+    (`dfo_data_tools.indexes.code_index.model.composites.PopulationUnavailable`), which is logged as
     `composite_digest_unavailable`. Either differs from the stored digest, so the head
     rebuilds and the mint answers the refusal. `stated_units` comes from `requests` as
     `build_dependencies` takes it, so a head minted under another unit rule rebuilds.

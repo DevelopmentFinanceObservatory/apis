@@ -10,8 +10,8 @@ import logging
 
 import pytest
 
-from code_index.query import CodeIndex
-from code_index.types import IndexStamp, StatVarRow
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.model.types import IndexStamp, StatVarRow
 from dfo_data_tools.platform.publication.jobs import Ingestion
 from origin_catalogue.arc_tables import ArcTables
 from origin_catalogue.un_mirror import UnArc

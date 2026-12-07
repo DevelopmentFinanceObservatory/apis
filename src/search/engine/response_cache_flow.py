@@ -18,8 +18,8 @@ from functools import cached_property
 from typing import Literal
 
 import search.engine.config as config  # module-attribute access for runtime-resolved values
-from code_index.shared import get_index, get_measure_index
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
+from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
 from dfo_data_tools.platform.generation.protocol import GenerationProvider
 from dfo_data_tools.platform.generation.provider import UNKNOWN_GENERATION
 from search.engine.bind_repair import (

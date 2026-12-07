@@ -15,9 +15,9 @@ import pytest
 from fastapi.testclient import TestClient
 from resolvekit.core.model.result import CandidateSummary
 
-from code_index.query import CodeIndex
-from code_index.shared import get_index
-from code_index.types import CodeRow
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.code_index.model.types import CodeRow
 from entity_resolution.resolver import _near_matches
 from graph_api import cursor
 from graph_api.doors.node import NODE_MEMBERSHIP_SLOT

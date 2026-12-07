@@ -14,7 +14,7 @@ variable, base or UN, takes them from its graph arcs: the node door's arc read g
 one batched read gives `statType`, `measurementQualifier` and each constraint property's value.
 
 The measure is the code index's partition label over the measure axes
-(`code_index.labels.compose_measure_label`), else its measure noun (`MeasureIndex.nouns`). A
+(`dfo_data_tools.indexes.code_index.views.labels.compose_measure_label`), else its measure noun (`MeasureIndex.nouns`). A
 constraint the measure states is left out of `constraints`. No graph node has a measure's
 definition yet, so a measure always includes the gap `stat_var.definition.measure.definition`.
 
@@ -35,11 +35,11 @@ from dataclasses import dataclass, field
 
 from pydantic import ConfigDict, Field
 
-from code_index.labels import compose_measure_label, held_codes
-from code_index.query import CodeIndex
-from code_index.types import MeasureIndex, label_for_pairs
 from description.world_bank import WORLD_BANK_NAMESPACE, world_bank_definition
 from dfo_data_tools.datacommons.graph.client import display_name
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.model.types import MeasureIndex, label_for_pairs
+from dfo_data_tools.indexes.code_index.views.labels import compose_measure_label, held_codes
 from dfo_data_tools.platform.vocabulary.declared_roles import (
     DegenerateObservationProperties,
     declared_roles,
@@ -311,7 +311,7 @@ def _measure(
     shape: _Shape, measure_index: MeasureIndex, code_index: CodeIndex
 ) -> _MeasureMatch | None:
     """The partition label over the measure axes and the codes the variable contains
-    (`code_index.labels.held_codes`), else the measure noun, or `None`."""
+    (`dfo_data_tools.indexes.code_index.views.labels.held_codes`), else the measure noun, or `None`."""
     constraints = shape.constraints or {}
     shape_values = {
         "populationType": shape.population_type,

@@ -18,8 +18,8 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Final
 
-from code_index.shared import get_measure_index
-from code_index.types import label_for_pairs
+from dfo_data_tools.indexes.code_index.model.shared import get_measure_index
+from dfo_data_tools.indexes.code_index.model.types import label_for_pairs
 
 _POPULATION: Final = "populationType"
 _PROPERTY: Final = "measuredProperty"

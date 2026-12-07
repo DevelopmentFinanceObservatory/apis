@@ -109,8 +109,6 @@ from typing import Literal, cast
 from dfo_spec_kit.identity import IdentityError
 from pydantic import ValidationError
 
-from code_index.members import absent_reads_zero_in
-from code_index.query import CodeIndex
 from dataset_store import DatasetStore
 from dataset_store.warning_formats import (
     MEMBER_SENTENCE,
@@ -137,6 +135,8 @@ from dfo_data_tools.datacommons.sdmx.errors import (
     SdmxTransportError,
 )
 from dfo_data_tools.indexes.binding.catalogue import recording_un_blocked_places
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.views.members import absent_reads_zero_in
 from dfo_data_tools.platform.publication.jobs import emit
 from materialise.codes import MATERIALISE_CODE_CATALOGUE, MemberFields
 from materialise.continued_series import continued_series_of_trace

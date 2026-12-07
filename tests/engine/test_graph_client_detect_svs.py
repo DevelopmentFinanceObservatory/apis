@@ -4,8 +4,8 @@ resolve. The UN origin is off here; test_detect_two_resolves.py covers the UN re
 import pytest
 
 import dfo_data_tools.datacommons.graph.client
-from code_index.query import CodeIndex
-from code_index.types import IndexStamp
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.model.types import IndexStamp
 from search.engine.clients.graph_client import LiveGraphClient
 from search.engine.errors import GraphInfraError
 from tests.graph_release.support import serving_index

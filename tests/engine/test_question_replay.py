@@ -43,7 +43,7 @@ from search.models import (
     ResubmitIdentityEntry,
 )
 from series_coverage.schema import FacetMetadata, RoleNames
-from tests.code_index.aid_identity import CRS_PROVENANCE
+from tests.data_tools.indexes.code_index.aid_identity import CRS_PROVENANCE
 from tests.engine import test_first_answer_place_scenarios as scenarios
 from tests.engine import test_whole_total_bind_e2e as world
 from tests.engine._fake_coverage import patch_coverage

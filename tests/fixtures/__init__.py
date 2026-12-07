@@ -17,7 +17,6 @@ import pytest
 from pydantic import BaseModel
 
 import entity_resolution.shared as shared_module
-from code_index.shared import get_index
 from dfo_data_tools.datacommons.graph.client import (
     DEFAULT_FACET_ARCS,
     UNRESOLVED_NODE,
@@ -29,6 +28,7 @@ from dfo_data_tools.datacommons.graph.client import (
     parse_arcs,
 )
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue, current_unit_hold
+from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.platform.generation.fake import FakeGeneration
 from dfo_data_tools.platform.generation.stamp import GenerationStamp
 from entity_resolution.membership import (

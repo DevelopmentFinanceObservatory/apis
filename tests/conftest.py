@@ -417,7 +417,7 @@ def _bound_fake_catalogue() -> Iterator[None]:
 @pytest.fixture(scope="session")
 def _fixture_index_release() -> Release:
     """The session's served graph release (`pytest_configure`), whose code index is the
-    recorded index document (`tests.code_index.support.INDEX_FIXTURE`)."""
+    recorded index document (`tests.data_tools.indexes.code_index.support.INDEX_FIXTURE`)."""
     assert _session_release is not None
     return _session_release
 
@@ -802,11 +802,11 @@ def worked_example_response() -> dict:
 
 @pytest.fixture
 def fresh_composite_reads() -> Iterator[None]:
-    """Clear the caches of `code_index.types` that read the declared composites
+    """Clear the caches of `dfo_data_tools.indexes.code_index.model.types` that read the declared composites
     (`declared_composite_reads` and the component tables built from it) around a test that
     patches `DECLARED_COMPOSITES`, `COMPOSITES` or `BILATERAL_SOURCES`, so neither the test
     nor a later one reads a cache built from other declarations."""
-    from code_index import types as code_index_types
+    from dfo_data_tools.indexes.code_index.model import types as code_index_types
 
     caches = (code_index_types.declared_composite_reads, code_index_types._component_tables)
     for cache in caches:

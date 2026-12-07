@@ -9,8 +9,8 @@ import dataclasses
 
 import pytest
 
-from code_index.shared import get_index
 from datasets_api.adapter import resolve_definition_members
+from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
 from materialise import place_scope
 from search.engine.region import (
@@ -22,7 +22,7 @@ from search.engine.region.codes import MEMBERSHIP_UNVERIFIED
 from search.engine.region.state import EngineOptions, identity_served_stat_vars
 from search.engine.retrieval.bound_values import synthetic_shape_for_identity
 from search.models import BaseIdentity, CoverageExact, IdentityShapeSchema, ResubmitIdentityPayload
-from tests.code_index.aid_identity import (
+from tests.data_tools.indexes.code_index.aid_identity import (
     EDUCATION_AID_SPEC_ID,
     IMPUTED_PROVENANCE,
     education_aid_identity,

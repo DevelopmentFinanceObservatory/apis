@@ -7,8 +7,8 @@ from __future__ import annotations
 
 import pytest
 
-from code_index.query import CodeIndex
-from code_index.shared import get_index
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.model.shared import get_index
 from search.engine.errors import EngineInputError
 from search.engine.region import promote_reread, resolve_spec_resubmit
 from search.models import BaseIdentity, ResubmitIdentityPayload

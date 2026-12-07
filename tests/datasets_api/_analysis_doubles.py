@@ -12,8 +12,6 @@ from typing import Any, Literal
 from dfo_frame_grammar import Frame
 
 from artifact_store import LiveArtifactInventory, LiveArtifactStore, Tier
-from code_index.query import CodeIndex
-from code_index.shared import get_index
 from dataset_store.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
 from datasets_api.analysis import (
     STORED,
@@ -39,6 +37,8 @@ from datasets_api.root_options import RootRendering, mint_options
 from datasets_api.version_store import LiveVersionRecordWriter
 from dfo_analysis_engine.calls import CarriedFacts
 from dfo_analysis_engine.frame_ref import FrameRef
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.model.shared import get_index
 from materialise.frame_build import build_frame
 from tests.artifact_store.conftest import FakeGCSClient
 

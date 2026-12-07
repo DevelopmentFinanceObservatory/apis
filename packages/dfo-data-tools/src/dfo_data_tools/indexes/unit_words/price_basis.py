@@ -29,7 +29,7 @@ from typing import Final
 
 from dfo_frame_grammar import DeflationBasis
 
-from code_index.labels import PricesKind
+from dfo_data_tools.indexes.code_index.views.labels import PricesKind
 from dfo_data_tools.indexes.unit_words.unit_class import UnitClass
 
 US_DOLLARS: Final = "US dollars"

@@ -10,9 +10,13 @@ from __future__ import annotations
 
 import pytest
 
-from code_index.members import FamilyQuery, canonical_identity, elected_pins
-from code_index.shared import get_index
 from datasets_api.adapter import resolve_definition_members
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.code_index.views.members import (
+    FamilyQuery,
+    canonical_identity,
+    elected_pins,
+)
 from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
 from dfo_data_tools.indexes.statvar_members.digest import member_digest
 from materialise.errors import FacetNotAvailableError
@@ -33,7 +37,7 @@ from search.render.plan import render_sentence_plan
 from search.render.tokens import sentence_from_plan
 from series_coverage.schema import FacetMetadata, RoleNames
 from spec_registry.identity import recompute_identity
-from tests.code_index.aid_identity import (
+from tests.data_tools.indexes.code_index.aid_identity import (
     AID_TYPE,
     CRS_MEMBER_COUNT,
     CRS_PROVENANCE,
@@ -130,7 +134,7 @@ def _resubmit_education(
 
 
 def _canonical_spec_id(document: dict) -> str:
-    """The spec_id of `document`'s canonical form (`code_index.members.canonical_identity`),
+    """The spec_id of `document`'s canonical form (`dfo_data_tools.indexes.code_index.views.members.canonical_identity`),
     which binds the imputed table's invariants."""
     return mint_identity(canonical_identity(get_index(), document))[0]
 

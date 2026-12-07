@@ -21,7 +21,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, ValidationError, field_validator
 
-from code_index.shared import get_index, get_measure_index
+from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
 from dfo_data_tools.indexes.source_facts.held_back import HELD_KINDS
 from dfo_data_tools.platform.telemetry.trace import get_trace_id
 from entity_resolution.pack import (

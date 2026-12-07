@@ -53,10 +53,10 @@ from concurrent.futures import Executor, ThreadPoolExecutor
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from code_index.query import CodeIndex
 from dfo_data_tools.datacommons.graph.client import display_name
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
 from dfo_data_tools.indexes.binding.release import served_content_key
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.platform.generation.protocol import GenerationProvider
 from dfo_data_tools.platform.runtime.executor import submit_with_context
 from dfo_data_tools.platform.single_flight_cache import SingleFlightCache

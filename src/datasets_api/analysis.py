@@ -222,9 +222,6 @@ from pydantic import (
 )
 
 from artifact_store import ArtifactStore
-from code_index.members import reports_overlapping_accounts
-from code_index.query import CodeIndex, fold_text
-from code_index.types import ANY_DATASET, AnyDataset, CodeRow
 from dataset_store.clock import Clock
 from dataset_store.snapshot import (
     SnapshotNotFound,
@@ -369,6 +366,9 @@ from dfo_analysis_engine.rolling import (
     canonical_populations,
 )
 from dfo_analysis_engine.steps import TotalMembers
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex, fold_text
+from dfo_data_tools.indexes.code_index.model.types import ANY_DATASET, AnyDataset, CodeRow
+from dfo_data_tools.indexes.code_index.views.members import reports_overlapping_accounts
 from dfo_data_tools.platform.runtime.config import PublicSiteSettings
 from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
 from dfo_data_tools.platform.vocabulary.roles import RoleAxis, role_key_axis
@@ -4242,7 +4242,7 @@ def compute_analysis(
 # only a body of this format is answered. Raise it whenever the body changes. Format 4 includes
 # code dcids in `stat_var_<axis>` cells (`datasets_api.decode`). Format 5 reads a party's kind
 # on a declared composite's root rows over the composite's component tables
-# (`code_index.types.PartyRow.kinds_over`), so a verb leaves out a party those tables declare a
+# (`dfo_data_tools.indexes.code_index.model.types.PartyRow.kinds_over`), so a verb leaves out a party those tables declare a
 # total, as it leaves out any total. Format 6 keys no root's move facts and keeps the facts basis
 # beside the body (`facts_basis`), whose summary facts are read again under the roots' facts.
 # Format 7 states the summary's move facts in their version 2 shape, the calls the engine

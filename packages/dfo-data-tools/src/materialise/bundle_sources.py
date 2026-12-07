@@ -13,8 +13,11 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING, cast
 
-from code_index.composites import DECLARED_COMPOSITES
-from code_index.scope_conventions import BASIS_MEASURES, BILATERAL_SOURCES
+from dfo_data_tools.indexes.code_index.model.composites import DECLARED_COMPOSITES
+from dfo_data_tools.indexes.code_index.model.scope_conventions import (
+    BASIS_MEASURES,
+    BILATERAL_SOURCES,
+)
 from materialise.bundle import (
     ChangeDoc,
     CompositeNote,
@@ -26,8 +29,8 @@ from materialise.bundle import (
 )
 
 if TYPE_CHECKING:
-    from code_index.query import CodeIndex
-    from code_index.types import ComponentRecipe, CompositeDeclaration
+    from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+    from dfo_data_tools.indexes.code_index.model.types import ComponentRecipe, CompositeDeclaration
 
 
 def composite_bundle_label(index: CodeIndex, composite: CompositeDeclaration) -> str:
@@ -133,7 +136,7 @@ def _component_phrase(index: CodeIndex, recipe: ComponentRecipe, *, reading: boo
 def composite_notes(
     provenance_refs: Sequence[str | None], *, index: CodeIndex
 ) -> tuple[CompositeNote, ...]:
-    """Each declared composite (`code_index.composites.DECLARED_COMPOSITES`) among
+    """Each declared composite (`dfo_data_tools.indexes.code_index.model.composites.DECLARED_COMPOSITES`) among
     `provenance_refs`, the provenances a member's rows include, once each in first-seen order,
     with its bundle name (`composite_bundle_label`) and what it adds or reads
     (`composite_summary`)."""

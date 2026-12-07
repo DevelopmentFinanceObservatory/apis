@@ -18,9 +18,9 @@ from collections.abc import Callable, Mapping, Sequence
 from contextlib import nullcontext
 from typing import TYPE_CHECKING, NamedTuple
 
-from code_index.composites import binds_composite
-from code_index.labels import PricesKind
-from code_index.shared import get_index
+from dfo_data_tools.indexes.code_index.model.composites import binds_composite
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.code_index.views.labels import PricesKind
 from dfo_data_tools.indexes.statvar_members.digest import MemberFamily
 from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline, request_deadline
 from search.engine.config import settings
@@ -778,7 +778,7 @@ def _collapse_group(
 
 def _binds_composite(spec: Spec) -> bool:
     """Whether `spec`'s identity binds a declared composite provenance
-    (`code_index.composites.binds_composite`)."""
+    (`dfo_data_tools.indexes.code_index.model.composites.binds_composite`)."""
     return binds_composite(spec.definition.identity.model_dump(mode="json", include={"facets"}))
 
 

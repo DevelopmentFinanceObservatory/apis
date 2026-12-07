@@ -18,8 +18,12 @@ from __future__ import annotations
 
 import pytest
 
-from code_index.multilaterals import PartyFacts, is_multilateral, party_facts
-from code_index.types import PartyRow
+from dfo_data_tools.indexes.code_index.model.multilaterals import (
+    PartyFacts,
+    is_multilateral,
+    party_facts,
+)
+from dfo_data_tools.indexes.code_index.model.types import PartyRow
 from search.models import (
     DatasetResubmitInput,
     DefinitePart,
@@ -48,7 +52,7 @@ _AFRICA_UNALLOCATED = "DACAfricaUnallocated"
 _DAC_COUNTRIES = "DACCountriesTotal"
 _YEARS = list(range(2005, 2025))
 # A CRS health member of private development finance (type of flow 30), whose donor side
-# keeps every donor: ODA's leaves the private ones out (`code_index.donor_classes`).
+# keeps every donor: ODA's leaves the private ones out (`dfo_data_tools.indexes.code_index.views.donor_classes`).
 _PRIVATE_FLOW_MEMBER = (
     "Amount_FinancialFlow_Gross_Disbursement_CRSTypeOfFlow30_CRSTypeOfFinance110_"
     "CRSCooperationModalityA02_CRSPurposeCode12110_Nominal"

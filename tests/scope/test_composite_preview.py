@@ -6,10 +6,10 @@ from __future__ import annotations
 
 import pytest
 
-from code_index.composites import ComponentIdentity
-from code_index.declarations import COMPOSITES
-from code_index.shared import get_index
-from code_index.types import CompositeDeclaration
+from dfo_data_tools.indexes.code_index.model.composites import ComponentIdentity
+from dfo_data_tools.indexes.code_index.model.declarations import COMPOSITES
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.code_index.model.types import CompositeDeclaration
 from search.models import (
     BaseIdentity,
     DownloadFacts,
@@ -27,7 +27,7 @@ from search.scope.composite import (
 )
 from search.scope.tables import ScopeFacts
 from series_coverage.schema import RoleNames
-from tests.code_index.aid_identity import education_aid_identity
+from tests.data_tools.indexes.code_index.aid_identity import education_aid_identity
 from tests.engine._fake_coverage import FakeCoverageService, build_coverage_index
 
 _CRS_INCLUSIVE, _, _, _HEADLINE = COMPOSITES

@@ -5,9 +5,9 @@ from __future__ import annotations
 
 import pytest
 
-from code_index.query import CodeIndex
-from code_index.shared import get_index
-from code_index.types import IndexStamp, PartyRow
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.code_index.model.types import IndexStamp, PartyRow
 from entity_resolution.types import Entity
 from search.engine.region.place_roles import PlaceAssignment, set_choices
 from search.engine.region.place_set import PlaceNode, PlaceSet

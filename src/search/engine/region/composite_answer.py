@@ -4,7 +4,7 @@ reads a composite.
 A composite answer is minted as the composite (`spec_build.build_spec(composite=)`,
 `scope.composite.CompositeMint`) over the read its elected reading names, so the one table that
 read resolved previews nothing of the composite. Its preview reads each component identity
-(`code_index.composites.component_identities`) with `resolve_spec_resubmit`, which elects
+(`dfo_data_tools.indexes.code_index.model.composites.component_identities`) with `resolve_spec_resubmit`, which elects
 its members as the mint does and scopes its reads to the provenance it binds, in worker threads
 that run together. Each component read embeds its preview
 (`include_observations`), elects under the component's window and reads rows in the
@@ -46,9 +46,9 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, cast
 
 import dfo_data_tools.datacommons.graph.errors
-from code_index.shared import get_index
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue, recording_un_blocked_places
+from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
 from materialise.graph import GraphReader
 from materialise.held_runs import HeldRun, merged_runs
@@ -128,7 +128,7 @@ from series_coverage.shared import CoverageSnapshot
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
-    from code_index.scope_conventions import RolePopulation
+    from dfo_data_tools.indexes.code_index.model.scope_conventions import RolePopulation
     from search.engine.response_cache_flow import PartMemoScope
 
 logger = logging.getLogger(__name__)

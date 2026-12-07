@@ -15,7 +15,7 @@ from unittest.mock import patch
 
 import pytest
 
-from code_index.shared import get_index
+from dfo_data_tools.indexes.code_index.model.shared import get_index
 from search.engine.core import resolve_events
 from search.engine.events import FrameEvent, InterpretationEvent, ShapeEvent, serialize_sse
 from search.engine.extract import DateRequest, ExtractedEntity, Extraction

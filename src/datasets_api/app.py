@@ -45,8 +45,6 @@ from contextlib import asynccontextmanager, contextmanager
 from fastapi import FastAPI
 
 from artifact_store import ArtifactStore
-from code_index.query import CodeIndex
-from code_index.shared import get_index
 from dataset_store.clock import Clock, utc_now
 from dataset_store.snapshot import ArtifactReferenceWriter, SnapshotReader
 from datasets_api.allowance import SharedAllowanceLedger
@@ -99,6 +97,8 @@ from datasets_api.versions import HeadStore, VersionLister, VersionRecordWriter
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
 from dfo_data_tools.indexes.binding.release import bound_served_release
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.platform.web.app import Surface
 from dfo_data_tools.platform.web.doors import (
     DoorContribution,

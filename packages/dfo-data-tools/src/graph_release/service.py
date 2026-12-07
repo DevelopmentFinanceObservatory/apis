@@ -93,10 +93,10 @@ from typing import Protocol
 
 import pyarrow as pa
 
-from code_index.composites import population_check
-from code_index.query import CodeIndex
-from code_index.types import MeasureIndex
 from dfo_data_tools.indexes.binding.release import URI_ENV_VAR, release_uri
+from dfo_data_tools.indexes.code_index.model.composites import population_check
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.model.types import MeasureIndex
 from dfo_data_tools.platform.runtime.heap import refreeze_heap, refreeze_if_due
 from dfo_data_tools.platform.runtime.singleton import RefCountedSingleton
 from dfo_data_tools.platform.telemetry.cloud_logging import log_event
@@ -263,7 +263,7 @@ class ViewReuse:
     takes over uses Python objects and Arrow and numpy buffers, none mapped from a
     part file, so it keeps nothing of the served release alive. The views keep their memos
     (the coverage index's admitted facet sets, the origin view's base summaries of the last few
-    catalogue builds), and the memos keyed by code index object (`code_index.shared.per_index`)
+    catalogue builds), and the memos keyed by code index object (`dfo_data_tools.indexes.code_index.model.shared.per_index`)
     keep theirs, so a reused view retains those memo entries. The lineage a code index reports
     is its serving release's (`Release.exported_at`)."""
 
@@ -307,7 +307,7 @@ def build_release_views(loaded: LoadedRelease, *, reuse: ViewReuse | None = None
     build.
 
     Checks the destination populations of the code index against the coverage view
-    (`code_index.composites.population_check`) as they open, and logs
+    (`dfo_data_tools.indexes.code_index.model.composites.population_check`) as they open, and logs
     `destination_population_unavailable` for each population that does not have every
     destination coverage serves, or whose variables' recipients coverage cannot list. The release still serves: the composites reading that
     population refuse until a release places every destination."""

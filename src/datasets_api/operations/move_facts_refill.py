@@ -157,11 +157,11 @@ from series_coverage.index import Estimate
 from series_coverage.shared import get_coverage_service
 
 if TYPE_CHECKING:
-    from code_index.query import CodeIndex
     from dataset_store.snapshot import SnapshotReader, StoredArtifactLocation, StoredVersion
     from datasets_api.current import DefinitionDeps
     from datasets_api.deps import Deps
     from datasets_api.manifest_models import Manifest
+    from dfo_data_tools.indexes.code_index.model.query import CodeIndex
     from materialise.enrichment import EnrichmentLookup
 
 logger = logging.getLogger(__name__)

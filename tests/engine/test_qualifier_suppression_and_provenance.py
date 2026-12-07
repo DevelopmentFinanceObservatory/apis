@@ -9,8 +9,8 @@ import asyncio
 
 import pytest
 
-from code_index.query import CodeIndex
-from code_index.types import CodeRow, CodeSystemDeclaration, IndexStamp
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.model.types import CodeRow, CodeSystemDeclaration, IndexStamp
 from search.engine.assemble import _surviving_qualifier_warnings, build_definite_part
 from search.engine.bind import SlotBindingDraft, _UniversalBindOutput
 from search.engine.extract import ExtractedEntity, Extraction
@@ -49,7 +49,7 @@ _E2E_KEN_DCID = "country/KEN"
 
 def _e2e_sv_arcs(dcid: str = _E2E_SV_DCID) -> dict:
     """The graph arcs of the packaged index's StatVar `dcid`."""
-    from code_index.shared import get_index
+    from dfo_data_tools.indexes.code_index.model.shared import get_index
 
     row = next(r for r in get_index().statvars if r.dcid == dcid)
     return {

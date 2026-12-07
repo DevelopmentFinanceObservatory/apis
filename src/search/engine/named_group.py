@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from code_index.types import PartyClass
+from dfo_data_tools.indexes.code_index.model.types import PartyClass
 
 
 @dataclass(frozen=True)

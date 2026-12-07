@@ -25,9 +25,9 @@ from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from types import MappingProxyType
 from typing import Final
 
-from code_index.donor_classes import private_donors_left_out
-from code_index.labels import HOW_PHRASE_LEADS_WITH_PREPOSITION
-from code_index.types import PartyClass
+from dfo_data_tools.indexes.code_index.model.types import PartyClass
+from dfo_data_tools.indexes.code_index.views.donor_classes import private_donors_left_out
+from dfo_data_tools.indexes.code_index.views.labels import HOW_PHRASE_LEADS_WITH_PREPOSITION
 from dfo_data_tools.platform.vocabulary.columns import UNKNOWN_ROLE_NOUN, plural_noun
 from dfo_data_tools.platform.vocabulary.roles import GENERIC_ROLE_WORDING, FlowFamily, role_wording
 from search.heading.departure_fact import DepartureFact, ordered_facts
@@ -673,7 +673,7 @@ def _official_donors_read(fact: DepartureFact, _family: FlowFamily | None, shows
     (`totalled`), in place of the request's words for a population containing private providers
     where it named one (`asked`). A private provider the request named (`named`) has no ODA
     there. The text counts the private providers the dataset leaves out (`group_size`) in the
-    sentence Datasets' warning states (`code_index.donor_classes.private_donors_left_out`), or
+    sentence Datasets' warning states (`dfo_data_tools.indexes.code_index.views.donor_classes.private_donors_left_out`), or
     says where their flows are, private development finance, when it has no count. A no-data
     part states this for its closest match with data."""
     if fact.shown is None:

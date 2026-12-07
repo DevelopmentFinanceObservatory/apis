@@ -14,9 +14,13 @@ import pyarrow as pa
 import pytest
 from dfo_frame_grammar import Frame, canonical_frame_bytes, frame_sha256
 
-from code_index.declarations import CRS, DATASETS
-from code_index.query import CodeIndex
-from code_index.types import (
+from datasets_api import render
+from datasets_api.mint_models import GroupbyOptions, MintOptions
+from datasets_api.move_facts import serving_facts_stamp
+from datasets_api.render import RenderedDefinition, render_and_store
+from dfo_data_tools.indexes.code_index.model.declarations import CRS, DATASETS
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.model.types import (
     CodeRow,
     CodeSystemDeclaration,
     IndexStamp,
@@ -24,10 +28,6 @@ from code_index.types import (
     RoleAxis,
     StatVarRow,
 )
-from datasets_api import render
-from datasets_api.mint_models import GroupbyOptions, MintOptions
-from datasets_api.move_facts import serving_facts_stamp
-from datasets_api.render import RenderedDefinition, render_and_store
 from materialise.content_version import mint_version, stream_frame_sha256
 from materialise.enrichment import EnrichmentLookup
 from materialise.formats import canonical_frame_rows

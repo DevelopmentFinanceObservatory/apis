@@ -8,7 +8,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from code_index.types import PartyKind, PartyRow, WholeMarker
+from dfo_data_tools.indexes.code_index.model.types import PartyKind, PartyRow, WholeMarker
 from dfo_data_tools.platform.vocabulary.roles import RoleAxis
 from graph_release.entities import (
     EntityRecord,

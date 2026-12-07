@@ -5,7 +5,7 @@ Finance rollups must expand to indexed leaf values when the family is recovered.
 
 from __future__ import annotations
 
-from code_index.shared import get_index, get_measure_index
+from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
 from search.engine.clients.graph import Facet
 from search.engine.region import resolve_spec_resubmit
 from search.engine.region.promote_bindings import _covered_by_posted_binding

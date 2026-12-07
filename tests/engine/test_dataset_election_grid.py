@@ -43,21 +43,12 @@ from typing import cast
 
 import pytest
 
-from code_index import members as members_module
-from code_index import shared as shared_module
-from code_index.members import (
-    FamilyQuery,
-    canonical_identity,
-    elected_pins,
-    eligible_datasets,
-    family_for_five_tuple,
-    identity_family_query,
-    invariant_bindings,
-    option_families,
-)
-from code_index.query import CodeIndex
-from code_index.shared import get_index
-from code_index.types import (
+from datasets_api.adapter import resolve_definition_members
+from datasets_api.codes_materialise import RoleSignatureIncompatible
+from dfo_data_tools.indexes.code_index.model import shared as shared_module
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.code_index.model.types import (
     CodeRow,
     CodeSystemDeclaration,
     DatasetDeclaration,
@@ -67,8 +58,17 @@ from code_index.types import (
     MeasureIndex,
     StatVarRow,
 )
-from datasets_api.adapter import resolve_definition_members
-from datasets_api.codes_materialise import RoleSignatureIncompatible
+from dfo_data_tools.indexes.code_index.views import members as members_module
+from dfo_data_tools.indexes.code_index.views.members import (
+    FamilyQuery,
+    canonical_identity,
+    elected_pins,
+    eligible_datasets,
+    family_for_five_tuple,
+    identity_family_query,
+    invariant_bindings,
+    option_families,
+)
 from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
 from dfo_data_tools.indexes.statvar_members.digest import member_digest
 from dfo_data_tools.indexes.statvar_members.types import FiveTuple

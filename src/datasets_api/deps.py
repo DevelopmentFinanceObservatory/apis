@@ -33,8 +33,6 @@ from contextvars import ContextVar
 from dataclasses import dataclass, replace
 
 from artifact_store import ArtifactStore, LiveArtifactInventory, LiveArtifactStore, Tier
-from code_index.query import CodeIndex
-from code_index.shared import get_index
 from dataset_store import LiveDatasetStore, close_shared_pool, shared_pool
 from dataset_store.clock import Clock, utc_now
 from dataset_store.snapshot import (
@@ -73,6 +71,8 @@ from datasets_api.version_store import LiveHeadStore, LiveVersionLister, LiveVer
 from datasets_api.versions import HeadStore, VersionLister, VersionRecordWriter
 from dfo_data_tools.datacommons.sdmx.client import DATA_HEDGE_AFTER_SECONDS, SdmxClient
 from dfo_data_tools.indexes.binding.release import current_release
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.platform.runtime.build import build_commit
 from graph_release.service import Release, ReleaseService
 from materialise.enrichment import EnrichmentLookup

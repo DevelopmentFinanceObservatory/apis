@@ -41,8 +41,6 @@ from fastapi import APIRouter, Query, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 
-from code_index.composites import CompositeNotServable
-from code_index.query import CodeIndex
 from datasets_api.backpressure import Backpressure
 from datasets_api.current import stored_head_servable
 from datasets_api.deps import DepsCell
@@ -52,6 +50,8 @@ from datasets_api.refusals import classify_datasets_refusal
 from datasets_api.store_errors import DatasetsStoreUnavailable
 from datasets_api.timings import count, door_call, phase, run_with_timings
 from datasets_api.versions import HeadReader, StoredHeadRead
+from dfo_data_tools.indexes.code_index.model.composites import CompositeNotServable
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.platform.web.doors import DoorContribution, route_registry_endpoints
 from dfo_data_tools.platform.wire.problem import Refusal
 from spec_registry.reader import StoredDefinition

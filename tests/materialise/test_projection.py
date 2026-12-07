@@ -7,9 +7,15 @@ from collections.abc import Mapping
 import pytest
 from dfo_frame_grammar.grammar import ComposedUnit, StatVarPart, UnitRequest
 
-from code_index.composites import provenance_datasets
-from code_index.declarations import CRS_INCLUSIVE, DAC2A_BILATERAL
-from code_index.types import PartyClass, PartyKind, PartyRow, RoleAxis, WholeMarker
+from dfo_data_tools.indexes.code_index.model.composites import provenance_datasets
+from dfo_data_tools.indexes.code_index.model.declarations import CRS_INCLUSIVE, DAC2A_BILATERAL
+from dfo_data_tools.indexes.code_index.model.types import (
+    PartyClass,
+    PartyKind,
+    PartyRow,
+    RoleAxis,
+    WholeMarker,
+)
 from materialise.errors import MaterialisationUsageError
 from materialise.projection import (
     NativeCurrency,

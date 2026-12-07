@@ -13,8 +13,8 @@ from typing import Any, cast
 
 import pytest
 
-from code_index.composites import component_identities, table_identity
-from code_index.shared import get_index
+from dfo_data_tools.indexes.code_index.model.composites import component_identities, table_identity
+from dfo_data_tools.indexes.code_index.model.shared import get_index
 from search.engine import same_shape, spec_build
 from search.engine.region import (
     candidate_grounding,

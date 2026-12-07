@@ -18,7 +18,7 @@ from pydantic import BaseModel, BeforeValidator, Field, create_model, model_vali
 from pydantic.json_schema import SkipJsonSchema
 from pydantic_core import PydanticCustomError
 
-from code_index.shared import get_index
+from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.platform.vocabulary.roles import GENERIC_ROLE_WORDING
 from search.engine.clients.llm import (
     SCHEMA_REFUSAL,
@@ -48,7 +48,7 @@ from search.models import Axis, RoleAxis
 from search.render.labels import _humanize_ref
 
 if TYPE_CHECKING:
-    from code_index.types import CodeRow
+    from dfo_data_tools.indexes.code_index.model.types import CodeRow
     from search.engine.frame import Frame, FrameWindow
     from search.engine.interpretation import Interpretation, PinnedPart
     from search.engine.qualifier_match import QualifierMatch, QualifierTie
@@ -786,7 +786,7 @@ class CandidateMenu:
 
     `text` is the phrase, `start` and `end` its offsets in the variable. `candidates`
     has the codes available for the shape's family, in menu order
-    (`code_index.query.CodeIndex.candidate_codes`). `hits` has those of them that share
+    (`dfo_data_tools.indexes.code_index.model.query.CodeIndex.candidate_codes`). `hits` has those of them that share
     a word of the phrase the shape's reading leaves unread. Only a choice of a hit,
     or of a descendant of one, reads the phrase (`phase_rank_bind._menu_choices`).
     """
@@ -1400,7 +1400,7 @@ def _without_partly_stated_values(
     """Return the model's drafts with every value `shape`'s datasets state partly unbound.
 
     A dataset states a value partly on a five-tuple when it declares the value
-    (`code_index.types.PartlyStatedValue`) and one of its rows there states nothing on the
+    (`dfo_data_tools.indexes.code_index.model.types.PartlyStatedValue`) and one of its rows there states nothing on the
     property (`bound_values.shape_partly_stated`). The rows that state the value and the
     rows that leave it unsaid have the same kind of thing, so no phrase names one side:
     the debt statistics state ``financingResource=DebtInstrument`` on the debt service

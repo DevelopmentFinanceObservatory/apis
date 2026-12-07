@@ -14,15 +14,15 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import Literal, NamedTuple, get_args
 
-from code_index.members import (
+from dfo_data_tools.indexes.binding.catalogue import recording_un_blocked_places, unit_lifted_reads
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.code_index.views.members import (
     FamilyQuery,
     SourceNotInFamily,
     eligible_datasets,
     index_decides,
     option_families,
 )
-from code_index.shared import get_index
-from dfo_data_tools.indexes.binding.catalogue import recording_un_blocked_places, unit_lifted_reads
 from dfo_data_tools.indexes.statvar_members.enumerate import covers_role_keys
 from materialise.enrichment import read_party_kinds
 from materialise.facets import (
@@ -513,7 +513,7 @@ def _index_option_picks(
 ) -> dict[str, _IndexPick] | None:
     """For each of `values`, the members a pick of it on `prop` reads when the code index
     decides the picks: the family the index elects for `query` with `prop` bound to the
-    value (`code_index.members.option_families`), reduced to its antichain-minimal members,
+    value (`dfo_data_tools.indexes.code_index.views.members.option_families`), reduced to its antichain-minimal members,
     as a mint reduces the family that pick resolves. A pick another dataset serves reads
     that dataset's rows. None when the index does not decide the picks, or `query` names a
     dataset that does not publish its five-tuple."""
@@ -678,7 +678,7 @@ def option_axis_facts(
 def _options_may_elect_elsewhere(shape: ShapeDraft, bindings: Sequence[SlotBindingDraft]) -> bool:
     """Whether a pick of an option of an answer over `shape` under `bindings` may elect a
     dataset other than the answer's: the code index decides the family and more than one
-    dataset is eligible for it (`code_index.members.eligible_datasets`). The answer's plan
+    dataset is eligible for it (`dfo_data_tools.indexes.code_index.views.members.eligible_datasets`). The answer's plan
     has only its dataset's observations, so it cannot count such an option."""
     query = shape_query(shape, bindings, ())
     index = get_index()

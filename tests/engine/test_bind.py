@@ -12,10 +12,15 @@ from types import SimpleNamespace
 import pytest
 from pydantic import ValidationError
 
-from code_index import shared as code_index_shared
-from code_index.query import CodeIndex
-from code_index.shared import get_index
-from code_index.types import IndexStamp, MeasureValueRow, PartlyStatedValue, StatVarRow
+from dfo_data_tools.indexes.code_index.model import shared as code_index_shared
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.code_index.model.types import (
+    IndexStamp,
+    MeasureValueRow,
+    PartlyStatedValue,
+    StatVarRow,
+)
 from origin_catalogue.families import FamilyKey
 from search.engine import bind as bind_module
 from search.engine.bind import (

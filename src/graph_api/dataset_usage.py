@@ -29,9 +29,9 @@ from collections.abc import Set as AbstractSet
 from dataclasses import replace
 from typing import NamedTuple, Protocol
 
-from code_index.query import CodeIndex, row_five_tuple
-from code_index.types import StatVarRow
 from dfo_data_tools.datacommons.graph.client import display_name
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex, row_five_tuple
+from dfo_data_tools.indexes.code_index.model.types import StatVarRow
 from dfo_data_tools.indexes.statvar_members.types import FiveTuple
 from graph_api.schema_models import (
     DatasetUsage,

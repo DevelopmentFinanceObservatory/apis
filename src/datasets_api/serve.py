@@ -75,15 +75,6 @@ from typing import TYPE_CHECKING, cast
 
 from artifact_store import ArtifactStore, ArtifactStoreError
 from artifact_store.inventory import InventoryBatch, InventoryEntry
-from code_index.composites import (
-    ComponentIdentity,
-    composite_digest,
-    composite_ref,
-    population_check,
-)
-from code_index.members import absent_reads_zero_in
-from code_index.query import CodeIndex
-from code_index.types import CompositeDeclaration, PartyRow
 from dataset_store.clock import utc_now
 from dataset_store.snapshot import (
     ManifestFacts,
@@ -180,6 +171,15 @@ from dfo_data_tools.indexes.binding.catalogue import (
     current_catalogue,
     recording_un_blocked_places,
 )
+from dfo_data_tools.indexes.code_index.model.composites import (
+    ComponentIdentity,
+    composite_digest,
+    composite_ref,
+    population_check,
+)
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.model.types import CompositeDeclaration, PartyRow
+from dfo_data_tools.indexes.code_index.views.members import absent_reads_zero_in
 from materialise.ceiling import check_ceiling
 from materialise.codes import MaterialisationWarning
 from materialise.composite import (
@@ -867,7 +867,7 @@ def _materialise_components(
     left out. Raises `MaterialisationUsageError` without `coverage_index`, which a composite's
     years are read from, and `DestinationUnclassifiedError` before any read when a component
     reads a population `coverage_index` has a destination outside of, or cannot list the
-    recipients of (`code_index.composites.population_check`)."""
+    recipients of (`dfo_data_tools.indexes.code_index.model.composites.population_check`)."""
     if coverage_index is None:
         raise MaterialisationUsageError(
             "a composite reads its components' years from the coverage snapshot"

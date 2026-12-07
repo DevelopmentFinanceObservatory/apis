@@ -21,8 +21,8 @@ from typing import Any, NoReturn, cast
 import httpx
 import pytest
 
-from code_index.tokens import tokenize
 from dfo_data_tools.indexes.binding.release import ReleaseNotBound, bound_release
+from dfo_data_tools.indexes.code_index.tokens import tokenize
 from dfo_data_tools.indexes.statvar_members.enumerate import MultiValuedConstraint
 from entity_resolution.admission import Admission
 from entity_resolution.resolver import EntityResolver

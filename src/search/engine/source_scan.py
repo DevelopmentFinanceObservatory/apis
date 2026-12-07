@@ -77,7 +77,7 @@ from collections.abc import Set as AbstractSet
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Literal
 
-from code_index.query import CodeIndex
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from entity_resolution.pack import (
     is_organisation_name,
     longest_name_words,

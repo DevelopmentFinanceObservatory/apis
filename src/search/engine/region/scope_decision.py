@@ -16,8 +16,8 @@ import dataclasses
 import logging
 from collections.abc import Callable, Iterable, Mapping, Sequence
 
-from code_index.composites import CompositeNotServable, composite_ref
-from code_index.shared import get_index
+from dfo_data_tools.indexes.code_index.model.composites import CompositeNotServable, composite_ref
+from dfo_data_tools.indexes.code_index.model.shared import get_index
 from search.engine.degraded_reads import LOST_READ_ERRORS, note_degraded_read
 from search.engine.departures import datasets_served
 from search.engine.region.codes import (

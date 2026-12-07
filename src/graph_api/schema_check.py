@@ -56,7 +56,7 @@ population type. Its type is the agency's SDMX `SERIES` class, for example `unda
 for `undata/eclac/SERIES-INSUF_PENSION`. Any other
 population type gets `not_a_class`, a UN code-list member such as `undata/AGE-Y65T79` included.
 A constraint value, `stat_type`, `measurement_qualifier` and `measurement_denominator` must each
-name a resolved node, by `code_index.constraint_values.constraint_value_fault`, the test the
+name a resolved node, by `dfo_data_tools.indexes.code_index.views.constraint_values.constraint_value_fault`, the test the
 code index export refuses a release on for a constraint value. Range and domain rules apply
 only to a property the document has with `declared_by == "dfo"`, and both walk `subClassOf`
 chains over the document's nodes alone (`SchemaLookup.ancestry`).
@@ -96,10 +96,13 @@ from dataclasses import dataclass
 from types import MappingProxyType
 from typing import Final, Literal
 
-from code_index.constraint_values import ConstraintValueFault, constraint_value_fault
-from code_index.query import CodeIndex
-from code_index.types import StatVarRow
 from dfo_data_tools.datacommons.graph.client import UNRESOLVED_NODE
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.model.types import StatVarRow
+from dfo_data_tools.indexes.code_index.views.constraint_values import (
+    ConstraintValueFault,
+    constraint_value_fault,
+)
 from graph_api.dataset_usage import SHAPE_FIELDS
 from graph_api.reader import GraphNodeReader
 from graph_api.routing import DcidConvertor

@@ -18,8 +18,8 @@ from typing import Any
 
 import pytest
 
-from code_index.composites import destination_population
-from code_index.shared import get_index
+from dfo_data_tools.indexes.code_index.model.composites import destination_population
+from dfo_data_tools.indexes.code_index.model.shared import get_index
 from search.engine.region import whole_totals
 from search.engine.region.resubmit_request import served_posted_identity
 from search.models import (

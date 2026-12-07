@@ -12,8 +12,8 @@ from __future__ import annotations
 
 from fastapi import APIRouter, Request, Response
 
-from code_index.shared import get_index
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
+from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.platform.runtime.build import build_commit
 from dfo_data_tools.platform.web.doors import DoorContribution
 from dfo_data_tools.platform.web.static_response import gapped_public_json

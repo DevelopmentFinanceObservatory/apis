@@ -1,7 +1,7 @@
 """A grid of role-class elections and the outcome the election rule decides for each.
 
 `elect` states the rule over rows held as plain sets, and reads none of the election code
-in `dfo_data_tools.indexes.statvar_members.enumerate` or `code_index.members`:
+in `dfo_data_tools.indexes.statvar_members.enumerate` or `dfo_data_tools.indexes.code_index.views.members`:
 
 1. Among the rows that place every bound role key (every row when none does), after the
    constraint antichain and the twin collapse, the smallest surviving role set is
@@ -46,12 +46,12 @@ import random
 from collections import defaultdict
 from collections.abc import Collection, Iterable, Iterator, Mapping, Sequence
 
-from code_index.query import CodeIndex
-from code_index.types import DatasetDeclaration, IndexStamp, StatVarRow
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.model.types import DatasetDeclaration, IndexStamp, StatVarRow
 from dfo_data_tools.indexes.statvar_members.reverse import SlotBinding
 from dfo_data_tools.indexes.statvar_members.types import AbsentReading, FiveTuple
 from dfo_data_tools.platform.vocabulary.roles import ROLE_AXES
-from tests.code_index.support import INDEX_FIXTURE, load_index
+from tests.data_tools.indexes.code_index.support import INDEX_FIXTURE, load_index
 
 SUBJECT = "observationAbout"
 ORIGIN = "origin"

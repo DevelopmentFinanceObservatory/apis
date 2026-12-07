@@ -15,8 +15,8 @@ from collections.abc import Iterable
 import pyarrow as pa
 import pyarrow.compute as pc
 
-from code_index.query import CodeIndex
-from code_index.types import StatVarRow
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.model.types import StatVarRow
 from dfo_data_tools.platform.vocabulary.columns import PROVENANCE_COLUMN
 from materialise.reshape import DecodePlan, TableLike
 

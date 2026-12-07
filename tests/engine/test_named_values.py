@@ -8,7 +8,7 @@ from dataclasses import replace
 
 import pytest
 
-from code_index.types import MeasurePartitionLabel
+from dfo_data_tools.indexes.code_index.model.types import MeasurePartitionLabel
 from search.engine.bind import SlotBindingDraft
 from search.engine.qualifier_match import NamedMeasure
 from search.engine.region.phase_election import _install_reply, _settle_reply

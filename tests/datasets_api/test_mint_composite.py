@@ -26,13 +26,6 @@ from artifact_store import Tier
 from assembler.mint.provenance import _partial_period
 from assembler.ports import FrameRef
 from assembler.testing import build_resolved_frame
-from code_index.composites import (
-    DECLARED_COMPOSITES,
-    CompositeNotServable,
-    component_identities,
-)
-from code_index.declarations import CRS_INCLUSIVE, DAC2A_INCLUSIVE
-from code_index.shared import get_index
 from dataset_store.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
 from datasets_api import serve
 from datasets_api.adapter import resolve_definition_members
@@ -40,6 +33,13 @@ from datasets_api.config import DatasetsBuildSettings
 from datasets_api.groupby import refuse_provenance_disagreement, refuse_stat_var_collision
 from datasets_api.manifest import version_document
 from datasets_api.version_store import LiveHeadStore
+from dfo_data_tools.indexes.code_index.model.composites import (
+    DECLARED_COMPOSITES,
+    CompositeNotServable,
+    component_identities,
+)
+from dfo_data_tools.indexes.code_index.model.declarations import CRS_INCLUSIVE, DAC2A_INCLUSIVE
+from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
 from dfo_data_tools.indexes.statvar_members.digest import MemberFamily
 from materialise.reshape import RollupNotSummableError, Table
@@ -47,7 +47,7 @@ from materialise.trace import RecordedFamily, StatedFamily, recorded_family_json
 from series_coverage.schema import FacetMetadata, RoleNames
 from spec_registry import recompute_identity
 from spec_registry.reader import StoredDefinition
-from tests.code_index.aid_identity import (
+from tests.data_tools.indexes.code_index.aid_identity import (
     CRS_MEMBER_COUNT,
     CRS_PROVENANCE,
     IMPUTED_MEMBER_COUNT,

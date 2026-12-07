@@ -127,10 +127,10 @@ from typing import Annotated, NamedTuple
 from fastapi import APIRouter, Query, Request, Response
 from pydantic import ConfigDict, Field
 
-from code_index.query import CodeIndex
-from code_index.shared import get_index
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
 from dfo_data_tools.indexes.binding.release import served_origin_key
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.platform.web.compression import EncodedJSON, encode_json
 from dfo_data_tools.platform.web.doors import DoorContribution, path_registry_endpoints
 from dfo_data_tools.platform.web.static_response import FrozenBody, freeze_public_body

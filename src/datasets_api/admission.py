@@ -67,7 +67,6 @@ from contextlib import contextmanager, nullcontext
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 
-from code_index.types import CompositeDeclaration, PartyRow
 from datasets_api.background_admission import admission_headroom
 from datasets_api.doors.mint_errors import MintBackgroundDeclined, MintBackpressure
 from datasets_api.ledger import (
@@ -84,6 +83,7 @@ from datasets_api.pricing import Price
 from datasets_api.timings import count, label, phase
 from dfo_data_tools.datacommons.sdmx.client import Among, ContainedIn
 from dfo_data_tools.indexes.binding.release import current_release
+from dfo_data_tools.indexes.code_index.model.types import CompositeDeclaration, PartyRow
 from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
 from materialise.errors import OverCeilingError
 from materialise.formats import EXCEL_MAX_ROWS, ExcelLimitError, check_excel_rows

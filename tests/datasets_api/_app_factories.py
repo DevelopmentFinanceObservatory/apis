@@ -253,7 +253,7 @@ def mint_deps(
     Each call creates a rate cache and defaults to a null version writer. Coverage uses the recorded
     one-StatVar slice. Inject matching coverage for fake StatVars outside the slice.
     """
-    from code_index.shared import get_index
+    from dfo_data_tools.indexes.code_index.model.shared import get_index
     from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
     from materialise.enrichment import EnrichmentLookup
     from materialise.rate_tables import RateTableCache

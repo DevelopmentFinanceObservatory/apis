@@ -6,8 +6,8 @@ from __future__ import annotations
 
 from dfo_spec_kit.identity import spec_id_from_value
 
-from code_index.shared import get_index
 from datasets_api.adapter import resolve_definition_members
+from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.statvar_members.cache import (
     MemberEnumerator,
 )

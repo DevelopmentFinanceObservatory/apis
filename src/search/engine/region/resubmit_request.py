@@ -7,17 +7,17 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import AbstractContextManager
 
-from code_index.composites import DECLARED_COMPOSITES
-from code_index.members import pinned_refs
-from code_index.query import CodeIndex
-from code_index.shared import get_index
-from code_index.types import ANY_DATASET
 from dfo_data_tools.indexes.binding.catalogue import (
     UnitEmptied,
     scoped_reads,
     unit_emptied_record,
     unit_held_reads,
 )
+from dfo_data_tools.indexes.code_index.model.composites import DECLARED_COMPOSITES
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.code_index.model.types import ANY_DATASET
+from dfo_data_tools.indexes.code_index.views.members import pinned_refs
 from dfo_data_tools.platform.runtime.executor import submit_with_context
 from dfo_data_tools.platform.vocabulary.roles import role_key_axis
 from entity_resolution.membership import Membership, MembershipPolicy, UnknownMembership
@@ -184,7 +184,7 @@ def _requested_window_from_identity(window: IdentityWindow) -> RequestedWindow |
 def _source_dcids_from_facets_provenance(
     facets: dict[str, IdentityFacetBinding] | None,
 ) -> list[str]:
-    """Return the posted `facets.provenance` refs (`code_index.members.pinned_refs`), the
+    """Return the posted `facets.provenance` refs (`dfo_data_tools.indexes.code_index.views.members.pinned_refs`), the
     one source of a resubmit's provenance pin. `[]` when provenance is unbound."""
     binding = (facets or {}).get("provenance")
     if binding is None:
@@ -200,7 +200,7 @@ def pinned_provenance_scope(
     member provenance of a dataset's id and a member's id alone;
     `dfo_data_tools.indexes.binding.catalogue.scoped_reads`), so a pinned source is admitted before DFO precedence and a base pin serves at a place where a DFO table also contains data. Binds nothing when
     provenance is unbound, or binds a declared composite, whose reads are those of the
-    identity its option was set on (`code_index.composites.table_identity`), which pins no
+    identity its option was set on (`dfo_data_tools.indexes.code_index.model.composites.table_identity`), which pins no
     provenance."""
     binding = (facets or {}).get("provenance")
     if isinstance(binding, IdentityBindingValue) and binding.ref in DECLARED_COMPOSITES:

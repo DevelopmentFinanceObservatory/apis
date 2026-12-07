@@ -39,9 +39,9 @@ from typing import Literal
 import httpx
 import pytest
 
-from code_index.query import CodeIndex
-from code_index.shared import get_index
-from code_index.types import DatasetDeclaration, IndexStamp, StatVarRow
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.code_index.model.types import DatasetDeclaration, IndexStamp, StatVarRow
 from entity_resolution.shared import shared_membership_policy
 from search.engine.bind import ShapeRating, SlotBindingDraft, _UniversalBindOutput
 from search.engine.binders import GeminiBinder, JevBinder, gemini_decision

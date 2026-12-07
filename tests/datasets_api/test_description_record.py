@@ -24,9 +24,6 @@ from pydantic import MISSING
 
 import datasets_api.analysis as analysis
 import datasets_api.description_record as description_record
-from code_index.query import CodeIndex
-from code_index.shared import get_index, get_measure_index
-from code_index.types import MeasureAxis, MeasureIndex, MeasurePartitionLabel, PartyRow
 from dataset_store.snapshot import FrameLineage, ManifestFacts
 from datasets_api.analysis import ResolvedRoot
 from datasets_api.description_record import (
@@ -69,6 +66,14 @@ from description.vocabulary import Vocabulary, build_vocabulary
 from dfo_analysis_engine.calls import admit, build_op_spec, call_verb, derive_frame_content_version
 from dfo_analysis_engine.steps import TotalMembers
 from dfo_data_tools.indexes.binding.release import current_release
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
+from dfo_data_tools.indexes.code_index.model.types import (
+    MeasureAxis,
+    MeasureIndex,
+    MeasurePartitionLabel,
+    PartyRow,
+)
 from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
 from materialise.continued_series import continued_series_of_entries
 from materialise.frame_build import build_frame

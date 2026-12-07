@@ -6,7 +6,7 @@ rejection or antichain winner is trusted. `typeOf` is checked on trusted winners
 
 `elect_role_class` is the reduction every member resolver shares: role coverage against
 the bound role keys, then the antichain over constraint properties and over declared roles.
-The graph walk here and `code_index.members` both call it.
+The graph walk here and `dfo_data_tools.indexes.code_index.views.members` both call it.
 """
 
 from __future__ import annotations
@@ -612,7 +612,7 @@ def group_of_arcs(
     raises. The arcs are trusted as read, so the group is complete and untruncated. The
     caller vouches that `arcs_by_dcid` has every `StatVar` of `five_tuple` the walk could
     admit, as the code index export proves for the five-tuples of its listed rows
-    (`code_index.members.listed_group`)."""
+    (`dfo_data_tools.indexes.code_index.views.members.listed_group`)."""
     role_keys = frozenset(role_keys)
     open_role_keys = frozenset(open_role_keys)
     confirmer = _Confirmer(five_tuple=five_tuple, slots=slots, complete_reads=True)

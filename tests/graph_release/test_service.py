@@ -29,8 +29,6 @@ from fastapi import APIRouter
 from fastapi.testclient import TestClient
 
 import graph_release.service as service_module
-from code_index.composites import PopulationCheck, UnclassifiedDestinations, population_check
-from code_index.shared import get_index
 from datasets_api.app import datasets_surface
 from datasets_api.config import DatasetsBuildSettings
 from datasets_api.deps import DepsOverrides, open_deps
@@ -41,6 +39,12 @@ from datasets_api.operations.oidc import FakeOidcVerifier
 from datasets_api.operations.worker_app import RUN_ROUTE_PATH, build_worker_app
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
 from dfo_data_tools.indexes.binding.release import ReleaseNotBound, bound_release, current_release
+from dfo_data_tools.indexes.code_index.model.composites import (
+    PopulationCheck,
+    UnclassifiedDestinations,
+    population_check,
+)
+from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.statvar_members.cache import shared_enumerator
 from dfo_data_tools.platform.publication.uri import write_uri_bytes
 from dfo_data_tools.platform.runtime.heap import FREEZE_HEAP_ENV, freeze_heap, unfreeze_heap

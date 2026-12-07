@@ -20,9 +20,6 @@ from typing import cast
 
 import pytest
 
-from code_index import shared as shared_module
-from code_index.query import CodeIndex
-from code_index.types import DatasetDeclaration, IndexStamp
 from datasets_api.adapter import provenance_pin
 from dfo_data_tools.indexes.binding.catalogue import (
     bound_catalogue,
@@ -30,6 +27,9 @@ from dfo_data_tools.indexes.binding.catalogue import (
     current_source_scope,
 )
 from dfo_data_tools.indexes.binding.release import bound_release, current_release
+from dfo_data_tools.indexes.code_index.model import shared as shared_module
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.model.types import DatasetDeclaration, IndexStamp
 from materialise.errors import DatasetDisagreementError
 from materialise.facets import ElectedDataset
 from origin_catalogue.catalogue import DatasetRef, ProvenanceRow, SourceRef

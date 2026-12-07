@@ -127,8 +127,8 @@ def _family_shape(shape_id: str, *, score: float | None) -> ShapeDraft:
 
 
 def _family_index():
-    from code_index.query import CodeIndex
-    from code_index.types import IndexStamp, StatVarRow
+    from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+    from dfo_data_tools.indexes.code_index.model.types import IndexStamp, StatVarRow
 
     def row(dcid: str, qualifier: str) -> StatVarRow:
         return StatVarRow(
@@ -159,7 +159,7 @@ def _family_index():
 
 
 def _family_axis():
-    from code_index.types import MeasureAxis
+    from dfo_data_tools.indexes.code_index.model.types import MeasureAxis
 
     return MeasureAxis(
         axis="measurementQualifier",

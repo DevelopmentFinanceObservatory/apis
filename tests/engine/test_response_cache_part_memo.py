@@ -10,8 +10,8 @@ import time
 
 import pytest
 
-from code_index.shared import get_index, get_measure_index
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
+from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
 from dfo_data_tools.platform.generation.fake import FakeGeneration
 from search.engine import core
 from search.engine.binders import GeminiBinder

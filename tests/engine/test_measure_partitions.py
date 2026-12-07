@@ -10,9 +10,14 @@ from dataclasses import replace
 
 import pytest
 
-from code_index.query import CodeIndex
-from code_index.scope_conventions import BASIS_MEASURES
-from code_index.types import IndexStamp, MeasureAxis, MeasurePartitionLabel, StatVarRow
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.model.scope_conventions import BASIS_MEASURES
+from dfo_data_tools.indexes.code_index.model.types import (
+    IndexStamp,
+    MeasureAxis,
+    MeasurePartitionLabel,
+    StatVarRow,
+)
 from search.engine.qualifier_match import QualifierMatch
 from search.engine.retrieval.bound_values import (
     MeasurePartition,
@@ -911,7 +916,7 @@ def test_none_valued_axes_are_excluded_before_matching():
 
 
 def _real_partitions() -> tuple[MeasurePartition, ...]:
-    from code_index.shared import get_index, get_measure_index
+    from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
 
     index = get_index()
     axes = get_measure_index().axes
@@ -931,8 +936,8 @@ def test_real_index_every_populated_partition_resolves_to_exactly_one_label():
     Labels state no price basis, so a family holding both a Nominal and a
     RealValue partition would show two identical entries in the measure switch.
     """
-    from code_index.labels import compose_measure_label
-    from code_index.shared import get_measure_index
+    from dfo_data_tools.indexes.code_index.model.shared import get_measure_index
+    from dfo_data_tools.indexes.code_index.views.labels import compose_measure_label
 
     measure_index = get_measure_index()
     partitions = _real_partitions()

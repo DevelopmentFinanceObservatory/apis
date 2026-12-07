@@ -1,7 +1,7 @@
 """End-to-end tests for a recipient region read as one sum.
 
 France's education aid to Africa goes through the parsed door. Bound to a sector, it is
-counted in gross CRS disbursements (`code_index.scope_conventions`), elects the CRS's
+counted in gross CRS disbursements (`dfo_data_tools.indexes.code_index.model.scope_conventions`), elects the CRS's
 member, and finds no Africa total there (DAC2a publishes it), so Africa binds its members.
 Read as one sum it binds the seven residual buckets DAC's Africa total counts beside them,
 which the CRS publishes as recipients, and states the region choice. A ranking and a
@@ -20,8 +20,8 @@ from typing import Any
 
 import pytest
 
-from code_index.scope_conventions import REGION_READINGS
-from code_index.shared import get_index
+from dfo_data_tools.indexes.code_index.model.scope_conventions import REGION_READINGS
+from dfo_data_tools.indexes.code_index.model.shared import get_index
 from entity_resolution.shared import shared_membership_policy
 from search.engine.departures import spec_departure_facts
 from search.engine.entry import dataset_resubmit
@@ -40,7 +40,7 @@ from search.models import (
     Spec,
 )
 from series_coverage.schema import FacetMetadata, RoleNames
-from tests.code_index.aid_identity import CRS_PROVENANCE
+from tests.data_tools.indexes.code_index.aid_identity import CRS_PROVENANCE
 from tests.engine._fake_coverage import patch_coverage
 from tests.engine._fake_sdmx import FakeSdmxClient
 from tests.engine._harness import offline_resolve

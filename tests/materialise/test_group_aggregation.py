@@ -9,9 +9,9 @@ from dataclasses import replace
 
 import pytest
 
-from code_index.shared import get_index
 from datasets_api.adapter import to_materialisation_request
 from datasets_api.shape import StatVarShape
+from dfo_data_tools.indexes.code_index.model.shared import get_index
 from materialise.ceiling import DEFAULT_SYNC_CEILING_ROWS
 from materialise.content_version import mint_version
 from materialise.errors import MaterialisationUsageError

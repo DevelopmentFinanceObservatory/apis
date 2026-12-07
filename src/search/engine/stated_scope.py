@@ -53,7 +53,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
-from code_index.scope_conventions import MeasureBasis
+from dfo_data_tools.indexes.code_index.model.scope_conventions import MeasureBasis
 from search.engine.bind_repair import occurrence_negated
 from search.engine.function_words import NEGATION_CUE
 from search.engine.response_cache_keys import normalise_query

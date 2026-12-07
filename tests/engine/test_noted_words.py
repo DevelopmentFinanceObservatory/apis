@@ -20,8 +20,8 @@ from typing import cast
 
 import pytest
 
-from code_index.declarations import DATASETS
-from code_index.types import CodeRow, NotedWord, StatedWord
+from dfo_data_tools.indexes.code_index.model.declarations import DATASETS
+from dfo_data_tools.indexes.code_index.model.types import CodeRow, NotedWord, StatedWord
 from search.engine.asked import (
     QuestionInputs,
     asked_question,

@@ -13,8 +13,8 @@ from collections.abc import Iterator, Mapping
 import httpx
 import pytest
 
-from code_index.members import FamilyQuery, absent_readings
-from code_index.shared import get_index
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.code_index.views.members import FamilyQuery, absent_readings
 from dfo_data_tools.indexes.statvar_members.cache import (
     MemberEnumerator,
 )

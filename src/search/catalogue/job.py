@@ -87,7 +87,6 @@ from typing import TYPE_CHECKING, Final, Protocol
 from pydantic import Field
 from pydantic_settings import SettingsConfigDict
 
-from code_index.shared import get_index
 from dfo_data_tools.datacommons.graph.errors import GraphReadError
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
 from dfo_data_tools.indexes.binding.release import (
@@ -96,6 +95,7 @@ from dfo_data_tools.indexes.binding.release import (
     bound_served_release,
     release_uri,
 )
+from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.platform.publication.jobs import (
     AliasOnlySettings,
     Lease,

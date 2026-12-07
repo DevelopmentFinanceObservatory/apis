@@ -1,7 +1,7 @@
 """The facts a dataset id reads from sources that record them per member provenance.
 
 From the read boundary on, a facet's provenance-axis value, a row's `provenance` cell and every
-answer-level ref include a dataset id (`code_index.shared.dataset_of`). an observation group of a declared
+answer-level ref include a dataset id (`dfo_data_tools.indexes.code_index.model.shared.dataset_of`). an observation group of a declared
 Dataset's member provenance includes the Dataset's id, and a plain table's observation group includes its
 provenance. The origin catalogue, the graph's `lastDataRefreshDate` and `conversionRecipe` arcs, the packaged
 `method_status.json` and a `StatVar`'s declared defaults record their facts per provenance. Every
@@ -47,7 +47,7 @@ from dataclasses import replace
 from functools import cache
 from typing import TYPE_CHECKING
 
-from code_index.shared import get_index, per_index
+from dfo_data_tools.indexes.code_index.model.shared import get_index, per_index
 from dfo_data_tools.indexes.source_facts.method_status import (
     StatusClass,
     declared_projection_methods,
@@ -69,8 +69,8 @@ from origin_catalogue.origins import DataCommons
 _log = logging.getLogger(__name__)
 
 if TYPE_CHECKING:
-    from code_index.query import CodeIndex
     from dfo_data_tools.datacommons.graph.client import FacetDefaultPolicy
+    from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 
 __all__ = [
     "admitted_members",

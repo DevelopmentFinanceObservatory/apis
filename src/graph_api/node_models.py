@@ -91,7 +91,7 @@ class StatVarBlock(ResponseModel):
 
 
 class CodeSystemDeclarations(ResponseModel):
-    """The rules a code system declares (`code_index.types.CodeSystemDeclaration`)."""
+    """The rules a code system declares (`dfo_data_tools.indexes.code_index.model.types.CodeSystemDeclaration`)."""
 
     model_config = ConfigDict(title="GraphCodeSystemDeclarations")
 

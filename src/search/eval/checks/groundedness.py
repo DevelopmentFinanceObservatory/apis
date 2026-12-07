@@ -9,7 +9,7 @@ Walks every spec (``specs.response_specs``) and reads, under ``resolved``:
 - ``scope.members[].ref`` and ``scope.members[].entity_type``.
 
 A slot bound to a parent code DFO declares in the slot's code system
-(``code_index.declarations.CodeSystemConfig.declared_parents``) names a code the code index
+(``dfo_data_tools.indexes.code_index.model.declarations.CodeSystemConfig.declared_parents``) names a code the code index
 writes while the graph has no node of it, so the check takes that value as grounded by its
 declaration and leaves it out of the graph read. The same dcid bound under another property
 is read like any other.
@@ -24,7 +24,7 @@ from __future__ import annotations
 from collections.abc import Iterator, Mapping
 from typing import Any
 
-from code_index.declarations import CODE_SYSTEMS
+from dfo_data_tools.indexes.code_index.model.declarations import CODE_SYSTEMS
 from search.eval.cases import Case
 from search.eval.checks.base import (
     NA,

@@ -13,8 +13,8 @@ import jsonschema
 import pytest
 import yaml
 
-from code_index.declarations import DAC2A_BILATERAL, DAC2A_INCLUSIVE
-from code_index.shared import get_index
+from dfo_data_tools.indexes.code_index.model.declarations import DAC2A_BILATERAL, DAC2A_INCLUSIVE
+from dfo_data_tools.indexes.code_index.model.shared import get_index
 from materialise.bundle import (
     DATAPACKAGE_PROFILE_URL,
     ArtifactEntry,

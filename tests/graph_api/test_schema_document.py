@@ -10,7 +10,6 @@ from collections.abc import Callable
 
 import pytest
 
-from code_index.query import CodeIndex
 from dfo_data_tools.datacommons.graph.client import (
     UNRESOLVED_NODE,
     ArcSubject,
@@ -20,6 +19,7 @@ from dfo_data_tools.datacommons.graph.client import (
 from dfo_data_tools.datacommons.graph.errors import (
     GraphReadError,
 )
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from graph_api import schema_document
 from graph_api.schema_document import (
     Schema,

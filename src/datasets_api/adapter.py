@@ -7,7 +7,7 @@ resolves pinned or described identities from the graph or code index.
 `rehydrate_definition` combines resolution and validation for stored definitions.
 `verify_sidecar_definition` checks a supplied identity against its id.
 `pinned_member_ref` extracts pinned refs for batch shape resolution.
-A composite identity (`code_index.composites`) resolves as the union of its component
+A composite identity (`dfo_data_tools.indexes.code_index.model.composites`) resolves as the union of its component
 identities' members, each shape tagged with its component (`composite_components`), and no
 reader here takes its provenance pin as a table.
 """
@@ -24,26 +24,6 @@ from typing import Literal, Protocol, cast
 
 from dfo_spec_kit.identity import IdentityError, validate_identity_core
 
-from code_index.composites import (
-    ComponentIdentity,
-    CompositeNotServable,
-    PopulationUnavailable,
-    component_identities,
-    composite_ref,
-    destination_population,
-)
-from code_index.members import (
-    FamilyQuery,
-    SourceNotInFamily,
-    antichain_minimal_rows,
-    identity_family_query,
-    index_decides,
-    index_family,
-    listed_group,
-    pinned_refs,
-)
-from code_index.query import CodeIndex
-from code_index.types import ComponentRole, CompositeDeclaration
 from datasets_api.codes_materialise import (
     CompositeUnservable,
     CompositeWindowUnsupported,
@@ -72,6 +52,26 @@ from datasets_api.shape import StatVarShape, resolve_shape
 from dfo_data_tools.datacommons.sdmx.client import Among, EntityFilter
 from dfo_data_tools.indexes.binding.catalogue import current_build_id, scoped_reads
 from dfo_data_tools.indexes.binding.release import bound_release_or_none
+from dfo_data_tools.indexes.code_index.model.composites import (
+    ComponentIdentity,
+    CompositeNotServable,
+    PopulationUnavailable,
+    component_identities,
+    composite_ref,
+    destination_population,
+)
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.model.types import ComponentRole, CompositeDeclaration
+from dfo_data_tools.indexes.code_index.views.members import (
+    FamilyQuery,
+    SourceNotInFamily,
+    antichain_minimal_rows,
+    identity_family_query,
+    index_decides,
+    index_family,
+    listed_group,
+    pinned_refs,
+)
 from dfo_data_tools.indexes.statvar_members.cache import (
     MemberEnumerator,
 )
@@ -522,7 +522,7 @@ def provenance_pin(
     identity: Mapping[str, object], *, code_index: CodeIndex
 ) -> frozenset[str] | None:
     """The provenances `identity`'s `facets.provenance` binds, as a `ref` or a set of
-    `refs` (`code_index.members.pinned_refs`), or `None` when it binds none, whose facets the
+    `refs` (`dfo_data_tools.indexes.code_index.views.members.pinned_refs`), or `None` when it binds none, whose facets the
     catalogue admits, as Search scopes a ref (`search.engine.source_scope.read_provenances`).
     A declared dataset's id binds every member provenance (`CodeIndex.provenances_of`), and a
     member provenance or a plain table's provenance binds itself alone."""
@@ -549,7 +549,7 @@ def pinned_provenance_scope(
 
     A composite identity's pin names no table, so a caller derives its components first
     (`composite_components`) and scopes each component's reads by its component identity.
-    Handed a composite, `provenance_pin` raises `code_index.composites.CompositeProvenanceRead`."""
+    Handed a composite, `provenance_pin` raises `dfo_data_tools.indexes.code_index.model.composites.CompositeProvenanceRead`."""
     return scoped_reads(provenance_pin(identity, code_index=code_index))
 
 
@@ -557,7 +557,7 @@ def composite_components(
     identity: Mapping[str, object], *, code_index: CodeIndex
 ) -> tuple[ComponentIdentity, ...] | None:
     """The component identities of a composite `identity`
-    (`code_index.composites.component_identities`), or `None` for a plain identity. Every
+    (`dfo_data_tools.indexes.code_index.model.composites.component_identities`), or `None` for a plain identity. Every
     reader of an identity's provenance pin in this package asks this first.
 
     Raises `FacetNotAvailableError` for a composite that reads one side's destinations bound
@@ -581,7 +581,7 @@ def _off_side_refusal(
     exc: CompositeNotServable, *, code_index: CodeIndex
 ) -> FacetNotAvailableError | None:
     """The 422 `facet_not_available` for a composite whose component reads one side's
-    destinations (`code_index.types.ComponentRecipe.destinations`) and whose identity binds
+    destinations (`dfo_data_tools.indexes.code_index.model.types.ComponentRecipe.destinations`) and whose identity binds
     destinations off that side (`CompositeNotServable.key`, `refs`), the client's fault: the
     composite has no rows there. `None` for every other derivation refusal.
 
@@ -702,7 +702,7 @@ class BasisDeps(Protocol):
 def family_basis(deps: BasisDeps) -> str:
     """The inputs a definition's member family is resolved from, as one comparable text: the
     code index's content hash (`IndexStamp.content_hash`), which decides an index-sourced family
-    (`code_index.members.identity_family_query`); the bound graph release's id, which a member
+    (`dfo_data_tools.indexes.code_index.views.members.identity_family_query`); the bound graph release's id, which a member
     walk keys its cached group on (`dfo_data_tools.indexes.statvar_members.cache`). The bound origin catalogue's build
     id, which decides whether the walk reads the release's graph
     (`ReleaseOrigin.holds_family`); and `deps.materialiser_build`, the image that resolves it. `-`
@@ -837,10 +837,10 @@ def _resolve_index_members(
     query: FamilyQuery, *, spec_id: str, code_index: CodeIndex
 ) -> ResolvedMembers | None:
     """Resolve a described identity's `query` from the in-memory code index, or return
-    `None` when the index does not decide its membership (`code_index.members.index_family`).
+    `None` when the index does not decide its membership (`dfo_data_tools.indexes.code_index.views.members.index_family`).
 
     The family is one role class of one dataset's rows, elected by
-    `code_index.members.elect_dataset`: the dataset the query names, else the one elected
+    `dfo_data_tools.indexes.code_index.views.members.elect_dataset`: the dataset the query names, else the one elected
     among the five-tuple's publishers, and its rows of the role class the shared election
     reads for the query's role keys (`statvar_members.elect_role_class`). Return its
     antichain-minimal rows as shapes. Each shape includes the elected dataset, every dataset
@@ -942,13 +942,13 @@ def resolve_definition_members(
 
     A family with a row the index lists outside its code systems, as IDS families do,
     resolves in memory to the members the graph walk would elect, with no graph read
-    (`code_index.members.listed_group`).
+    (`dfo_data_tools.indexes.code_index.views.members.listed_group`).
 
     If the identity's slot keys have every constraint property of at least one
     index row of the five-tuple (`index_decides`), resolve the elected
     dataset's minimal rows in memory. `facets.provenance` names the dataset when it
     binds one distinct ref the index has rows of
-    (`code_index.members.named_dataset`). A pin on a provenance only listed rows record,
+    (`dfo_data_tools.indexes.code_index.views.members.named_dataset`). A pin on a provenance only listed rows record,
     as on IDS, scopes the reads alone (`pinned_provenance_scope`) and resolves the
     unpinned members. An identity whose keys cover a row and whose values match none
     refuses `SpecNotExportable` on this path. This bounded index path shares
@@ -995,7 +995,7 @@ def resolve_definition_members(
 
     An identity that binds a slot to an invariant of the dataset it names and one that
     leaves it unbound resolve the same members, since their canonical forms agree
-    (`code_index.members.canonical_identity`).
+    (`dfo_data_tools.indexes.code_index.views.members.canonical_identity`).
 
     A composite identity resolves each component identity as above
     (`composite_components`), with `role_keys` and `open_role_keys` applied to each, and

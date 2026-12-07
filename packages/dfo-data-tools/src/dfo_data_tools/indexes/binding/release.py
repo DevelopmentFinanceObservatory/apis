@@ -7,7 +7,7 @@ a pool runs under a copied context, as it does for the catalogue
 (`dfo_data_tools.indexes.binding.catalogue`).
 
 Every release includes its serving views (`graph_release.service.ReleaseViews`), from which
-`code_index.shared.get_index` and `series_coverage.shared.ReleaseCoverage` read
+`dfo_data_tools.indexes.code_index.model.shared.get_index` and `series_coverage.shared.ReleaseCoverage` read
 (`current_views`), and its origin view (`graph_release.origin`), from which the origin
 catalogue reads its DFO half (`served_origin`). A cache whose values a request computes from
 the release's views (a member group, an options answer, a node's facts) keys on the release's
