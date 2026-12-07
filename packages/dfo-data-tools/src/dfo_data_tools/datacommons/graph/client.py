@@ -826,6 +826,403 @@ class GraphTransport:
         return True
 
 
+class ObservationReads:
+    """`/v2/observation` reads of facets and presence, with the facet cache and the entities the
+    front door refuses (`blocked_observation_entities`). `cache_lock` is the client's one cache
+    lock."""
+
+    def __init__(
+        self,
+        *,
+        transport: GraphTransport,
+        generation: GenerationProvider,
+        timer: Callable[[], float],
+        cache_lock: threading.Lock,
+        obs_cache_size: int,
+        observation_get_url_budget_bytes: int | None,
+        entities_with_data_variable_chunk_size: int,
+    ) -> None:
+        self._transport = transport
+        self._generation = generation
+        self._cache_lock = cache_lock
+        self._entities_with_data_variable_chunk_size = entities_with_data_variable_chunk_size
+        self._observation_get_url_budget_bytes = observation_get_url_budget_bytes
+        self._obs_cache: (
+            cachetools.TLRUCache[tuple[str, str, str, bool, tuple[str, ...] | None], list[Facet]]
+            | None
+        ) = stamped_cache(obs_cache_size, timer)
+        self._obs_counters = _CacheCounters()
+        self._blocked_observation_entities: tuple[str, frozenset[str]] = ("", frozenset())
+
+    def observation_facets(
+        self, *, stat_var: str, entity: str, needs_dates: bool = False
+    ) -> list[Facet]:
+        """One pair's slice of `observation_facets_batch`."""
+        return (
+            self.observation_facets_batch([stat_var], [entity], needs_dates)
+            .get(stat_var, {})
+            .get(entity, [])
+        )
+
+    def observation_facets_batch(
+        self,
+        stat_vars: Sequence[str],
+        entities: Sequence[str],
+        needs_dates: bool = False,
+        *,
+        max_bytes: int | None = None,
+        domains: tuple[str, ...] | None = None,
+        deadline: float | None = None,
+    ) -> dict[str, dict[str, list[Facet]]]:
+        """Return facets for every requested `StatVar` and entity pair, through the optional
+        observation cache keyed `(stamp, stat_var, entity, needs_dates, domains)`. `needs_dates`
+        adds per-observation dates and values. `domains` filters facets by provenance hostname.
+        `None` does not send any filter. Missing pairs map to `[]`. Empty input returns `{}`.
+
+        One read covers the statistical variables and entities of the missed pairs. `max_bytes` caps that
+        read's response bytes and raises the cap error while reading, and `deadline` bounds it
+        as `post` does. A cache hit is returned whatever the cap and deadline.
+        """
+        if not stat_vars or not entities:
+            return {}
+        stamp = self._generation.stamp()
+        result: dict[str, dict[str, list[Facet]]] = {sv: {} for sv in stat_vars}
+        miss_pairs: list[tuple[str, str]] = []
+        for sv in stat_vars:
+            for entity in entities:
+                cache_key = (stamp.key, sv, entity, needs_dates, domains)
+                if self._obs_cache is not None:
+                    with self._cache_lock:
+                        if cache_key in self._obs_cache:
+                            self._obs_counters.hits += 1
+                            result[sv][entity] = self._obs_cache[cache_key]
+                            continue
+                        self._obs_counters.misses += 1
+                result[sv][entity] = []
+                miss_pairs.append((sv, entity))
+        if not miss_pairs:
+            return result
+
+        miss_svs = list(dict.fromkeys(sv for sv, _ in miss_pairs))
+        miss_entities = list(dict.fromkeys(entity for _, entity in miss_pairs))
+        read = self._read_observation_facets(
+            miss_svs,
+            miss_entities,
+            with_dates=needs_dates,
+            max_bytes=max_bytes,
+            deadline=deadline,
+            domains=domains,
+        )
+        for sv in miss_svs:
+            for entity in miss_entities:
+                cache_key = (stamp.key, sv, entity, needs_dates, domains)
+                facets = read[sv][entity]
+                if self._obs_cache is not None:
+                    with self._cache_lock:
+                        if cache_key in self._obs_cache:
+                            result[sv][entity] = self._obs_cache[cache_key]
+                            continue
+                        self._obs_cache[cache_key] = facets
+                result[sv][entity] = facets
+        return result
+
+    def observation_read_groups(
+        self,
+        stat_vars: Sequence[str],
+        entities: Sequence[str],
+        needs_dates: bool = False,
+        *,
+        domains: tuple[str, ...] | None = None,
+    ) -> list[list[str]]:
+        """`stat_vars` split, in order, into the groups an `observation_facets_batch` read of
+        them at `entities` sends apart. A POST read names every `StatVar` in one request, so it
+        is one group. A GET read packs the statistical variables under the URL budget
+        (`_pack_observation_query`), so each group is one request, or one per entity group
+        when the entities need packing too. A caller that may stop reading early reads a
+        group at a time. Entities the front door refuses are left out, as the read leaves
+        them out. Empty `stat_vars` returns `[]`.
+        """
+        if not stat_vars:
+            return []
+        budget = self._observation_get_url_budget_bytes
+        blocked = self.blocked_observation_entities()
+        allowed = [entity for entity in entities if entity not in blocked]
+        if budget is None or not allowed:
+            return [list(stat_vars)]
+        fixed = _observation_get_fixed(
+            _facet_select(needs_dates), all_dates=needs_dates, domains=domains
+        )
+        packed = _pack_observation_query(stat_vars, allowed, fixed=fixed, budget=budget)
+        # Every variable group meets every entity group, so each repeats once per entity group.
+        return [list(group) for group in dict.fromkeys(tuple(group) for group, _ in packed)]
+
+    def observation_facets_batch_many(
+        self,
+        *,
+        stat_vars: Sequence[str],
+        entities: Sequence[str],
+        needs_dates: bool = False,
+        deadline: float | None = None,
+        max_bytes: int | None = None,
+        domains: tuple[str, ...] | None = None,
+    ) -> dict[str, dict[str, list[Facet]]]:
+        """Fetch the Cartesian product of statistical variables and entities with `select=["variable", "entity",
+        "facet"]`, adding `date` and `value` under `needs_dates`. Empty pairs map to `[]`. Empty
+        input returns `{}`. This read is uncached. `deadline` follows `post`; `needs_dates`,
+        `max_bytes` and `domains` follow `observation_facets_batch`.
+        """
+        if not stat_vars or not entities:
+            return {}
+        return self._read_observation_facets(
+            stat_vars,
+            entities,
+            with_dates=needs_dates,
+            max_bytes=max_bytes,
+            deadline=deadline,
+            domains=domains,
+        )
+
+    def _read_observation_facets(
+        self,
+        stat_vars: Sequence[str],
+        entities: Sequence[str],
+        *,
+        with_dates: bool,
+        max_bytes: int | None = None,
+        deadline: float | None = None,
+        domains: tuple[str, ...] | None = None,
+    ) -> dict[str, dict[str, list[Facet]]]:
+        """Read facets for every pair, uncached, with blocks sharing a `facet_id` merged."""
+        body = self._read_observations(
+            stat_vars,
+            entities,
+            select=_facet_select(with_dates),
+            all_dates=with_dates,
+            max_bytes=max_bytes,
+            deadline=deadline,
+            domains=domains,
+        )
+        top_facets_map: dict = body.get("facets", {})
+        by_variable = body.get("byVariable", {})
+        return {
+            stat_var: {
+                entity: _parse_ordered_facets(
+                    by_variable.get(stat_var, {})
+                    .get("byEntity", {})
+                    .get(entity, {})
+                    .get("orderedFacets", []),
+                    top_facets_map,
+                    with_dates=with_dates,
+                )
+                for entity in entities
+            }
+            for stat_var in stat_vars
+        }
+
+    def _read_observations(
+        self,
+        stat_vars: Sequence[str],
+        entities: Sequence[str],
+        *,
+        select: Sequence[str],
+        all_dates: bool = False,
+        max_bytes: int | None = None,
+        deadline: float | None = None,
+        domains: tuple[str, ...] | None = None,
+    ) -> dict:
+        """Send one `/v2/observation` read and return the mixer body. `all_dates` asks for every
+        date, and `domains` sends `filter.domains`. By GET, the body merges each request's
+        `byVariable` entries and `facets` map, and `max_bytes` caps the bytes of all requests
+        together.
+        """
+        budget = self._observation_get_url_budget_bytes
+        if budget is None:
+            payload: dict = {
+                "select": list(select),
+                "variable": {"dcids": list(stat_vars)},
+                "entity": {"dcids": list(entities)},
+            }
+            if all_dates:
+                payload["date"] = ""
+            if domains is not None:
+                payload["filter"] = {"domains": list(domains)}
+            return self._transport.post_capped_bytes(
+                _OBSERVATION_PATH, payload, max_bytes=max_bytes, deadline=deadline
+            )
+
+        fixed = _observation_get_fixed(select, all_dates=all_dates, domains=domains)
+        stamp = self._generation.stamp()
+        blocked = self._blocked_observation_entities_for(stamp)
+        by_variable: dict[str, dict] = {}
+        facets: dict = {}
+        read = 0
+
+        def send(var_group: list[str], entity_group: list[str]) -> None:
+            """GET one group and merge its body. A front-door refusal naming several entities
+            halves them. One naming a single entity records it as blocked and leaves it out."""
+            nonlocal read
+            params = httpx.QueryParams(
+                [
+                    *fixed,
+                    *(("variable.dcids", dcid) for dcid in var_group),
+                    *(("entity.dcids", dcid) for dcid in entity_group),
+                ]
+            )
+            try:
+                if max_bytes is None:
+                    body = self._transport.request(
+                        "GET",
+                        _OBSERVATION_PATH,
+                        params=params,
+                        deadline=deadline,
+                        front_door_refusals=True,
+                    )
+                else:
+                    body, size = self._transport.request_capped(
+                        "GET",
+                        _OBSERVATION_PATH,
+                        params=params,
+                        max_bytes=max_bytes,
+                        already_read=read,
+                        deadline=deadline,
+                        front_door_refusals=True,
+                    )
+                    read += size
+            except FrontDoorRefused:
+                if len(entity_group) == 1:
+                    self._record_blocked_observation_entity(stamp, entity_group[0])
+                    return
+                mid = len(entity_group) // 2
+                send(var_group, entity_group[:mid])
+                send(var_group, entity_group[mid:])
+                return
+            for stat_var, entry in body.get("byVariable", {}).items():
+                by_entity = by_variable.setdefault(stat_var, {}).setdefault("byEntity", {})
+                by_entity.update(entry.get("byEntity", {}))
+            facets.update(body.get("facets", {}))
+
+        allowed = [entity for entity in entities if entity not in blocked]
+        if allowed:
+            for var_group, entity_group in _pack_observation_query(
+                stat_vars, allowed, fixed=fixed, budget=budget
+            ):
+                send(var_group, entity_group)
+        return {"byVariable": by_variable, "facets": facets}
+
+    def blocked_observation_entities(self) -> frozenset[str]:
+        """Entities an observation GET could not name under the current generation: the front
+        door refused a request naming each alone with its place-name refusal
+        (`is_front_door_refusal`). Reads leave them out until the generation changes. Always
+        empty for POST reads."""
+        return self._blocked_observation_entities_for(self._generation.stamp())
+
+    def seed_blocked_observation_entities(self, entities: frozenset[str]) -> None:
+        """Adds `entities`, found refused by an earlier probe, to the blocked set under the
+        current generation, so no GET names them and no read pays to find them again."""
+        if entities:
+            self._add_blocked_observation_entities(self._generation.stamp(), entities)
+
+    def _blocked_observation_entities_for(self, stamp: GenerationStamp) -> frozenset[str]:
+        with self._cache_lock:
+            key, entities = self._blocked_observation_entities
+            return entities if key == stamp.key else frozenset()
+
+    def _add_blocked_observation_entities(
+        self, stamp: GenerationStamp, entities: frozenset[str]
+    ) -> None:
+        with self._cache_lock:
+            key, held = self._blocked_observation_entities
+            if key != stamp.key:
+                held = frozenset()
+            if not entities <= held:
+                self._blocked_observation_entities = (stamp.key, held | entities)
+
+    def _record_blocked_observation_entity(self, stamp: GenerationStamp, entity: str) -> None:
+        self._add_blocked_observation_entities(stamp, frozenset({entity}))
+        logger.warning(
+            "graph observation GET naming %r met the front door's refusal; leaving it out of "
+            "reads under "
+            "generation %r",
+            entity,
+            stamp.key,
+        )
+
+    def variable_facets_batch(
+        self,
+        *,
+        stat_var: str,
+        entities: Sequence[str],
+        needs_dates: bool = False,
+        deadline: float | None = None,
+        domains: tuple[str, ...] | None = None,
+    ) -> dict[str, list[Facet]]:
+        """One `stat_var`'s slice of `observation_facets_batch_many`."""
+        return self.observation_facets_batch_many(
+            stat_vars=[stat_var],
+            entities=entities,
+            needs_dates=needs_dates,
+            deadline=deadline,
+            domains=domains,
+        ).get(stat_var, {})
+
+    def entities_with_data(
+        self,
+        variable_dcids: list[str],
+        entity_dcids: list[str],
+        *,
+        max_bytes: int | None = None,
+    ) -> list[str]:
+        """Return entities with data for any requested `StatVar`. statistical variables are chunked by
+        `entities_with_data_variable_chunk_size`. Each POST uses all entities and fetching stops
+        once every entity is covered. `max_bytes` applies to each response.
+        """
+        if not variable_dcids or not entity_dcids:
+            return []
+        wanted = set(entity_dcids)
+        present: set[str] = set()
+        for i in range(0, len(variable_dcids), self._entities_with_data_variable_chunk_size):
+            chunk = variable_dcids[i : i + self._entities_with_data_variable_chunk_size]
+            body = self._read_observations(
+                chunk, entity_dcids, select=["entity", "variable"], max_bytes=max_bytes
+            )
+            by_variable = body.get("byVariable", {})
+            for var in chunk:
+                present |= set(by_variable.get(var, {}).get("byEntity", {}).keys())
+            if present >= wanted:
+                break
+        if not present:
+            return []
+        return [e for e in entity_dcids if e in present]
+
+    def entities_with_data_by_variable(
+        self, variable_dcids: list[str], entity_dcids: list[str], *, deadline: float | None = None
+    ) -> dict[str, list[str]]:
+        """Return entity presence per `StatVar` in one POST under `deadline`."""
+        if not variable_dcids or not entity_dcids:
+            return {}
+        body = self._read_observations(
+            variable_dcids, entity_dcids, select=["entity", "variable"], deadline=deadline
+        )
+        by_variable = body.get("byVariable", {})
+        present = {var: set(by_variable.get(var, {}).get("byEntity", {})) for var in variable_dcids}
+        return {var: [e for e in entity_dcids if e in present[var]] for var in variable_dcids}
+
+    def cache_stats(self) -> dict[str, int]:
+        """The facet cache's counters and entry count. The caller holds the cache lock."""
+        return {
+            "obs_hits": self._obs_counters.hits,
+            "obs_misses": self._obs_counters.misses,
+            "obs_entries": 0 if self._obs_cache is None else len(self._obs_cache),
+        }
+
+    def clear_caches(self) -> None:
+        """Empty the facet cache and forget the refused entities. The caller holds the cache
+        lock."""
+        if self._obs_cache is not None:
+            self._obs_cache.clear()
+        self._blocked_observation_entities = ("", frozenset())
+
+
 class GraphClient:
     """Synchronous reader for the mixer's three `/v2` endpoints. One `httpx.Client` serves all
     methods and concurrent callers. Async callers should use `asyncio.to_thread`. `base_url` is the
@@ -956,8 +1353,6 @@ class GraphClient:
         self._node_arc_call_concurrency = node_arc_call_concurrency
         self._single_arc_batch_chunk_size = single_arc_batch_chunk_size
         self._node_arc_batch_chunk_size = node_arc_batch_chunk_size
-        self._entities_with_data_variable_chunk_size = entities_with_data_variable_chunk_size
-        self._observation_get_url_budget_bytes = observation_get_url_budget_bytes
         self._node_arc_semaphore = threading.BoundedSemaphore(node_arc_total_concurrency)
         self._node_arc_many_semaphore = threading.BoundedSemaphore(node_arc_many_total_concurrency)
         self._read_error_cls = read_error_cls
@@ -982,11 +1377,6 @@ class GraphClient:
             arcs_cache_size, self._timer
         )
         self._arcs_counters = _CacheCounters()
-        self._obs_cache: (
-            cachetools.TLRUCache[tuple[str, str, str, bool, tuple[str, ...] | None], list[Facet]]
-            | None
-        ) = stamped_cache(obs_cache_size, self._timer)
-        self._obs_counters = _CacheCounters()
         # Keep single-flight coalescing active at cache size 0 with a one-entry store.
         self._observation_properties_flight: SingleFlightCache[str, tuple[str, ...]] = (
             SingleFlightCache(
@@ -1004,7 +1394,15 @@ class GraphClient:
         self._earth_countries_counters = _CacheCounters()
         self._currency_units_cache: tuple[GenerationStamp, float, dict[str, str]] | None = None
         self._currency_units_counters = _CacheCounters()
-        self._blocked_observation_entities: tuple[str, frozenset[str]] = ("", frozenset())
+        self._observations = ObservationReads(
+            transport=self._transport,
+            generation=generation,
+            timer=self._timer,
+            cache_lock=self._cache_lock,
+            obs_cache_size=obs_cache_size,
+            observation_get_url_budget_bytes=observation_get_url_budget_bytes,
+            entities_with_data_variable_chunk_size=entities_with_data_variable_chunk_size,
+        )
 
     def close(self) -> None:
         """See `GraphTransport.close`."""
@@ -2622,11 +3020,9 @@ class GraphClient:
     def observation_facets(
         self, *, stat_var: str, entity: str, needs_dates: bool = False
     ) -> list[Facet]:
-        """One pair's slice of `observation_facets_batch`."""
-        return (
-            self.observation_facets_batch([stat_var], [entity], needs_dates)
-            .get(stat_var, {})
-            .get(entity, [])
+        """See `ObservationReads.observation_facets`."""
+        return self._observations.observation_facets(
+            stat_var=stat_var, entity=entity, needs_dates=needs_dates
         )
 
     def observation_facets_batch(
@@ -2639,57 +3035,15 @@ class GraphClient:
         domains: tuple[str, ...] | None = None,
         deadline: float | None = None,
     ) -> dict[str, dict[str, list[Facet]]]:
-        """Return facets for every requested `StatVar` and entity pair, through the optional
-        observation cache keyed `(stamp, stat_var, entity, needs_dates, domains)`. `needs_dates`
-        adds per-observation dates and values. `domains` filters facets by provenance hostname.
-        `None` does not send any filter. Missing pairs map to `[]`. Empty input returns `{}`.
-
-        One read covers the statistical variables and entities of the missed pairs. `max_bytes` caps that
-        read's response bytes and raises the cap error while reading, and `deadline` bounds it
-        as `post` does. A cache hit is returned whatever the cap and deadline.
-        """
-        if not stat_vars or not entities:
-            return {}
-        stamp = self._generation.stamp()
-        result: dict[str, dict[str, list[Facet]]] = {sv: {} for sv in stat_vars}
-        miss_pairs: list[tuple[str, str]] = []
-        for sv in stat_vars:
-            for entity in entities:
-                cache_key = (stamp.key, sv, entity, needs_dates, domains)
-                if self._obs_cache is not None:
-                    with self._cache_lock:
-                        if cache_key in self._obs_cache:
-                            self._obs_counters.hits += 1
-                            result[sv][entity] = self._obs_cache[cache_key]
-                            continue
-                        self._obs_counters.misses += 1
-                result[sv][entity] = []
-                miss_pairs.append((sv, entity))
-        if not miss_pairs:
-            return result
-
-        miss_svs = list(dict.fromkeys(sv for sv, _ in miss_pairs))
-        miss_entities = list(dict.fromkeys(entity for _, entity in miss_pairs))
-        read = self._read_observation_facets(
-            miss_svs,
-            miss_entities,
-            with_dates=needs_dates,
+        """See `ObservationReads.observation_facets_batch`."""
+        return self._observations.observation_facets_batch(
+            stat_vars=stat_vars,
+            entities=entities,
+            needs_dates=needs_dates,
             max_bytes=max_bytes,
-            deadline=deadline,
             domains=domains,
+            deadline=deadline,
         )
-        for sv in miss_svs:
-            for entity in miss_entities:
-                cache_key = (stamp.key, sv, entity, needs_dates, domains)
-                facets = read[sv][entity]
-                if self._obs_cache is not None:
-                    with self._cache_lock:
-                        if cache_key in self._obs_cache:
-                            result[sv][entity] = self._obs_cache[cache_key]
-                            continue
-                        self._obs_cache[cache_key] = facets
-                result[sv][entity] = facets
-        return result
 
     def observation_read_groups(
         self,
@@ -2699,27 +3053,10 @@ class GraphClient:
         *,
         domains: tuple[str, ...] | None = None,
     ) -> list[list[str]]:
-        """`stat_vars` split, in order, into the groups an `observation_facets_batch` read of
-        them at `entities` sends apart. A POST read names every `StatVar` in one request, so it
-        is one group. A GET read packs the statistical variables under the URL budget
-        (`_pack_observation_query`), so each group is one request, or one per entity group
-        when the entities need packing too. A caller that may stop reading early reads a
-        group at a time. Entities the front door refuses are left out, as the read leaves
-        them out. Empty `stat_vars` returns `[]`.
-        """
-        if not stat_vars:
-            return []
-        budget = self._observation_get_url_budget_bytes
-        blocked = self.blocked_observation_entities()
-        allowed = [entity for entity in entities if entity not in blocked]
-        if budget is None or not allowed:
-            return [list(stat_vars)]
-        fixed = _observation_get_fixed(
-            _facet_select(needs_dates), all_dates=needs_dates, domains=domains
+        """See `ObservationReads.observation_read_groups`."""
+        return self._observations.observation_read_groups(
+            stat_vars=stat_vars, entities=entities, needs_dates=needs_dates, domains=domains
         )
-        packed = _pack_observation_query(stat_vars, allowed, fixed=fixed, budget=budget)
-        # Every variable group meets every entity group, so each repeats once per entity group.
-        return [list(group) for group in dict.fromkeys(tuple(group) for group, _ in packed)]
 
     def observation_facets_batch_many(
         self,
@@ -2731,186 +3068,23 @@ class GraphClient:
         max_bytes: int | None = None,
         domains: tuple[str, ...] | None = None,
     ) -> dict[str, dict[str, list[Facet]]]:
-        """Fetch the Cartesian product of statistical variables and entities with `select=["variable", "entity",
-        "facet"]`, adding `date` and `value` under `needs_dates`. Empty pairs map to `[]`. Empty
-        input returns `{}`. This read is uncached. `deadline` follows `post`; `needs_dates`,
-        `max_bytes` and `domains` follow `observation_facets_batch`.
-        """
-        if not stat_vars or not entities:
-            return {}
-        return self._read_observation_facets(
-            stat_vars,
-            entities,
-            with_dates=needs_dates,
-            max_bytes=max_bytes,
+        """See `ObservationReads.observation_facets_batch_many`."""
+        return self._observations.observation_facets_batch_many(
+            stat_vars=stat_vars,
+            entities=entities,
+            needs_dates=needs_dates,
             deadline=deadline,
+            max_bytes=max_bytes,
             domains=domains,
         )
-
-    def _read_observation_facets(
-        self,
-        stat_vars: Sequence[str],
-        entities: Sequence[str],
-        *,
-        with_dates: bool,
-        max_bytes: int | None = None,
-        deadline: float | None = None,
-        domains: tuple[str, ...] | None = None,
-    ) -> dict[str, dict[str, list[Facet]]]:
-        """Read facets for every pair, uncached, with blocks sharing a `facet_id` merged."""
-        body = self._read_observations(
-            stat_vars,
-            entities,
-            select=_facet_select(with_dates),
-            all_dates=with_dates,
-            max_bytes=max_bytes,
-            deadline=deadline,
-            domains=domains,
-        )
-        top_facets_map: dict = body.get("facets", {})
-        by_variable = body.get("byVariable", {})
-        return {
-            stat_var: {
-                entity: _parse_ordered_facets(
-                    by_variable.get(stat_var, {})
-                    .get("byEntity", {})
-                    .get(entity, {})
-                    .get("orderedFacets", []),
-                    top_facets_map,
-                    with_dates=with_dates,
-                )
-                for entity in entities
-            }
-            for stat_var in stat_vars
-        }
-
-    def _read_observations(
-        self,
-        stat_vars: Sequence[str],
-        entities: Sequence[str],
-        *,
-        select: Sequence[str],
-        all_dates: bool = False,
-        max_bytes: int | None = None,
-        deadline: float | None = None,
-        domains: tuple[str, ...] | None = None,
-    ) -> dict:
-        """Send one `/v2/observation` read and return the mixer body. `all_dates` asks for every
-        date, and `domains` sends `filter.domains`. By GET, the body merges each request's
-        `byVariable` entries and `facets` map, and `max_bytes` caps the bytes of all requests
-        together.
-        """
-        budget = self._observation_get_url_budget_bytes
-        if budget is None:
-            payload: dict = {
-                "select": list(select),
-                "variable": {"dcids": list(stat_vars)},
-                "entity": {"dcids": list(entities)},
-            }
-            if all_dates:
-                payload["date"] = ""
-            if domains is not None:
-                payload["filter"] = {"domains": list(domains)}
-            return self._transport.post_capped_bytes(
-                _OBSERVATION_PATH, payload, max_bytes=max_bytes, deadline=deadline
-            )
-
-        fixed = _observation_get_fixed(select, all_dates=all_dates, domains=domains)
-        stamp = self._generation.stamp()
-        blocked = self._blocked_observation_entities_for(stamp)
-        by_variable: dict[str, dict] = {}
-        facets: dict = {}
-        read = 0
-
-        def send(var_group: list[str], entity_group: list[str]) -> None:
-            """GET one group and merge its body. A front-door refusal naming several entities
-            halves them. One naming a single entity records it as blocked and leaves it out."""
-            nonlocal read
-            params = httpx.QueryParams(
-                [
-                    *fixed,
-                    *(("variable.dcids", dcid) for dcid in var_group),
-                    *(("entity.dcids", dcid) for dcid in entity_group),
-                ]
-            )
-            try:
-                if max_bytes is None:
-                    body = self._transport.request(
-                        "GET",
-                        _OBSERVATION_PATH,
-                        params=params,
-                        deadline=deadline,
-                        front_door_refusals=True,
-                    )
-                else:
-                    body, size = self._transport.request_capped(
-                        "GET",
-                        _OBSERVATION_PATH,
-                        params=params,
-                        max_bytes=max_bytes,
-                        already_read=read,
-                        deadline=deadline,
-                        front_door_refusals=True,
-                    )
-                    read += size
-            except FrontDoorRefused:
-                if len(entity_group) == 1:
-                    self._record_blocked_observation_entity(stamp, entity_group[0])
-                    return
-                mid = len(entity_group) // 2
-                send(var_group, entity_group[:mid])
-                send(var_group, entity_group[mid:])
-                return
-            for stat_var, entry in body.get("byVariable", {}).items():
-                by_entity = by_variable.setdefault(stat_var, {}).setdefault("byEntity", {})
-                by_entity.update(entry.get("byEntity", {}))
-            facets.update(body.get("facets", {}))
-
-        allowed = [entity for entity in entities if entity not in blocked]
-        if allowed:
-            for var_group, entity_group in _pack_observation_query(
-                stat_vars, allowed, fixed=fixed, budget=budget
-            ):
-                send(var_group, entity_group)
-        return {"byVariable": by_variable, "facets": facets}
 
     def blocked_observation_entities(self) -> frozenset[str]:
-        """Entities an observation GET could not name under the current generation: the front
-        door refused a request naming each alone with its place-name refusal
-        (`is_front_door_refusal`). Reads leave them out until the generation changes. Always
-        empty for POST reads."""
-        return self._blocked_observation_entities_for(self._generation.stamp())
+        """See `ObservationReads.blocked_observation_entities`."""
+        return self._observations.blocked_observation_entities()
 
     def seed_blocked_observation_entities(self, entities: frozenset[str]) -> None:
-        """Adds `entities`, found refused by an earlier probe, to the blocked set under the
-        current generation, so no GET names them and no read pays to find them again."""
-        if entities:
-            self._add_blocked_observation_entities(self._generation.stamp(), entities)
-
-    def _blocked_observation_entities_for(self, stamp: GenerationStamp) -> frozenset[str]:
-        with self._cache_lock:
-            key, entities = self._blocked_observation_entities
-            return entities if key == stamp.key else frozenset()
-
-    def _add_blocked_observation_entities(
-        self, stamp: GenerationStamp, entities: frozenset[str]
-    ) -> None:
-        with self._cache_lock:
-            key, held = self._blocked_observation_entities
-            if key != stamp.key:
-                held = frozenset()
-            if not entities <= held:
-                self._blocked_observation_entities = (stamp.key, held | entities)
-
-    def _record_blocked_observation_entity(self, stamp: GenerationStamp, entity: str) -> None:
-        self._add_blocked_observation_entities(stamp, frozenset({entity}))
-        logger.warning(
-            "graph observation GET naming %r met the front door's refusal; leaving it out of "
-            "reads under "
-            "generation %r",
-            entity,
-            stamp.key,
-        )
+        """See `ObservationReads.seed_blocked_observation_entities`."""
+        return self._observations.seed_blocked_observation_entities(entities=entities)
 
     def variable_facets_batch(
         self,
@@ -2921,14 +3095,14 @@ class GraphClient:
         deadline: float | None = None,
         domains: tuple[str, ...] | None = None,
     ) -> dict[str, list[Facet]]:
-        """One `stat_var`'s slice of `observation_facets_batch_many`."""
-        return self.observation_facets_batch_many(
-            stat_vars=[stat_var],
+        """See `ObservationReads.variable_facets_batch`."""
+        return self._observations.variable_facets_batch(
+            stat_var=stat_var,
             entities=entities,
             needs_dates=needs_dates,
             deadline=deadline,
             domains=domains,
-        ).get(stat_var, {})
+        )
 
     def default_facet_policy(self, *, stat_var: str, axis: str) -> FacetDefaultPolicy | None:
         """The default `stat_var` declares for `axis` on its `DEFAULT_FACET_ARCS` arc, read
@@ -3177,40 +3351,18 @@ class GraphClient:
         *,
         max_bytes: int | None = None,
     ) -> list[str]:
-        """Return entities with data for any requested `StatVar`. statistical variables are chunked by
-        `entities_with_data_variable_chunk_size`. Each POST uses all entities and fetching stops
-        once every entity is covered. `max_bytes` applies to each response.
-        """
-        if not variable_dcids or not entity_dcids:
-            return []
-        wanted = set(entity_dcids)
-        present: set[str] = set()
-        for i in range(0, len(variable_dcids), self._entities_with_data_variable_chunk_size):
-            chunk = variable_dcids[i : i + self._entities_with_data_variable_chunk_size]
-            body = self._read_observations(
-                chunk, entity_dcids, select=["entity", "variable"], max_bytes=max_bytes
-            )
-            by_variable = body.get("byVariable", {})
-            for var in chunk:
-                present |= set(by_variable.get(var, {}).get("byEntity", {}).keys())
-            if present >= wanted:
-                break
-        if not present:
-            return []
-        return [e for e in entity_dcids if e in present]
+        """See `ObservationReads.entities_with_data`."""
+        return self._observations.entities_with_data(
+            variable_dcids=variable_dcids, entity_dcids=entity_dcids, max_bytes=max_bytes
+        )
 
     def entities_with_data_by_variable(
         self, variable_dcids: list[str], entity_dcids: list[str], *, deadline: float | None = None
     ) -> dict[str, list[str]]:
-        """Return entity presence per `StatVar` in one POST under `deadline`."""
-        if not variable_dcids or not entity_dcids:
-            return {}
-        body = self._read_observations(
-            variable_dcids, entity_dcids, select=["entity", "variable"], deadline=deadline
+        """See `ObservationReads.entities_with_data_by_variable`."""
+        return self._observations.entities_with_data_by_variable(
+            variable_dcids=variable_dcids, entity_dcids=entity_dcids, deadline=deadline
         )
-        by_variable = body.get("byVariable", {})
-        present = {var: set(by_variable.get(var, {}).get("byEntity", {})) for var in variable_dcids}
-        return {var: [e for e in entity_dcids if e in present[var]] for var in variable_dcids}
 
     def stats(self) -> Mapping[str, int]:
         """Return cumulative process-lifetime hits/misses and current cache entry counts."""
@@ -3231,9 +3383,7 @@ class GraphClient:
                 "arcs_hits": self._arcs_counters.hits,
                 "arcs_misses": self._arcs_counters.misses,
                 "arcs_entries": 0 if self._arcs_cache is None else len(self._arcs_cache),
-                "obs_hits": self._obs_counters.hits,
-                "obs_misses": self._obs_counters.misses,
-                "obs_entries": 0 if self._obs_cache is None else len(self._obs_cache),
+                **self._observations.cache_stats(),
                 "observation_properties_hits": obs_properties_stats["hits"],
                 "observation_properties_misses": obs_properties_stats["misses"],
                 "observation_properties_entries": obs_properties_stats["entries"],
@@ -3260,11 +3410,9 @@ class GraphClient:
                 self._type_cache.clear()
             if self._arcs_cache is not None:
                 self._arcs_cache.clear()
-            if self._obs_cache is not None:
-                self._obs_cache.clear()
+            self._observations.clear_caches()
             self._earth_countries_cache = None
             self._currency_units_cache = None
-            self._blocked_observation_entities = ("", frozenset())
 
 
 def _pick_arc_values[T](

@@ -58,7 +58,7 @@ def test_observation_facets_cache_error_does_not_write(monkeypatch) -> None:
     with pytest.raises(GraphInfraError):
         client.observation_facets_batch(["sv/A"], ["country/X"])
 
-    assert len(client._client._ours._obs_cache) == 0
+    assert len(client._client._ours._observations._obs_cache) == 0
 
 
 def test_observation_facets_single_pair_uses_same_cache(monkeypatch) -> None:
