@@ -24,9 +24,9 @@ from dc_graph import (
     GraphDeadlineExceededError,
     GraphReadError,
 )
-from dfo_platform.executor import submit_with_context
-from dfo_platform.request_deadline import bounded_deadline
-from graph_generation import UNKNOWN_GENERATION, GenerationProvider
+from dfo_data_tools.platform.generation import UNKNOWN_GENERATION, GenerationProvider
+from dfo_data_tools.platform.runtime.executor import submit_with_context
+from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
 from materialise.graph import GraphReader
 from search.engine.clients.materialise_sdmx_cache import CachingMaterialiseSdmxClient
 from search.engine.clients.sdmx import SDMX_TOTAL_SEMAPHORE

@@ -92,11 +92,15 @@ from code_index.types import (
     summable_axes,
 )
 from dc_graph import GraphDeadlineExceededError, GraphReadError, parse_arcs
-from dfo_platform.lru_memo import LruMemo
-from dfo_platform.named import cut, named_capped
-from dfo_platform.request_deadline import bounded_deadline
+from dfo_data_tools.platform.runtime.lru_memo import LruMemo
+from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
+from dfo_data_tools.platform.vocabulary.declared_roles import (
+    DegenerateObservationProperties,
+    axis_for_role,
+    declared_role_for,
+)
+from dfo_data_tools.platform.wire.named import cut, named_capped
 from graph_release.context import served_content_key
-from materialise.roles import DegenerateObservationProperties, axis_for_role, declared_role_for
 from origin_catalogue import current_catalogue
 from origin_catalogue.context import current_source_scope
 from origin_catalogue.families import FamilyKey
@@ -4665,7 +4669,7 @@ def undeclared_bound_roles(
     """Every member of `member_facts` that does not declare some role in
     `role_keys`, mapped to its declared roles.
 
-    The comparison is `materialise.roles.declared_role_for` alone, the same
+    The comparison is `dfo_data_tools.platform.vocabulary.declared_roles.declared_role_for` alone, the same
     rule `datasets_api.adapter.check_reproducible` applies at the mint door:
     a member absent from the result declares every one of `role_keys` -- a
     key spelled as a declared property, or as a flow-axis alias placing a

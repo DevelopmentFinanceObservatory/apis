@@ -37,9 +37,9 @@ from datasets_api.recipe_store import StoredRecipeInvalid
 from datasets_api.retention import RetentionUnreadable
 from datasets_api.store_errors import DatasetsStoreUnavailable
 from dfo_analysis_engine.refusal import AnalysisRefused, Refusal
-from dfo_platform.app import create_app
-from dfo_platform.cloud_logging import JSON_FIELDS_ATTR
-from dfo_platform.config import CallerSettings
+from dfo_data_tools.platform.runtime.config import CallerSettings
+from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
+from dfo_data_tools.platform.web.app import create_app
 from presentation_api.app import presentation_surface
 from presentation_api.doors.shares import SHARES_DEPS_SLOT
 from presentation_api.newest_frames import NewestNotReady, NewestPending, NewestUnreplayable

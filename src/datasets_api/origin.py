@@ -63,7 +63,7 @@ from datasets_api.manifest_models import CountedRefsModel, WarningModel
 from datasets_api.warnings import DATASETS_WARNING_CATALOGUE
 from dc_graph import GraphCapExceededError, GraphReadError
 from dc_sdmx import Among, ContainedIn
-from dfo_platform.roles import axis_for_role
+from dfo_data_tools.platform.vocabulary.roles import axis_for_role
 from materialise import MaterialisationRequest
 from materialise.facets import binds_no_place
 from materialise.finish import MAX_COUNTED_REFS

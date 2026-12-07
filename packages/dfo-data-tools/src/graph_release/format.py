@@ -48,9 +48,9 @@ import numpy as np
 import pyarrow as pa
 import pyarrow.compute as pc
 
-from artifact_publication.uri import download_uri_to_path, join_uri, read_uri_bytes
-from dfo_platform.cloud_logging import log_event
-from dfo_platform.executor import map_in_threads
+from dfo_data_tools.platform.publication.uri import download_uri_to_path, join_uri, read_uri_bytes
+from dfo_data_tools.platform.runtime.executor import map_in_threads
+from dfo_data_tools.platform.telemetry.cloud_logging import log_event
 
 logger = logging.getLogger(__name__)
 

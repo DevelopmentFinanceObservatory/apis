@@ -54,7 +54,7 @@ _KEN = "country/KEN"
 _GDP_SV_DCID = "Amount_EconomicActivity_GrossDomesticProduction_Nominal"
 # The bilateral flow shape declares creditor/debtor observationProperties
 # (_bilateral_arcs), placing creditor on the origin axis and debtor on the
-# destination axis (materialise.roles._ROLE_AXES).
+# destination axis (dfo_data_tools.platform.vocabulary.declared_roles._ROLE_AXES).
 _FLOW_ROLE_NAMES = RoleNames(donor="creditor", recipient="debtor")
 
 

@@ -25,9 +25,9 @@ from typing import Annotated, Final
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError
 
-from artifact_publication import POINTER_FILE, VERSIONS_PREFIX
-from artifact_publication.jobs import prune_versions
-from artifact_publication.uri import (
+from dfo_data_tools.platform.publication import POINTER_FILE, VERSIONS_PREFIX
+from dfo_data_tools.platform.publication.jobs import prune_versions
+from dfo_data_tools.platform.publication.uri import (
     join_uri,
     read_uri_bytes,
     read_uri_bytes_and_generation,

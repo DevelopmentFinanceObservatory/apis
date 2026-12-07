@@ -47,24 +47,28 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 from pydantic import ValidationError
 
-import graph_generation.config as generation_config
+import dfo_data_tools.platform.generation.config as generation_config
 import search.engine.clients.llm as _llm_mod
 from code_index.query import CodeIndex
 from code_index.shared import get_index, per_index_read
 from dc_sdmx import SdmxClient as MaterialiseSdmxClient
-from dfo_platform import Envelope, HealthResponse, ProblemSpec, health_response, refusal
-from dfo_platform.app import Surface
-from dfo_platform.app import create_app as platform_create_app
-from dfo_platform.build import build_commit
-from dfo_platform.caller import USER_KEY_PREFIX, current_delivery_identity
-from dfo_platform.cloud_logging import log_event, suppress_replay_logs
-from dfo_platform.config import parse_cors_origins
-from dfo_platform.doors import path_registry_endpoints
-from dfo_platform.named import cut
-from dfo_platform.problem import log_problem
-from dfo_platform.request_deadline import request_deadline
-from dfo_platform.static_response import FrozenJSON, freeze_public_json
-from dfo_platform.trace import get_trace_id
+from dfo_data_tools.platform import Envelope, HealthResponse, ProblemSpec, health_response
+from dfo_data_tools.platform.generation import GenerationProvider
+from dfo_data_tools.platform.generation import acquire_shared as acquire_shared_generation
+from dfo_data_tools.platform.generation import release_shared as release_shared_generation
+from dfo_data_tools.platform.runtime.build import build_commit
+from dfo_data_tools.platform.runtime.config import parse_cors_origins
+from dfo_data_tools.platform.runtime.request_deadline import request_deadline
+from dfo_data_tools.platform.telemetry.cloud_logging import log_event, suppress_replay_logs
+from dfo_data_tools.platform.telemetry.trace import get_trace_id
+from dfo_data_tools.platform.web import refusal
+from dfo_data_tools.platform.web.app import Surface
+from dfo_data_tools.platform.web.app import create_app as platform_create_app
+from dfo_data_tools.platform.web.doors import path_registry_endpoints
+from dfo_data_tools.platform.web.static_response import FrozenJSON, freeze_public_json
+from dfo_data_tools.platform.wire.caller import USER_KEY_PREFIX, current_delivery_identity
+from dfo_data_tools.platform.wire.named import cut
+from dfo_data_tools.platform.wire.problem import log_problem
 from entity_resolution import (
     Admission,
     EntityResolver,
@@ -73,9 +77,6 @@ from entity_resolution import (
     follow_swaps,
     release_shared,
 )
-from graph_generation import GenerationProvider
-from graph_generation import acquire_shared as acquire_shared_generation
-from graph_generation import release_shared as release_shared_generation
 from graph_release.context import bound_release, bound_served_release
 from graph_release.service import (
     Release,
@@ -234,7 +235,7 @@ def _accepts_sse(request: Request) -> bool:
 def _api_key_caller() -> bool:
     """Whether the request in flight was made with an API key, that is by a vouched `user:`
     caller. The website names the account key only after it has checked the key
-    (`dfo_platform.caller`)."""
+    (`dfo_data_tools.platform.wire.caller`)."""
     identity = current_delivery_identity()
     return (
         identity.caller_source == "vouched"

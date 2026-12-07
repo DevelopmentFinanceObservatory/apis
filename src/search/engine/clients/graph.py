@@ -33,7 +33,7 @@ from search.scope.basis import CONVENTION_DATASETS, names_a_basis, sibling_measu
 from statvar_members import FiveTuple
 
 if TYPE_CHECKING:
-    from graph_generation import GenerationStamp
+    from dfo_data_tools.platform.generation import GenerationStamp
     from origin_catalogue.graph import UnAvailabilityClient
 
 # Let coverage probes and later observation reads share a cache key within one request.

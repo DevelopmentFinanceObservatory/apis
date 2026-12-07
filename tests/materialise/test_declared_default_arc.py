@@ -14,7 +14,7 @@ import logging
 import pytest
 
 from dc_graph import GraphClient
-from dfo_platform.lru_memo import LruMemo
+from dfo_data_tools.platform.runtime.lru_memo import LruMemo
 from materialise import facets
 from materialise.facets import (
     DEPLOYMENT_FACET_POLICY,

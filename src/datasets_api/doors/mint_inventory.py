@@ -46,7 +46,7 @@ from dc_sdmx import (
     SdmxTransportError,
     SdmxUnsupportedFilterError,
 )
-from dfo_platform.problem import Refusal
+from dfo_data_tools.platform.wire.problem import Refusal
 from materialise.errors import (
     CollectionProbeCeilingExceededError,
     DatasetDisagreementError,

@@ -17,8 +17,8 @@ from pathlib import Path
 import pytest
 
 import graph_release.publish
-from artifact_publication.jobs import acquire_lease, release_lease
-from artifact_publication.uri import (
+from dfo_data_tools.platform.publication.jobs import acquire_lease, release_lease
+from dfo_data_tools.platform.publication.uri import (
     list_uri_object_times,
     read_uri_bytes,
     read_uri_bytes_and_generation,
@@ -50,9 +50,9 @@ from graph_release.publish import (
     prune_releases,
     publish_release,
 )
-from tests.artifact_publication.fixtures import gs_bucket  # noqa: F401
-from tests.artifact_publication.support import BUCKET, FakeBlob
-from tests.artifact_publication.test_jobs import _conditional_delete
+from tests.data_tools.platform.publication.fixtures import gs_bucket  # noqa: F401
+from tests.data_tools.platform.publication.support import BUCKET, FakeBlob
+from tests.data_tools.platform.publication.test_jobs import _conditional_delete
 from tests.graph_release.support import build_test_release, sample_tables
 
 

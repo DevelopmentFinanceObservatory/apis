@@ -45,7 +45,7 @@ from dc_sdmx import (
     observation_schema,
     place_slices,
 )
-from dfo_platform.roles import axis_for_role
+from dfo_data_tools.platform.vocabulary.roles import axis_for_role
 from materialise.columnar import dataset_cells
 from materialise.errors import MaterialisationUsageError
 from materialise.graph import GraphReader, UnObservationReader

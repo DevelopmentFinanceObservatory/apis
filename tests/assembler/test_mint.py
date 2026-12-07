@@ -32,7 +32,7 @@ from assembler.testing import (
 )
 from datasets_api.manifest_models import CountedEntityYearsModel, CountedRefsModel, WarningModel
 from datasets_api.warnings import DATASETS_WARNING_CATALOGUE
-from dfo_platform.codes import bound_registry_endpoint
+from dfo_data_tools.platform.wire.codes import bound_registry_endpoint
 from presentation_api.refusals import binding_invalid_spec
 
 

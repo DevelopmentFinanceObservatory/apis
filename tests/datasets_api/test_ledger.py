@@ -46,14 +46,14 @@ from datasets_api.operation_store import NullOperationStore
 from datasets_api.pricing import Price, PriceKind
 from datasets_api.version_store import LiveHeadStore
 from dc_sdmx import SdmxClient
-from dfo_platform.caller import (
+from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
+from dfo_data_tools.platform.wire.caller import (
     UNRESOLVED_IDENTITY,
     CallerSource,
     DeliverySurface,
     reset_delivery_identity,
     set_delivery_identity,
 )
-from dfo_platform.cloud_logging import JSON_FIELDS_ATTR
 from series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
 from spec_registry import LiveSpecRegistry
 from spec_registry.reader import LiveSpecReader

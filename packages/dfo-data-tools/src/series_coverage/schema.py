@@ -22,7 +22,7 @@ from typing import Final
 
 import pyarrow as pa
 
-from artifact_publication.jobs import Ingestion
+from dfo_data_tools.platform.publication.jobs import Ingestion
 
 MASK_WORD_BITS: Final[int] = 64
 

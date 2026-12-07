@@ -41,7 +41,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from code_index.shared import get_index, get_measure_index
-from dfo_platform.executor import submit_with_context
+from dfo_data_tools.platform.runtime.executor import submit_with_context
 from search.engine.clients.graph import EngineGraphClient
 from search.engine.config import settings
 from search.engine.degraded_reads import ReadBudget, note_lost_read

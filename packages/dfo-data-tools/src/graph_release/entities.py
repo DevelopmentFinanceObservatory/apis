@@ -31,7 +31,7 @@ from code_index.query import CodeIndex
 from code_index.scope_conventions import bilateral_side_total
 from code_index.types import ANY_AXIS, ANY_DATASET, PartyRow
 from dc_graph import label_or_self_name
-from dfo_platform.cloud_logging import log_event
+from dfo_data_tools.platform.telemetry.cloud_logging import log_event
 
 EntityKind = Literal["organisation", "aggregate"]
 

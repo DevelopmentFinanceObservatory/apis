@@ -7,8 +7,8 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal
 
 from code_index.types import NationalCurrency
+from dfo_data_tools.platform.vocabulary.declared_roles import axis_noun
 from materialise.facets import nominal_currency
-from materialise.roles import axis_noun
 from search.models import (
     Departure,
     EntityRoleKey,

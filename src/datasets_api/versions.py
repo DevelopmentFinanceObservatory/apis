@@ -25,7 +25,7 @@ from artifact_store.inventory import InventoryEntry
 from dataset_store.snapshot import StoredVersion, VersionFacts, VersionState
 from description.facts import Basis, DescriptionRecord
 from description.stored import FieldPath
-from dfo_platform import roles
+from dfo_data_tools.platform.vocabulary import roles
 from materialise.enrichment import PARTY_FIELDS, is_party_role
 from materialise.trace import RecordedFamily, StatedFamily
 from spec_registry.reader import StoredDefinition
@@ -74,7 +74,7 @@ also carries the party roles it was judged against (`party_role_names`)."""
 
 
 def party_role_names() -> tuple[str, ...]:
-    """The graph role names `is_party_role` places on a flow axis (`dfo_platform.roles.ROLE_AXES`),
+    """The graph role names `is_party_role` places on a flow axis (`dfo_data_tools.platform.vocabulary.roles.ROLE_AXES`),
     sorted. A file linked under `NO_PARTY_ROLE` has none of them, so its key includes them
     (`version_store.rendering_key_under`): a role the set gains leaves the link matching no
     request, and the frame renders again with its kind cells. A key salted with a code index digest does not need any such salt,

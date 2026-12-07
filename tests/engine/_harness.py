@@ -22,7 +22,7 @@ import httpx
 from dfo_frame_grammar import Frame
 
 from dc_sdmx import SdmxClient as MaterialiseSdmxClient
-from graph_generation import GenerationStamp
+from dfo_data_tools.platform.generation import GenerationStamp
 from materialise import GraphReader, PreviewResult
 from materialise.facets import FacetSelection, probe_facets
 from materialise.graph import Facet as MaterialiseFacet

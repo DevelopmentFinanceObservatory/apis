@@ -50,7 +50,7 @@ from description.steps import (
 from description.steps_text import describe_steps, name_computed, stored_chain
 from description.stored import clipped
 from description.vocabulary import Vocabulary
-from dfo_platform.roles import axis_for_role
+from dfo_data_tools.platform.vocabulary.roles import axis_for_role
 
 logger = logging.getLogger(__name__)
 

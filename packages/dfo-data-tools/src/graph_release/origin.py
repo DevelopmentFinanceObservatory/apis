@@ -33,7 +33,7 @@ import numpy as np
 import pyarrow as pa
 import pyarrow.compute as pc
 
-from dfo_platform.lru_memo import LruMemo
+from dfo_data_tools.platform.runtime.lru_memo import LruMemo
 from graph_release.dfo import ReleaseGraphReader
 from graph_release.format import LoadedRelease
 from graph_release.platform import PlatformRefusal

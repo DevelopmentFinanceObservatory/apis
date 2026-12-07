@@ -25,8 +25,8 @@ from dataclasses import dataclass, field
 from datasets_api.background_admission import HeadroomSemaphore
 from datasets_api.ledger import CallerClass, admitting_as, caller_class
 from datasets_api.shutdown import ShutdownBudget
-from dfo_platform.executor import ContextCarryingExecutor
-from dfo_platform.timings import PhaseTimings
+from dfo_data_tools.platform.runtime.executor import ContextCarryingExecutor
+from dfo_data_tools.platform.telemetry.timings import PhaseTimings
 
 logger = logging.getLogger(__name__)
 

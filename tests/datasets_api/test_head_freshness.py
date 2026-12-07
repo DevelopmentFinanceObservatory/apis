@@ -49,8 +49,8 @@ from datasets_api.operations.task_client import FakeTaskClient
 from datasets_api.version_store import LiveHeadStore, LiveVersionRecordWriter
 from dc_graph import GraphClient
 from dc_sdmx import SdmxClient
-from dfo_platform.timings import PhaseTimings, collecting
-from graph_generation import FakeGeneration
+from dfo_data_tools.platform.generation import FakeGeneration
+from dfo_data_tools.platform.telemetry.timings import PhaseTimings, collecting
 from graph_release.context import bound_release, current_release
 from graph_release.format import PartRef
 from graph_release.service import Release

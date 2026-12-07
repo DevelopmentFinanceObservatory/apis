@@ -114,8 +114,8 @@ from datasets_api.warnings import (
     REPORTERS_SUMMED,
     reporters_combined_message,
 )
-from dfo_platform.columns import PROVENANCE_COLUMN
-from dfo_platform.config import PublicSiteSettings
+from dfo_data_tools.platform.runtime.config import PublicSiteSettings
+from dfo_data_tools.platform.vocabulary.columns import PROVENANCE_COLUMN
 from materialise.bundle import (
     ArtifactEntry,
     BundleContext,

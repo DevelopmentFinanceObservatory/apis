@@ -9,8 +9,8 @@ from fastapi.testclient import TestClient
 
 import skills_api.app as app_module
 from dfo_apis.app import all_surfaces, deployed_surfaces
-from dfo_platform import HealthResponse
-from dfo_platform.app import create_app
+from dfo_data_tools.platform import HealthResponse
+from dfo_data_tools.platform.web.app import create_app
 from skills_api.app import skills_surface
 from skills_api.version import SKILLS_CAPABILITY_VERSION
 

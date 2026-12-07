@@ -10,7 +10,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Final, Literal
 
-from dfo_platform.roles import RoleAxis
+from dfo_data_tools.platform.vocabulary.roles import RoleAxis
 
 Role = Literal["donor", "recipient"]
 COVERAGE_ROLE_AXES: Final[Mapping[Role, RoleAxis]] = {"donor": "origin", "recipient": "destination"}

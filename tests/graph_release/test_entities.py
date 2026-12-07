@@ -9,7 +9,7 @@ from types import SimpleNamespace
 import pytest
 
 from code_index.types import PartyKind, PartyRow, WholeMarker
-from dfo_platform.roles import RoleAxis
+from dfo_data_tools.platform.vocabulary.roles import RoleAxis
 from graph_release.entities import (
     EntityRecord,
     EntityRefused,

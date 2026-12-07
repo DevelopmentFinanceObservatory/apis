@@ -19,8 +19,8 @@ from datasets_api.mint_models import (
     MintOptions,
 )
 from datasets_api.models import DefinitionResponse, RegisterRequest
-from dfo_platform.problem import ProblemDetails
-from dfo_platform.wire import ResponseModel, is_none
+from dfo_data_tools.platform.wire.problem import ProblemDetails
+from dfo_data_tools.platform.wire.response_model import ResponseModel, is_none
 
 _SCHEMA_BASE = "https://schemas.dfo.one.org/datasets/v1"
 

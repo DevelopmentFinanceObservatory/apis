@@ -47,7 +47,7 @@ import pytest
 
 from code_index.types import StatVarRow
 from datasets_api.adapter import resolve_definition_members
-from dfo_platform.roles import ROLE_AXES
+from dfo_data_tools.platform.vocabulary.roles import ROLE_AXES
 from search.engine.bind import SlotBindingDraft
 from search.engine.quantity_read import QuantityOutput
 from search.engine.region.pipeline import resolve_variable

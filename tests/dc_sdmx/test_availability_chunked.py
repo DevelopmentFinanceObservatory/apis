@@ -18,7 +18,7 @@ import pytest
 from dc_sdmx.client import SdmxClient, _DeadlineGuard, _ReadStoppedError
 from dc_sdmx.errors import SdmxCapExceededError, SdmxHttpError
 from dc_sdmx.results import parse_availability_json
-from dfo_platform.timings import PhaseTimings, collecting
+from dfo_data_tools.platform.telemetry.timings import PhaseTimings, collecting
 
 _BASE_URL = "https://datacommons.one.org/core/api"
 _CONTENT_TYPE = "application/json"

@@ -13,7 +13,7 @@ import dc_graph
 from code_index.scope_conventions import bilateral_side_total, lists_bilateral_destinations
 from code_index.shared import get_index
 from code_index.types import PartyClass
-from dfo_platform.timings import PhaseTimings, collecting
+from dfo_data_tools.platform.telemetry.timings import PhaseTimings, collecting
 from entity_resolution import Ambiguous, Entity, Group, Resolved
 from entity_resolution.membership import MembershipPolicy
 from origin_catalogue import current_catalogue, note_un_unserved, recording_un_blocked_places

@@ -12,8 +12,8 @@ import pyarrow as pa
 import pyarrow.compute as pc
 from dfo_frame_grammar import array_kernel
 
-from dfo_platform import timings
-from dfo_platform.cloud_logging import JSON_FIELDS_ATTR
+from dfo_data_tools.platform.telemetry import timings
+from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
 from materialise.frame_build import (
     # Reuse `frame_build`'s canonicaliser so grain keys match `Frame.build`.
     _canonicalize_stat_var_ref,

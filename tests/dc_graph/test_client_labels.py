@@ -8,7 +8,7 @@ import pytest
 from dc_graph import GraphClient, GraphReadError
 from dc_graph import client as client_module
 from dc_graph.presence import presence_checked
-from graph_generation.stamp import UNKNOWN_KEY
+from dfo_data_tools.platform.generation.stamp import UNKNOWN_KEY
 from tests.dc_graph.lone_name_mixer import lone_name_client, paging_mixer
 
 

@@ -287,12 +287,12 @@ from datasets_api.versions import (
     VersionRecordWriter,
 )
 from description.steps import Step
-from dfo_platform import ProblemSpec
-from dfo_platform.config import PublicSiteSettings
-from dfo_platform.doors import DoorContribution, route_registry_endpoints
-from dfo_platform.problem import Refusal
-from dfo_platform.trace import get_trace_id
-from dfo_platform.validation import BodyParams, validation_problem
+from dfo_data_tools.platform import ProblemSpec
+from dfo_data_tools.platform.runtime.config import PublicSiteSettings
+from dfo_data_tools.platform.telemetry.trace import get_trace_id
+from dfo_data_tools.platform.web.doors import DoorContribution, route_registry_endpoints
+from dfo_data_tools.platform.wire.problem import Refusal
+from dfo_data_tools.platform.wire.validation import BodyParams, validation_problem
 from materialise import EnrichmentLookup
 from materialise.errors import OverCeilingError
 from materialise.formats import FRAME1_MEDIA_TYPE
@@ -308,7 +308,7 @@ logger = logging.getLogger(__name__)
 # test_publish_content_encoding.py` runs them against the installed FastAPI.
 def _body_field_binding(field: ModelField) -> BodyParams:
     """The model a validation refusal's pointer walks for the route's one unembedded body
-    parameter `field`, as `dfo_platform.app` binds it."""
+    parameter `field`, as `dfo_data_tools.platform.web.app` binds it."""
     return BodyParams(
         by_name={field.alias: field.field_info}, fallback=field.field_info, embedded=False
     )
@@ -519,7 +519,7 @@ class PublishBackpressure(Backpressure):
 
 class PublishBodyRejected(Exception):
     """A publish body that failed decoding or validation, with the refusal from FastAPI's
-    body handling would give it (`dfo_platform.validation.validation_problem`), rendered on the
+    body handling would give it (`dfo_data_tools.platform.wire.validation.validation_problem`), rendered on the
     work thread so the exception has no part of the body."""
 
     def __init__(self, spec: ProblemSpec) -> None:
@@ -1380,7 +1380,7 @@ class _BodyReader:
 
     @property
     def body_model(self) -> BodyParams:
-        """The model a validation refusal's pointer walks, as `dfo_platform.app` binds it for a
+        """The model a validation refusal's pointer walks, as `dfo_data_tools.platform.web.app` binds it for a
         route with one unembedded body parameter."""
         return _body_field_binding(self.field)
 
@@ -1789,7 +1789,7 @@ def _publish_route_class(state: _PublishDoorState) -> type[APIRoute]:
     FastAPI neither reads nor parses the body.
 
     The endpoint's declared body parameter documents the request schema and is the model a
-    validation refusal's pointer walks (`dfo_platform.app`). The handler validates the body
+    validation refusal's pointer walks (`dfo_data_tools.platform.web.app`). The handler validates the body
     against that same field, as FastAPI would (`_BodyReader`).
     """
 

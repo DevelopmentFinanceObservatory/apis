@@ -84,8 +84,8 @@ from datasets_api.live_refresh import (
     classify_live_refresh_exception,
 )
 from datasets_api.recipe_store import RecipeReader
-from dfo_platform import ProblemSpec, refused
-from dfo_platform.codes import bound_endpoint
+from dfo_data_tools.platform import ProblemSpec, refused
+from dfo_data_tools.platform.wire.codes import bound_endpoint
 from presentation_api.codes import replay_retryable, retryable_for
 from presentation_api.doors.component_data import COMPONENT_DATA_MEDIA_TYPES
 from presentation_api.models import ComponentReadResponse

@@ -129,12 +129,12 @@ from pydantic import ConfigDict, Field
 
 from code_index.query import CodeIndex
 from code_index.shared import get_index
-from dfo_platform import ProblemSpec
-from dfo_platform.compression import EncodedJSON, encode_json
-from dfo_platform.doors import DoorContribution, path_registry_endpoints
-from dfo_platform.problem import Cause
-from dfo_platform.static_response import FrozenBody, freeze_public_body
-from dfo_platform.wire import ResponseModel
+from dfo_data_tools.platform import ProblemSpec
+from dfo_data_tools.platform.web.compression import EncodedJSON, encode_json
+from dfo_data_tools.platform.web.doors import DoorContribution, path_registry_endpoints
+from dfo_data_tools.platform.web.static_response import FrozenBody, freeze_public_body
+from dfo_data_tools.platform.wire.problem import Cause
+from dfo_data_tools.platform.wire.response_model import ResponseModel
 from graph_api import cursor
 from graph_api.deps import GraphDepsDep
 from graph_api.doors.members import (

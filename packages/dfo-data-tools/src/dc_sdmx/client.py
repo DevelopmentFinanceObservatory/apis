@@ -51,9 +51,9 @@ from dc_sdmx.results import (
     parse_availability_json,
 )
 from dc_sdmx.slots import claiming, current_claim
-from dfo_platform.cloud_run_auth import cloud_run_auth
-from dfo_platform.request_deadline import bounded_deadline
-from dfo_platform.timings import carrying_timings, count
+from dfo_data_tools.platform.cloud_run_auth import cloud_run_auth
+from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
+from dfo_data_tools.platform.telemetry.timings import carrying_timings, count
 
 _DATAFLOW_AGENCY = "DC"
 _DATAFLOW_ID = "DF_OBS"
@@ -176,7 +176,7 @@ class _DeadlineGuard:
     failure. With `deadline=None`, time checks are disabled. Concurrent reads
     retain the guard for sibling cancellation. Sequential reads pass no guard.
     A read's deadline is the earlier of its caller's and the bound request
-    deadline (`dfo_platform.request_deadline`).
+    deadline (`dfo_data_tools.platform.runtime.request_deadline`).
 
     `window_seconds` bounds the read from the moment its first GET has a slot
     (`open_window`), so time spent waiting for a slot does not count against it.
@@ -590,7 +590,7 @@ class SdmxClient:
     creates a per-instance limit. Defaults are defined by the module constants.
 
     A request to a `*.run.app` host includes a Cloud Run ID token
-    (`dfo_platform.cloud_run_auth`).
+    (`dfo_data_tools.platform.cloud_run_auth`).
 
     With `hedge_after`, a `/data` request that has no response headers after that many seconds
     is sent once more (`DATA_HEDGE_AFTER_SECONDS` is the mint's value). The first 2xx SDMX-CSV
@@ -613,7 +613,7 @@ class SdmxClient:
     `_HEDGE_LOSER_CAP` sends are still running after their reads returned or raised, or when
     the read's deadline has less than `hedge_after` left, and a request that cannot hedge
     waits for its answer. A read counts the duplicates it sends as `sdmx_hedges` and those
-    whose 2xx SDMX-CSV response wins as `sdmx_hedge_wins` (`dfo_platform.timings.count`), and
+    whose 2xx SDMX-CSV response wins as `sdmx_hedge_wins` (`dfo_data_tools.platform.telemetry.timings.count`), and
     `sdmx_requests` counts the duplicates too. `/availability` requests are sent once.
     """
 

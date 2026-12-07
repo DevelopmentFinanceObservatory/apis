@@ -14,7 +14,7 @@ from dataclasses import dataclass
 from typing import Protocol, cast
 
 from dataset_store import DatasetStore, PoolTimeoutError, Transaction
-from dfo_platform.store_errors import safe_diagnostics
+from dfo_data_tools.platform.wire.store_errors import safe_diagnostics
 from spec_registry.errors import (
     IdentityQuarantined,
     SpecRegistryStoreError,

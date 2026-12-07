@@ -24,7 +24,7 @@ from datasets_api.manifest_models import (
     UnavailableFormatModel,
     VaryingColumnModel,
 )
-from dfo_platform.roles import RoleAxis, role_key_axis
+from dfo_data_tools.platform.vocabulary.roles import RoleAxis, role_key_axis
 from materialise.enrichment import PARTY_FIELDS, PARTY_KIND_FIELD
 from materialise.formats import FORMAT_COLUMN_CAPS
 from materialise.profile import EnrichmentCoverage, OutputProfile, PivotFeasibility

@@ -24,7 +24,7 @@ _TOKEN_RE = re.compile(r"[a-z][a-z'\-]*[a-z]|[a-z]")
 
 # English caller synonyms and declared graph role names map to flow axes.
 # Unknown text stays undirected and receives ROLE_TEXT_NOT_RECOGNISED upstream.
-# Avoid importing materialise.roles: materialise/__init__.py loads graph-read
+# Avoid importing dfo_data_tools.platform.vocabulary.declared_roles: materialise/__init__.py loads graph-read
 # dependencies. test_role_text.py checks this lexicon against _ROLE_AXES.
 _ROLE_TEXT_TO_AXIS: dict[str, RoleAxis] = {
     "from": "origin",

@@ -17,11 +17,11 @@ from dc_graph import (
     GraphNotAdvancingError,
     GraphReadError,
 )
+from dfo_data_tools.platform.generation import FakeGeneration
 from graph_api import app as graph_app
 from graph_api import node_view
 from graph_api.deps import DcpExecutorSaturated
 from graph_api.doors import schema as schema_door
-from graph_generation import FakeGeneration
 from materialise.graph import GraphDeadlineExceededError
 from origin_catalogue.graph import UnGeneration
 from tests.origin_catalogue.fake_catalogue import FakeCatalogue

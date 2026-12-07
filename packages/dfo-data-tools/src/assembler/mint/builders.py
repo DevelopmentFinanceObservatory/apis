@@ -30,7 +30,7 @@ from assembler.order import value_order
 from assembler.ports import ResolvedFrame
 from assembler.resolve import ResolvedSeries
 from assembler.select import has_arrayed_dimension
-from dfo_platform.columns import column_title
+from dfo_data_tools.platform.vocabulary.columns import column_title
 from materialise.unit_cells import composed_unit_words
 
 _TITLE_MAX = 200
@@ -538,7 +538,7 @@ def _build_table(
     )
     title_text = cast(str | None, merged_intent.get("title")) or ", ".join(selected_names)
 
-    # A header identifies its column by noun (`dfo_platform.columns`), as the card's download does;
+    # A header identifies its column by noun (`dfo_data_tools.platform.vocabulary.columns`), as the card's download does;
     # `resolved_frame.labels` names cell values only.
     columns = [{"key": name, "label": column_title(name)} for name in dimension_names] + [
         {"key": "period", "label": column_title(TIME_PERIOD_COLUMN)},

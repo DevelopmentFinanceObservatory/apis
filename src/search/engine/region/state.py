@@ -25,7 +25,7 @@ from code_index.shared import get_index, get_measure_index
 from code_index.tokens import word_tokens
 from code_index.types import BroadReading, summable_axes
 from dc_sdmx import SdmxClient as MaterialiseSdmxClient
-from dfo_platform import Cause
+from dfo_data_tools.platform import Cause
 from entity_resolution import Admission, EntityResolver, Resolution
 from materialise import GraphReader
 from materialise.facets import FacetSelection

@@ -49,8 +49,8 @@ from description.facts import (
     VariableFacts,
 )
 from description.steps import ComposedUnit, SimpleUnit, VariableSide
-from dfo_platform.static_response import encode_json_body
-from graph_generation import FakeGeneration
+from dfo_data_tools.platform.generation import FakeGeneration
+from dfo_data_tools.platform.web.static_response import encode_json_body
 from materialise.statistics import EntityFigure, RoleFigure
 from origin_catalogue.service import CatalogueService
 from tests.origin_catalogue.fake_catalogue import FakeCatalogue, fake_catalogue_service

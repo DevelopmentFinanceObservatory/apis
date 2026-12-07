@@ -42,7 +42,7 @@ from code_index.types import (
     WholeTotalSet,
     YearPeriod,
 )
-from dfo_platform.roles import RoleAxis
+from dfo_data_tools.platform.vocabulary.roles import RoleAxis
 
 
 @dataclass(frozen=True)

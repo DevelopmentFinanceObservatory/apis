@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import dc_graph
-from graph_generation import FakeGeneration
+from dfo_data_tools.platform.generation import FakeGeneration
 from search.engine.clients.graph_client import LiveGraphClient
 from tests.origin_catalogue.fake_catalogue import FakeCatalogue
 

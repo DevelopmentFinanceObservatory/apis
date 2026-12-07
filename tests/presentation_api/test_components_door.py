@@ -23,7 +23,7 @@ from assembler.testing import (
     malaria_ethiopia_rows,
 )
 from datasets_api.store_errors import DatasetsStoreUnavailable
-from dfo_platform.app import create_app
+from dfo_data_tools.platform.web.app import create_app
 from presentation_api.app import presentation_surface
 from presentation_api.newest_frames import NewestPending
 from presentation_store import GeneratedIdCollision, PresentationStoreUnavailable
@@ -623,7 +623,7 @@ def test_a_constraint_violation_carries_constraint_id_and_a_codes_uri(release: C
     from assembler.fakes import FakeFrameStore, FakeReleaseRegistry, FakeRevisionStore
     from assembler.ports import FrameRef
     from assembler.testing import build_resolved_frame
-    from dfo_platform.app import create_app
+    from dfo_data_tools.platform.web.app import create_app
     from presentation_api.app import presentation_surface
 
     ref = FrameRef(spec_id="spec_" + "e" * 32, content_version="cv_" + "f" * 32)
@@ -677,7 +677,7 @@ def test_an_unbound_facet_splitting_a_series_carries_the_structural_view_as_issu
     release: CatalogueRelease,
 ):
     from assembler.fakes import FakeFrameStore, FakeReleaseRegistry, FakeRevisionStore
-    from dfo_platform.app import create_app
+    from dfo_data_tools.platform.web.app import create_app
     from presentation_api.app import presentation_surface
     from tests.presentation_api.conftest import (
         build_multi_provenance_resolved_frame,
@@ -764,7 +764,7 @@ def test_a_series_under_a_set_and_a_null_unit_refuses_at_the_unit_pointer(
 
 def test_an_unknown_value_refusal_carries_the_frames_resolved_label(release: CatalogueRelease):
     from assembler.fakes import FakeFrameStore, FakeReleaseRegistry, FakeRevisionStore
-    from dfo_platform.app import create_app
+    from dfo_data_tools.platform.web.app import create_app
     from presentation_api.app import presentation_surface
     from tests.presentation_api.conftest import (
         build_multi_provenance_resolved_frame,
@@ -1034,7 +1034,7 @@ def test_a_line_chart_over_a_cap_is_resource_exhausted_and_names_the_limit(
     from assembler.fakes import FakeFrameStore, FakeReleaseRegistry, FakeRevisionStore
     from assembler.ports import FrameRef
     from assembler.testing import build_resolved_frame
-    from dfo_platform.app import create_app
+    from dfo_data_tools.platform.web.app import create_app
     from presentation_api.app import presentation_surface
 
     ref = FrameRef(spec_id="spec_" + "5" * 32, content_version="cv_" + "5" * 32)

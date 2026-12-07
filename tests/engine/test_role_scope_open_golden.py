@@ -12,7 +12,7 @@ from typing import Any
 
 import pytest
 
-from materialise.roles import RoleAxis
+from dfo_data_tools.platform.vocabulary.declared_roles import RoleAxis
 from search.engine.clients.sdmx import RoleFacetCandidate
 from search.engine.extract import DateRequest
 from search.engine.region.observations.bulk_role_series import (

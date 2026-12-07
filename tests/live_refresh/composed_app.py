@@ -1,7 +1,7 @@
 """The Datasets and Presentation surfaces composed over one set of in-memory doubles, with a
 dataset whose data a test can move.
 
-`compose()` builds `dfo_platform.app.create_app` over both surfaces, as `dfo_apis.app` composes
+`compose()` builds `dfo_data_tools.platform.web.app.create_app` over both surfaces, as `dfo_apis.app` composes
 them: the Presentation surface checks a live share slot for newer data through the Datasets
 surface's dependency cell (`presentation_api.newest_frames.DatasetsNewestFrames`), and the share
 routes and the share pins spend the caller allowances and pin budgets the pin door spends,
@@ -102,7 +102,7 @@ from datasets_api.recipe_store import LiveRecipeStore
 from datasets_api.reference_store import LiveArtifactReferenceWriter
 from datasets_api.version_store import LiveHeadStore, LiveVersionLister, LiveVersionRecordWriter
 from dc_sdmx import SdmxClient
-from dfo_platform.app import create_app
+from dfo_data_tools.platform.web.app import create_app
 from graph_release.context import URI_ENV_VAR, bound_served_release
 from graph_release.service import get_release_service, reset_release_service
 from materialise import EnrichmentLookup

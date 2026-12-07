@@ -14,11 +14,11 @@ import pytest
 
 from code_index import CodeIndex, DatasetDeclaration, IndexStamp, StatVarRow
 from code_index.shared import get_index
+from dfo_data_tools.platform.generation import FakeGeneration
 from graph_api import app as app_module
 from graph_api.dataset_usage import SHAPE_FIELDS, ProvenanceNodes, build_usage
 from graph_api.doors import schema as schema_door
 from graph_api.reader import NodeArcsByDcid
-from graph_generation import FakeGeneration
 from materialise.graph import GraphReadError
 from series_coverage.schema import FacetMetadata
 from statvar_members import FiveTuple

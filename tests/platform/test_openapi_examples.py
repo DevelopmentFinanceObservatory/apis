@@ -26,7 +26,7 @@ from fastapi.testclient import TestClient
 from starlette.types import ASGIApp, Receive, Scope, Send
 
 from dfo_apis.app import all_surfaces
-from dfo_platform.app import Surface, create_app
+from dfo_data_tools.platform.web.app import Surface, create_app
 
 _HTTP_METHODS = frozenset({"get", "put", "post", "delete", "patch"})
 

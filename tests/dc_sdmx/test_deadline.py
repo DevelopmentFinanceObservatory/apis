@@ -10,7 +10,7 @@ import httpx
 import pytest
 
 from dc_sdmx import SdmxClient
-from dfo_platform.request_deadline import request_deadline
+from dfo_data_tools.platform.runtime.request_deadline import request_deadline
 
 _BASE_URL = "https://example.test"
 _CONTENT_TYPE = "application/vnd.sdmx.data+csv;version=2.0.0"
@@ -280,7 +280,7 @@ _UNDEADLINED_READS = pytest.mark.parametrize(
 
 @_UNDEADLINED_READS
 def test_the_request_deadline_bounds_a_read_without_a_deadline(read, transport_cls) -> None:
-    """Inside a bound request (`dfo_platform.request_deadline`) a read with no deadline of its
+    """Inside a bound request (`dfo_data_tools.platform.runtime.request_deadline`) a read with no deadline of its
     own times out by the request's, and refuses before dispatch once it has passed."""
     transport = transport_cls()
     with request_deadline(time.monotonic() + 5):

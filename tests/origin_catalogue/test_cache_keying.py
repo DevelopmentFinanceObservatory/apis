@@ -8,8 +8,8 @@ from pathlib import Path
 
 import pytest
 
-from dfo_platform.single_flight_cache import SingleFlightCache
-from graph_generation import FixedGenerationSource, GraphGeneration
+from dfo_data_tools.platform.generation import FixedGenerationSource, GraphGeneration
+from dfo_data_tools.platform.single_flight_cache import SingleFlightCache
 from origin_catalogue.context import bound_catalogue
 from origin_catalogue.service import CatalogueService
 from tests.origin_catalogue.support import publish_sample

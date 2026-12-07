@@ -48,7 +48,7 @@ from collections.abc import Collection, Iterable, Iterator, Mapping, Sequence
 
 from code_index.query import CodeIndex
 from code_index.types import DatasetDeclaration, IndexStamp, StatVarRow
-from dfo_platform.roles import ROLE_AXES
+from dfo_data_tools.platform.vocabulary.roles import ROLE_AXES
 from statvar_members import SlotBinding
 from statvar_members.types import AbsentReading, FiveTuple
 from tests.code_index.support import INDEX_FIXTURE, load_index

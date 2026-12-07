@@ -15,7 +15,7 @@ from typing import cast
 import pyarrow as pa
 import pytest
 
-from dfo_platform.roles import ROLE_AXES
+from dfo_data_tools.platform.vocabulary.roles import ROLE_AXES
 from graph_release.coverage import HORIZON, coverage_rows, role_map, withheld_rows
 from graph_release.format import conform_part
 from graph_release.platform import PlatformRefusal

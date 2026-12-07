@@ -26,9 +26,9 @@ from typing import Any
 import httpx
 import pytest
 
-from artifact_publication.jobs import Ingestion
 from dc_graph import GraphClient, GraphReadError
-from graph_generation import FakeGeneration
+from dfo_data_tools.platform.generation import FakeGeneration
+from dfo_data_tools.platform.publication.jobs import Ingestion
 from graph_release.context import bound_release, current_release
 from origin_catalogue import CatalogueSnapshot, bound_catalogue
 from origin_catalogue.arc_tables import WalkPage, WalkPages

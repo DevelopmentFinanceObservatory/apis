@@ -38,7 +38,7 @@ from dataset_store.bounds import CONNECT_TIMEOUT_SECONDS
 from dataset_store.connection import default_is_broken
 from dataset_store.dbapi import DBAPIConnection
 from dataset_store.errors import PoolTimeoutError
-from dfo_platform.timings import phase
+from dfo_data_tools.platform.telemetry.timings import phase
 
 
 class ConnectionPool:

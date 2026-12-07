@@ -48,7 +48,7 @@ from datasets_api.manifest_models import (
 from datasets_api.render import DerivedVersion
 from datasets_api.versions import ArtifactRecord, NullVersionRecordWriter, VersionRecord
 from description.citation import citation_line
-from dfo_platform.roles import FlowFamily, role_wording
+from dfo_data_tools.platform.vocabulary.roles import FlowFamily, role_wording
 from graph_release.context import current_release
 from materialise import (
     EnrichmentLookup,

@@ -14,9 +14,9 @@ from typing import Any
 from fastapi import APIRouter, Request, Response
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
 
-from dfo_platform import HealthResponse, ProblemSpec
-from dfo_platform.doors import DoorContribution
-from dfo_platform.static_response import FrozenJSON, freeze_public_json
+from dfo_data_tools.platform import HealthResponse, ProblemSpec
+from dfo_data_tools.platform.web.doors import DoorContribution
+from dfo_data_tools.platform.web.static_response import FrozenJSON, freeze_public_json
 from graph_api.doors.members import MembersPage, Roots
 from graph_api.doors.variables import VariablesPage
 from graph_api.node_models import NodeResponse, NodesRequest, NodesResponse

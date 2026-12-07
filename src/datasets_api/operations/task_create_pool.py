@@ -42,7 +42,7 @@ from contextlib import asynccontextmanager, contextmanager
 from typing import Any, Protocol
 
 from datasets_api.shutdown import ShutdownBudget
-from dfo_platform.timings import PhaseTimings
+from dfo_data_tools.platform.telemetry.timings import PhaseTimings
 
 logger = logging.getLogger(__name__)
 

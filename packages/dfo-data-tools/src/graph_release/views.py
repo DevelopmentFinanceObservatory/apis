@@ -55,7 +55,7 @@ from code_index.donor_classes import (
 from code_index.loader import check_content_hash, parse_index, parse_measure_axes
 from code_index.query import CodeIndex
 from code_index.types import MeasureIndex
-from dfo_platform.roles import RoleAxis
+from dfo_data_tools.platform.vocabulary.roles import RoleAxis
 from graph_release.coverage import HORIZON, coverage_rows, role_map, withheld_rows
 from graph_release.entities import ENTITIES_PART, EntityRefused, ReleaseEntities, parse_entities
 from graph_release.format import PLATFORM, LoadedRelease, Manifest

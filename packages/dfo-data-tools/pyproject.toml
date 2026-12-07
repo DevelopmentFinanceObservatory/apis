@@ -42,7 +42,7 @@ dependencies = [
 # tables/RecordBatches. Named for the wire protocol both packages read,
 # not either module -- one extra, since nothing imports dc_sdmx without
 # also needing materialise's own pyarrow usage or vice versa in this repo.
-# dfo_platform.cloud_run_auth, which both clients send requests through, mints
+# dfo_data_tools.platform.cloud_run_auth, which both clients send requests through, mints
 # Cloud Run ID tokens with google-auth over its requests transport.
 sdmx = ["httpx>=0.28.1", "pyarrow>=26.0.1", "google-auth[requests]>=2.55"]
 # materialise.formats's spreadsheet writer needs openpyxl on top of sdmx's
@@ -56,7 +56,7 @@ surface = ["fastapi>=0.139.2", "starlette", "uvicorn"]
 # entity_resolution also imports graph_generation directly (its own shared
 # GenerationStamp), so `resolve` carries `generation`'s own dependencies too.
 resolve = ["resolvekit==0.1.13", "dfo-data-tools[generation]"]
-# graph_generation.source.CloudRunGenerationSource authenticates its Cloud
+# dfo_data_tools.platform.generation.source.CloudRunGenerationSource authenticates its Cloud
 # Run Admin API read with Application Default Credentials --
 # google.auth.default() plus a bearer-token refresh, the same shape as
 # artifact_store.signing.sign_get_url (src/artifact_store/signing.py:93) --
@@ -67,9 +67,9 @@ generation = ["httpx>=0.28.1", "google-auth[requests]>=2.55"]
 # a year_mask column -- plain pyarrow compute has no popcount kernel, and a
 # float64 round trip (np.log2/np.frexp) silently mis-locates a bit near the
 # top of a 64-bit mask, so this is numpy, not an optional convenience.
-# artifact_publication.uri reads a gs:// artifact through google-cloud-storage,
+# dfo_data_tools.platform.publication.uri reads a gs:// artifact through google-cloud-storage,
 # imported lazily (never required for a file:// artifact, e.g. every
-# offline test). artifact_publication.jobs.BigQueryReader, which
+# offline test). dfo_data_tools.platform.publication.jobs.BigQueryReader, which
 # origin_catalogue.job reads Spanner through over the BigQuery federation
 # connection, imports google-cloud-bigquery lazily, so no offline test or
 # serving-path install needs it. Kept named `coverage` (not
@@ -105,17 +105,15 @@ build-backend = "uv_build"
 
 [tool.uv.build-backend]
 module-name = [
+    "dfo_data_tools",
     "materialise",
     "dc_sdmx",
     "dc_graph",
-    "dfo_platform",
     "statvar_members",
     "assembler",
     "entity_resolution",
     "code_index",
     "skills_index",
-    "graph_generation",
-    "artifact_publication",
     "series_coverage",
     "origin_catalogue",
     "unit_words",

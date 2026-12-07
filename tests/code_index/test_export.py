@@ -99,7 +99,7 @@ from code_index.types import (
     WholeMarker,
     WholeTotalSet,
 )
-from dfo_platform.roles import RoleAxis
+from dfo_data_tools.platform.vocabulary.roles import RoleAxis
 from materialise.graph import (
     UNRESOLVED_NODE,
     GraphNotAdvancingError,

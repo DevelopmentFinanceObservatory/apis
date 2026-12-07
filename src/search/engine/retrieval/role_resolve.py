@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING
 from code_index import absent_readings
 from code_index.shared import get_index
 from dc_graph import declared_role_refresh_deadline
-from materialise.roles import roles_by_axis
+from dfo_data_tools.platform.vocabulary.declared_roles import roles_by_axis
 from search.engine.clients.graph import EngineGraphClient, Facet
 from search.engine.errors import GraphInfraError, RoleSignatureError
 from search.engine.retrieval.bound_values import (
@@ -67,7 +67,7 @@ from statvar_members import UNRESOLVED_NODE, constraints_resolve, elect_role_cla
 
 if TYPE_CHECKING:
     from code_index.members import FamilyQuery
-    from materialise.roles import RoleAxis
+    from dfo_data_tools.platform.vocabulary.declared_roles import RoleAxis
     from search.engine.bind import SlotBindingDraft
     from search.engine.clients.sdmx import EngineSdmxClient
     from search.engine.extract import DateRequest

@@ -18,8 +18,8 @@ from datasets_api.mint_models import Scope
 from datasets_api.shape import resolve_shape
 from datasets_api.surgery import apply_scope_surgery
 from dc_sdmx import SdmxClient
-from dfo_platform.named import MAX_VALUE_CHARS, cut
-from graph_generation import FakeGeneration
+from dfo_data_tools.platform.generation import FakeGeneration
+from dfo_data_tools.platform.wire.named import MAX_VALUE_CHARS, cut
 from materialise.graph import Facet, FacetDefaultPolicy
 from materialise.rate_tables import RateTableCache
 from series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames

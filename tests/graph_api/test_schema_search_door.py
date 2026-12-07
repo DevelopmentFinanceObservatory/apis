@@ -11,9 +11,9 @@ from collections.abc import Mapping, Sequence
 import pytest
 
 from dc_graph import ArcTarget
+from dfo_data_tools.platform.generation import FakeGeneration
 from graph_api.doors import schema_search
 from graph_api.resolve_models import ResolveResponse, ResolveResult
-from graph_generation import FakeGeneration
 from materialise.graph import GraphReadError
 from tests.graph_release.support import KEYED_ALIKE_CHANGES, release_keyed_alike
 from tests.origin_catalogue.fake_catalogue import FakeCatalogue

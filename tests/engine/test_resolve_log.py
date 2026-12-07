@@ -17,18 +17,18 @@ import pytest
 from fastapi.testclient import TestClient
 from pydantic import SecretStr
 
-from dfo_platform.caller import (
-    UNRESOLVED_IDENTITY,
-    DeliverySurface,
-    reset_delivery_identity,
-    set_delivery_identity,
-)
-from dfo_platform.cloud_logging import TRACE_FIELD, JsonFormatter
-from dfo_platform.trace import (
+from dfo_data_tools.platform.telemetry.cloud_logging import TRACE_FIELD, JsonFormatter
+from dfo_data_tools.platform.telemetry.trace import (
     reset_cloud_trace_id,
     reset_trace_id,
     set_cloud_trace_id,
     set_trace_id,
+)
+from dfo_data_tools.platform.wire.caller import (
+    UNRESOLVED_IDENTITY,
+    DeliverySurface,
+    reset_delivery_identity,
+    set_delivery_identity,
 )
 from search.engine.app import _event_source, _served_code
 from search.engine.core import ResolveRecord, _log_resolve, resolve_events, resolve_line

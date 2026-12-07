@@ -13,7 +13,7 @@ from enum import Enum
 from types import MappingProxyType
 from typing import Final, Literal, get_args
 
-from dfo_platform.roles import FlowAccount, RoleAxis
+from dfo_data_tools.platform.vocabulary.roles import FlowAccount, RoleAxis
 
 
 @dataclass(frozen=True, slots=True)

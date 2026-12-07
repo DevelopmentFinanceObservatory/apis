@@ -129,7 +129,7 @@ from dfo_analysis_engine.calls import derive_frame_content_version
 from dfo_analysis_engine.frame_ref import FrameRef
 from dfo_analysis_engine.recipe import derived_nodes
 from dfo_analysis_engine.refusal import AnalysisRefused
-from dfo_platform.config import PublicSiteSettings
+from dfo_data_tools.platform.runtime.config import PublicSiteSettings
 from materialise.errors import OverCeilingError
 from spec_registry.errors import SpecRegistryStoreError
 

@@ -25,8 +25,8 @@ from datasets_api.description_store import LiveDescriptionStore
 from datasets_api.doors.publish import build_publish_door
 from datasets_api.version import DATASETS_CAPABILITY_VERSION
 from datasets_api.version_store import LiveVersionRecordWriter
-from dfo_platform.app import Surface, create_app
-from dfo_platform.doors import endpoint_exemplars
+from dfo_data_tools.platform.web.app import Surface, create_app
+from dfo_data_tools.platform.web.doors import endpoint_exemplars
 from presentation_api.app import presentation_surface
 from presentation_store.frame_store import LiveFrameStore
 from tests.artifact_store.conftest import FakeGCSClient

@@ -13,7 +13,7 @@ import httpx
 import pytest
 
 from dc_graph import NODE_PATH, FrontDoorRefused, GraphClient, GraphReadError
-from graph_generation import FakeGeneration
+from dfo_data_tools.platform.generation import FakeGeneration
 
 _BASE_URL = "https://graph.example.org/core/api"
 _NODE_PATH = "/core/api/v2/node"

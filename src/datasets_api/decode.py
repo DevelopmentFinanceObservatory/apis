@@ -17,7 +17,7 @@ import pyarrow.compute as pc
 
 from code_index.query import CodeIndex
 from code_index.types import StatVarRow
-from dfo_platform.columns import PROVENANCE_COLUMN
+from dfo_data_tools.platform.vocabulary.columns import PROVENANCE_COLUMN
 from materialise.reshape import DecodePlan, TableLike
 
 _STAT_VAR_COLUMN = "stat_var"

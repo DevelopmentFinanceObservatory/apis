@@ -101,9 +101,9 @@ from contextlib import aclosing
 
 from code_index.shared import get_index
 from dc_sdmx import SdmxClient as MaterialiseSdmxClient
-from dfo_platform.build import build_commit
-from dfo_platform.named import cut
-from dfo_platform.trace import get_trace_id
+from dfo_data_tools.platform.runtime.build import build_commit
+from dfo_data_tools.platform.telemetry.trace import get_trace_id
+from dfo_data_tools.platform.wire.named import cut
 from entity_resolution import Admission, EntityResolver
 from materialise import GraphReader
 from materialise.member_conversion import request_conversion_reader

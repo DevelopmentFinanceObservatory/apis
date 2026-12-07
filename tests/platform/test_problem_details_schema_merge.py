@@ -10,8 +10,8 @@ from fastapi import APIRouter
 from pydantic import BaseModel, Field, create_model
 
 from dfo_apis.app import all_surfaces
-from dfo_platform.app import Surface, _problem_details_component_schemas, create_app
-from dfo_platform.problem import Cause
+from dfo_data_tools.platform.web.app import Surface, _problem_details_component_schemas, create_app
+from dfo_data_tools.platform.wire.problem import Cause
 
 
 def _dummy_surface(*, prefix: str, response_model: type[BaseModel]) -> Surface:
@@ -35,7 +35,7 @@ def _different_cause_lookalike() -> type[BaseModel]:
     after the fact -- FastAPI/pydantic bake a model's `$defs` ref into its
     core schema when the class is created, so a post-hoc `__name__`
     reassignment would never actually collide with the real
-    `dfo_platform.problem.Cause` component), with a deliberately different
+    `dfo_data_tools.platform.wire.problem.Cause` component), with a deliberately different
     shape from it.
     """
     return create_model("Cause", only_field=(str, Field()))

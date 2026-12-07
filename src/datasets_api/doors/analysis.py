@@ -82,7 +82,7 @@ analysis key executor. It logs no `datasets.delivery` line, since it serves no f
 `request_invalid` (400), since neither names a version, and so does one that sets `include`.
 
 Both routes spend no limit. The caller is resolved once per request
-(`dfo_platform.caller.resolve_caller`), for the call's log line and for its share of the door, and
+(`dfo_data_tools.platform.wire.caller.resolve_caller`), for the call's log line and for its share of the door, and
 a caller this service cannot name logs as unresolved, a malformed `x-dfo-caller` of a vouched
 request included. Each caller has a share of each stage on this instance: requests waiting for
 or with a keying thread (`DATASETS_ANALYSIS_KEY_MAX_PER_CALLER`), and runs, anchors and
@@ -274,13 +274,17 @@ from datasets_api.version import DATASETS_CAPABILITY_VERSION
 from dfo_analysis_engine.refusal import AnalysisRefused, RefusalCode, RetryMode
 from dfo_analysis_engine.refusal import Refusal as EngineRefusal
 from dfo_analysis_engine.result import StatVarsSummed
-from dfo_platform import ProblemSpec
-from dfo_platform.caller import CallerHeaderInvalid, CallerUnresolved, resolve_caller
-from dfo_platform.cloud_logging import JSON_FIELDS_ATTR
-from dfo_platform.doors import DoorContribution, route_registry_endpoints
-from dfo_platform.problem import Envelope, Refusal, log_problem
-from dfo_platform.trace import get_trace_id
-from dfo_platform.wire import is_none
+from dfo_data_tools.platform import ProblemSpec
+from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
+from dfo_data_tools.platform.telemetry.trace import get_trace_id
+from dfo_data_tools.platform.web.doors import DoorContribution, route_registry_endpoints
+from dfo_data_tools.platform.wire.caller import (
+    CallerHeaderInvalid,
+    CallerUnresolved,
+    resolve_caller,
+)
+from dfo_data_tools.platform.wire.problem import Envelope, Refusal, log_problem
+from dfo_data_tools.platform.wire.response_model import is_none
 
 logger = logging.getLogger(__name__)
 

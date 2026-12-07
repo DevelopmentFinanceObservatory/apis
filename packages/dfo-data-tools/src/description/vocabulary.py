@@ -34,7 +34,12 @@ from code_index.labels import (
 from code_index.query import CodeIndex
 from code_index.types import MeasureIndex, label_for_pairs
 from description.stored import DEFINITION_MAX_LENGTH, clipped
-from dfo_platform.roles import GENERIC_ROLE_WORDING, ROLE_WORDING, FlowFamily, RoleWording
+from dfo_data_tools.platform.vocabulary.roles import (
+    GENERIC_ROLE_WORDING,
+    ROLE_WORDING,
+    FlowFamily,
+    RoleWording,
+)
 from unit_words.currency_nouns import CURRENCY_NOUNS, CURRENCY_SINGULAR_NOUNS
 from unit_words.unit_class import classify_unit
 

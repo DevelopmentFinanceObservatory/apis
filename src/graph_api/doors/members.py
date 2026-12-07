@@ -88,11 +88,11 @@ from code_index.query import CodeIndex, code_order
 from code_index.shared import get_index
 from code_index.types import CodeRow
 from dc_graph import display_name
-from dfo_platform import ProblemSpec
-from dfo_platform.doors import DoorContribution, path_registry_endpoints
-from dfo_platform.examples import openapi_example
-from dfo_platform.static_response import gapped_public_json
-from dfo_platform.wire import ResponseModel
+from dfo_data_tools.platform import ProblemSpec
+from dfo_data_tools.platform.web.doors import DoorContribution, path_registry_endpoints
+from dfo_data_tools.platform.web.examples import openapi_example
+from dfo_data_tools.platform.web.static_response import gapped_public_json
+from dfo_data_tools.platform.wire.response_model import ResponseModel
 from entity_resolution.membership import (
     DEFAULT_PROJECTION,
     Membership,

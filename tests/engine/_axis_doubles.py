@@ -9,7 +9,7 @@ import itertools
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 
-from graph_generation import GenerationStamp
+from dfo_data_tools.platform.generation import GenerationStamp
 from materialise import GraphReader
 from materialise.graph import UNRESOLVED_NODE, SubjectPage
 from tests.fixtures import FakeGraph

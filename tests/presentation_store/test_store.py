@@ -813,7 +813,7 @@ def test_read_current_wraps_a_driver_failure_with_no_leaked_context():
 def test_a_driver_failure_carrying_a_sqlstate_attaches_it_to_the_raised_exception():
     """A pg8000-shaped driver exception's own SQLSTATE (`args[0]["C"]`)
     reaches `PresentationStoreUnavailable.sqlstate`, extracted via
-    `dfo_platform.store_errors.extract_sqlstate` -- not lost the way a bare
+    `dfo_data_tools.platform.wire.store_errors.extract_sqlstate` -- not lost the way a bare
     `RuntimeError(message)` (`DriverExplodingFakePresentationStore`'s own
     shape) would leave it.
     """

@@ -19,8 +19,8 @@ from assembler.testing import (
     malaria_ethiopia_rows,
 )
 from datasets_api.door_executor import build_door_executor
-from dfo_platform.app import create_app
-from dfo_platform.doors import DoorContribution
+from dfo_data_tools.platform.web.app import create_app
+from dfo_data_tools.platform.web.doors import DoorContribution
 from presentation_api.app import presentation_surface
 from presentation_api.doors.components import build_components_door
 from presentation_api.doors.frames import build_frames_door

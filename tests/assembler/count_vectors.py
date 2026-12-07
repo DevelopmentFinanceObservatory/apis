@@ -33,7 +33,7 @@ from assembler.resolve import resolve_selectors
 from assembler.rolling import RollingPeriodInvalid, resolve_rolling
 from assembler.select import normalize_select
 from assembler.testing import build_resolved_frame, with_null_cells
-from dfo_platform.codes import bound_registry_endpoint
+from dfo_data_tools.platform.wire.codes import bound_registry_endpoint
 from materialise.continued_series import ContinuedSeries, continuation_leads
 from presentation_api.doors.components import classify_components_exception
 from tests.assembler._catalogue import resolved_catalogue_dir

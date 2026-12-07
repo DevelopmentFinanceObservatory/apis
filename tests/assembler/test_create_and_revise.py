@@ -33,7 +33,7 @@ from assembler.testing import (
     malaria_ethiopia_resolved_frame,
     malaria_ethiopia_rows,
 )
-from dfo_platform.codes import bound_registry_endpoint
+from dfo_data_tools.platform.wire.codes import bound_registry_endpoint
 from presentation_api.refusals import binding_invalid_spec
 from tests.assembler._pipeline_support import _malaria_intent
 

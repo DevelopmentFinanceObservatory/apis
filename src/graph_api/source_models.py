@@ -40,7 +40,7 @@ from typing import Literal
 
 from pydantic import ConfigDict, Field, computed_field
 
-from dfo_platform.wire import ResponseModel, optional_in_schema
+from dfo_data_tools.platform.wire.response_model import ResponseModel, optional_in_schema
 from graph_api.origin_models import DataCommonsRef, SourceNodeRef
 from materialise.provenance_doc import DocumentMember
 

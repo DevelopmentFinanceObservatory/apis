@@ -38,8 +38,8 @@ from pydantic import JsonValue
 
 import search.engine.config as config  # module-attribute access for runtime-resolved values
 from code_index.members import family_query_digest
-from dfo_platform.single_flight_cache import AlreadyInFlight, SingleFlightCache
-from graph_generation import UNKNOWN_GENERATION, GenerationProvider
+from dfo_data_tools.platform.generation import UNKNOWN_GENERATION, GenerationProvider
+from dfo_data_tools.platform.single_flight_cache import AlreadyInFlight, SingleFlightCache
 from graph_release.context import served_content_key
 from materialise import GraphReader
 from origin_catalogue.read_identity import ReadIdentity, reader_identity

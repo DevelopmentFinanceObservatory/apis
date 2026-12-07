@@ -95,10 +95,10 @@ from typing import cast
 from code_index.flow_family import flow_family
 from code_index.scope_conventions import RolePopulation
 from code_index.shared import get_index
-from dfo_platform import Alternative
-from dfo_platform.named import cut, named_capped
+from dfo_data_tools.platform import Alternative
+from dfo_data_tools.platform.vocabulary.declared_roles import RoleAxis, roles_by_axis
+from dfo_data_tools.platform.wire.named import cut, named_capped
 from materialise import GraphReader
-from materialise.roles import RoleAxis, roles_by_axis
 from search.engine.clients.graph import EngineGraphClient
 from search.engine.errors import EngineInputError
 from search.engine.identity_edit import (

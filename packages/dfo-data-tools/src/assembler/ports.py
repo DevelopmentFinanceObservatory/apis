@@ -15,7 +15,7 @@ from typing import Literal, NamedTuple, Protocol, get_args
 from assembler.catalogue import CatalogueRelease
 from description.facts import DescriptionRecord
 from description.vocabulary import SourceDocumentFacts, Vocabulary
-from dfo_platform.caller import Caller
+from dfo_data_tools.platform.wire.caller import Caller
 from materialise.continued_series import ContinuedSeries
 
 __all__ = [

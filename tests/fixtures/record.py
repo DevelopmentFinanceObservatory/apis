@@ -30,7 +30,7 @@ from tests.fixtures.keys import fixture_key
 from tests.origin_catalogue.fake_catalogue import FakeCatalogue
 
 if TYPE_CHECKING:
-    from graph_generation import GenerationStamp
+    from dfo_data_tools.platform.generation import GenerationStamp
     from origin_catalogue.graph import UnAvailabilityClient
     from search.eval.cases import Case
 

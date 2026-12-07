@@ -1,4 +1,4 @@
-"""Pins `VirtualRequests`'s stand-in for `dfo_platform.executor.map_in_threads`."""
+"""Pins `VirtualRequests`'s stand-in for `dfo_data_tools.platform.runtime.executor.map_in_threads`."""
 
 from __future__ import annotations
 

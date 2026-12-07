@@ -6,8 +6,8 @@ from __future__ import annotations
 import threading
 
 from dc_graph import GraphClient
-from graph_generation import FakeGeneration
-from graph_generation.stamp import UNKNOWN_KEY, GenerationStamp
+from dfo_data_tools.platform.generation import FakeGeneration
+from dfo_data_tools.platform.generation.stamp import UNKNOWN_KEY, GenerationStamp
 
 
 def _fake_post_arcs(dcids: list[str], *, arc: str, target: str) -> dict:

@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 
 import origin_catalogue.service as service_module
-from dfo_platform.heap import freeze_heap, unfreeze_heap
+from dfo_data_tools.platform.runtime.heap import freeze_heap, unfreeze_heap
 from origin_catalogue.artifact import (
     CatalogueArtifactError,
     CatalogueTooLargeError,
@@ -176,7 +176,7 @@ def _cycled_service(tmp_path: Path, now: list[float]) -> tuple[CatalogueService,
 def test_a_recheck_swap_collects_a_frozen_cycle_holding_the_replaced_build(
     tmp_path: Path,
 ) -> None:
-    """Under a frozen heap (`dfo_platform.heap.freeze_heap`), a reference cycle that holds
+    """Under a frozen heap (`dfo_data_tools.platform.runtime.heap.freeze_heap`), a reference cycle that holds
     the replaced build is collected by the recheck that swaps it, and the heap is frozen."""
     now = [0.0]
     service, uri = _cycled_service(tmp_path, now)

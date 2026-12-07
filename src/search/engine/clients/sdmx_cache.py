@@ -24,8 +24,8 @@ from typing import Final
 
 import search.engine.config as config  # module-attribute access for runtime-resolved values
 from dc_sdmx import EntityFilter, SdmxObservation
-from dfo_platform.single_flight_cache import SingleFlightCache
-from graph_generation import UNKNOWN_GENERATION, GenerationProvider
+from dfo_data_tools.platform.generation import UNKNOWN_GENERATION, GenerationProvider
+from dfo_data_tools.platform.single_flight_cache import SingleFlightCache
 from search.engine.clients.graph import Facet
 from search.engine.clients.sdmx import (
     EngineSdmxClient,

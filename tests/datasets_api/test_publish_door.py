@@ -60,7 +60,7 @@ from datasets_api.render import (
 from datasets_api.store_errors import StoredFrameUnreadable
 from datasets_api.version_store import LiveVersionRecordWriter
 from datasets_api.versions import ArtifactRecord, NullVersionRecordWriter, VersionRecord
-from dfo_platform.cloud_logging import JSON_FIELDS_ATTR
+from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
 from materialise.errors import OverCeilingError
 from materialise.formats import (
     CANONICAL_FRAME_MEDIA_TYPE,

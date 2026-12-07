@@ -6,8 +6,8 @@ from __future__ import annotations
 
 import pytest
 
-from dfo_platform import codes
-from dfo_platform.codes import bound_registry_endpoint
+from dfo_data_tools.platform.wire import codes
+from dfo_data_tools.platform.wire.codes import bound_registry_endpoint
 from skills_api.app import skills_surface
 from skills_api.doors.fetch import build_fetch_door
 from skills_api.doors.list import build_list_door

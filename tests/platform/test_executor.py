@@ -11,7 +11,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
-from dfo_platform.executor import (
+from dfo_data_tools.platform.runtime.executor import (
     SaturationTrackingExecutor,
     map_in_threads,
     run_in_executor_with_context,
@@ -45,7 +45,7 @@ class TestSaturationTrackingExecutor:
 
         executor = executor_type(max_workers=2, thread_name_prefix="test-satur")
         try:
-            with caplog.at_level(logging.INFO, logger="dfo_platform.executor"):
+            with caplog.at_level(logging.INFO, logger="dfo_data_tools.platform.runtime.executor"):
                 futures = [executor.submit(slow) for _ in range(2)]
                 release.set()
                 for fut in futures:

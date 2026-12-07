@@ -15,7 +15,7 @@ from typing import Any
 import pytest
 
 from code_index.types import PartyRow, RoleAxis
-from dfo_platform.roles import GENERIC_ROLE_WORDING, ROLE_WORDING
+from dfo_data_tools.platform.vocabulary.roles import GENERIC_ROLE_WORDING, ROLE_WORDING
 from search.engine.region import grounding
 from search.engine.retrieval import coverage
 from search.engine.spec_build import RoleAxisFactInput, _role_axis_facts

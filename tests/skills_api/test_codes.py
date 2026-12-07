@@ -8,7 +8,7 @@ from typing import get_args
 
 import pytest
 
-from dfo_platform.diagnostics import WarningSeverity
+from dfo_data_tools.platform.wire.diagnostics import WarningSeverity
 from skills_api.codes import (
     SHARED_PLATFORM_CODES,
     SKILLS_CODE_CATALOGUE,
@@ -24,13 +24,13 @@ def test_shared_platform_codes_are_service_unavailable_and_request_invalid():
 
 
 def test_import_time_assertion_fires_when_a_code_is_not_platform_owned(monkeypatch):
-    """Reloads `skills_api.codes` with `dfo_platform.codes
+    """Reloads `skills_api.codes` with `dfo_data_tools.platform.wire.codes
     .PLATFORM_CODE_CATALOGUE` monkeypatched to a catalogue that carries
     neither `service_unavailable` nor `request_invalid`, and asserts the
     module's own import-time check actually raises rather than merely
     replicating the check's logic in the test.
     """
-    import dfo_platform.codes as platform_codes
+    import dfo_data_tools.platform.wire.codes as platform_codes
 
     monkeypatch.setattr(platform_codes, "PLATFORM_CODE_CATALOGUE", {})
     sys.modules.pop("skills_api.codes", None)

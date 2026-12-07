@@ -9,7 +9,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Literal
 
-from materialise.roles import RoleAxis, roles_by_axis
+from dfo_data_tools.platform.vocabulary.declared_roles import RoleAxis, roles_by_axis
 from origin_catalogue import DataCommons, SourceRef
 from origin_catalogue.families import FamilyKey
 from origin_catalogue.origins import UN_ID_PREFIX
@@ -19,7 +19,7 @@ from search.engine.reading_coverage import ReadingCoverage
 from search.engine.unit.count import is_count_unit, is_person_count_unit
 
 # search.models.Axis is the binder's slot axis (what/how/where/when), unrelated
-# to materialise.roles.RoleAxis (origin/destination) imported above.
+# to dfo_data_tools.platform.vocabulary.declared_roles.RoleAxis (origin/destination) imported above.
 from search.models import Axis
 
 # Fallback label when the shape group has no ->name arc. This leaf is imported

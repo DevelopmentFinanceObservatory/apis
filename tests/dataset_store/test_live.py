@@ -102,7 +102,7 @@ from datasets_api.versions import (
     SubjectHead,
     VersionRecord,
 )
-from dfo_platform.caller import Caller
+from dfo_data_tools.platform.wire.caller import Caller
 from materialise.trace import UNKNOWN_FAMILY, RecordedFamily, StatedFamily
 from series_coverage.index import Estimate
 from spec_registry import (

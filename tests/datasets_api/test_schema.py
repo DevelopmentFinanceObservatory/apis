@@ -9,7 +9,7 @@ import pytest
 from datasets_api.mint_models import MintRequest as RuntimeMintRequest
 from datasets_api.schema import MintRequest as PublishedMintRequest
 from datasets_api.schema import build_schema_document
-from dfo_platform.named import MAX_VALUE_CHARS
+from dfo_data_tools.platform.wire.named import MAX_VALUE_CHARS
 from spec_registry import LiveSpecRegistry
 
 from ._app_factories import make_client

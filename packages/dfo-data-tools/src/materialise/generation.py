@@ -35,8 +35,8 @@ from dc_sdmx import (
     observation_schema,
 )
 from dc_sdmx.errors import SdmxResponseError
-from dfo_platform.executor import submit_with_context
-from dfo_platform.timings import phase, record_elapsed
+from dfo_data_tools.platform.runtime.executor import submit_with_context
+from dfo_data_tools.platform.telemetry.timings import phase, record_elapsed
 from materialise import columnar
 from materialise.ceiling import check_ceiling
 from materialise.columnar import row_positions

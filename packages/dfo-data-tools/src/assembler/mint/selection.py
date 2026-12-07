@@ -70,7 +70,10 @@ from description.facts import (
 )
 from description.steps import ComposedUnit, SimpleUnit, Unit, VariableSide
 from dfo_analysis_engine.engine.columnar import named_reporters
-from dfo_platform.columns import PROVENANCE_COLUMN, REPORTING_ORGANISATION_COLUMN
+from dfo_data_tools.platform.vocabulary.columns import (
+    PROVENANCE_COLUMN,
+    REPORTING_ORGANISATION_COLUMN,
+)
 from materialise.member_folds import is_projection, reported_sources
 from materialise.method_status import method_status_classes
 from materialise.statistics import count_statuses

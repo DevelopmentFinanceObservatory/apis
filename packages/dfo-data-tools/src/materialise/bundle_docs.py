@@ -16,7 +16,7 @@ from datetime import UTC, date
 from typing import TYPE_CHECKING
 from urllib.parse import urlencode
 
-from dfo_platform.columns import plural_noun
+from dfo_data_tools.platform.vocabulary.columns import plural_noun
 from materialise.bundle_naming import version_tag
 from materialise.license_type import PUBLIC_DOMAIN, licence_title
 

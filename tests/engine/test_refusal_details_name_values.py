@@ -14,7 +14,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from code_index.members import SourceNotInFamily
-from dfo_platform.named import MAX_VALUE_CHARS
+from dfo_data_tools.platform.wire.named import MAX_VALUE_CHARS
 from search.engine.options import population
 from search.engine.retrieval import bound_values
 from search.models import OptionsFor, OptionsRequest

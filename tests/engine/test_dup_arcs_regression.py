@@ -8,7 +8,7 @@ import pytest
 
 import dc_graph
 from dc_graph import UNRESOLVED_NODE
-from materialise.roles import roles_by_axis
+from dfo_data_tools.platform.vocabulary.declared_roles import roles_by_axis
 from search.engine.clients.graph_client import LiveGraphClient
 from search.engine.region import detect_set_ref
 from search.engine.region.promote_reread import _family_measurement_qualifier

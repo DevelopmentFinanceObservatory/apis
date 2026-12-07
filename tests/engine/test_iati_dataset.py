@@ -36,7 +36,7 @@ from code_index.members import absent_member_reads_zero
 from code_index.query import CodeIndex
 from code_index.shared import get_index
 from code_index.types import PartyWord, summable_axes
-from dfo_platform.columns import plural_noun, role_noun
+from dfo_data_tools.platform.vocabulary.columns import plural_noun, role_noun
 from entity_resolution.shared import shared_membership_policy
 from graph_release.context import bound_release, current_release
 from materialise.reshape import (

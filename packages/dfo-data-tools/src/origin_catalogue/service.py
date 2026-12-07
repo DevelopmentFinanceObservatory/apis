@@ -10,11 +10,11 @@ started by a request, because background loops starve under
 the last good snapshot serving. Each swap runs the `on_swap` callbacks.
 
 The recheck thread collects the replaced build's cycles and refreezes the heap
-(`dfo_platform.heap.refreeze_heap`) after its swap and the `on_swap`
+(`dfo_data_tools.platform.runtime.heap.refreeze_heap`) after its swap and the `on_swap`
 callbacks, and runs a refreeze that is due on each tick
-(`dfo_platform.heap.refreeze_if_due`). A swap through `snapshot_current`,
+(`dfo_data_tools.platform.runtime.heap.refreeze_if_due`). A swap through `snapshot_current`,
 which a request awaits, marks the refreeze due for the next tick
-(`dfo_platform.heap.mark_refreeze_due`), since the collection keeps the GIL for
+(`dfo_data_tools.platform.runtime.heap.mark_refreeze_due`), since the collection keeps the GIL for
 a few hundred milliseconds.
 """
 
@@ -30,8 +30,8 @@ from dataclasses import dataclass
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-from dfo_platform.heap import mark_refreeze_due, refreeze_heap, refreeze_if_due
-from dfo_platform.singleton import RefCountedSingleton
+from dfo_data_tools.platform.runtime.heap import mark_refreeze_due, refreeze_heap, refreeze_if_due
+from dfo_data_tools.platform.runtime.singleton import RefCountedSingleton
 from origin_catalogue.artifact import (
     DEFAULT_MAX_RESIDENT_BYTES,
     load_catalogue,

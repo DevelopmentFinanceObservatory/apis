@@ -36,7 +36,7 @@ failed build is not kept.
 The cached value has each body encoded once in the models' field order, so two builds of one
 graph give the same bytes. Each answers `public, max-age=300` with a strong `ETag` over those
 bytes and a gzip representation, and answers `If-None-Match` with 304
-(`dfo_platform.static_response.FrozenJSON`).
+(`dfo_data_tools.platform.web.static_response.FrozenJSON`).
 
 `POST /api/graph/schema/check` takes 1 to `CHECK_MAX_ROWS` candidate `StatVar` definitions,
 checks them in order from the first, and answers the faults `graph_api.schema_check.check_rows`
@@ -196,12 +196,14 @@ from fastapi import APIRouter, Body, Path, Request, Response
 from code_index import CodeIndex
 from code_index.shared import get_index
 from dc_graph import GraphCapExceededError, GraphNotAdvancingError
-from dfo_platform import ProblemSpec
-from dfo_platform.doors import DoorContribution, path_registry_endpoints
-from dfo_platform.problem import Cause
-from dfo_platform.refusal import SERVER_ERROR_FALLBACK_CODE, TIMEOUT_DEFAULT
-from dfo_platform.single_flight_cache import SingleFlightCache, WaitTimeout
-from dfo_platform.static_response import FrozenJSON, freeze_public_json
+from dfo_data_tools.platform import ProblemSpec
+from dfo_data_tools.platform.generation import GenerationProvider, GenerationStamp
+from dfo_data_tools.platform.generation.stamp import UNKNOWN_KEY
+from dfo_data_tools.platform.single_flight_cache import SingleFlightCache, WaitTimeout
+from dfo_data_tools.platform.web.doors import DoorContribution, path_registry_endpoints
+from dfo_data_tools.platform.web.refusal import SERVER_ERROR_FALLBACK_CODE, TIMEOUT_DEFAULT
+from dfo_data_tools.platform.web.static_response import FrozenJSON, freeze_public_json
+from dfo_data_tools.platform.wire.problem import Cause
 from graph_api.config import (
     GRAPH_NODE_TIMEOUT_SECONDS,
     GRAPH_SCHEMA_CHECK_CONCURRENCY,
@@ -244,8 +246,6 @@ from graph_api.un_terms import (
     UnTermsRateLimitedError,
     build_un_terms,
 )
-from graph_generation import GenerationProvider, GenerationStamp
-from graph_generation.stamp import UNKNOWN_KEY
 from graph_release.context import served_content_key
 from materialise.graph import GraphDeadlineExceededError, GraphReadError
 from origin_catalogue import Catalogue, CatalogueSnapshot, current_catalogue

@@ -4,7 +4,7 @@ from collections.abc import Iterable
 from typing import Literal, get_args
 
 from code_index.scope_conventions import ProviderScope  # noqa: F401 -- re-exported by search.models
-from dfo_platform import RoleAxis  # noqa: F401 -- re-exported by search.models
+from dfo_data_tools.platform import RoleAxis  # noqa: F401 -- re-exported by search.models
 
 SCHEMA_VERSION = 1
 

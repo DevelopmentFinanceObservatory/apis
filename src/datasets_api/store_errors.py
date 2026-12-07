@@ -25,8 +25,8 @@ import pyarrow.compute as pc
 import pyarrow.parquet as pq
 from dfo_frame_grammar import STATUS_COLUMN
 
-from dfo_platform import ProblemSpec
-from dfo_platform.store_errors import store_failure_is_permanent
+from dfo_data_tools.platform import ProblemSpec
+from dfo_data_tools.platform.wire.store_errors import store_failure_is_permanent
 from materialise import formats
 from materialise.formats import Frame
 from spec_registry.errors import SpecRegistryStoreError

@@ -21,8 +21,8 @@ from itertools import combinations
 from types import MappingProxyType
 from typing import NamedTuple, cast
 
-from dfo_platform.executor import map_in_threads
-from dfo_platform.roles import declared_role_for
+from dfo_data_tools.platform.runtime.executor import map_in_threads
+from dfo_data_tools.platform.vocabulary.roles import declared_role_for
 
 # Callers import `MemberQueryUnanchored` and `_safe_slot_filters` from this module.
 from statvar_members.reverse import MemberQueryUnanchored as MemberQueryUnanchored
@@ -2238,7 +2238,7 @@ def _read_alone(
     graph: MemberArcReader, dcids: Sequence[str], *, properties: Sequence[str]
 ) -> dict[str, dict[str, tuple[str, ...]] | None]:
     """Read each of `dcids` alone, `_SINGLE_READ_CONCURRENCY` at a time, each read under a
-    copy of the caller's context (`dfo_platform.executor.map_in_threads`), and return the
+    copy of the caller's context (`dfo_data_tools.platform.runtime.executor.map_in_threads`), and return the
     reads by dcid. On a failed read no further read starts, the started ones finish, and the
     failure of the earliest dcid raises, as a loop over `dcids` would raise it."""
 
@@ -2474,7 +2474,7 @@ def _binding_allows(binding: SlotBinding, value: str) -> bool:
 
 
 def _declared_roles(stat_var: str, observation_properties: tuple[str, ...]) -> tuple[str, ...]:
-    """Mirrors `materialise.roles.declared_roles`'s contract exactly
+    """Mirrors `dfo_data_tools.platform.vocabulary.declared_roles.declared_roles`'s contract exactly
     (defined here to keep this package independent of `materialise`)."""
     if not observation_properties:
         return (_OBSERVATION_ABOUT,)
@@ -2570,7 +2570,7 @@ def covers_role_keys(declared_roles: tuple[str, ...], role_keys: Collection[str]
     """Return whether `declared_roles` places every key of `role_keys`.
 
     A key is a declared role name or a flow-axis alias, resolved by
-    `dfo_platform.roles.declared_role_for`, the resolver the mint's reproducibility check
+    `dfo_data_tools.platform.vocabulary.roles.declared_role_for`, the resolver the mint's reproducibility check
     and Search's role path apply."""
     return all(declared_role_for(key, declared_roles) is not None for key in role_keys)
 

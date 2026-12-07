@@ -40,10 +40,10 @@ from typing import TYPE_CHECKING, Protocol, Self, cast
 from code_index.shared import get_index
 from dc_sdmx import SdmxClient as MaterialiseSdmxClient
 from dc_sdmx import SdmxClientError
-from dfo_platform.cloud_logging import JSON_FIELDS_ATTR
-from dfo_platform.columns import REPORTING_ORGANISATION_COLUMN
-from dfo_platform.executor import submit_with_context
-from dfo_platform.request_deadline import bounded_deadline
+from dfo_data_tools.platform.runtime.executor import submit_with_context
+from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
+from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
+from dfo_data_tools.platform.vocabulary.columns import REPORTING_ORGANISATION_COLUMN
 from materialise import (
     DefaultFacetUndefinedError,
     FacetBinding,

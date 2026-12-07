@@ -9,8 +9,8 @@ import pytest
 
 from datasets_api import timings
 from datasets_api.timings import PhaseTimings, collecting, label, phase, record_elapsed
-from dfo_platform import timings as platform_timings
-from dfo_platform.trace import reset_trace_id, set_trace_id
+from dfo_data_tools.platform.telemetry import timings as platform_timings
+from dfo_data_tools.platform.telemetry.trace import reset_trace_id, set_trace_id
 
 
 class _FakeClock:

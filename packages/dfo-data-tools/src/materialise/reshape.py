@@ -18,9 +18,12 @@ from typing import Protocol, TypeGuard
 
 from code_index.types import PartyRow
 from dfo_analysis_engine.sums import summed_total
-from dfo_platform.codes import CodeCatalogue
-from dfo_platform.columns import PROVENANCE_COLUMN, REPORTING_ORGANISATION_COLUMN
-from dfo_platform.problem import Alternative, ProblemIssue
+from dfo_data_tools.platform.vocabulary.columns import (
+    PROVENANCE_COLUMN,
+    REPORTING_ORGANISATION_COLUMN,
+)
+from dfo_data_tools.platform.wire.codes import CodeCatalogue
+from dfo_data_tools.platform.wire.problem import Alternative, ProblemIssue
 from materialise.codes import MaterialisationWarning
 from materialise.enrichment import (
     PARTY_FIELDS,

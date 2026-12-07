@@ -4,7 +4,7 @@ from typing import Annotated, Literal
 
 from pydantic import AfterValidator, Field, model_validator
 
-from dfo_platform import WarningSeverity
+from dfo_data_tools.platform import WarningSeverity
 
 from .base import StrictModel
 from .entity import EntityGroup

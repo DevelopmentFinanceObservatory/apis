@@ -23,7 +23,7 @@ from dc_graph import (
     parse_arcs,
     reject_unsafe_property_token,
 )
-from graph_generation import GenerationStamp
+from dfo_data_tools.platform.generation import GenerationStamp
 from origin_catalogue.graph import UnAvailabilityClient
 
 __all__ = [

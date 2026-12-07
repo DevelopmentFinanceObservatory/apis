@@ -15,7 +15,8 @@ from fastapi.testclient import TestClient
 
 from code_index.shared import get_index
 from dc_graph import ArcSubject, ArcSubjectPage, ArcTarget, SubjectsCoverageFlag
-from dfo_platform.app import create_app
+from dfo_data_tools.platform.generation import GenerationProvider
+from dfo_data_tools.platform.web.app import create_app
 from entity_resolution import EntityResolver
 from entity_resolution.shared import SharedResolver
 from graph_api.app import graph_surface
@@ -24,7 +25,6 @@ from graph_api.doors.schema_search import IndicatorResolver
 from graph_api.node_view import NodeViewReader
 from graph_api.reader import NodeArcsByDcid
 from graph_api.un_terms import UnTermsReader
-from graph_generation import GenerationProvider
 from materialise.facet_profile import ProfileGraphReader
 from materialise.graph import SubjectPage
 from materialise.place_scope import AvailabilityReader

@@ -20,10 +20,10 @@ import dc_graph
 from code_index.members import FamilyQuery
 from code_index.shared import get_index
 from code_index.types import NationalCurrency, UnitPin
-from dfo_platform.executor import submit_with_context
-from dfo_platform.trace import get_trace_id
+from dfo_data_tools.platform.runtime.executor import submit_with_context
+from dfo_data_tools.platform.telemetry.trace import get_trace_id
+from dfo_data_tools.platform.vocabulary.declared_roles import RoleAxis, axis_for_role
 from materialise.facets import nominal_currency
-from materialise.roles import RoleAxis, axis_for_role
 from origin_catalogue import unit_held_reads
 from search.engine.bind import (
     SlotBindingDraft,

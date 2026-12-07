@@ -52,8 +52,8 @@ from datasets_api.refusals import classify_datasets_refusal
 from datasets_api.store_errors import DatasetsStoreUnavailable
 from datasets_api.timings import count, door_call, phase, run_with_timings
 from datasets_api.versions import HeadReader, StoredHeadRead
-from dfo_platform.doors import DoorContribution, route_registry_endpoints
-from dfo_platform.problem import Refusal
+from dfo_data_tools.platform.web.doors import DoorContribution, route_registry_endpoints
+from dfo_data_tools.platform.wire.problem import Refusal
 from spec_registry.reader import StoredDefinition
 
 logger = logging.getLogger(__name__)

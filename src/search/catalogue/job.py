@@ -87,7 +87,9 @@ from typing import TYPE_CHECKING, Final, Protocol
 from pydantic import Field
 from pydantic_settings import SettingsConfigDict
 
-from artifact_publication.jobs import (
+from code_index.shared import get_index
+from dc_graph import GraphReadError
+from dfo_data_tools.platform.publication.jobs import (
     AliasOnlySettings,
     Lease,
     acquire_lease,
@@ -95,10 +97,8 @@ from artifact_publication.jobs import (
     new_build_id,
     release_lease,
 )
-from artifact_publication.uri import ArtifactUriError
-from code_index.shared import get_index
-from dc_graph import GraphReadError
-from dfo_platform.build import build_commit
+from dfo_data_tools.platform.publication.uri import ArtifactUriError
+from dfo_data_tools.platform.runtime.build import build_commit
 from graph_release.context import URI_ENV_VAR, ReleaseNotBound, bound_served_release, release_uri
 from origin_catalogue import bound_catalogue
 from origin_catalogue.artifact import CatalogueArtifactError as OriginArtifactError

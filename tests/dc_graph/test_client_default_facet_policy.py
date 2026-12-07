@@ -12,7 +12,7 @@ import pytest
 
 from dc_graph import FacetDefaultPolicy, GraphClient
 from dc_graph import client as client_module
-from dfo_platform.lru_memo import LruMemo
+from dfo_data_tools.platform.runtime.lru_memo import LruMemo
 
 _STAT_VAR = "Amount_FinancialObligation_Commitment_ClimateChange_Nominal"
 _ONE_WEIGHTING = "ONEClimateFinanceWeighting"

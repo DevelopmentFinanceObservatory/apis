@@ -6,7 +6,7 @@ Role-compatibility errors are separate from graph errors. Semantic outcomes retu
 `NoDataPart` or `UnsupportedPart`.
 
 HTTP error bodies use the shared RFC 9457 `ProblemDetails` type from
-`dfo_platform.problem`.
+`dfo_data_tools.platform.wire.problem`.
 """
 
 from __future__ import annotations
@@ -17,8 +17,13 @@ from fastapi.exceptions import RequestValidationError
 
 import dc_graph
 from dc_sdmx import SdmxClientError
-from dfo_platform import Alternative, Cause, ProblemSpec, refusal
-from dfo_platform.validation import error_field_loc, pointer_for_error, validation_problem
+from dfo_data_tools.platform import Alternative, Cause, ProblemSpec
+from dfo_data_tools.platform.web import refusal
+from dfo_data_tools.platform.wire.validation import (
+    error_field_loc,
+    pointer_for_error,
+    validation_problem,
+)
 from materialise.errors import UpstreamResponseError, UpstreamVersionChangedError
 from materialise.rate_tables import RateTableInvalidError
 
@@ -92,7 +97,7 @@ SDMX deadline (`observations.fetch`, `observations.bulk_conversion`)."""
 def classify_refusal(exc: BaseException) -> ProblemSpec | None:
     """Search's one dispatch over `exc`, or `None` to defer to the platform. It logs nothing:
     a refusal that wants a line names it (`ProblemSpec.log`), which its reader logs
-    (`dfo_platform.problem.log_problem`)."""
+    (`dfo_data_tools.platform.wire.problem.log_problem`)."""
     if isinstance(exc, EngineInputError):
         # Code-less routing failures keep generic code and detail to prevent ID probing.
         code = exc.code if exc.code is not None else "request_invalid"

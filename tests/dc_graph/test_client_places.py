@@ -6,9 +6,9 @@ import pytest
 import dc_graph.client as graph_module
 from dc_graph import GraphClient, GraphNotAdvancingError, GraphOmittedDcidsError, GraphReadError
 from dc_graph.client import UNRESOLVED_NODE
+from dfo_data_tools.platform.generation import FakeGeneration
+from dfo_data_tools.platform.generation.stamp import UNKNOWN_STAMP
 from entity_resolution import GraphLookup
-from graph_generation import FakeGeneration
-from graph_generation.stamp import UNKNOWN_STAMP
 from materialise.place_scope import DefaultScopeUnknownError, earth_countries
 
 

@@ -101,7 +101,7 @@ from dfo_analysis_engine.place_type import (
     kind_column,
     type_column,
 )
-from dfo_platform.columns import PROVENANCE_COLUMN
+from dfo_data_tools.platform.vocabulary.columns import PROVENANCE_COLUMN
 from materialise.bundle import (
     ArtifactEntry,
     BundleContext,

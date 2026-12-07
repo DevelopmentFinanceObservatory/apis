@@ -29,7 +29,7 @@ from dc_graph.errors import GraphReadError
 from dc_graph.visible_arcs import IMPORT_ADDED_CONSTRAINT_PROPERTIES
 from dc_sdmx.errors import SdmxQueryError, SdmxTransportError
 from dc_sdmx.results import SdmxDataResult, SdmxObservation
-from dfo_platform.roles import ROLE_AXES
+from dfo_data_tools.platform.vocabulary.roles import ROLE_AXES
 from entity_resolution import pack as entity_pack
 from entity_resolution import shared as entity_shared
 from graph_release.coverage import role_map

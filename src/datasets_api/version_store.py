@@ -146,7 +146,7 @@ from datasets_api.versions import (
 )
 from datasets_api.warnings import REPORTER_CODES, with_verdict_in_place
 from description.facts import DescriptionRecord
-from dfo_platform.store_errors import extract_sqlstate, safe_diagnostics
+from dfo_data_tools.platform.wire.store_errors import extract_sqlstate, safe_diagnostics
 from materialise.trace import (
     RecordedFamily,
     StatedFamily,

@@ -17,7 +17,7 @@ create and on replace (the website's `LIVE_SHARE_MAX_DATA_CARDS`). More refuses 
 as compact UTF-8, stored as given and read back on GET. A larger one refuses 413
 `payload_too_large`, and one containing NaN or Infinity, which JSON lacks, 400 `request_invalid`
 at `/payload`. The create spends one unit of the caller's `share` limit
-(`datasets_api.allowance`, caller named by `dfo_platform.caller.resolve_caller`), refusing 429
+(`datasets_api.allowance`, caller named by `dfo_data_tools.platform.wire.caller.resolve_caller`), refusing 429
 `allowance_exhausted` once it is spent. It then pins the frame each card revision draws
 (`presentation_store.pin_card_frames`), live or snapshot, since a share first including a card
 pins it. A pin or write that then fails gives the unit back (`datasets_api.allowance.spending`),
@@ -159,7 +159,7 @@ read; another caller, and every caller while the principal is unset, refuses 403
 pattern matches it.
 
 Every `GET` reply of a public route allows any origin, a refusal included, even one sent before
-routing, since the platform's CORS layer (`dfo_platform.cors`) adds the header. A share id that
+routing, since the platform's CORS layer (`dfo_data_tools.platform.web.cors`) adds the header. A share id that
 names no share, or one taken down, answers 404 `not_found` on every route. A card's frame that
 is gone answers 404 `frame_unavailable`, and a frame read that fails answers retryable 503
 `service_unavailable`.
@@ -261,11 +261,16 @@ from datasets_api.retention_admission import (
 )
 from datasets_api.shutdown import ShutdownBudget
 from datasets_api.store_errors import DatasetsStoreUnavailable
-from dfo_platform import ProblemSpec, refused
-from dfo_platform.caller import Caller, CallerHeaderInvalid, CallerUnresolved, resolve_caller
-from dfo_platform.config import CallerSettings, PublicSiteSettings
-from dfo_platform.doors import DoorContribution
-from dfo_platform.state import StateSlot
+from dfo_data_tools.platform import ProblemSpec, refused
+from dfo_data_tools.platform.runtime.config import CallerSettings, PublicSiteSettings
+from dfo_data_tools.platform.web.doors import DoorContribution
+from dfo_data_tools.platform.web.state import StateSlot
+from dfo_data_tools.platform.wire.caller import (
+    Caller,
+    CallerHeaderInvalid,
+    CallerUnresolved,
+    resolve_caller,
+)
 from materialise.formats import ExcelIllegalCharacterError
 from presentation_api.config import (
     PRESENTATION_COMPONENTS_MAX_CONCURRENCY,

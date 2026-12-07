@@ -16,8 +16,8 @@ from typing import Literal, NamedTuple, Protocol
 from code_index.flow_family import flow_family
 from code_index.labels import PRICE_BASIS_AXIS
 from code_index.shared import get_index
-from dfo_platform.columns import plural_noun
-from dfo_platform.roles import (
+from dfo_data_tools.platform.vocabulary.columns import plural_noun
+from dfo_data_tools.platform.vocabulary.roles import (
     FlowFamily,
     RoleNoun,
     RoleWording,
@@ -450,7 +450,7 @@ def heading_from_parts(
     follows the noun with its family preposition, destination first ("owed to China",
     "from the 27 EU member states"), and before the how values the heading states ("to
     Nigeria for basic health care"). Role wording comes from
-    ``dfo_platform.roles.role_wording`` for the members' flow family, else
+    ``dfo_data_tools.platform.vocabulary.roles.role_wording`` for the members' flow family, else
     ``GENERIC_ROLE_WORDING``, and graph role names do not reach the text. A role of more
     than three entities reads as a count, a role asked for as a group
     (``entity_groups``) by the group's size and name, and an open role by its count, or

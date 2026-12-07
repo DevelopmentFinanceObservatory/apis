@@ -84,9 +84,14 @@ from datasets_api.retention_admission import (
 )
 from datasets_api.store_errors import DatasetsStoreUnavailable
 from datasets_api.timings import door_call, run_with_timings
-from dfo_platform.caller import Caller, CallerHeaderInvalid, CallerUnresolved, resolve_caller
-from dfo_platform.doors import DoorContribution, path_registry_endpoints
-from dfo_platform.timings import PhaseTimings
+from dfo_data_tools.platform.telemetry.timings import PhaseTimings
+from dfo_data_tools.platform.web.doors import DoorContribution, path_registry_endpoints
+from dfo_data_tools.platform.wire.caller import (
+    Caller,
+    CallerHeaderInvalid,
+    CallerUnresolved,
+    resolve_caller,
+)
 from spec_registry import IdentityQuarantined
 from spec_registry.errors import IdentityCollision
 
