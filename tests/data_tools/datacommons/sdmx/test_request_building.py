@@ -6,12 +6,13 @@ import httpx
 import pytest
 
 import dfo_data_tools.datacommons.sdmx.client as sdmx_client_module
-from dfo_data_tools.datacommons.sdmx.client import ContainedIn, SdmxClient
+from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.datacommons.sdmx.errors import (
     SdmxQueryError,
     SdmxTransportError,
     SdmxUnsupportedFilterError,
 )
+from dfo_data_tools.datacommons.sdmx.query import ContainedIn
 from dfo_data_tools.platform.cloud_run_auth import (
     CloudRunAuthError,
     CloudRunIdTokenAuth,

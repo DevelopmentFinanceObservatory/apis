@@ -8,7 +8,8 @@ import time
 import httpx
 import pytest
 
-from dfo_data_tools.datacommons.sdmx.client import SdmxClient, _TotalSlot
+from dfo_data_tools.datacommons.sdmx.client import SdmxClient
+from dfo_data_tools.datacommons.sdmx.concurrency import _TotalSlot
 from dfo_data_tools.datacommons.sdmx.slots import (
     ClaimedSlots,
     ClaimRefusedError,

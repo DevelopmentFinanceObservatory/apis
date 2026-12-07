@@ -49,7 +49,7 @@ from datasets_api.mint_models import (
 )
 from datasets_api.models import CanonicalDefinition
 from datasets_api.shape import StatVarShape, resolve_shape
-from dfo_data_tools.datacommons.sdmx.client import Among, EntityFilter
+from dfo_data_tools.datacommons.sdmx.query import Among, EntityFilter
 from dfo_data_tools.indexes.binding.catalogue import current_build_id, scoped_reads
 from dfo_data_tools.indexes.binding.release import bound_release_or_none
 from dfo_data_tools.indexes.code_index.model.composites import (

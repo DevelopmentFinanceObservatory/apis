@@ -22,7 +22,11 @@ import pytest
 
 from dfo_data_tools.datacommons.sdmx.client import (
     SdmxClient,
+)
+from dfo_data_tools.datacommons.sdmx.concurrency import (
     _ConcurrentChunkRead,
+)
+from dfo_data_tools.datacommons.sdmx.deadline import (
     _DeadlineGuard,
 )
 from dfo_data_tools.datacommons.sdmx.errors import (
@@ -1102,7 +1106,7 @@ def test_single_chunk_does_not_touch_the_pool(sequenced_transport, monkeypatch):
         raise AssertionError("a single-chunk data() call must not construct a thread pool")
 
     monkeypatch.setattr(
-        "dfo_data_tools.datacommons.sdmx.client.ThreadPoolExecutor", _fail_if_constructed
+        "dfo_data_tools.datacommons.sdmx.concurrency.ThreadPoolExecutor", _fail_if_constructed
     )
 
     result = client.data(variables=["Count_Person"], entities=_ENTITIES)

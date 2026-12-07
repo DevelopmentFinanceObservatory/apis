@@ -15,7 +15,8 @@ from collections.abc import Iterator, Mapping
 import httpx
 import pytest
 
-from dfo_data_tools.datacommons.sdmx.client import SdmxClient, _DeadlineGuard, _ReadStoppedError
+from dfo_data_tools.datacommons.sdmx.client import SdmxClient
+from dfo_data_tools.datacommons.sdmx.deadline import _DeadlineGuard, _ReadStoppedError
 from dfo_data_tools.datacommons.sdmx.errors import SdmxCapExceededError, SdmxHttpError
 from dfo_data_tools.datacommons.sdmx.results import parse_availability_json
 from dfo_data_tools.platform.telemetry.timings import PhaseTimings, collecting

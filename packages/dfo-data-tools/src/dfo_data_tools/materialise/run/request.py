@@ -5,7 +5,7 @@ from dataclasses import dataclass, field
 
 import pyarrow as pa
 
-from dfo_data_tools.datacommons.sdmx.client import EntityFilter
+from dfo_data_tools.datacommons.sdmx.query import EntityFilter
 from dfo_data_tools.indexes.code_index.model.types import ComponentRole
 from dfo_data_tools.indexes.statvar_members.digest import MemberFamily
 from dfo_data_tools.materialise.conversion.convert import ConversionRecord

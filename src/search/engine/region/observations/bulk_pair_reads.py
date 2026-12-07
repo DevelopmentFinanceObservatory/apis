@@ -44,14 +44,16 @@ import pyarrow as pa
 import pyarrow.compute as pc
 
 from dfo_data_tools.datacommons.sdmx.client import (
-    Among,
-    ContainedIn,
-    EntityFilter,
     SdmxClient,
 )
 from dfo_data_tools.datacommons.sdmx.errors import (
     SdmxCapExceededError,
     SdmxClientError,
+)
+from dfo_data_tools.datacommons.sdmx.query import (
+    Among,
+    ContainedIn,
+    EntityFilter,
 )
 from dfo_data_tools.datacommons.sdmx.results import VARIABLE_COLUMN, observation_schema
 from search.engine.config import settings

@@ -16,7 +16,7 @@ import time
 
 import pytest
 
-from dfo_data_tools.datacommons.sdmx.client import Among
+from dfo_data_tools.datacommons.sdmx.query import Among
 from dfo_data_tools.indexes.binding.read_identity import ReadIdentity
 from dfo_data_tools.indexes.code_index.model.composites import (
     PopulationUnavailable,

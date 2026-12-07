@@ -81,7 +81,7 @@ from datasets_api.mint_models import MintOptions
 from datasets_api.output_options import movable_totals_roles
 from datasets_api.pricing import Price
 from datasets_api.timings import count, label, phase
-from dfo_data_tools.datacommons.sdmx.client import Among, ContainedIn
+from dfo_data_tools.datacommons.sdmx.query import Among, ContainedIn
 from dfo_data_tools.indexes.binding.release import current_release
 from dfo_data_tools.indexes.code_index.model.types import CompositeDeclaration, PartyRow
 from dfo_data_tools.indexes.series_coverage.index import BoundRoles, CoverageIndex, Estimate, Role
