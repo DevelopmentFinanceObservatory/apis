@@ -21,9 +21,10 @@ import pytest
 from code_index.shared import get_index
 from datasets_api.adapter import to_materialisation_request
 from datasets_api.shape import StatVarShape
-from materialise import MaterialisationRequest, RequestedWindow, materialise_preview
 from materialise.graph import Facet
+from materialise.pipeline import MaterialisationRequest, materialise_preview
 from materialise.rate_tables import RateTableCache
+from materialise.window import RequestedWindow
 from search.engine.extract import DateRequest
 from search.engine.quantity_read import QuantityOutput
 from search.engine.region.convertibility import decide_spec_unit

@@ -18,8 +18,8 @@ from datetime import UTC, datetime
 import httpx
 import pytest
 
-from dfo_data_tools.datacommons.graph import GraphReadError
-from dfo_data_tools.datacommons.sdmx import SdmxClient
+from dfo_data_tools.datacommons.graph.errors import GraphReadError
+from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.indexes.binding.catalogue import (
     UnUnserved,
     current_catalogue,
@@ -27,9 +27,9 @@ from dfo_data_tools.indexes.binding.catalogue import (
     record_un_read_failure,
     recording_un_blocked_places,
 )
-from dfo_data_tools.platform.generation import FakeGeneration
+from dfo_data_tools.platform.generation.fake import FakeGeneration
 from dfo_data_tools.platform.telemetry.timings import PhaseTimings, collecting, record_elapsed
-from materialise import MaterialisationRequest, facet_profile, materialise_preview
+from materialise import facet_profile
 from materialise.errors import VariableBreadthUnreadError
 from materialise.facet_profile import (
     FacetProfile,
@@ -45,6 +45,7 @@ from materialise.facets import (
 )
 from materialise.graph import Facet
 from materialise.group_facets import group_breadth, group_variable_breadth, select_group_facets
+from materialise.pipeline import MaterialisationRequest, materialise_preview
 from materialise.window import RequestedWindow
 from origin_catalogue.catalogue import (
     Catalogue,

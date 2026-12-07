@@ -8,7 +8,8 @@ import logging
 from collections.abc import Mapping, Sequence
 
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
-from dfo_data_tools.indexes.statvar_members import five_tuple_arcs_match, five_tuple_reverse_filters
+from dfo_data_tools.indexes.statvar_members.enumerate import five_tuple_arcs_match
+from dfo_data_tools.indexes.statvar_members.reverse import five_tuple_reverse_filters
 from materialise.graph import UNRESOLVED_NODE
 from origin_catalogue.families import FamilyKey
 from search.engine.config import settings

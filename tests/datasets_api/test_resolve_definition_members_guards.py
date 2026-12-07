@@ -23,13 +23,17 @@ from datasets_api.codes_materialise import (
     SpecNotExportable,
 )
 from datasets_api.mint_models import StatVarSetInput
-from dfo_data_tools.indexes.statvar_members import (
+from dfo_data_tools.indexes.statvar_members.cache import (
     MemberEnumerator,
+)
+from dfo_data_tools.indexes.statvar_members.digest import (
     MemberFamily,
-    MemberReadDeadline,
     member_digest,
 )
-from dfo_data_tools.indexes.statvar_members.enumerate import CANDIDATE_CAP
+from dfo_data_tools.indexes.statvar_members.enumerate import (
+    CANDIDATE_CAP,
+    MemberReadDeadline,
+)
 from dfo_data_tools.indexes.statvar_members.types import UNRESOLVED_NODE
 from materialise import graph as materialise_graph
 from materialise.errors import OverCeilingError

@@ -67,22 +67,27 @@ from contextlib import asynccontextmanager, contextmanager
 from fastapi import FastAPI
 
 from code_index.shared import get_index
-from dfo_data_tools.datacommons.sdmx import SdmxClient
+from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
 from dfo_data_tools.indexes.binding.release import bound_served_release
-from dfo_data_tools.platform import ProblemSpec
-from dfo_data_tools.platform.generation import (
-    UNKNOWN_GENERATION,
+from dfo_data_tools.platform.generation.protocol import (
     GenerationProvider,
+)
+from dfo_data_tools.platform.generation.provider import (
+    UNKNOWN_GENERATION,
+)
+from dfo_data_tools.platform.generation.registry import (
     RegistrationHandle,
 )
-from dfo_data_tools.platform.generation import acquire_shared as acquire_shared_generation
-from dfo_data_tools.platform.generation import release_shared as release_shared_generation
+from dfo_data_tools.platform.generation.shared import acquire_shared as acquire_shared_generation
+from dfo_data_tools.platform.generation.shared import release_shared as release_shared_generation
 from dfo_data_tools.platform.web.app import Surface
 from dfo_data_tools.platform.web.doors import DoorContribution, classify_by_door, flatten
-from dfo_data_tools.platform.wire.problem import BACKPRESSURE_HEADERS
-from entity_resolution import (
+from dfo_data_tools.platform.wire.problem import BACKPRESSURE_HEADERS, ProblemSpec
+from entity_resolution.resolver import (
     EntityResolver,
+)
+from entity_resolution.shared import (
     SharedResolver,
     acquire_shared,
     follow_swaps,

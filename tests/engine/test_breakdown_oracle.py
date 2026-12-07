@@ -10,10 +10,12 @@ from dataclasses import dataclass
 
 import pytest
 
-from dfo_data_tools.indexes.statvar_members import (
+from dfo_data_tools.indexes.statvar_members.digest import (
+    member_digest,
+)
+from dfo_data_tools.indexes.statvar_members.enumerate import (
     enumerate_members,
     five_tuple_from_identity,
-    member_digest,
     slot_bindings_from_identity,
 )
 from tests.data_tools.indexes.statvar_members.conftest import FakeMemberArcReader

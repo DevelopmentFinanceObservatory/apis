@@ -67,16 +67,16 @@ from pydantic import BaseModel, TypeAdapter
 from code_index.query import CodeIndex
 from code_index.shared import get_index, get_measure_index, per_index
 from code_index.types import MeasureIndex
-from dfo_data_tools.datacommons.graph import display_name
+from dfo_data_tools.datacommons.graph.client import display_name
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
 from dfo_data_tools.indexes.unit_words.currency_nouns import currency_noun
 from dfo_data_tools.indexes.unit_words.price_basis import price_basis
 from dfo_data_tools.indexes.unit_words.unit_class import classify_unit
-from dfo_data_tools.platform import ProblemSpec
 from dfo_data_tools.platform.web.doors import DoorContribution, path_registry_endpoints
 from dfo_data_tools.platform.web.refusal import TIMEOUT_DEFAULT
 from dfo_data_tools.platform.web.state import StateNotSet, StateSlot
 from dfo_data_tools.platform.web.static_response import gapped_public_json
+from dfo_data_tools.platform.wire.problem import ProblemSpec
 from entity_resolution.admission import Admission
 from entity_resolution.membership import (
     AsOfNotRecorded,

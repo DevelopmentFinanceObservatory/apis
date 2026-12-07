@@ -104,7 +104,7 @@ from dfo_analysis_engine.engine.common import Units, entity_roles
 from dfo_analysis_engine.engine.move_facts import MoveFacts, SummedRead
 from dfo_analysis_engine.place_type import TYPED_ROLES, enrichment_role
 from dfo_data_tools.indexes.binding.release import current_release
-from dfo_data_tools.indexes.statvar_members import FiveTuple
+from dfo_data_tools.indexes.statvar_members.types import FiveTuple
 from graph_release.service import Release
 from graph_release.views import ViewRefused
 from materialise.errors import OverCeilingError

@@ -24,7 +24,7 @@ from datasets_api.operations.submit import (
 )
 from datasets_api.operations.task_client import ENQUEUE_TIMEOUT_SECONDS, FakeTaskClient
 from datasets_api.store_errors import DatasetsStoreUnavailable
-from dfo_data_tools.datacommons.sdmx import SdmxClient
+from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from materialise.errors import OverCeilingError
 from materialise.trace import UNKNOWN_FAMILY
 from origin_catalogue.service import get_catalogue_service

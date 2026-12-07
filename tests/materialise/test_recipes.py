@@ -12,8 +12,9 @@ from collections.abc import Callable
 import httpx
 import pytest
 
-from dfo_data_tools.datacommons.graph import GraphClient, GraphReadError
-from dfo_data_tools.platform import Cause
+from dfo_data_tools.datacommons.graph.client import GraphClient
+from dfo_data_tools.datacommons.graph.errors import GraphReadError
+from dfo_data_tools.platform.wire.problem import Cause
 from materialise import recipes as recipes_module
 from materialise.errors import UpstreamResponseError
 from materialise.graph import SubjectPage

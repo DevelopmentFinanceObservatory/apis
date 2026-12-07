@@ -24,8 +24,14 @@ import datasets_api.current as current_module
 import datasets_api.serve as serve_module
 import materialise.generation as generation_module
 from artifact_store import LiveArtifactInventory
-from code_index import CodeIndex, CodeRow, CodeSystemDeclaration, DatasetDeclaration, IndexStamp
-from code_index.types import StatVarRow
+from code_index.query import CodeIndex
+from code_index.types import (
+    CodeRow,
+    CodeSystemDeclaration,
+    DatasetDeclaration,
+    IndexStamp,
+    StatVarRow,
+)
 from datasets_api.description_record import served_record
 from datasets_api.description_store import read_description
 from datasets_api.version_store import LiveHeadStore

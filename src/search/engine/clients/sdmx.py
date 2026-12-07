@@ -27,31 +27,35 @@ import httpx
 
 import search.engine.config as config  # module-attribute access for runtime-resolved values
 from code_index.shared import get_index
-from dfo_data_tools.datacommons.sdmx import (
-    Among,
-    ClaimedSlots,
-    ContainedIn,
-    EntityFilter,
-    SdmxClient,
-    SdmxContainmentFilterError,
-    SdmxHttpError,
-    SdmxIncompatibleVariablesError,
-    SdmxMissingFilterError,
-    SdmxObservation,
-    SdmxResponseError,
-    SdmxRoleCeilingError,
-    SdmxTransportError,
-    SdmxUnsupportedFilterError,
-    place_slices,
-)
 
 # Reuse dc_sdmx query builders and packing helpers so URL estimates match the wire.
 # Read the budget from the wrapped client to honour per-instance settings.
 from dfo_data_tools.datacommons.sdmx.client import (
+    Among,
+    ContainedIn,
+    EntityFilter,
+    SdmxClient,
     _entity_params,
     _or_list,
     _pack_variable_chunks,
     _time_period_param,
+    place_slices,
+)
+from dfo_data_tools.datacommons.sdmx.errors import (
+    SdmxContainmentFilterError,
+    SdmxHttpError,
+    SdmxIncompatibleVariablesError,
+    SdmxMissingFilterError,
+    SdmxResponseError,
+    SdmxRoleCeilingError,
+    SdmxTransportError,
+    SdmxUnsupportedFilterError,
+)
+from dfo_data_tools.datacommons.sdmx.results import (
+    SdmxObservation,
+)
+from dfo_data_tools.datacommons.sdmx.slots import (
+    ClaimedSlots,
 )
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
 from dfo_data_tools.platform.vocabulary.roles import axis_for_role

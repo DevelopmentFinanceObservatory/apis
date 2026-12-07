@@ -16,16 +16,18 @@ from datetime import UTC, date, datetime, timedelta
 import httpx
 import pytest
 
-from dfo_data_tools.datacommons.graph import (
+from dfo_data_tools.datacommons.graph.client import (
     ArcSubject,
     ArcSubjectPage,
     FacetDefaultPolicy,
-    GraphCapExceededError,
     GraphClient,
-    GraphDeadlineExceededError,
-    GraphReadError,
     SubjectPage,
     parse_arcs,
+)
+from dfo_data_tools.datacommons.graph.errors import (
+    GraphCapExceededError,
+    GraphDeadlineExceededError,
+    GraphReadError,
 )
 from dfo_data_tools.indexes.binding.catalogue import (
     CatalogueNotBound,
@@ -43,7 +45,7 @@ from dfo_data_tools.indexes.statvar_members.enumerate import (
     _enumerate_resolved,
 )
 from dfo_data_tools.indexes.statvar_members.types import EMPTY_READINGS, FiveTuple
-from dfo_data_tools.platform.generation import FakeGeneration
+from dfo_data_tools.platform.generation.fake import FakeGeneration
 from dfo_data_tools.platform.publication.jobs import Ingestion
 from materialise.arc_memo import MemoGraphReader
 from materialise.graph import GraphReader

@@ -4,7 +4,7 @@ from collections.abc import Iterable
 from typing import Literal, get_args
 
 from code_index.scope_conventions import ProviderScope  # noqa: F401 -- re-exported by search.models
-from dfo_data_tools.platform import RoleAxis  # noqa: F401 -- re-exported by search.models
+from dfo_data_tools.platform.vocabulary.roles import RoleAxis  # noqa: F401 -- re-exported by search.models
 
 SCHEMA_VERSION = 1
 
@@ -72,7 +72,7 @@ PipelineStepName = Literal["extract", "recall", "shape", "bind", "materialise", 
 DataCommonsId = Literal["dfo", "base", "un_system"]
 """The Data Commons a provenance's data comes from: the Development Finance
 Observatory's own imports, Data Commons by Google, or the UN System Data
-Commons. Mirrors `origin_catalogue.OriginId`."""
+Commons. Mirrors `origin_catalogue.origins.OriginId`."""
 SourceRefKind = Literal["provenance", "dataset", "source"]
 """What a source reference names: one provenance, a catalogue Dataset (`dc/d/*`) and the
 provenances that are part of it, or a publishing Source and every provenance it
@@ -405,5 +405,5 @@ hierarchical code system's taxonomy, and a bound root's menu adds every other ro
 as `"root"`. On an unbound hierarchical slot, `"root"`
 is a classification root and `"child"` one of its children, named by
 `SlotOption.parent`. Every value of a flat code system
-(`code_index.CodeSystemDeclaration.hierarchical` is `False`) is `"root"`.
-Mirrors `code_index.LevelOption.relation`'s own vocabulary one-for-one."""
+(`code_index.types.CodeSystemDeclaration.hierarchical` is `False`) is `"root"`.
+Mirrors `code_index.types.LevelOption.relation`'s own vocabulary one-for-one."""

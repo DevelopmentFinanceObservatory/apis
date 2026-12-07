@@ -7,8 +7,9 @@ import threading
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
-from dfo_data_tools.indexes.statvar_members import CANDIDATE_CAP
-from dfo_data_tools.platform.generation import FakeGeneration, GenerationStamp
+from dfo_data_tools.indexes.statvar_members.enumerate import CANDIDATE_CAP
+from dfo_data_tools.platform.generation.fake import FakeGeneration
+from dfo_data_tools.platform.generation.stamp import GenerationStamp
 from materialise.graph import Facet, FacetDefaultPolicy
 from tests.fixtures.provenance import arc_targets
 from tests.materialise.conftest import as_read

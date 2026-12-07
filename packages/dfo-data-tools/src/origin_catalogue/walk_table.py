@@ -57,8 +57,11 @@ from dataclasses import dataclass
 from types import MappingProxyType
 from typing import Final, Protocol
 
-from dfo_data_tools.datacommons.graph import GraphReadError, SubjectPage
-from dfo_data_tools.indexes.statvar_members import CANDIDATE_CAP, FiveTuple, reverse_request
+from dfo_data_tools.datacommons.graph.client import SubjectPage
+from dfo_data_tools.datacommons.graph.errors import GraphReadError
+from dfo_data_tools.indexes.statvar_members.enumerate import CANDIDATE_CAP
+from dfo_data_tools.indexes.statvar_members.reverse import reverse_request
+from dfo_data_tools.indexes.statvar_members.types import FiveTuple
 from origin_catalogue.arc_tables import (
     DENOMINATOR_PROPERTY,
     ArcTables,

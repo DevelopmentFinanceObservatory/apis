@@ -11,7 +11,7 @@ from unittest.mock import patch
 
 import pytest
 
-from entity_resolution import Admission
+from entity_resolution.admission import Admission
 from materialise.place_scope import DefaultPlaceScope, DefaultPresence
 from search.engine.binders import GeminiBinder
 from search.engine.degraded_reads import DegradedReads, recording_degraded_reads

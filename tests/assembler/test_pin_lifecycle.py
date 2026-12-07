@@ -8,7 +8,7 @@ import dataclasses
 import pytest
 
 from assembler.errors import RevisionNotFound
-from assembler.pipeline import write_component
+from assembler.pipeline.write import write_component
 from presentation_store import pin_card_frames
 from tests.assembler._pipeline_support import _malaria_intent
 

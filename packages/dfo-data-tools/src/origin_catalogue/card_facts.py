@@ -34,7 +34,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 
-from dfo_data_tools.datacommons.graph import UNRESOLVED_NODE, display_name
+from dfo_data_tools.datacommons.graph.client import UNRESOLVED_NODE, display_name
 from origin_catalogue.catalogue import CardFacts, Licence, SourceDocumentation
 
 DATASET_TYPE = "Dataset"

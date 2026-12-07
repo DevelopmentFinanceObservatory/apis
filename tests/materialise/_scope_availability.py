@@ -13,7 +13,8 @@ from collections.abc import Collection, Mapping, Sequence
 
 import httpx
 
-from dfo_data_tools.datacommons.sdmx import EntityFilter, SdmxCapExceededError
+from dfo_data_tools.datacommons.sdmx.client import EntityFilter
+from dfo_data_tools.datacommons.sdmx.errors import SdmxCapExceededError
 
 _AVAILABILITY_PATH = "/sdmx/v3/availability/"
 

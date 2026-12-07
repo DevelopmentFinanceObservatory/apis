@@ -24,9 +24,10 @@ import dataclasses
 import logging
 from collections.abc import Mapping
 
-from dfo_data_tools.datacommons.sdmx import SdmxClient as MaterialiseSdmxClient
-from entity_resolution import Admission, EntityResolver
-from materialise import GraphReader
+from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
+from entity_resolution.admission import Admission
+from entity_resolution.resolver import EntityResolver
+from materialise.graph import GraphReader
 from materialise.rate_tables import RateTableCache
 from search.engine.binders.base import (
     BindRequest,

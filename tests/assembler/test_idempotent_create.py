@@ -15,7 +15,7 @@ from contextlib import contextmanager
 import pytest
 
 from assembler.errors import WriteRefused
-from assembler.pipeline import write_component
+from assembler.pipeline.write import write_component
 from assembler.write_token import CreateRequestInvalid, write_token_digest
 from tests.assembler._pipeline_support import _malaria_intent
 

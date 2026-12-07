@@ -24,9 +24,10 @@ from typing import Protocol
 import search.engine.config as config  # module-attribute access: SEARCH_ENGINE_MODEL/SEARCH_LLM_SEED are runtime-resolved
 from code_index.shared import get_index
 from dfo_data_tools.datacommons.graph.read_tally import ReadTally, tallying_reads
-from dfo_data_tools.datacommons.sdmx import SdmxClient as MaterialiseSdmxClient
+from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
-from dfo_data_tools.platform.generation import UNKNOWN_GENERATION, GenerationProvider
+from dfo_data_tools.platform.generation.protocol import GenerationProvider
+from dfo_data_tools.platform.generation.provider import UNKNOWN_GENERATION
 from dfo_data_tools.platform.runtime.build import build_commit
 from dfo_data_tools.platform.runtime.executor import submit_with_context
 from dfo_data_tools.platform.telemetry.trace import (
@@ -39,8 +40,11 @@ from dfo_data_tools.platform.telemetry.trace import (
 )
 from dfo_data_tools.platform.web import refusal
 from dfo_data_tools.platform.wire.caller import DeliveryIdentity, current_delivery_identity
-from entity_resolution import Admission, EntityResolver, acquire_shared, release_shared
-from materialise import GraphReader, place_scope
+from entity_resolution.admission import Admission
+from entity_resolution.resolver import EntityResolver
+from entity_resolution.shared import acquire_shared, release_shared
+from materialise import place_scope
+from materialise.graph import GraphReader
 from materialise.rate_tables import RateTableCache
 from origin_catalogue.catalogue import STALE_AFTER
 from origin_catalogue.service import CatalogueSettings
@@ -100,7 +104,7 @@ from search.models import (
     Warning,
 )
 from series_coverage.shared import CoverageSnapshot, get_coverage_service
-from skills_index import SkillsIndex
+from skills_index.types import SkillsIndex
 
 logger = logging.getLogger(__name__)
 

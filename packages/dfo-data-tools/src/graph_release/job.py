@@ -75,7 +75,7 @@ from google.auth.exceptions import GoogleAuthError
 from pydantic import Field
 from pydantic_settings import SettingsConfigDict
 
-from dfo_data_tools.datacommons.graph import GraphClient, SubjectPage
+from dfo_data_tools.datacommons.graph.client import GraphClient, SubjectPage
 from dfo_data_tools.datacommons.graph.errors import GraphCapExceededError, GraphReadError
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.platform.generation.serving_revision import (

@@ -96,9 +96,10 @@ from dataclasses import dataclass
 from types import MappingProxyType
 from typing import Final, Literal
 
-from code_index import CodeIndex, StatVarRow
 from code_index.constraint_values import ConstraintValueFault, constraint_value_fault
-from dfo_data_tools.datacommons.graph import UNRESOLVED_NODE
+from code_index.query import CodeIndex
+from code_index.types import StatVarRow
+from dfo_data_tools.datacommons.graph.client import UNRESOLVED_NODE
 from graph_api.dataset_usage import SHAPE_FIELDS
 from graph_api.reader import GraphNodeReader
 from graph_api.routing import DcidConvertor

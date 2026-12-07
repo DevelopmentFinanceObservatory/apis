@@ -10,7 +10,8 @@ import time
 import httpx
 import pytest
 
-from dfo_data_tools.datacommons.graph import GraphClient, GraphDeadlineExceededError
+from dfo_data_tools.datacommons.graph.client import GraphClient
+from dfo_data_tools.datacommons.graph.errors import GraphDeadlineExceededError
 from dfo_data_tools.platform.runtime.request_deadline import request_deadline
 
 _CLIENT_TIMEOUT_S = 30.0

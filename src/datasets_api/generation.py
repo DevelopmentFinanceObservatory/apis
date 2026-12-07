@@ -10,7 +10,8 @@ import asyncio
 import functools
 from contextlib import AsyncExitStack
 
-from dfo_data_tools.platform.generation import GenerationProvider, acquire_shared, release_shared
+from dfo_data_tools.platform.generation.protocol import GenerationProvider
+from dfo_data_tools.platform.generation.shared import acquire_shared, release_shared
 from materialise.place_scope import clear_memo, memo_stats
 from origin_catalogue.service import CatalogueService, get_catalogue_service
 

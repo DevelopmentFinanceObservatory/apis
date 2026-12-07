@@ -10,14 +10,13 @@ import dataclasses
 import httpx
 import pytest
 
-from dfo_data_tools.datacommons.sdmx import SdmxClient
-from materialise import decide_group_unit, decide_member_unit
+from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from materialise.ceiling import DEFAULT_SYNC_CEILING_ROWS
 from materialise.errors import DefaultFacetUndefinedError
 from materialise.facets import CoverageAdmission, FacetBinding, MemberProbe, UnitRequest
 from materialise.generation import _generate_member
 from materialise.graph import Facet
-from materialise.pipeline import MaterialisationRequest
+from materialise.pipeline import MaterialisationRequest, decide_group_unit, decide_member_unit
 from materialise.rate_tables import RateTableCache
 from materialise.recipes import (
     NonCurrencyUnitError,

@@ -20,7 +20,7 @@ from datasets_api.deps import Deps, DepsOverrides, open_deps
 from datasets_api.door_executor import DoorExecutor
 from datasets_api.operations.task_client import FakeTaskClient, LiveTaskClient
 from datasets_api.shutdown import ShutdownBudget
-from dfo_data_tools.datacommons.sdmx import DATA_HEDGE_AFTER_SECONDS
+from dfo_data_tools.datacommons.sdmx.client import DATA_HEDGE_AFTER_SECONDS
 from dfo_data_tools.platform.generation.fake import FakeGeneration
 from graph_release.service import get_release_service
 from materialise.rate_tables import RateTableCache

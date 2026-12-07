@@ -12,8 +12,8 @@ import pytest
 from dfo_descriptions import operations, schema_dir
 from pydantic import TypeAdapter
 
-from code_index import CodeIndex, IndexStamp
-from code_index.types import MeasureIndex
+from code_index.query import CodeIndex
+from code_index.types import IndexStamp, MeasureIndex
 from description.citation import FIGURE_CHANGING_OPS, FIGURE_PRESERVING_OPS
 from description.facts import ComposedVariable
 from description.steps import (

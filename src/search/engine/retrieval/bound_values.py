@@ -91,27 +91,34 @@ from code_index.types import (
     label_for_pairs,
     summable_axes,
 )
-from dfo_data_tools.datacommons.graph import GraphDeadlineExceededError, GraphReadError, parse_arcs
+from dfo_data_tools.datacommons.graph.client import parse_arcs
+from dfo_data_tools.datacommons.graph.errors import GraphDeadlineExceededError, GraphReadError
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue, current_source_scope
 from dfo_data_tools.indexes.binding.release import served_content_key
-from dfo_data_tools.indexes.statvar_members import (
+from dfo_data_tools.indexes.statvar_members.cache import (
+    shared_enumerator,
+)
+from dfo_data_tools.indexes.statvar_members.digest import (
+    MemberFamily,
+    member_family_of,
+)
+from dfo_data_tools.indexes.statvar_members.enumerate import (
     DegenerateObservationProperties as MemberDegenerateObservationProperties,
 )
-from dfo_data_tools.indexes.statvar_members import FiveTuple as MemberFiveTuple
-from dfo_data_tools.indexes.statvar_members import (
+from dfo_data_tools.indexes.statvar_members.enumerate import (
     MemberEnumerationTooLarge,
-    MemberFamily,
-    MemberQueryUnanchored,
     MemberRoleDisagreement,
     MultiValuedConstraint,
     NotAStatisticalVariable,
     RoleClassElection,
-    SlotBinding,
     elect_role_class,
     group_of_arcs,
-    member_family_of,
-    shared_enumerator,
 )
+from dfo_data_tools.indexes.statvar_members.reverse import (
+    MemberQueryUnanchored,
+    SlotBinding,
+)
+from dfo_data_tools.indexes.statvar_members.types import FiveTuple as MemberFiveTuple
 from dfo_data_tools.platform.runtime.lru_memo import LruMemo
 from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
 from dfo_data_tools.platform.vocabulary.declared_roles import (
@@ -169,9 +176,10 @@ from search.models import (
 )
 
 if TYPE_CHECKING:
-    from code_index import CodeIndex
+    from code_index.query import CodeIndex
     from code_index.types import MeasureIndex, StatVarRow
-    from dfo_data_tools.indexes.statvar_members import MemberEnumerator, MemberGroup
+    from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
+    from dfo_data_tools.indexes.statvar_members.enumerate import MemberGroup
     from materialise.graph import GraphReader
     from origin_catalogue.catalogue import Catalogue
     from origin_catalogue.families import FamilySummary

@@ -8,8 +8,13 @@ import time
 import httpx
 import pytest
 
-from dfo_data_tools.datacommons.sdmx import ClaimedSlots, ClaimRefusedError, GetClaim, claiming
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient, _TotalSlot
+from dfo_data_tools.datacommons.sdmx.slots import (
+    ClaimedSlots,
+    ClaimRefusedError,
+    GetClaim,
+    claiming,
+)
 
 _BASE_URL = "https://datacommons.one.org/core/api"
 _CONTENT_TYPE = "application/vnd.sdmx.data+csv;version=2.0.0"

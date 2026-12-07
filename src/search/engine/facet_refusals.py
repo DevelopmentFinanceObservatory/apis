@@ -27,8 +27,8 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import NamedTuple, get_args
 
-from dfo_data_tools.platform import Alternative
 from dfo_data_tools.platform.wire.named import named_capped
+from dfo_data_tools.platform.wire.problem import Alternative
 from materialise.facets import nominal_currency, read_as_datasets
 from search.engine.clients.graph import EngineGraphClient, Facet
 from search.engine.clients.sdmx import RoleFacetIndex

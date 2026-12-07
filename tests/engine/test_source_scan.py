@@ -21,8 +21,9 @@ import pytest
 from code_index.shared import get_index
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue, current_catalogue
 from dfo_data_tools.platform.vocabulary.declared_roles import RoleAxis
-from entity_resolution import Admission, Entity, EntityResolver
-from entity_resolution.types import Ambiguous
+from entity_resolution.admission import Admission
+from entity_resolution.resolver import EntityResolver
+from entity_resolution.types import Ambiguous, Entity
 from origin_catalogue.artifact import load_catalogue
 from origin_catalogue.catalogue import CatalogueSnapshot
 from scripts.stage_origin_catalogue_fixture import stage_fixture

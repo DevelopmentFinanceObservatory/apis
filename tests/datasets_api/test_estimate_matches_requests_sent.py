@@ -14,17 +14,17 @@ import pytest
 
 from datasets_api.admission import sync_estimate
 from datasets_api.config import DatasetsBuildSettings
-from dfo_data_tools.datacommons.sdmx import SdmxClient
-from materialise import (
-    MaterialisationRequest,
-    materialise_group,
-)
+from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from materialise.facets import CoverageAdmission, FacetBinding
 from materialise.generation import (
     _MemberFetchPlan,
     _order_group_by_dcid,
     dispatch_lanes,
     stat_var_chunk_positions,
+)
+from materialise.pipeline import (
+    MaterialisationRequest,
+    materialise_group,
 )
 from materialise.window import RequestedWindow
 from series_coverage.schema import FacetMetadata, RoleNames

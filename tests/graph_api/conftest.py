@@ -14,15 +14,15 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from code_index.shared import get_index
-from dfo_data_tools.datacommons.graph import (
+from dfo_data_tools.datacommons.graph.client import (
     ArcSubject,
     ArcSubjectPage,
     ArcTarget,
     SubjectsCoverageFlag,
 )
-from dfo_data_tools.platform.generation import GenerationProvider
+from dfo_data_tools.platform.generation.protocol import GenerationProvider
 from dfo_data_tools.platform.web.app import create_app
-from entity_resolution import EntityResolver
+from entity_resolution.resolver import EntityResolver
 from entity_resolution.shared import SharedResolver
 from graph_api.app import graph_surface
 from graph_api.code_lookup import CodeIndexCodes

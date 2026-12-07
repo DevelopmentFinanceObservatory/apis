@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-import dfo_data_tools.datacommons.graph as dc_graph
-from dfo_data_tools.platform.generation import FakeGeneration
+import dfo_data_tools.datacommons.graph.client
+from dfo_data_tools.platform.generation.fake import FakeGeneration
 from search.engine.clients.graph_client import LiveGraphClient
 from tests.origin_catalogue.fake_catalogue import FakeCatalogue
 
@@ -18,7 +18,7 @@ def test_obs_cache_hit_under_same_token_miss_after_advance(monkeypatch) -> None:
             "byVariable": {"sv1": {"byEntity": {"e1": {"orderedFacets": []}}}},
         }
 
-    monkeypatch.setattr(dc_graph.GraphClient, "post", fake_post)
+    monkeypatch.setattr(dfo_data_tools.datacommons.graph.client.GraphClient, "post", fake_post)
     generation = FakeGeneration(token="gen-a")
     client = LiveGraphClient(base="http://fake", generation=generation)
 
@@ -39,7 +39,7 @@ def test_detect_cache_hit_under_same_token_miss_after_advance(monkeypatch, bind_
         calls.append(payload)
         return {"entities": []}
 
-    monkeypatch.setattr(dc_graph.GraphClient, "post", fake_post)
+    monkeypatch.setattr(dfo_data_tools.datacommons.graph.client.GraphClient, "post", fake_post)
     generation = FakeGeneration(token="gen-a")
     client = LiveGraphClient(base="http://fake", generation=generation)
 

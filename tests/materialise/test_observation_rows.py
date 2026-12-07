@@ -12,21 +12,20 @@ import httpx
 import pyarrow as pa
 import pytest
 
-from dfo_data_tools.datacommons.graph import Facet, GraphDeadlineExceededError
-from dfo_data_tools.datacommons.sdmx import (
-    SdmxCapExceededError,
+from dfo_data_tools.datacommons.graph.client import Facet
+from dfo_data_tools.datacommons.graph.errors import GraphDeadlineExceededError
+from dfo_data_tools.datacommons.sdmx.client import (
     SdmxClient,
+)
+from dfo_data_tools.datacommons.sdmx.errors import (
+    SdmxCapExceededError,
     SdmxHttpError,
     SdmxResponseError,
     SdmxTransportError,
 )
 from dfo_data_tools.indexes.binding.catalogue import recording_un_blocked_places
 from materialise import (
-    MaterialisationRequest,
     columnar,
-    materialise_group,
-    materialise_preview,
-    materialise_spec,
     observation_rows,
 )
 from materialise.errors import MaterialisationUsageError
@@ -36,6 +35,12 @@ from materialise.observation_rows import (
     UN_READ_MAX_BYTES,
     stream_observation_batches,
     un_observation_batches,
+)
+from materialise.pipeline import (
+    MaterialisationRequest,
+    materialise_group,
+    materialise_preview,
+    materialise_spec,
 )
 from materialise.window import RequestedWindow
 from origin_catalogue.graph import OriginGraphClient, build_graph_client

@@ -41,7 +41,7 @@ from datasets_api.operations.oidc import FakeOidcVerifier
 from datasets_api.operations.worker_app import RUN_ROUTE_PATH, build_worker_app
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
 from dfo_data_tools.indexes.binding.release import ReleaseNotBound, bound_release, current_release
-from dfo_data_tools.indexes.statvar_members import shared_enumerator
+from dfo_data_tools.indexes.statvar_members.cache import shared_enumerator
 from dfo_data_tools.platform.publication.uri import write_uri_bytes
 from dfo_data_tools.platform.runtime.heap import FREEZE_HEAP_ENV, freeze_heap, unfreeze_heap
 from dfo_data_tools.platform.web.app import Surface, create_app

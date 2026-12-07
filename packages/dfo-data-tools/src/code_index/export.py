@@ -101,7 +101,7 @@ from code_index.types import (
 from dfo_data_tools.platform.vocabulary.roles import RoleAxis
 
 if TYPE_CHECKING:
-    from dfo_data_tools.datacommons.graph import SubjectPage
+    from dfo_data_tools.datacommons.graph.client import SubjectPage
 
 # Truncated code-system enumeration aborts. Partition reads use truncation as a split signal.
 _DEFAULT_MAX_RESULTS = 5000
@@ -773,7 +773,7 @@ class ExportReader(Protocol):
 
 def _graph_label(dcid: str, arcs: Mapping[str, tuple[str, ...]]) -> str | None:
     """The node's label as `GraphClient.node_label` gives it (`dc_graph.label_or_self_name`)."""
-    from dfo_data_tools.datacommons.graph import label_or_self_name
+    from dfo_data_tools.datacommons.graph.client import label_or_self_name
 
     return label_or_self_name(arcs.get("name", ()), dcid)
 
@@ -1599,7 +1599,7 @@ def _read_partitioned(
     `populationType` pool. Union completed leaves. `ExportRefused` names the filter path when axes,
     observed values, or `max_depth` are exhausted.
     """
-    from dfo_data_tools.datacommons.graph import GraphNotAdvancingError
+    from dfo_data_tools.datacommons.graph.errors import GraphNotAdvancingError
 
     try:
         page = reader.node_subjects(
@@ -1669,7 +1669,7 @@ def _verify_spine_coverage(
     An outside subject raises `ExportRefused`. Truncated or non-advancing reads are skipped, and the
     function returns their count.
     """
-    from dfo_data_tools.datacommons.graph import GraphNotAdvancingError
+    from dfo_data_tools.datacommons.graph.errors import GraphNotAdvancingError
 
     spine_systems = {spine.code_system for spine in spines}
     skipped = 0
@@ -2334,7 +2334,7 @@ def export_statvars(reader: ExportReader, statvar_dcids: Sequence[str]) -> list[
     fields, and unverified targets raise `ExportRefused`. The target check rejects missing nodes,
     missing `typeOf`, and nodes typed only `ProvisionalNode`.
     """
-    from dfo_data_tools.datacommons.graph import UNRESOLVED_NODE
+    from dfo_data_tools.datacommons.graph.client import UNRESOLVED_NODE
 
     pass1 = _fetch_arcs_many(reader, statvar_dcids, properties=_STATVAR_PASS1_PROPERTIES)
 

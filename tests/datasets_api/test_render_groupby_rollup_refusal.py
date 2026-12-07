@@ -4,8 +4,8 @@ contributors. A sole contributor remains a no-op, and a decoded summable axis st
 
 from __future__ import annotations
 
-from code_index import CodeIndex, CodeRow, CodeSystemDeclaration, IndexStamp
-from code_index.types import StatVarRow
+from code_index.query import CodeIndex
+from code_index.types import CodeRow, CodeSystemDeclaration, IndexStamp, StatVarRow
 from datasets_api.mint_models import GroupbyOptions, MintOptions
 from datasets_api.render import _RenderReads, _reshape
 from materialise.enrichment import EnrichmentLookup

@@ -12,7 +12,7 @@ from types import SimpleNamespace
 import httpx
 import pytest
 
-from dfo_data_tools.datacommons.graph import GraphClient
+from dfo_data_tools.datacommons.graph.client import GraphClient
 from dfo_data_tools.datacommons.graph.read_tally import set_read_phase, tallying_reads
 from search.engine.region import phase_place_materialise
 

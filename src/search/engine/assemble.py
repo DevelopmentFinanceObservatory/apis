@@ -8,8 +8,8 @@ from types import MappingProxyType
 from typing import TYPE_CHECKING, cast
 
 from code_index.shared import get_index
-from dfo_data_tools.platform import Cause
 from dfo_data_tools.platform.vocabulary.roles import FlowFamily
+from dfo_data_tools.platform.wire.problem import Cause
 from search.engine.asked import QuestionInputs, part_asked
 from search.engine.closest_match import spec_closest_match_fact, substituted_readings_fact
 from search.engine.departures import (
@@ -80,7 +80,7 @@ from search.render.plan import render_sentence_plan
 from search.render.tokens import plan_words, sentence_from_plan
 from search.scope.basis import offers_basis_of, with_deflation_basis
 from search.scope.composite import composite_exclusions
-from skills_index import SkillsIndex
+from skills_index.types import SkillsIndex
 
 if TYPE_CHECKING:
     from search.engine.region.result import RegionResult

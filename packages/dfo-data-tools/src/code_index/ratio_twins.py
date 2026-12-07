@@ -29,7 +29,7 @@ from code_index.shared import per_index
 if TYPE_CHECKING:
     from code_index.query import CodeIndex
     from code_index.types import StatVarRow
-    from dfo_data_tools.indexes.statvar_members import FiveTuple
+    from dfo_data_tools.indexes.statvar_members.types import FiveTuple
 
 logger = logging.getLogger(__name__)
 

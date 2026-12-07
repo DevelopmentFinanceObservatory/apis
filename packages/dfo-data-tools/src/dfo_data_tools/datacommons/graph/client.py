@@ -53,12 +53,16 @@ from dfo_data_tools.datacommons.graph.read_tally import (
 )
 from dfo_data_tools.datacommons.graph.visible_arcs import dfo_visible
 from dfo_data_tools.platform.cloud_run_auth import cloud_run_auth
-from dfo_data_tools.platform.generation import (
-    UNKNOWN_GENERATION,
+from dfo_data_tools.platform.generation.protocol import (
     GenerationProvider,
-    GenerationStamp,
 )
-from dfo_data_tools.platform.generation.stamp import ttu_from_stamp_key
+from dfo_data_tools.platform.generation.provider import (
+    UNKNOWN_GENERATION,
+)
+from dfo_data_tools.platform.generation.stamp import (
+    GenerationStamp,
+    ttu_from_stamp_key,
+)
 from dfo_data_tools.platform.runtime.executor import submit_with_context
 from dfo_data_tools.platform.runtime.lru_memo import LruMemo
 from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline

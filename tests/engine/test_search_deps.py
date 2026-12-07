@@ -9,7 +9,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 import search.engine.app as app_module
-from dfo_data_tools.platform.generation import FakeGeneration
+from dfo_data_tools.platform.generation.fake import FakeGeneration
 from search.engine.deps import SEARCH_DEPS_SLOT
 from search.engine.errors import LLMInfraError
 from tests.engine._fake_sdmx import FakeSdmxClient

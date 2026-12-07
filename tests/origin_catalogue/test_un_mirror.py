@@ -7,7 +7,7 @@ import time
 import httpx
 import pytest
 
-from dfo_data_tools.datacommons.graph import GraphReadError
+from dfo_data_tools.datacommons.graph.errors import GraphReadError
 from origin_catalogue import node_reads, un_mirror
 from origin_catalogue.registry import Registry, parse_registry
 from origin_catalogue.schema import UnAgencyCounts

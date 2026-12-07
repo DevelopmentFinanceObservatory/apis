@@ -53,13 +53,15 @@ from dfo_data_tools.indexes.binding.catalogue import (
 )
 from dfo_data_tools.indexes.binding.release import current_release
 from dfo_data_tools.platform.vocabulary.roles import FlowFamily, role_wording
-from materialise import (
-    EnrichmentLookup,
-    MaterialisationResult,
-)
 from materialise.dependencies import Dependencies
+from materialise.enrichment import (
+    EnrichmentLookup,
+)
 from materialise.frame_build import build_frame
 from materialise.graph import Facet
+from materialise.pipeline import (
+    MaterialisationResult,
+)
 from materialise.profile import compute_output_profile
 from materialise.provenance_doc import CoverageFacts, read_provenance_doc, read_source_citations
 from materialise.series_conversion import SeriesConversion, SeriesKey
@@ -178,7 +180,7 @@ def _coverage_service() -> FakeCoverageService:
 
 
 def _client(*, artifact_store=None, csv_by_stat_var=None):
-    from dfo_data_tools.datacommons.sdmx import SdmxClient
+    from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 
     store = FakeDatasetStore()
     graph = FakeMintGraphReader(

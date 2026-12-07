@@ -25,8 +25,8 @@ from datasets_api.principals import (
     RefreshNotPermitted,
     granted_route_class,
 )
-from dfo_data_tools.platform import ProblemSpec
 from dfo_data_tools.platform.wire.codes import registered_status
+from dfo_data_tools.platform.wire.problem import ProblemSpec
 
 
 def classify_live_refresh_exception(exc: BaseException) -> ProblemSpec | None:

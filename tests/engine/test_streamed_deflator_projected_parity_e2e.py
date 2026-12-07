@@ -10,7 +10,7 @@ import asyncio
 
 import httpx
 
-from dfo_data_tools.datacommons.sdmx import SdmxClient as MaterialiseSdmxClient
+from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from materialise.rate_tables import RateTableCache
 from search.engine.concurrency import scoped_concurrency
 from search.engine.conjoin import assemble_region

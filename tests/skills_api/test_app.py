@@ -9,8 +9,8 @@ from fastapi.testclient import TestClient
 
 import skills_api.app as app_module
 from dfo_apis.app import all_surfaces, deployed_surfaces
-from dfo_data_tools.platform import HealthResponse
 from dfo_data_tools.platform.web.app import create_app
+from dfo_data_tools.platform.wire.health import HealthResponse
 from skills_api.app import skills_surface
 from skills_api.version import SKILLS_CAPABILITY_VERSION
 
@@ -35,7 +35,7 @@ def test_healthz_answers_200_through_the_composed_app():
 
 
 class TestLifespanSkillsIndexOwnership:
-    """The shared `skills_index.SharedSkillsIndex` this surface's own
+    """The shared `skills_index.shared.SharedSkillsIndex` this surface's own
     lifespan acquires when none is injected, and never touches when one is.
     `acquire_shared_index`/`release_shared_index` are stubbed doubles here
     (real acquire/release, and the background refresh task they own, are

@@ -34,7 +34,7 @@ from datasets_api.kinds.spec_id import EntityKindRefused, WindowOverCap
 from datasets_api.operation_store import OperationBacklogFull
 from datasets_api.query_options import QueryOptionsInvalid
 from datasets_api.store_errors import DatasetsStoreUnavailable
-from dfo_data_tools.datacommons.sdmx import (
+from dfo_data_tools.datacommons.sdmx.errors import (
     SdmxCapExceededError,
     SdmxContainmentFilterError,
     SdmxHttpError,
@@ -46,7 +46,8 @@ from dfo_data_tools.datacommons.sdmx import (
     SdmxTransportError,
     SdmxUnsupportedFilterError,
 )
-from dfo_data_tools.indexes.statvar_members import FiveTuple, MemberReadDeadline
+from dfo_data_tools.indexes.statvar_members.enumerate import MemberReadDeadline
+from dfo_data_tools.indexes.statvar_members.types import FiveTuple
 from dfo_data_tools.platform.wire.problem import Refusal
 from materialise.errors import (
     CollectionProbeCeilingExceededError,

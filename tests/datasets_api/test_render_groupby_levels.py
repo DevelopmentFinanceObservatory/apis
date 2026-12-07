@@ -10,8 +10,8 @@ from __future__ import annotations
 import dfo_frame_grammar
 import pytest
 
-from code_index import CodeIndex, CodeRow, CodeSystemDeclaration, IndexStamp
-from code_index.types import StatVarRow
+from code_index.query import CodeIndex
+from code_index.types import CodeRow, CodeSystemDeclaration, IndexStamp, StatVarRow
 from datasets_api.mint_models import GroupbyOptions, MintOptions
 from datasets_api.query_options import QueryOptionsInvalid
 from datasets_api.render import (

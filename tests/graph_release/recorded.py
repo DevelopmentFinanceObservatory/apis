@@ -24,7 +24,7 @@ from typing import Final
 
 import pyarrow as pa
 
-from dfo_data_tools.datacommons.graph import SubjectPage
+from dfo_data_tools.datacommons.graph.client import SubjectPage
 from dfo_data_tools.platform.publication.jobs import ImportKey
 from graph_release import reads
 from graph_release.authored import AUTHORED, literal_id

@@ -28,7 +28,7 @@ from datasets_api.codes_materialise import (
 from datasets_api.kinds.spec_id import _resolve_members
 from datasets_api.mint_models import Scope
 from datasets_api.shape import StatVarShape
-from dfo_data_tools.indexes.statvar_members import MemberEnumerator
+from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
 from graph_release.dfo import ReleaseGraphReader
 from materialise.errors import FacetNotAvailableError
 from materialise.facets import ElectedDataset

@@ -9,16 +9,16 @@ import json
 
 import pytest
 
-from code_index import CodeIndex, IndexFormatError
 from code_index.loader import parse_measure_axes
 from code_index.query import (
+    CodeIndex,
     CrossSystemParent,
     CyclicParent,
     DuplicateDcid,
     InvalidDeclaredDefault,
     UnknownPartyParent,
 )
-from code_index.types import ANY_DATASET
+from code_index.types import ANY_DATASET, IndexFormatError
 from tests.code_index.conftest import FIXTURE_PATH
 from tests.code_index.support import INDEX_FIXTURE, load_index, load_measure_axes
 

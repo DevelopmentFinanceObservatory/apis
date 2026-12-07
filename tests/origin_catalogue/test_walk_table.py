@@ -9,9 +9,10 @@ from typing import Any
 
 import pytest
 
-from dfo_data_tools.datacommons.graph import GraphReadError, SubjectPage
-from dfo_data_tools.indexes.statvar_members import CANDIDATE_CAP, FiveTuple
-from dfo_data_tools.indexes.statvar_members.enumerate import _reverse_query
+from dfo_data_tools.datacommons.graph.client import SubjectPage
+from dfo_data_tools.datacommons.graph.errors import GraphReadError
+from dfo_data_tools.indexes.statvar_members.enumerate import CANDIDATE_CAP, _reverse_query
+from dfo_data_tools.indexes.statvar_members.types import FiveTuple
 from origin_catalogue.arc_tables import EMPTY_WALK_PAGES, ArcTables, WalkPages
 from origin_catalogue.artifact import (
     EncodedBuild,

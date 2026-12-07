@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import pytest
 
-from code_index import CodeIndex
+from code_index.query import CodeIndex
 from code_index.shared import get_index
 from search.engine.errors import EngineInputError
 from search.engine.region import promote_reread, resolve_spec_resubmit

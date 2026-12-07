@@ -61,14 +61,14 @@ from code_index.donor_classes import provenance_exclusions
 from datasets_api.codes_materialise import ExcludedByRegistry, UnSystemUnavailable
 from datasets_api.manifest_models import CountedRefsModel, WarningModel
 from datasets_api.warnings import DATASETS_WARNING_CATALOGUE
-from dfo_data_tools.datacommons.graph import GraphCapExceededError, GraphReadError
-from dfo_data_tools.datacommons.sdmx import Among, ContainedIn
+from dfo_data_tools.datacommons.graph.errors import GraphCapExceededError, GraphReadError
+from dfo_data_tools.datacommons.sdmx.client import Among, ContainedIn
 from dfo_data_tools.indexes.binding.catalogue import UnBlockedPlaces, current_catalogue
 from dfo_data_tools.platform.vocabulary.roles import axis_for_role
-from materialise import MaterialisationRequest
 from materialise.facets import binds_no_place
 from materialise.finish import MAX_COUNTED_REFS
 from materialise.graph import GraphReader
+from materialise.pipeline import MaterialisationRequest
 from materialise.place_scope import (
     DEFAULT_SCOPE_PARENT,
     AvailabilityReader,

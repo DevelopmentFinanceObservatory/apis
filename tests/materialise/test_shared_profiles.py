@@ -13,7 +13,7 @@ from urllib.parse import urlsplit
 
 import pytest
 
-from dfo_data_tools.platform.generation import FakeGeneration
+from dfo_data_tools.platform.generation.fake import FakeGeneration
 from materialise import shared_profiles
 from materialise.facet_profile import FacetProfile
 from materialise.shared_profiles import (

@@ -27,7 +27,7 @@ from datasets_api.codes_materialise import (
 from datasets_api.mint_models import FacetRefBinding, Scope, WindowAll, WindowLatest, WindowRange
 from datasets_api.shape import StatVarShape, resolve_shape
 from datasets_api.surgery import apply_scope_surgery
-from dfo_data_tools.indexes.statvar_members import MemberEnumerator
+from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
 from materialise.facets import ElectedDataset
 from materialise.recipes import RoleAxisConflictError
 from spec_registry.identity import recompute_identity

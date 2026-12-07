@@ -14,9 +14,15 @@ from dataclasses import replace
 
 import pytest
 
-from code_index import CodeIndex, CodeRow, CodeSystemDeclaration, DatasetDeclaration, IndexStamp
+from code_index.query import CodeIndex
 from code_index.shared import get_index
-from code_index.types import StatVarRow
+from code_index.types import (
+    CodeRow,
+    CodeSystemDeclaration,
+    DatasetDeclaration,
+    IndexStamp,
+    StatVarRow,
+)
 from datasets_api.groupby import MemberCoverage
 from datasets_api.mint_models import GroupbyOptions, MintOptions
 from datasets_api.render import _RenderReads, _reshape

@@ -9,9 +9,8 @@ import itertools
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 
-from dfo_data_tools.platform.generation import GenerationStamp
-from materialise import GraphReader
-from materialise.graph import UNRESOLVED_NODE, SubjectPage
+from dfo_data_tools.platform.generation.stamp import GenerationStamp
+from materialise.graph import UNRESOLVED_NODE, GraphReader, SubjectPage
 from tests.fixtures import FakeGraph
 
 _GENERATION_TOKENS = itertools.count()

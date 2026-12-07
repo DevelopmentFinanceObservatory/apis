@@ -11,7 +11,7 @@ from unittest.mock import patch
 import pydantic
 import pytest
 
-from materialise import (
+from materialise.errors import (
     DefaultFacetUndefinedError,
     FacetNotAvailableError,
     UpstreamResponseError,

@@ -10,7 +10,7 @@ from dataclasses import replace
 import httpx
 import pytest
 
-from dfo_data_tools.datacommons.sdmx import SdmxClient as MaterialiseSdmxClient
+from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from materialise import member_conversion as member_conversion_module
 from materialise.errors import (
     DatasetDisagreementError,

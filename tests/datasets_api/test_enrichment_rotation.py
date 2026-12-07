@@ -18,7 +18,8 @@ import httpx
 import pytest
 
 from artifact_store import LiveArtifactInventory
-from code_index import CodeIndex, parse_index
+from code_index.loader import parse_index
+from code_index.query import CodeIndex
 from code_index.shared import get_index
 from dataset_store.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader, StoredArtifactLocation
 from datasets_api.recipe_store import LiveRecipeStore
@@ -32,7 +33,7 @@ from datasets_api.version_store import (
     rendering_key,
 )
 from datasets_api.versions import carries_party_kind, enrichment_stamp, link_digest
-from dfo_data_tools.datacommons.sdmx import SdmxClient
+from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.platform.vocabulary import roles
 from series_coverage.schema import FacetMetadata, RoleNames
 from spec_registry import LiveSpecRegistry

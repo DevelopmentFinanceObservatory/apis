@@ -80,11 +80,11 @@ from datasets_api.render import linked_under
 from datasets_api.shape import StatVarShape
 from datasets_api.surgery import apply_scope_surgery, open_roles_left_open
 from datasets_api.timings import phase
-from dfo_data_tools.indexes.statvar_members import MemberEnumerator
+from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
 from dfo_data_tools.platform.wire.problem import Refusal
-from materialise import MaterialisationRequest
 from materialise.errors import FacetNotAvailableError
 from materialise.graph import GraphReader
+from materialise.pipeline import MaterialisationRequest
 from search.models import TimeWindow
 from search.role_kinds import RoleKindRefused, check_role_kinds, graph_types
 from search.scope_window import WindowTooLong, role_read_years

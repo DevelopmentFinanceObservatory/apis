@@ -80,7 +80,7 @@ def index_of(*entries: SkillEntry, issues: tuple[SkillIssue, ...] = ()) -> Skill
 
 
 class NoGraphSharedIndex:
-    """A stand-in for `skills_index.SharedSkillsIndex` whose first build attempt has
+    """A stand-in for `skills_index.shared.SharedSkillsIndex` whose first build attempt has
     finished, exposing exactly the members a door may read: `.index` and `ready`. Any other
     attribute would be a graph read no door makes, so `__getattr__`, which fires only once
     normal lookup fails, raises.

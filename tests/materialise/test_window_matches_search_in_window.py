@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from dfo_data_tools.datacommons.sdmx import SdmxObservation
+from dfo_data_tools.datacommons.sdmx.results import SdmxObservation
 from materialise import columnar
 from materialise.window import RequestedWindow
 from search.models import TimeWindow

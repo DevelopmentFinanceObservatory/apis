@@ -10,9 +10,9 @@ from dataclasses import replace
 
 import pytest
 
-from code_index import CodeIndex, IndexStamp, StatVarRow
+from code_index.query import CodeIndex
 from code_index.scope_conventions import BASIS_MEASURES
-from code_index.types import MeasureAxis, MeasurePartitionLabel
+from code_index.types import IndexStamp, MeasureAxis, MeasurePartitionLabel, StatVarRow
 from search.engine.qualifier_match import QualifierMatch
 from search.engine.retrieval.bound_values import (
     MeasurePartition,

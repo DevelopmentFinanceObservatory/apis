@@ -12,8 +12,8 @@ from unittest.mock import patch
 import httpx
 import pytest
 
-from dfo_data_tools.datacommons.sdmx import SdmxClient as MaterialiseSdmxClient
-from entity_resolution import Resolution
+from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
+from entity_resolution.types import Resolution
 from materialise.rate_tables import RateTableCache
 from materialise.recipes import RecipeNotDeclaredError
 from search.engine.config import settings

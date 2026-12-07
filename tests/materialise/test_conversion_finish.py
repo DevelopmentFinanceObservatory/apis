@@ -9,13 +9,7 @@ import httpx
 import pytest
 from dfo_frame_grammar import canonical_frame_bytes
 
-from dfo_data_tools.datacommons.sdmx import SdmxClient
-from materialise import (
-    elected_latest_year,
-    materialise_group,
-    materialise_preview,
-    materialise_spec,
-)
+from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from materialise.ceiling import DEFAULT_SYNC_CEILING_ROWS
 from materialise.content_version import recompute_version
 from materialise.convert import ConversionRecord
@@ -25,10 +19,16 @@ from materialise.finish import (
     _conversion_trace,
     _sorted_converted_members,
 )
+from materialise.generation import (
+    elected_latest_year,
+)
 from materialise.pipeline import (
     MaterialisationRequest,
     MaterialisationResult,
     PreviewResult,
+    materialise_group,
+    materialise_preview,
+    materialise_spec,
 )
 from materialise.rate_tables import RateTableCache
 from materialise.recipe_bodies import RECIPE_BODIES

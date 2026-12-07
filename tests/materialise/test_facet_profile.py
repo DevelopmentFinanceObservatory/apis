@@ -14,16 +14,15 @@ from pathlib import Path
 import httpx
 import pytest
 
-from dfo_data_tools.datacommons.graph import GraphCapExceededError, GraphReadError
-from dfo_data_tools.datacommons.sdmx import EntityFilter, SdmxClient, SdmxHttpError
+from dfo_data_tools.datacommons.graph.errors import GraphCapExceededError, GraphReadError
+from dfo_data_tools.datacommons.sdmx.client import EntityFilter, SdmxClient
+from dfo_data_tools.datacommons.sdmx.errors import SdmxHttpError
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
 from dfo_data_tools.indexes.binding.release import bound_release, bound_release_or_none
-from dfo_data_tools.platform.generation import FakeGeneration
+from dfo_data_tools.platform.generation.fake import FakeGeneration
 from graph_release.service import ReleaseService
 from materialise import (
-    MaterialisationRequest,
     facet_profile,
-    materialise_spec,
     place_scope,
 )
 from materialise.facet_profile import (
@@ -34,6 +33,10 @@ from materialise.facet_profile import (
     read_facet_profiles,
 )
 from materialise.graph import Facet, FacetDefaultPolicy
+from materialise.pipeline import (
+    MaterialisationRequest,
+    materialise_spec,
+)
 from materialise.window import RequestedWindow
 from origin_catalogue.catalogue import Catalogue
 from origin_catalogue.origins import BASE, DFO

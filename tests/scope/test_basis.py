@@ -27,7 +27,7 @@ from dfo_frame_grammar import DeflationBasis
 from code_index.declarations import DAC1
 from code_index.scope_conventions import BASIS_MEASURES
 from code_index.shared import get_index
-from dfo_data_tools.datacommons.sdmx import SdmxClient as MaterialiseSdmxClient
+from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from materialise.rate_tables import RateTableCache
 from origin_catalogue.origins import BASE
 from search.engine.assemble import with_scope_choices

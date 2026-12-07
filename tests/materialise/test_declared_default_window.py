@@ -15,12 +15,12 @@ from urllib.parse import unquote
 import httpx
 import pytest
 
-from dfo_data_tools.datacommons.sdmx import SdmxClient
-from materialise import MaterialisationRequest, materialise_preview
+from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from materialise.facets import FacetBinding, UnitRequest, declared_default_policies, select_facet
 from materialise.generation import _select_member_facets
 from materialise.graph import Facet, FacetDefaultPolicy
 from materialise.group_facets import select_group_facets
+from materialise.pipeline import MaterialisationRequest, materialise_preview
 from materialise.window import RequestedWindow
 from tests.materialise._group_support import _STAT_VAR_A, _STAT_VAR_B, _request
 from tests.materialise.conftest import FakeGraphReader

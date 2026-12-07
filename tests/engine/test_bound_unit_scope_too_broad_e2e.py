@@ -12,8 +12,8 @@ import asyncio
 import httpx
 import pytest
 
-from dfo_data_tools.datacommons.sdmx import SdmxClient as MaterialiseSdmxClient
-from materialise import UpstreamResponseError
+from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
+from materialise.errors import UpstreamResponseError
 from materialise.graph import SubjectPage
 from materialise.rate_tables import RateTableCache
 from search.engine.bind import SlotBindingDraft

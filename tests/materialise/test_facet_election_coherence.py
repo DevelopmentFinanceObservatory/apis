@@ -5,7 +5,7 @@ from __future__ import annotations
 import httpx
 import pytest
 
-from dfo_data_tools.datacommons.sdmx import SdmxClient
+from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from materialise.ceiling import DEFAULT_SYNC_CEILING_ROWS
 from materialise.errors import FacetNotAvailableError
 from materialise.facets import (

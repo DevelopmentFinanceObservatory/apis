@@ -23,7 +23,9 @@ import pytest
 from code_index.query import CodeIndex
 from datasets_api.adapter import check_reproducible, resolve_definition_members
 from datasets_api.codes_materialise import DefinitionNotReproducible, RoleSignatureIncompatible
-from dfo_data_tools.indexes.statvar_members import MemberEnumerator, SlotBinding, member_digest
+from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
+from dfo_data_tools.indexes.statvar_members.digest import member_digest
+from dfo_data_tools.indexes.statvar_members.reverse import SlotBinding
 from dfo_data_tools.indexes.statvar_members.types import FiveTuple
 from tests.data_tools.indexes.statvar_members.role_grid import (
     DATASET_CASES,

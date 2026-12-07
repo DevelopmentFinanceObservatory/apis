@@ -17,14 +17,14 @@ import httpx
 import pytest
 
 from code_index.types import StatVarRow
-from dfo_data_tools.datacommons.sdmx import SdmxClient as MaterialiseSdmxClient
-from dfo_data_tools.datacommons.sdmx import SdmxObservation
-from materialise import MaterialisationRequest, materialise_preview
+from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
+from dfo_data_tools.datacommons.sdmx.results import SdmxObservation
 from materialise.facets import joint_dispatch_facet_ids, probe_facets
 from materialise.generation import _select_member_facets
 from materialise.graph import Facet as MaterialiseFacet
 from materialise.graph import FacetDefaultPolicy
 from materialise.group_facets import select_group_facets
+from materialise.pipeline import MaterialisationRequest, materialise_preview
 from materialise.window import RequestedWindow
 from origin_catalogue.catalogue import Catalogue
 from origin_catalogue.origins import BASE, DFO

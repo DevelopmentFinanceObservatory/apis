@@ -14,14 +14,14 @@ from contextlib import contextmanager
 import httpx
 import pytest
 
-from dfo_data_tools.datacommons.sdmx import SdmxClient
+from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue, current_catalogue
 from dfo_data_tools.indexes.binding.release import (
     bound_release,
     current_release,
     served_content_key,
 )
-from dfo_data_tools.platform.generation import UNKNOWN_GENERATION
+from dfo_data_tools.platform.generation.provider import UNKNOWN_GENERATION
 from graph_api.availability import AVAILABILITY_GAP, COUNTRIES_ONLY_GAP
 from graph_api.card_reads import (
     LABELS_GAP,
@@ -32,9 +32,10 @@ from graph_api.card_reads import (
 )
 from graph_api.doors import members as members_door
 from graph_api.doors import node as node_door
-from materialise import MaterialisationRequest, materialise_spec, place_scope
+from materialise import place_scope
 from materialise.facet_profile import FacetProfile, read_facet_profiles
 from materialise.graph import Facet, GraphReadError, SubjectPage
+from materialise.pipeline import MaterialisationRequest, materialise_spec
 from materialise.place_scope import DEFAULT_SCOPE_CHILD_TYPE, DEFAULT_SCOPE_PARENT
 from materialise.window import RequestedWindow
 from origin_catalogue.catalogue import Catalogue

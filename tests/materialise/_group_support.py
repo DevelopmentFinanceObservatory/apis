@@ -6,11 +6,11 @@ from collections.abc import Sequence
 
 import httpx
 
-from dfo_data_tools.datacommons.sdmx import SdmxClient
-from materialise import MaterialisationRequest
+from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from materialise.facets import CoverageAdmission, FacetBinding, MemberProbe
 from materialise.graph import Facet
 from materialise.group_facets import group_served
+from materialise.pipeline import MaterialisationRequest
 from materialise.window import RequestedWindow
 from series_coverage.index import CoverageIndex
 from series_coverage.schema import FacetMetadata, RoleNames

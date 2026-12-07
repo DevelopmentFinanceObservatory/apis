@@ -25,9 +25,10 @@ from assembler.errors import AssemblerRefusal
 from assembler.fakes import FakeFrameStore, FakeReleaseRegistry, FakeRevisionStore
 from assembler.frame_view import compute_structural_view, series_keys
 from assembler.limits import Limit, chart_limits
-from assembler.mint import complete_window
-from assembler.pipeline import get_frame_view, write_component
+from assembler.mint.builders import complete_window
 from assembler.pipeline.candidate import _window_periods, table_rows
+from assembler.pipeline.describe_frame import get_frame_view
+from assembler.pipeline.write import write_component
 from assembler.ports import FrameRef, ResolvedFrame
 from assembler.resolve import resolve_selectors
 from assembler.rolling import RollingPeriodInvalid, resolve_rolling

@@ -34,9 +34,9 @@ from datasets_api.models import (
 from datasets_api.openapi_examples import REGISTER_BODY
 from datasets_api.refusals import classify_datasets_refusal
 from datasets_api.timings import door_call, phase, run_with_timings
-from dfo_data_tools.platform import ProblemSpec
 from dfo_data_tools.platform.telemetry.trace import get_trace_id
 from dfo_data_tools.platform.web.doors import DoorContribution, route_registry_endpoints
+from dfo_data_tools.platform.wire.problem import ProblemSpec
 from spec_registry import (
     IdentityCollision,
     IdentityQuarantined,

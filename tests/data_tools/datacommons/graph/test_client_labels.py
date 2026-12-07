@@ -5,8 +5,9 @@ import json
 import httpx
 import pytest
 
-from dfo_data_tools.datacommons.graph import GraphClient, GraphReadError
 from dfo_data_tools.datacommons.graph import client as client_module
+from dfo_data_tools.datacommons.graph.client import GraphClient
+from dfo_data_tools.datacommons.graph.errors import GraphReadError
 from dfo_data_tools.datacommons.graph.presence import presence_checked
 from dfo_data_tools.platform.generation.stamp import UNKNOWN_KEY
 from tests.data_tools.datacommons.graph.lone_name_mixer import lone_name_client, paging_mixer

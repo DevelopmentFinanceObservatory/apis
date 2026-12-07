@@ -25,14 +25,11 @@ from typing import TYPE_CHECKING, Protocol, cast
 
 from code_index.composites import composite_ref, refuse_composite_refs
 from code_index.query import CodeIndex, IndexFamily, row_five_tuple
-from dfo_data_tools.indexes.statvar_members import (
-    AbsentReading,
-    FiveTuple,
+from dfo_data_tools.indexes.statvar_members.enumerate import (
     MemberGroup,
     RoleClass,
     RoleClassElection,
     RoleClassFacts,
-    SlotBinding,
     admitting_roles,
     antichain_minimal_ids,
     elect_role_class_of,
@@ -42,6 +39,13 @@ from dfo_data_tools.indexes.statvar_members import (
     role_class_covers,
     role_class_facts,
     slot_bindings_from_identity,
+)
+from dfo_data_tools.indexes.statvar_members.reverse import (
+    SlotBinding,
+)
+from dfo_data_tools.indexes.statvar_members.types import (
+    AbsentReading,
+    FiveTuple,
 )
 from dfo_data_tools.platform.vocabulary.roles import declared_role_for
 

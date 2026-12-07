@@ -22,8 +22,9 @@ import datasets_api.current as current_module
 import datasets_api.doors.refresh as refresh_module
 import datasets_api.serve as serve_module
 from artifact_store import LiveArtifactInventory, Tier
-from code_index import CodeIndex, DatasetDeclaration
+from code_index.query import CodeIndex
 from code_index.shared import get_index
+from code_index.types import DatasetDeclaration
 from dataset_store.snapshot import (
     EVERY_FACTS_ROW,
     WORKING_TIER_RETENTION,
@@ -48,9 +49,9 @@ from datasets_api.version_store import (
     LiveVersionRecordWriter,
     rendering_key,
 )
-from dfo_data_tools.datacommons.sdmx import SdmxClient
-from dfo_data_tools.indexes.statvar_members import MemberEnumerator
-from materialise import EnrichmentLookup
+from dfo_data_tools.datacommons.sdmx.client import SdmxClient
+from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
+from materialise.enrichment import EnrichmentLookup
 from materialise.rate_tables import RateTableCache
 from spec_registry import LiveSpecRegistry
 from spec_registry.identity import recompute_identity

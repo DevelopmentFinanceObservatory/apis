@@ -12,10 +12,11 @@ from dataclasses import dataclass, field
 
 import pytest
 
-from code_index import CodeIndex, DatasetDeclaration, IndexStamp, StatVarRow
+from code_index.query import CodeIndex
 from code_index.shared import get_index
-from dfo_data_tools.indexes.statvar_members import FiveTuple
-from dfo_data_tools.platform.generation import FakeGeneration
+from code_index.types import DatasetDeclaration, IndexStamp, StatVarRow
+from dfo_data_tools.indexes.statvar_members.types import FiveTuple
+from dfo_data_tools.platform.generation.fake import FakeGeneration
 from graph_api import app as app_module
 from graph_api.dataset_usage import SHAPE_FIELDS, ProvenanceNodes, build_usage
 from graph_api.doors import schema as schema_door

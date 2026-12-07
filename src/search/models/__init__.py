@@ -7,7 +7,7 @@ the public OpenAPI and MCP schemas and describe the contract for external client
 
 from __future__ import annotations
 
-from dfo_data_tools.platform import WarningSeverity
+from dfo_data_tools.platform.wire.diagnostics import WarningSeverity
 
 from .asked import (
     MAX_ASKED_EXCLUSIONS,

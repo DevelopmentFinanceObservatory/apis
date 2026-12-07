@@ -20,7 +20,8 @@ from typing import Literal, NamedTuple, cast
 import pytest
 
 from code_index.shared import get_index, get_measure_index
-from entity_resolution import Admission, EntityResolver
+from entity_resolution.admission import Admission
+from entity_resolution.resolver import EntityResolver
 from origin_catalogue.families import FamilyKey
 from search.engine.bind import DraftBindingEvidence, SlotBindingDraft, _UniversalBindOutput
 from search.engine.binders import Binder

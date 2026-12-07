@@ -5,8 +5,9 @@ from __future__ import annotations
 
 import pytest
 
-from code_index import CodeIndex, CodeRow
+from code_index.query import CodeIndex
 from code_index.tokens import tokenize
+from code_index.types import CodeRow
 from tests.code_index.support import INDEX_FIXTURE, load_index
 
 

@@ -20,9 +20,9 @@ import pytest
 
 import search.engine.retrieval.bound_values as bound_values_module
 from artifact_store import LiveArtifactInventory
-from code_index import CodeIndex
 from code_index.composites import DECLARED_COMPOSITES
 from code_index.declarations import COMPOSITES, DAC2A_BILATERAL
+from code_index.query import CodeIndex
 from code_index.shared import get_index
 from code_index.types import StatVarRow
 from dataset_store.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
@@ -34,8 +34,8 @@ from datasets_api.groupby import SpliceCheck, adds_stat_vars
 from datasets_api.mint_models import GroupbyOptions, MintOptions
 from datasets_api.render import ReshapeResult, _RenderReads, _reshape
 from datasets_api.version_store import LiveVersionRecordWriter
-from dfo_data_tools.datacommons.sdmx import SdmxClient
-from dfo_data_tools.indexes.statvar_members import MemberEnumerator
+from dfo_data_tools.datacommons.sdmx.client import SdmxClient
+from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
 from materialise.enrichment import EnrichmentLookup
 from materialise.frame_build import Frame
 from materialise.reshape import RollupNotSummableError, Table

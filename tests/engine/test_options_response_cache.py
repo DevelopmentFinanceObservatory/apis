@@ -19,7 +19,8 @@ import origin_catalogue.service as catalogue_service_module
 from dfo_data_tools.indexes.binding.catalogue import note_un_blocked_places, record_un_read_failure
 from dfo_data_tools.indexes.binding.read_identity import ReadIdentity
 from dfo_data_tools.indexes.binding.release import bound_release
-from dfo_data_tools.platform.generation import FakeGeneration, GenerationStamp
+from dfo_data_tools.platform.generation.fake import FakeGeneration
+from dfo_data_tools.platform.generation.stamp import GenerationStamp
 from materialise.facets import bound_variable_breadth
 from materialise.graph import Facet as MaterialiseFacet
 from materialise.graph import GraphReadError

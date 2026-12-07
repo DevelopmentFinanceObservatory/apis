@@ -56,9 +56,13 @@ from collections.abc import Callable, Coroutine, Mapping, Sequence
 from concurrent.futures import CancelledError, Executor, Future
 from dataclasses import dataclass, field
 
-from dfo_data_tools.platform.generation import (
-    UNKNOWN_GENERATION,
+from dfo_data_tools.platform.generation.protocol import (
     GenerationProvider,
+)
+from dfo_data_tools.platform.generation.provider import (
+    UNKNOWN_GENERATION,
+)
+from dfo_data_tools.platform.generation.stamp import (
     GenerationStamp,
 )
 from dfo_data_tools.platform.runtime.executor import run_in_executor_with_context

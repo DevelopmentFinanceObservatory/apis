@@ -5,9 +5,9 @@ from __future__ import annotations
 
 import pytest
 
-from code_index import CodeIndex
 from code_index.additivity import additive_across_entities, dimensionless, stat_var_five_tuples
-from dfo_data_tools.indexes.statvar_members import FiveTuple
+from code_index.query import CodeIndex
+from dfo_data_tools.indexes.statvar_members.types import FiveTuple
 from tests.code_index.support import INDEX_FIXTURE, load_index
 
 _CRS_ODA = (

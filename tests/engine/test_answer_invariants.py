@@ -55,9 +55,10 @@ import pytest
 from code_index.shared import get_index
 from datasets_api.adapter import to_materialisation_request
 from datasets_api.shape import StatVarShape
-from materialise import MaterialisationRequest, RequestedWindow, materialise_preview
 from materialise.errors import DefaultFacetUndefinedError, MaterialisationError
+from materialise.pipeline import MaterialisationRequest, materialise_preview
 from materialise.rate_tables import RateTableCache
+from materialise.window import RequestedWindow
 from search.engine.departures import spec_departure_facts
 from search.engine.region.result import RegionResult
 from search.models import IdentityBindingValue, Spec
@@ -892,7 +893,7 @@ def _datasets_read(
 
     The read builds its request from the identity alone
     (`datasets_api.adapter.to_materialisation_request`) and previews it as a mint elects
-    (`materialise.materialise_preview`). For an identity with no facet binding the request
+    (`materialise.pipeline.materialise_preview`). For an identity with no facet binding the request
     equals the one a mint makes (`_mint_request`)."""
     identity = spec.definition.identity.model_dump(mode="json", exclude_none=True)
     stat_var = spec.resolved.members[0].ref.ref

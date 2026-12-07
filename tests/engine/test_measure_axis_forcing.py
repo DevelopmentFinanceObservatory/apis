@@ -11,9 +11,10 @@ from typing import cast
 
 import search.engine.region.phase_election as phase_election_module
 import search.engine.region.phase_rank_bind as phase_rank_bind_module
-from code_index import CodeIndex, IndexStamp, StatVarRow
-from code_index.types import MeasureAxis, MeasureIndex
-from entity_resolution import Admission, EntityResolver
+from code_index.query import CodeIndex
+from code_index.types import IndexStamp, MeasureAxis, MeasureIndex, StatVarRow
+from entity_resolution.admission import Admission
+from entity_resolution.resolver import EntityResolver
 from search.engine.bind import DraftBindingKind, SlotBindingDraft
 from search.engine.clients.graph import EngineGraphClient
 from search.engine.clients.llm import SupportsLLM

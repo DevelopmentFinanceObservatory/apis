@@ -35,21 +35,23 @@ from typing import Protocol, cast
 
 import pyarrow as pa
 
-from dfo_data_tools.datacommons.sdmx import SdmxClient as MaterialiseSdmxClient
+from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.datacommons.sdmx.results import VALUE_COLUMN
-from materialise import FacetBinding, GraphReader, MaterialisationRequest, RequestedWindow
 from materialise.columnar import observed_values
 from materialise.convert import ConversionRecord
-from materialise.facets import FacetSelection, UnitRequest
+from materialise.facets import FacetBinding, FacetSelection, UnitRequest
+from materialise.graph import GraphReader
 from materialise.member_conversion import (
     apply_member_conversion,
     conversion_graph_reader,
     omit_unmapped_rows,
     plan_member_conversion,
 )
+from materialise.pipeline import MaterialisationRequest
 from materialise.rate_tables import RateTableCache
 from materialise.recipes import NonCurrencyUnitError, RateCoverageGapError, RecipeNotDeclaredError
 from materialise.series_conversion import SeriesConversion
+from materialise.window import RequestedWindow
 from search.engine.clients.sdmx import RoleTuple
 from search.engine.region.codes import (
     CURRENCY_UNMAPPED_OMITTED,

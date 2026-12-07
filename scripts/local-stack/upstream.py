@@ -22,7 +22,7 @@ from typing import cast
 
 import httpx
 
-from dfo_data_tools.datacommons.sdmx import SdmxClient
+from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from materialise.graph import Facet
 from series_coverage.schema import FacetMetadata, RoleNames
 from tests.datasets_api._graph_doubles import FakeMintGraphReader

@@ -13,9 +13,9 @@ from typing import TYPE_CHECKING
 import pyarrow as pa
 
 from code_index.types import ComponentRole, PartyRow
-from dfo_data_tools.datacommons.sdmx import EntityFilter, SdmxClient
+from dfo_data_tools.datacommons.sdmx.client import EntityFilter, SdmxClient
 from dfo_data_tools.indexes.binding.catalogue import note_un_unserved
-from dfo_data_tools.indexes.statvar_members import MemberFamily
+from dfo_data_tools.indexes.statvar_members.digest import MemberFamily
 from materialise.ceiling import DEFAULT_SYNC_CEILING_ROWS
 from materialise.codes import MaterialisationWarning
 from materialise.content_version import mint_version

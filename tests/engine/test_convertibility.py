@@ -12,7 +12,7 @@ from unittest.mock import patch
 
 import pytest
 
-from materialise import MaterialisationRequest, place_scope
+from materialise import place_scope
 from materialise.facets import (
     ElectedDataset,
     FacetBinding,
@@ -22,6 +22,7 @@ from materialise.facets import (
 )
 from materialise.graph import SubjectPage
 from materialise.group_facets import group_breadth, select_group_facets
+from materialise.pipeline import MaterialisationRequest
 from materialise.rate_tables import RateTableCache
 from materialise.recipes import CONVERSION_NODE_PROPERTIES
 from search.engine.degraded_reads import recording_degraded_reads

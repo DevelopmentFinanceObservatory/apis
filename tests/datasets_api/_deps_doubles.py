@@ -27,7 +27,7 @@ from datasets_api.operation_store import NullOperationStore
 from datasets_api.operations.task_client import FakeTaskClient
 from datasets_api.operations.task_create_pool import InlineTaskCreates
 from datasets_api.versions import NullHeadWriter
-from materialise import EnrichmentLookup
+from materialise.enrichment import EnrichmentLookup
 from materialise.rate_tables import RateTableCache
 from series_coverage.shared import get_coverage_service
 

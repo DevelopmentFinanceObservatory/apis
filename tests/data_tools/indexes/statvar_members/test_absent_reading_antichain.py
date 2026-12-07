@@ -4,9 +4,11 @@ from __future__ import annotations
 
 import inspect
 
-from dfo_data_tools.indexes.statvar_members import dominates_constraint_keys
 from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
-from dfo_data_tools.indexes.statvar_members.enumerate import enumerate_members
+from dfo_data_tools.indexes.statvar_members.enumerate import (
+    dominates_constraint_keys,
+    enumerate_members,
+)
 from dfo_data_tools.indexes.statvar_members.types import EMPTY_READINGS, FiveTuple
 from tests.data_tools.indexes.statvar_members.conftest import FakeMemberArcReader, kenya_reader
 

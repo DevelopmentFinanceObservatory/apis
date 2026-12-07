@@ -84,8 +84,7 @@ from fastapi import APIRouter, Path, Request, Response
 from dfo_data_tools.indexes.binding.catalogue import (
     current_catalogue,
 )
-from dfo_data_tools.platform import ProblemSpec
-from dfo_data_tools.platform.generation import GenerationProvider
+from dfo_data_tools.platform.generation.protocol import GenerationProvider
 from dfo_data_tools.platform.single_flight_cache import SingleFlightCache
 from dfo_data_tools.platform.web.doors import DoorContribution, path_registry_endpoints
 from dfo_data_tools.platform.web.refusal import TIMEOUT_DEFAULT
@@ -94,6 +93,7 @@ from dfo_data_tools.platform.web.static_response import (
     freeze_public_json,
     gapped_public_json,
 )
+from dfo_data_tools.platform.wire.problem import ProblemSpec
 from graph_api import routing
 from graph_api.config import GRAPH_NODE_TIMEOUT_SECONDS, GRAPH_PROVENANCE_DOC_CACHE_SIZE
 from graph_api.deps import GraphDeps, GraphDepsDep, log_queue_wait

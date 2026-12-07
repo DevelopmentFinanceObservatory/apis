@@ -8,7 +8,7 @@ import dataclasses
 import pytest
 
 import search.engine.retrieval.bound_values as bound_values_module
-from code_index import CodeIndex
+from code_index.query import CodeIndex
 from code_index.shared import get_index
 from code_index.types import StatVarRow
 from datasets_api.groupby import collapse_axes

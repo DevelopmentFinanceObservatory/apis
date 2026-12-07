@@ -41,10 +41,12 @@ import pytest
 
 from assembler.bind import bind_all
 from assembler.errors import ResourceExhausted, SchemaInvalid
-from assembler.mint import mint_component
 from assembler.mint.card_description import DescribedRevision, with_card_description
-from assembler.pipeline import get_component, render_component, write_component
+from assembler.mint.dispatch import mint_component
+from assembler.pipeline.describe_component import get_component
 from assembler.pipeline.export_component import export_component_data
+from assembler.pipeline.render import render_component
+from assembler.pipeline.write import write_component
 from assembler.ports import FrameRef, ResolvedFrame, RevisionRecord
 from assembler.reply import WriteReply
 from assembler.resolve import resolve_selectors
@@ -788,7 +790,7 @@ def test_a_card_whose_drawn_definitions_overrun_the_envelope_degrades_and_mints(
     and the largest first, the earlier of equal ones first, so short labels leave the last
     two lists defined. Long labels leave no definition and the lists then give up their
     values in the same order, leaving counts and a gap naming each list given up."""
-    from code_index import CodeIndex
+    from code_index.query import CodeIndex
     from code_index.types import StatVarRow
     from description.blocks import DRAWN_VALUES_BUDGET_BYTES
 

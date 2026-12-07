@@ -16,8 +16,8 @@ from google.genai import errors as genai_errors
 import search.engine.clients.graph_client as graph_module
 import search.engine.clients.llm as llm_module
 import skills_index.shared as skills_shared_module
-from dfo_data_tools.platform.generation import FakeGeneration
-from entity_resolution import release_shared
+from dfo_data_tools.platform.generation.fake import FakeGeneration
+from entity_resolution.shared import release_shared
 from materialise.rate_tables import RateTableCache
 from search.engine.app import create_app, search_surface
 from search.engine.assemble import build_unsupported_part

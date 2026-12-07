@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import asyncio
 
-from dfo_data_tools.platform.generation import FakeGeneration
+from dfo_data_tools.platform.generation.fake import FakeGeneration
 
 
 def _register_counting_cache(fake: FakeGeneration, *, name: str = "cache") -> list[int]:

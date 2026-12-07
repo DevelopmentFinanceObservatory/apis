@@ -28,7 +28,7 @@ import search.engine.retrieval.role_resolve as role_resolve
 import search.engine.retrieval.role_scope as role_scope
 import tests.engine.test_cited_sources as cited_sources
 import tests.engine.test_parsed_pipeline as parsed
-from dfo_data_tools.datacommons.sdmx import SdmxClient as MaterialiseSdmxClient
+from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from search.engine.clients.graph import EngineGraphClient, Facet
 from search.engine.departures import spec_departure_facts
 from search.engine.extract import DateRequest, dates_to_request

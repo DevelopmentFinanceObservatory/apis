@@ -8,7 +8,7 @@ import pytest
 from code_index.query import CodeIndex
 from code_index.shared import get_index
 from code_index.types import IndexStamp, PartyRow
-from entity_resolution import Entity
+from entity_resolution.types import Entity
 from search.engine.region.place_roles import PlaceAssignment, set_choices
 from search.engine.region.place_set import PlaceNode, PlaceSet
 from search.role_kinds import RoleKindRefused, check_role_kinds, entity_kind_of, role_kinds

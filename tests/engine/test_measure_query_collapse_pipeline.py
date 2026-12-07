@@ -14,7 +14,8 @@ import pytest
 
 from code_index.shared import get_index, get_measure_index
 from code_index.types import MeasureAxis
-from entity_resolution import Admission, EntityResolver
+from entity_resolution.admission import Admission
+from entity_resolution.resolver import EntityResolver
 from search.engine.bind import SlotBindingDraft
 from search.engine.clients.graph import EngineGraphClient
 from search.engine.clients.sdmx import EngineSdmxClient

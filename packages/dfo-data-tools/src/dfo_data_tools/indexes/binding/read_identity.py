@@ -22,7 +22,7 @@ from typing import TYPE_CHECKING, Protocol
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
 
 if TYPE_CHECKING:
-    from dfo_data_tools.platform.generation import GenerationStamp
+    from dfo_data_tools.platform.generation.stamp import GenerationStamp
 
 
 class StampedReader(Protocol):

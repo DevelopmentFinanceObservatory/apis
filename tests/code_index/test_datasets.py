@@ -17,11 +17,14 @@ import json
 
 import pytest
 
-from code_index import CodeIndex, DatasetDeclaration, IndexFormatError, IndexStamp, parse_index
-from code_index.query import row_five_tuple
+from code_index.loader import parse_index
+from code_index.query import CodeIndex, row_five_tuple
 from code_index.types import (
     BroadReading,
+    DatasetDeclaration,
     ImpliedValue,
+    IndexFormatError,
+    IndexStamp,
     NotedWord,
     PartlyStatedValue,
     PartyWord,

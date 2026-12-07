@@ -8,7 +8,9 @@ import pytest
 
 from assembler.errors import DraftNotFound, EditConflict, ReleaseMismatch, RevisionNotFound
 from assembler.frame_view import compute_structural_view
-from assembler.pipeline import get_component, get_frame_view, write_component
+from assembler.pipeline.describe_component import get_component
+from assembler.pipeline.describe_frame import get_frame_view
+from assembler.pipeline.write import write_component
 from assembler.ports import FrameRef, ResolvedFrame
 from assembler.reply import (
     SERIES_COORDINATES_INCONSISTENT_MARKER,

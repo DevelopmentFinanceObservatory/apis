@@ -14,7 +14,7 @@ import pytest
 from fastapi.responses import JSONResponse
 from fastapi.testclient import TestClient
 
-from dfo_data_tools.datacommons.graph import GraphClient
+from dfo_data_tools.datacommons.graph.client import GraphClient
 from dfo_data_tools.datacommons.graph.read_tally import UNPHASED, ReadTally
 from dfo_data_tools.platform.runtime.build import build_commit
 from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline

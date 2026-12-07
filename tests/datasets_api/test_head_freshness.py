@@ -47,18 +47,20 @@ from datasets_api.mint_models import MintOptions
 from datasets_api.operation_store import LiveOperationStore
 from datasets_api.operations.task_client import FakeTaskClient
 from datasets_api.version_store import LiveHeadStore, LiveVersionRecordWriter
-from dfo_data_tools.datacommons.graph import GraphClient
-from dfo_data_tools.datacommons.sdmx import SdmxClient
+from dfo_data_tools.datacommons.graph.client import GraphClient
+from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue, current_catalogue
 from dfo_data_tools.indexes.binding.release import bound_release, current_release
-from dfo_data_tools.indexes.statvar_members import MemberEnumerator, MemberFamily
-from dfo_data_tools.platform.generation import FakeGeneration
+from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
+from dfo_data_tools.indexes.statvar_members.digest import MemberFamily
+from dfo_data_tools.platform.generation.fake import FakeGeneration
 from dfo_data_tools.platform.telemetry.timings import PhaseTimings, collecting
 from graph_release.format import PartRef
 from graph_release.service import Release
 from graph_release.views import CODE_INDEX_PART, DECLARATIONS_PART
-from materialise import EnrichmentLookup, MaterialisationRequest
 from materialise.content_version import recipe_dependency_fingerprint
+from materialise.enrichment import EnrichmentLookup
+from materialise.pipeline import MaterialisationRequest
 from materialise.rate_tables import RateTableCache
 from materialise.recipe_bodies import RECIPE_BODIES
 from materialise.window import RequestedWindow

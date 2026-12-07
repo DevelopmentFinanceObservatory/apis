@@ -16,7 +16,7 @@ from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass
 from typing import Any, Final, Literal, cast
 
-import dfo_data_tools.datacommons.graph as dc_graph
+import dfo_data_tools.datacommons.graph.errors
 from code_index.members import FamilyQuery
 from code_index.shared import get_index
 from code_index.types import NationalCurrency, UnitPin
@@ -2117,9 +2117,13 @@ async def _await_alternates_presence(
     failure leaves them unevaluated and the elected answer stands."""
     try:
         merge_presence(state, await asyncio.wrap_future(read))
-    except (TimeoutError, dc_graph.GraphDeadlineExceededError):
+    except (TimeoutError, dfo_data_tools.datacommons.graph.errors.GraphDeadlineExceededError):
         return "timed_out"
-    except (GraphInfraError, dc_graph.GraphReadError, dc_graph.GraphCapExceededError):
+    except (
+        GraphInfraError,
+        dfo_data_tools.datacommons.graph.errors.GraphReadError,
+        dfo_data_tools.datacommons.graph.errors.GraphCapExceededError,
+    ):
         return "upstream_error"
     return None
 

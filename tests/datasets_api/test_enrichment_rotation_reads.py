@@ -15,7 +15,7 @@ from typing import override
 import pytest
 
 from artifact_store import LiveArtifactInventory, Tier
-from code_index import CodeIndex
+from code_index.query import CodeIndex
 from datasets_api import current
 from datasets_api.render import current_enrichment_locations
 from datasets_api.version_store import LiveHeadStore, LiveVersionRecordWriter

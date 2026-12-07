@@ -12,7 +12,7 @@ from typing import Any
 import httpx
 import pytest
 
-from code_index import CodeIndex
+from code_index.query import CodeIndex
 from datasets_api import analysis_roots
 from datasets_api.config import DatasetsBuildSettings
 from dfo_analysis_engine.engine import filter as engine_filter

@@ -11,7 +11,6 @@ import httpx
 import pytest
 
 import materialise.enrichment as enrichment_module
-from code_index import CodeIndex, DatasetDeclaration, IndexStamp
 from code_index.composites import provenance_datasets
 from code_index.declarations import (
     COMPOSITES,
@@ -20,10 +19,11 @@ from code_index.declarations import (
     DAC2A_BILATERAL,
     DAC2A_INCLUSIVE,
 )
+from code_index.query import CodeIndex
 from code_index.shared import get_index
-from code_index.types import PartyRow, WholeMarker
+from code_index.types import DatasetDeclaration, IndexStamp, PartyRow, WholeMarker
 from datasets_api.render import _RenderReads
-from dfo_data_tools.datacommons.graph import GraphClient
+from dfo_data_tools.datacommons.graph.client import GraphClient
 from dfo_data_tools.indexes.binding.release import bound_release, current_release
 from dfo_data_tools.platform.generation.config import (
     GRAPH_CACHE_MAX_AGE_SECONDS,

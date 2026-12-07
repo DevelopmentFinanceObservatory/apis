@@ -10,10 +10,9 @@ from fastapi.testclient import TestClient
 
 import search.engine.region.promote_reread as promote_reread_module
 import search.engine.retrieval.bound_values as bound_values_module
-from code_index import CodeIndex, DatasetDeclaration
-from code_index.query import row_five_tuple
+from code_index.query import CodeIndex, row_five_tuple
 from code_index.shared import get_index
-from code_index.types import StatVarRow
+from code_index.types import DatasetDeclaration, StatVarRow
 from search.engine.bind import SlotBindingDraft
 from search.engine.clients.graph import Facet
 from search.engine.region.grounding import _suggest_nearest_real

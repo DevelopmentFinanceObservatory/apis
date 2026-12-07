@@ -36,7 +36,8 @@ from types import SimpleNamespace
 from typing import Any, cast
 
 from code_index.shared import get_index
-from entity_resolution import Admission, EntityResolver
+from entity_resolution.admission import Admission
+from entity_resolution.resolver import EntityResolver
 from search.engine.bind import (
     SlotBindingDraft,
     _UniversalBindOutput,

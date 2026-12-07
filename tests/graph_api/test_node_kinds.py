@@ -6,9 +6,9 @@ from typing import get_args
 
 import pytest
 
-from code_index import CodeIndex, IndexStamp
+from code_index.query import CodeIndex
 from code_index.shared import get_index
-from code_index.types import PartyRow, RoleAxis, WholeMarker
+from code_index.types import IndexStamp, PartyRow, RoleAxis, WholeMarker
 from entity_resolution.membership import (
     COUNTRY_CLASS,
     Authority,

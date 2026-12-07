@@ -76,7 +76,7 @@ These operations require network connectivity or active client sessions to upstr
 
 ## Cache Freshness Against a Graph Change
 
-`entity_resolution.EntityResolver` and `entity_resolution.Admission` (the `resolve` extra) are two of the caches keyed on a `graph_generation.GenerationStamp`. Each takes a `generation: graph_generation.GenerationProvider = graph_generation.UNKNOWN_GENERATION` keyword, captures a `GenerationStamp` once per `resolve()`/`admits()` call, and keys its own cache entries on that stamp: `EntityResolver` for confirmed resolutions, `Admission` for a role property's `rangeIncludes` set and a class's `subClassOf` parents. An uninjected instance keys and expires every entry under the "unknown" stamp.
+`entity_resolution.resolver.EntityResolver` and `entity_resolution.admission.Admission` (the `resolve` extra) are two of the caches keyed on a `graph_generation.GenerationStamp`. Each takes a `generation: graph_generation.GenerationProvider = graph_generation.UNKNOWN_GENERATION` keyword, captures a `GenerationStamp` once per `resolve()`/`admits()` call, and keys its own cache entries on that stamp: `EntityResolver` for confirmed resolutions, `Admission` for a role property's `rangeIncludes` set and a class's `subClassOf` parents. An uninjected instance keys and expires every entry under the "unknown" stamp.
 
 The example below materialises one frame through `dc_sdmx`, `dc_graph`, and `materialise`, which all need the `sdmx` extra.
 

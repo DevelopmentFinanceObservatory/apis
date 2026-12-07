@@ -216,9 +216,8 @@ from datasets_api.warnings import (
     reporters_combined_message,
     reporters_summed_message,
 )
-from dfo_data_tools.datacommons.graph import GraphReadError
-from dfo_data_tools.indexes.statvar_members import FiveTuple
-from dfo_data_tools.platform import Alternative
+from dfo_data_tools.datacommons.graph.errors import GraphReadError
+from dfo_data_tools.indexes.statvar_members.types import FiveTuple
 from dfo_data_tools.platform.runtime.config import PublicSiteSettings
 from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
 from dfo_data_tools.platform.vocabulary.columns import (
@@ -226,6 +225,7 @@ from dfo_data_tools.platform.vocabulary.columns import (
     REPORTING_ORGANISATION_COLUMN,
 )
 from dfo_data_tools.platform.wire.named import named_capped
+from dfo_data_tools.platform.wire.problem import Alternative
 from dfo_data_tools.platform.wire.validation import pointer_segment
 from materialise.bundle import (
     ArtifactEntry as BundleArtifactEntry,
@@ -1531,7 +1531,7 @@ def _reshape_select_pivot_enrich(
         raise
     warnings.extend(more_warnings)
     # `reshape.Table` satisfies `formats.Table` structurally (the same
-    # `.columns`/`.rows` shape `Frame`/`materialise.ConcatenatedFrameChunks`
+    # `.columns`/`.rows` shape `Frame`/`materialise.pipeline.ConcatenatedFrameChunks`
     # both do) but not per strict Protocol variance, since `formats.Table`
     # declares its members as plain (writable) attributes rather than
     # read-only properties, hence the `cast(Table, ...)` below.

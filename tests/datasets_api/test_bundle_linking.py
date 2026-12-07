@@ -37,9 +37,10 @@ from datasets_api.versions import (
     VersionWrite,
     WrittenVersion,
 )
-from dfo_data_tools.datacommons.graph import GraphReadError
-from materialise import EnrichmentLookup, provenance_doc
+from dfo_data_tools.datacommons.graph.errors import GraphReadError
+from materialise import provenance_doc
 from materialise.enrichment import _PROPERTIES as _LABEL_PROPERTIES
+from materialise.enrichment import EnrichmentLookup
 from materialise.provenance_doc import SourceDocumentNotFound
 
 from . import test_serve_groupby_collapse as groupby_fixture

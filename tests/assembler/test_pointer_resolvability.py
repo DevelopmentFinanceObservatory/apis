@@ -18,8 +18,8 @@ import pytest
 
 from assembler.errors import BindingInvalid, ConstraintViolation, ResourceExhausted, SchemaInvalid
 from assembler.fakes import FakeFrameStore, FakeReleaseRegistry, FakeRevisionStore
-from assembler.pipeline import write_component
 from assembler.pipeline.candidate import _translate_pointer
+from assembler.pipeline.write import write_component
 from assembler.ports import FrameRef
 from assembler.testing import build_resolved_frame, malaria_ethiopia_resolved_frame
 

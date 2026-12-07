@@ -2,7 +2,7 @@
 
 import pytest
 
-from dfo_data_tools.datacommons.graph import ArcTarget, GraphClient, InArcs, InArcSubject
+from dfo_data_tools.datacommons.graph.client import ArcTarget, GraphClient, InArcs, InArcSubject
 from dfo_data_tools.datacommons.graph.errors import GraphReadError
 
 _PROPS = ["subClassOf", "rangeIncludes"]

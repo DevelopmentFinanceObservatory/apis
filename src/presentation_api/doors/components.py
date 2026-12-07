@@ -1,5 +1,5 @@
 """The components door adapts create, revise, and read requests to
-`assembler.pipeline.write_component` and `get_component`. It validates component IDs, then maps
+`assembler.pipeline.write.write_component` and `get_component`. It validates component IDs, then maps
 pipeline refusals to HTTP. The `cmp_` id grants read to any caller. Revising a component needs
 the write token its create returned, sent as `x-dfo-write-token`, and a create into an existing
 composition needs that composition's token in the same header. A create may include its `cmw_`
@@ -67,7 +67,8 @@ from assembler.errors import (
     SchemaInvalid,
     WriteRefused,
 )
-from assembler.pipeline import bare_frame_ref, get_component, write_component
+from assembler.pipeline.describe_component import get_component
+from assembler.pipeline.write import bare_frame_ref, write_component
 from assembler.ports import (
     FrameRef,
     FrameStore,
@@ -95,7 +96,6 @@ from datasets_api.principals import Grant, Principals
 from datasets_api.recipe_store import RecipeReader
 from datasets_api.shutdown import ShutdownBudget
 from datasets_api.store_errors import DatasetsStoreUnavailable
-from dfo_data_tools.platform import Alternative, ProblemSpec, refused
 from dfo_data_tools.platform.runtime.config import CallerSettings, PublicSiteSettings
 from dfo_data_tools.platform.web.doors import DoorContribution, combine_classifiers
 from dfo_data_tools.platform.wire.caller import (
@@ -104,6 +104,7 @@ from dfo_data_tools.platform.wire.caller import (
     CallerUnresolved,
     resolve_caller,
 )
+from dfo_data_tools.platform.wire.problem import Alternative, ProblemSpec, refused
 from dfo_data_tools.platform.wire.store_errors import store_failure_is_permanent
 from presentation_api.codes import retryable_for
 from presentation_api.config import (

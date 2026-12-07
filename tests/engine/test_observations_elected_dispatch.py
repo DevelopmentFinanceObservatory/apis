@@ -13,9 +13,9 @@ import httpx
 import pytest
 
 import search.engine.region.observations.fetch as region_fetch
-from dfo_data_tools.datacommons.sdmx import SdmxClient as MaterialiseSdmxClient
-from materialise import MaterialisationRequest
+from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from materialise.facets import FacetSelection
+from materialise.pipeline import MaterialisationRequest
 from materialise.rate_tables import RateTableCache
 from materialise.recipe_bodies import RECIPE_BODIES
 from search.engine.concurrency import scoped_concurrency

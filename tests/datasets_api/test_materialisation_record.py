@@ -27,9 +27,10 @@ from datasets_api.mint_models import MintOptions, Scope
 from datasets_api.shape import resolve_shape
 from datasets_api.store_errors import DatasetsStoreUnavailable
 from datasets_api.version_store import LiveHeadStore, LiveVersionRecordWriter
-from dfo_data_tools.datacommons.sdmx import SdmxClient
-from dfo_data_tools.indexes.statvar_members import MemberEnumerator
-from materialise import EnrichmentLookup, MaterialisationRequest
+from dfo_data_tools.datacommons.sdmx.client import SdmxClient
+from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
+from materialise.enrichment import EnrichmentLookup
+from materialise.pipeline import MaterialisationRequest
 from materialise.rate_tables import RateTableCache
 from materialise.trace import UNKNOWN_FAMILY
 from spec_registry import LiveSpecRegistry

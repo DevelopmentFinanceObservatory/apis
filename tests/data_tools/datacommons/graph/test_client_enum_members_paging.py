@@ -3,7 +3,8 @@ The fake graph models `->*` range lookup followed by paged `<-typeOf` reads."""
 
 import pytest
 
-from dfo_data_tools.datacommons.graph import GraphClient, GraphNotAdvancingError, GraphReadError
+from dfo_data_tools.datacommons.graph.client import GraphClient
+from dfo_data_tools.datacommons.graph.errors import GraphNotAdvancingError, GraphReadError
 
 _PAGE_SIZE = 500
 

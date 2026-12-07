@@ -127,7 +127,8 @@ def _family_shape(shape_id: str, *, score: float | None) -> ShapeDraft:
 
 
 def _family_index():
-    from code_index import CodeIndex, IndexStamp, StatVarRow
+    from code_index.query import CodeIndex
+    from code_index.types import IndexStamp, StatVarRow
 
     def row(dcid: str, qualifier: str) -> StatVarRow:
         return StatVarRow(

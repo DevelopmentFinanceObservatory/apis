@@ -15,7 +15,8 @@ import search.engine.schema as schema_module
 from code_index.declarations import DATASETS
 from code_index.shared import get_index
 from code_index.types import DatasetDeclaration
-from entity_resolution import EntityResolver, NotFound
+from entity_resolution.resolver import EntityResolver
+from entity_resolution.types import NotFound
 from materialise.errors import UpstreamVersionChangedError
 from materialise.rate_tables import RateTableInvalidError
 from origin_catalogue.catalogue import ProvenanceRow, SourceRef

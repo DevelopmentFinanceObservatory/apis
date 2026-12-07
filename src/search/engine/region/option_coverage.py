@@ -23,10 +23,14 @@ from code_index.members import (
 )
 from code_index.shared import get_index
 from dfo_data_tools.indexes.binding.catalogue import recording_un_blocked_places, unit_lifted_reads
-from dfo_data_tools.indexes.statvar_members import covers_role_keys
-from materialise import GraphReader, facet_axis_value
+from dfo_data_tools.indexes.statvar_members.enumerate import covers_role_keys
 from materialise.enrichment import read_party_kinds
-from materialise.facets import currency_native_matches, role_bearing_facet_candidates_of
+from materialise.facets import (
+    currency_native_matches,
+    facet_axis_value,
+    role_bearing_facet_candidates_of,
+)
+from materialise.graph import GraphReader
 from search.engine.bind import SlotBindingDraft
 from search.engine.clients.graph import EngineGraphClient, Facet
 from search.engine.clients.sdmx import EngineSdmxClient
@@ -286,7 +290,7 @@ class RoleServedFilter:
     (`CoverageIndex.served_extent`). It is served when the coverage index has a row of it
     at the answer's bound roles with a point inside `years` in a facet its elected dataset
     publishes, the rows the role paths elect a facet from
-    (`materialise.role_bearing_facets`). Use the union of years across those facets. For
+    (`materialise.facets.role_bearing_facets`). Use the union of years across those facets. For
     `latest`, count groups with data in the shared year elected over all members' rows
     (`CoverageIndex.elected_family_year`, `CoverageIndex.series_years`). `probe_entities` maps each
     declared role name to its bound entities (`coverage_probe_role_entities`). A role it
@@ -1344,7 +1348,7 @@ def _observed_facets(
     `facet_refusals.facet_refusal` judges unwindowed. Include a facet in the window if it
     has a point under `years`, and count the points every plan
     election weighs it by (`read_plan.points_in_years`).
-    Role-bearing statistical variables read `materialise.role_bearing_facets` over the coverage index
+    Role-bearing statistical variables read `materialise.facets.role_bearing_facets` over the coverage index
     instead: the bound roles' rows within `years`, with a role the map omits left open, the
     rows the role paths' refusals judge, each containing the points served under `years`
     (`read_plan.opt_in`): with no opt-in, none of a source's partial period and none of a
@@ -1436,7 +1440,7 @@ def _facet_options(
     including it that honours those other pins has an observation inside `years`: binding a
     value with no point in the window returns `no_data` with reason `no_observations`. A
     value only some statistical variables include is withheld, since its pin is refused. The value
-    replaces the existing pin on its axis, so a pinned axis lists its alternatives. Values come from `materialise.facet_axis_value`, the rule a pinned ref
+    replaces the existing pin on its axis, so a pinned axis lists its alternatives. Values come from `materialise.facets.facet_axis_value`, the rule a pinned ref
     matches. On a `NULL_REF_FACET_AXES` axis, facets that declare no value form one more
     option, with no `ref`, which a null identity ref pins. It is listed only beside a
     declared value, so an axis no facet declares stays omitted. Rank by summed in-window

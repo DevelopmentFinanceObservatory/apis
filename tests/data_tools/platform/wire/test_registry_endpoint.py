@@ -9,12 +9,11 @@ import pytest
 from fastapi import APIRouter, Request
 from fastapi.testclient import TestClient
 
-from dfo_data_tools.platform import ProblemSpec, refused
 from dfo_data_tools.platform.web.app import Surface, SurfaceConfigurationError, create_app
 from dfo_data_tools.platform.web.doors import path_registry_endpoints
 from dfo_data_tools.platform.wire import codes
 from dfo_data_tools.platform.wire.codes import bound_registry_endpoint, registered_status
-from dfo_data_tools.platform.wire.problem import Refusal, classify_refusal
+from dfo_data_tools.platform.wire.problem import ProblemSpec, Refusal, classify_refusal, refused
 
 _CODE = "facet_binding_unsupported"
 # A code the registry gives two statuses, one per endpoint.

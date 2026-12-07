@@ -19,7 +19,7 @@ import pytest
 from httpx import Response
 
 from artifact_store import Tier
-from code_index import CodeIndex
+from code_index.query import CodeIndex
 from code_index.shared import get_index
 from dataset_store.snapshot import ArtifactNotFound, Revocation, SnapshotRevoked, StoredVersion
 from datasets_api.codes_snapshot import ObservationsUnavailable

@@ -24,7 +24,6 @@ from dfo_frame_grammar import (
 from code_index.composites import DECLARED_COMPOSITES
 from code_index.declarations import COMPOSITES, CRS_INCLUSIVE
 from code_index.types import ComponentRecipe, ComponentRole, CompositeDeclaration
-from materialise import MaterialisationRequest, MaterialisationResult
 from materialise import composite as composite_module
 from materialise.composite import (
     ComponentResult,
@@ -38,6 +37,7 @@ from materialise.enrichment import EnrichmentLookup
 from materialise.errors import MaterialisationUsageError, ZeroRowUnitError
 from materialise.finish import _coverage_below_scope_warning
 from materialise.frame_build import build_frame
+from materialise.pipeline import MaterialisationRequest, MaterialisationResult
 from materialise.profile import (
     MeasuredProfile,
     compute_output_profile,

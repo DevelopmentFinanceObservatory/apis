@@ -18,10 +18,9 @@ from code_index.composites import declared_composite_digest
 from code_index.declarations import COMPOSITES, CRS_INCLUSIVE, DAC2A_BILATERAL
 from code_index.loader import parse_index
 from code_index.scope_conventions import destination_side
-from dfo_data_tools.datacommons.sdmx import SdmxClient
+from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
 from dfo_data_tools.indexes.binding.release import current_release
-from materialise import MaterialisationRequest, materialise_group
 from materialise.content_version import recipe_dependency_fingerprint
 from materialise.convert import ConversionRecord
 from materialise.dependencies import (
@@ -44,6 +43,7 @@ from materialise.facets import (
     probe_collection_facets,
 )
 from materialise.graph import Facet
+from materialise.pipeline import MaterialisationRequest, materialise_group
 from materialise.recipe_bodies import RECIPE_BODIES
 from materialise.window import LatestYear, RequestedWindow, election_window
 from origin_catalogue.origins import BASE, DFO, UN_SYSTEM, DataCommons

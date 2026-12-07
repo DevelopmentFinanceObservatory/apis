@@ -7,7 +7,7 @@ never splits these small fixtures.
 from __future__ import annotations
 
 import materialise.generation as generation_module
-from materialise import materialise_group
+from materialise.pipeline import materialise_group
 from tests.materialise._group_support import (
     _BARE_A,
     _BARE_B,

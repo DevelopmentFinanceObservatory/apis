@@ -36,7 +36,7 @@ from datasets_api.render import artifact_rendering
 from datasets_api.serve import WorkDeadlinePassed
 from datasets_api.version_store import enriched_rendering_key
 from datasets_api.versions import HeadFence, HeadFenceLost, SubjectHead
-from dfo_data_tools.indexes.statvar_members import MemberFamily
+from dfo_data_tools.indexes.statvar_members.digest import MemberFamily
 from materialise.errors import VariableBreadthUnreadError
 from materialise.facets import read_variable_breadths
 from materialise.trace import UNKNOWN_FAMILY, RecordedFamily, StatedFamily

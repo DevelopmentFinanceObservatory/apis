@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import pytest
 
-from dfo_data_tools.datacommons.graph import Facet
+from dfo_data_tools.datacommons.graph.client import Facet
 from materialise.errors import DatasetDisagreementError
 from materialise.facets import ElectedDataset
 from search.engine.retrieval.elected_dataset import check_elected_datasets, published

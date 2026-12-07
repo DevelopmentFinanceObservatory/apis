@@ -16,9 +16,9 @@ import pytest
 from code_index.members import DatasetFamily
 from code_index.shared import get_index
 from code_index.types import DatasetDeclaration, StatVarRow
-from materialise import MaterialisationRequest, materialise_preview
 from materialise.errors import MaterialisationError
 from materialise.facets import ElectedDataset, FacetBinding
+from materialise.pipeline import MaterialisationRequest, materialise_preview
 from materialise.rate_tables import RateTableCache
 from materialise.window import RequestedWindow
 from search.engine import source_scope, spec_build

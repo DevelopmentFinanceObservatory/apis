@@ -9,7 +9,8 @@ from __future__ import annotations
 
 import pytest
 
-from assembler.pipeline import get_component, write_component
+from assembler.pipeline.describe_component import get_component
+from assembler.pipeline.write import write_component
 from tests.assembler._pipeline_support import _bar_chart_intent, _malaria_intent, _stat_card_intent
 
 

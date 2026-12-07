@@ -13,7 +13,7 @@ from search.engine.binders import Binder
 from search.engine.clients.llm import SupportsLLM
 from search.engine.studio_router import StudioRouting
 from series_coverage.shared import CoverageSnapshot
-from skills_index import SkillsIndex
+from skills_index.types import SkillsIndex
 
 
 @dataclass(frozen=True)

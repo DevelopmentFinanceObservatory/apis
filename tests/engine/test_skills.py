@@ -35,8 +35,8 @@ from search.models import (
     StatVarSlotValue,
     TimeWindow,
 )
-from skills_index import SkillEntry, SkillFrontMatter, SkillMatch, SkillReach, SkillsIndex
 from skills_index.manifest import build_manifest, content_version
+from skills_index.types import SkillEntry, SkillFrontMatter, SkillMatch, SkillReach, SkillsIndex
 from tests.engine._builders import (
     binding_set_slot,
     gref,

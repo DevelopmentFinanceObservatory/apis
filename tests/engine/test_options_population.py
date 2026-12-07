@@ -11,14 +11,12 @@ import pytest
 from code_index.query import CodeIndex
 from code_index.shared import get_index
 from code_index.types import IndexStamp, StatVarRow
-from dfo_data_tools.indexes.statvar_members import (
-    DEFAULT_MEMBER_CAP,
-    MemberGroup,
-    MemberReadDeadline,
-)
 from dfo_data_tools.indexes.statvar_members.enumerate import (
+    DEFAULT_MEMBER_CAP,
     DegenerateObservationProperties,
     Member,
+    MemberGroup,
+    MemberReadDeadline,
     MultiValuedConstraint,
     NotAStatisticalVariable,
 )

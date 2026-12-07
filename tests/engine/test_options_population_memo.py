@@ -12,8 +12,9 @@ import pytest
 
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
 from dfo_data_tools.indexes.binding.release import bound_release, current_release
-from dfo_data_tools.indexes.statvar_members import MemberEnumerator
-from dfo_data_tools.platform.generation import FakeGeneration, GenerationStamp
+from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
+from dfo_data_tools.platform.generation.fake import FakeGeneration
+from dfo_data_tools.platform.generation.stamp import GenerationStamp
 from dfo_data_tools.platform.publication.jobs import Ingestion
 from origin_catalogue.arc_tables import WalkPages
 from origin_catalogue.catalogue import CatalogueSnapshot

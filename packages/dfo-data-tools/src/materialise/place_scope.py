@@ -124,18 +124,21 @@ from typing import Final, NamedTuple, Protocol
 
 from cachetools import TLRUCache
 
-from dfo_data_tools.datacommons.graph import GraphDeadlineExceededError, GraphReadError
-from dfo_data_tools.datacommons.sdmx import (
-    ClaimRefusedError,
+from dfo_data_tools.datacommons.graph.errors import GraphDeadlineExceededError, GraphReadError
+from dfo_data_tools.datacommons.sdmx.client import (
     EntityFilter,
-    GetClaim,
+)
+from dfo_data_tools.datacommons.sdmx.errors import (
     SdmxCapExceededError,
     SdmxClientError,
+)
+from dfo_data_tools.datacommons.sdmx.slots import (
+    ClaimRefusedError,
+    GetClaim,
     claiming,
 )
 from dfo_data_tools.indexes.binding.catalogue import current_source_scope, unit_lifted_reads
-from dfo_data_tools.platform.generation import GenerationStamp
-from dfo_data_tools.platform.generation.stamp import ttu_from_stamp_key
+from dfo_data_tools.platform.generation.stamp import GenerationStamp, ttu_from_stamp_key
 from dfo_data_tools.platform.runtime.request_deadline import detached_context
 from materialise.errors import MaterialisationUsageError
 from origin_catalogue.graph import is_un_dcid

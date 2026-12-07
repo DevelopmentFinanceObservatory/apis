@@ -3,7 +3,8 @@
 import httpx
 import pytest
 
-from dfo_data_tools.datacommons.graph import GraphCapExceededError, GraphClient, GraphReadError
+from dfo_data_tools.datacommons.graph.client import GraphClient
+from dfo_data_tools.datacommons.graph.errors import GraphCapExceededError, GraphReadError
 
 # ---------------------------------------------------------------------------
 # entities_with_data

@@ -48,7 +48,7 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Final, Protocol, TypedDict
 
-from dfo_data_tools.datacommons.graph import GraphClient, SubjectPage
+from dfo_data_tools.datacommons.graph.client import GraphClient, SubjectPage
 from dfo_data_tools.datacommons.graph.errors import GraphCapExceededError, GraphReadError
 from graph_release import declarations as declarations_module
 from graph_release import dfo as dfo_module

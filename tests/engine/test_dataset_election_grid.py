@@ -69,9 +69,12 @@ from code_index.types import (
 )
 from datasets_api.adapter import resolve_definition_members
 from datasets_api.codes_materialise import RoleSignatureIncompatible
-from dfo_data_tools.indexes.statvar_members import FiveTuple, MemberEnumerator, member_digest
+from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
+from dfo_data_tools.indexes.statvar_members.digest import member_digest
+from dfo_data_tools.indexes.statvar_members.types import FiveTuple
 from dfo_data_tools.platform.vocabulary.roles import RoleAxis
-from entity_resolution import Admission, EntityResolver
+from entity_resolution.admission import Admission
+from entity_resolution.resolver import EntityResolver
 from materialise.facets import ElectedDataset
 from search.engine.bind import (
     SlotBindingDraft,

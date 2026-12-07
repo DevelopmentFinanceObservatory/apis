@@ -88,7 +88,7 @@ from pydantic import Field
 from pydantic_settings import SettingsConfigDict
 
 from code_index.shared import get_index
-from dfo_data_tools.datacommons.graph import GraphReadError
+from dfo_data_tools.datacommons.graph.errors import GraphReadError
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
 from dfo_data_tools.indexes.binding.release import (
     URI_ENV_VAR,
@@ -686,7 +686,8 @@ def _live_engine() -> Generator[tuple[Resolve, PlaceNames]]:
     """The live engine's buffered resolve with one set of clients for the
     run, and the graph's place names. Closes the clients on exit."""
     # The engine's imports are heavy and only a live run needs them.
-    from entity_resolution import EntityResolver, acquire_shared, release_shared
+    from entity_resolution.resolver import EntityResolver
+    from entity_resolution.shared import acquire_shared, release_shared
     from materialise.rate_tables import RateTableCache
     from search.engine import resolve_async
     from search.engine.clients.graph_client import LiveGraphClient

@@ -13,7 +13,6 @@ import httpx
 import pytest
 
 import dfo_data_tools.datacommons.sdmx.client
-from dfo_data_tools.datacommons.sdmx import SdmxHttpError
 from dfo_data_tools.datacommons.sdmx.client import (
     _HEDGE_LOSER_CAP,
     _HEDGE_SLOTS,
@@ -23,6 +22,7 @@ from dfo_data_tools.datacommons.sdmx.client import (
     _race,
     _ReadStoppedError,
 )
+from dfo_data_tools.datacommons.sdmx.errors import SdmxHttpError
 from dfo_data_tools.platform.telemetry.timings import PhaseTimings, collecting
 
 _BASE_URL = "https://datacommons.one.org/core/api"

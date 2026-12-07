@@ -193,19 +193,18 @@ from typing import Annotated, NamedTuple
 
 from fastapi import APIRouter, Body, Path, Request, Response
 
-from code_index import CodeIndex
+from code_index.query import CodeIndex
 from code_index.shared import get_index
-from dfo_data_tools.datacommons.graph import GraphCapExceededError, GraphNotAdvancingError
+from dfo_data_tools.datacommons.graph.errors import GraphCapExceededError, GraphNotAdvancingError
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
 from dfo_data_tools.indexes.binding.release import served_content_key
-from dfo_data_tools.platform import ProblemSpec
-from dfo_data_tools.platform.generation import GenerationProvider, GenerationStamp
-from dfo_data_tools.platform.generation.stamp import UNKNOWN_KEY
+from dfo_data_tools.platform.generation.protocol import GenerationProvider
+from dfo_data_tools.platform.generation.stamp import UNKNOWN_KEY, GenerationStamp
 from dfo_data_tools.platform.single_flight_cache import SingleFlightCache, WaitTimeout
 from dfo_data_tools.platform.web.doors import DoorContribution, path_registry_endpoints
 from dfo_data_tools.platform.web.refusal import SERVER_ERROR_FALLBACK_CODE, TIMEOUT_DEFAULT
 from dfo_data_tools.platform.web.static_response import FrozenJSON, freeze_public_json
-from dfo_data_tools.platform.wire.problem import Cause
+from dfo_data_tools.platform.wire.problem import Cause, ProblemSpec
 from graph_api.config import (
     GRAPH_NODE_TIMEOUT_SECONDS,
     GRAPH_SCHEMA_CHECK_CONCURRENCY,
