@@ -1306,13 +1306,13 @@ def test_node_arcs_many_deadline_none_behaves_exactly_as_before(monkeypatch: pyt
     transport, _ = _replay(body)
     reader = _reader(transport)
     calls: list[dict] = []
-    original_post = reader._client.post
+    original_post = reader._transport._client.post
 
     def spy(*args, **kwargs):
         calls.append(kwargs)
         return original_post(*args, **kwargs)
 
-    monkeypatch.setattr(reader._client, "post", spy)
+    monkeypatch.setattr(reader._transport._client, "post", spy)
 
     reader.node_arcs_many(["country/KEN"], properties=("typeOf",))
 
@@ -2327,13 +2327,13 @@ def test_node_subjects_deadline_none_behaves_exactly_as_before(monkeypatch: pyte
     transport, _ = _replay(body)
     reader = _reader(transport)
     calls: list[dict] = []
-    original_post = reader._client.post
+    original_post = reader._transport._client.post
 
     def spy(*args, **kwargs):
         calls.append(kwargs)
         return original_post(*args, **kwargs)
 
-    monkeypatch.setattr(reader._client, "post", spy)
+    monkeypatch.setattr(reader._transport._client, "post", spy)
 
     reader.node_subjects("lifeExpectancy", property="measuredProperty", max_results=10)
 

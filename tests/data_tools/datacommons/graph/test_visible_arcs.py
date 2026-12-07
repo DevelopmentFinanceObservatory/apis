@@ -15,6 +15,7 @@ import pytest
 
 from dfo_data_tools.datacommons.graph.client import (
     GraphClient,
+    GraphTransport,
     parse_arcs,
 )
 from dfo_data_tools.datacommons.graph.visible_arcs import (
@@ -50,7 +51,7 @@ def _mixer_arcs(recorded: dict, monkeypatch: pytest.MonkeyPatch) -> set[Arc]:
         assert payload["property"] == "->*"
         return recorded["mixer_response"]
 
-    monkeypatch.setattr(GraphClient, "post", fake_post)
+    monkeypatch.setattr(GraphTransport, "post", fake_post)
     client = GraphClient(base_url="http://fake/core/api")
     arcs = client.node_arcs_batch(recorded["variables"])
     return {

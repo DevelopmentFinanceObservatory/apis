@@ -13,7 +13,7 @@ import logging
 
 import pytest
 
-from dfo_data_tools.datacommons.graph.client import GraphClient
+from dfo_data_tools.datacommons.graph.client import GraphClient, GraphTransport
 from dfo_data_tools.materialise.facets import selection as facets_selection
 from dfo_data_tools.materialise.facets.candidates import (
     DEPLOYMENT_FACET_POLICY,
@@ -61,7 +61,7 @@ def _graph(monkeypatch: pytest.MonkeyPatch, declared: str | None) -> GraphClient
     def fake_post(self, path, payload, *, deadline=None):
         return {"data": {node: {"arcs": arcs} for node in payload["nodes"]}}
 
-    monkeypatch.setattr(GraphClient, "post", fake_post)
+    monkeypatch.setattr(GraphTransport, "post", fake_post)
     return GraphClient(base_url="http://fake/core/api")
 
 

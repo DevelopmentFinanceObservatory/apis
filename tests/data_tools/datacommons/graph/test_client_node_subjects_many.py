@@ -3,7 +3,7 @@
 import pytest
 
 import dfo_data_tools.datacommons.graph.client as client_module
-from dfo_data_tools.datacommons.graph.client import ArcSubject, GraphClient
+from dfo_data_tools.datacommons.graph.client import ArcSubject, GraphClient, GraphTransport
 
 
 def _subject_dcids(client: GraphClient, dcids: list[str], **kwargs) -> dict:
@@ -42,7 +42,7 @@ def test_node_subjects_many_request_shape(monkeypatch) -> None:
         }
 
     client = GraphClient(base_url="http://fake/core/api")
-    monkeypatch.setattr(GraphClient, "post", fake_post)
+    monkeypatch.setattr(GraphTransport, "post", fake_post)
     result = client.node_subjects_many(
         ["CRSPurposeCode120", "CRSPurposeCode121"], property="specializationOf", max_results=25
     )
@@ -65,7 +65,7 @@ def test_node_subjects_many_absent_and_empty_dcids_map_to_empty_page(monkeypatch
         }
 
     client = GraphClient(base_url="http://fake/core/api")
-    monkeypatch.setattr(GraphClient, "post", fake_post)
+    monkeypatch.setattr(GraphTransport, "post", fake_post)
     result = read(client, ["leaf/NODE", "absent/NODE"], property="typeOf", max_results=10)
     assert result == {
         "leaf/NODE": ((), "complete"),
@@ -92,7 +92,7 @@ def test_node_subjects_many_dedups_a_subject_declared_by_two_provenances(monkeyp
         }
 
     client = GraphClient(base_url="http://fake/core/api")
-    monkeypatch.setattr(GraphClient, "post", fake_post)
+    monkeypatch.setattr(GraphTransport, "post", fake_post)
     result = client.node_subjects_many(["Enum"], property="typeOf", max_results=10)
     assert result == {"Enum": (("MemberA", "MemberB"), "complete")}
 
@@ -138,7 +138,7 @@ def test_node_subjects_many_multi_page_response_stitched(monkeypatch) -> None:
         }
 
     client = GraphClient(base_url="http://fake/core/api")
-    monkeypatch.setattr(GraphClient, "post", fake_post)
+    monkeypatch.setattr(GraphTransport, "post", fake_post)
     result = client.node_subjects_many(["DAC1AidTypeEnum"], property="typeOf", max_results=10)
     detail = client.node_arc_subjects_many(["DAC1AidTypeEnum"], property="typeOf", max_results=10)
     assert result == {"DAC1AidTypeEnum": (("DAC1AidType1010", "DAC1AidType1015"), "complete")}
@@ -175,7 +175,7 @@ def test_node_subjects_many_caps_at_max_results_and_stops_that_lead(monkeypatch)
         }
 
     client = GraphClient(base_url="http://fake/core/api")
-    monkeypatch.setattr(GraphClient, "post", fake_post)
+    monkeypatch.setattr(GraphTransport, "post", fake_post)
     result = client.node_subjects_many(["measuredValue"], property="statType", max_results=3)
     dcids, coverage = result["measuredValue"]
     assert coverage == "capped"
@@ -209,7 +209,7 @@ def test_node_subjects_many_batch_pages_until_every_lead_caps_or_exhausts(monkey
         }
 
     client = GraphClient(base_url="http://fake/core/api")
-    monkeypatch.setattr(GraphClient, "post", fake_post)
+    monkeypatch.setattr(GraphTransport, "post", fake_post)
     result = client.node_subjects_many(["fast/LEAD", "slow/LEAD"], property="typeOf", max_results=1)
     assert result["fast/LEAD"] == (("a",), "capped")
     assert result["slow/LEAD"] == (("x",), "complete")
@@ -236,7 +236,7 @@ def test_node_subjects_many_stops_paging_once_every_lead_has_capped(monkeypatch)
         }
 
     client = GraphClient(base_url="http://fake/core/api")
-    monkeypatch.setattr(GraphClient, "post", fake_post)
+    monkeypatch.setattr(GraphTransport, "post", fake_post)
     result = client.node_subjects_many(["a/LEAD", "b/LEAD"], property="typeOf", max_results=1)
     assert result["a/LEAD"] == (("1",), "capped")
     assert result["b/LEAD"] == (("3",), "capped")
@@ -251,7 +251,7 @@ def test_node_subjects_many_repeated_token_raises(monkeypatch) -> None:
         }
 
     client = GraphClient(base_url="http://fake/core/api")
-    monkeypatch.setattr(GraphClient, "post", fake_post)
+    monkeypatch.setattr(GraphTransport, "post", fake_post)
     with pytest.raises(client_module.GraphReadError):
         client.node_subjects_many(["leaf/NODE"], property="typeOf", max_results=10)
 
@@ -269,7 +269,7 @@ def test_node_subjects_many_repeated_token_raises_the_substituted_class(monkeypa
         }
 
     client = GraphClient(base_url="http://fake/core/api", read_error_cls=_CustomReadError)
-    monkeypatch.setattr(GraphClient, "post", fake_post)
+    monkeypatch.setattr(GraphTransport, "post", fake_post)
     with pytest.raises(_CustomReadError):
         client.node_subjects_many(["leaf/NODE"], property="typeOf", max_results=10)
 
@@ -289,7 +289,7 @@ def test_node_subjects_many_page_budget_exhausted_reports_incomplete(monkeypatch
         return responses[len(calls) - 1]
 
     client = GraphClient(base_url="http://fake/core/api")
-    monkeypatch.setattr(GraphClient, "post", fake_post)
+    monkeypatch.setattr(GraphTransport, "post", fake_post)
     result = client.node_subjects_many(["leaf/NODE"], property="typeOf", max_results=10)
     assert result == {"leaf/NODE": ((), "budget_exhausted")}
     assert len(calls) == 2
@@ -330,7 +330,7 @@ def test_node_subjects_many_page_budget_exhausted_leaves_capped_lead_capped(monk
         }
 
     client = GraphClient(base_url="http://fake/core/api")
-    monkeypatch.setattr(GraphClient, "post", fake_post)
+    monkeypatch.setattr(GraphTransport, "post", fake_post)
     result = client.node_subjects_many(
         ["capped/LEAD", "open/LEAD"], property="typeOf", max_results=2
     )
@@ -368,7 +368,7 @@ def test_node_subjects_many_drops_capped_lead_from_later_pages_to_drain(monkeypa
         return {"data": {"wide/LEAD": {"arcs": {"typeOf": {"nodes": []}}}}}
 
     client = GraphClient(base_url="http://fake/core/api")
-    monkeypatch.setattr(GraphClient, "post", fake_post)
+    monkeypatch.setattr(GraphTransport, "post", fake_post)
     result = read(client, ["capped/LEAD", "wide/LEAD"], property="typeOf", max_results=1)
     assert result["capped/LEAD"] == (("c1",), "capped")
     assert result["wide/LEAD"] == (("w1",), "complete")
@@ -384,7 +384,7 @@ def test_node_subjects_many_empty_dcids_returns_empty_dict_without_network_call(
         raise AssertionError("must not POST for an empty dcids list")
 
     client = GraphClient(base_url="http://fake/core/api")
-    monkeypatch.setattr(GraphClient, "post", fake_post)
+    monkeypatch.setattr(GraphTransport, "post", fake_post)
     assert client.node_subjects_many([], property="typeOf", max_results=10) == {}
 
 
@@ -397,7 +397,7 @@ def test_node_subjects_many_deduplicates_repeated_input_dcids(monkeypatch) -> No
         return {"data": {"leaf/NODE": {"arcs": {"typeOf": {"nodes": []}}}}}
 
     client = GraphClient(base_url="http://fake/core/api")
-    monkeypatch.setattr(GraphClient, "post", fake_post)
+    monkeypatch.setattr(GraphTransport, "post", fake_post)
     result = client.node_subjects_many(
         ["leaf/NODE", "leaf/NODE"], property="typeOf", max_results=10
     )
@@ -413,7 +413,7 @@ def test_node_subjects_many_rejects_unsafe_property_without_a_network_call(monke
         raise AssertionError("must not POST for an unsafe property")
 
     client = GraphClient(base_url="http://fake/core/api")
-    monkeypatch.setattr(GraphClient, "post", fake_post)
+    monkeypatch.setattr(GraphTransport, "post", fake_post)
     with pytest.raises(ValueError, match="typeOf"):
         client.node_subjects_many(["leaf/NODE"], property="typeOf{x:y}", max_results=10)
 
@@ -435,7 +435,7 @@ def test_arc_subjects_carry_every_name_whatever_the_wire_order(
         return {"data": {"Property": {"arcs": {"typeOf": {"nodes": entries}}}}}
 
     client = GraphClient(base_url="http://fake/core/api")
-    monkeypatch.setattr(GraphClient, "post", fake_post)
+    monkeypatch.setattr(GraphTransport, "post", fake_post)
     if batched:
         ((subjects, _flag),) = client.node_arc_subjects_many(
             ["Property"], property="typeOf", max_results=10
@@ -466,7 +466,7 @@ def test_plain_subject_reads_hand_no_entry_to_any_fold(monkeypatch) -> None:
     def fake_post(self, path, payload, *, deadline=None):
         return {"data": {"Property": {"arcs": {"typeOf": {"nodes": _TWO_NAMES}}}}}
 
-    monkeypatch.setattr(GraphClient, "post", fake_post)
+    monkeypatch.setattr(GraphTransport, "post", fake_post)
     monkeypatch.setattr(GraphClient, "_walk_subjects", spy)
     monkeypatch.setattr(GraphClient, "_walk_subjects_many", spy_many)
     client = GraphClient(base_url="http://fake/core/api")

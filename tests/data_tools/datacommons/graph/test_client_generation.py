@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import threading
 
-from dfo_data_tools.datacommons.graph.client import GraphClient
+from dfo_data_tools.datacommons.graph.client import GraphClient, GraphTransport
 from dfo_data_tools.platform.generation.fake import FakeGeneration
 from dfo_data_tools.platform.generation.stamp import UNKNOWN_KEY, GenerationStamp
 
@@ -30,7 +30,7 @@ def test_label_cache_hit_under_same_token_miss_after_advance(monkeypatch) -> Non
         calls.append(list(payload["nodes"]))
         return _fake_post_name(payload["nodes"], label="Kenya")
 
-    monkeypatch.setattr(GraphClient, "post", fake_post)
+    monkeypatch.setattr(GraphTransport, "post", fake_post)
     generation = FakeGeneration(token="gen-a")
     client = GraphClient(
         base_url="http://fake/core/api",
@@ -65,7 +65,7 @@ def test_arc_targets_cache_holds_answered_nodes_under_the_token(monkeypatch) -> 
             }
         }
 
-    monkeypatch.setattr(GraphClient, "post", fake_post)
+    monkeypatch.setattr(GraphTransport, "post", fake_post)
     generation = FakeGeneration(token="gen-a")
     client = GraphClient(
         base_url="http://fake/core/api", generation=generation, label_cache_size=100
@@ -99,7 +99,7 @@ def test_arc_targets_read_with_cached_false_leaves_the_cache_untouched(monkeypat
         calls.append(sorted(payload["nodes"]))
         return _fake_post_name(payload["nodes"], label="WHO")
 
-    monkeypatch.setattr(GraphClient, "post", fake_post)
+    monkeypatch.setattr(GraphTransport, "post", fake_post)
     client = GraphClient(
         base_url="http://fake/core/api",
         generation=FakeGeneration(token="gen-a"),
@@ -124,7 +124,7 @@ def test_type_cache_hit_under_same_token_miss_after_advance(monkeypatch) -> None
         calls.append(list(payload["nodes"]))
         return _fake_post_arcs(payload["nodes"], arc="typeOf", target="Country")
 
-    monkeypatch.setattr(GraphClient, "post", fake_post)
+    monkeypatch.setattr(GraphTransport, "post", fake_post)
     generation = FakeGeneration(token="gen-a")
     client = GraphClient(
         base_url="http://fake/core/api",
@@ -153,7 +153,7 @@ def test_arcs_cache_hit_under_same_token_miss_after_advance(monkeypatch) -> None
         calls.append(nodes)
         return _fake_post_arcs(nodes, arc="typeOf", target="Thing")
 
-    monkeypatch.setattr(GraphClient, "post", fake_post)
+    monkeypatch.setattr(GraphTransport, "post", fake_post)
     generation = FakeGeneration(token="gen-a")
     client = GraphClient(
         base_url="http://fake/core/api",
@@ -184,7 +184,7 @@ def test_observation_properties_cache_hit_under_same_token_miss_after_advance(
         calls.append(nodes)
         return _fake_post_arcs(nodes, arc="observationProperties", target="observationAbout")
 
-    monkeypatch.setattr(GraphClient, "post", fake_post)
+    monkeypatch.setattr(GraphTransport, "post", fake_post)
     generation = FakeGeneration(token="gen-a")
     client = GraphClient(
         base_url="http://fake/core/api",
@@ -214,7 +214,7 @@ def test_earth_countries_cache_hit_under_same_token_miss_after_advance(monkeypat
             "data": {"Earth": {"arcs": {"containedInPlace+": {"nodes": [{"dcid": "country/KEN"}]}}}}
         }
 
-    monkeypatch.setattr(GraphClient, "post", fake_post)
+    monkeypatch.setattr(GraphTransport, "post", fake_post)
     generation = FakeGeneration(token="gen-a")
     client = GraphClient(
         base_url="http://fake/core/api",
@@ -248,7 +248,7 @@ def test_currency_units_cache_hit_under_same_token_miss_after_advance(monkeypatc
             "data": {"CurrencyUSD": {"arcs": {"iso4217AlphaCode": {"nodes": [{"value": "USD"}]}}}}
         }
 
-    monkeypatch.setattr(GraphClient, "post", fake_post)
+    monkeypatch.setattr(GraphTransport, "post", fake_post)
     generation = FakeGeneration(token="gen-a")
     client = GraphClient(
         base_url="http://fake/core/api",
@@ -282,7 +282,7 @@ def test_unknown_and_known_stamps_never_share_an_arcs_cache_entry(monkeypatch) -
         calls.append(nodes)
         return _fake_post_arcs(nodes, arc="typeOf", target="Thing")
 
-    monkeypatch.setattr(GraphClient, "post", fake_post)
+    monkeypatch.setattr(GraphTransport, "post", fake_post)
     generation = FakeGeneration()  # starts unknown
     client = GraphClient(
         base_url="http://fake/core/api",
@@ -335,7 +335,7 @@ def test_arcs_cache_entry_expires_after_its_own_stamp_max_age_s(monkeypatch) -> 
         calls.append(nodes)
         return _fake_post_arcs(nodes, arc="typeOf", target="Thing")
 
-    monkeypatch.setattr(GraphClient, "post", fake_post)
+    monkeypatch.setattr(GraphTransport, "post", fake_post)
     generation = FakeGeneration(token="gen-a")
     client = GraphClient(
         base_url="http://fake/core/api",
@@ -367,7 +367,7 @@ def test_arcs_cache_entry_survives_just_under_its_own_stamp_max_age_s(monkeypatc
         calls.append(nodes)
         return _fake_post_arcs(nodes, arc="typeOf", target="Thing")
 
-    monkeypatch.setattr(GraphClient, "post", fake_post)
+    monkeypatch.setattr(GraphTransport, "post", fake_post)
     generation = FakeGeneration(token="gen-a")
     client = GraphClient(
         base_url="http://fake/core/api",
@@ -399,7 +399,7 @@ def test_unknown_generation_entry_has_the_shorter_max_age(monkeypatch) -> None:
         calls.append(nodes)
         return _fake_post_arcs(nodes, arc="typeOf", target="Thing")
 
-    monkeypatch.setattr(GraphClient, "post", fake_post)
+    monkeypatch.setattr(GraphTransport, "post", fake_post)
     generation = FakeGeneration()  # unknown
     client = GraphClient(
         base_url="http://fake/core/api",
@@ -459,7 +459,7 @@ def test_a_post_flip_caller_never_joins_a_pre_flip_inflight_fetch(monkeypatch) -
             assert released, "test failed to release the pre-flip leader before its own timeout"
         return _fake_post_arcs(chunk, arc="observationProperties", target="role/X")
 
-    monkeypatch.setattr(GraphClient, "post", fake_post)
+    monkeypatch.setattr(GraphTransport, "post", fake_post)
 
     dcids = ["sv/A"]
     leader_result: dict[str, object] = {}
@@ -513,7 +513,7 @@ def test_stats_reports_hits_misses_and_entries(monkeypatch) -> None:
         nodes = list(payload.get("nodes", []))
         return _fake_post_arcs(nodes, arc="typeOf", target="Thing")
 
-    monkeypatch.setattr(GraphClient, "post", fake_post)
+    monkeypatch.setattr(GraphTransport, "post", fake_post)
     client = GraphClient(
         base_url="http://fake/core/api",
         label_cache_size=100,
@@ -537,7 +537,7 @@ def test_clear_empties_every_cache_and_the_inflight_registry(monkeypatch) -> Non
         nodes = list(payload.get("nodes", []))
         return _fake_post_arcs(nodes, arc="typeOf", target="Thing")
 
-    monkeypatch.setattr(GraphClient, "post", fake_post)
+    monkeypatch.setattr(GraphTransport, "post", fake_post)
     client = GraphClient(
         base_url="http://fake/core/api",
         label_cache_size=100,

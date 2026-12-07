@@ -10,7 +10,7 @@ import time
 import httpx
 import pytest
 
-from dfo_data_tools.datacommons.graph.client import GraphClient
+from dfo_data_tools.datacommons.graph.client import GraphClient, GraphTransport
 from dfo_data_tools.datacommons.graph.errors import GraphDeadlineExceededError
 
 
@@ -63,7 +63,7 @@ def test_call_concurrency_bounded_and_saturated(monkeypatch) -> None:
             in_flight -= 1
         return body
 
-    monkeypatch.setattr(GraphClient, "post", fake_post)
+    monkeypatch.setattr(GraphTransport, "post", fake_post)
     reader = _reader(chunk_size=2, call_concurrency=cap, total_concurrency=100)
 
     result = reader.node_arcs_many(dcids, properties=("typeOf",))
@@ -93,7 +93,7 @@ def test_total_concurrency_is_instance_wide_bounded(monkeypatch) -> None:
             in_flight -= 1
         return body
 
-    monkeypatch.setattr(GraphClient, "post", fake_post)
+    monkeypatch.setattr(GraphTransport, "post", fake_post)
     # The constructor requires total_concurrency >= call_concurrency, so set
     # the tighter test cap on the instance semaphore after construction.
     reader = _reader(chunk_size=2, call_concurrency=8, total_concurrency=8)
@@ -127,7 +127,7 @@ def test_no_deadlock_when_callers_outnumber_the_total(monkeypatch) -> None:
         time.sleep(0.02)
         return _fake_arcs_body(list(payload["nodes"]))
 
-    monkeypatch.setattr(GraphClient, "post", fake_post)
+    monkeypatch.setattr(GraphTransport, "post", fake_post)
     reader = _reader(chunk_size=2, call_concurrency=4, total_concurrency=4)
     reader._node_arc_many_semaphore = threading.BoundedSemaphore(total_cap)
 
@@ -161,7 +161,7 @@ def test_merged_result_identical_regardless_of_chunk_completion_order(monkeypatc
         time.sleep(0.01 * (12 - int(chunk_dcids[0].split("/")[1])))
         return _fake_arcs_body(chunk_dcids)
 
-    monkeypatch.setattr(GraphClient, "post", fake_post)
+    monkeypatch.setattr(GraphTransport, "post", fake_post)
 
     serial_reader = _reader(chunk_size=2, call_concurrency=1, total_concurrency=1)
     serial_result = serial_reader.node_arcs_many(dcids, properties=("typeOf",))
@@ -190,7 +190,7 @@ def test_one_chunk_calls_serialize_at_total_concurrency_one(monkeypatch) -> None
             in_flight -= 1
         return body
 
-    monkeypatch.setattr(GraphClient, "post", fake_post)
+    monkeypatch.setattr(GraphTransport, "post", fake_post)
     reader = _reader(chunk_size=10, call_concurrency=4, total_concurrency=4)
     reader._node_arc_many_semaphore = threading.BoundedSemaphore(1)
 
@@ -242,7 +242,7 @@ def test_group_retry_also_holds_a_node_arc_slot(monkeypatch) -> None:
             }
         }
 
-    monkeypatch.setattr(GraphClient, "post", fake_post)
+    monkeypatch.setattr(GraphTransport, "post", fake_post)
     reader = _reader(chunk_size=10, call_concurrency=4, total_concurrency=4)
     reader._node_arc_many_semaphore = threading.BoundedSemaphore(1)
 
@@ -272,7 +272,7 @@ def test_deadline_exceeded_while_waiting_for_a_node_arc_slot(monkeypatch) -> Non
     def _unreachable_post(self, path, payload, *, deadline=None):
         raise AssertionError("must not be called: no slot was ever free")
 
-    monkeypatch.setattr(GraphClient, "post", _unreachable_post)
+    monkeypatch.setattr(GraphTransport, "post", _unreachable_post)
     reader = _reader(chunk_size=10, call_concurrency=1, total_concurrency=1)
     assert reader._node_arc_many_semaphore.acquire(timeout=1.0)
     try:
@@ -286,7 +286,7 @@ def test_deadline_exceeded_while_waiting_for_a_node_arc_slot(monkeypatch) -> Non
 def test_multi_chunk_read_completes_at_total_concurrency_one(monkeypatch) -> None:
     """Six chunks complete with one slot; nested acquisition would deadlock."""
     monkeypatch.setattr(
-        GraphClient,
+        GraphTransport,
         "post",
         lambda self, path, payload, *, deadline=None: _fake_arcs_body(list(payload["nodes"])),
     )

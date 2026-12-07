@@ -1292,7 +1292,10 @@ class _StuckPagingGraph(FakeGraphReader):
     def node_arcs_many(self, dcids, *, properties, individual_probe_budget=None, deadline=None):
         self._count("node_arcs_many")
         client = GraphClient(base_url="http://fake/core/api")
-        client.post = lambda path, payload, *, deadline=None: {"data": {}, "nextToken": "T"}
+        client._transport.post = lambda path, payload, *, deadline=None: {
+            "data": {},
+            "nextToken": "T",
+        }
         return client.node_arcs_many(
             dcids,
             properties=properties,

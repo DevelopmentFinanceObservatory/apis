@@ -10,6 +10,7 @@ import time
 from dfo_data_tools.datacommons.graph.client import (
     _DEFAULT_NODE_ARC_BATCH_CHUNK_SIZE,
     GraphClient,
+    GraphTransport,
     declared_role_refresh_deadline,
 )
 
@@ -45,7 +46,7 @@ def test_two_concurrent_cold_reads_issue_one_post_per_chunk_and_both_get_the_ful
         time.sleep(0.05)
         return _fake_post_body(chunk)
 
-    monkeypatch.setattr(GraphClient, "post", fake_post)
+    monkeypatch.setattr(GraphTransport, "post", fake_post)
 
     results: list[dict | None] = [None, None]
 
@@ -86,7 +87,7 @@ def test_waiter_with_a_short_deadline_times_out_while_the_leader_completes(monke
         assert released, "test failed to release the leader before its own timeout"
         return _fake_post_body(list(payload["nodes"]))
 
-    monkeypatch.setattr(GraphClient, "post", fake_post)
+    monkeypatch.setattr(GraphTransport, "post", fake_post)
 
     dcids = [f"dcid/{i}" for i in range(3)]  # single chunk, well under _CHUNK_SIZE
     leader_result: dict[str, object] = {}

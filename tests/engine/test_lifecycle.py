@@ -50,14 +50,14 @@ class TestLiveGraphClientToken:
     def test_no_token_sends_no_header(self):
         client = LiveGraphClient(base="http://localhost:9999", token="")
         try:
-            assert "x-graph-token" not in client._client._ours._client.headers
+            assert "x-graph-token" not in client._client._ours._transport._client.headers
         finally:
             client.close()
 
     def test_token_sent_as_header(self):
         client = LiveGraphClient(base="http://localhost:9999", token="sekrit")
         try:
-            assert client._client._ours._client.headers["x-graph-token"] == "sekrit"
+            assert client._client._ours._transport._client.headers["x-graph-token"] == "sekrit"
         finally:
             client.close()
 
@@ -65,7 +65,7 @@ class TestLiveGraphClientToken:
 class TestLiveGraphClientClose:
     def test_close_closes_httpx_client(self):
         client = LiveGraphClient(base="http://localhost:9999")
-        httpx_client = client._client._ours._client
+        httpx_client = client._client._ours._transport._client
         assert not httpx_client.is_closed
         client.close()
         assert httpx_client.is_closed

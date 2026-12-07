@@ -2,7 +2,13 @@
 
 import pytest
 
-from dfo_data_tools.datacommons.graph.client import ArcTarget, GraphClient, InArcs, InArcSubject
+from dfo_data_tools.datacommons.graph.client import (
+    ArcTarget,
+    GraphClient,
+    GraphTransport,
+    InArcs,
+    InArcSubject,
+)
 from dfo_data_tools.datacommons.graph.errors import GraphReadError
 
 _PROPS = ["subClassOf", "rangeIncludes"]
@@ -16,7 +22,7 @@ def _client(monkeypatch, pages: list[dict], sent: list[dict]) -> GraphClient:
         sent.append(payload)
         return next(answers)
 
-    monkeypatch.setattr(GraphClient, "post", fake_post)
+    monkeypatch.setattr(GraphTransport, "post", fake_post)
     return GraphClient(base_url="http://fake/core/api")
 
 
@@ -88,7 +94,7 @@ def test_node_in_arcs_stops_each_property_at_its_cap(monkeypatch) -> None:
         more = any(page + 1 < len(pages_by_property[prop]) for prop in props)
         return {"data": {"A": {"arcs": arcs}}, **({"nextToken": f"t{page + 1}"} if more else {})}
 
-    monkeypatch.setattr(GraphClient, "post", fake_post)
+    monkeypatch.setattr(GraphTransport, "post", fake_post)
     client = GraphClient(base_url="http://fake/core/api")
     result = client.node_in_arcs(["A"], properties=_PROPS, max_results=1)
     assert [(s.property, s.dcid) for s in result["A"].subjects] == [

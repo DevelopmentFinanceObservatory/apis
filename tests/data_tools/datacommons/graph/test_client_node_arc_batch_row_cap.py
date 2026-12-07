@@ -8,7 +8,7 @@ import math
 import pytest
 
 import dfo_data_tools.datacommons.graph.client as graph_module
-from dfo_data_tools.datacommons.graph.client import GraphClient
+from dfo_data_tools.datacommons.graph.client import GraphClient, GraphTransport
 from dfo_data_tools.datacommons.graph.errors import GraphReadError
 from dfo_data_tools.platform.generation.stamp import UNKNOWN_KEY
 
@@ -57,7 +57,7 @@ def test_node_arcs_batch_2778_dcids_all_full_no_suspect_retry(monkeypatch) -> No
     row_counts = {dcid: (40 if i % 10 == 0 else 20) for i, dcid in enumerate(dcids)}
     calls: list[list[str]] = []
     monkeypatch.setattr(
-        GraphClient, "post", _capped_fake_post(row_counts, calls, default_rows=20, key="p")
+        GraphTransport, "post", _capped_fake_post(row_counts, calls, default_rows=20, key="p")
     )
     client = GraphClient(base_url="http://fake/core/api", arcs_cache_size=10000)
 
@@ -85,7 +85,7 @@ def test_node_arcs_batch_straddled_node_returned_and_cached_in_full(monkeypatch)
     row_counts = {**dict.fromkeys(fillers, 21), "straddle/node": 300, "tail/node": 20}
     calls: list[list[str]] = []
     monkeypatch.setattr(
-        GraphClient, "post", _capped_fake_post(row_counts, calls, default_rows=21, key="p")
+        GraphTransport, "post", _capped_fake_post(row_counts, calls, default_rows=21, key="p")
     )
     client = GraphClient(base_url="http://fake/core/api", arcs_cache_size=10000)
 
@@ -109,7 +109,7 @@ def test_node_arcs_batch_lone_dcid_over_cap_raises(monkeypatch) -> None:
     left to split into, and raises rather than returning a short mapping."""
     calls: list[list[str]] = []
     monkeypatch.setattr(
-        GraphClient,
+        GraphTransport,
         "post",
         _capped_fake_post({"solo/big": 600}, calls, default_rows=20, key="p"),
     )
@@ -135,7 +135,7 @@ def test_node_arcs_batch_one_chunk_exception_propagates_nothing_cached(monkeypat
             "data": {dcid: {"arcs": {"p": {"nodes": [{"dcid": f"v/{dcid}"}]}}} for dcid in chunk}
         }
 
-    monkeypatch.setattr(GraphClient, "post", fake_post)
+    monkeypatch.setattr(GraphTransport, "post", fake_post)
     client = GraphClient(base_url="http://fake/core/api", arcs_cache_size=10000)
 
     with pytest.raises(GraphReadError, match="simulated 503 mid-batch"):
@@ -150,7 +150,7 @@ def test_node_observation_properties_batch_over_cap_returns_every_node(monkeypat
     row_counts = dict.fromkeys(dcids, 50)  # 12 x 50 = 600, over the 500-row cap
     calls: list[list[str]] = []
     monkeypatch.setattr(
-        GraphClient,
+        GraphTransport,
         "post",
         _capped_fake_post(row_counts, calls, default_rows=50, key="observationProperties"),
     )

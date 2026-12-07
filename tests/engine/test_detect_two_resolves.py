@@ -242,7 +242,7 @@ class _Resolves:
 
     def post(
         self,
-        client: dfo_data_tools.datacommons.graph.client.GraphClient,
+        client: dfo_data_tools.datacommons.graph.client.GraphTransport,
         path: str,
         payload: dict,
         *,
@@ -264,7 +264,7 @@ class _Resolves:
 
 def _live(monkeypatch, resolves: _Resolves, **kwargs) -> LiveGraphClient:
     monkeypatch.setattr(
-        dfo_data_tools.datacommons.graph.client.GraphClient,
+        dfo_data_tools.datacommons.graph.client.GraphTransport,
         "post",
         lambda self, path, payload, *, deadline=None: resolves.post(
             self, path, payload, deadline=deadline

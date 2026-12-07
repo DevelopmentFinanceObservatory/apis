@@ -47,7 +47,7 @@ def test_observation_facets_batch_byte_cap_aborts_the_stream_before_full_read(mo
         return fake_response
 
     client = LiveGraphClient(base="http://fake")
-    monkeypatch.setattr(client._client._ours._client, "stream", fake_stream)
+    monkeypatch.setattr(client._client._ours._transport._client, "stream", fake_stream)
 
     with pytest.raises(GraphCapExceededError) as exc_info:
         client.observation_facets_batch(["sv1"], ["e1"], needs_dates=True, max_bytes=800)
@@ -72,7 +72,7 @@ def test_observation_facets_batch_byte_cap_not_tripped_returns_normally(monkeypa
         return fake_response
 
     client = LiveGraphClient(base="http://fake")
-    monkeypatch.setattr(client._client._ours._client, "stream", fake_stream)
+    monkeypatch.setattr(client._client._ours._transport._client, "stream", fake_stream)
 
     result = client.observation_facets_batch(["sv1"], ["e1"], max_bytes=1_000_000)
 
@@ -97,8 +97,8 @@ def test_observation_facets_batch_uncapped_never_streams(monkeypatch):
         return _Resp()
 
     client = LiveGraphClient(base="http://fake")
-    monkeypatch.setattr(client._client._ours._client, "stream", fail_if_streamed)
-    monkeypatch.setattr(client._client._ours._client, "post", fake_post)
+    monkeypatch.setattr(client._client._ours._transport._client, "stream", fail_if_streamed)
+    monkeypatch.setattr(client._client._ours._transport._client, "post", fake_post)
 
     result = client.observation_facets_batch(["sv1"], ["e1"])
 
@@ -113,7 +113,7 @@ def test_post_capped_bytes_non_200_drains_only_a_bounded_snippet(monkeypatch):
         return fake_response
 
     client = LiveGraphClient(base="http://fake")
-    monkeypatch.setattr(client._client._ours._client, "stream", fake_stream)
+    monkeypatch.setattr(client._client._ours._transport._client, "stream", fake_stream)
 
     with pytest.raises(GraphInfraError) as exc_info:
         client.observation_facets_batch(["sv1"], ["e1"], max_bytes=1_000_000)
@@ -160,7 +160,7 @@ def test_warm_cache_hit_never_reaches_the_byte_cap(monkeypatch):
         return _Resp()
 
     client = LiveGraphClient(base="http://fake")
-    monkeypatch.setattr(client._client._ours._client, "post", fake_post)
+    monkeypatch.setattr(client._client._ours._transport._client, "post", fake_post)
 
     # An earlier, uncapped caller (mirrors the family resolver's own coverage
     # probe) warms the cache with the full, unbounded facet.
@@ -170,7 +170,7 @@ def test_warm_cache_hit_never_reaches_the_byte_cap(monkeypatch):
     def fail_if_streamed(*args, **kwargs):
         raise AssertionError("a cache hit must never stream over the wire")
 
-    monkeypatch.setattr(client._client._ours._client, "stream", fail_if_streamed)
+    monkeypatch.setattr(client._client._ours._transport._client, "stream", fail_if_streamed)
 
     # A later, capped call for the same pair is a guaranteed cache hit:
     # max_bytes never engages (no stream() call), yet the cached facet is

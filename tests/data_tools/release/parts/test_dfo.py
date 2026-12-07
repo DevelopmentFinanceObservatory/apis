@@ -19,7 +19,12 @@ import pyarrow as pa
 import pyarrow.compute as pc
 import pytest
 
-from dfo_data_tools.datacommons.graph.client import GraphClient, SubjectPage, parse_arcs
+from dfo_data_tools.datacommons.graph.client import (
+    GraphClient,
+    GraphTransport,
+    SubjectPage,
+    parse_arcs,
+)
 from dfo_data_tools.indexes.code_index.exchange.export import (
     DATASET_MEMBER_CLAIMED_TWICE,
     DATASET_MEMBERS_SHARE_SERIES,
@@ -123,7 +128,7 @@ def mixer(ids: dict, monkeypatch: pytest.MonkeyPatch) -> dict:
     def fake_post(self, path, payload, *, deadline=None):
         return ids["mixer_response"]
 
-    monkeypatch.setattr(GraphClient, "post", fake_post)
+    monkeypatch.setattr(GraphTransport, "post", fake_post)
     return GraphClient(base_url="http://fake/core/api").node_arcs_batch(ids["variables"])
 
 

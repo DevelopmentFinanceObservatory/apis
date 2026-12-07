@@ -98,7 +98,9 @@ class TestLiveResolveEmptyCandidatesReachesEntityNotResolved:
                 return {"data": {dcid: {} for dcid in payload["nodes"]}}
             return {"entities": [{"node": name, "candidates": []} for name in payload["nodes"]]}
 
-        monkeypatch.setattr(dfo_data_tools.datacommons.graph.client.GraphClient, "post", fake_post)
+        monkeypatch.setattr(
+            dfo_data_tools.datacommons.graph.client.GraphTransport, "post", fake_post
+        )
         graph = LiveGraphClient(base="http://fake")
 
         result = _resolve("health ODA grants from USA to Atlantis", graph=graph)

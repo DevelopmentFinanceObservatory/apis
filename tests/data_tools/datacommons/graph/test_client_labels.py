@@ -6,7 +6,7 @@ import httpx
 import pytest
 
 from dfo_data_tools.datacommons.graph import client as client_module
-from dfo_data_tools.datacommons.graph.client import GraphClient
+from dfo_data_tools.datacommons.graph.client import GraphClient, GraphTransport
 from dfo_data_tools.datacommons.graph.errors import GraphReadError
 from dfo_data_tools.datacommons.graph.presence import presence_checked
 from dfo_data_tools.platform.generation.stamp import UNKNOWN_KEY
@@ -21,7 +21,7 @@ def test_node_labels_batch_cache_hit_skips_post(monkeypatch) -> None:
         post_called.append(payload)
         return {}
 
-    monkeypatch.setattr(GraphClient, "post", fake_post)
+    monkeypatch.setattr(GraphTransport, "post", fake_post)
     client = GraphClient(base_url="http://fake/core/api", label_cache_size=100)
     # Seed the cache directly.
     client._label_cache[(UNKNOWN_KEY, "country/KEN")] = "Kenya"
@@ -41,7 +41,7 @@ def test_node_labels_batch_partial_cache_posts_only_misses(monkeypatch) -> None:
         # Return a fake label for the one miss.
         return {"data": {"country/DEU": {"arcs": {"name": {"nodes": [{"value": "Germany"}]}}}}}
 
-    monkeypatch.setattr(GraphClient, "post", fake_post)
+    monkeypatch.setattr(GraphTransport, "post", fake_post)
     client = GraphClient(base_url="http://fake/core/api", label_cache_size=100)
     client._label_cache[(UNKNOWN_KEY, "country/KEN")] = "Kenya"
 
@@ -64,7 +64,7 @@ def test_node_labels_batch_preserves_input_order_on_partial_cache(monkeypatch) -
             }
         }
 
-    monkeypatch.setattr(GraphClient, "post", fake_post)
+    monkeypatch.setattr(GraphTransport, "post", fake_post)
     client = GraphClient(base_url="http://fake/core/api", label_cache_size=100)
     # Seed a cache hit that appears in the MIDDLE of the input order.
     client._label_cache[(UNKNOWN_KEY, "country/KEN")] = "Kenya"
@@ -92,7 +92,7 @@ def test_node_labels_batch_order_stable_across_cache_warm_state(monkeypatch) -> 
             }
         }
 
-    monkeypatch.setattr(GraphClient, "post", fake_post)
+    monkeypatch.setattr(GraphTransport, "post", fake_post)
     client = GraphClient(base_url="http://fake/core/api", label_cache_size=100)
 
     dcids = ["a/1", "b/2", "c/3"]
@@ -112,7 +112,7 @@ def test_node_labels_batch_writes_found_labels_to_cache(monkeypatch) -> None:
         dcid = payload["nodes"][0]
         return {"data": {dcid: {"arcs": {"name": {"nodes": [{"value": f"Label-{dcid}"}]}}}}}
 
-    monkeypatch.setattr(GraphClient, "post", fake_post)
+    monkeypatch.setattr(GraphTransport, "post", fake_post)
     client = GraphClient(base_url="http://fake/core/api", label_cache_size=100)
 
     # First call issues a POST.
@@ -141,7 +141,7 @@ def test_a_label_read_sends_the_bracketed_name_arc(monkeypatch) -> None:
             return {"data": _name("country/NGA", "Nigeria")}
         return {"data": {"country/NGA": {}}}
 
-    monkeypatch.setattr(GraphClient, "post", fake_post)
+    monkeypatch.setattr(GraphTransport, "post", fake_post)
     client = GraphClient(base_url="http://fake/core/api", label_cache_size=100)
 
     assert client.node_labels_batch(["country/NGA"]) == {"country/NGA": "Nigeria"}
@@ -163,7 +163,7 @@ def test_nameless_nodes_read_together_are_absent_and_cache(monkeypatch) -> None:
             }
         }
 
-    monkeypatch.setattr(GraphClient, "post", fake_post)
+    monkeypatch.setattr(GraphTransport, "post", fake_post)
     client = GraphClient(base_url="http://fake/core/api", label_cache_size=100)
 
     dcids = ["country/ZZZ", "country/YYY", "country/BBB"]
@@ -184,7 +184,7 @@ def test_a_dcid_the_read_leaves_out_once_takes_its_label_from_the_retry(monkeypa
             return {"data": _name("country/KEN", "Kenya")}
         return {"data": _name("country/NGA", "Nigeria")}
 
-    monkeypatch.setattr(GraphClient, "post", fake_post)
+    monkeypatch.setattr(GraphTransport, "post", fake_post)
     client = GraphClient(base_url="http://fake/core/api", label_cache_size=100)
 
     assert client.node_labels_batch(["country/NGA", "country/KEN"]) == {
@@ -201,7 +201,7 @@ def _drops_nga(self, path, payload, *, deadline=None):
 def test_a_display_read_omits_a_dcid_left_out_twice_and_caches_the_rest(monkeypatch) -> None:
     """Outside a presence check, a dcid the read and its retry leave out is omitted and left
     uncached, and the dcids read correctly are returned and cached."""
-    monkeypatch.setattr(GraphClient, "post", _drops_nga)
+    monkeypatch.setattr(GraphTransport, "post", _drops_nga)
     client = GraphClient(base_url="http://fake/core/api", label_cache_size=100)
 
     assert client.node_labels_batch(["country/NGA", "country/KEN"]) == {"country/KEN": "Kenya"}
@@ -214,7 +214,7 @@ def test_a_display_read_omits_a_dcid_left_out_twice_and_caches_the_rest(monkeypa
 def test_a_presence_check_raises_for_a_dcid_left_out_twice(monkeypatch, reader) -> None:
     """Inside `presence_checked()` the same omission raises the read error, which names the
     dropped dcid, after the dcids read correctly are cached."""
-    monkeypatch.setattr(GraphClient, "post", _drops_nga)
+    monkeypatch.setattr(GraphTransport, "post", _drops_nga)
     client = GraphClient(base_url="http://fake/core/api", label_cache_size=100, type_cache_size=100)
 
     with presence_checked(), pytest.raises(GraphReadError) as raised:
@@ -239,7 +239,7 @@ def test_node_labels_batch_skips_valueless_name_node_beside_valued(monkeypatch) 
             }
         }
 
-    monkeypatch.setattr(GraphClient, "post", fake_post)
+    monkeypatch.setattr(GraphTransport, "post", fake_post)
     client = GraphClient(base_url="http://fake/core/api")
 
     result = client.node_labels_batch(["country/AAA", "country/BBB"])
@@ -261,7 +261,7 @@ def test_a_node_of_several_names_takes_one_label_whatever_their_order(monkeypatc
         nodes = [{"value": name} for name in names]
         return {"data": {"country/USA": {"arcs": {"name": {"nodes": nodes}}}}}
 
-    monkeypatch.setattr(GraphClient, "post", fake_post)
+    monkeypatch.setattr(GraphTransport, "post", fake_post)
     client = GraphClient(base_url="http://fake/core/api")
 
     assert client.node_label("country/USA") == "United States of America"
@@ -274,7 +274,7 @@ def test_node_labels_batch_error_before_cache_write(monkeypatch) -> None:
     def fake_post(self, path, payload, *, deadline=None):
         raise GraphReadError("simulated 503", upstream_status=503)
 
-    monkeypatch.setattr(GraphClient, "post", fake_post)
+    monkeypatch.setattr(GraphTransport, "post", fake_post)
     client = GraphClient(base_url="http://fake/core/api", label_cache_size=100)
 
     with pytest.raises(GraphReadError):
