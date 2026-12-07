@@ -28,7 +28,11 @@ from typing import Final, cast
 
 from dfo_data_tools.datacommons.graph.visible_arcs import IMPORT_ADDED_CONSTRAINT_PROPERTIES
 from dfo_data_tools.indexes.code_index.model import declarations as code_index_declarations
-from dfo_data_tools.indexes.code_index.model import multilaterals, scope_conventions
+from dfo_data_tools.indexes.code_index.model import (
+    declared_words,
+    multilaterals,
+    scope_conventions,
+)
 from dfo_data_tools.indexes.code_index.model.declarations import (
     CodeSystemConfig,
     KindOverride,
@@ -57,16 +61,16 @@ from dfo_data_tools.platform.vocabulary.roles import ROLE_AXES, RoleAxis
 from dfo_data_tools.release.parts.authored import AUTHORED, Authored
 
 _MODULE_TABLES: Final[tuple[tuple[ModuleType, str], ...]] = (
-    (code_index_declarations, "CODE_ALSO_CALLED"),
-    (code_index_declarations, "CODE_SHORT_NAMES"),
-    (code_index_declarations, "CODE_SYNONYMS"),
+    (declared_words, "CODE_ALSO_CALLED"),
+    (declared_words, "CODE_SHORT_NAMES"),
+    (declared_words, "CODE_SYNONYMS"),
     (code_index_declarations, "COMPOSITES"),
     (code_index_declarations, "CONTAINING_TOTALS"),
     (code_index_declarations, "DAC_RECIPIENT_LIST_DATASETS"),
-    (code_index_declarations, "DECLARED_MEASURE_VALUES"),
-    (code_index_declarations, "MEASURE_VALUE_TEXT"),
-    (code_index_declarations, "MEASURE_WORD_SYNONYMS_KEPT"),
-    (code_index_declarations, "SLOT_PLAIN_NAMES"),
+    (declared_words, "DECLARED_MEASURE_VALUES"),
+    (declared_words, "MEASURE_VALUE_TEXT"),
+    (declared_words, "MEASURE_WORD_SYNONYMS_KEPT"),
+    (declared_words, "SLOT_PLAIN_NAMES"),
     (multilaterals, "ORGANIZATION_TYPE"),
     (scope_conventions, "BASIS_MEASURES"),
     (scope_conventions, "BASIS_RESTRICTIONS"),
@@ -223,17 +227,17 @@ DECLARATIONS: Final[Declarations] = Declarations(
     whole_totals=code_index_declarations.WHOLE_POPULATION_TOTALS,
     whole_total_sets=code_index_declarations.WHOLE_TOTAL_SETS,
     measure_axes=code_index_declarations.MEASURE_AXES,
-    measure_partition_labels=code_index_declarations.MEASURE_PARTITION_LABELS,
-    measure_nouns=code_index_declarations.MEASURE_NOUNS,
-    shape_slot_defaults=code_index_declarations.SHAPE_SLOT_DEFAULTS,
-    broad_readings=code_index_declarations.BROAD_READINGS,
-    partly_stated_values=code_index_declarations.PARTLY_STATED_VALUES,
-    implied_values=code_index_declarations.IMPLIED_VALUES,
-    measure_classes=code_index_declarations.MEASURE_CLASSES,
-    variable_aliases=code_index_declarations.VARIABLE_ALIASES,
-    stat_type_words=code_index_declarations.STAT_TYPE_WORDS,
+    measure_partition_labels=declared_words.MEASURE_PARTITION_LABELS,
+    measure_nouns=declared_words.MEASURE_NOUNS,
+    shape_slot_defaults=declared_words.SHAPE_SLOT_DEFAULTS,
+    broad_readings=declared_words.BROAD_READINGS,
+    partly_stated_values=declared_words.PARTLY_STATED_VALUES,
+    implied_values=declared_words.IMPLIED_VALUES,
+    measure_classes=declared_words.MEASURE_CLASSES,
+    variable_aliases=declared_words.VARIABLE_ALIASES,
+    stat_type_words=declared_words.STAT_TYPE_WORDS,
     quantities=code_index_declarations.QUANTITIES,
-    concepts=code_index_declarations.CONCEPTS,
+    concepts=declared_words.CONCEPTS,
     role_axes=ROLE_AXES,
     authored=AUTHORED,
 )

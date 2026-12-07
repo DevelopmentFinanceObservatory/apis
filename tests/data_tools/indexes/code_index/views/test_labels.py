@@ -8,7 +8,7 @@ import sys
 
 import pytest
 
-from dfo_data_tools.indexes.code_index.model.declarations import MEASURE_PARTITION_LABELS
+from dfo_data_tools.indexes.code_index.model.declared_words import MEASURE_PARTITION_LABELS
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import (
     CodeRow,

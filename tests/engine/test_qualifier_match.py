@@ -10,7 +10,7 @@ from dataclasses import replace
 
 import pytest
 
-from dfo_data_tools.indexes.code_index.model.declarations import (
+from dfo_data_tools.indexes.code_index.model.declared_words import (
     CODE_SYNONYMS,
     MEASURE_WORD_SYNONYMS_KEPT,
 )
@@ -857,7 +857,7 @@ def test_no_code_synonym_takes_a_measure_value_its_code_does_not_imply():
 
 def test_a_declared_measure_word_synonym_keeps_its_code_and_reads_no_basis():
     """The word "net" in "social safety net" names no netting basis
-    (`dfo_data_tools.indexes.code_index.model.declarations.MEASURE_WORD_SYNONYMS_KEPT`)."""
+    (`dfo_data_tools.indexes.code_index.model.declared_words.MEASURE_WORD_SYNONYMS_KEPT`)."""
     reading = read_text(
         "social safety nets in Kenya", _REAL_INDEX, get_measure_index(), vocabularies=[_CRS]
     ).by_vocabulary[_CRS]

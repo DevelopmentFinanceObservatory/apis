@@ -19,8 +19,10 @@ from dfo_data_tools.indexes.code_index.exchange.export import (
     _measure_partition_label_to_dict,
 )
 from dfo_data_tools.indexes.code_index.model.declarations import (
-    CODE_ALSO_CALLED,
     MEASURE_AXES,
+)
+from dfo_data_tools.indexes.code_index.model.declared_words import (
+    CODE_ALSO_CALLED,
     MEASURE_NOUNS,
     MEASURE_PARTITION_LABELS,
 )

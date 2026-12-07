@@ -18,7 +18,7 @@ import logging
 
 import pytest
 
-from dfo_data_tools.indexes.code_index.model.declarations import CODE_SYNONYMS
+from dfo_data_tools.indexes.code_index.model.declared_words import CODE_SYNONYMS
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import (
     CodeRow,
