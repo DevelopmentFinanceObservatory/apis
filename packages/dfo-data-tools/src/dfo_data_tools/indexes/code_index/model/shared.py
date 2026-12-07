@@ -3,7 +3,7 @@ include, `per_index`, the memo for values derived from one code index, and `per_
 memo for values that also report the index's lineage.
 
 Both indexes are the serving views of the graph release bound to the current context
-(`graph_release.service.ReleaseViews`), so a request reads its release's indexes and none
+(`dfo_data_tools.release.serving.service.ReleaseViews`), so a request reads its release's indexes and none
 outlives the release. A script reads them the same way, under the release `GRAPH_RELEASE_URI`
 names (`dfo_data_tools.indexes.binding.release.bound_served_release`).
 """
@@ -69,7 +69,7 @@ covers a swap that opens before the previous drain ends."""
 
 def per_index_read[T](build: Callable[[CodeIndex], T]) -> Callable[[CodeIndex], T]:
     """Memoise `build` as `per_index` does, and also on the bound release's read time
-    (`graph_release.service.Release.exported_at`), for a value that reports the index's lineage.
+    (`dfo_data_tools.release.serving.service.Release.exported_at`), for a value that reports the index's lineage.
 
     One index serves every release whose `code_index_blocks` part is equal, and its lineage is
     the serving release's, so a value naming it is stored per index and read time. Each index

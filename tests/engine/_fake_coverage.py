@@ -17,7 +17,7 @@ from dfo_data_tools.indexes.code_index.views.donor_classes import (
 from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
 from dfo_data_tools.indexes.series_coverage.schema import CoverageManifest, FacetMetadata, RoleNames
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
-from graph_release.coverage import withheld_rows
+from dfo_data_tools.release.parts.coverage import withheld_rows
 from search.engine import app as search_app
 from search.engine import core as search_core
 from tests.data_tools.indexes.series_coverage.support import coverage_table
@@ -49,7 +49,7 @@ def build_coverage_index(
     an artifact without an entry for every facet, and the job reads each entry's provenance
     from the facet's time series. As the release's coverage view does, the index leaves out
     the rows of each donor the code index excludes from an official-finance variable
-    (`graph_release.coverage.withheld_rows`) and records them.
+    (`dfo_data_tools.release.parts.coverage.withheld_rows`) and records them.
     """
     table, horizon = coverage_table(rows)
     datasets: dict[str, set[str | None]] = {}

@@ -43,7 +43,7 @@ from dfo_data_tools.materialise.run.pipeline import (
 )
 from dfo_data_tools.materialise.vocabulary.window import RequestedWindow
 from dfo_data_tools.platform.generation.fake import FakeGeneration
-from graph_release.service import ReleaseService
+from dfo_data_tools.release.serving.service import ReleaseService
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
     provenance_row,
     restrictive_catalogue,
@@ -51,12 +51,12 @@ from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
 from tests.data_tools.materialise._ledger import LEDGER, NORTH, SOUTH, bound_ledger_index
 from tests.data_tools.materialise._scope_availability import ScopeAvailability
 from tests.data_tools.materialise.conftest import FakeGraphReader
-from tests.engine._fake_coverage import FakeCoverageService, build_coverage_index
-from tests.graph_release.support import (
+from tests.data_tools.release.support import (
     SECOND_VIEW_RELEASES,
     build_view_release,
     open_view_release,
 )
+from tests.engine._fake_coverage import FakeCoverageService, build_coverage_index
 
 _MAX_BYTES = 2 * 1024 * 1024
 _ABOUT = "observationAbout"

@@ -11,7 +11,7 @@ from dataclasses import replace
 
 from dfo_data_tools.indexes.binding.release import bound_release, current_release
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
-from graph_release.service import Release, get_release_service
+from dfo_data_tools.release.serving.service import Release, get_release_service
 
 
 def release_with(code_index: CodeIndex) -> Release:

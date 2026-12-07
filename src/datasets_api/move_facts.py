@@ -112,8 +112,8 @@ from dfo_data_tools.indexes.statvar_members.types import FiveTuple
 from dfo_data_tools.materialise.output.groupby_codes import CodesCollapse
 from dfo_data_tools.materialise.output.reshape import RollupNotSummableError
 from dfo_data_tools.materialise.vocabulary.errors import OverCeilingError
-from graph_release.service import Release
-from graph_release.views import ViewRefused
+from dfo_data_tools.release.serving.service import Release
+from dfo_data_tools.release.serving.views import ViewRefused
 
 __all__ = [
     "MOVE_FACTS_MAX_CELLS",
@@ -174,7 +174,7 @@ _FACTS_FORMAT = "6"
 def coverage_key(release: Release) -> str:
     """The key of the coverage `release` serves, which the summed read's reporter check reads
     (`render.member_coverage`, `groupby.ReporterCheck`): the release's imported data digest
-    (`graph_release.service.Release.imported_data`), which digests every input the coverage
+    (`dfo_data_tools.release.serving.service.Release.imported_data`), which digests every input the coverage
     view is built from, so a release that changes the coverage moves it and one that changes
     only its builder, declarations text or serving revision does not. The release id, which
     moves with every input, for a release lacking a part that digest reads."""

@@ -51,9 +51,9 @@ def test_a_role_bearing_mint_checks_its_entities_without_engine_only_packages():
     """The role check a mint binding Kenya as recipient runs, in the session release the
     subprocess inherits (`tests/conftest.py`)."""
     _run_blocked(
-        "from code_index.shared import get_index\n"
+        "from dfo_data_tools.indexes.code_index.model.shared import get_index\n"
         "from dfo_data_tools.indexes.binding.release import bound_served_release\n"
-        "from graph_release.service import get_release_service\n"
+        "from dfo_data_tools.release.serving.service import get_release_service\n"
         "from search.role_kinds import check_role_kinds\n"
         "with bound_served_release(get_release_service()):\n"
         "    check_role_kinds(\n"

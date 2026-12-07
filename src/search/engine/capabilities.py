@@ -257,7 +257,7 @@ class Capabilities(BaseModel):
 def build_capabilities(index: CodeIndex | None = None) -> Capabilities:
     """Build capabilities from enforced config values and the stamp of `index`, by default the
     one `get_index()` returns. `code_index.exported_at` is the bound release's read time
-    (`graph_release.service.Release.exported_at`), the index's lineage.
+    (`dfo_data_tools.release.serving.service.Release.exported_at`), the index's lineage.
 
     App construction loads the index, so a missing or malformed export fails startup.
     """

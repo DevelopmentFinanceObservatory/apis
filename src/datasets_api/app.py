@@ -112,7 +112,7 @@ from dfo_data_tools.platform.web.doors import (
     endpoint_exemplars,
     flatten,
 )
-from graph_release.service import ReleaseService, get_release_service
+from dfo_data_tools.release.serving.service import ReleaseService, get_release_service
 from spec_registry import SpecRegistry
 from spec_registry.errors import SpecRegistryStoreError
 from spec_registry.reader import SpecReader

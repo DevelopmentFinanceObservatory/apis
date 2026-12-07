@@ -346,7 +346,7 @@ jobs:
             echo infra > "$out/reason"
             exit 0
           elif [ "$rc" -eq 4 ]; then
-            echo "::error::The head tree could not rebuild the release's DFO layer (graph_release/rebuild.py); see the log above."
+            echo "::error::The head tree could not rebuild the release's DFO layer (dfo_data_tools/release/jobs/rebuild.py); see the log above."
             echo head_crash > "$out/reason"
             exit 1
           elif [ "$rc" -ne 0 ]; then

@@ -92,7 +92,7 @@ from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
     un_variable,
 )
 from tests.data_tools.indexes.origin_catalogue.support import build_arc_tables
-from tests.graph_release.support import origin_release
+from tests.data_tools.release.support import origin_release
 
 _OURS_HOST = "graph.example.org"
 _UN_HOST = "un.example.org"

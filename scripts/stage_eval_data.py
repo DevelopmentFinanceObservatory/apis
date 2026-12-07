@@ -4,13 +4,13 @@ the release's DFO layer in each tree.
 
 ``--head`` and ``--base`` name dfo-apis trees with synced environments. The script asks each
 tree, through its own environment, for ``dfo_data_tools.indexes.origin_catalogue.tables.schema.FORMAT_ROOT`` and
-``graph_release.format.FORMAT``, so a base and a head on different artifact formats each get
+``dfo_data_tools.release.format.FORMAT``, so a base and a head on different artifact formats each get
 the root and release format they read. For every distinct root it reads the deployed
 ``current.json``, copies the one build that pointer names, and writes the pointer beside it.
 For every distinct release format it copies the release ``format-<FORMAT>/current.json``
 names, with its manifest and parts, and writes that pointer beside them; a part two formats
 name is copied once. Where no release of a format is deployed and a tree reading it declares
-``graph_release.format.UPGRADES_FROM``, it copies the deployed release of that earlier format
+``dfo_data_tools.release.format.UPGRADES_FROM``, it copies the deployed release of that earlier format
 instead, says so on stderr, and that tree's rebuild upgrades it to its own format; a format
 no tree declares an upgrade for exits 3.
 
@@ -20,9 +20,9 @@ Each tree then rebuilds the staged release's DFO layer, writing ``graph-release-
 code-index export build. Each tree reads its base parties from the graph at
 ``DATASETS_GRAPH_BASE_URL``, with ``DATASETS_GRAPH_TOKEN`` if set, as its builder does, so a
 tree that reads other arcs for its base parties is measured on its own read. The rebuild runs
-head's ``graph_release/rebuild.py``, copied to ``<dest>/rebuild-runner`` and run as a script in
+head's ``dfo_data_tools/release/jobs/rebuild.py``, copied to ``<dest>/rebuild-runner`` and run as a script in
 each tree's own environment, so only the orchestration is head's and a base that predates
-``graph_release.rebuild`` still rebuilds with its own DFO code. Each app so serves the code
+``dfo_data_tools.release.jobs.rebuild`` still rebuilds with its own DFO code. Each app so serves the code
 index its own tree builds.
 
 It prints ``GRAPH_RELEASE_URI=file://...`` (head's rebuilt release, for the head app and the
@@ -59,8 +59,7 @@ from dfo_data_tools.platform.publication.uri import (
     list_uri_object_times,
     read_uri_bytes,
 )
-from graph_release import rebuild as rebuild_module
-from graph_release.format import (
+from dfo_data_tools.release.format import (
     MANIFESTS_DIR,
     PARTS_DIR,
     manifest_uri,
@@ -68,15 +67,14 @@ from graph_release.format import (
     pointer_uri,
     read_pointer,
 )
+from dfo_data_tools.release.jobs import rebuild as rebuild_module
 
 CATALOGUE_ENV = "ORIGIN_CATALOGUE_URI"
 BASE_RELEASE_ENV = f"BASE_{RELEASE_ENV}"
 
-_ROOT_PROGRAM = "from origin_catalogue.schema import FORMAT_ROOT\nprint(FORMAT_ROOT)\n"
-_FORMAT_PROGRAM = "from graph_release.format import FORMAT\nprint(FORMAT)\n"
-_UPGRADE_PROGRAM = (
-    "from graph_release import format\nprint(getattr(format, 'UPGRADES_FROM', None) or '')\n"
-)
+_ROOT_PROGRAM = "from dfo_data_tools.indexes.origin_catalogue.tables.schema import FORMAT_ROOT\nprint(FORMAT_ROOT)\n"
+_FORMAT_PROGRAM = "from dfo_data_tools.release.format import FORMAT\nprint(FORMAT)\n"
+_UPGRADE_PROGRAM = "from dfo_data_tools.release import format\nprint(getattr(format, 'UPGRADES_FROM', None) or '')\n"
 
 
 class MissingRootError(Exception):
@@ -85,7 +83,7 @@ class MissingRootError(Exception):
 
 
 class RebuildFailedError(Exception):
-    """A tree's ``python -m graph_release.rebuild`` failed. ``tree`` is ``head`` or ``base``;
+    """A tree's ``python -m dfo_data_tools.release.jobs.rebuild`` failed. ``tree`` is ``head`` or ``base``;
     ``graph_unavailable`` is true when the graph could not answer the tree's base parties."""
 
     def __init__(self, tree: str, message: str, *, graph_unavailable: bool) -> None:
@@ -128,7 +126,7 @@ def checkout_release_format(checkout: Path) -> int:
 
 def checkout_release_upgrade(checkout: Path) -> int | None:
     """Ask ``checkout``'s own environment which earlier release format its rebuild upgrades
-    (``graph_release.format.UPGRADES_FROM``), ``None`` where it declares none or its code
+    (``dfo_data_tools.release.format.UPGRADES_FROM``), ``None`` where it declares none or its code
     predates the declaration.
 
     Raises:
@@ -148,10 +146,10 @@ RUNNER_FILE = "graph_release_rebuild.py"
 
 
 def copy_rebuild_runner(directory: Path) -> Path:
-    """Copy this tree's ``graph_release/rebuild.py`` into ``directory``, outside every checkout,
+    """Copy this tree's ``dfo_data_tools/release/jobs/rebuild.py`` into ``directory``, outside every checkout,
     as ``RUNNER_FILE``, and return its path. Run as a script, it imports the DFO layer
-    (``graph_release.dfo``, the declarations and the code-index export) from whichever
-    environment runs it, so a tree whose code predates ``graph_release.rebuild`` still
+    (``dfo_data_tools.release.parts.dfo``, the declarations and the code-index export) from whichever
+    environment runs it, so a tree whose code predates ``dfo_data_tools.release.jobs.rebuild`` still
     rebuilds with its own DFO code."""
     directory.mkdir(parents=True, exist_ok=True)
     runner = directory / RUNNER_FILE

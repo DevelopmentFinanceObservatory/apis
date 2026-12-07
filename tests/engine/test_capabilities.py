@@ -177,13 +177,12 @@ def _reworded_description(document: dict) -> None:
 
 
 _UNREADABLE_INDEX_PROBE = """
-import code_index
-import code_index.loader
+import dfo_data_tools.indexes.code_index.exchange.loader as loader
 
 def unreadable(payload, **kwargs):
     raise RuntimeError("a code index was parsed")
 
-code_index.parse_index = code_index.loader.parse_index = unreadable
+loader.parse_index = unreadable
 import search.engine.config as config
 print("imported")
 config.settings().capability_version

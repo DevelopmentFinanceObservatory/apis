@@ -49,6 +49,7 @@ from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
     fake_catalogue_service,
 )
 from tests.data_tools.materialise.conftest import FakeGraphReader
+from tests.data_tools.release.support import SECOND_VIEW_RELEASES, open_view_release
 from tests.engine._fake_coverage import empty_coverage_snapshot
 from tests.engine._fake_sdmx import FakeSdmxClient
 from tests.engine._options_fixtures import (
@@ -60,7 +61,6 @@ from tests.engine._options_fixtures import (
 )
 from tests.engine._search_app import search_app
 from tests.fixtures import FakeGraph, FakeLLM, make_resolver
-from tests.graph_release.support import SECOND_VIEW_RELEASES, open_view_release
 
 _READ = ReadIdentity(source="fake", generation="gen-a", catalogue="build-a", walk_current=True)
 """The read identity every key here is built under, unless a test varies it."""

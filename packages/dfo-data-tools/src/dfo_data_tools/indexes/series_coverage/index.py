@@ -1,11 +1,11 @@
 """In-memory lookups over the coverage rows of a graph release's coverage part
-(`graph_release.views.coverage_index`).
+(`dfo_data_tools.release.serving.views.coverage_index`).
 
 Rows are sorted by `(variable, facet_id)`, so each variable's rows form one
 contiguous block. Lookups find each requested variable's block by binary
 search, filter bound roles with Arrow over those rows alone, then apply year
 windows through uint64 masks. `PairRows` uses the same binary search to read
-only the requested group. `dfo_data_tools.indexes.series_coverage.loader.checked_index` guarantees
+only the requested group. `dfo_data_tools.release.serving.coverage_loader.checked_index` guarantees
 `n_obs` equals each row's mask popcount, so it counts years with data. For an annual
 observation group that is its observation count (`dfo_data_tools.indexes.series_coverage.schema`). `role_names` maps package
 role labels to graph properties.
@@ -132,7 +132,7 @@ def served_through(
     under `method` whose newest year is `newest` (`served_until` at year grain): the year
     before its source's partial period when that period reaches `newest`, and None for a
     projection pair. The coverage index has annual facets alone
-    (`graph_release.format.MASK_PERIODS`), so it cuts its years by this.
+    (`dfo_data_tools.release.format.MASK_PERIODS`), so it cuts its years by this.
 
     Raises:
         CatalogueNotBound: `include` does not name `"partial"` and no origin catalogue is
@@ -1042,7 +1042,7 @@ class CoverageIndex:
         `build_year` is the calendar year the coverage was read in, the last year a
         `latest` read elects (`elected_family_year`). None does not set any last year.
         `withheld` is the providers the build left out by `(variable, provenance)`
-        (`graph_release.coverage.withheld_rows`), which `withheld_donors` reads.
+        (`dfo_data_tools.release.parts.coverage.withheld_rows`), which `withheld_donors` reads.
 
         Raises `ValueError` if mask columns differ from `horizon` or a
         `(variable, facet_id, donor, recipient)` key repeats.
@@ -1094,7 +1094,7 @@ class CoverageIndex:
         )
         # `_held_facets` per code index in a weak index-keyed cache, so an entry goes when its
         # index or this view is collected. A release swap can hand this index to a release
-        # with another code index (`graph_release.service.ViewReuse`), so the mapping is the
+        # with another code index (`dfo_data_tools.release.serving.service.ViewReuse`), so the mapping is the
         # bound index's.
         self._held_facets_by_index: weakref.WeakKeyDictionary[CodeIndex, _HeldFacets] = (
             weakref.WeakKeyDictionary()
@@ -1312,7 +1312,7 @@ class CoverageIndex:
         `facet_metadata`, and a variable's axes come from `role_names`. Pairs
         whose facet has no provenance, or whose variable has no role names,
         are skipped. A provenance with no coverage rows has no entry, which
-        means unknown, because `graph_release.coverage.coverage_rows` keeps only
+        means unknown, because `dfo_data_tools.release.parts.coverage.coverage_rows` keeps only
         role-bearing variables.
         """
         return self._provenance_shapes

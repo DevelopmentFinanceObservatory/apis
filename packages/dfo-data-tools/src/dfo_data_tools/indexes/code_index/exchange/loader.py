@@ -331,7 +331,7 @@ def _served_concepts(
     A dataset the index does not have (outside `datasets`) defines none of the codes its
     import alone defines (`MemberCodes.dataset_codes`), so each member is served less those
     codes, and a member left with no code of a system is dropped, as
-    `graph_release.declarations.withhold_datasets` drops it from a release built without the
+    `dfo_data_tools.release.parts.declarations.withhold_datasets` drops it from a release built without the
     dataset. Each concept is also served less the members naming a code of a declared system
     that the index has no row of, and each declaration less the `nested_within` pairs naming
     a code of its system the index does not have. Those two are logged at WARNING, and a

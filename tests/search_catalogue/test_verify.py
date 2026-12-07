@@ -12,7 +12,7 @@ import pytest
 
 from dfo_data_tools.platform.publication import POINTER_FILE, VERSIONS_PREFIX
 from dfo_data_tools.platform.publication.uri import write_uri_bytes
-from graph_release.format import Pointer, pointer_uri
+from dfo_data_tools.release.format import Pointer, pointer_uri
 from search.catalogue import verify
 from search.catalogue.artifact import BUILD_FILE, FORMAT_ROOT
 from tests.search_catalogue.support import publish_catalogue, sample_catalogue

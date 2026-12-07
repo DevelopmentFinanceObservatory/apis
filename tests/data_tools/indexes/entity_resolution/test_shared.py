@@ -24,7 +24,7 @@ from dfo_data_tools.indexes.entity_resolution.shared import (
     shared_membership_policy,
     shared_memberships,
 )
-from graph_release.service import Release
+from dfo_data_tools.release.serving.service import Release
 
 
 @pytest.fixture(autouse=True)

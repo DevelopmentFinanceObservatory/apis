@@ -418,8 +418,8 @@ jobs:
       - name: Install dependencies (datasets and graph -- no engine extra)
         run: uv sync --frozen --no-default-groups --extra datasets --extra graph
 
-      - name: Smoke-check materialise, dfo_data_tools.platform, dataset_store, datasets_api, and graph_api import
-        run: uv run python -c "import materialise; import dfo_data_tools.platform; import dataset_store; import datasets_api; import graph_api; print('ok')"
+      - name: Smoke-check dfo_data_tools.materialise, dfo_data_tools.platform, dataset_store, datasets_api, and graph_api import
+        run: uv run python -c "import dfo_data_tools.materialise.run.pipeline; import dfo_data_tools.platform; import dataset_store; import datasets_api; import graph_api; print('ok')"
 
   graph_only_install:
     # Proves the `graph` extra installs on its own: graph_api.app imports
@@ -516,12 +516,12 @@ jobs:
       #
       # `deployed_surfaces()` mounts Search unconditionally, regardless of
       # `DFO_GRAPH_SURFACE`, and every surface serves from the graph release
-      # under `GRAPH_RELEASE_URI` (`graph_release.service.get_release_service`),
+      # under `GRAPH_RELEASE_URI` (`dfo_data_tools.release.serving.service.get_release_service`),
       # opening it with its views and origin view before it can answer any
       # request -- so this container needs a published release to start at
       # all. The image's own Python, with the checkout's `tests` mounted,
       # publishes a release whose views build
-      # (`tests.graph_release.support.build_view_release`: the packaged code
+      # (`tests.data_tools.release.support.build_view_release`: the packaged code
       # index and the recorded platform parts) into a runner directory, which
       # the app's container mounts read-only. Search also loads the origin
       # catalogue at construction
@@ -547,7 +547,7 @@ jobs:
             -v "$(pwd)/tests:/app/tests:ro" \
             -v "$release_dir:/graph-release" \
             dfo-apis:ci \
-            python -c 'from tests.graph_release.support import build_view_release; build_view_release("file:///graph-release")'
+            python -c 'from tests.data_tools.release.support import build_view_release; build_view_release("file:///graph-release")'
 
           docker network create dfo-apis-ci > /dev/null
           docker run -d --name gemini-stub --network dfo-apis-ci \

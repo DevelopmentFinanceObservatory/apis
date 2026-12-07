@@ -92,7 +92,7 @@ from pydantic_evals.reporting import EvaluationReport
 
 from dfo_data_tools.indexes.binding.release import bound_release, release_uri
 from dfo_data_tools.platform.web.app import COMMIT_HEADER
-from graph_release.service import Release, get_release_service
+from dfo_data_tools.release.serving.service import Release, get_release_service
 from search.eval.apis_auth import apis_auth
 from search.eval.cases import (
     CHECK_NAMES,

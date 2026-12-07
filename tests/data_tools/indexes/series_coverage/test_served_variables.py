@@ -56,7 +56,7 @@ from tests.data_tools.materialise._ledger import (
     SOUTH,
     ledger_index,
 )
-from tests.graph_release.support import origin_release
+from tests.data_tools.release.support import origin_release
 from tests.search_catalogue.support import origin_snapshot
 
 

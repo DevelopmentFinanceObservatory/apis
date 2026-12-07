@@ -38,7 +38,7 @@ from dfo_data_tools.indexes.binding.release import bound_served_release
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.platform.web.app import Surface, create_app
 from dfo_data_tools.platform.web.doors import DoorContribution, endpoint_exemplars
-from graph_release.service import get_release_service
+from dfo_data_tools.release.serving.service import get_release_service
 from spec_registry.reader import StoredDefinition
 
 from ._artifact_doubles import FakeArtifactStore

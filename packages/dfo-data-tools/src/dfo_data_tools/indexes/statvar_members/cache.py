@@ -17,11 +17,11 @@ changes, so the identity has it beside the content key. The identity is built on
 
 A call reads the request's graph release (`dfo_data_tools.indexes.binding.release.current_release`), and
 raises when none is bound. A family available in the release
-(`graph_release.origin.ReleaseOrigin.holds_family`) walks the release's graph reader in place
+(`dfo_data_tools.release.serving.origin.ReleaseOrigin.holds_family`) walks the release's graph reader in place
 of the caller's, and every entry's key also has the release's content key
-(`graph_release.service.Release.content_key`), so a swap that changes a view walks afresh and a
+(`dfo_data_tools.release.serving.service.Release.content_key`), so a swap that changes a view walks afresh and a
 swap whose every view the new release takes over keeps every group. An enumerator following the
-process's release service (`MemberEnumerator.follow_swaps`, which `graph_release.service` sets
+process's release service (`MemberEnumerator.follow_swaps`, which `dfo_data_tools.release.serving.service` sets
 up for `shared_enumerator` and ends when the service's last lease is given back) drops the
 entries of every other content key once a swap serves a new one, and stores none for a replaced
 content key after it.
@@ -116,7 +116,7 @@ from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
 
 if TYPE_CHECKING:
     from dfo_data_tools.indexes.binding.read_identity import ReadIdentity
-    from graph_release.service import Release, ReleaseService
+    from dfo_data_tools.release.serving.service import Release, ReleaseService
 
 logger = logging.getLogger(__name__)
 
@@ -874,7 +874,7 @@ def _served_walk(
     page key on, and whether the release has the family: the release's graph reader for a
     family available in the release, else `graph`, the identity of `graph`'s reads under `stamp_key`
     (`dfo_data_tools.indexes.binding.read_identity`), and the bound release's content key
-    (`graph_release.service.Release.content_key`). Raises
+    (`dfo_data_tools.release.serving.service.Release.content_key`). Raises
     `dfo_data_tools.indexes.binding.release.ReleaseNotBound` when no release is bound."""
     # Imported here, as `_ttu` imports `graph_generation`, so `statvar_members` imports
     # without the release and catalogue packages.

@@ -13,8 +13,8 @@ from __future__ import annotations
 import pytest
 
 from dfo_data_tools.indexes.series_coverage.index import CoverageIndex, ProvenanceShape
-from dfo_data_tools.indexes.series_coverage.loader import CoverageArtifactError
 from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
+from dfo_data_tools.release.serving.coverage_loader import CoverageArtifactError
 from tests.data_tools.indexes.series_coverage.support import checked_test_index, coverage_table
 
 TOTAL = "Amount_FinancialPosition_AmountOutstanding_PublicOrPubliclyGuaranteed_Nominal"

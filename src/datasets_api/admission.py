@@ -8,7 +8,7 @@ reads the code index and coverage of the graph release it bound at entry. `ByteL
 has the whole ledger, and a release swap runs under it, so a swap never overlaps a frame holder.
 A holder never grows: a slot entered while the context has a reservation on the same ledger
 raises `RuntimeError`. A request confirms that the service still serves its bound release
-(`graph_release.service.Release.served`) before it waits for bytes, while it waits and once it
+(`dfo_data_tools.release.serving.service.Release.served`) before it waits for bytes, while it waits and once it
 has them, and is refused with retryable `MintBackpressure` when a swap replaced it, so a request
 that has bytes builds its frame beside the one release the service serves. A request waiting for
 bytes or for its turn at a shared rebuild or render (`RebuildFlights.turn`) refuses within

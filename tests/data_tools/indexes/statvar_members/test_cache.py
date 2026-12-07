@@ -48,7 +48,7 @@ from dfo_data_tools.platform.generation.config import (
 )
 from dfo_data_tools.platform.generation.stamp import UNKNOWN_KEY
 from dfo_data_tools.platform.runtime.request_deadline import request_deadline
-from graph_release.service import Release, ReleaseService
+from dfo_data_tools.release.serving.service import Release, ReleaseService
 from search.engine.degraded_reads import fail_open_reads, recording_degraded_reads
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import restrictive_catalogue
 from tests.data_tools.indexes.origin_catalogue.support import build_labelled
@@ -59,8 +59,8 @@ from tests.data_tools.indexes.statvar_members.conftest import (
     FlakyMemberArcReader,
     kenya_reader,
 )
-from tests.graph_release.recorded import recorded_dfo_arcs
-from tests.graph_release.support import (
+from tests.data_tools.release.recorded import recorded_dfo_arcs
+from tests.data_tools.release.support import (
     SECOND_VIEW_RELEASES,
     open_view_release,
     origin_release,

@@ -1090,7 +1090,7 @@ class WholeWindow:
     """What a total covers in one dataset: every party of the classes in `covers` on its axis, from
     `first_year` through the last year the dataset publishes the total, or in every year it
     publishes it when `first_year` is `None` (`dfo_data_tools.indexes.code_index.model.types.WholeMarker`). The export reads
-    the last year from the release's indicator coverage (`graph_release.dfo`), so the window grows
+    the last year from the release's indicator coverage (`dfo_data_tools.release.parts.dfo`), so the window grows
     as the dataset adds years."""
 
     covers: tuple[PartyClass, ...]

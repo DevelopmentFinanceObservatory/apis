@@ -49,8 +49,8 @@ from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
     restrictive_catalogue,
 )
 from tests.data_tools.materialise.conftest import FakeGraphReader
+from tests.data_tools.release.support import KEYED_ALIKE_CHANGES, release_keyed_alike
 from tests.engine._fake_coverage import FakeCoverageService, build_coverage_index
-from tests.graph_release.support import KEYED_ALIKE_CHANGES, release_keyed_alike
 
 from .conftest import FakeGraphNodeReader, make_client, wait_until
 

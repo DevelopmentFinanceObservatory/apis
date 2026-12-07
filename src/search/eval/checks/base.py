@@ -36,7 +36,7 @@ from typing import TYPE_CHECKING, Any, Literal, Protocol, get_args
 import httpx
 
 from dfo_data_tools.datacommons.graph.errors import GraphReadError
-from dfo_data_tools.indexes.series_coverage.loader import CoverageArtifactError
+from dfo_data_tools.release.serving.coverage_loader import CoverageArtifactError
 from search.engine.errors import GraphInfraError
 from search.eval.cases import (
     CHECK_NAMES,

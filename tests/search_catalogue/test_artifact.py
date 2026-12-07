@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 from pydantic import ValidationError
 
-from graph_release.format import FORMAT as GRAPH_RELEASE_FORMAT
+from dfo_data_tools.release.format import FORMAT as GRAPH_RELEASE_FORMAT
 from search.catalogue.artifact import (
     BUILD_FILE,
     FORMAT_ROOT,

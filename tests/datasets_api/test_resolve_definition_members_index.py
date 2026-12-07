@@ -33,7 +33,7 @@ from dfo_data_tools.materialise.facets.facets import ElectedDataset
 from dfo_data_tools.materialise.facets.group_facets import select_group_facets
 from dfo_data_tools.materialise.reads.graph import Facet
 from dfo_data_tools.materialise.vocabulary.errors import FacetNotAvailableError
-from graph_release.dfo import ReleaseGraphReader
+from dfo_data_tools.release.parts.dfo import ReleaseGraphReader
 from tests.data_tools.indexes.code_index.aid_identity import (
     AID_TYPE,
     CRS_MEMBER_COUNT,

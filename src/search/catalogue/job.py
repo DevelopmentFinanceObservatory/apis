@@ -141,7 +141,7 @@ from search.catalogue.presence import PresenceRefusal, example_places
 from search.models import ResolveRequest, ResolveResponse
 
 if TYPE_CHECKING:
-    from graph_release.service import ReleaseService
+    from dfo_data_tools.release.serving.service import ReleaseService
 
 logger = logging.getLogger(__name__)
 
@@ -648,7 +648,7 @@ def pointed_release_id() -> str:
     if uri is None:
         raise ReleaseUnavailable("release_uri_missing", f"{URI_ENV_VAR} is not set")
     # The module imports NumPy and pyarrow, which only this path needs.
-    from graph_release.format import read_pointer as read_release_pointer
+    from dfo_data_tools.release.format import read_pointer as read_release_pointer
 
     pointer = read_release_pointer(uri)
     if pointer is None:
@@ -661,8 +661,8 @@ def _release_service() -> ReleaseService:
     `GRAPH_RELEASE_URI` is unset or blank (`release_uri_missing`), no release
     is published (`no_release`) or its views do not build (`views_refused`)."""
     # The modules import NumPy and pyarrow, which an unchanged run never needs.
-    from graph_release.service import ReleaseUriMissingError, get_release_service
-    from graph_release.views import ViewRefused
+    from dfo_data_tools.release.serving.service import ReleaseUriMissingError, get_release_service
+    from dfo_data_tools.release.serving.views import ViewRefused
 
     try:
         return get_release_service()
