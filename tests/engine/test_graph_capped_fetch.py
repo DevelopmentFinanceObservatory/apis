@@ -57,7 +57,7 @@ def test_observation_facets_batch_byte_cap_aborts_the_stream_before_full_read(mo
     assert exc_info.value.observed == 1000
     assert len(fake_response.pulled) == 2, "the third chunk must never be pulled off the wire"
     # A cap trip must never populate the per-pair cache with a partial read.
-    assert client._client._ours._obs_cache == {}
+    assert client._client._ours._observations._obs_cache == {}
 
 
 def test_observation_facets_batch_byte_cap_not_tripped_returns_normally(monkeypatch):
@@ -165,7 +165,7 @@ def test_warm_cache_hit_never_reaches_the_byte_cap(monkeypatch):
     # An earlier, uncapped caller (mirrors the family resolver's own coverage
     # probe) warms the cache with the full, unbounded facet.
     client.observation_facets_batch(["sv1"], ["e1"], needs_dates=True)
-    assert (UNKNOWN_KEY, "sv1", "e1", True, None) in client._client._ours._obs_cache
+    assert (UNKNOWN_KEY, "sv1", "e1", True, None) in client._client._ours._observations._obs_cache
 
     def fail_if_streamed(*args, **kwargs):
         raise AssertionError("a cache hit must never stream over the wire")
