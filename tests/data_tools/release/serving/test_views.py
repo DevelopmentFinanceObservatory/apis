@@ -21,8 +21,10 @@ import pytest
 from dfo_data_tools.indexes.binding.release import current_release
 from dfo_data_tools.indexes.code_index.exchange.export import index_bytes
 from dfo_data_tools.indexes.code_index.exchange.loader import (
-    ContentHashMismatch,
     IndexFormatError,
+)
+from dfo_data_tools.indexes.code_index.exchange.loader_checks import (
+    ContentHashMismatch,
     content_hash,
 )
 from dfo_data_tools.indexes.origin_catalogue.tables.arc_tables import ArcTablesBuilder

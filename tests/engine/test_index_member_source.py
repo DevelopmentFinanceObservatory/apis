@@ -14,7 +14,8 @@ import pytest
 
 import search.engine.retrieval.bound_values as bound_values_module
 from datasets_api.adapter import resolve_definition_members
-from dfo_data_tools.indexes.code_index.exchange.loader import content_hash, parse_index
+from dfo_data_tools.indexes.code_index.exchange.loader import parse_index
+from dfo_data_tools.indexes.code_index.exchange.loader_checks import content_hash
 from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
 from dfo_data_tools.indexes.code_index.model.types import StatVarRow
 from dfo_data_tools.indexes.code_index.views.members import FamilyQuery

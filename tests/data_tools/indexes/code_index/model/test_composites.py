@@ -10,7 +10,8 @@ import json
 import pytest
 
 import dfo_data_tools.indexes.code_index.model.composites as composites_module
-from dfo_data_tools.indexes.code_index.exchange.loader import ServedCompositeUndeclared, parse_index
+from dfo_data_tools.indexes.code_index.exchange.loader import parse_index
+from dfo_data_tools.indexes.code_index.exchange.loader_checks import ServedCompositeUndeclared
 from dfo_data_tools.indexes.code_index.model import scope_conventions
 from dfo_data_tools.indexes.code_index.model.composites import (
     CompositeNotServable,

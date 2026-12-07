@@ -225,7 +225,7 @@ def _check_whole_population_totals(
     publishes the total, or a row with no dataset, no class or no reason. Two rows covering one
     class on one dataset and axis fail when the finished document loads
     (`dfo_data_tools.indexes.code_index.exchange.loader._check_whole_totals`), as does a row whose windows name different
-    classes (`dfo_data_tools.indexes.code_index.exchange.loader._check_party_class`)."""
+    classes (`dfo_data_tools.indexes.code_index.exchange.loader_checks._check_party_class`)."""
     for dcid, whole in sorted(whole_totals.items()):
         if kinds.get(dcid) != "total":
             raise ExportRefused(
@@ -415,7 +415,7 @@ def _check_provenance_reads(rows: Sequence[Mapping]) -> None:
 
     The composites are the module-level `DECLARED_COMPOSITES`, the set a `PartyRow` reads them
     through (`dfo_data_tools.indexes.code_index.model.composites.provenance_datasets`). The loader refuses to serve a
-    composite whose tables differ (`dfo_data_tools.indexes.code_index.exchange.loader._check_composites`)."""
+    composite whose tables differ (`dfo_data_tools.indexes.code_index.exchange.loader_checks._check_composites`)."""
     unkinded = unkinded_reads(_party_row(row) for row in rows)
     if unkinded:
         raise ExportRefused(
