@@ -21,10 +21,12 @@ from dfo_data_tools.indexes.origin_catalogue.build.walk_table import (
     read_walk_table,
 )
 from dfo_data_tools.indexes.origin_catalogue.serving.artifact import (
-    EncodedBuild,
     arc_resident_bytes,
-    budget_bytes,
     encode_build,
+)
+from dfo_data_tools.indexes.origin_catalogue.serving.artifact_tables import (
+    EncodedBuild,
+    budget_bytes,
 )
 from dfo_data_tools.indexes.origin_catalogue.tables.arc_tables import (
     EMPTY_WALK_PAGES,

@@ -9,8 +9,10 @@ from pathlib import Path
 from typing import Any
 
 from dfo_data_tools.indexes.origin_catalogue.serving.artifact import (
-    EncodedBuild,
     encode_build,
+)
+from dfo_data_tools.indexes.origin_catalogue.serving.artifact_tables import (
+    EncodedBuild,
     publish_build,
 )
 from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import (

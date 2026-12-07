@@ -11,9 +11,11 @@ import pytest
 
 import dfo_data_tools.indexes.origin_catalogue.serving.service as service_module
 from dfo_data_tools.indexes.origin_catalogue.serving.artifact import (
+    load_catalogue,
+)
+from dfo_data_tools.indexes.origin_catalogue.serving.artifact_tables import (
     CatalogueArtifactError,
     CatalogueTooLargeError,
-    load_catalogue,
 )
 from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import CatalogueSnapshot
 from dfo_data_tools.indexes.origin_catalogue.serving.service import (
