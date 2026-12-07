@@ -21,17 +21,6 @@ import pytest
 from dfo_frame_grammar import Frame
 from dfo_frame_grammar.grammar import UnitRequest
 
-from code_index.declarations import DAC2A, DAC2A_BILATERAL
-from code_index.query import CodeIndex
-from code_index.types import (
-    CodeRow,
-    CodeSystemDeclaration,
-    IndexStamp,
-    PartyRow,
-    RoleAxis,
-    StatVarRow,
-    WholeMarker,
-)
 from datasets_api import render as render_module
 from datasets_api.default_enrichment import with_default_enrichment
 from datasets_api.manifest_models import CitationSource
@@ -40,6 +29,17 @@ from datasets_api.move_facts import serving_facts_stamp
 from datasets_api.output_options import movable_totals_roles
 from datasets_api.render import RenderedDefinition, reads_graph_names, render_and_store
 from dfo_data_tools.datacommons.graph.errors import GraphDeadlineExceededError, GraphReadError
+from dfo_data_tools.indexes.code_index.model.declarations import DAC2A, DAC2A_BILATERAL
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.model.types import (
+    CodeRow,
+    CodeSystemDeclaration,
+    IndexStamp,
+    PartyRow,
+    RoleAxis,
+    StatVarRow,
+    WholeMarker,
+)
 from materialise.enrichment import EnrichmentLookup
 from materialise.frame_build import ParquetFrameChunks
 

@@ -19,12 +19,17 @@ from typing import Any, cast
 
 import pytest
 
-from code_index import shared as code_index_shared
-from code_index.members import DatasetScope
-from code_index.query import CodeIndex
-from code_index.shared import get_index, get_measure_index
-from code_index.types import CodeRow, CodeSystemDeclaration, IndexStamp, StatVarRow
 from datasets_api.adapter import resolve_definition_members
+from dfo_data_tools.indexes.code_index.model import shared as code_index_shared
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
+from dfo_data_tools.indexes.code_index.model.types import (
+    CodeRow,
+    CodeSystemDeclaration,
+    IndexStamp,
+    StatVarRow,
+)
+from dfo_data_tools.indexes.code_index.views.members import DatasetScope
 from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
 from dfo_data_tools.indexes.statvar_members.digest import member_digest
 from entity_resolution.admission import Admission
@@ -616,7 +621,7 @@ _IDS_IMF_CREDIT = "Amount_FinancialFlow_Disbursement_DebtInstrument_Nominal"
 # The recalled sample of "external debt disbursements to Kenya": a World Bank IDS recipient
 # total by creditor type and a lender's series keyed on the financing resource. The fixture
 # index lists every IDS row of the five-tuple, the total's by-creditor twin included, so the
-# walk elects over them (`code_index.members.listed_group`).
+# walk elects over them (`dfo_data_tools.indexes.code_index.views.members.listed_group`).
 _IDS_TWINNED_NODES = {
     _IDS_BILATERAL: _node(
         "Disbursements on external debt, bilateral creditors",

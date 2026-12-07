@@ -11,20 +11,25 @@ import httpx
 import pytest
 
 import materialise.enrichment as enrichment_module
-from code_index.composites import provenance_datasets
-from code_index.declarations import (
+from datasets_api.render import _RenderReads
+from dfo_data_tools.datacommons.graph.client import GraphClient
+from dfo_data_tools.indexes.binding.release import bound_release, current_release
+from dfo_data_tools.indexes.code_index.model.composites import provenance_datasets
+from dfo_data_tools.indexes.code_index.model.declarations import (
     COMPOSITES,
     CRS_INCLUSIVE,
     DAC1,
     DAC2A_BILATERAL,
     DAC2A_INCLUSIVE,
 )
-from code_index.query import CodeIndex
-from code_index.shared import get_index
-from code_index.types import DatasetDeclaration, IndexStamp, PartyRow, WholeMarker
-from datasets_api.render import _RenderReads
-from dfo_data_tools.datacommons.graph.client import GraphClient
-from dfo_data_tools.indexes.binding.release import bound_release, current_release
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.code_index.model.types import (
+    DatasetDeclaration,
+    IndexStamp,
+    PartyRow,
+    WholeMarker,
+)
 from dfo_data_tools.platform.generation.config import (
     GRAPH_CACHE_MAX_AGE_SECONDS,
     GRAPH_CACHE_UNKNOWN_GENERATION_MAX_AGE_SECONDS,

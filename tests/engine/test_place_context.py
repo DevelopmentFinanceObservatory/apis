@@ -15,8 +15,8 @@ from typing import Any, cast
 
 import pytest
 
-from code_index.shared import get_index
 from dfo_data_tools.datacommons.sdmx.errors import SdmxCapExceededError
+from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.platform.generation.fake import FakeGeneration
 from dfo_data_tools.platform.generation.stamp import GenerationStamp
 from materialise import place_scope

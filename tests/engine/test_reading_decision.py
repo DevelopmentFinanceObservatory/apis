@@ -20,10 +20,10 @@ from typing import Any, cast
 
 import pytest
 
-from code_index import members
-from code_index.composites import destination_population
-from code_index.declarations import DAC2A_INCLUSIVE
-from code_index.shared import get_index
+from dfo_data_tools.indexes.code_index.model.composites import destination_population
+from dfo_data_tools.indexes.code_index.model.declarations import DAC2A_INCLUSIVE
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.code_index.views import members
 from search.engine.bind import SlotBindingDraft
 from search.engine.errors import EngineInputError
 from search.engine.identity_edit import TableRead
@@ -961,7 +961,7 @@ def test_a_part_whose_dataset_fixes_the_aid_type_elects_the_bilateral_composite(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A part whose draft leaves DAC2a's aid type unbound while the dataset it names fixes
-    206 as an invariant mints an identity binding 206 (`code_index.members.canonical_identity`),
+    206 as an invariant mints an identity binding 206 (`dfo_data_tools.indexes.code_index.views.members.canonical_identity`),
     which the bilateral default reaches after the read. The election reads that identity
     before the read by the same rule (`provider.counted_source`), so it elects the bilateral
     composite and reads within its population, as the part's answer is minted."""

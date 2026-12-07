@@ -11,8 +11,13 @@ from typing import cast
 
 import search.engine.region.phase_election as phase_election_module
 import search.engine.region.phase_rank_bind as phase_rank_bind_module
-from code_index.query import CodeIndex
-from code_index.types import IndexStamp, MeasureAxis, MeasureIndex, StatVarRow
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.model.types import (
+    IndexStamp,
+    MeasureAxis,
+    MeasureIndex,
+    StatVarRow,
+)
 from entity_resolution.admission import Admission
 from entity_resolution.resolver import EntityResolver
 from search.engine.bind import DraftBindingKind, SlotBindingDraft

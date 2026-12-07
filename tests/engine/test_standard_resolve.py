@@ -6,7 +6,7 @@ from dataclasses import dataclass, replace
 
 import pytest
 
-from code_index.types import DeclaredDefault
+from dfo_data_tools.indexes.code_index.model.types import DeclaredDefault
 from search.engine.bind import SlotBindingDraft
 from search.engine.bind_repair import FiredDefault
 from search.engine.conjoin import assemble_region

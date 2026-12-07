@@ -32,7 +32,6 @@ from fastapi import FastAPI
 from fastapi.routing import APIRoute, iter_route_contexts
 
 from artifact_store import Tier
-from code_index.shared import get_index
 from dataset_store import snapshot as snapshot_module
 from dataset_store.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader, StoredArtifactLocation
 from datasets_api import analysis, current, ledger, move_facts, pricing, recipe_replay, render
@@ -73,6 +72,7 @@ from datasets_api.version_store import LiveVersionLister, enriched_rendering_key
 from datasets_api.versions import NO_PARTY_ROLE, ArtifactRecord
 from dfo_data_tools.datacommons.graph.errors import GraphCapExceededError
 from dfo_data_tools.indexes.binding.release import bound_release, current_release
+from dfo_data_tools.indexes.code_index.model.shared import get_index
 from graph_release.service import Release
 from materialise import formats
 from materialise.trace import UNKNOWN_FAMILY

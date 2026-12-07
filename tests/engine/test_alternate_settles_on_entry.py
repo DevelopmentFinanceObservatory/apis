@@ -15,7 +15,7 @@ from search.engine.region.phase_election import SettledShape
 from search.engine.region.place_roles import PlacedRoles
 from search.engine.region.state import ResolveState
 from series_coverage.schema import FacetMetadata, RoleNames
-from tests.code_index.aid_identity import CRS_PROVENANCE, IMPUTED_PROVENANCE
+from tests.data_tools.indexes.code_index.aid_identity import CRS_PROVENANCE, IMPUTED_PROVENANCE
 from tests.engine import test_region_residuals_e2e as residuals
 from tests.engine._fake_coverage import patch_coverage
 from tests.engine._fake_sdmx import FakeSdmxClient

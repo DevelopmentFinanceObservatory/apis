@@ -14,9 +14,9 @@ from typing import Any
 
 import pytest
 
-from code_index.composites import table_identity
-from code_index.declarations import DAC2A_INCLUSIVE
-from code_index.shared import get_index
+from dfo_data_tools.indexes.code_index.model.composites import table_identity
+from dfo_data_tools.indexes.code_index.model.declarations import DAC2A_INCLUSIVE
+from dfo_data_tools.indexes.code_index.model.shared import get_index
 from search.engine import app as search_app
 from search.engine import core as search_core
 from search.engine.entry import dataset_resubmit

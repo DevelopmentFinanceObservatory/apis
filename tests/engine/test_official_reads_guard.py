@@ -1,6 +1,6 @@
 """Pins every SDMX observation read in the source to a reviewed call site, so a new read
 cannot skip the rule that a private donor is no member of an official-finance donor side
-(`code_index.donor_classes`).
+(`dfo_data_tools.indexes.code_index.views.donor_classes`).
 
 A read is a call of `.data(`, `.stream_data_batches(` or `.role_series(`. Each listed site
 either filters its rows (`materialise.observation_rows.official_rows`,

@@ -19,8 +19,6 @@ import pytest
 from dfo_frame_grammar import Frame
 from pydantic import BaseModel
 
-from code_index.query import CodeIndex
-from code_index.types import CodeRow, CodeSystemDeclaration, IndexStamp, StatVarRow
 from datasets_api import current, manifest_models, move_facts, render, version_store
 from datasets_api.frame_layout import frame_from_frame_layout
 from datasets_api.mint_models import GroupbyOptions, MintOptions
@@ -34,6 +32,13 @@ from dfo_analysis_engine.engine import move_facts as engine
 from dfo_analysis_engine.refusal import AnalysisRefused
 from dfo_data_tools.datacommons.graph.errors import GraphDeadlineExceededError
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.model.types import (
+    CodeRow,
+    CodeSystemDeclaration,
+    IndexStamp,
+    StatVarRow,
+)
 from materialise import formats, groupby_codes
 from materialise.enrichment import EnrichmentLookup
 from materialise.graph import Facet, GraphReader

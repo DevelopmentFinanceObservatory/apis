@@ -12,10 +12,10 @@ import io
 import pyarrow as pa
 import pyarrow.parquet as pq
 
-from code_index.declarations import DAC2A
-from code_index.shared import get_index
 from datasets_api.analysis_roots import frame_from_frame_layout
 from dfo_analysis_engine.engine.rank import run_rank
+from dfo_data_tools.indexes.code_index.model.declarations import DAC2A
+from dfo_data_tools.indexes.code_index.model.shared import get_index
 from materialise.enrichment import PARTY_KIND_FIELD, party_cell, party_split
 
 _ROLE = "financingRecipient"

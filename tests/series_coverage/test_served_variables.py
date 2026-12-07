@@ -10,10 +10,10 @@ from pathlib import Path
 
 import pytest
 
-from code_index.query import CodeIndex
-from code_index.shared import get_index
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
 from dfo_data_tools.indexes.binding.release import bound_release
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.model.shared import get_index
 from graph_api.doors import members
 from origin_catalogue.catalogue import (
     BaseVariable,

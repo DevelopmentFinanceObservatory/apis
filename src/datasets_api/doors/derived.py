@@ -69,7 +69,6 @@ from starlette.types import Message, Receive, Scope, Send
 from artifact_store import ArtifactSigningError, Tier
 from artifact_store.inventory import InventoryBatch
 from artifact_store.signing import SIGNED_URL_REUSE_WINDOW
-from code_index.query import CodeIndex
 from dataset_store.snapshot import (
     ArtifactNotFound,
     ServableVersion,
@@ -141,6 +140,7 @@ from datasets_api.refusals import classify_datasets_refusal
 from datasets_api.retention import version_retention
 from datasets_api.timings import door_call, run_with_timings
 from datasets_api.versions import ArtifactRecord
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
 from dfo_data_tools.platform.web.compression import COMPRESS_LEVEL, MINIMUM_SIZE
 from dfo_data_tools.platform.web.doors import DoorContribution, path_registry_endpoints

@@ -16,8 +16,8 @@ from typing import TYPE_CHECKING, get_args
 
 from pydantic import ValidationError
 
-from code_index.shared import get_index
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
+from dfo_data_tools.indexes.code_index.model.shared import get_index
 from entity_resolution.admission import Admission
 from entity_resolution.resolver import EntityResolver
 from entity_resolution.types import Resolution

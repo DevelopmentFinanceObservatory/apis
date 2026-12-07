@@ -6,7 +6,7 @@ from __future__ import annotations
 import asyncio
 import logging
 
-from code_index.shared import get_index
+from dfo_data_tools.indexes.code_index.model.shared import get_index
 from materialise.graph import GraphReader
 from search.engine.bind import (
     DraftBindingEvidence,

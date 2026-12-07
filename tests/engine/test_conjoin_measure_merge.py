@@ -5,7 +5,12 @@ The fixture varies recipients, so the merged identity must include both entities
 from __future__ import annotations
 
 import search.engine.spec_build as spec_build_module
-from code_index.types import MeasureAxis, MeasureIndex, MeasurePartitionLabel, MeasureValueRow
+from dfo_data_tools.indexes.code_index.model.types import (
+    MeasureAxis,
+    MeasureIndex,
+    MeasurePartitionLabel,
+    MeasureValueRow,
+)
 from search.engine.retrieval.bound_values import MeasurePartition, mint_sibling_identity
 from search.engine.same_shape import collapse_same_shape
 from search.engine.spec_build import build_spec

@@ -18,9 +18,9 @@ from contextlib import aclosing
 
 from pydantic import ValidationError
 
-from code_index.shared import get_index
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
+from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.platform.runtime.build import build_commit
 from dfo_data_tools.platform.telemetry.trace import get_trace_id
 from entity_resolution.admission import Admission

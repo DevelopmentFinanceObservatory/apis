@@ -8,8 +8,8 @@ import dataclasses
 from collections.abc import Callable, Mapping, Sequence
 from typing import TYPE_CHECKING, cast
 
-from code_index.query import IndexFamily
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
+from dfo_data_tools.indexes.code_index.model.query import IndexFamily
 from materialise.facets import FacetSelection
 from materialise.graph import GraphReader
 from materialise.rate_tables import RateTableCache

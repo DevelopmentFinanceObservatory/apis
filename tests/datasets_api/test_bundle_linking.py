@@ -14,7 +14,6 @@ from io import BytesIO
 import pytest
 
 from artifact_store import ArtifactNotFoundError, LiveArtifactInventory, Tier
-from code_index.shared import get_index
 from dataset_store.clock import utc_now
 from dataset_store.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
 from datasets_api import current
@@ -38,6 +37,7 @@ from datasets_api.versions import (
     WrittenVersion,
 )
 from dfo_data_tools.datacommons.graph.errors import GraphReadError
+from dfo_data_tools.indexes.code_index.model.shared import get_index
 from materialise import provenance_doc
 from materialise.enrichment import _PROPERTIES as _LABEL_PROPERTIES
 from materialise.enrichment import EnrichmentLookup

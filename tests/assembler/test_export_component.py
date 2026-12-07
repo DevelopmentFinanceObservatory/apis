@@ -33,9 +33,9 @@ from assembler.pipeline.export_component import (
 from assembler.pipeline.write import write_component
 from assembler.ports import FrameRef, ResolvedFrame
 from assembler.testing import FIXTURE_RETRIEVED_ON, build_resolved_frame
-from code_index.composites import DECLARED_COMPOSITES
-from code_index.declarations import DAC2A_BILATERAL
 from dfo_analysis_engine.place_type import UNTYPED
+from dfo_data_tools.indexes.code_index.model.composites import DECLARED_COMPOSITES
+from dfo_data_tools.indexes.code_index.model.declarations import DAC2A_BILATERAL
 from materialise.bundle_naming import card_slug
 from tests.presentation_store.test_frame_store import (
     _FakeGraphReader,

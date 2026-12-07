@@ -25,7 +25,6 @@ from fastapi.testclient import TestClient
 
 import graph_release.service as release_service_module
 from artifact_store import StoredArtifact, Tier
-from code_index.shared import get_index, get_measure_index
 from datasets_api import deps as deps_module
 from datasets_api import pricing
 from datasets_api import serve as serve_module
@@ -43,6 +42,7 @@ from datasets_api.operations.task_client import NullTaskClient
 from datasets_api.versions import NullHeadWriter, SubjectHead
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.indexes.binding.release import bound_release, current_release
+from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
 from dfo_data_tools.platform.web.app import create_app
 from graph_release.service import Release, ReleaseService, ReleaseViews
 from graph_release.views import ViewBuild

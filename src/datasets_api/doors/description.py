@@ -71,9 +71,6 @@ from fastapi import APIRouter, Query, Request
 from fastapi.responses import JSONResponse, Response
 from pydantic import TypeAdapter, ValidationError
 
-from code_index.members import overlapping_reporters
-from code_index.query import CodeIndex
-from code_index.shared import get_measure_index
 from dataset_store.snapshot import (
     ManifestFacts,
     SnapshotNotFound,
@@ -108,6 +105,9 @@ from description.facts import DescriptionRecord, DimensionValue
 from description.vocabulary import SourceDocumentFacts, Vocabulary, build_vocabulary
 from dfo_data_tools.datacommons.graph.errors import GraphCapExceededError, GraphReadError
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue, current_words_build
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.model.shared import get_measure_index
+from dfo_data_tools.indexes.code_index.views.members import overlapping_reporters
 from dfo_data_tools.platform.web.doors import DoorContribution, route_registry_endpoints
 from dfo_data_tools.platform.web.static_response import dynamic_public_json
 from dfo_data_tools.platform.wire.problem import Refusal

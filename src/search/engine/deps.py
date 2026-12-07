@@ -11,8 +11,8 @@ from typing import Annotated, NamedTuple
 
 from fastapi import Depends
 
-from code_index.query import CodeIndex
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.platform.generation.protocol import GenerationProvider
 from dfo_data_tools.platform.generation.provider import UNKNOWN_GENERATION
 from dfo_data_tools.platform.web.state import StateSlot
@@ -47,7 +47,7 @@ class SearchDepsNotSet(EngineInfraError):
 class SearchDocuments(NamedTuple):
     """The two public documents. The schema is frozen at surface construction. The capability
     document includes the code index's stamp and the bound release's read time, so it is frozen
-    per index and read time (`code_index.shared.per_index_read`), and `capabilities` takes the
+    per index and read time (`dfo_data_tools.indexes.code_index.model.shared.per_index_read`), and `capabilities` takes the
     index the request reads."""
 
     schema: FrozenJSON

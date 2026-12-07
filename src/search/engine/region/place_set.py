@@ -98,7 +98,7 @@ class PlaceSet:
     # its reading. `None` for a set read alike wherever it is placed.
     end: RoleAxis | None = None
     # Whether the set is a party read with its `parentEntity` descendants on the origin axis
-    # (`code_index.query.CodeIndex.party_closure`): `members` are the parties the shape's
+    # (`dfo_data_tools.indexes.code_index.model.query.CodeIndex.party_closure`): `members` are the parties the shape's
     # datasets publish there, the node among them where they publish it, and the set binds
     # them all as one reading (`place_roles.set_choices`), never its node alone.
     party_closure: bool = False

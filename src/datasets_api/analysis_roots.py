@@ -122,8 +122,6 @@ from dfo_frame_grammar.grammar import (
 
 from artifact_store import ArtifactStore, Tier
 from artifact_store.errors import ArtifactNotFoundError
-from code_index.query import CodeIndex
-from code_index.types import CompositeDeclaration, summable_axes
 from dataset_store.snapshot import (
     ManifestFacts,
     ServableVersion,
@@ -241,6 +239,8 @@ from datasets_api.versions import (
 from datasets_api.warnings import REPORTERS_SUMMED
 from dfo_analysis_engine.calls import CarriedFacts
 from dfo_analysis_engine.frame_ref import FrameRef
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.model.types import CompositeDeclaration, summable_axes
 from dfo_data_tools.indexes.source_facts.method_status import method_status_classes_digest
 from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
 from materialise.profile import OutputProfile

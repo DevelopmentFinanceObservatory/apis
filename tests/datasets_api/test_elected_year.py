@@ -26,7 +26,6 @@ import pyarrow as pa
 import pytest
 
 from artifact_store import LiveArtifactInventory
-from code_index.shared import get_index
 from dataset_store.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader, ManifestFacts
 from datasets_api.adapter import build_identity_document, to_materialisation_request
 from datasets_api.current import DefinitionDeps, serve_current, serve_current_head
@@ -37,6 +36,7 @@ from datasets_api.shape import resolve_shape
 from datasets_api.version_store import LiveHeadStore, LiveVersionRecordWriter
 from datasets_api.versions import Trigger, VersionRecord
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
+from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
 from dfo_data_tools.platform.telemetry.timings import PhaseTimings, collecting
 from materialise.enrichment import EnrichmentLookup

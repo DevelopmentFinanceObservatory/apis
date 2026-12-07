@@ -29,12 +29,12 @@ import hashlib
 import json
 from collections.abc import Mapping
 
-from code_index.types import CodeSystemDeclaration, IndexStamp
 from datasets_api.capabilities import build_capabilities
 from datasets_api.codes import DATASETS_CODE_CATALOGUE
 from datasets_api.config import DatasetsBuildSettings
 from datasets_api.schema import build_schema_document
 from datasets_api.warnings import DATASETS_WARNING_CATALOGUE
+from dfo_data_tools.indexes.code_index.model.types import CodeSystemDeclaration, IndexStamp
 from dfo_data_tools.platform.runtime.config import PublicSiteSettings
 from dfo_data_tools.platform.telemetry.trace import set_trace_id
 from dfo_data_tools.platform.wire.codes import CodeCatalogue

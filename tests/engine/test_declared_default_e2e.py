@@ -48,7 +48,7 @@ class _FlowOpenLLM:
 
 
 # The fixture's member measures grant equivalents, which count ODA as CRS flows 10 and 60
-# (`code_index.scope_conventions.BASIS_MEASURES`), so the ODA default binds both.
+# (`dfo_data_tools.indexes.code_index.model.scope_conventions.BASIS_MEASURES`), so the ODA default binds both.
 _GE_ODA_FLOWS = ["CRSTypeOfFlow10", "CRSTypeOfFlow60"]
 
 

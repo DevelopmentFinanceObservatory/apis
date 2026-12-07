@@ -52,7 +52,6 @@ from assembler.reply import WriteReply
 from assembler.resolve import resolve_selectors
 from assembler.testing import build_resolved_frame, malaria_ethiopia_frame_ref
 from assembler.write_token import COMPONENT_WRITE_TOKEN_PREFIX, mint_write_token, write_token_digest
-from code_index.shared import get_index, get_measure_index
 from datasets_api.description_record import CHOICE_RANKING, collapse_steps
 from description import blocks as description_blocks
 from description.caveats_text import REPORTERS_SUMMED_TEXT
@@ -83,6 +82,7 @@ from description.vocabulary import (
     build_vocabulary,
     vocabulary_revision,
 )
+from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
 from tests.assembler._pipeline_support import _malaria_intent, computed_record
 
 _CRS = "provenance/OECDCreditorReportingSystem"
@@ -790,9 +790,9 @@ def test_a_card_whose_drawn_definitions_overrun_the_envelope_degrades_and_mints(
     and the largest first, the earlier of equal ones first, so short labels leave the last
     two lists defined. Long labels leave no definition and the lists then give up their
     values in the same order, leaving counts and a gap naming each list given up."""
-    from code_index.query import CodeIndex
-    from code_index.types import StatVarRow
     from description.blocks import DRAWN_VALUES_BUDGET_BYTES
+    from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+    from dfo_data_tools.indexes.code_index.model.types import StatVarRow
 
     variables = [_oversize_variable(n) for n in range(_OVERSIZE_SERIES)]
     rows = [

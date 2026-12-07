@@ -8,7 +8,7 @@ from typing import Any
 
 import pytest
 
-from code_index.shared import get_index
+from dfo_data_tools.indexes.code_index.model.shared import get_index
 from search.engine.bind import SlotBindingDraft
 from search.engine.region import related_read as related_read_module
 from search.engine.region.arcs import standard_bindings_from_arcs

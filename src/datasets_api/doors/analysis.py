@@ -190,7 +190,6 @@ from fastapi import APIRouter, Body, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, JsonValue
 
-from code_index.query import CodeIndex
 from dataset_store.snapshot import SharedVersionReads, stamped_reader
 from datasets_api.admission import (
     SlotWhileKeying,
@@ -274,6 +273,7 @@ from datasets_api.version import DATASETS_CAPABILITY_VERSION
 from dfo_analysis_engine.refusal import AnalysisRefused, RefusalCode, RetryMode
 from dfo_analysis_engine.refusal import Refusal as EngineRefusal
 from dfo_analysis_engine.result import StatVarsSummed
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
 from dfo_data_tools.platform.telemetry.trace import get_trace_id
 from dfo_data_tools.platform.web.doors import DoorContribution, route_registry_endpoints

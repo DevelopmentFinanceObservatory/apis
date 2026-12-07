@@ -179,10 +179,10 @@ class DatasetDisagreementError(MaterialisationError):
 
 class DestinationUnclassifiedError(MaterialisationError):
     """500 `internal_error`. Raised before any read of a composite whose component binds its
-    destinations to one side (`code_index.types.ComponentRecipe.destinations`) while that
-    side's population is unavailable (`code_index.composites.population_check`): the code
+    destinations to one side (`dfo_data_tools.indexes.code_index.model.types.ComponentRecipe.destinations`) while that
+    side's population is unavailable (`dfo_data_tools.indexes.code_index.model.composites.population_check`): the code
     index publishes, or coverage has rows at, a destination
-    `code_index.scope_conventions.destination_side` cannot place, or coverage cannot list the
+    `dfo_data_tools.indexes.code_index.model.scope_conventions.destination_side` cannot place, or coverage cannot list the
     recipients of a population variable. The graph release and the code index have drifted
     apart, and a population leaving
     the destination out would understate the figure with no trace. `destinations` has the

@@ -9,7 +9,6 @@ from typing import cast
 
 import pytest
 
-from code_index.types import PartyRow
 from datasets_api.admission import (
     UNCOVERED_MEMBER_CAP,
     elected_provenances,
@@ -26,6 +25,7 @@ from datasets_api.current import DefinitionDeps, plan_stored_render
 from datasets_api.manifest_models import Manifest
 from datasets_api.mint_models import MintOptions
 from dfo_data_tools.datacommons.sdmx.client import Among, ContainedIn
+from dfo_data_tools.indexes.code_index.model.types import PartyRow
 from materialise.errors import MaterialisationError, OverCeilingError
 from materialise.facets import ElectedDataset, FacetBinding
 from materialise.formats import EXCEL_MAX_ROWS

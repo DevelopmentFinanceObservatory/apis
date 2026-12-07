@@ -54,7 +54,7 @@ from typing import Literal
 from dfo_frame_grammar import TIME_PERIOD_COLUMN, parse_time_period
 from dfo_frame_grammar.grammar import ComposedUnit, UnitRequest
 
-from code_index.types import ANY_AXIS, PartyRow
+from dfo_data_tools.indexes.code_index.model.types import ANY_AXIS, PartyRow
 from dfo_data_tools.platform.vocabulary.columns import PROVENANCE_COLUMN
 from dfo_data_tools.platform.vocabulary.roles import role_key_axis
 from materialise.enrichment import PARTY_FIELDS, is_party_role, is_whole_total, period_year

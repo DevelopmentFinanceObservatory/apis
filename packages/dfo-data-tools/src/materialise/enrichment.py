@@ -17,9 +17,15 @@ from dataclasses import dataclass
 
 import cachetools
 
-from code_index.types import ANY_AXIS, AnyAxis, PartyKind, PartyRow, WholeMarker
 from dfo_data_tools.datacommons.graph.client import label_or_self_name
 from dfo_data_tools.indexes.binding.release import served_content_key
+from dfo_data_tools.indexes.code_index.model.types import (
+    ANY_AXIS,
+    AnyAxis,
+    PartyKind,
+    PartyRow,
+    WholeMarker,
+)
 from dfo_data_tools.platform.generation.stamp import ttu_from_stamp_key
 from dfo_data_tools.platform.vocabulary.roles import RoleAxis, role_key_axis
 from materialise.graph import GraphReader

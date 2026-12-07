@@ -12,8 +12,6 @@ import pytest
 from dfo_descriptions import operations, schema_dir
 from pydantic import TypeAdapter
 
-from code_index.query import CodeIndex
-from code_index.types import IndexStamp, MeasureIndex
 from description.citation import FIGURE_CHANGING_OPS, FIGURE_PRESERVING_OPS
 from description.facts import ComposedVariable
 from description.steps import (
@@ -34,6 +32,8 @@ from description.steps_text import (
 )
 from description.stored import LONG_TEXT_MAX_LENGTH
 from description.vocabulary import COMPOSER_VERSION, Vocabulary, build_vocabulary
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.model.types import IndexStamp, MeasureIndex
 
 _STEPS = TypeAdapter(list[Step])
 

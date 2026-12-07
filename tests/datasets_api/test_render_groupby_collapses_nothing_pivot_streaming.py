@@ -8,12 +8,12 @@ from __future__ import annotations
 
 import pytest
 
-from code_index.query import CodeIndex
-from code_index.types import IndexStamp, StatVarRow
 from datasets_api import render as render_module
 from datasets_api.mint_models import GroupbyOptions, MintOptions, PivotOptions
 from datasets_api.move_facts import serving_facts_stamp
 from datasets_api.render import _RenderReads, _reshape, _stream_bare_pivot, render_and_store
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.model.types import IndexStamp, StatVarRow
 from materialise.enrichment import EnrichmentLookup
 from materialise.pipeline import ConcatenatedFrameChunks
 from materialise.profile import OutputProfile, PivotFeasibility

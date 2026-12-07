@@ -16,15 +16,15 @@ import time
 
 import pytest
 
-from code_index.composites import (
+from dfo_data_tools.datacommons.sdmx.client import Among
+from dfo_data_tools.indexes.binding.read_identity import ReadIdentity
+from dfo_data_tools.indexes.code_index.model.composites import (
     PopulationUnavailable,
     UnclassifiedDestinations,
     destination_population,
 )
-from code_index.declarations import DAC2A_INCLUSIVE
-from code_index.shared import get_index
-from dfo_data_tools.datacommons.sdmx.client import Among
-from dfo_data_tools.indexes.binding.read_identity import ReadIdentity
+from dfo_data_tools.indexes.code_index.model.declarations import DAC2A_INCLUSIVE
+from dfo_data_tools.indexes.code_index.model.shared import get_index
 from search.engine import identity_edit
 from search.engine.clients.materialise_sdmx_cache import _entities_key
 from search.engine.entry import dataset_entries

@@ -7,7 +7,7 @@ from typing import cast
 
 import pytest
 
-from code_index.types import PartyRow, WholeMarker
+from dfo_data_tools.indexes.code_index.model.types import PartyRow, WholeMarker
 from materialise.errors import MaterialisationUsageError
 from materialise.projection import long_kind_cell
 from materialise.reshape import (

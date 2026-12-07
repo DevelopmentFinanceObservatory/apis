@@ -12,9 +12,9 @@ from typing import ClassVar
 import pyarrow as pa
 import pytest
 
-from code_index.composites import DECLARED_COMPOSITES
-from code_index.declarations import CRS_INCLUSIVE
 from dfo_data_tools.datacommons.graph.client import SubjectPage
+from dfo_data_tools.indexes.code_index.model.composites import DECLARED_COMPOSITES
+from dfo_data_tools.indexes.code_index.model.declarations import CRS_INCLUSIVE
 from materialise.convert import require_conversion_coverage
 from materialise.errors import UpstreamResponseError
 from materialise.rate_tables import RATE_TABLE_SCHEMA, RateTable, RateTableCache

@@ -36,8 +36,8 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
-from code_index.shared import get_index, get_measure_index
-from code_index.tokens import Token, word_tokens
+from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
+from dfo_data_tools.indexes.code_index.tokens import Token, word_tokens
 from entity_resolution.pack import (
     longest_geo_name_tokens,
     names_a_geo_place,

@@ -40,7 +40,7 @@ frame past retention `artifact_expired`.
 (`doors.files.selector_options`): `csv`, `xlsx` or `parquet`, alone or in a bundle zip beside the
 Data Package documents in a dataset bundle (`materialise.bundle.assemble_bundle`), citing the
 sources the frame's `provenance` column names from its roots' citations. A declared composite
-there is cited by its component tables (`code_index.composites.provenance_datasets`), as its
+there is cited by its component tables (`dfo_data_tools.indexes.code_index.model.composites.provenance_datasets`), as its
 root's citation names them, and named with what it adds or reads
 (`materialise.bundle_sources.composite_notes`). A derived frame's files
 have the frame's grammar columns, the frame layout, so `layout` takes only `frame`. Bare
@@ -71,8 +71,6 @@ from dfo_frame_grammar import Frame
 from artifact_store import ArtifactStore, Tier
 from artifact_store.errors import ArtifactNotFoundError
 from artifact_store.inventory import InventoryBatch
-from code_index.composites import provenance_datasets
-from code_index.query import CodeIndex
 from dataset_store.clock import Clock
 from dataset_store.snapshot import (
     ManifestFacts,
@@ -114,6 +112,8 @@ from datasets_api.warnings import (
     REPORTERS_SUMMED,
     reporters_combined_message,
 )
+from dfo_data_tools.indexes.code_index.model.composites import provenance_datasets
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.platform.runtime.config import PublicSiteSettings
 from dfo_data_tools.platform.vocabulary.columns import PROVENANCE_COLUMN
 from materialise.bundle import (

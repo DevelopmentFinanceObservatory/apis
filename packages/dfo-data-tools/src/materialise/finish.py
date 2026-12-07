@@ -10,8 +10,8 @@ from typing import TYPE_CHECKING, Protocol
 
 from dfo_frame_grammar import FRAME_GRAMMAR_VERSION, frame_sha256
 
-from code_index.types import PartyRow
 from dfo_data_tools.datacommons.sdmx.client import Among, ContainedIn, EntityFilter
+from dfo_data_tools.indexes.code_index.model.types import PartyRow
 from materialise.codes import (
     MATERIALISE_CODE_CATALOGUE,
     CountedEntityYears,

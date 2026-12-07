@@ -4,9 +4,9 @@ from __future__ import annotations
 
 import pytest
 
-from code_index.query import CodeIndex
-from code_index.shared import get_index, get_measure_index
-from code_index.types import CodeRow
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
+from dfo_data_tools.indexes.code_index.model.types import CodeRow
 from search.engine.qualifier_match import QualifierSpan, VocabularyReading, match_qualifiers
 from tests.engine._index_slots import crs_vocabulary, read_text
 

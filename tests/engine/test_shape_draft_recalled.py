@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from code_index.query import CodeIndex
-from code_index.types import IndexStamp, MeasureAxis, StatVarRow
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.model.types import IndexStamp, MeasureAxis, StatVarRow
 from search.engine.retrieval.bound_values import collapse_measure_families
 from search.engine.retrieval.derive import derive_shapes
 from search.engine.shape import ShapeDraft

@@ -11,7 +11,7 @@ from datetime import date
 import pytest
 from fastapi.testclient import TestClient
 
-from code_index.shared import get_index
+from dfo_data_tools.indexes.code_index.model.shared import get_index
 from entity_resolution.admission import Admission
 from entity_resolution.groups import build_group_registry
 from entity_resolution.membership import (

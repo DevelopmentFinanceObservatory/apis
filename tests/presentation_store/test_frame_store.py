@@ -53,12 +53,6 @@ from assembler.testing import (
     malaria_ethiopia_frame_ref,
     malaria_ethiopia_rows,
 )
-from code_index.composites import DECLARED_COMPOSITES
-from code_index.declarations import DAC2A_BILATERAL
-from code_index.members import canonical_identity
-from code_index.query import CodeIndex
-from code_index.shared import get_index
-from code_index.types import CodeRow, IndexStamp
 from dataset_store.snapshot import (
     ArtifactNotFound,
     FrameLineage,
@@ -103,6 +97,12 @@ from description.vocabulary import SourceDocumentFacts
 from dfo_data_tools.datacommons.graph.read_tally import note_unread
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
 from dfo_data_tools.indexes.binding.release import bound_release, current_release
+from dfo_data_tools.indexes.code_index.model.composites import DECLARED_COMPOSITES
+from dfo_data_tools.indexes.code_index.model.declarations import DAC2A_BILATERAL
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.code_index.model.types import CodeRow, IndexStamp
+from dfo_data_tools.indexes.code_index.views.members import canonical_identity
 from dfo_data_tools.platform.generation.fake import FakeGeneration
 from dfo_data_tools.platform.generation.stamp import GenerationStamp
 from dfo_data_tools.platform.telemetry.timings import PhaseTimings, collecting
@@ -128,8 +128,11 @@ from spec_registry.errors import (
     SpecRegistryUnavailable,
 )
 from spec_registry.reader import StoredDefinition
-from tests.code_index.aid_identity import IMPUTED_PROVENANCE, imputed_education_aid_identity
 from tests.data_tools.datacommons.graph.lone_name_mixer import lone_name_client
+from tests.data_tools.indexes.code_index.aid_identity import (
+    IMPUTED_PROVENANCE,
+    imputed_education_aid_identity,
+)
 from tests.datasets_api._version_record_store import FakeVersionRecordDatasetStore
 from tests.fixtures.provenance import arc_targets
 from tests.graph_release.support import release_at_revision

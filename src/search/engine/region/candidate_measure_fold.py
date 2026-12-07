@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 
-from code_index.labels import compose_measure_label
-from code_index.shared import get_measure_index
+from dfo_data_tools.indexes.code_index.model.shared import get_measure_index
+from dfo_data_tools.indexes.code_index.views.labels import compose_measure_label
 from search.engine.clients.graph import Facet
 from search.engine.retrieval.bound_values import MeasurePartition, mint_sibling_identity
 from search.engine.shape import ShapeDraft, role_class

@@ -59,7 +59,7 @@ group (`CodesCollapse.cells`).
 
 `additive_across_entities` and `dimensionless` read the frame's units and the `statType` and
 `measurementDenominator` of every `StatVar` the file's cells have, the members a summed read adds
-(`code_index.additivity`), from the code index, the arcs the mint's trace states
+(`dfo_data_tools.indexes.code_index.views.additivity`), from the code index, the arcs the mint's trace states
 (`stated_five_tuples`) and the definition's identity. A file of a `groupby` sum has the
 definition's ref, so its statistical variables are those the definition resolved. `periods.complete_through` stops before
 the first period the frame serves partly reported or projected (`served_partial_years`), and
@@ -92,9 +92,6 @@ from dfo_frame_grammar.grammar import (
     UnitCell,
 )
 
-from code_index.additivity import additive_across_entities, dimensionless, stat_var_five_tuples
-from code_index.query import CodeIndex
-from code_index.types import summable_axes
 from dataset_store.snapshot import ManifestFacts, StoredVersion
 from datasets_api.frame_layout import frame_from_frame_layout_table, frame_layout_units
 from datasets_api.manifest_models import CoverageModel, FactsKey, MoveFactsModel
@@ -104,6 +101,13 @@ from dfo_analysis_engine.engine.common import Units, entity_roles
 from dfo_analysis_engine.engine.move_facts import MoveFacts, SummedRead
 from dfo_analysis_engine.place_type import TYPED_ROLES, enrichment_role
 from dfo_data_tools.indexes.binding.release import current_release
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.model.types import summable_axes
+from dfo_data_tools.indexes.code_index.views.additivity import (
+    additive_across_entities,
+    dimensionless,
+    stat_var_five_tuples,
+)
 from dfo_data_tools.indexes.statvar_members.types import FiveTuple
 from graph_release.service import Release
 from graph_release.views import ViewRefused

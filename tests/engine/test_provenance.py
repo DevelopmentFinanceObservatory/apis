@@ -4,9 +4,9 @@ from __future__ import annotations
 
 import pytest
 
-from code_index.composites import DECLARED_COMPOSITES
-from code_index.declarations import CRS, CRS_INCLUSIVE, DAC2A_BILATERAL
-from code_index.shared import get_index
+from dfo_data_tools.indexes.code_index.model.composites import DECLARED_COMPOSITES
+from dfo_data_tools.indexes.code_index.model.declarations import CRS, CRS_INCLUSIVE, DAC2A_BILATERAL
+from dfo_data_tools.indexes.code_index.model.shared import get_index
 from origin_catalogue.catalogue import ProvenanceRow, SourceRef
 from origin_catalogue.origins import BASE, DFO, UN_SYSTEM
 from search.engine.region.refs import provenance_labels

@@ -115,7 +115,7 @@ def _measures_not_applied(part) -> list[str | None]:
 
 
 # The fixture's member measures grant equivalents, which count ODA as CRS flows 10 and 60
-# (`code_index.scope_conventions.BASIS_MEASURES`), so the ODA default binds both.
+# (`dfo_data_tools.indexes.code_index.model.scope_conventions.BASIS_MEASURES`), so the ODA default binds both.
 _GE_ODA_FLOWS = ["CRSTypeOfFlow10", "CRSTypeOfFlow60"]
 _ODA_DEFAULT_NOTE = (
     "No flow was named, so the answer covers official development assistance, the default flow."

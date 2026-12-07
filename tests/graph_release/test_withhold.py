@@ -16,8 +16,12 @@ import json
 import pyarrow as pa
 import pytest
 
-from code_index.declarations import KindOverride, WholePopulationTotal, WholeWindow
-from code_index.types import (
+from dfo_data_tools.indexes.code_index.model.declarations import (
+    KindOverride,
+    WholePopulationTotal,
+    WholeWindow,
+)
+from dfo_data_tools.indexes.code_index.model.types import (
     Concept,
     ConceptMember,
     MemberCodes,

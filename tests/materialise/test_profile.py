@@ -14,8 +14,8 @@ from typing import NamedTuple
 import httpx
 import pytest
 
-from code_index.types import PartyRow
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
+from dfo_data_tools.indexes.code_index.model.types import PartyRow
 from materialise.enrichment import (
     EnrichmentLookup,
 )

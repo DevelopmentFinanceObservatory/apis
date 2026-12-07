@@ -2,7 +2,7 @@
 instead.
 
 A sector concept the text names binds the codes its declared grouping reads it as
-(`code_index.scope_conventions.SECTOR_GROUPINGS`): "health" binds CRS 120 and 130, ONE's
+(`dfo_data_tools.indexes.code_index.model.scope_conventions.SECTOR_GROUPINGS`): "health" binds CRS 120 and 130, ONE's
 analytical grouping, where the code row the word matches is CRS 120 alone. A qualifier match
 reads a concept when its phrase is one of the grouping's declared words on the grouping's
 code system, and nothing else does: "basic health" (122) and "reproductive health" (130)
@@ -24,14 +24,14 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from code_index.members import identity_family_query, query_family
-from code_index.query import CodeIndex
-from code_index.scope_conventions import (
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.model.scope_conventions import (
     OPTION_LABELS,
     SECTOR_GROUPINGS,
     SectorGrouping,
     grouping_of,
 )
+from dfo_data_tools.indexes.code_index.views.members import identity_family_query, query_family
 from search.models import (
     BaseIdentity,
     Entry,

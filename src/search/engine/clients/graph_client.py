@@ -28,10 +28,10 @@ import cachetools
 import pydantic
 
 import dfo_data_tools.datacommons.graph.client
-from code_index.labels import normalize_label
-from code_index.shared import get_index
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.code_index.views.labels import normalize_label
 from dfo_data_tools.platform.generation.protocol import (
     GenerationProvider,
 )

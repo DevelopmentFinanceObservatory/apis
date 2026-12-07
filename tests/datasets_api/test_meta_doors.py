@@ -15,7 +15,6 @@ from fastapi.responses import JSONResponse
 from pydantic import SecretStr
 
 from artifact_store import Tier
-from code_index.shared import get_index
 from dataset_store.snapshot import Revocation, StoredArtifactLocation
 from datasets_api.adapter import family_basis
 from datasets_api.capabilities import build_capabilities
@@ -55,6 +54,7 @@ from datasets_api.version_store import enriched_rendering_key, rendering_key
 from datasets_api.versions import NullVersionRecordWriter, RenderingName
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
 from dfo_data_tools.indexes.binding.release import bound_release, current_release
+from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.statvar_members.digest import MemberFamily
 from dfo_data_tools.platform.runtime.build import build_commit
 from dfo_data_tools.platform.runtime.config import CallerSettings, PublicSiteSettings

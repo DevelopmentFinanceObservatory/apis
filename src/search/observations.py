@@ -27,12 +27,12 @@ from typing import Protocol
 from pydantic import model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-from code_index.composites import DECLARED_COMPOSITES
-from code_index.query import CodeIndex
-from code_index.shared import get_index
-from code_index.types import CompositeDeclaration
 from description.blocks import documentation_link
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
+from dfo_data_tools.indexes.code_index.model.composites import DECLARED_COMPOSITES
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.code_index.model.types import CompositeDeclaration
 from dfo_data_tools.indexes.source_facts.member_folds import dataset_origin
 from dfo_data_tools.platform.vocabulary.declared_roles import axis_for_role
 from materialise.bundle_sources import composite_bundle_label
@@ -193,7 +193,7 @@ def provenance_facet_ref(dcid: str, labels: Mapping[str, str]) -> SeriesFacetRef
     """The provenance-axis facet ref for `dcid`, with the catalogue row's members and the
     route of its document. A declared dataset with member provenances takes the name, source
     and Data Commons `_dataset_citation` gives it, as its `provenance_ref` does. A provenance absent from the catalogue takes its name from `labels`, if any. A declared composite
-    (`code_index.composites`), which neither the graph nor the catalogue contains, takes its
+    (`dfo_data_tools.indexes.code_index.model.composites`), which neither the graph nor the catalogue contains, takes its
     bundle name (`composite_facet_ref`) and no document route."""
     composite = DECLARED_COMPOSITES.get(dcid)
     if composite is not None:

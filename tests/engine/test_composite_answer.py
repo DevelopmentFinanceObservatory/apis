@@ -16,9 +16,9 @@ from typing import Any, cast
 import pytest
 
 import dfo_data_tools.datacommons.graph.errors
-from code_index.shared import get_index
 from datasets_api.adapter import composite_components
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue, scoped_reads
+from dfo_data_tools.indexes.code_index.model.shared import get_index
 from materialise.held_runs import HeldRun
 from search.engine import response_cache_flow, same_shape
 from search.engine.concurrency import scoped_concurrency

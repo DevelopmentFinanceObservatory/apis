@@ -22,7 +22,7 @@ from typing import TYPE_CHECKING, Any, Final, Protocol, cast
 import pyarrow as pa
 import pyarrow.compute as pc
 
-from code_index.declarations import CODE_SYSTEMS
+from dfo_data_tools.indexes.code_index.model.declarations import CODE_SYSTEMS
 from dfo_data_tools.platform.publication.jobs import ImportKey, read_import_key
 from graph_release.format import MASK_EPOCH, MASK_WORDS
 
@@ -116,7 +116,7 @@ WHERE t.object_id = 'AgentSkill' AND t.predicate = 'typeOf'
     'agentSkillReferences', 'url')"""
 
 # The `isPartOf` edges of the provenances the facets name, which tie a provenance to the
-# Dataset it is part of (`code_index.export.resolve_dataset_members`).
+# Dataset it is part of (`dfo_data_tools.indexes.code_index.exchange.export.resolve_dataset_members`).
 PROVENANCE_EDGES_SQL: Final[str] = """SELECT e.subject_id, e.predicate, e.object_id, e.provenance
 FROM UNNEST(@provenances) AS v
 JOIN@{JOIN_METHOD=APPLY_JOIN} Edge@{FORCE_INDEX=_BASE_TABLE} e
@@ -199,7 +199,7 @@ class RawInputs:
     `nodes_raw` has the `Node` rows of every subject and object in `edges_raw`, of every
     live variable and of every id in `declared`, the ids the declarations declare a dataset
     under (`DatasetDeclaration.id`), so a declared `Dataset` that no provenance is part of
-    still reads its type (`code_index.export.resolve_dataset_members`).
+    still reads its type (`dfo_data_tools.indexes.code_index.exchange.export.resolve_dataset_members`).
     """
 
     import_key: ImportKey | None

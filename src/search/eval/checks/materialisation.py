@@ -32,7 +32,7 @@ served place (``_served_places``). A role-bearing answer is counted from
 ``ctx.coverage.snapshot()``, one observation group per `StatVar` and bound role tuple, as Search reads it.
 For a declared composite provenance, sum
 its components' counts. The bound release's code index derives each component from the definition
-(``code_index.composites.component_identities``). Count each under its table's provenance
+(``dfo_data_tools.indexes.code_index.model.composites.component_identities``). Count each under its table's provenance
 inside its years, with an open role read within the population the component binds it
 to (``_counted_reads``).
 
@@ -59,15 +59,19 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, cast, get_args
 
-from code_index.composites import (
+from dfo_data_tools.datacommons.graph.client import Facet
+from dfo_data_tools.indexes.binding.release import ReleaseNotBound
+from dfo_data_tools.indexes.code_index.model.composites import (
     DECLARED_COMPOSITES,
     CompositeNotServable,
     component_identities,
 )
-from code_index.members import SourceNotInFamily, identity_family_query, index_family
-from code_index.shared import get_index
-from dfo_data_tools.datacommons.graph.client import Facet
-from dfo_data_tools.indexes.binding.release import ReleaseNotBound
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.code_index.views.members import (
+    SourceNotInFamily,
+    identity_family_query,
+    index_family,
+)
 from materialise.facets import (
     Cadence,
     at_cadence,
@@ -509,7 +513,7 @@ class _CountedRead:
     """One read an exact count sums: the served statistical variables it counts, the facets it admits on
     each axis, the window it counts inside, and the parties each coverage role it leaves open
     is read within: a composite component's population
-    (`code_index.composites.ComponentIdentity.populations`), as Search reads it."""
+    (`dfo_data_tools.indexes.code_index.model.composites.ComponentIdentity.populations`), as Search reads it."""
 
     stat_vars: list[str]
     stated: Mapping[str, _Stated]
@@ -527,7 +531,7 @@ def _counted_reads(
     """The reads an exact count sums: one read of `stat_vars` under `stated` inside `window`,
     or, for an answer whose provenance facet identifies a declared composite, one read per
     component the bound release's code index derives from the definition
-    (`code_index.composites.component_identities`, as Search and the Datasets mint derive
+    (`dfo_data_tools.indexes.code_index.model.composites.component_identities`, as Search and the Datasets mint derive
     them). Graph observations use component provenances, so each component reads the
     served statistical variables of its family under its table's provenance, inside the answer's
     window clipped to the component's, and within the population each open role binds. A

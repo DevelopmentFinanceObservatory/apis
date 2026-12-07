@@ -14,9 +14,6 @@ from collections.abc import Mapping, Sequence
 import httpx
 import pytest
 
-from code_index.composites import component_identities
-from code_index.declarations import COMPOSITES, CRS_INCLUSIVE, DAC2A_INCLUSIVE
-from code_index.shared import get_index
 from datasets_api.config import DatasetsBuildSettings
 from dfo_data_tools.indexes.binding.catalogue import (
     CatalogueNotBound,
@@ -24,6 +21,13 @@ from dfo_data_tools.indexes.binding.catalogue import (
     scoped_reads,
 )
 from dfo_data_tools.indexes.binding.release import bound_release, current_release
+from dfo_data_tools.indexes.code_index.model.composites import component_identities
+from dfo_data_tools.indexes.code_index.model.declarations import (
+    COMPOSITES,
+    CRS_INCLUSIVE,
+    DAC2A_INCLUSIVE,
+)
+from dfo_data_tools.indexes.code_index.model.shared import get_index
 from materialise import composite as composite_module
 from search.models import BaseIdentity, ResolvedStatVars
 from search.scope.composite import (

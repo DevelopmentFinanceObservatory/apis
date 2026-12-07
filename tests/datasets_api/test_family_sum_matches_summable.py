@@ -20,11 +20,6 @@ import pytest
 
 import search.engine.retrieval.bound_values as bound_values_module
 from artifact_store import LiveArtifactInventory
-from code_index.composites import DECLARED_COMPOSITES
-from code_index.declarations import COMPOSITES, DAC2A_BILATERAL
-from code_index.query import CodeIndex
-from code_index.shared import get_index
-from code_index.types import StatVarRow
 from dataset_store.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
 from datasets_api import render
 from datasets_api.adapter import resolve_definition_members
@@ -35,6 +30,11 @@ from datasets_api.mint_models import GroupbyOptions, MintOptions
 from datasets_api.render import ReshapeResult, _RenderReads, _reshape
 from datasets_api.version_store import LiveVersionRecordWriter
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
+from dfo_data_tools.indexes.code_index.model.composites import DECLARED_COMPOSITES
+from dfo_data_tools.indexes.code_index.model.declarations import COMPOSITES, DAC2A_BILATERAL
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.code_index.model.types import StatVarRow
 from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
 from materialise.enrichment import EnrichmentLookup
 from materialise.frame_build import Frame
@@ -46,7 +46,7 @@ from search.scope.tables import ScopeFacts
 from spec_registry import LiveSpecRegistry
 from spec_registry.reader import LiveSpecReader
 from tests._group_order import reverse_group_by
-from tests.code_index.aid_identity import (
+from tests.data_tools.indexes.code_index.aid_identity import (
     AID_TYPE,
     CRS_MEMBER_COUNT,
     CRS_PROVENANCE,

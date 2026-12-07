@@ -7,8 +7,8 @@ from __future__ import annotations
 
 import datasets_api.serve as serve_module
 from materialise.rate_tables import RateTableCache
-from tests.code_index.aid_identity import CRS_PROVENANCE
-from tests.code_index.support import INDEX_FIXTURE, load_index
+from tests.data_tools.indexes.code_index.aid_identity import CRS_PROVENANCE
+from tests.data_tools.indexes.code_index.support import INDEX_FIXTURE, load_index
 
 from .test_mint_spec_id import _STATVAR_SET_BODY, _spec_id_body
 from .test_mint_spec_id import _client as _spec_client

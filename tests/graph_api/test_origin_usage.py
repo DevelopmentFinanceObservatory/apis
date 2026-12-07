@@ -12,8 +12,8 @@ from typing import cast
 
 import pytest
 
-from code_index.shared import get_index
 from dfo_data_tools.indexes.binding.release import bound_release
+from dfo_data_tools.indexes.code_index.model.shared import get_index
 from graph_api import deps as deps_module
 from graph_api.dataset_usage import build_usage
 from graph_api.doors import schema as schema_door

@@ -20,12 +20,12 @@ from typing import TYPE_CHECKING, Protocol, runtime_checkable
 
 import pydantic
 
-from code_index.members import is_opt_in
-from code_index.query import CodeIndex, IndexFamily
-from code_index.scope_conventions import BasisMeasure
-from code_index.shared import get_index, get_measure_index, per_index
-from code_index.types import CodeRow, StatVarRow
 from dfo_data_tools.datacommons.graph.client import ArcTarget, Facet, FacetDefaultPolicy
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex, IndexFamily
+from dfo_data_tools.indexes.code_index.model.scope_conventions import BasisMeasure
+from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index, per_index
+from dfo_data_tools.indexes.code_index.model.types import CodeRow, StatVarRow
+from dfo_data_tools.indexes.code_index.views.members import is_opt_in
 from dfo_data_tools.indexes.statvar_members.types import FiveTuple
 from origin_catalogue.catalogue import Catalogue
 from origin_catalogue.origins import UN_ID_PREFIX

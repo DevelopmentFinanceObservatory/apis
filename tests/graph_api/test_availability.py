@@ -8,8 +8,8 @@ from collections.abc import Sequence
 
 import pytest
 
-from code_index.types import PartyRow
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
+from dfo_data_tools.indexes.code_index.model.types import PartyRow
 from graph_api.availability import (
     COUNTRIES_ONLY_GAP,
     FacetFilter,

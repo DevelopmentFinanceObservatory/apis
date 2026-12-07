@@ -13,7 +13,7 @@ The single read is a batch of one: a missing node answers 404 `node_not_held`, a
 it is `{ref, status: "not_held"}`. A group or region the membership policy has opens with or
 without a graph node, since the membership authority vouches for it until the graph includes it,
 as the members route and resolve have it. A code row the code index has opens the same way:
-a parent code DFO declares (`code_index.declarations.DeclaredParent`) is a row with no graph
+a parent code DFO declares (`dfo_data_tools.indexes.code_index.model.declarations.DeclaredParent`) is a row with no graph
 node until the graph enumerates one, and its envelope takes the row's name as the label and
 its definition as the description. A graph that has the node serves its name and
 description.
@@ -64,11 +64,11 @@ from fastapi import APIRouter, Body, Path, Query, Request, Response
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, TypeAdapter
 
-from code_index.query import CodeIndex
-from code_index.shared import get_index, get_measure_index, per_index
-from code_index.types import MeasureIndex
 from dfo_data_tools.datacommons.graph.client import display_name
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index, per_index
+from dfo_data_tools.indexes.code_index.model.types import MeasureIndex
 from dfo_data_tools.indexes.unit_words.currency_nouns import currency_noun
 from dfo_data_tools.indexes.unit_words.price_basis import price_basis
 from dfo_data_tools.indexes.unit_words.unit_class import classify_unit

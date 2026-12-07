@@ -6,8 +6,13 @@ from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, NamedTuple
 
-from code_index.members import FamilyQuery, SourceNotInFamily, absent_readings, option_families
-from code_index.shared import get_index
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.code_index.views.members import (
+    FamilyQuery,
+    SourceNotInFamily,
+    absent_readings,
+    option_families,
+)
 from dfo_data_tools.indexes.statvar_members.enumerate import (
     antichain_minimal_ids,
     dominates_constraint_keys,
@@ -1840,7 +1845,7 @@ def standard_option_coverage(
 
     A member counts only the facets its elected dataset publishes. With `query`, the
     answer's family query, the dataset is the one the code index elects once the option is
-    bound (`code_index.members.option_families`), so an option reports the table that would
+    bound (`dfo_data_tools.indexes.code_index.views.members.option_families`), so an option reports the table that would
     serve it, and a member outside that table's family counts nothing for it. Without
     `query`, or for an option the index does not decide, it is the member's dataset in
     `datasets`, the answer's family.

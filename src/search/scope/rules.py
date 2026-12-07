@@ -14,7 +14,7 @@ import hashlib
 import json
 from collections.abc import Callable, Mapping
 
-from code_index import declarations, scope_conventions
+from dfo_data_tools.indexes.code_index.model import declarations, scope_conventions
 from search.models import BaseIdentity, ScopeAxis
 from search.scope.basis import HEADLINE_OPTION, basis_rule
 from search.scope.provider import INCLUSIVE, provider_rule
@@ -43,7 +43,7 @@ measure bases its inclusive source does not add on (`provider.provider_rule`).""
 def rule_version(rules: Mapping[ScopeAxis, AxisRule], conflicts: tuple[Conflict, ...]) -> str:
     """The hash of what a compile reads besides the request: the declared scope
     conventions, the provider wholes (`scope_conventions.PROVIDER_WHOLES`), the containing
-    totals a part's open side binds (`code_index.declarations.CONTAINING_TOTALS`), the live axes and the conflicts. A stored scope
+    totals a part's open side binds (`dfo_data_tools.indexes.code_index.model.declarations.CONTAINING_TOTALS`), the live axes and the conflicts. A stored scope
     whose rule version differs is recompiled from its entries. Hashed once per distinct
     input, since the conventions are fixed for the life of the process."""
     return _version(

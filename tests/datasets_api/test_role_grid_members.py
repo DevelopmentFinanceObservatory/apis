@@ -20,9 +20,9 @@ from typing import TYPE_CHECKING, cast
 
 import pytest
 
-from code_index.query import CodeIndex
 from datasets_api.adapter import check_reproducible, resolve_definition_members
 from datasets_api.codes_materialise import DefinitionNotReproducible, RoleSignatureIncompatible
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
 from dfo_data_tools.indexes.statvar_members.digest import member_digest
 from dfo_data_tools.indexes.statvar_members.reverse import SlotBinding

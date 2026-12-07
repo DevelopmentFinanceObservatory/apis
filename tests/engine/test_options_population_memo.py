@@ -37,7 +37,7 @@ from search.models import (
     OptionsFor,
     OptionsRequest,
 )
-from tests.code_index.aid_identity import (
+from tests.data_tools.indexes.code_index.aid_identity import (
     AID_TYPE,
     IMPUTED_MEMBER_COUNT,
     IMPUTED_PROVENANCE,

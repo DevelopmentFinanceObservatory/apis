@@ -20,14 +20,18 @@ import pyarrow as pa
 import pyarrow.compute as pc
 import pytest
 
-from code_index.composites import provenance_datasets
-from code_index.declarations import CRS_INCLUSIVE, WholePopulationTotal, WholeWindow
-from code_index.export import WHOLE_MARKER_IN_COMPOSITE
 from dfo_data_tools.datacommons.graph.client import GraphClient, SubjectPage
 from dfo_data_tools.datacommons.graph.errors import GraphReadError
 from dfo_data_tools.datacommons.graph.visible_arcs import IMPORT_ADDED_CONSTRAINT_PROPERTIES
 from dfo_data_tools.datacommons.sdmx.errors import SdmxQueryError, SdmxTransportError
 from dfo_data_tools.datacommons.sdmx.results import SdmxDataResult, SdmxObservation
+from dfo_data_tools.indexes.code_index.exchange.export import WHOLE_MARKER_IN_COMPOSITE
+from dfo_data_tools.indexes.code_index.model.composites import provenance_datasets
+from dfo_data_tools.indexes.code_index.model.declarations import (
+    CRS_INCLUSIVE,
+    WholePopulationTotal,
+    WholeWindow,
+)
 from dfo_data_tools.platform.vocabulary.roles import ROLE_AXES
 from entity_resolution import pack as entity_pack
 from entity_resolution import shared as entity_shared

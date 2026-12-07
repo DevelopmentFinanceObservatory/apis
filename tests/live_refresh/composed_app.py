@@ -82,14 +82,6 @@ from artifact_store import ArtifactNotFoundError, LiveArtifactInventory, LiveArt
 from assembler.catalogue import BakedReleaseRegistry
 from assembler.fakes import FakeRevisionStore
 from assembler.ports import ReleaseRegistry
-from code_index.query import CodeIndex
-from code_index.types import (
-    CodeRow,
-    CodeSystemDeclaration,
-    DatasetDeclaration,
-    IndexStamp,
-    StatVarRow,
-)
 from dataset_store.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
 from datasets_api.allowance import LiveAllowanceLedger, allowance_limits
 from datasets_api.app import datasets_surface
@@ -110,6 +102,14 @@ from datasets_api.version_store import LiveHeadStore, LiveVersionLister, LiveVer
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
 from dfo_data_tools.indexes.binding.release import URI_ENV_VAR, bound_served_release
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.model.types import (
+    CodeRow,
+    CodeSystemDeclaration,
+    DatasetDeclaration,
+    IndexStamp,
+    StatVarRow,
+)
 from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
 from dfo_data_tools.platform.web.app import create_app
 from graph_release.service import get_release_service, reset_release_service

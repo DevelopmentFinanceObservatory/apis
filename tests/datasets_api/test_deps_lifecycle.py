@@ -11,8 +11,6 @@ from typing import ClassVar
 
 import pytest
 
-from code_index.query import CodeIndex
-from code_index.shared import get_index
 from datasets_api import deps as deps_module
 from datasets_api import generation as generation_module
 from datasets_api.config import DatasetsBuildSettings
@@ -21,6 +19,8 @@ from datasets_api.door_executor import DoorExecutor
 from datasets_api.operations.task_client import FakeTaskClient, LiveTaskClient
 from datasets_api.shutdown import ShutdownBudget
 from dfo_data_tools.datacommons.sdmx.client import DATA_HEDGE_AFTER_SECONDS
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.platform.generation.fake import FakeGeneration
 from graph_release.service import get_release_service
 from materialise.rate_tables import RateTableCache
@@ -32,8 +32,8 @@ from origin_catalogue.graph import (
     UN_BASE_URL,
 )
 from series_coverage.shared import get_coverage_service
-from tests.code_index.conftest import FIXTURE_PATH
-from tests.code_index.support import load_index
+from tests.data_tools.indexes.code_index.conftest import FIXTURE_PATH
+from tests.data_tools.indexes.code_index.support import load_index
 from tests.graph_release.support import serving_index
 
 from ._artifact_doubles import FakeArtifactStore, RecordingArtifactStore

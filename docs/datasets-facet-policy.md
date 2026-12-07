@@ -416,7 +416,7 @@ observations all fall outside a range window. The first report the
 requested years at another frequency, so the frame leaves their numbers
 out. The second report nothing in those years, and does not raise any warning when
 the served dataset reads an absent member as zero
-(`code_index.members.absent_member_reads_zero`), since they add nothing to
+(`dfo_data_tools.indexes.code_index.views.members.absent_member_reads_zero`), since they add nothing to
 a sum over the requested years. A group
 chunk fetches the union of its members' dispatch sets, and each member
 serves only the rows from that member’s dispatch set (`materialise.columnar.dispatched_rows`).

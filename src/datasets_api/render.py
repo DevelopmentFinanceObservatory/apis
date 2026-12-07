@@ -91,17 +91,6 @@ from artifact_store import (
     Tier,
 )
 from artifact_store.errors import ArtifactIntegrityError
-from code_index.composites import DECLARED_COMPOSITES, components_splice
-from code_index.labels import PRICES_BY_QUALIFIER, family_label
-from code_index.members import (
-    absent_member_reads_zero,
-    absent_reads_zero_in,
-    overlapping_reporters,
-    reports_overlapping_accounts,
-)
-from code_index.query import CodeIndex
-from code_index.shared import get_measure_index
-from code_index.types import CompositeDeclaration, PartyRow, level_axes, summable_axes
 from dataset_store.snapshot import StoredArtifactLocation, select_servable_locations
 from datasets_api.adapter import (
     identity_composite,
@@ -217,6 +206,25 @@ from datasets_api.warnings import (
     reporters_summed_message,
 )
 from dfo_data_tools.datacommons.graph.errors import GraphReadError
+from dfo_data_tools.indexes.code_index.model.composites import (
+    DECLARED_COMPOSITES,
+    components_splice,
+)
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.model.shared import get_measure_index
+from dfo_data_tools.indexes.code_index.model.types import (
+    CompositeDeclaration,
+    PartyRow,
+    level_axes,
+    summable_axes,
+)
+from dfo_data_tools.indexes.code_index.views.labels import PRICES_BY_QUALIFIER, family_label
+from dfo_data_tools.indexes.code_index.views.members import (
+    absent_member_reads_zero,
+    absent_reads_zero_in,
+    overlapping_reporters,
+    reports_overlapping_accounts,
+)
 from dfo_data_tools.indexes.statvar_members.types import FiveTuple
 from dfo_data_tools.platform.runtime.config import PublicSiteSettings
 from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
@@ -2061,7 +2069,7 @@ def _refuse_composite_without_index(
     provenance_refs: Sequence[str], *, code_index: CodeIndex | None
 ) -> None:
     """Raise `MaterialisationUsageError` when `provenance_refs` name a declared composite
-    (`code_index.composites.DECLARED_COMPOSITES`) and there is no `code_index` to name and
+    (`dfo_data_tools.indexes.code_index.model.composites.DECLARED_COMPOSITES`) and there is no `code_index` to name and
     describe it from."""
     if code_index is not None:
         return
@@ -3726,7 +3734,7 @@ def render_and_store(
     Without it `content_version` is the token minted from `frame_chunks`, which equals the
     collapse's exactly when the frames are equal.
     The family ref a summed collapse writes in `stat_var` is labelled with
-    `code_index.labels.family_label` over `spec`'s identity.
+    `dfo_data_tools.indexes.code_index.views.labels.family_label` over `spec`'s identity.
 
     `options.without_party_totals` cuts the group totals of the open party roles of `spec`'s
     identity out of the frame before any reshape (`datasets_api.party_totals`), reading the

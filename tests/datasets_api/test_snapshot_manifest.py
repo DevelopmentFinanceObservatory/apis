@@ -14,7 +14,6 @@ from fastapi.testclient import TestClient
 
 from artifact_store import Tier
 from artifact_store.inventory import InventoryEntry
-from code_index.shared import get_index
 from dataset_store.snapshot import (
     WORKING_TIER_RETENTION,
     Revocation,
@@ -62,6 +61,7 @@ from datasets_api.versions import (
     VersionWrite,
     WrittenVersion,
 )
+from dfo_data_tools.indexes.code_index.model.shared import get_index
 from materialise.enrichment import EnrichmentLookup
 from materialise.formats import FRAME1_MEDIA_TYPE
 from materialise.frame_build import build_frame

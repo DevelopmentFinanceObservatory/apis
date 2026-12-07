@@ -16,8 +16,8 @@ from resolvekit.core.model.result import CandidateSummary
 
 import entity_resolution.resolver as resolver_module
 import entity_resolution.shared as shared_module
-from code_index.shared import get_index
 from dfo_data_tools.datacommons.graph.errors import GraphDeadlineExceededError
+from dfo_data_tools.indexes.code_index.model.shared import get_index
 from entity_resolution.membership import DEFAULT_PROJECTION, MembershipPolicy
 from entity_resolution.resolver import (
     EntityResolver,

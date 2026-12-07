@@ -15,9 +15,9 @@ import httpx
 import pytest
 
 import search.engine.retrieval.bound_values as bound_values_module
-from code_index.members import FamilyQuery
-from code_index.shared import get_index
 from datasets_api.adapter import resolve_definition_members, to_materialisation_request
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.code_index.views.members import FamilyQuery
 from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
 from dfo_data_tools.indexes.statvar_members.digest import member_digest
 from dfo_data_tools.indexes.statvar_members.enumerate import MemberGroup

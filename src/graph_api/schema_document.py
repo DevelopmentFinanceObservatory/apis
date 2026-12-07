@@ -83,7 +83,6 @@ from dataclasses import dataclass, field
 from functools import partial
 from typing import Final, Literal
 
-from code_index.query import CodeIndex
 from dfo_data_tools.datacommons.graph.client import (
     UNRESOLVED_NODE,
     ArcSubject,
@@ -95,6 +94,7 @@ from dfo_data_tools.datacommons.graph.client import (
 from dfo_data_tools.datacommons.graph.errors import (
     GraphReadError,
 )
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.platform.runtime.executor import ContextCarryingExecutor
 from graph_api.dataset_usage import SHAPE_FIELDS
 from graph_api.reader import GraphNodeReader

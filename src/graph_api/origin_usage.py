@@ -50,9 +50,9 @@ from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field, replace
 from typing import Literal, NamedTuple
 
-from code_index.types import StatVarRow
 from dfo_data_tools.datacommons.graph.client import display_name
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
+from dfo_data_tools.indexes.code_index.model.types import StatVarRow
 from dfo_data_tools.platform.generation.registry import CacheRegistry, RegistrationHandle
 from dfo_data_tools.platform.generation.stamp import GenerationStamp
 from graph_api.dataset_usage import count_constraint_values, empty_facets, group_patterns

@@ -44,10 +44,10 @@ from collections.abc import Collection, Iterable, Mapping, Sequence
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Literal
 
-from code_index.composites import binds_composite, provenance_datasets
-from code_index.declarations import CODE_SYSTEMS, DeclaredParent
-from code_index.scope_conventions import destination_side
-from code_index.shared import get_index
+from dfo_data_tools.indexes.code_index.model.composites import binds_composite, provenance_datasets
+from dfo_data_tools.indexes.code_index.model.declarations import CODE_SYSTEMS, DeclaredParent
+from dfo_data_tools.indexes.code_index.model.scope_conventions import destination_side
+from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.unit_words.currency_nouns import currency_noun
 from dfo_data_tools.platform.vocabulary.roles import role_key_axis
 from search.engine.retrieval.bound_values import identity_dataset
@@ -87,7 +87,7 @@ from search.scope.edits import counted_bilateral_source
 from search.scope.region import is_residual
 
 if TYPE_CHECKING:
-    from code_index.types import CodeRow, PartyRow
+    from dfo_data_tools.indexes.code_index.model.types import CodeRow, PartyRow
     from search.engine.retrieval.read_plan import WindowGap
 
 WHEN_REF = "when:"
@@ -541,7 +541,7 @@ def datasets_served(
 ) -> frozenset[str]:
     """The datasets an answer stating `facets` and naming `sources` is served from: the
     provenance its facets bind, the tables of its components for a composite
-    (`code_index.composites`), else every source it names."""
+    (`dfo_data_tools.indexes.code_index.model.composites`), else every source it names."""
     provenance = facets.get("provenance")
     if provenance is not None and provenance.ref is not None:
         return frozenset(provenance_datasets(provenance.ref))
@@ -1082,14 +1082,14 @@ def _scope_window_facts(spec: Spec) -> list[DepartureFact]:
 
 def _core_contribution_facts(spec: Spec) -> list[DepartureFact]:
     """`core_contribution_read` for each destination the answer names on the multilateral
-    side (`code_index.scope_conventions.destination_side`) of a published total that
-    declares a bilateral source (`code_index.scope_conventions.BILATERAL_SOURCES`), DAC2a's
+    side (`dfo_data_tools.indexes.code_index.model.scope_conventions.destination_side`) of a published total that
+    declares a bilateral source (`dfo_data_tools.indexes.code_index.model.scope_conventions.BILATERAL_SOURCES`), DAC2a's
     total ODA, read on its dataset: its numbers at that destination are the provider's core
     contributions to it. The fact follows from the destination, with or without
     a provider axis, as for every provider's ODA to one agency, and a resubmit states it too.
     `shown` is the recipient's name in the code index, and `recipient` its kind as a
     destination of that dataset: an organisation, a total or a residual. An answer binding a
-    composite, or a provenance set naming one (`code_index.composites.binds_composite`), reads
+    composite, or a provenance set naming one (`dfo_data_tools.indexes.code_index.model.composites.binds_composite`), reads
     no published total, so it includes none."""
     identity = spec.definition.identity
     key = next((key for key in identity.entities if role_key_axis(key) == "destination"), None)
@@ -1123,7 +1123,7 @@ def _core_contribution_facts(spec: Spec) -> list[DepartureFact]:
 
 def _codes_summed_facts(spec: Spec) -> list[DepartureFact]:
     """`codes_summed` for each how slot binding a declared parent code
-    (`code_index.declarations.DeclaredParent`) whose served data has one of its children
+    (`dfo_data_tools.indexes.code_index.model.declarations.DeclaredParent`) whose served data has one of its children
     other than the one its name means (`DeclaredParent.named_for`): the children the
     statistical variables with points include (`ResolvedSpec.held_members`), as the code index records
     their constraints, in the parent's declared order. Data with `named_for` alone, or no child, states nothing, so "IATI

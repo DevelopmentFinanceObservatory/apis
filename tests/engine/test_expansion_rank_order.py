@@ -8,7 +8,7 @@ from typing import cast
 
 import pytest
 
-from code_index.shared import get_index
+from dfo_data_tools.indexes.code_index.model.shared import get_index
 from entity_resolution.admission import Admission
 from entity_resolution.resolver import EntityResolver
 from origin_catalogue.origins import BASE, UN_SYSTEM

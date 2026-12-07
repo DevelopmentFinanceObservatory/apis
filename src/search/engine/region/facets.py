@@ -12,9 +12,9 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Final, Literal, Protocol, assert_never, get_args
 
-from code_index.composites import provenance_account
-from code_index.labels import PRICE_BASIS_AXIS, PricesKind
-from code_index.shared import get_index
+from dfo_data_tools.indexes.code_index.model.composites import provenance_account
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.code_index.views.labels import PRICE_BASIS_AXIS, PricesKind
 from materialise.errors import FacetBindingUnsupportedError
 from materialise.facets import nominal_currency
 from materialise.national_currency import NationalCurrencyHold
@@ -150,7 +150,7 @@ def _resolved_facets(
 
     Omit an axis absent from every group. If every group has the same ref, report it with
     the first group's label, source and Data Commons metadata. A shared provenance also
-    reports the datasets' account (`code_index.composites.provenance_account`). Different
+    reports the datasets' account (`dfo_data_tools.indexes.code_index.model.composites.provenance_account`). Different
     refs or a group missing the axis give `selection="per_series"`, with neither ref nor
     label. On the unit axis, `refs` then lists distinct units in first-seen order.
 

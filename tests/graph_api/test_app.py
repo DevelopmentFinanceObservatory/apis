@@ -9,8 +9,8 @@ from fastapi.responses import JSONResponse
 from fastapi.testclient import TestClient
 from pydantic import TypeAdapter
 
-from code_index.shared import get_index
 from dfo_apis.app import all_surfaces
+from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.platform.generation.fake import FakeGeneration
 from dfo_data_tools.platform.runtime.build import build_commit
 from dfo_data_tools.platform.web.app import create_app

@@ -10,17 +10,17 @@ from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal, NamedTuple
 
-from code_index.labels import (
+from description.blocks import ranked_values
+from dfo_data_tools.indexes.binding.catalogue import current_catalogue
+from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
+from dfo_data_tools.indexes.code_index.model.types import PartitionLabelMatch, PartyRow
+from dfo_data_tools.indexes.code_index.views.labels import (
     PRICE_BASIS_AXIS,
     PRICES_BY_QUALIFIER,
     bound_code_label,
     compose_measure_label,
     identity_bound_refs,
 )
-from code_index.shared import get_index, get_measure_index
-from code_index.types import PartitionLabelMatch, PartyRow
-from description.blocks import ranked_values
-from dfo_data_tools.indexes.binding.catalogue import current_catalogue
 from dfo_data_tools.indexes.unit_words.price_basis import price_basis_option_label
 from dfo_data_tools.platform.vocabulary.roles import role_key_axis
 from materialise.enrichment import party_split
@@ -148,7 +148,7 @@ from search.scope.sector import sector_concept
 from search.scope_window import WindowTooLong
 
 if TYPE_CHECKING:
-    from code_index.query import CodeIndex
+    from dfo_data_tools.indexes.code_index.model.query import CodeIndex
     from dfo_data_tools.platform.vocabulary.declared_roles import RoleAxis
     from search.engine.retrieval.bound_values import OpenAxisFact, ServedRows
     from search.engine.retrieval.member_facts import MemberFacts
@@ -613,7 +613,7 @@ def elected_sources(sources: list[ProvenanceRef], identity: BaseIdentity) -> lis
     declared dataset by its id (`coverage.citable_source_ids`), so the answer names that
     dataset's ref among `sources`, under its declared label, the label a bound source slot
     includes. The loader refuses an index whose rows name an undeclared dataset
-    (`code_index.loader`), so every elected dataset is declared. The ref keeps its source
+    (`dfo_data_tools.indexes.code_index.exchange.loader`), so every elected dataset is declared. The ref keeps its source
     and Data Commons. An answer that served nothing from the dataset names no source.
     `sources` is returned unchanged when the index elects no dataset.
     """
@@ -971,7 +971,7 @@ def partition_bound_code_label(
 ) -> PartitionLabelMatch:
     """Rename `match` with the short name of a code bound alone on its measure-naming
     system when a `partition` member declares the code or a descendant
-    (`code_index.labels.bound_code_label`).
+    (`dfo_data_tools.indexes.code_index.views.labels.bound_code_label`).
     The measure-alternative fold (`region.candidate_measure_fold`) names its siblings by it
     too."""
     return bound_code_label(
@@ -1495,7 +1495,7 @@ def build_spec(
 
     Args:
         composite: The composite these arguments' identity is the table identity of
-            (`code_index.composites.table_identity`), when the Spec answers as the
+            (`dfo_data_tools.indexes.code_index.model.composites.table_identity`), when the Spec answers as the
             composite. The Spec is then minted under the composite's identity and spec_id,
             and each field the composite states is the mint's (`CompositeMint`): coverage
             in place of ``coverage``, headline, open role axes, `StatVar` counts, when slot,

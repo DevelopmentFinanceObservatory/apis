@@ -12,9 +12,9 @@ from dataclasses import replace
 
 import pytest
 
-from code_index import shared as code_index_shared
-from code_index.query import CodeIndex
-from code_index.types import DatasetDeclaration, IndexStamp, StatVarRow
+from dfo_data_tools.indexes.code_index.model import shared as code_index_shared
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.model.types import DatasetDeclaration, IndexStamp, StatVarRow
 from origin_catalogue.origins import BASE
 from search.engine.bind import DraftBindingEvidence, SlotBindingDraft, claim_needs_walk
 from search.engine.region.phase_election import (

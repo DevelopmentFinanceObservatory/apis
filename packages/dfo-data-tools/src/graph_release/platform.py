@@ -38,7 +38,7 @@ class PlatformRefusal(Exception):
     """A snapshot the builder must not release. `code` names the fault with the gate's code for
     it. A refusal raised for a step's coded refusal includes that step's code in
     `detail_code`, its offending rows in `rows` and the count of those `rows` leaves out in
-    `omitted`, as `code_index.export.ExportRefused` gives them. Any other refusal leaves
+    `omitted`, as `dfo_data_tools.indexes.code_index.exchange.export.ExportRefused` gives them. Any other refusal leaves
     `detail_code` `None`, `rows` empty and `omitted` zero."""
 
     def __init__(

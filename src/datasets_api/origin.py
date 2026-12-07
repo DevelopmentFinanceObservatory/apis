@@ -57,13 +57,13 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final, Literal, Protocol, runtime_checkable
 
-from code_index.donor_classes import provenance_exclusions
 from datasets_api.codes_materialise import ExcludedByRegistry, UnSystemUnavailable
 from datasets_api.manifest_models import CountedRefsModel, WarningModel
 from datasets_api.warnings import DATASETS_WARNING_CATALOGUE
 from dfo_data_tools.datacommons.graph.errors import GraphCapExceededError, GraphReadError
 from dfo_data_tools.datacommons.sdmx.client import Among, ContainedIn
 from dfo_data_tools.indexes.binding.catalogue import UnBlockedPlaces, current_catalogue
+from dfo_data_tools.indexes.code_index.views.donor_classes import provenance_exclusions
 from dfo_data_tools.platform.vocabulary.roles import axis_for_role
 from materialise.facets import binds_no_place
 from materialise.finish import MAX_COUNTED_REFS
@@ -79,7 +79,7 @@ from materialise.window import Coverage
 from origin_catalogue.graph import is_un_dcid
 
 if TYPE_CHECKING:
-    from code_index.query import CodeIndex
+    from dfo_data_tools.indexes.code_index.model.query import CodeIndex
     from series_coverage.index import CoverageIndex
 
 logger = logging.getLogger(__name__)
@@ -510,7 +510,7 @@ def _left_out_donors(
 ) -> frozenset[str]:
     """The providers `request`'s provider side would read but for its variable counting official
     finance alone under its dataset's member provenances
-    (`code_index.donor_classes.provenance_exclusions`).
+    (`dfo_data_tools.indexes.code_index.views.donor_classes.provenance_exclusions`).
 
     A side binding no provider, a containment or a population reads every provider the coverage
     build left out of the variable (`CoverageIndex.withheld_donors`), within the population's

@@ -3,7 +3,7 @@ from __future__ import annotations
 from collections.abc import Iterable
 from typing import Literal, get_args
 
-from code_index.scope_conventions import ProviderScope  # noqa: F401 -- re-exported by search.models
+from dfo_data_tools.indexes.code_index.model.scope_conventions import ProviderScope  # noqa: F401 -- re-exported by search.models
 from dfo_data_tools.platform.vocabulary.roles import RoleAxis  # noqa: F401 -- re-exported by search.models
 
 SCHEMA_VERSION = 1
@@ -41,7 +41,7 @@ CoverageKind = Literal["exact", "breadth", "bare"]
 # system's declared default when another slot binds within that subtree, or
 # from the default its shape's population type declares. "declared_grouping" is
 # a sector concept the query named, bound to the codes its declared grouping
-# reads it as (`code_index.scope_conventions.SECTOR_GROUPINGS`): "health" binds
+# reads it as (`dfo_data_tools.indexes.code_index.model.scope_conventions.SECTOR_GROUPINGS`): "health" binds
 # CRS 120 and 130.
 BindingProvenance = Literal[
     "binder", "text_recognized", "measure_elected", "declared_default", "declared_grouping"

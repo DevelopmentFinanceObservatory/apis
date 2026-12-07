@@ -14,7 +14,7 @@ from typing import cast
 
 from dfo_spec_kit import identity as _identity
 
-from code_index.composites import (
+from dfo_data_tools.indexes.code_index.model.composites import (
     DECLARED_COMPOSITES,
     CompositeNotServable,
     PopulationUnavailable,
@@ -24,9 +24,9 @@ from code_index.composites import (
     population_check,
     table_identity,
 )
-from code_index.query import CodeIndex
-from code_index.scope_conventions import RolePopulation
-from code_index.shared import get_index
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.model.scope_conventions import RolePopulation
+from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.platform.vocabulary.roles import role_key_axis
 from dfo_data_tools.platform.wire.named import cut
 from dfo_data_tools.platform.wire.problem import Alternative, Cause
@@ -184,7 +184,7 @@ class TableRead:
     """The identity a Search door reads for a posted identity (`composite_table_identity`).
 
     `populations` maps each `entities` key of `identity` that binds a population in place of
-    names the caller posted (`code_index.composites.TableIdentity.populations`): a reader of
+    names the caller posted (`dfo_data_tools.indexes.code_index.model.composites.TableIdentity.populations`): a reader of
     the caller's names reads such a role as open within the population's members. `sides`
     has the population of each flow axis the composite reads on one side alone
     (`ComponentRecipe.destinations`), whether the posted identity names that axis, opens it
@@ -200,14 +200,14 @@ def composite_table_identity(
     identity: BaseIdentity, *, pointer: str, coverage: CoverageSnapshot | None
 ) -> TableRead:
     """The identity a Search door reads for `identity`. For a composite
-    (`code_index.composites`) that is the identity its option was set on
-    (`code_index.composites.table_identity`), whose one table every graph and index read
+    (`dfo_data_tools.indexes.code_index.model.composites`) that is the identity its option was set on
+    (`dfo_data_tools.indexes.code_index.model.composites.table_identity`), whose one table every graph and index read
     names, with the populations its roles bind, and otherwise `identity` itself.
 
     Refuses a composite that reads a population of destinations that is unavailable, in the
-    code index (`code_index.composites.PopulationUnavailable`) or in `coverage`, the
+    code index (`dfo_data_tools.indexes.code_index.model.composites.PopulationUnavailable`) or in `coverage`, the
     request's coverage snapshot, or the release's where the door contains none
-    (`code_index.composites.population_check`), with 422 `requested_option_unavailable`,
+    (`dfo_data_tools.indexes.code_index.model.composites.population_check`), with 422 `requested_option_unavailable`,
     cause `provider_not_offered`, the destinations `destination_side` cannot place, at `pointer`
     joined with the provenance facet. The alternative names the dataset whose total ODA reads
     every destination (`_population_unavailable`), as a fresh search reads it then. Refuses a
@@ -328,7 +328,7 @@ def _multilateral_destination(
 
 def check_not_composite(identity: BaseIdentity, *, pointer: str) -> None:
     """Refuse an identity whose `facets.provenance` names a declared composite
-    (`code_index.composites`), at `pointer`, the posted identity's provenance facet.
+    (`dfo_data_tools.indexes.code_index.model.composites`), at `pointer`, the posted identity's provenance facet.
 
     No table publishes a composite, so its pin scopes every read to nothing. A Search door
     resolves the identity its option was set on (`composite_table_identity`) in its place,

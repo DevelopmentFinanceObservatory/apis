@@ -1,7 +1,7 @@
 """Composite answers in Search: the years a composite's components cover, and the Spec minted
 as the composite it serves.
 
-A composite identity binds a declared composite provenance (`code_index.composites`): the
+A composite identity binds a declared composite provenance (`dfo_data_tools.indexes.code_index.model.composites`): the
 provider-inclusive total of a provider's bilateral flows and its imputed multilateral share
 (stacked), or the OECD headline, net flows to 2017 and grant equivalents from 2018 (spliced).
 The Datasets mint composes its frame from one read per component, keeping the years a stacked
@@ -12,7 +12,7 @@ under the part's places (`component_years`). The mint gets its years from source
 can serve newly published years before the snapshot and Search include them.
 
 `CompositeMint` mints a Search answer's Spec as the composite (`spec_build.build_spec(composite=)`)
-over the table identity's arguments (`code_index.composites.table_identity`): its identity and
+over the table identity's arguments (`dfo_data_tools.indexes.code_index.model.composites.table_identity`): its identity and
 spec_id, its coverage over the composite's years, its headline, its open role axes, its `StatVar`
 counts, its provenance facet naming the composite, its download facts (`composite_download`), and
 one `Component` per component with the years it serves. The table identity's observation preview
@@ -31,7 +31,8 @@ from dataclasses import dataclass, field
 from functools import cached_property
 from typing import cast
 
-from code_index.composites import (
+from dfo_data_tools.indexes.binding.catalogue import bound_catalogue, pinned_reads, scoped_reads
+from dfo_data_tools.indexes.code_index.model.composites import (
     DECLARED_COMPOSITES,
     ComponentIdentity,
     CompositeNotServable,
@@ -41,11 +42,10 @@ from code_index.composites import (
     provenance_account,
     table_identity,
 )
-from code_index.members import pinned_refs
-from code_index.query import CodeIndex
-from code_index.scope_conventions import RolePopulation
-from code_index.types import CompositeDeclaration
-from dfo_data_tools.indexes.binding.catalogue import bound_catalogue, pinned_reads, scoped_reads
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.model.scope_conventions import RolePopulation
+from dfo_data_tools.indexes.code_index.model.types import CompositeDeclaration
+from dfo_data_tools.indexes.code_index.views.members import pinned_refs
 from materialise.composite import (
     ComponentYears,
     bound_roles,
@@ -126,7 +126,7 @@ class YearCounts:
 
 def component_years(identity: Mapping[str, object], *, facts: ScopeFacts) -> YearCounts:
     """Count the family's observation groups for `identity`'s bound places by requested year
-    (`code_index.members.index_family`) in `facts`' coverage
+    (`dfo_data_tools.indexes.code_index.views.members.index_family`) in `facts`' coverage
     snapshot: every year of a range, clipped to the years the snapshot represents, and every
     year up to its build year for an `all` or `latest` window, less the excluded years its
     window does not opt in to (`window_include`), as a mint of it cuts them. A `latest`
@@ -242,7 +242,7 @@ def _years_asked(window: Mapping[str, object], coverage: CoverageIndex) -> tuple
 
 def table_document(identity: BaseIdentity, index: CodeIndex) -> dict[str, object] | None:
     """`identity` as the document a reader of one table's family reads
-    (`code_index.composites.table_identity`): itself, or the identity a composite's option was
+    (`dfo_data_tools.indexes.code_index.model.composites.table_identity`): itself, or the identity a composite's option was
     set on. None for a composite whose components cannot be derived."""
     try:
         return dict(
@@ -340,10 +340,10 @@ def served_components(
     (`ComponentRecipe.zero_absent`) serves every year with data from any component, filling
     its missing cells with zeros. A spliced component serves its years with data within its
     recipe's periods, so under a `latest` window, which its identity passes unclipped
-    (`code_index.composites.component_identities`), it serves no year after its period
+    (`dfo_data_tools.indexes.code_index.model.composites.component_identities`), it serves no year after its period
     ends. Under a `latest` window either kind elects the latest year any component serves
     (`ServedComponent.elected`), and a member with no data in that year serves nothing.
-    Raises `code_index.composites.CompositeNotServable` as
+    Raises `dfo_data_tools.indexes.code_index.model.composites.CompositeNotServable` as
     `component_identities` does, and `ValueError` for an identity that binds no
     composite."""
     components = component_identities(facts.index, identity)
@@ -546,7 +546,7 @@ class CompositeMint:
     one.
 
     Each method returns the value of one field the composite states in place of the table
-    identity's answer (`code_index.composites.table_identity`), from that answer's value
+    identity's answer (`dfo_data_tools.indexes.code_index.model.composites.table_identity`), from that answer's value
     where the field derives from it. Every other field, the slots and entities among them, is
     the table identity's: the composite reads the same statistical variables and places."""
 
@@ -874,7 +874,7 @@ def _window_binding(window: TimeWindow) -> BindingValue:
 def composite_components(identity: BaseIdentity, *, facts: ScopeFacts) -> list[Component] | None:
     """The components of composite `identity` (`CompiledScope.components`), each with its
     role, the table it reads, the years it serves and its identity; None for an identity
-    that binds no composite. Raises `code_index.composites.CompositeNotServable` as
+    that binds no composite. Raises `dfo_data_tools.indexes.code_index.model.composites.CompositeNotServable` as
     `component_identities` does."""
     document = identity.model_dump(mode="json", exclude_none=True)
     if component_identities(facts.index, document) is None:
@@ -930,9 +930,9 @@ def _stat_vars(
     statistical variables a mint of each component serves (None where the index does not settle some
     component's members), the served date
     range spans the years the components serve, and `sums_components` states whether a
-    groupby sum adds the components (`code_index.composites.components_sum`), the rule the
+    groupby sum adds the components (`dfo_data_tools.indexes.code_index.model.composites.components_sum`), the rule the
     mint sums by, and `splices_components` whether it splices them
-    (`code_index.composites.components_splice`), the rule the mint splices by."""
+    (`dfo_data_tools.indexes.code_index.model.composites.components_splice`), the rule the mint splices by."""
     years = sorted({year for item in served for year in item.served})
     confirmed = sum(
         len(
@@ -1112,7 +1112,7 @@ def _headline(
 
 def _pins(identity: Mapping[str, object], index: CodeIndex) -> frozenset[str] | None:
     """The provenances `identity` pins: those a read naming its pinned refs admits under
-    `index` (`code_index.members.pinned_refs`, `source_scope.read_provenances`), every member
+    `index` (`dfo_data_tools.indexes.code_index.views.members.pinned_refs`, `source_scope.read_provenances`), every member
     provenance of a declared dataset. None for none."""
     facets = cast("Mapping[str, Mapping[str, object]]", identity.get("facets") or {})
     return read_provenances(pinned_refs(facets), code_index=index) or None

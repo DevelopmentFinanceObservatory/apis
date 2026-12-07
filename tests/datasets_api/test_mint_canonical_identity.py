@@ -3,7 +3,7 @@ invariants of the dataset serving its family or leaves them unbound.
 
 The imputed multilateral table declares `crsTypeOfFlow` and `dac2aAidType` as invariants.
 A definition posted with both bound and one posted with both unbound mint and
-report one `spec_id`, the canonical identity's (`code_index.members.canonical_identity`),
+report one `spec_id`, the canonical identity's (`dfo_data_tools.indexes.code_index.views.members.canonical_identity`),
 which binds both, when the definition names the table. One that names no table keeps the bindings it was
 posted with.
 """
@@ -16,14 +16,14 @@ import httpx
 import pytest
 
 from artifact_store import LiveArtifactInventory
-from code_index.shared import get_index
 from dataset_store.snapshot import VERSION_FACT_COLUMNS
 from datasets_api.adapter import resolve_definition_members
 from datasets_api.config import DatasetsBuildSettings
 from datasets_api.version_store import LiveHeadStore
+from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
 from spec_registry import LiveSpecRegistry, recompute_identity
-from tests.code_index.aid_identity import (
+from tests.data_tools.indexes.code_index.aid_identity import (
     AID_TYPE,
     IMPUTED_MEMBER_COUNT,
     IMPUTED_PROVENANCE,

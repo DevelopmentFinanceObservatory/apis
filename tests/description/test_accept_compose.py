@@ -26,19 +26,6 @@ import pytest
 from dfo_descriptions import check_description, operations
 from dfo_frame_grammar import STAT_VAR_COLUMN
 
-from code_index.query import CodeIndex
-from code_index.types import (
-    CodeRow,
-    CodeSystemDeclaration,
-    IndexStamp,
-    MeasureAxis,
-    MeasureIndex,
-    MeasurePartitionLabel,
-    MeasureValueRow,
-    NationalCurrency,
-    SourceCodeRow,
-    StatVarRow,
-)
 from description.facts import (
     Builds,
     CaveatFact,
@@ -65,6 +52,19 @@ from description.facts import (
 )
 from description.steps import ComposedUnit, LeftOut, SimpleUnit, Step, Unit, VersionRef
 from description.vocabulary import SourceDocumentFacts, Vocabulary, build_vocabulary
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.model.types import (
+    CodeRow,
+    CodeSystemDeclaration,
+    IndexStamp,
+    MeasureAxis,
+    MeasureIndex,
+    MeasurePartitionLabel,
+    MeasureValueRow,
+    NationalCurrency,
+    SourceCodeRow,
+    StatVarRow,
+)
 from tests.description._kit import validate_description
 
 _SPEC_ID = "spec_91d7345eec81a029629938b3d0ffd775"
