@@ -31,7 +31,8 @@ from dfo_data_tools.materialise.reads.place_scope import (
     DEFAULT_SCOPE_CHILD_TYPE,
     DEFAULT_SCOPE_PARENT,
 )
-from dfo_data_tools.materialise.run.pipeline import MaterialisationRequest, materialise_spec
+from dfo_data_tools.materialise.run.pipeline import materialise_spec
+from dfo_data_tools.materialise.run.request import MaterialisationRequest
 from dfo_data_tools.materialise.vocabulary.window import RequestedWindow
 from dfo_data_tools.platform.generation.provider import UNKNOWN_GENERATION
 from graph_api.availability import AVAILABILITY_GAP, COUNTRIES_ONLY_GAP

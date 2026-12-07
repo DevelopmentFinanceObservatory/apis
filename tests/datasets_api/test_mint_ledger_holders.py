@@ -43,7 +43,7 @@ from dfo_analysis_engine.spec.frame_ref import FrameRef
 from dfo_analysis_engine.spec.recipe import pair
 from dfo_data_tools.materialise.frames.frame_build import ParquetFrameChunks
 from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
-from dfo_data_tools.materialise.run.pipeline import ConcatenatedFrameChunks, MaterialisationResult
+from dfo_data_tools.materialise.run.request import ConcatenatedFrameChunks, MaterialisationResult
 from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
 
 from . import _analysis_doubles as analysis_doubles

@@ -54,7 +54,7 @@ from dfo_data_tools.materialise.rates.recipes import (
     RecipeNotDeclaredError,
 )
 from dfo_data_tools.materialise.reads.graph import GraphReader
-from dfo_data_tools.materialise.run.pipeline import MaterialisationRequest
+from dfo_data_tools.materialise.run.request import MaterialisationRequest
 from dfo_data_tools.materialise.vocabulary.window import RequestedWindow
 from search.engine.clients.sdmx import RoleTuple
 from search.engine.region.codes import (

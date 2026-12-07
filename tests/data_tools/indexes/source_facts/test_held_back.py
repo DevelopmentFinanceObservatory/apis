@@ -30,7 +30,7 @@ from dfo_data_tools.indexes.binding.catalogue import CatalogueNotBound, bound_ca
 from dfo_data_tools.indexes.source_facts import held_back as held_back_module
 from dfo_data_tools.materialise.facets.facets import FacetBinding, NationalCurrency
 from dfo_data_tools.materialise.reads.graph import Facet
-from dfo_data_tools.materialise.run.pipeline import MaterialisationResult
+from dfo_data_tools.materialise.run.request import MaterialisationResult
 from dfo_data_tools.materialise.vocabulary.window import RequestedWindow, election_window
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
     dev_provenance_nodes,

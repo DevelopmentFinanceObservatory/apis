@@ -13,9 +13,11 @@ from dfo_data_tools.materialise.facets.facets import FacetBinding, UnitRequest
 from dfo_data_tools.materialise.frames.reported_share import reported_share
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from dfo_data_tools.materialise.run.pipeline import (
-    MaterialisationResult,
     materialise_group,
     materialise_spec,
+)
+from dfo_data_tools.materialise.run.request import (
+    MaterialisationResult,
 )
 from dfo_data_tools.materialise.vocabulary.window import RequestedWindow
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import documenting

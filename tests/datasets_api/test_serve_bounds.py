@@ -21,7 +21,8 @@ from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
 from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
 from dfo_data_tools.materialise.facets.facets import FacetBinding
 from dfo_data_tools.materialise.reads.graph import Facet
-from dfo_data_tools.materialise.run.pipeline import MaterialisationRequest, materialise_spec
+from dfo_data_tools.materialise.run.pipeline import materialise_spec
+from dfo_data_tools.materialise.run.request import MaterialisationRequest
 from dfo_data_tools.materialise.vocabulary.errors import OverCeilingError
 from dfo_data_tools.materialise.vocabulary.window import RequestedWindow
 from spec_registry import LiveSpecRegistry

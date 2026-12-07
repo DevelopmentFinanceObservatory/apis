@@ -18,7 +18,8 @@ from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNam
 from dfo_data_tools.materialise.facets.facets import CoverageAdmission, FacetBinding, FacetSelection
 from dfo_data_tools.materialise.reads.graph import Facet, GraphReadError
 from dfo_data_tools.materialise.run import generation as generation_module
-from dfo_data_tools.materialise.run.pipeline import MaterialisationRequest, materialise_group
+from dfo_data_tools.materialise.run.pipeline import materialise_group
+from dfo_data_tools.materialise.run.request import MaterialisationRequest
 from dfo_data_tools.materialise.vocabulary.errors import MembersNotHeldError, OverCeilingError
 from dfo_data_tools.materialise.vocabulary.window import RequestedWindow
 from tests.data_tools.materialise._table_support import table_from_cells

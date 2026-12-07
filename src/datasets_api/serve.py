@@ -218,9 +218,11 @@ from dfo_data_tools.materialise.run.composite import (
 )
 from dfo_data_tools.materialise.run.dependencies import Dependencies
 from dfo_data_tools.materialise.run.pipeline import (
+    materialise_group,
+)
+from dfo_data_tools.materialise.run.request import (
     MaterialisationRequest,
     MaterialisationResult,
-    materialise_group,
 )
 from dfo_data_tools.materialise.vocabulary.ceiling import check_ceiling
 from dfo_data_tools.materialise.vocabulary.codes import MaterialisationWarning

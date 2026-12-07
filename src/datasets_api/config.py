@@ -30,7 +30,7 @@ from dfo_data_tools.indexes.origin_catalogue.serving.graph import (
     GraphClientOptions,
 )
 from dfo_data_tools.indexes.statvar_members.enumerate import DEFAULT_SUBJECT_CEILING
-from dfo_data_tools.materialise.run.pipeline import DEFAULT_MEMBER_CONCURRENCY
+from dfo_data_tools.materialise.run.request import DEFAULT_MEMBER_CONCURRENCY
 from dfo_data_tools.platform.runtime.config import (
     CallerSettings,
     PublicSiteSettings,

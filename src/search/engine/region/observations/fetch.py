@@ -70,12 +70,14 @@ from dfo_data_tools.materialise.run.generation import (
     SpanRead,
 )
 from dfo_data_tools.materialise.run.pipeline import (
-    MaterialisationRequest,
-    PreparedPreview,
-    PreviewResult,
     finish_materialise_preview,
     materialise_preview,
     prepare_materialise_preview,
+)
+from dfo_data_tools.materialise.run.request import (
+    MaterialisationRequest,
+    PreparedPreview,
+    PreviewResult,
 )
 from dfo_data_tools.materialise.vocabulary.errors import (
     DefaultFacetUndefinedError,

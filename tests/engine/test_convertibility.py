@@ -25,7 +25,7 @@ from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from dfo_data_tools.materialise.rates.recipes import CONVERSION_NODE_PROPERTIES
 from dfo_data_tools.materialise.reads import place_scope
 from dfo_data_tools.materialise.reads.graph import SubjectPage
-from dfo_data_tools.materialise.run.pipeline import MaterialisationRequest
+from dfo_data_tools.materialise.run.request import MaterialisationRequest
 from search.engine.degraded_reads import recording_degraded_reads
 from search.engine.errors import EngineInfraError, EngineInputError
 from search.engine.quantity_read import QuantityOutput

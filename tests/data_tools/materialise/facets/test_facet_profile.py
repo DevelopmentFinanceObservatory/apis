@@ -36,8 +36,10 @@ from dfo_data_tools.materialise.facets.facet_profile import (
 )
 from dfo_data_tools.materialise.reads.graph import Facet, FacetDefaultPolicy
 from dfo_data_tools.materialise.run.pipeline import (
-    MaterialisationRequest,
     materialise_spec,
+)
+from dfo_data_tools.materialise.run.request import (
+    MaterialisationRequest,
 )
 from dfo_data_tools.materialise.vocabulary.window import RequestedWindow
 from dfo_data_tools.platform.generation.fake import FakeGeneration

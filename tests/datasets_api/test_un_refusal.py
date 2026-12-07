@@ -22,8 +22,10 @@ from dfo_data_tools.materialise.facets.facets import (
 )
 from dfo_data_tools.materialise.reads.place_scope import DefaultPlaceScope
 from dfo_data_tools.materialise.run.pipeline import (
-    MaterialisationRequest,
     materialise_preview,
+)
+from dfo_data_tools.materialise.run.request import (
+    MaterialisationRequest,
 )
 from dfo_data_tools.materialise.vocabulary.errors import DefaultFacetUndefinedError
 from dfo_data_tools.materialise.vocabulary.window import RequestedWindow

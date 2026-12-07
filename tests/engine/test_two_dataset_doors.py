@@ -18,7 +18,8 @@ from dfo_data_tools.indexes.code_index.model.types import DatasetDeclaration, St
 from dfo_data_tools.indexes.code_index.views.members import DatasetFamily
 from dfo_data_tools.materialise.facets.facets import ElectedDataset, FacetBinding
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
-from dfo_data_tools.materialise.run.pipeline import MaterialisationRequest, materialise_preview
+from dfo_data_tools.materialise.run.pipeline import materialise_preview
+from dfo_data_tools.materialise.run.request import MaterialisationRequest
 from dfo_data_tools.materialise.vocabulary.errors import MaterialisationError
 from dfo_data_tools.materialise.vocabulary.window import RequestedWindow
 from search.engine import source_scope, spec_build

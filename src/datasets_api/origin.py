@@ -76,7 +76,7 @@ from dfo_data_tools.materialise.reads.place_scope import (
     earth_countries,
 )
 from dfo_data_tools.materialise.run.finish import MAX_COUNTED_REFS
-from dfo_data_tools.materialise.run.pipeline import MaterialisationRequest
+from dfo_data_tools.materialise.run.request import MaterialisationRequest
 from dfo_data_tools.materialise.vocabulary.window import Coverage
 from dfo_data_tools.platform.vocabulary.roles import axis_for_role
 

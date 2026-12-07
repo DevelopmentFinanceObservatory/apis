@@ -28,10 +28,12 @@ from dfo_data_tools.materialise.facets.facets import (
 )
 from dfo_data_tools.materialise.run.generation import _plan_collection_chunks
 from dfo_data_tools.materialise.run.pipeline import (
-    ConcatenatedFrameChunks,
-    MaterialisationRequest,
     materialise_group,
     materialise_spec,
+)
+from dfo_data_tools.materialise.run.request import (
+    ConcatenatedFrameChunks,
+    MaterialisationRequest,
 )
 from dfo_data_tools.materialise.vocabulary.errors import MaterialisationUsageError
 from dfo_data_tools.materialise.vocabulary.window import RequestedWindow

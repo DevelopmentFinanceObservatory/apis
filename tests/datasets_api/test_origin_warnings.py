@@ -60,7 +60,7 @@ from dfo_data_tools.indexes.origin_catalogue.tables.origins import (
 )
 from dfo_data_tools.materialise.facets.facets import ElectedDataset, FacetBinding
 from dfo_data_tools.materialise.reads.place_scope import PlaceScopeReadError
-from dfo_data_tools.materialise.run.pipeline import MaterialisationRequest
+from dfo_data_tools.materialise.run.request import MaterialisationRequest
 from dfo_data_tools.materialise.vocabulary.errors import DefaultFacetUndefinedError
 from dfo_data_tools.materialise.vocabulary.window import Coverage, RequestedWindow
 from dfo_data_tools.platform.generation.fake import FakeGeneration
