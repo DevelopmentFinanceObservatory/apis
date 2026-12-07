@@ -91,6 +91,7 @@ from datasets_api.allowance import (
 from datasets_api.config import DatasetsBuildSettings
 from datasets_api.door_executor import DoorExecutor, build_door_executor
 from datasets_api.live_refresh import LiveRefreshPrincipal
+from datasets_api.operations.task_create_pool import joining_creates
 from datasets_api.principals import Grant, Principals
 from datasets_api.recipe_store import RecipeReader
 from datasets_api.shutdown import ShutdownBudget
@@ -100,6 +101,7 @@ from dfo_platform.caller import Caller, CallerHeaderInvalid, CallerUnresolved, r
 from dfo_platform.config import CallerSettings, PublicSiteSettings
 from dfo_platform.doors import DoorContribution, combine_classifiers
 from dfo_platform.store_errors import store_failure_is_permanent
+from dfo_platform.timings import PhaseTimings
 from presentation_api.codes import retryable_for
 from presentation_api.config import (
     PRESENTATION_COMPONENTS_MAX_CONCURRENCY,
@@ -599,11 +601,14 @@ def build_components_door(
         return spending(deps.card_allowance.ledger, spender, AllowanceKind.card, datetime.now(UTC))
 
     async def _run[R](job: Callable[[], R], /, *, on: DoorExecutor = door_executor) -> R:
-        with frame_reads_bounded_by(timeout_seconds=PRESENTATION_COMPONENTS_TIMEOUT_SECONDS):
-            return await asyncio.wait_for(
-                on.run(job, refuse=PresentationBackpressure),
-                timeout=PRESENTATION_COMPONENTS_TIMEOUT_SECONDS,
-            )
+        # A bare id's newest version offers the refill queue of any file whose move facts
+        # are unread, which runs before the response.
+        async with joining_creates(PhaseTimings()):
+            with frame_reads_bounded_by(timeout_seconds=PRESENTATION_COMPONENTS_TIMEOUT_SECONDS):
+                return await asyncio.wait_for(
+                    on.run(job, refuse=PresentationBackpressure),
+                    timeout=PRESENTATION_COMPONENTS_TIMEOUT_SECONDS,
+                )
 
     router = APIRouter()
 

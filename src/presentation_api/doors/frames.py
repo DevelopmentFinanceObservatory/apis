@@ -31,11 +31,13 @@ from assembler.pipeline import BARE_SPEC_ID, get_frame_view
 from assembler.ports import FrameRef, FrameStore
 from dataset_store import close_shared_pool as close_dataset_pool
 from datasets_api.door_executor import DoorExecutor, build_door_executor
+from datasets_api.operations.task_create_pool import joining_creates
 from datasets_api.shutdown import ShutdownBudget
 from datasets_api.store_errors import DatasetsStoreUnavailable
 from dfo_platform import ProblemSpec, refused
 from dfo_platform.doors import DoorContribution
 from dfo_platform.store_errors import store_failure_is_permanent
+from dfo_platform.timings import PhaseTimings
 from presentation_api.codes import retryable_for
 from presentation_api.config import (
     PRESENTATION_FRAMES_MAX_CONCURRENCY,
@@ -187,11 +189,14 @@ def build_frames_door(
     async def _run(
         job: Callable[[], JSONResponse], /, *, on: DoorExecutor = door_executor
     ) -> JSONResponse:
-        with frame_reads_bounded_by(timeout_seconds=PRESENTATION_FRAMES_TIMEOUT_SECONDS):
-            return await asyncio.wait_for(
-                on.run(job, refuse=FramesBackpressure),
-                timeout=PRESENTATION_FRAMES_TIMEOUT_SECONDS,
-            )
+        # A bare id's newest version offers the refill queue of any file whose move facts
+        # are unread, which runs before the response.
+        async with joining_creates(PhaseTimings()):
+            with frame_reads_bounded_by(timeout_seconds=PRESENTATION_FRAMES_TIMEOUT_SECONDS):
+                return await asyncio.wait_for(
+                    on.run(job, refuse=FramesBackpressure),
+                    timeout=PRESENTATION_FRAMES_TIMEOUT_SECONDS,
+                )
 
     router = APIRouter()
 

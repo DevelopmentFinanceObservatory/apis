@@ -39,6 +39,9 @@ and `NewestPending` into `NewestNotReady`.
 `DatasetsNewestFrames` reads the Datasets surface's `DepsCell`, so it answers only in an app
 that mounts that surface (`dfo_apis.app` passes the cell and the `RunningAnalyses` to both).
 The work runs on the share door's executor thread under the Presentation request's bound catalogue and release, with the same ledger reservations as Datasets reads.
+The frames, components and shares doors join the task creates the reads offer, a head check's
+or a move facts refill's queue (`datasets_api.operations.task_create_pool.joining_creates`),
+before they answer, as the Datasets doors do.
 """
 
 from __future__ import annotations

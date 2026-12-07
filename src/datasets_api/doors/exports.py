@@ -12,7 +12,8 @@
   data-mcp forwards `x-dfo-caller` and `x-dfo-caller-principal`. A frame
   of a dataset id alone (`{spec_id}`) is first resolved on the work executor to the version the
   analysis runner reads for a Spec root of it (`exports.resolve_export_frame`), and the request
-  then runs as one naming that pair.
+  then runs as one naming that pair. The door joins the move facts refill queue that read
+  offers before it goes on (`move_facts_refill.offer_served_refills`).
 - `GET /api/datasets/exports/{export_id}` answers 302 to a URL signed for five minutes to the
   export's pinned file, with `Cache-Control: no-store`. It admits every caller and never
   renders. A version revoked since the export was prepared refuses `snapshot_revoked`, and a
@@ -75,6 +76,7 @@ from datasets_api.exports import (
 )
 from datasets_api.headers import no_store_headers
 from datasets_api.openapi_examples import EXPORT_BODY, EXPORT_ID
+from datasets_api.operations.task_create_pool import joining_creates
 from datasets_api.principals import Grant, Principal, Principals, granted_route_class
 from datasets_api.retention_admission import (
     CopyClaimUnsettled,
@@ -218,15 +220,18 @@ def build_exports_door(
         with door_call("export", logger=logger, delivers=True) as call:
             frame = body.frame
             if isinstance(frame, BareExportFrame):
-                frame = await _run_retrieval(
-                    current.work_executor,
-                    resolve_export_frame,
-                    deps=retrieval,
-                    timings=call.timings,
-                    refuse=ExportBackpressure,
-                    frame=frame,
-                    current=current,
-                )
+                # The move facts refill create the newest version's read offers runs before
+                # the response.
+                async with joining_creates(call.timings):
+                    frame = await _run_retrieval(
+                        current.work_executor,
+                        resolve_export_frame,
+                        deps=retrieval,
+                        timings=call.timings,
+                        refuse=ExportBackpressure,
+                        frame=frame,
+                        current=current,
+                    )
             facts = await _prepared(
                 body.resolved(frame),
                 request=request,

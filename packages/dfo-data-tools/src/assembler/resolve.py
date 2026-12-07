@@ -346,12 +346,19 @@ def _bound_unit_values(values: Sequence[str], *, held: frozenset[str]) -> tuple[
         ) from exc
 
 
-def _cell_values(dimension: str, cell: str) -> frozenset[str]:
-    """The values one `dimension` cell answers to: its levels for a `{role}_type` cell
-    (an untyped cell answers to itself), else the cell."""
+def _cell_levels(dimension: str, cell: str) -> frozenset[str]:
+    """The values a refusal lists for one `dimension` cell: its levels for a
+    `{role}_type` cell (an untyped cell lists itself), else the cell."""
     if not is_type_column(dimension):
         return frozenset({cell})
     return levels_of(cell) or frozenset({cell})
+
+
+def _cell_values(dimension: str, cell: str) -> frozenset[str]:
+    """The values one `dimension` cell answers to: its levels, and the cell itself, since
+    a frame lists a `{role}_type` dimension's joined cells (`Country,Place`) as its values
+    and intents stored before levels matched bind those cells."""
+    return _cell_levels(dimension, cell) | {cell}
 
 
 def _bound_position(dimension: str, cell: str | None, values: tuple[str, ...]) -> int | None:
@@ -400,7 +407,17 @@ def _resolve_by_bindings(
                 pointer=f"/select/{escape_pointer_segment(dimension_name)}",
                 dimension=dimension_name,
                 legal_values=(
-                    tuple(sorted(held)) if is_type_column(dimension_name) else view.values
+                    tuple(
+                        sorted(
+                            {
+                                level
+                                for cell in legal_values[dimension_name]
+                                for level in _cell_levels(dimension_name, cell)
+                            }
+                        )
+                    )
+                    if is_type_column(dimension_name)
+                    else view.values
                 ),
                 truncated=view.truncated,
                 detail=f"{dimension_name!r} does not hold value(s) {unknown!r}",

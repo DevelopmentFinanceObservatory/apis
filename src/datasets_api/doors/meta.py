@@ -35,7 +35,11 @@ catch-all, as it does stored options that fail
 Before a done poll answers, it records the frame name of each data file the manifest lists
 (`rendering_names.record_rendering_names`), as the synchronous mint does, so a file linked before
 `datasets.rendering_name` existed gains its name. A failed write answers
-`datasets_store_unavailable` (503), retryable.
+`datasets_store_unavailable` (503), retryable. It then delivers the manifest
+(`move_facts_refill.deliver_manifest`), which offers the refill of each listed file with no read
+of its move facts under the serving key, as after a stamp move between the worker's completion
+and the poll. The poll answers without those facts and joins the offer's task create before it
+answers.
 
 The operations poll checks no caller, as the public mint and snapshot reads
 check none.
@@ -91,7 +95,6 @@ from datasets_api.config import (
     DatasetsBuildSettings,
 )
 from datasets_api.current import served_trace
-from datasets_api.delivery import record_manifest
 from datasets_api.deps import DepsCell, index_source
 from datasets_api.doors.snapshot import read_snapshot_manifest
 from datasets_api.headers import no_store_headers
@@ -105,10 +108,12 @@ from datasets_api.operation_store import (
     OperationStore,
 )
 from datasets_api.operations.dispatch import claim_and_dispatch
+from datasets_api.operations.move_facts_refill import deliver_manifest
 from datasets_api.operations.submit import poll_interval_ms, retry_after_headers
 from datasets_api.operations.task_client import (
     TaskClient,
 )
+from datasets_api.operations.task_create_pool import joining_creates
 from datasets_api.refusals import classify_datasets_refusal
 from datasets_api.render import (
     is_statistics_rendering,
@@ -356,8 +361,11 @@ def _resolve_operation(
     code_index: CodeIndex,
     serving_basis: Callable[[], str],
     version_writer: VersionRecordWriter,
+    deliver: Callable[[Manifest], None],
     move_facts_stamp: str | None = None,
 ) -> OperationResource:
+    """The poll's answer for `operation_id`. A done operation's manifest is handed to
+    `deliver`, the door's `move_facts_refill.deliver_manifest`, before it answers."""
     if operation_store is None:
         # Requests before lifespan setup follow the unknown-id path.
         raise OperationNotFound(operation_id=operation_id)
@@ -411,8 +419,8 @@ def _resolve_operation(
         # `datasets.rendering_name` existed gains its name when a poll lists it.
         record_rendering_names(manifest, writer=version_writer)
         # A mint answered 202 logs nothing, so each poll that serves the manifest logs a line
-        # under its caller, as a manifest read does.
-        record_manifest(manifest)
+        # under its caller, as a manifest read does, and offers the refills it lists.
+        deliver(manifest)
         return OperationResource(
             operation=OperationEnvelope(operation_id=operation.id, status="done"),
             manifest=manifest.model_dump(mode="json", exclude_none=True),
@@ -508,26 +516,29 @@ def build_meta_door(
     ) -> JSONResponse:
         current = deps.get()
         with door_call("operations", logger=logger, delivers=True) as call:
-            resource = await current.read_executor.run(
-                functools.partial(
-                    run_with_timings,
-                    _resolve_operation,
-                    call.timings,
-                    operation_id=operation_id,
-                    operation_store=current.operation_store,
-                    task_client=current.task_client,
-                    spec_reader=current.spec_reader,
-                    snapshot_reader=current.snapshot_reader,
-                    now=current.now,
-                    settings=current.settings,
-                    enrichment_digest=current.code_index.enrichment_digest,
-                    code_index=current.code_index,
-                    serving_basis=functools.partial(family_basis, current),
-                    version_writer=current.version_writer,
-                    move_facts_stamp=serving_facts_stamp(current.code_index),
-                ),
-                refuse=OperationBackpressure,
-            )
+            # The move facts refill create the delivery offers runs before the response.
+            async with joining_creates(call.timings):
+                resource = await current.read_executor.run(
+                    functools.partial(
+                        run_with_timings,
+                        _resolve_operation,
+                        call.timings,
+                        operation_id=operation_id,
+                        operation_store=current.operation_store,
+                        task_client=current.task_client,
+                        spec_reader=current.spec_reader,
+                        snapshot_reader=current.snapshot_reader,
+                        now=current.now,
+                        settings=current.settings,
+                        enrichment_digest=current.code_index.enrichment_digest,
+                        code_index=current.code_index,
+                        serving_basis=functools.partial(family_basis, current),
+                        version_writer=current.version_writer,
+                        deliver=functools.partial(deliver_manifest, deps=current),
+                        move_facts_stamp=serving_facts_stamp(current.code_index),
+                    ),
+                    refuse=OperationBackpressure,
+                )
         return call.delivered(
             JSONResponse(
                 resource.model_dump(mode="json", exclude_none=True),

@@ -106,7 +106,6 @@ import hashlib
 import logging
 import threading
 from collections.abc import Callable, Mapping, Sequence
-from contextlib import nullcontext
 from dataclasses import dataclass, field, replace
 from datetime import datetime
 from functools import cached_property, partial
@@ -200,7 +199,7 @@ from datasets_api.manifest_models import (
 )
 from datasets_api.mint_models import MintOptions
 from datasets_api.move_facts import stored_judged
-from datasets_api.operations.move_facts_refill import queue_served_refills, refill_due
+from datasets_api.operations.move_facts_refill import offer_served_refills, refill_due
 from datasets_api.operations.renewal import renew_if_expiring
 from datasets_api.operations.submit import OPERATION_SUBMIT_RETRY_AFTER_MS, OperationSubmitted
 from datasets_api.recipe_store import RecipeReader
@@ -247,7 +246,6 @@ from dfo_platform.cloud_logging import JSON_FIELDS_ATTR
 from materialise.method_status import method_status_classes_digest
 from materialise.profile import OutputProfile
 from materialise.reshape import SUM_FOLD_VERSION, RollupNotSummableError
-from origin_catalogue import Catalogue, CatalogueNotBound, bound_catalogue, current_catalogue
 from spec_registry.reader import StoredDefinition
 
 logger = logging.getLogger(__name__)
@@ -2358,39 +2356,21 @@ class LiveRootSource:
         self, spec_id: str, content_version: str, artifacts: Sequence[ArtifactEntryModel]
     ) -> None:
         """Hand the refill queue of `artifacts`, files of `{spec_id, content_version}` one of
-        which `refill_due` names, to `deps.task_creates`, so its links read, operation row and
-        task create run beside the request on the surface's pool, which no door joins. A
-        create Cloud Run freezes once the response leaves, or one the full pool refuses,
-        queues nothing, and a later request's read of the root queues it again. It is
-        offered once a request (`_refills`). The queue runs under the request's origin
-        catalogue, whose build id its row records."""
-        deps = self._deps
-        code_index = deps.code_index
-        # The pool runs `queue` in an empty context, so the stamp belongs to the request.
-        stamp = deps.facts_stamp
-        try:
-            catalogue: Catalogue | None = current_catalogue()
-        except CatalogueNotBound:
-            catalogue = None
-
-        def queue() -> None:
-            with bound_catalogue(catalogue) if catalogue is not None else nullcontext():
-                queue_served_refills(
-                    deps,
-                    subject_id=spec_id,
-                    content_version=content_version,
-                    artifacts=artifacts,
-                    stamp=stamp,
-                    enrichment_digest=code_index.enrichment_digest,
-                )
-
-        if deps.task_creates.offer(queue) is None:
-            logger.info(
-                "Datasets move facts refill of %r %r not queued: the task create pool is "
-                "full; a later read queues it",
-                spec_id,
-                content_version,
-            )
+        which `refill_due` names, to `deps.task_creates` (`offer_served_refills`), so its
+        links read, operation row and task create run beside the request on the surface's
+        pool. Every door that reads a root joins it before it answers, for at most
+        `move_facts_refill.REFILL_OFFER_JOIN_SECONDS`: the analysis door, the export door and
+        the Presentation frames, components and shares doors. A read with no join open refuses
+        (`move_facts_refill.OfferedOutsideJoin`). A create that outlives the join, or
+        one the full pool refuses, may queue nothing, and a later request's read of the root
+        queues it again. It is offered once a request (`_refills`)."""
+        offer_served_refills(
+            self._deps,
+            task_creates=self._deps.task_creates,
+            subject_id=spec_id,
+            content_version=content_version,
+            artifacts=artifacts,
+        )
 
     def _linked_facts(
         self,
@@ -2750,7 +2730,7 @@ class LiveRootSource:
         (`operations.move_facts_refill.queue_served_refills`), so a render that left them
         unread, a refill whose first queue failed, and a file read under another code index or
         judged record are queued by the next read of the root. A verification (`render` false)
-        queues nothing. The queue runs off the request (`_offer_refills`)."""
+        queues nothing. The queue runs beside the request (`_offer_refills`)."""
         self._carried.apply(self._refills(spec_id, content_version, manifest.artifacts))
         artifact = _data_artifact(manifest) if _reads_file(options) else None
         root = _root(
