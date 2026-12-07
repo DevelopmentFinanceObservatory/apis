@@ -164,6 +164,7 @@ from datasets_api.operations.head_check import (
     submit_head_check,
 )
 from datasets_api.operations.move_facts_refill import queue_move_facts_refill
+from datasets_api.operations.move_facts_sweep import SweptFiles
 from datasets_api.operations.render_ahead_queue import queue_render_ahead
 from datasets_api.operations.renewal import renew_location
 from datasets_api.operations.submit import OperationSubmitted, submit_over_budget
@@ -344,6 +345,9 @@ class DefinitionDeps:
     # each facet's places across the whole variable (`datasets_api.profile_breadth`). None
     # leaves the tie to the unit's name.
     variable_breadth: VariableBreadthReader | None = None
+    # Selects the files a move facts sweep reads (`operations.move_facts_sweep`), on a worker
+    # run. `None` selects nothing, so a sweep finishes at once.
+    swept_files: SweptFiles | None = None
     # Whether a rebuild of a rendering call within the sync budget runs inline. False submits
     # every such rebuild as an operation (`submit_over_budget`), for a caller that has spent
     # its inline work (`analysis_roots.settle_heads`).

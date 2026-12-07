@@ -39,6 +39,7 @@ its `Content-Length` ceiling at admission, before reading the body.
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Generator
 from contextlib import asynccontextmanager, contextmanager
 
@@ -87,6 +88,8 @@ from datasets_api.doors.snapshot import build_snapshot_door
 from datasets_api.doors.versions import build_versions_door
 from datasets_api.export_store import ExportStore
 from datasets_api.operation_store import OperationStore, classify_operation_store_exception
+from datasets_api.operations.move_facts_refill import ServedRefillQueue
+from datasets_api.operations.move_facts_sweep import follow_stamp_moves
 from datasets_api.operations.task_client import TaskClient
 from datasets_api.operations.task_create_pool import TaskCreates
 from datasets_api.recipe_store import RecipeStore
@@ -235,7 +238,9 @@ def datasets_surface(
 
     Each request also binds `release`'s served release, and a swap has the whole
     ledger. `release` defaults to the process-wide service, so an unset `GRAPH_RELEASE_URI` or
-    an unreadable release fails startup.
+    an unreadable release fails startup. With neither `operation_store` nor `task_client`
+    given, the lifespan ensures the move facts sweep of the stamp the served release serves,
+    at startup and after each swap (`operations.move_facts_sweep.follow_stamp_moves`).
 
     `deps_cell` is the cell the lifespan sets the surface's `Deps` in, given when another
     surface reads them too (`dfo_apis.app` gives Presentation's live share slots the same cell).
@@ -309,13 +314,26 @@ def datasets_surface(
         with bound_catalogue(_catalogue.snapshot()), bound_served_release(_release):
             yield
 
+    # A surface whose lifespan builds the live operation store and task client sweeps the
+    # move facts of the stamp each release it opens serves; one given either reads no sweep.
+    follows_stamp = operation_store is None and task_client is None
+
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
         async with open_deps(settings=_settings, overrides=overrides, catalogue=_catalogue) as deps:
             # The bundle stays in the cell after shutdown, so a late request meets the shut-down
             # executors and refuses with its door's backpressure refusal.
             cell.set(deps)
-            yield
+            if not follows_stamp:
+                yield
+                return
+            stop_following = await asyncio.to_thread(
+                follow_stamp_moves, _release, lambda: ServedRefillQueue.of(deps)
+            )
+            try:
+                yield
+            finally:
+                stop_following()
 
     return Surface(
         name="datasets",

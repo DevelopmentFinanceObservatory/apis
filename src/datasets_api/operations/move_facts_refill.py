@@ -4,7 +4,8 @@ A file's move facts are stored under their key, beside the file's digest
 (`datasets.move_facts`, `manifest_models.facts_row`): the facts stamp of the code index they
 were read under and the digest of the version's judged inputs they read
 (`move_facts.judged_digest`). A row is final for its key, and no row means the facts are unread
-under it. The refill operation row is the only work state.
+under it. The refill operation row, and the sweep row of a stamp (`operations.move_facts_sweep`),
+are the only work state.
 
 A render that leaves a frame-layout file's move facts unread, for want of time, of a price that
 has their summed read (`pricing.render_with_facts`), of a fold within the process's ceiling or
@@ -19,7 +20,9 @@ poll (`deliver_manifest`, whose `offer_served_refills` hands `queue_served_refil
 surface's task create pool, beside the request). A reader that reads the facts from those doors
 alone gains them once the refill stores them. The serve states no facts for the file until the
 refill stores them. No request reads the facts: the door joins only the queue's task create, for
-at most `REFILL_OFFER_JOIN_SECONDS`.
+at most `REFILL_OFFER_JOIN_SECONDS`. A stamp that moves also has a sweep, which reads the facts of
+the files read under another stamp in the last week before a reader lists them
+(`operations.move_facts_sweep`); these queues cover the files it has not reached.
 
 The operation is an ordinary row, one per link, file and key: its `request_identity` is
 `{subject_id, content_version, refill_move_facts: <rendering_key>, artifact_digest, stamp: <facts
@@ -111,6 +114,7 @@ from datasets_api.operations.head_check import (
     HEAD_CHECK_HEADROOM_SHARE,
     HEAD_CHECK_OPTIONS,
 )
+from datasets_api.operations.move_facts_sweep import recover_sweep
 from datasets_api.operations.task_client import TaskClient
 from datasets_api.operations.task_create_pool import OfferedCreates, TaskCreates, offered_creates
 from datasets_api.origin import catalogue_build_id
@@ -320,8 +324,9 @@ def queue_served_refills(
     stamp, and the judged digest the listing read (`ensure_refill`). A link of another key is
     one a later render replaces. The serve states no facts for the file until the refill
     stores them. The queue reads the links only when a
-    listed file is due, so a version whose files all state a read reads nothing. Every failure
-    is logged and swallowed."""
+    listed file is due, so a version whose files all state a read reads nothing. A due file
+    also recovers the sweep of the serving stamp, creating its row once per process and stamp
+    when none stands (`move_facts_sweep.recover_sweep`). Every failure is logged and swallowed."""
     if subject_id.startswith(_DERIVED_SUBJECT_PREFIX):
         return
     due = {
@@ -356,6 +361,10 @@ def queue_served_refills(
                 artifact_digest=written.artifact_digest,
                 key=key,
             )
+
+    # A stamp a listed file is due under has a sweep, which this creates or recovers.
+    with _logged_failure(subject_id):
+        recover_sweep(deps)
 
 
 MOVE_FACTS_UNREAD_MARKER = "datasets_move_facts_unread"

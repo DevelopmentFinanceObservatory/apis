@@ -88,6 +88,14 @@ gives the re-read a fresh snapshot, so concurrent inserts or resets are visible.
 `DATASETS_OPERATION_BACKLOG_MAX`, the store raises `OperationBacklogFull`. Otherwise it inserts
 or resets and reads the result back. `ON CONFLICT (id) DO NOTHING` protects the insert race.
 
+`resubmit` moves a `running` row of the caller's attempt to `pending` under a new submission
+with no recorded dispatch, as a reset does, for a run that hands its work to a later delivery
+without spending the submission's attempts (a move facts sweep that yields). `finish` marks a
+`running` row `done` naming no version, for an operation that serves none (a move facts sweep);
+the `subject_id` and `content_version` stay NULL, which the version foreign key admits.
+`foreground_waiting` answers whether a live `pending` row's identity names none of the markers
+it is given, the background kinds, so a sweep can tell a mint, an export or a head check waits.
+
 `fail_unservable_done` fails a `done` row as retryable `internal_error` in one update guarded by
 `state = 'done'` and the `attempt_count` the poll read. The operations poll calls it when the
 snapshot does not list any artefact for the row's rendering, so the next resubmit resets the row and
@@ -113,7 +121,8 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
-from collections.abc import Callable, Mapping
+import re
+from collections.abc import Callable, Collection, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Literal, Protocol, cast
@@ -256,6 +265,9 @@ def _live_at(now: str, untracked_cutoff: str, deadline_cutoff: str) -> str:
     abandoned = _abandoned_at(now, untracked_cutoff, deadline_cutoff)
     return f"(state IN ('pending', 'running') AND {abandoned} IS NOT TRUE)"
 
+
+# A request identity marker `foreground_waiting` writes into its statement as a literal.
+_MARKER = re.compile(r"[a-z_]+")
 
 # How long a running row with no `claimed_at` stays claimed after its last `updated_at`.
 _UNTRACKED_LEASE = timedelta(seconds=LEASE_SECONDS)
@@ -539,6 +551,24 @@ class OperationStore(Protocol):
         id."""
         ...
 
+    def resubmit(self, id: str, *, attempt: int) -> Operation | None:
+        """Moves a running row of this attempt to `pending` under a new submission with no
+        recorded dispatch, as a reset does, so a run that hands its work to a later delivery
+        (a move facts sweep that yields) spends none of the submission's attempts. Returns
+        `None` when the token is stale or the row left `running`."""
+        ...
+
+    def finish(self, id: str, *, attempt: int) -> Operation | None:
+        """Marks a running row of this attempt `done` naming no version, for an operation that
+        serves none (a move facts sweep). Returns `None` when the token is stale or the row
+        left `running`."""
+        ...
+
+    def foreground_waiting(self, *, background_markers: Collection[str]) -> bool:
+        """Whether a live `pending` row's request identity names none of
+        `background_markers`, so a mint, an export or a head check waits for a worker."""
+        ...
+
     def get(self, id: str) -> Operation | None:
         """Returns any operation state, or `None` for an unknown id."""
         ...
@@ -637,6 +667,15 @@ class NullOperationStore:
 
     def fail_unservable_done(self, id: str, *, attempt: int) -> Operation | None:
         return None
+
+    def resubmit(self, id: str, *, attempt: int) -> Operation | None:
+        return None
+
+    def finish(self, id: str, *, attempt: int) -> Operation | None:
+        return None
+
+    def foreground_waiting(self, *, background_markers: Collection[str]) -> bool:
+        return False
 
     def get(self, id: str) -> Operation | None:
         return None
@@ -1117,6 +1156,49 @@ class LiveOperationStore:
             where_sql="id = %s AND state = 'done' AND attempt_count = %s",
             where_params=(id, attempt),
         )
+
+    def resubmit(self, id: str, *, attempt: int) -> Operation | None:
+        return self._update_one(
+            "resubmitting",
+            id,
+            set_sql="state = 'pending', claimed_at = NULL, lease_seconds = NULL, "
+            "final_delivery = NULL, rows_written = 0, "
+            "submission_count = submission_count + 1, dispatched_at = NULL, "
+            f"submitted_at = {_NOW}",
+            where_sql="id = %s AND state = 'running' AND attempt_count = %s",
+            where_params=(id, attempt),
+        )
+
+    def finish(self, id: str, *, attempt: int) -> Operation | None:
+        return self._update_one(
+            "finishing",
+            id,
+            set_sql="state = 'done'",
+            where_sql="id = %s AND state = 'running' AND attempt_count = %s",
+            where_params=(id, attempt),
+        )
+
+    def foreground_waiting(self, *, background_markers: Collection[str]) -> bool:
+        for marker in background_markers:
+            if not _MARKER.fullmatch(marker):
+                raise ValueError(f"{marker!r} is not a request identity marker")
+        # The markers are this image's constants, written into the statement as literals, so
+        # no driver has to type a parameter on either side of `->`.
+        unmarked = "".join(
+            f" AND (request_identity -> '{marker}') IS NULL" for marker in background_markers
+        )
+        live = _live_at(_NOW, self._untracked_cutoff(), self._deadline_cutoff())
+        sql = (
+            "SELECT EXISTS (SELECT 1 FROM datasets.operation, "
+            f"{_CLOCK} WHERE state = 'pending' AND {live}{unmarked}) AS waiting"
+        )
+
+        def _run() -> bool:
+            with self._store.transaction() as tx:
+                row = tx.fetch_one(sql, (self._clock_param(),))
+            return row is not None and bool(row["waiting"])
+
+        return _guarded("reading the waiting operations", _run)
 
     def get(self, id: str) -> Operation | None:
         def _run() -> Operation | None:

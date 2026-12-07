@@ -26,6 +26,7 @@ from datasets_api.operations.oidc import FakeOidcVerifier, OidcVerifier
 from datasets_api.operations.task_client import FakeTaskClient, RetryTaskClient
 from datasets_api.operations.worker import (
     RUN_DEADLINE_SECONDS,
+    OperationRequeued,
     OperationSuperseded,
     OperationTransientFailure,
 )
@@ -594,6 +595,41 @@ def _deliver(client: TestClient, operation_id: str, *, submission_count: int = 0
         json=_task_body(submission_count),
         headers={"Authorization": "Bearer t", "X-CloudTasks-TaskRetryCount": "0"},
     )
+
+
+def _requeue_run(
+    *, operation: Operation, deps: object, operation_store: OperationStore, **_: object
+) -> None:
+    """A run that hands its row to a later delivery, as a move facts sweep that yields does."""
+    requeued = operation_store.resubmit(operation.id, attempt=operation.attempt_count)
+    assert requeued is not None
+    raise OperationRequeued(submission_count=requeued.submission_count, delay_seconds=30)
+
+
+class TestRequeue:
+    def test_requeued_runs_schedule_each_new_submission_and_spend_no_attempts(self):
+        operation_store = _operation_store()
+        operation_id = _submit(operation_store)
+        retries = FakeTaskClient()
+        outcomes = iter([_requeue_run, _requeue_run, _requeue_run, _complete_run])
+
+        def run(**kwargs) -> None:
+            next(outcomes)(**kwargs)
+
+        client = _client(
+            operation_store=operation_store,
+            run_in_thread=run,
+            retry_client=retries,
+            max_attempts=2,
+        )
+
+        answers = [
+            _deliver(client, operation_id, submission_count=count).json() for count in range(4)
+        ]
+
+        assert answers == [{"status": "requeued"}] * 3 + [{"status": "done"}]
+        assert retries.retries == [(operation_id, count, 0, 30) for count in (1, 2, 3)]
+        assert operation_store.get(operation_id).dispatched_at is not None
 
 
 class TestTransientRetry:
