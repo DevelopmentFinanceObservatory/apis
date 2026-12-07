@@ -32,7 +32,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Literal, cast
 
-from dfo_data_tools.indexes.code_index.model.query import dedupe_first_seen
+from dfo_data_tools.indexes.code_index.model.five_tuples import dedupe_first_seen
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.views.members import FamilyQuery, listed_group
 from dfo_data_tools.indexes.statvar_members.cache import (

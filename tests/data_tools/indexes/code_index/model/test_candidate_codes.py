@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import pytest
 
-from dfo_data_tools.indexes.code_index.model.query import (
+from dfo_data_tools.indexes.code_index.model.five_tuples import (
     CANDIDATE_HITS,
     CANDIDATE_LIMIT,
     CandidateCodes,
+)
+from dfo_data_tools.indexes.code_index.model.query import (
     CodeIndex,
 )
 from tests.data_tools.indexes.code_index.support import INDEX_FIXTURE, load_index

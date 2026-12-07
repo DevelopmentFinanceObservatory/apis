@@ -204,7 +204,12 @@ BUILDER_MODULES: Final[Mapping[str, tuple[str, ...]]] = {
         "loader.py",
         "loader_checks.py",
     ),
-    "dfo_data_tools.indexes.code_index.model": ("query.py", "scope_conventions.py", "types.py"),
+    "dfo_data_tools.indexes.code_index.model": (
+        "five_tuples.py",
+        "query.py",
+        "scope_conventions.py",
+        "types.py",
+    ),
     "dfo_data_tools.indexes.origin_catalogue.tables": ("arc_tables.py", "families.py"),
     "dfo_data_tools.indexes.entity_resolution.pack": ("entities.py",),
     "dfo_data_tools.indexes.series_coverage": ("index.py", "schema.py"),

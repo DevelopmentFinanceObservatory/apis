@@ -369,7 +369,8 @@ from dfo_analysis_engine.spec.rolling import (
 )
 from dfo_analysis_engine.spec.steps import TotalMembers
 from dfo_data_tools.description.records.steps import Step
-from dfo_data_tools.indexes.code_index.model.query import CodeIndex, fold_text
+from dfo_data_tools.indexes.code_index.model.five_tuples import fold_text
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import ANY_DATASET, AnyDataset, CodeRow
 from dfo_data_tools.indexes.code_index.views.members import reports_overlapping_accounts
 from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup

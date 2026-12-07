@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dfo_data_tools.indexes.code_index.model.query import dedupe_first_seen
+from dfo_data_tools.indexes.code_index.model.five_tuples import dedupe_first_seen
 
 
 def test_flattens_preserving_first_seen_order():

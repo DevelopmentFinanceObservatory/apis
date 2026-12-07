@@ -32,7 +32,8 @@ from dfo_data_tools.indexes.code_index.model.declared_words import (
     CODE_SYNONYMS_WITHIN_VOCABULARY,
     MEASURE_VALUE_TEXT,
 )
-from dfo_data_tools.indexes.code_index.model.query import CodeIndex, fold_word
+from dfo_data_tools.indexes.code_index.model.five_tuples import fold_word
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index, per_index
 from dfo_data_tools.indexes.code_index.model.types import (
     CodeRow,

@@ -23,8 +23,9 @@ from dataclasses import dataclass
 from typing import Literal, cast, get_args
 
 from dfo_data_tools.indexes.code_index.model.composites import composite_ref
+from dfo_data_tools.indexes.code_index.model.five_tuples import IndexFamily
 from dfo_data_tools.indexes.code_index.model.measure_basis import edit_basis
-from dfo_data_tools.indexes.code_index.model.query import CodeIndex, IndexFamily
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
 from dfo_data_tools.indexes.code_index.model.types import MeasureAxis, Quantity, StatVarRow
 from dfo_data_tools.indexes.code_index.views.members import canonical_identity

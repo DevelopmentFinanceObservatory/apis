@@ -18,7 +18,8 @@ from typing import Literal, cast
 from dfo_frame_grammar.grammar import ComposedUnit, UnitCell, UnitRequest
 from dfo_spec_kit.units import Count, parse_unit
 
-from dfo_data_tools.indexes.code_index.model.query import CodeIndex, row_five_tuple
+from dfo_data_tools.indexes.code_index.model.five_tuples import row_five_tuple
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.statvar_members.enumerate import five_tuple_from_identity
 from dfo_data_tools.indexes.statvar_members.types import FiveTuple
 from dfo_data_tools.indexes.unit_words.unit_class import RATIO_KINDS, classify_unit

@@ -1,7 +1,7 @@
 """Slot keys of the fixture index's five-tuples, for test shapes and identities.
 
 `derive_shapes` gives an index-carried shape one slot key per constraint property its
-family's rows carry (`dfo_data_tools.indexes.code_index.model.query.IndexFamily`), and the identity minted from it one
+family's rows carry (`dfo_data_tools.indexes.code_index.model.five_tuples.IndexFamily`), and the identity minted from it one
 slot per key. The code index decides the membership of a query only when its slot keys cover
 a row of one family, so a test shape or identity that reads an index population carries the
 same keys. These helpers read a five-tuple's first family, the CRS one where the CRS

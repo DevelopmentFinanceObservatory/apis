@@ -86,7 +86,8 @@ from pydantic import ConfigDict, Field, TypeAdapter, ValidationError
 
 from dfo_data_tools.datacommons.graph.client import display_name
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
-from dfo_data_tools.indexes.code_index.model.query import CodeIndex, code_order
+from dfo_data_tools.indexes.code_index.model.five_tuples import code_order
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.model.types import CodeRow
 from dfo_data_tools.indexes.entity_resolution.pack.membership import (

@@ -37,11 +37,13 @@ from dfo_data_tools.indexes.code_index.model.declarations import (
 from dfo_data_tools.indexes.code_index.model.declared_words import (
     CONCEPTS,
 )
-from dfo_data_tools.indexes.code_index.model.query import (
-    CodeIndex,
+from dfo_data_tools.indexes.code_index.model.five_tuples import (
     DuplicateDcid,
     fold_text,
     partly_stated_five_tuples,
+)
+from dfo_data_tools.indexes.code_index.model.query import (
+    CodeIndex,
 )
 from dfo_data_tools.indexes.code_index.model.types import (
     NATIONAL_CURRENCY_ROLES,

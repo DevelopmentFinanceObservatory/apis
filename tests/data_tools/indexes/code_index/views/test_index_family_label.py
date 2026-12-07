@@ -9,7 +9,7 @@ import re
 
 import pytest
 
-from dfo_data_tools.indexes.code_index.model.query import IndexFamily
+from dfo_data_tools.indexes.code_index.model.five_tuples import IndexFamily
 from dfo_data_tools.indexes.code_index.model.shared import get_measure_index
 from dfo_data_tools.indexes.code_index.views.labels import index_family_label
 from tests.data_tools.indexes.code_index.support import INDEX_FIXTURE, load_index

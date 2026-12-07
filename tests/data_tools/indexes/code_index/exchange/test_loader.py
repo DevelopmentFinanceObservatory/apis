@@ -10,13 +10,15 @@ import json
 import pytest
 
 from dfo_data_tools.indexes.code_index.exchange.loader import parse_measure_axes
-from dfo_data_tools.indexes.code_index.model.query import (
-    CodeIndex,
+from dfo_data_tools.indexes.code_index.model.five_tuples import (
     CrossSystemParent,
     CyclicParent,
     DuplicateDcid,
     InvalidDeclaredDefault,
     UnknownPartyParent,
+)
+from dfo_data_tools.indexes.code_index.model.query import (
+    CodeIndex,
 )
 from dfo_data_tools.indexes.code_index.model.types import ANY_DATASET, IndexFormatError
 from tests.data_tools.indexes.code_index.conftest import FIXTURE_PATH

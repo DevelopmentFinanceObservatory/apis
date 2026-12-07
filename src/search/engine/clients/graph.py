@@ -21,7 +21,8 @@ from typing import TYPE_CHECKING, Protocol, runtime_checkable
 import pydantic
 
 from dfo_data_tools.datacommons.graph.client import ArcTarget, Facet, FacetDefaultPolicy
-from dfo_data_tools.indexes.code_index.model.query import CodeIndex, IndexFamily
+from dfo_data_tools.indexes.code_index.model.five_tuples import IndexFamily
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.scope_conventions import BasisMeasure
 from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index, per_index
 from dfo_data_tools.indexes.code_index.model.types import CodeRow, StatVarRow
