@@ -96,11 +96,11 @@ from dfo_data_tools.indexes.binding.release import (
     release_uri,
 )
 from dfo_data_tools.indexes.code_index.model.shared import get_index
-from dfo_data_tools.indexes.origin_catalogue.serving.artifact import (
+from dfo_data_tools.indexes.origin_catalogue.serving.artifact import load_catalogue
+from dfo_data_tools.indexes.origin_catalogue.serving.artifact_tables import (
     CatalogueArtifactError as OriginArtifactError,
 )
-from dfo_data_tools.indexes.origin_catalogue.serving.artifact import load_catalogue
-from dfo_data_tools.indexes.origin_catalogue.serving.artifact import (
+from dfo_data_tools.indexes.origin_catalogue.serving.artifact_tables import (
     read_published_pointer as read_origin_pointer,
 )
 from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import CatalogueSnapshot

@@ -14,16 +14,19 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
+import dfo_data_tools.indexes.origin_catalogue.serving.artifact_tables
 from dfo_data_tools.indexes.origin_catalogue.serving import artifact
 from dfo_data_tools.indexes.origin_catalogue.serving.artifact import (
-    CatalogueArtifactError,
-    CatalogueTooLargeError,
     encode_build,
     load_catalogue,
-    publish_build,
     read_arc_tables,
-    read_published_pointer,
     read_un_mirror,
+)
+from dfo_data_tools.indexes.origin_catalogue.serving.artifact_tables import (
+    CatalogueArtifactError,
+    CatalogueTooLargeError,
+    publish_build,
+    read_published_pointer,
     resident_bytes,
 )
 from dfo_data_tools.indexes.origin_catalogue.serving.card_facts import source_documentation_of
@@ -123,7 +126,10 @@ def test_load_reads_every_table_file_side_by_side(tmp_path: Path, monkeypatch) -
     once. The snapshot matches the one the round trip above checks."""
     uri = _uri(tmp_path)
     build = publish_sample(uri, un_mirror=sample_un_mirror())
-    names = {build.manifest.files[logical] for logical in artifact._ALL_FILES}
+    names = {
+        build.manifest.files[logical]
+        for logical in dfo_data_tools.indexes.origin_catalogue.serving.artifact_tables._ALL_FILES
+    }
     barrier = threading.Barrier(len(names), timeout=5)
     read = artifact._read
 
@@ -631,7 +637,9 @@ def test_un_tables_decode_a_batch_at_a_time_and_read_no_file_whole(
     uri, manifest = _publish_with_un_tables(tmp_path)
     whole: list[object] = []
     monkeypatch.setattr(artifact.pq, "read_table", lambda *args, **kwargs: whole.append(args))
-    monkeypatch.setattr(artifact, "_UN_DECODE_ROWS", 1)
+    monkeypatch.setattr(
+        dfo_data_tools.indexes.origin_catalogue.serving.artifact_tables, "_UN_DECODE_ROWS", 1
+    )
 
     mirror = read_un_mirror(uri, manifest)
 
@@ -974,10 +982,17 @@ def test_loading_refuses_a_listed_base_variable_held_empty_in_place_of_its_base_
     publish_sample(uri, arcs=sample_arc_tables())
     build = _build_dir(tmp_path)
     partial = _arcs_moving_gdp_to_dfo(empty=True)
-    for name, data in artifact._encode_arc_tables(partial).items():
+    for (
+        name,
+        data,
+    ) in dfo_data_tools.indexes.origin_catalogue.serving.artifact_tables._encode_arc_tables(
+        partial
+    ).items():
         (build / name).write_bytes(data)
     payload = json.loads((build / "manifest.json").read_text())
-    payload["arc_tables"]["row_counts"] = artifact._arc_row_counts(partial)
+    payload["arc_tables"]["row_counts"] = (
+        dfo_data_tools.indexes.origin_catalogue.serving.artifact_tables._arc_row_counts(partial)
+    )
     (build / "manifest.json").write_text(json.dumps(payload))
     _rehash(tmp_path)
 

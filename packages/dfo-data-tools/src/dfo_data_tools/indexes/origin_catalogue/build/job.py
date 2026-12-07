@@ -158,19 +158,21 @@ from dfo_data_tools.indexes.origin_catalogue.build.walk_table import (
     walk_without,
 )
 from dfo_data_tools.indexes.origin_catalogue.serving.artifact import (
-    DEFAULT_MAX_RESIDENT_BYTES,
-    CatalogueArtifactError,
-    EncodedBuild,
     arc_resident_bytes,
-    budget_bytes,
     encode_build,
-    format_root,
     load_tables,
-    publish_build,
     read_arc_tables,
     read_build_un_tables,
     read_manifest,
     read_un_mirror,
+)
+from dfo_data_tools.indexes.origin_catalogue.serving.artifact_tables import (
+    DEFAULT_MAX_RESIDENT_BYTES,
+    CatalogueArtifactError,
+    EncodedBuild,
+    budget_bytes,
+    format_root,
+    publish_build,
 )
 from dfo_data_tools.indexes.origin_catalogue.serving.card_facts import (
     CHILD_PROPERTIES,
@@ -510,6 +512,7 @@ JOB_MODULES: Final[SourceFiles] = (
     (_BUILD, "arc_reads.py"),
     (_TABLES, "arc_tables.py"),
     (_SERVING, "artifact.py"),
+    (_SERVING, "artifact_tables.py"),
     (_SERVING, "card_facts.py"),
     (_BUILD, "enumerate.py"),
     (_TABLES, "families.py"),
