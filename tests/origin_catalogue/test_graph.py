@@ -62,7 +62,9 @@ from origin_catalogue.graph import (
 from origin_catalogue.schema import WalkRequest
 from origin_catalogue.topic_walk import walk_topics
 from search.engine.clients.graph_client import LiveGraphClient
+from search.engine.region.resubmit_request import identity_unit_held_reads
 from search.engine.retrieval.facet_policy import read_declared_policies
+from search.models import IdentityBindingValue
 from statvar_members.enumerate import (
     DEFAULT_MEMBER_CAP,
     MultiValuedConstraint,
@@ -2122,3 +2124,44 @@ def test_declared_methods_read_unheld_variables_in_one_request(
         }
     }
     assert [wire_nodes(json.loads(r.content)) for r in graph.on(_OURS_HOST)] == [unheld]
+
+
+# -- a growth rate's stated unit --
+
+_GROWTH_TABLES = build_arc_tables(
+    dfo={},
+    base={_GDP: {"statType": {"nodes": [{"dcid": "growthRate", "types": ["Property"]}]}}},
+    schema={},
+)
+"""`_GDP` typed a growth rate, whose WDI facet states no unit."""
+
+
+@pytest.mark.parametrize(
+    ("tables", "unit"),
+    [(_GROWTH_TABLES, "Percent"), (EMPTY_ARC_TABLES, None)],
+    ids=["growth-rate", "no-stat-type"],
+)
+def test_a_facet_stating_no_unit_reads_in_the_unit_its_stat_type_fixes(
+    graph: _Graph,
+    client: OriginGraphClient,
+    bind_catalogue,
+    tables: ArcTables,
+    unit: str | None,
+) -> None:
+    """A WDI growth rate's facet the source serves with no unit is admitted in `Percent`, as
+    the `statType` the catalogue's arc tables state fixes it, under its upstream facet id.
+    A resubmit binding the unit a preview showed (`identity_unit_held_reads`) keeps it and
+    empties no place. A variable the tables type nothing keeps the facet unitless."""
+    bind_catalogue(_catalogue(arcs=tables))
+    with unit_lifted_reads():
+        (upstream,) = client.observation_facets(stat_var=_GDP, entity="geoId/06")
+
+    (facet,) = client.observation_facets(stat_var=_GDP, entity="geoId/06")
+    with identity_unit_held_reads(
+        {"unit": IdentityBindingValue(ref="Percent")}, members=[_GDP]
+    ) as emptied:
+        held = client.observation_facets(stat_var=_GDP, entity="geoId/06")
+
+    assert (facet.unit, facet.facet_id) == (unit, upstream.facet_id)
+    assert [f.facet_id for f in held] == ([upstream.facet_id] if unit else [])
+    assert emptied is not None and bool(emptied.pairs()) is (unit is None)

@@ -485,6 +485,54 @@ def test_a_rank_total_that_overflows_is_null(values: list[float], limit: int | N
     check_wire_summary(served)
 
 
+def test_partitions_ranking_places_at_different_levels_state_their_totals() -> None:
+    """One provider gives to two countries and another to two continents. Each partition
+    ranks places at one level, and the providers keep apart, so each partition and the
+    block state their totals, and the summary passes the contract's wire check."""
+    rows: list[dict[str, object]] = [
+        {
+            "stat_var": _ODA,
+            "financingProvider": provider,
+            "financingProvider_party_kind": "party",
+            "observationAbout": place,
+            "observationAbout_type": level,
+            "time_period": "2024",
+            "value": value,
+        }
+        for provider, level, places in (
+            ("country/P0", "Country", (("country/KEN", 20.0), ("country/TZA", 30.0))),
+            ("country/P1", "Continent", (("africa", 10.0), ("europe", 40.0))),
+        )
+        for place, value in places
+    ]
+    frame = _frame(
+        rows,
+        "financingProvider",
+        "financingProvider_party_kind",
+        "observationAbout",
+        "observationAbout_type",
+    )
+    content_version = derive_frame_content_version(frame)
+    op_spec = build_op_spec(
+        {
+            "verb": "rank",
+            "rank_by": ["observationAbout"],
+            "partition_by": ["financingProvider"],
+            "aggregation": "sum",
+            "frame_ref": {"spec_id": f"spec_{1:032x}", "content_version": content_version},
+        }
+    )
+    carried = calls.CarriedFacts(additive_across_entities=True)
+    served = call_verb(
+        op_spec, {"frame_ref": admit(frame, content_version=content_version, carried=carried)}
+    ).summary()
+
+    (block,) = served[BOUNDED_MEMBER]["rank_blocks"]
+    assert block["ranked_total"] == 100.0
+    assert [partition["ranked_total"] for partition in block["partitions"]] == [50.0, 50.0]
+    check_wire_summary(served)
+
+
 def test_a_rank_totals_only_the_blocks_its_summary_shows(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

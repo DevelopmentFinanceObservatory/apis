@@ -9,6 +9,9 @@ from dataclasses import replace
 
 import pytest
 
+from code_index.shared import get_index
+from datasets_api.adapter import to_materialisation_request
+from datasets_api.shape import StatVarShape
 from materialise import RowProgress, materialise_group, materialise_spec
 from materialise.ceiling import DEFAULT_SYNC_CEILING_ROWS
 from materialise.content_version import mint_version
@@ -16,7 +19,7 @@ from materialise.errors import MaterialisationUsageError
 from materialise.facets import FacetBinding
 from materialise.generation import _generate_group
 from materialise.graph import Facet
-from materialise.stated_unit import stated_unit_for
+from materialise.stated_unit import stated_unit_of
 
 from ._group_support import (
     _BARE_A,
@@ -817,7 +820,7 @@ def test_mismatched_unit_bindings_raise_usage_error_before_any_network_call():
     ("stated", "units", "stated_units"),
     [
         (
-            stated_unit_for("growthRate"),
+            stated_unit_of("growthRate"),
             ["Percent"],
             [
                 {
@@ -836,10 +839,10 @@ def test_a_row_its_source_states_no_unit_for_takes_the_stated_unit_in_both_mints
     stated, units, stated_units
 ):
     """A growth rate the source serves with no unit is minted in per cent, the same way by a
-    spec and by a group of one, and the trace says so; with no stated unit the cell stays
-    empty."""
+    spec and by a group of one, a unit binding of `Percent` selects its facet, and the trace
+    says so; with no stated unit the cell stays empty and a null unit binding selects it."""
     facet = replace(_SHARED_FACET, unit=None)
-    facet_bindings = {**_BOUND_FACETS, "unit": FacetBinding(state="bound", ref=None)}
+    facet_bindings = {**_BOUND_FACETS, "unit": FacetBinding(state="bound", ref=units[0])}
     request = replace(
         _request(stat_var=_STAT_VAR_A, facet_bindings=facet_bindings), stated_unit=stated
     )
@@ -873,3 +876,55 @@ def test_a_row_its_source_states_no_unit_for_takes_the_stated_unit_in_both_mints
         assert [row[frame.columns.index("unit")] for row in frame.rows] == units
         assert result.trace.to_dict().get("stated_units", []) == stated_units
     assert group.content_version == spec.content_version
+
+
+def test_a_stored_identity_binding_a_growth_rates_unit_to_null_remints_in_percent():
+    """An identity stored before a growth rate's facets stated `Percent` binds its unit to
+    null. Re-minted, it binds the unit the `statType` fixes (`to_materialisation_request`),
+    selects the facet its source serves with no unit and states `Percent`, as an identity
+    binding `Percent` does."""
+    shape = StatVarShape(
+        stat_var=_STAT_VAR_A,
+        declared_roles=(_ROLE,),
+        slots=(),
+        measured_property="amount",
+        population_type="EconomicActivity",
+        stat_type="growthRate",
+    )
+    identity = {
+        "identity_version": "spec1",
+        "shape": {"kind": "stat_var", "id": _BARE_A},
+        "slots": [],
+        "entities": {_ROLE: [_ENTITY]},
+        "facets": {"measurementMethod": {"ref": "METH1"}, "unit": {"ref": None}},
+        "requested_window": {"kind": "all"},
+    }
+    request = to_materialisation_request(identity, shape=shape, code_index=get_index())
+    sdmx, _requests = _sdmx_client_for(
+        {
+            _BARE_A: _CSV_HEADER
+            + _csv_row(
+                stat_var=_STAT_VAR_A,
+                year="2015",
+                value="5.6",
+                unit="NotApplicable",
+                method="METH1",
+                provenance="PROV1",
+                facet_id="facet1",
+            )
+        }
+    )
+
+    result = materialise_spec(
+        request,
+        sdmx=sdmx,
+        graph=FakeGraphReader(facets={(_BARE_A, _ENTITY): [replace(_SHARED_FACET, unit=None)]}),
+        parties={},
+        materialiser_build="build-123",
+        capability_version="cap-v1",
+        coverage=_coverage_for([(_BARE_A, "facet1")], unit=None),
+    )
+
+    frame = only_chunk(result)
+    assert [row[frame.columns.index("unit")] for row in frame.rows] == ["Percent"]
+    assert result.trace.to_dict()["stated_units"][0]["unit"] == "Percent"

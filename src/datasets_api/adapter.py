@@ -88,10 +88,11 @@ from materialise.recipes import (
     graph_role_for_spec_role,
 )
 from materialise.roles import axis_ambiguous_for, axis_for_role, declared_role_for
-from materialise.stated_unit import StatedUnit, first_stated_unit
+from materialise.stated_unit import stated_unit_of
 from materialise.window import RequestedWindow, election_window
 from origin_catalogue import scoped_reads
 from origin_catalogue.context import current_build_id
+from origin_catalogue.stat_type_units import unit_for_stat_type
 from spec_registry import SpecIdMismatch, recompute_identity
 from spec_registry.reader import StoredDefinition
 from statvar_members import (
@@ -106,12 +107,9 @@ from statvar_members import (
     NotAStatisticalVariable,
     member_family_of,
 )
-from statvar_members.enumerate import five_tuple_from_identity
 
 # Identity documents store bare dcids. Shapes include the `dcid:` prefix.
 _STAT_VAR_PREFIX = "dcid:"
-# The `kind` of an identity's shape described by its five-tuple, which may state a `statType`.
-_DESCRIBED_SHAPE = "statvar_schema"
 
 logger = logging.getLogger(__name__)
 
@@ -124,6 +122,8 @@ _OBSERVATION_ABOUT_ROLE = "observationAbout"
 # The identity facet axis that names a dataset, and its wire pointer.
 _PROVENANCE_AXIS = "provenance"
 _PROVENANCE_POINTER = f"/facets/{_PROVENANCE_AXIS}"
+# The identity facet axis a `statType` can fix (`origin_catalogue.stat_type_units`).
+_UNIT_AXIS = "unit"
 
 # Probe role keys with `typeOf` to distinguish graph properties from other nodes.
 _ROLE_EXISTENCE_PROBE = "typeOf"
@@ -464,10 +464,14 @@ def to_materialisation_request(
             )
         elif has_ref:
             # A null ref binds the facets that declare no value on the axis. The identity
-            # core admits it on measurementMethod and unit only.
-            facet_bindings[axis] = FacetBinding(
-                state="bound", ref=cast("str | None", binding["ref"])
-            )
+            # core admits it on measurementMethod and unit only. A null unit on a `StatVar`
+            # whose `statType` fixes a unit binds that unit, the one its facets state
+            # (`origin_catalogue.stat_type_units`), so an identity stored before facets
+            # stated it mints as one binding the unit does.
+            ref = cast("str | None", binding["ref"])
+            if ref is None and axis == _UNIT_AXIS:
+                ref = unit_for_stat_type(shape.stat_type)
+            facet_bindings[axis] = FacetBinding(state="bound", ref=ref)
         else:
             raise IdentityError(
                 "schema_violation",
@@ -488,24 +492,8 @@ def to_materialisation_request(
         component=component.role if component is not None else None,
         stat_type=shape.stat_type,
         measurement_denominator=shape.measurement_denominator,
-        stated_unit=_stated_unit(identity, shape=shape, code_index=code_index),
+        stated_unit=stated_unit_of(shape.stat_type),
     )
-
-
-def _stated_unit(
-    identity: Mapping[str, object], *, shape: StatVarShape, code_index: CodeIndex
-) -> StatedUnit | None:
-    """The unit `shape`'s rows with none are in (`materialise.stated_unit.first_stated_unit`),
-    from the `statType` of the code index row of its `StatVar`, else the one `resolve_shape`
-    read, else the described `identity`'s."""
-    row = code_index.statvar_by_dcid(shape.stat_var.removeprefix(_STAT_VAR_PREFIX))
-    identity_shape = identity.get("shape")
-    described = (
-        five_tuple_from_identity(cast("Mapping[str, object]", identity_shape)).stat_type
-        if isinstance(identity_shape, Mapping) and identity_shape.get("kind") == _DESCRIBED_SHAPE
-        else None
-    )
-    return first_stated_unit((None if row is None else row.stat_type, shape.stat_type, described))
 
 
 def identity_requested_window(

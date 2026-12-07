@@ -12,19 +12,23 @@ from __future__ import annotations
 import copy
 import datetime
 import json
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import replace
 from functools import cache
-from typing import Any
+from types import SimpleNamespace
+from typing import Any, cast
 
 import pytest
 from dfo_frame_grammar import Frame
 from pydantic import MISSING
 
+import datasets_api.analysis as analysis
 import datasets_api.description_record as description_record
+from code_index import CodeIndex
 from code_index.shared import get_index, get_measure_index
-from code_index.types import MeasureAxis, MeasureIndex, MeasurePartitionLabel
+from code_index.types import MeasureAxis, MeasureIndex, MeasurePartitionLabel, PartyRow
 from dataset_store.snapshot import FrameLineage, ManifestFacts
+from datasets_api.analysis import ResolvedRoot
 from datasets_api.description_record import (
     CHOICE_RANKING,
     FIGURES_UNORDERED_EVENT,
@@ -62,6 +66,7 @@ from description.facts import (
 from description.steps import ComposedUnit, LeftOut, SimpleUnit, Step, VariableSide
 from description.vocabulary import Vocabulary, build_vocabulary
 from dfo_analysis_engine.calls import admit, build_op_spec, call_verb, derive_frame_content_version
+from dfo_analysis_engine.steps import TotalMembers
 from dfo_platform.cloud_logging import JSON_FIELDS_ATTR
 from graph_release.context import current_release
 from materialise.continued_series import continued_series_of_entries
@@ -1918,9 +1923,16 @@ _KENYA_PROVIDER_TOTALS = (
 _ODA_TO = "dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal"
 
 
-def _rank_step(rows: list[dict[str, Any]], *, rank_by: str, limit: int = 10) -> Step:
+def _rank_step(
+    rows: list[dict[str, Any]],
+    *,
+    rank_by: str,
+    limit: int = 10,
+    total_members: TotalMembers | None = None,
+) -> Step:
     """The step of a sum rank by `rank_by` of `rows`, flows in US dollars in 2024, each row
-    naming its provider and recipient and their party kinds."""
+    naming its provider and recipient and their party kinds, counting the members of the
+    totals it leaves out by `total_members`."""
     frame = Frame.build(
         role_keys=[
             "financingProvider",
@@ -1945,7 +1957,11 @@ def _rank_step(rows: list[dict[str, Any]], *, rank_by: str, limit: int = 10) -> 
             "frame_ref": {"spec_id": f"spec_{1:032x}", "content_version": content_version},
         }
     )
-    call = call_verb(op_spec, {"frame_ref": admit(frame, content_version=content_version)})
+    call = call_verb(
+        op_spec,
+        {"frame_ref": admit(frame, content_version=content_version)},
+        total_members=total_members,
+    )
     assert call.step is not None
     return Step.model_validate(call.step.model_dump(mode="json"))
 
@@ -2003,21 +2019,199 @@ _RECIPIENTS_BESIDE_A_RESIDUAL = [
 ]
 
 
+# The DAC2a parties the membership rows below name: a provider total, six providers, one party
+# published only as a recipient, and a provider total the index declares no group for.
+_DAC2A = "OECD_DAC2A"
+_PARTIES = {
+    "DACCountries": PartyRow(
+        dcid="DACCountries", kind="total", totals="DACGroup", published=((_DAC2A, "origin"),)
+    ),
+    "DACMultilaterals": PartyRow(
+        dcid="DACMultilaterals", kind="total", published=((_DAC2A, "origin"),)
+    ),
+    **{
+        dcid: PartyRow(dcid=dcid, kind="party", published=((_DAC2A, "origin"),))
+        for dcid in (
+            "country/GBR",
+            "country/FRA",
+            "country/DEU",
+            "country/SWE",
+            "country/DNK",
+            "country/NOR",
+        )
+    },
+    "country/LUX": PartyRow(dcid="country/LUX", kind="party", published=((_DAC2A, "destination"),)),
+}
+
+
+def _dac2a_members(
+    groups: Mapping[str, frozenset[str]], *roots: Collection[str] | None
+) -> TotalMembers:
+    """`analysis.party_total_members` over `_PARTIES` for a rank reading every one of `roots`,
+    each a root reading DAC2a, with `groups` as the membership policy's members of each
+    group. A root's identity reads every donor to Kenya when its providers are empty, and
+    binds the providers to them otherwise (`role_scope_of`). A root of `None` has no scope."""
+    index = cast("CodeIndex", SimpleNamespace(parties=_PARTIES))
+    resolved = [
+        cast(
+            "ResolvedRoot",
+            SimpleNamespace(
+                datasets=(_DAC2A,),
+                role_scope=None
+                if providers is None
+                else analysis.role_scope_of(
+                    {"open_roles": ["origin"], "entities": {"destination": ["country/KEN"]}}
+                    if not providers
+                    else {
+                        "entities": {
+                            "financingProvider": sorted(providers),
+                            "destination": ["country/KEN"],
+                        }
+                    }
+                ),
+            ),
+        )
+        for providers in roots
+    ]
+    for_roots = analysis.party_total_members(index, resolved)
+    assert for_roots is not None
+    members = for_roots(frozenset(range(len(resolved))))
+
+    def read(role: str, total: str) -> Collection[str] | None:
+        with pytest.MonkeyPatch.context() as patch:
+            patch.setattr(analysis, "_policy_members", lambda ref: groups.get(ref, frozenset()))
+            return members(role, total)
+
+    return read
+
+
+def _providers_to_kenya(providers: Sequence[str], totals: Sequence[str]) -> list[dict[str, Any]]:
+    """Flows to Kenya in 2024 from each of `providers`, then from each of `totals`."""
+    return [
+        *(
+            _flow(provider, "party", "country/KEN", "party", 100.0 + index)
+            for index, provider in enumerate(providers)
+        ),
+        *(_flow(total, "total", "country/KEN", "party", 5_000.0) for total in totals),
+    ]
+
+
+_UK_FRANCE_GERMANY = frozenset({"country/GBR", "country/FRA", "country/DEU"})
+_BOUND_TO_DAC = _UK_FRANCE_GERMANY | {"DACCountries"}
+_DAC_SIX = frozenset(
+    {"country/GBR", "country/FRA", "country/DEU", "country/SWE", "country/DNK", "country/NOR"}
+)
+
+
 @pytest.mark.parametrize(
-    ("rows", "rank_by", "reasons", "caveat"),
+    ("rows", "rank_by", "reasons", "caveat", "members", "limit"),
     [
         pytest.param(
             _kenya_providers(unitless_provider=False),
             "financingProvider",
             ["party_total"],
             False,
-            id="ranked-party-totals",
+            None,
+            10,
+            id="ranked-party-totals-uncounted",
+        ),
+        pytest.param(
+            _providers_to_kenya(["country/GBR", "country/FRA"], ["DACCountries"]),
+            "financingProvider",
+            ["party_total"],
+            True,
+            _dac2a_members(
+                {"DACGroup": _UK_FRANCE_GERMANY},
+                {"country/GBR", "country/FRA", "DACCountries"},
+            ),
+            10,
+            id="a-total-beside-part-of-its-members",
+        ),
+        pytest.param(
+            _providers_to_kenya(["country/GBR", "country/FRA"], ["DACCountries"]),
+            "financingProvider",
+            ["party_total"],
+            True,
+            _dac2a_members({"DACGroup": _UK_FRANCE_GERMANY}, None),
+            10,
+            id="a-total-beside-part-of-its-members-scope-unknown",
+        ),
+        pytest.param(
+            _providers_to_kenya(
+                ["country/GBR", "country/FRA"], ["DACCountries", "DACMultilaterals"]
+            ),
+            "financingProvider",
+            ["party_total"],
+            False,
+            _dac2a_members({"DACGroup": _DAC_SIX}, ()),
+            10,
+            id="every-donor-to-kenya-most-members-giving-nothing",
+        ),
+        pytest.param(
+            _providers_to_kenya(["country/GBR", "country/FRA"], ["DACCountries"]),
+            "financingProvider",
+            ["party_total"],
+            True,
+            _dac2a_members(
+                {"DACGroup": _UK_FRANCE_GERMANY},
+                {"country/GBR", "country/FRA", "DACCountries"},
+                (),
+            ),
+            10,
+            id="a-root-naming-a-total-beside-part-of-its-members-and-an-open-root",
+        ),
+        pytest.param(
+            _providers_to_kenya(["country/GBR", "country/FRA"], ["DACCountries"]),
+            "financingProvider",
+            ["party_total"],
+            False,
+            _dac2a_members({"DACGroup": _UK_FRANCE_GERMANY}, (), {"country/GBR", "country/FRA"}),
+            10,
+            id="an-open-root-and-a-root-not-naming-the-total",
+        ),
+        pytest.param(
+            _providers_to_kenya(["country/GBR", "country/FRA", "country/DEU"], ["DACCountries"]),
+            "financingProvider",
+            ["party_total"],
+            False,
+            _dac2a_members({"DACGroup": _UK_FRANCE_GERMANY}, _BOUND_TO_DAC),
+            10,
+            id="a-total-beside-every-member",
+        ),
+        pytest.param(
+            _providers_to_kenya(["country/GBR", "country/FRA", "country/DEU"], ["DACCountries"]),
+            "financingProvider",
+            ["party_total"],
+            False,
+            _dac2a_members({"DACGroup": _UK_FRANCE_GERMANY | {"country/LUX"}}, _BOUND_TO_DAC),
+            10,
+            id="a-member-published-on-the-other-axis-unranked",
+        ),
+        pytest.param(
+            _providers_to_kenya(["country/GBR", "country/FRA"], ["DACMultilaterals"]),
+            "financingProvider",
+            ["party_total"],
+            True,
+            _dac2a_members({}, {"country/GBR", "country/FRA", "DACMultilaterals"}),
+            10,
+            id="a-total-with-no-declared-group",
+        ),
+        pytest.param(
+            _providers_to_kenya(sorted(_DAC_SIX), ["DACCountries"]),
+            "financingProvider",
+            ["party_total"],
+            False,
+            _dac2a_members({"DACGroup": _DAC_SIX}, _DAC_SIX | {"DACCountries"}),
+            5,
+            id="every-member-ranked-some-beyond-the-limit",
         ),
         pytest.param(
             _kenya_providers(unitless_provider=True),
             "financingProvider",
             ["party_total", "unit_unbound"],
             True,
+            None,
+            10,
             id="a-row-with-no-unit",
         ),
         pytest.param(
@@ -2025,6 +2219,8 @@ _RECIPIENTS_BESIDE_A_RESIDUAL = [
             "financingRecipient",
             ["party_residual"],
             True,
+            None,
+            10,
             id="a-ranked-residual",
         ),
         pytest.param(
@@ -2032,19 +2228,33 @@ _RECIPIENTS_BESIDE_A_RESIDUAL = [
             "financingRecipient",
             ["party_total"],
             True,
+            _dac2a_members({"DACGroup": _UK_FRANCE_GERMANY}, None),
+            10,
             id="a-pooled-total-beside-part-of-its-members",
         ),
     ],
 )
 def test_only_party_totals_a_ranking_ranks_beside_their_members_raise_no_coverage_gap(
-    rows: list[dict[str, Any]], rank_by: str, reasons: list[str], caveat: bool
+    rows: list[dict[str, Any]],
+    rank_by: str,
+    reasons: list[str],
+    caveat: bool,
+    members: TotalMembers | None,
+    limit: int,
 ) -> None:
-    """The Kenya ODA top 10 leaves the provider totals out of the providers it ranks so no
-    figure counts twice, which is no gap in the data. A row dropped for want of a unit is one,
-    and so is an unallocated residual the ranking leaves out, or a provider total pooled under
-    each ranked recipient beside part of its members, since their rows hold flows no kept row
+    """A ranking leaves the provider totals out of the providers it ranks so no figure counts
+    twice. That is no gap in the data when the data covers every provider ("all donors to
+    Kenya"), where a member with no row gave nothing, or when the ranking ranks every member
+    of each total that publishes in the data as a provider and the data leaves out, those
+    beyond its limit included. A total the data names beside part of its members ("DAC
+    countries" beside the United Kingdom and France) is one, and so is a named total whose
+    group is undeclared, or part of a total's members where the data's scope is unknown. A
+    step that counted no members, as one stored before the count was kept, raises none for a
+    ranked total. A row dropped for want of a unit is a gap, and so
+    is an unallocated residual the ranking leaves out, or a provider total pooled under each
+    ranked recipient beside part of its members, since their rows hold flows no kept row
     holds."""
-    step = _rank_step(rows, rank_by=rank_by)
+    step = _rank_step(rows, rank_by=rank_by, limit=limit, total_members=members)
 
     caveats = description_record._step_caveats([step])
 

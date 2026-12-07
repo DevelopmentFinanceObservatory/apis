@@ -559,7 +559,6 @@ def _snapshot_observations(
                 on_names_unread=_names_unread,
                 index=deps.code_index,
                 member_constraints=constraints,
-                stated_units={},
                 target_currency_ref=stored.target_currency_ref,
             )
     except GraphReadError as exc:

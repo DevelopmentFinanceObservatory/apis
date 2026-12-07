@@ -561,10 +561,13 @@ def _with_stated_units(
     reads: Mapping[SeriesKey, SeriesRead], *, stated_units: Mapping[str, str]
 ) -> dict[SeriesKey, SeriesRead]:
     """`reads`, each unconverted read whose facet states no unit given the unit
-    `stated_units` names for its bare `StatVar` dcid. The caller resolves the map: a live
-    preview from each member's `statType`, as a mint of it would state
-    (`search.engine.region.observations.fetch._stated_units`), and a stored version's read
-    passes an empty map, since its frame has the unit its mint stated."""
+    `stated_units` names for its bare `StatVar` dcid. A bulk read's facets are its plan's
+    candidates, which a coverage index may have built with no `statType` in hand, so the
+    caller resolves the map: a live preview from each member's `statType`, as a mint of it
+    would state (`search.engine.region.observations.fetch._stated_units`), and a stored
+    version's read passes an empty map, since its frame has the unit its mint stated. A
+    per-series read needs none: its facets and rows state the unit as they are read
+    (`materialise.stated_unit`)."""
     stated: dict[SeriesKey, SeriesRead] = {}
     for key, read in reads.items():
         unit = (
@@ -729,7 +732,6 @@ def assemble_per_series(
     on_names_unread: Callable[[], None],
     index: CodeIndex,
     member_constraints: Mapping[str, Mapping[str, str]],
-    stated_units: Mapping[str, str],
     target_currency_ref: str | None,
 ) -> SpecObservations:
     """The `PreviewMode.PER_SERIES` preview of `reads`.
@@ -739,9 +741,9 @@ def assemble_per_series(
     and source refs. Each origin and destination entity includes the party kind `index` lists
     for it (`_series`). A converted read shows `target_currency_ref` (the `CurrencyUnit` a
     currency request converts to, `currency_unit_ref`) as its unit, or no unit for a role
-    currency, and a read whose facet states no unit shows the unit `stated_units` names for
-    its bare `StatVar` dcid (`_with_stated_units`). Sort by `series_rank` within each unit group
-    (`ranked_series`).
+    currency. A read of a `StatVar` whose `statType` fixes a unit shows it where its source
+    states none, as the read's facets and rows already state it (`materialise.stated_unit`).
+    Sort by `series_rank` within each unit group (`ranked_series`).
 
     `total_obs` sums every read's `total_rows`. Above `obs_inline_max`, keep the last
     `obs_preview_points` points from each read. Set `truncated` if that cap applies or any
@@ -749,7 +751,6 @@ def assemble_per_series(
 
     Raises whatever `label_source.node_labels_batch` raises.
     """
-    reads = _with_stated_units(reads, stated_units=stated_units)
     labels = _read_labels(
         reads,
         label_source=label_source,

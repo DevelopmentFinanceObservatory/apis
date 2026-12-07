@@ -71,7 +71,7 @@ from materialise.recipes import (
     cause_from_recipe_error,
 )
 from materialise.series_conversion import SeriesConversion
-from materialise.stated_unit import StatedUnit, first_stated_unit
+from materialise.stated_unit import StatedUnit, stated_unit_of
 from materialise.window import RequestedWindow, latest_period
 from origin_catalogue.graph import is_un_dcid
 from search.engine.clients.graph import EngineGraphClient, Facet
@@ -1121,16 +1121,10 @@ def _stated_unit(
     stat_var: str, member_facts: Mapping[str, MemberFacts] | None
 ) -> StatedUnit | None:
     """The unit the rows of `stat_var` (a bare dcid) with none are in, as a mint of the answer
-    states it (`materialise.stated_unit.first_stated_unit`): from the `statType` its code
-    index row states, else the one its facts read from the graph."""
-    row = get_index().statvar_by_dcid(stat_var)
+    states it (`materialise.stated_unit.stated_unit_of`): from the `statType` its graph facts
+    read."""
     facts = (member_facts or {}).get(stat_var)
-    return first_stated_unit(
-        (
-            None if row is None else row.stat_type,
-            None if facts is None else facts.read_five_tuple().stat_type_dcid,
-        )
-    )
+    return stated_unit_of(None if facts is None else facts.read_five_tuple().stat_type_dcid)
 
 
 def _stated_units(
@@ -1694,7 +1688,6 @@ def _assemble_pair_series(
     obs_entities: Mapping[str, Sequence[str]],
     *,
     member_constraints: Mapping[str, Mapping[str, str]],
-    stated_units: Mapping[str, str],
     graph: EngineGraphClient,
     target_currency_ref: str | None,
     facet_filter: Mapping[str, FacetAxisFilter] | None,
@@ -1715,7 +1708,6 @@ def _assemble_pair_series(
             on_names_unread=partial(note_degraded_read, "provenance names"),
             index=get_index(),
             member_constraints=member_constraints,
-            stated_units=stated_units,
             target_currency_ref=target_currency_ref,
         )
     except GraphInfraError:
@@ -1838,7 +1830,6 @@ def _fetch_pair_observations(
     elected: Mapping[str, tuple[Mapping[str, FacetSelection], ...]] | None,
     coverage: CoverageSnapshot,
     member_constraints: Mapping[str, Mapping[str, str]],
-    stated_units: Mapping[str, str],
 ) -> tuple[SpecObservations, Warning | None]:
     """Fetch each observation group `plan` serves over the plan's years, one read per member and bound
     role tuple (`_dispatches`), reduce a `latest` read's groups to its one period
@@ -1959,7 +1950,6 @@ def _fetch_pair_observations(
         sv_dcids,
         obs_entities,
         member_constraints=member_constraints,
-        stated_units=stated_units,
         graph=graph,
         target_currency_ref=target_currency_ref,
         facet_filter=facet_filter,
@@ -2310,5 +2300,4 @@ def _read_observations(
         elected=elected,
         coverage=coverage,
         member_constraints=member_constraints,
-        stated_units=stated_units,
     )

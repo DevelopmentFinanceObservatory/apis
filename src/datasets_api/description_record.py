@@ -647,7 +647,8 @@ def publish_record_of(
     come from the frame's rows, counted from `facts` under the continuations `version`'s
     lineage stores (`SeriesSummary.counted`), as `frame_figures` counts them from the frame.
     Each step that left data out for a gap gets a `coverage_gap` caveat pointing at it, which
-    leaves out the party totals a ranking leaves out of a role it ranks (`_left_out_gap`).
+    leaves out the party totals a ranking leaves out of a role it ranks when the data lacks
+    none of their members (`_left_out_gap`).
     Without steps,
     each input is a posted content version, the frame's immediate lineage, with an unknown id,
     and the caveats and label evidence are unknown until a later publish fills the steps
@@ -1923,18 +1924,22 @@ def _step_caveats(steps: Sequence[Step]) -> list[CaveatFact]:
 
 def _left_out_gap(step: Step, left_out: LeftOut) -> bool:
     """Whether `left_out`, what `step` left out, is a gap in the data. Every reason is but
-    one: the party totals a ranking leaves out of a role it ranks (`rank_by`). The rule
-    assumes the frame contains every member of each such total beside it, so leaving the total
-    out keeps a figure from counting twice and leaves out no row a ranked party has. The
-    step names only the reason, count and role of what it left out, so a total ranked beside
-    part of its members ("DAC countries" beside the United Kingdom and France alone) also
-    does not raise a caveat, though its absent members' rows are gone. A total left out of any
-    other role, such as one pooled under each ranked entity beside part of its members,
-    had rows no kept row has, and so did an unallocated residual."""
+    one: the party totals a ranking leaves out of a role it ranks (`rank_by`) when the ranked
+    data lacks no member of them that the ranking does not rank (`unranked_members` 0). Data
+    covering every party of the role ("all donors to Kenya") lacks none, since a member with
+    no row gave nothing. Leaving such a total out keeps a figure from counting twice and
+    leaves out no row a ranked party has. A total the data names beside part of its members
+    ("DAC countries" beside the United Kingdom and France alone), or one whose group is
+    undeclared, counts unranked members, and its absent members' rows are gone. A step stored before the count was kept states none
+    and raises no caveat, as it did when stored. A total left out of any other role, such as
+    one pooled under each ranked entity beside part of its members, had rows no kept row has,
+    and so did an unallocated residual."""
     if left_out.reason != _PARTY_TOTAL_REASON or step.op != _RANK_OP:
         return True
     ranked = step.params.get("rank_by") if isinstance(step.params, dict) else None
-    return not (isinstance(ranked, list) and left_out.role in ranked)
+    if not (isinstance(ranked, list) and left_out.role in ranked):
+        return True
+    return left_out.unranked_members is not MISSING and left_out.unranked_members > 0
 
 
 def _reporter_caveats(steps: Sequence[Step]) -> list[CaveatFact]:

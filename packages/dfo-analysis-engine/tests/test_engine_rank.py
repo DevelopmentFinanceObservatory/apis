@@ -1698,23 +1698,24 @@ def _place_frame(*types: str | None) -> Frame:
     )
 
 
-def _levels_by_provider() -> Frame:
-    """Two providers, one giving to two countries and one to two continents, so each
-    partition ranks places at one level and the two partitions rank them at two."""
+def _levels_by_provider(second_kind: str = "party") -> Frame:
+    """Two providers, one giving to two countries and one, of `second_kind`, to two
+    continents, so each partition ranks places at one level and the two partitions rank
+    them at two."""
     return _frame(
         [
             {
                 "stat_var": "dcid:X",
                 "financingProvider": provider,
-                "financingProvider_party_kind": "party",
+                "financingProvider_party_kind": kind,
                 "observationAbout": place,
                 "observationAbout_type": cell,
                 "time_period": "2024",
                 "value": 1.0,
             }
-            for provider, cell, places in (
-                ("dcid:P0", "Country", ("country/KEN", "country/TZA")),
-                ("dcid:P1", "Continent", ("africa", "europe")),
+            for provider, kind, cell, places in (
+                ("dcid:P0", "party", "Country", ("country/KEN", "country/TZA")),
+                ("dcid:P1", second_kind, "Continent", ("africa", "europe")),
             )
             for place in places
         ],
@@ -1767,7 +1768,8 @@ _PLACE = ("observationAbout",)
         ),
         (_frame([_row(reporter="dcid:A")]), ("reporter",), (), True, True),
         (_place_frame("Country", "Country"), _PLACE, (), True, True),
-        (_levels_by_provider(), _PLACE, _PARTY, True, False),
+        (_levels_by_provider(), _PLACE, _PARTY, True, True),
+        (_levels_by_provider("total"), _PLACE, _PARTY, True, False),
         (_place_frame(None, None), _PLACE, (), True, False),
         (
             _donor_frame({"country/AFG", "country/KEN"}),
@@ -1788,6 +1790,7 @@ _PLACE = ("observationAbout",)
         "one-untyped-value",
         "places-at-one-level",
         "partitions-ranking-places-at-two-levels",
+        "partitions-overlapping-each-other",
         "places-without-types",
         "a-partition-ranking-totals",
     ],
@@ -1800,9 +1803,10 @@ def test_a_rank_states_whether_its_values_add_up(
     summable: bool | None,
 ) -> None:
     """The ranked values add up when the measure is additive and no two ranked entities
-    overlap: no party total is ranked beside another party, a column with one value
-    keeps nothing apart, and places sit at one level. An unknown measure leaves the fact
-    unstated."""
+    overlap: the partitions keep apart, and within each one no party total is ranked beside
+    another party, a column with one value keeps nothing apart, and places sit at one
+    level. One partition may rank countries and another continents. An unknown measure
+    leaves the fact unstated."""
     result = run_rank(
         frame,
         rank_by=rank_by,

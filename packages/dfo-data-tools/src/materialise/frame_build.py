@@ -31,7 +31,6 @@ from dc_sdmx import SdmxDataResult
 from dc_sdmx.results import VALUE_COLUMN, VARIABLE_COLUMN
 from materialise.columnar import _as_boolean_array, _as_dictionary_array, observed_values
 from materialise.errors import MaterialisationUsageError, UpstreamResponseError
-from materialise.stated_unit import with_stated_unit
 
 RECIPE_UNIT_TYPE = canonical_frame_schema(derive_columns(()), recipe=True).field(UNIT_COLUMN).type
 """The `unit` column's type when some cell carries a recipe."""
@@ -156,12 +155,7 @@ def names_reporters(table: pa.Table) -> bool:
 
 
 def _grammar_table(
-    table: pa.Table,
-    *,
-    role_keys: Sequence[str],
-    stat_var: str,
-    reporting_organisation: bool,
-    stated_unit: str | None = None,
+    table: pa.Table, *, role_keys: Sequence[str], stat_var: str, reporting_organisation: bool
 ) -> pa.Table:
     """Validates `table` and derives the grammar table used by both table builders.
 
@@ -174,8 +168,7 @@ def _grammar_table(
     `measurementMethod`, and `provenance`, and `reporting_organisation` when
     `reporting_organisation`, null in every row where `table` names no reporter. It remains
     a table so group members' tables can be concatenated before one `build_frame_from_arrow`
-    call. `stated_unit` fills each `unit` cell the source left null
-    (`materialise.stated_unit`).
+    call.
     """
     if not stat_var.startswith(_STAT_VAR_REF_PREFIX):
         raise MaterialisationUsageError(
@@ -211,7 +204,7 @@ def _grammar_table(
         grammar_columns[role] = table[role]
     grammar_columns["time_period"] = table["TIME_PERIOD"]
     grammar_columns["value"] = values
-    grammar_columns["unit"] = with_stated_unit(table["unit"], stated_unit)
+    grammar_columns["unit"] = table["unit"]
     grammar_columns["measurementMethod"] = table["measurementMethod"]
     grammar_columns["provenance"] = table["provenance"]
     if reporting_organisation:
@@ -230,15 +223,13 @@ def build_frame_from_table(
     role_keys: Sequence[str],
     stat_var: str,
     reporting_organisation: bool | None = None,
-    stated_unit: str | None = None,
 ) -> Frame:
     """Builds from an observed-row table under `observation_schema`.
 
     The frame includes the `reporting_organisation` column when `reporting_organisation` is
     true, and when it is `None` exactly when a row of `table` names its reporter
-    (`names_reporters`), so a plain table's frame has no such column. `stated_unit` fills each
-    `unit` cell the source left null (`materialise.stated_unit`). Empty tables produce the
-    same columns-only `Frame` as `build_frame`.
+    (`names_reporters`), so a plain table's frame has no such column. Empty tables produce
+    the same columns-only `Frame` as `build_frame`.
     """
     role_keys = tuple(role_keys)
     if reporting_organisation is None:
@@ -248,7 +239,6 @@ def build_frame_from_table(
         role_keys=role_keys,
         stat_var=stat_var,
         reporting_organisation=reporting_organisation,
-        stated_unit=stated_unit,
     )
     return build_frame_from_arrow(grammar_table, role_keys=role_keys)
 
@@ -258,7 +248,6 @@ def build_frame_from_member_tables(
     *,
     role_keys: Sequence[str],
     reporting_organisation: bool | None = None,
-    stated_units: Mapping[str, str] | None = None,
 ) -> Frame:
     """Builds one group `Frame` from each member's `(stat_var, table)` pair.
 
@@ -266,9 +255,7 @@ def build_frame_from_member_tables(
     concatenated before one `build_frame_from_arrow` call. The frame includes the
     `reporting_organisation` column as `build_frame_from_table` decides it, over every
     member's rows. A caller building one frame in several chunks passes the decision, so
-    every chunk has the same columns. `stated_units` maps a member's `stat_var` to the unit
-    that fills each `unit` cell its source left null (`materialise.stated_unit`). Empty input
-    yields a columns-only `Frame` with no rows.
+    every chunk has the same columns. Empty input yields a columns-only `Frame` with no rows.
     """
     role_keys = tuple(role_keys)
     if reporting_organisation is None:
@@ -292,7 +279,6 @@ def build_frame_from_member_tables(
             role_keys=role_keys,
             stat_var=stat_var,
             reporting_organisation=reporting_organisation,
-            stated_unit=(stated_units or {}).get(stat_var),
         )
         for stat_var, table in tables_by_stat_var
     ]

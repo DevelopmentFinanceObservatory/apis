@@ -1,19 +1,23 @@
-"""The unit a mint states for a row whose facet states none, read from its `StatVar`'s
-`statType`.
+"""The unit a mint states for a row whose facet states none, read from its `StatVar`'s graph
+`statType` (`origin_catalogue.stat_type_units`, the one rule every reader of a facet's unit
+takes).
 
-Data Commons serves some indicators with no unit although the measure fixes one. The World Bank's
-growth rates (`GrowthRate_Amount_EconomicActivity_GrossDomesticProduction`, from
-`NY.GDP.MKTP.KD.ZG`, "annual percentage growth rate") are the case in hand: a row of a
-`growthRate` `StatVar` with no unit reads as per cent, so it is in `Percent`. Some `growthRate`
-indicators state another unit, such as the index points of BLS price-index indicators; those rows keep
-it, because only empty cells are filled. The mint writes the stated unit into the row's `unit`
-cell (`frame_build`), records it in the trace (`StatedUnit.as_trace_entry`), and the version's
-description states it as a `state_unit` step (`datasets_api.description_record.mint_steps`).
+The `statType` is the one the graph states for the `StatVar` (`stated_unit_of`'s argument): a
+mint reads it with the shape (`datasets_api.adapter`) and a Search preview with the member's
+facts; the code index states none but `measuredValue`. The stated unit is part of what every
+reader sees as the facet's and the row's unit: a facet stating none takes it as it is read
+(`origin_catalogue.graph.admit_facets`, and a mint's probe in `generation._admitted`), and so
+does each row's null `unit` cell as SDMX returns it (`fill_stated_units`), so an election, a
+bound unit, a filter and the frame all see it, while the read still names the upstream facet
+id. Only empty cells are filled: a `growthRate` indicator that states another unit, such as
+the index points of BLS price-index indicators, keeps it. A mint records each `StatVar` whose
+rows it filled in the trace (`StatedUnit.as_trace_entry`), and the version's description
+states it as a `state_unit` step (`datasets_api.description_record.mint_steps`).
 """
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Mapping
 from dataclasses import dataclass
 from types import MappingProxyType
 from typing import Final, Literal
@@ -21,10 +25,10 @@ from typing import Final, Literal
 import pyarrow as pa
 import pyarrow.compute as pc
 
-# The `statType` of each measure whose unit is fixed by what it measures, and that unit.
-_UNIT_BY_STAT_TYPE: Final[Mapping[str, str]] = MappingProxyType({"growthRate": "Percent"})
+from dc_sdmx.results import VARIABLE_COLUMN
+from origin_catalogue.stat_type_units import unit_for_stat_type
 
-# The words a description uses for each unit of `_UNIT_BY_STAT_TYPE`. The graph labels
+# The words a description uses for each unit of `UNIT_BY_STAT_TYPE`. The graph labels
 # `Percent` "Percent", which reads as a code in a sentence.
 _UNIT_LABELS: Final[Mapping[str, str]] = MappingProxyType({"Percent": "per cent"})
 
@@ -54,40 +58,45 @@ class StatedUnit:
         }
 
 
-def stated_unit_for(stat_type: str | None) -> StatedUnit | None:
-    """The unit a row of a `StatVar` of `stat_type` with no unit is in, `None` when its
-    `statType` is unknown or fixes no unit."""
-    if stat_type is None or stat_type not in _UNIT_BY_STAT_TYPE:
-        return None
-    return StatedUnit(unit=_UNIT_BY_STAT_TYPE[stat_type], stat_type=stat_type)
-
-
-def first_stated_unit(stat_types: Iterable[str | None]) -> StatedUnit | None:
-    """The unit `stated_unit_for` gives the first `statType` stated among `stat_types`, its
-    sources in the order a reader trusts them: the code index row of the `StatVar`, then a
-    graph read of it, then the identity that describes it. An empty or `None` entry falls
-    through to the next."""
-    return stated_unit_for(next((kind for kind in stat_types if kind), None))
+def stated_unit_of(stat_type: str | None) -> StatedUnit | None:
+    """The unit a row of a `StatVar` whose graph `statType` is `stat_type` is in when its
+    source states none (`origin_catalogue.stat_type_units.unit_for_stat_type`), `None` when
+    the `statType` is unread or fixes no unit."""
+    unit = unit_for_stat_type(stat_type)
+    return None if unit is None or stat_type is None else StatedUnit(unit=unit, stat_type=stat_type)
 
 
 def stated_unit_label(unit: str) -> str | None:
     """The words a description names `unit`, a unit a mint states, by; `None` for a unit
-    `stated_unit_for` never states."""
+    `stated_unit_of` never states."""
     return _UNIT_LABELS.get(unit)
 
 
-def leaves_unit_unstated(table: pa.Table) -> bool:
-    """Whether a row of `table`, an observation table, has no unit, so a `StatedUnit` fills
-    its cell. A converted table's struct cells always state one."""
-    if _UNIT_COLUMN not in table.column_names:
-        return False
-    column = table[_UNIT_COLUMN]
-    return not pa.types.is_struct(column.type) and column.null_count > 0
-
-
-def with_stated_unit(column: pa.ChunkedArray | pa.Array, unit: str | None) -> object:
-    """`column`, an observation table's `unit` column, with `unit` in each null cell. The
-    column as it is when `unit` is `None` or no cell is null."""
-    if unit is None or column.null_count == 0 or pa.types.is_struct(column.type):
-        return column
-    return pc.fill_null(column.cast(pa.string()), pa.scalar(unit, type=pa.string()))
+def fill_stated_units(
+    batch: pa.RecordBatch, units: Mapping[str, str], *, filled: set[str] | None = None
+) -> pa.RecordBatch:
+    """`batch`, SDMX observation rows, with each null `unit` cell of a row whose
+    `variableMeasured` is a key of `units` (bare dcids) holding that variable's unit, and the
+    batch as it is with nothing to fill. A converted table's struct cells always state one.
+    Each variable whose cells it filled joins `filled`, the record a mint's trace reads."""
+    index = batch.schema.get_field_index(_UNIT_COLUMN)
+    if not units or index < 0 or batch.num_rows == 0:
+        return batch
+    column = batch.column(index)
+    if column.null_count == 0 or pa.types.is_struct(column.type):
+        return batch
+    variables = batch.column(VARIABLE_COLUMN)
+    cells = column.cast(pa.string())
+    unstated = pc.is_null(cells)
+    changed = False
+    for variable, unit in units.items():
+        rows = pc.and_(unstated, pc.equal(variables, pa.scalar(variable, type=variables.type)))
+        if not pc.any(rows).as_py():
+            continue
+        cells = pc.if_else(rows, pa.scalar(unit, type=pa.string()), cells)
+        changed = True
+        if filled is not None:
+            filled.add(variable)
+    if not changed:
+        return batch
+    return batch.set_column(index, batch.schema.field(index).with_type(pa.string()), cells)

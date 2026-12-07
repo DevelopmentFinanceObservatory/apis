@@ -192,7 +192,7 @@ from dfo_analysis_engine.refusal import (
     refusal_for_engine_error,
 )
 from dfo_analysis_engine.result import VerbResult, observed_shape
-from dfo_analysis_engine.steps import Step
+from dfo_analysis_engine.steps import Step, TotalMembers
 from dfo_analysis_engine.summary import bounded_summary
 from dfo_analysis_engine.time_grain import TimeGrain, distinct_time_grains, is_interval, time_grain
 from dfo_analysis_engine.unit_refs import is_relative_change
@@ -959,12 +959,15 @@ def call_verb(
     max_frame_rows: int = DEFAULT_MAX_FRAME_ROWS,
     with_move_facts: bool = True,
     overlapping_reporters: frozenset[str] = frozenset(),
+    total_members: TotalMembers | None = None,
 ) -> VerbCall:
     """Run `op_spec` over `inputs`, keyed by frame slot. See the module docstring.
     `with_move_facts` false leaves `move_facts` out of the shape, for a call whose
     facts no caller reads.
     `overlapping_reporters` names the member provenances (`reporting_organisation` cells)
     whose accounts overlap, which `VerbCall.reporters_summed` counts.
+    `total_members` gives each party total's members, which a rank's step counts where it
+    leaves totals out of a role it ranks (`call_steps.call_step`).
 
     Raises:
         AnalysisRefused: The call is refused, or `op_spec_invalid` when `inputs`
@@ -1019,6 +1022,7 @@ def call_verb(
         components=first.components,
         facts_floor=coverage_floor if with_move_facts else None,
         overlapping=overlapping_reporters,
+        total_members=total_members,
     )
 
 
@@ -1077,6 +1081,7 @@ def _finished(
     components: tuple[CompositeComponent, ...],
     facts_floor: float | None,
     overlapping: frozenset[str] = frozenset(),
+    total_members: TotalMembers | None = None,
 ) -> VerbCall:
     """The `VerbCall` of `outcome`, with the shape's `move_facts` read under the coverage
     floor `facts_floor`, or left out when it is None, and the members of `overlapping` its
@@ -1151,6 +1156,7 @@ def _finished(
             op_spec_hash=op_spec_hash,
             canonical_op_spec=canonical_text.decode(),
             inputs=inputs,
+            total_members=total_members,
         ),
     )
 
@@ -1690,6 +1696,7 @@ def _step(
     op_spec_hash: str,
     canonical_op_spec: str,
     inputs: Sequence[Input],
+    total_members: TotalMembers | None,
 ) -> Step | None:
     """The call's step record, or `None`, logged, when none can be built: a step
     describes a result and never refuses one."""
@@ -1701,6 +1708,7 @@ def _step(
             canonical_op_spec=canonical_op_spec,
             ratio=_ratio(outcome.marker),
             input_ratios=[_ratio(frame.marker) for frame in inputs],
+            total_members=total_members,
         )
     except (ValueError, TypeError):
         logger.warning(

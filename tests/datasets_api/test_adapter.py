@@ -13,7 +13,6 @@ from dfo_spec_kit.identity import IdentityError, build_projection
 
 from code_index.loader import parse_index
 from code_index.shared import get_index
-from datasets_api import adapter
 from datasets_api.adapter import (
     build_identity_document,
     identity_requested_window,
@@ -844,51 +843,35 @@ def test_to_materialisation_request_reads_an_origin_party_exactly_as_the_identit
 
 
 _INDEXED = "FixtureStatVar_Amount_FinancialFlow_Disbursement_Gross_Nominal_Health_StandardGrant"
-_INDEXED_UNTYPED = "GrowthRate_IndexedWithoutStatType"
 
 
 @pytest.mark.parametrize(
-    ("stat_var", "read_stat_type", "identity_shape", "unit"),
+    ("stat_var", "read_stat_type", "unit"),
     [
-        pytest.param("GrowthRate_Unindexed", "growthRate", None, "Percent", id="graph-read"),
-        pytest.param(
-            "GrowthRate_Unindexed",
-            None,
-            {"kind": "statvar_schema", "stat_type": "growthRate"},
-            "Percent",
-            id="described-identity",
-        ),
-        pytest.param(_INDEXED, "growthRate", None, None, id="index-row-outranks-the-read"),
-        pytest.param(
-            _INDEXED_UNTYPED, "growthRate", None, "Percent", id="untyped-index-row-falls-through"
-        ),
-        pytest.param("GrowthRate_Unindexed", None, None, None, id="no-stat-type"),
+        pytest.param("GrowthRate_Unindexed", "growthRate", "Percent", id="graph-read"),
+        pytest.param(_INDEXED, "growthRate", "Percent", id="indexed-measured-value-row"),
+        pytest.param("GrowthRate_Unindexed", "measuredValue", None, id="measured-value"),
+        pytest.param("GrowthRate_Unindexed", None, None, id="no-stat-type"),
     ],
 )
 def test_to_materialisation_request_states_a_unit_from_the_stat_type_of_the_variable(
-    stat_var: str,
-    read_stat_type: str | None,
-    identity_shape: dict[str, object] | None,
-    unit: str | None,
+    stat_var: str, read_stat_type: str | None, unit: str | None
 ) -> None:
-    """The unit a row with none is minted in comes from the first `statType` stated of the
-    code index row, the graph read and the described identity; a measured value states none."""
+    """The unit a row with none is minted in comes from the `statType` the graph states for
+    the variable (`resolve_shape`), whatever its code index row says; a measured value
+    states none."""
     identity = {
         "identity_version": "spec1",
-        "shape": identity_shape or {"kind": "stat_var", "id": stat_var},
+        "shape": {"kind": "stat_var", "id": stat_var},
         "slots": [],
         "entities": {},
         "requested_window": {"kind": "all"},
     }
     shape = dataclasses.replace(_SHAPE, stat_var=f"dcid:{stat_var}", stat_type=read_stat_type)
 
-    payload = json.loads(FIXTURE_PATH.read_text())
-    payload["statvars"].append(
-        {**payload["statvars"][0], "dcid": _INDEXED_UNTYPED, "stat_type": None}
+    request = to_materialisation_request(
+        identity, shape=shape, code_index=parse_index(json.loads(FIXTURE_PATH.read_text()))
     )
-    code_index = parse_index(payload)
-
-    request = to_materialisation_request(identity, shape=shape, code_index=code_index)
 
     stated = request.stated_unit
     assert (None if stated is None else stated.unit) == unit
@@ -897,28 +880,14 @@ def test_to_materialisation_request_states_a_unit_from_the_stat_type_of_the_vari
 _RECORDED_ARCS = Path(__file__).parents[1] / "fixtures" / "recorded_resolver_hit_arcs.json"
 
 
-@pytest.mark.parametrize("row", ["no-row", "typed-row", "untyped-row"])
-def test_a_mint_and_a_live_preview_state_one_unit_for_each_recorded_variable(
-    monkeypatch: pytest.MonkeyPatch, row: str
-) -> None:
+def test_a_mint_and_a_live_preview_state_one_unit_for_each_recorded_variable() -> None:
     """For each `StatVar` the dev graph answered for (`recorded_resolver_hit_arcs.json`), the
-    unit a mint states (`adapter._stated_unit`, over `resolve_shape`'s first `statType`) and
-    the one a live preview shows (`fetch._stated_unit`, over the member's fetched arcs)
-    agree, whether the code index has no row for it, a row typing it `growthRate`, or a row
-    stating no `statType`. Each recorded `growthRate` states `Percent` on both sides."""
+    unit a mint states (`stated_unit_of` over `resolve_shape`'s first `statType`) and the one
+    a live preview shows (`fetch._stated_unit`, over the member's fetched arcs) agree. Each
+    recorded `growthRate`, WDI's GDP growth among them, states `Percent`, and nothing else
+    does."""
     recorded = json.loads(_RECORDED_ARCS.read_text())["variables"]
-    payload = json.loads(FIXTURE_PATH.read_text())
-    if row != "no-row":
-        payload["statvars"].extend(
-            {
-                **payload["statvars"][0],
-                "dcid": dcid,
-                "stat_type": "growthRate" if row == "typed-row" else None,
-            }
-            for dcid in recorded
-        )
-    code_index = parse_index(payload)
-    monkeypatch.setattr(fetch, "get_index", lambda: code_index)
+    code_index = parse_index(json.loads(FIXTURE_PATH.read_text()))
     identity = {"shape": {"kind": "stat_var"}}
 
     minted: dict[str, str | None] = {}
@@ -935,7 +904,7 @@ def test_a_mint_and_a_live_preview_state_one_unit_for_each_recorded_variable(
                 for prop, values in arcs.items()
             }
         )
-        mint = adapter._stated_unit(identity, shape=shape, code_index=code_index)
+        mint = to_materialisation_request(identity, shape=shape, code_index=code_index).stated_unit
         preview = fetch._stated_unit(dcid, {dcid: facts})
         minted[dcid] = None if mint is None else mint.unit
         previewed[dcid] = None if preview is None else preview.unit
@@ -945,5 +914,5 @@ def test_a_mint_and_a_live_preview_state_one_unit_for_each_recorded_variable(
         dcid for dcid, node in recorded.items() if "growthRate" in node["arcs"].get("statType", [])
     }
     assert len(growth) == 6
-    stated = {dcid for dcid, unit in minted.items() if unit == "Percent"}
-    assert stated == (set(recorded) if row == "typed-row" else growth)
+    assert "GrowthRate_Amount_EconomicActivity_GrossDomesticProduction" in growth
+    assert {dcid for dcid, unit in minted.items() if unit == "Percent"} == growth

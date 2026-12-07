@@ -49,6 +49,7 @@ coverage still use each entity's periods.
 
 from __future__ import annotations
 
+import itertools
 import math
 from collections.abc import Iterable, Iterator, Sequence, Set
 from dataclasses import dataclass, field, replace
@@ -82,6 +83,7 @@ from dfo_analysis_engine.engine.columnar import (
     count_distinct,
     distinct,
     group_cells,
+    group_codes,
     group_members,
     group_rows,
     in_periods,
@@ -318,11 +320,12 @@ class RankResult:
     `reporter_cells` contains one reporter cell per row of `frame`, which names
     the overlapping reporters its value reads (`columnar.reported`) for a next verb.
     None when no cell names any beside the member it shows.
-    `entities_summable` is whether the ranked values add up to a total
-    (`entities_summable`): the measure is additive across entities and no two ranked
-    entities overlap. No party total is ranked beside another party of its column, and
-    places sit at one level. One entity overlaps nothing, so a column with one value is
-    summable even when that value is a party total. It is a fact only when the
+    `entities_summable` is whether the ranked values add up to a total, within each
+    partition and across a block's partitions (`entities_summable`): the measure is
+    additive across entities and no two ranked entities overlap. The partitions keep
+    apart, and within each one no party total is ranked beside another party of its
+    column and places sit at one level. One entity overlaps nothing, so a column with one
+    value is summable even when that value is a party total. It is a fact only when the
     caller states whether the measure is additive (`FACT_WHEN_KNOWN`).
     """
 
@@ -364,42 +367,67 @@ class RankResult:
 
 
 def entities_summable(
-    table: pa.Table, columns: Sequence[str], *, measure_additive: bool | None
+    table: pa.Table,
+    *,
+    partition_by: Sequence[str],
+    rank_by: Sequence[str],
+    measure_additive: bool | None,
 ) -> bool | None:
-    """Whether the values ranked over `table`, the windowed rows, keyed by `columns` (a
-    rank's `partition_by` then `rank_by` columns), add up to a total across the ranked
-    entities. None when `measure_additive`, whether a sum over the frame's entities is a
-    total of the measure (`calls.CarriedFacts.additive_across_entities`), is unknown.
+    """Whether the values ranked over `table`, the windowed rows, add up to a total: within
+    each partition of `partition_by`, and across the partitions of a block. None when
+    `measure_additive`, whether a sum over the frame's entities is a total of the measure
+    (`calls.CarriedFacts.additive_across_entities`), is unknown.
 
-    They add up when the measure is additive and no two entities overlap. Each column must
-    keep its values apart: a flow party role whose `{role}_party_kind` cells name no
-    `total` (a party total such as "DAC countries" contains other parties), a place role
-    whose `{role}_type` cells put its places at one level
-    (`dfo_analysis_engine.place_type.at_one_level`), or a column with one value, which
-    is checked first, so it does not need an enrichment column. A column with several values and
-    neither enrichment column may have values containing one another, so the values do not
-    add up."""
+    They add up when the measure is additive and no two ranked entities overlap. An entity
+    is a partition and a `rank_by` value, so two entities overlap only when their partitions
+    overlap, or when one partition ranks values that overlap. Each `partition_by` column must
+    keep its values apart across `table`, and each `rank_by` column within every partition
+    (`_values_apart`). One partition may rank countries and another continents. A
+    partition's total sums one level and the block's sums disjoint partitions.
+
+    The result states one fact for the block and every partition it shows, and the client
+    contract reads it for both totals (`dfo_client_contract.analysis_summary`, "Rank
+    totals"). So when every partition keeps its values apart but two partitions overlap,
+    such as a party total beside one of its members, no total is stated, the partitions'
+    included."""
     if measure_additive is None:
         return None
     if not measure_additive:
         return False
-    for column in dict.fromkeys(columns):
-        if count_distinct(table, column) < 2:
-            continue
-        if column in PARTY_ROLES:
-            kinds = kind_column(column)
-            if kinds not in table.column_names:
-                return False
-            cells = distinct(table, kinds)
-            if TOTAL_KIND in cells or not PARTY_KINDS.issuperset(cells):
-                return False
-            continue
-        types = type_column(column)
-        if types not in table.column_names or not at_one_level(
-            distinct(table, types), place_count=partial(count_distinct, table, column)
-        ):
+    partitions = tuple(dict.fromkeys(partition_by))
+    ranked = [column for column in dict.fromkeys(rank_by) if column not in partitions]
+    if not all(_values_apart(table, column) for column in partitions):
+        return False
+    if not ranked:
+        return True
+    groups = group_codes(table, partitions)
+    starts = [0, *cast("list[int]", groups.ends.to_pylist())]
+    return all(
+        _values_apart(table.take(groups.indices.slice(start, end - start)), column)
+        for start, end in itertools.pairwise(starts)
+        for column in ranked
+    )
+
+
+def _values_apart(table: pa.Table, column: str) -> bool:
+    """Whether `column`'s values in `table` contain none of one another: one value, which
+    is checked first, so it needs no enrichment column; a flow party role whose
+    `{role}_party_kind` cells name no `total` (a party total such as "DAC countries"
+    contains other parties); or a place role whose `{role}_type` cells put its places at
+    one level (`dfo_analysis_engine.place_type.at_one_level`). A column with several values
+    and neither enrichment column may have values containing one another."""
+    if count_distinct(table, column) < 2:
+        return True
+    if column in PARTY_ROLES:
+        kinds = kind_column(column)
+        if kinds not in table.column_names:
             return False
-    return True
+        cells = distinct(table, kinds)
+        return TOTAL_KIND not in cells and PARTY_KINDS.issuperset(cells)
+    types = type_column(column)
+    return types in table.column_names and at_one_level(
+        distinct(table, types), place_count=partial(count_distinct, table, column)
+    )
 
 
 def _writespositions(*, per_period: bool, limit: int | None) -> bool:
@@ -1303,7 +1331,12 @@ def reduce_rank(
         reporters_summed=reporters_of(kept_cells),
         summed_reporters=summed_sets_of(kept_cells),
         reporter_cells=reporter_cells,
-        entities_summable=entities_summable(table, key_names, measure_additive=measure_additive),
+        entities_summable=entities_summable(
+            table,
+            partition_by=partition_by,
+            rank_by=rank_by,
+            measure_additive=measure_additive,
+        ),
     )
 
 

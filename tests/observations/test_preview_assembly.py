@@ -175,7 +175,6 @@ def test_per_series_ranks_by_latest_value_and_labels_from_one_batch() -> None:
         on_names_unread=_names_read,
         index=_INDEX,
         member_constraints={},
-        stated_units={},
         target_currency_ref=None,
     )
     assert [s.entities[0].label for s in observations.series] == ["Ghana", "Kenya", "Norway"]
@@ -203,7 +202,6 @@ def test_per_series_ranks_within_unit_groups_ordered_by_their_best_series() -> N
         on_names_unread=_names_read,
         index=_INDEX,
         member_constraints={},
-        stated_units={},
         target_currency_ref=None,
     )
     # Norway's 20 leads its US dollar group, so the group outranks Ghana's percent group,
@@ -218,9 +216,11 @@ def test_per_series_ranks_within_unit_groups_ordered_by_their_best_series() -> N
 
 _ASSEMBLERS = [
     assemble_per_series,
-    partial(assemble_role_bulk, order="ranked"),
-    assemble_scope_bulk,
+    partial(assemble_role_bulk, order="ranked", stated_units={}),
+    partial(assemble_scope_bulk, stated_units={}),
 ]
+# The bulk assemblers, which take the unit each member's rows with none are in.
+_BULK_ASSEMBLERS = [partial(assemble_role_bulk, order="ranked"), assemble_scope_bulk]
 
 
 @pytest.mark.parametrize("assemble", _ASSEMBLERS)
@@ -232,7 +232,6 @@ def test_a_series_carries_its_member_constraints_as_axes_from_the_one_batch(asse
         on_names_unread=_names_read,
         index=_INDEX,
         member_constraints={_POP: {"gender": "gender-value/Female", "age": "Years15Onwards"}},
-        stated_units={},
         target_currency_ref=None,
     )
     (series,) = observations.series
@@ -251,7 +250,6 @@ def test_a_series_whose_stat_var_declares_no_constraints_has_no_axes() -> None:
         on_names_unread=_names_read,
         index=_INDEX,
         member_constraints={},
-        stated_units={},
         target_currency_ref=None,
     )
     assert observations.series[0].axes == []
@@ -271,7 +269,6 @@ def test_a_converted_series_shows_the_target_unit_and_its_conversion(
         on_names_unread=_names_read,
         index=_INDEX,
         member_constraints={},
-        stated_units={},
         target_currency_ref=target,
     )
     (series,) = observations.series
@@ -292,7 +289,6 @@ def test_per_series_over_the_inline_cap_keeps_each_series_latest_points(search_s
         on_names_unread=_names_read,
         index=_INDEX,
         member_constraints={},
-        stated_units={},
         target_currency_ref=None,
     )
     assert [[p.value for p in s.points] for s in observations.series] == [[2.0, 3.0], [4.0]]
@@ -307,7 +303,6 @@ def test_a_row_limited_read_marks_the_preview_truncated() -> None:
         on_names_unread=_names_read,
         index=_INDEX,
         member_constraints={},
-        stated_units={},
         target_currency_ref=None,
     )
     assert (len(observations.series[0].points), observations.total_obs) == (1, 5)
@@ -326,7 +321,6 @@ def test_a_label_source_error_propagates() -> None:
             on_names_unread=_names_read,
             index=_INDEX,
             member_constraints={},
-            stated_units={},
             target_currency_ref=None,
         )
 
@@ -345,7 +339,6 @@ def test_a_failed_provenance_name_read_calls_on_names_unread_and_leaves_the_sour
         on_names_unread=lambda: unread.append("names"),
         index=_INDEX,
         member_constraints={},
-        stated_units={},
         target_currency_ref=None,
     )
 
@@ -406,7 +399,6 @@ def test_each_flow_entity_carries_the_party_kind_the_index_lists(assemble) -> No
         on_names_unread=_names_read,
         index=_INDEX,
         member_constraints={},
-        stated_units={},
         target_currency_ref=None,
     )
     assert sorted(
@@ -516,7 +508,7 @@ def _growth_index(stat_type: str | None) -> CodeIndex:
     return CodeIndex(stamp=_INDEX.stamp, declarations=(), codes=(), statvars=(row,), parties=())
 
 
-@pytest.mark.parametrize("assemble", _ASSEMBLERS)
+@pytest.mark.parametrize("assemble", _BULK_ASSEMBLERS)
 @pytest.mark.parametrize(
     ("facets", "stated_units", "unit"),
     [
@@ -533,8 +525,8 @@ def _growth_index(stat_type: str | None) -> CodeIndex:
 def test_a_series_whose_source_states_no_unit_shows_the_stated_unit(
     assemble, facets: dict[str, str], stated_units: dict[str, str], unit: str | None
 ) -> None:
-    """A series whose source states no unit shows the unit the caller's `stated_units` names
-    for its `StatVar`, and only that: the assembly reads no `statType` of its own, so a
+    """A bulk series whose source states no unit shows the unit the caller's `stated_units`
+    names for its `StatVar`, and only that: the assembly reads no `statType` of its own, so a
     stored version's read, which passes none, shows its stored cell. A unit its source
     states is kept."""
     observations = assemble(
@@ -553,25 +545,18 @@ def test_a_series_whose_source_states_no_unit_shows_the_stated_unit(
 
 
 @pytest.mark.parametrize(
-    ("index", "graph_stat_type", "stated"),
+    ("graph_stat_type", "stated"),
     [
-        pytest.param(_growth_index("growthRate"), None, {_GROWTH: "Percent"}, id="index-row"),
-        pytest.param(
-            _INDEX, "growthRate", {_GROWTH: "Percent"}, id="graph-read-of-an-unindexed-member"
-        ),
-        pytest.param(
-            _growth_index(None), "growthRate", {_GROWTH: "Percent"}, id="untyped-index-row"
-        ),
-        pytest.param(_INDEX, None, {}, id="no-stat-type"),
+        pytest.param("growthRate", {_GROWTH: "Percent"}, id="growth-rate"),
+        pytest.param("measuredValue", {}, id="measured-value"),
+        pytest.param(None, {}, id="no-stat-type"),
     ],
 )
 def test_a_live_preview_states_the_unit_a_mint_of_its_member_states(
-    monkeypatch, index: CodeIndex, graph_stat_type: str | None, stated: dict[str, str]
+    graph_stat_type: str | None, stated: dict[str, str]
 ) -> None:
     """A live preview resolves the unit each member's rows with none are in as the mint
-    does: from the `statType` its code index row states, else the one its facts read from
-    the graph."""
-    monkeypatch.setattr(fetch, "get_index", lambda: index)
+    does: from the `statType` its facts read from the graph."""
     facts = (
         {}
         if graph_stat_type is None

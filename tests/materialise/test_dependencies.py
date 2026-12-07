@@ -46,7 +46,7 @@ from materialise.facets import (
 )
 from materialise.graph import Facet
 from materialise.recipe_bodies import RECIPE_BODIES
-from materialise.stated_unit import stated_unit_for
+from materialise.stated_unit import stated_unit_of
 from materialise.window import LatestYear, RequestedWindow, election_window
 from origin_catalogue import DataCommons, bound_catalogue
 from origin_catalogue.origins import BASE, DFO, UN_SYSTEM
@@ -1138,7 +1138,7 @@ def _growth_request(stat_type: str | None) -> MaterialisationRequest:
         facet_bindings={},
         window=window,
         stat_type=stat_type,
-        stated_unit=stated_unit_for(stat_type),
+        stated_unit=stated_unit_of(stat_type),
     )
 
 
