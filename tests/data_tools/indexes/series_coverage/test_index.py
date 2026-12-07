@@ -35,6 +35,7 @@ from dfo_data_tools.indexes.series_coverage.index import (
     PairRows,
     ProvenanceShape,
     elected_year,
+    excluded_row_mask,
     series_keys,
 )
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames, YearHorizon
@@ -127,7 +128,10 @@ def test_excluded_rows_read_the_same_from_every_role_column_encoding(donors: str
         )
     ]
     assert expected.count(True) == (1 if donors == "dictionary_with_null" else 2)
-    assert idx._excluded_row_mask(rows, excluded).tolist() == expected
+    assert (
+        excluded_row_mask(rows, excluded, variable_codes=idx._rows.variable_codes).tolist()
+        == expected
+    )
 
 
 def test_filter_candidates_windowed_to_a_year_with_no_data_reports_nothing() -> None:
