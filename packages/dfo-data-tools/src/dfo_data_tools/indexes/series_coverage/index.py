@@ -2062,24 +2062,7 @@ class CoverageIndex:
         filtered = self._filtered(
             variables=variables, bound=bound, first_year=first_year, last_year=last_year
         )
-        if filtered.num_rows == 0:
-            return []
-        by_variable: dict[str, list[FacetCoverage]] = {}
-        for (variable,), facet in self._facet_coverages(filtered, role_columns=()):
-            by_variable.setdefault(variable, []).append(facet)
-        result: list[VariableCoverage] = []
-        for variable, facets in by_variable.items():
-            facets_sorted = tuple(sorted(facets, key=lambda f: f.facet_id))
-            result.append(
-                VariableCoverage(
-                    variable=variable,
-                    facets=facets_sorted,
-                    n_obs=sum(f.n_obs for f in facets_sorted),
-                    first_year=min(f.first_year for f in facets_sorted),
-                    last_year=max(f.last_year for f in facets_sorted),
-                )
-            )
-        return result
+        return self._variable_coverages(filtered)
 
     def filter_facet_candidates(
         self,
@@ -2114,6 +2097,11 @@ class CoverageIndex:
         )
         if include is not None and filtered.num_rows:
             filtered = self._cut.cut_rows(filtered, include)
+        return self._variable_coverages(filtered)
+
+    def _variable_coverages(self, filtered: pa.Table) -> list[VariableCoverage]:
+        """Each variable of `filtered` with its facets' coverage (`_facet_coverages`), the
+        facets sorted by id. Empty when `filtered` has no row."""
         if filtered.num_rows == 0:
             return []
         by_variable: dict[str, list[FacetCoverage]] = {}
@@ -2634,11 +2622,6 @@ class CoverageIndex:
         unread = indexed & ~_keys_in(found.key_rows, latest_read.read)
         return found.key_rows.filter(pa.array(unread))
 
-    def _year_only(self, masks: np.ndarray, year: int) -> np.ndarray:
-        """Each row of `(rows, mask_words)` year masks keeping only `year`'s bit: zero for
-        a row with no observation in `year`, and for a year outside the horizon."""
-        return _year_only_words(masks, year, self._horizon)
-
     def elected_family_year(
         self,
         *,
@@ -2900,7 +2883,7 @@ class CoverageIndex:
             kept = _at_variable_latest(masks, variable_codes)
             for variable, year in latest.items():
                 elects = variable_codes == self._rows.variable_codes.get(variable, -1)
-                masks[elects] = self._year_only(held[elects], year)
+                masks[elects] = _year_only_words(held[elects], year, self._horizon)
                 kept[elects] = masks[elects].any(axis=1)
             masks, firsts = masks[kept], firsts[kept]
         found = SeriesYears(
