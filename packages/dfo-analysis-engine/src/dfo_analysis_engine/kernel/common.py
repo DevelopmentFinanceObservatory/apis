@@ -14,7 +14,7 @@ common and usually resolvable without a caller's help, unlike a unit
 mismatch, which always is.
 
 Every exception raised here is mapped to its verb's refusal only by
-`dfo_analysis_engine.refusal.refusal_for_engine_error`, never inside the engine
+`dfo_analysis_engine.run.engine_refusals.refusal_for_engine_error`, never inside the engine
 itself.
 
 Partial-overlap policy: `compare`, `sum_of`, `share_of`, `quotient_of` and

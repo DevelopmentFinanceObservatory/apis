@@ -16,7 +16,7 @@ An outcome is one of:
   as `{"unit_request": {...}}`, join's `MatchedKeys` as the list of its
   `MatchedKey` rows, and rank's `Ranking` as the list of its `EntityRank`s.
 - `{"refusal": {"code", "message", "fix"}}`: an engine exception the verb
-  refuses, mapped by `dfo_analysis_engine.refusal.refusal_for_engine_error`
+  refuses, mapped by `dfo_analysis_engine.run.engine_refusals.refusal_for_engine_error`
   and read back from the JSON of `Refusal.as_json`. The mapping is tried
   before the `FrameError` check, so an exception the verb refuses is a
   refusal whatever its type.
@@ -48,7 +48,7 @@ from pydantic import TypeAdapter
 
 from dfo_analysis_engine.kernel.common import FACT_WHEN_SET, NOT_A_FACT
 from dfo_analysis_engine.paired_verbs.share_of import run_share_of
-from dfo_analysis_engine.refusal import refusal_for_engine_error
+from dfo_analysis_engine.run.engine_refusals import refusal_for_engine_error
 from dfo_analysis_engine.spec.op_spec import Predicate
 from dfo_analysis_engine.verbs.aggregate import run_aggregate
 from dfo_analysis_engine.verbs.compare import run_compare
