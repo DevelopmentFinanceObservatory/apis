@@ -25,6 +25,7 @@ from datasets_api.manifest_models import (
 )
 from dfo_data_tools.indexes.code_index.model.types import ANY_DATASET, PartyRow
 from dfo_data_tools.materialise.output.formats import FORMAT_COLUMN_CAPS
+from dfo_data_tools.materialise.output.pivot import enrichment_qualifies
 from dfo_data_tools.materialise.output.profile import (
     EnrichmentCoverage,
     OutputProfile,
@@ -36,7 +37,6 @@ from dfo_data_tools.materialise.output.projection import (
     totals_axes,
     totals_roles,
 )
-from dfo_data_tools.materialise.output.reshape import enrichment_qualifies
 from dfo_data_tools.materialise.reads.enrichment import PARTY_FIELDS, PARTY_KIND_FIELD
 from dfo_data_tools.platform.vocabulary.roles import RoleAxis, role_key_axis
 

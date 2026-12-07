@@ -50,7 +50,7 @@ _RENDERING_FORMATS: tuple[str, ...] = ("csv", "xlsx", "parquet")
 # `datasets_api.render._reshape` maps a qualified
 # `{entity_column}_{field}` token whose `field` falls in
 # `SUPPORTED_ENRICHMENTS - ENABLED_ENRICHMENTS` to `capability_unavailable`
-# once `dfo_data_tools.materialise.output.reshape.parse_column_tokens` has parsed it as an
+# once `dfo_data_tools.materialise.output.pivot.parse_column_tokens` has parsed it as an
 # enrichment request against the materialised frame's entity columns.
 ENABLED_ENRICHMENTS: frozenset[str] = frozenset(
     {"iso2", "iso3", "label", "party_kind", "party_class", "party_whole", "type"}
