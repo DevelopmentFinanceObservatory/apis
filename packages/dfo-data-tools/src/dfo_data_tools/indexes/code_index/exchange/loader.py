@@ -15,10 +15,12 @@ from typing import TypeGuard, cast, get_args
 from dfo_data_tools.indexes.code_index.model.declarations import (
     CODE_SYSTEMS,
     COMPOSITES,
-    CONCEPTS,
     PARTY_KIND_OVERRIDES,
     QUANTITIES,
     CodeSystemConfig,
+)
+from dfo_data_tools.indexes.code_index.model.declared_words import (
+    CONCEPTS,
 )
 from dfo_data_tools.indexes.code_index.model.query import (
     CodeIndex,

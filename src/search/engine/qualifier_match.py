@@ -28,7 +28,7 @@ from functools import lru_cache, partial
 from itertools import pairwise
 from typing import Literal, Protocol
 
-from dfo_data_tools.indexes.code_index.model.declarations import (
+from dfo_data_tools.indexes.code_index.model.declared_words import (
     CODE_SYNONYMS_WITHIN_VOCABULARY,
     MEASURE_VALUE_TEXT,
 )

@@ -19,6 +19,7 @@ import pyarrow as pa
 import pyarrow.compute as pc
 import pytest
 
+import dfo_data_tools.indexes.code_index.model.declared_words
 from dfo_data_tools.datacommons.graph.client import GraphClient, SubjectPage, parse_arcs
 from dfo_data_tools.indexes.code_index.exchange.export import (
     DATASET_MEMBER_CLAIMED_TWICE,
@@ -591,8 +592,8 @@ def test_dfo_parts_carry_the_ratio_base_shape_slot_defaults_and_broad_readings()
     declarations = dataclasses.replace(
         SLICE_DECLARATIONS,
         datasets=(dataclasses.replace(crs, ratio_base_axis="destination"), imputed),
-        shape_slot_defaults=code_index_declarations.SHAPE_SLOT_DEFAULTS,
-        broad_readings=code_index_declarations.BROAD_READINGS,
+        shape_slot_defaults=dfo_data_tools.indexes.code_index.model.declared_words.SHAPE_SLOT_DEFAULTS,
+        broad_readings=dfo_data_tools.indexes.code_index.model.declared_words.BROAD_READINGS,
     )
 
     built = build_dfo_parts(dfo_inputs(slice_platform_parts(), declarations), SLICE_BASE_PARTIES)
@@ -603,8 +604,14 @@ def test_dfo_parts_carry_the_ratio_base_shape_slot_defaults_and_broad_readings()
     assert "ratio_base_axis" not in document["datasets"][1]
     assert index.datasets[crs.id].ratio_base_axis == "destination"
     assert index.datasets[imputed.id].ratio_base_axis is None
-    assert index.shape_slot_defaults == code_index_declarations.SHAPE_SLOT_DEFAULTS
-    assert index.broad_readings == code_index_declarations.BROAD_READINGS
+    assert (
+        index.shape_slot_defaults
+        == dfo_data_tools.indexes.code_index.model.declared_words.SHAPE_SLOT_DEFAULTS
+    )
+    assert (
+        index.broad_readings
+        == dfo_data_tools.indexes.code_index.model.declared_words.BROAD_READINGS
+    )
     assert built.declarations == declarations.declarations_json()
 
 
@@ -910,7 +917,12 @@ def test_dfo_inputs_refuse_empty_declarations(field: str, empty: object) -> None
     [
         pytest.param(lambda d, m: dataclasses.replace(d, role_axes={}), id="field"),
         pytest.param(
-            lambda d, m: m.setattr(code_index_declarations, "CODE_SYNONYMS", {}) or d,
+            lambda d, m: (
+                m.setattr(
+                    dfo_data_tools.indexes.code_index.model.declared_words, "CODE_SYNONYMS", {}
+                )
+                or d
+            ),
             id="code-index-module-table",
         ),
         pytest.param(
