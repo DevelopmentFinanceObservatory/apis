@@ -752,8 +752,12 @@ class SdmxClient:
         """
         self._begin_request()
         try:
-            chunks = self._plan_variable_chunks(
-                variables=variables, entities=entities, facet_ids=facet_ids, time_period=time_period
+            chunks = plan_variable_chunks(
+                variables=variables,
+                entities=entities,
+                facet_ids=facet_ids,
+                time_period=time_period,
+                url_budget_bytes=self._url_budget_bytes,
             )
             if len(chunks) == 1:
                 with self.stream_data(
@@ -1014,8 +1018,12 @@ class SdmxClient:
         caller_roles = None if roles is None else tuple(roles)
         guard: _DeadlineGuard | None = None
         try:
-            chunks = self._plan_variable_chunks(
-                variables=variables, entities=entities, facet_ids=facet_ids, time_period=time_period
+            chunks = plan_variable_chunks(
+                variables=variables,
+                entities=entities,
+                facet_ids=facet_ids,
+                time_period=time_period,
+                url_budget_bytes=self._url_budget_bytes,
             )
             deadline = bounded_deadline(deadline)
             guard = _DeadlineGuard(deadline) if deadline is not None else None
@@ -1102,8 +1110,12 @@ class SdmxClient:
         caller_roles = None if roles is None else tuple(roles)
         guard: _DeadlineGuard | None = None
         try:
-            chunks = self._plan_variable_chunks(
-                variables=variables, entities=entities, facet_ids=facet_ids, time_period=time_period
+            chunks = plan_variable_chunks(
+                variables=variables,
+                entities=entities,
+                facet_ids=facet_ids,
+                time_period=time_period,
+                url_budget_bytes=self._url_budget_bytes,
             )
             deadline = bounded_deadline(deadline)
             guard = _DeadlineGuard(deadline) if deadline is not None else None
@@ -1166,76 +1178,6 @@ class SdmxClient:
             if guard is not None:
                 guard.cancel()
             self._end_request()
-
-    def _plan_variable_chunks(
-        self,
-        *,
-        variables: Sequence[str],
-        entities: Mapping[str, EntityFilter],
-        facet_ids: Sequence[str] | None,
-        time_period: Literal["LATEST"] | Sequence[str] | None,
-    ) -> list[tuple[str, ...]]:
-        """Pack variables by the actual encoded query-string byte cost, preserving input order.
-
-        The measured query includes entity, facet, and time filters. A list
-        that fits returns as one unchanged chunk. An individually oversized
-        variable raises `SdmxQueryError`. Empty inputs, duplicate variables,
-        and reserved filter characters also raise before HTTP.
-
-        Uses `plan_request_chunks` with `lanes=1`, so only the URL budget
-        controls chunk sizes. Callers that need lane-sized requests split
-        their variables before calling this method.
-        """
-        if not variables:
-            raise SdmxQueryError("data() requires at least one variable")
-        # Check before chunking, which would split a bare string character by character.
-        _reject_bare_string(variables, label="variables")
-        _reject_duplicate_variables(variables)
-        if not entities:
-            raise SdmxQueryError(
-                "data() requires at least one entity filter; the mixer rejects a "
-                "data request with none"
-            )
-        return plan_request_chunks(
-            variables,
-            entities=entities,
-            facet_ids=facet_ids,
-            time_period=time_period,
-            url_budget_bytes=self._url_budget_bytes,
-            lanes=1,
-        )
-
-    def _plan_availability_chunks(
-        self,
-        *,
-        variables: Sequence[str],
-        filters: Mapping[str, EntityFilter] | None,
-        time_period: str | Sequence[str] | None,
-    ) -> list[tuple[str, ...]]:
-        """Pack `/availability` variables against the encoded URL budget.
-
-        Uses the shared packing algorithm with availability filters and time
-        parameters. Empty `filters` are allowed. `availability()` validates
-        variables and rejects `variableMeasured` as a filter key first.
-        Oversized variables and duplicates raise `SdmxQueryError` before HTTP.
-        """
-        # Check before packing, which would split a bare string character by character.
-        _reject_bare_string(variables, label="variables")
-        _reject_duplicate_variables(variables)
-        fixed_params: dict[str, str] = {}
-        if filters:
-            fixed_params.update(_entity_params(filters))
-        if time_period is not None:
-            fixed_params["c[TIME_PERIOD]"] = _availability_time_period_param(time_period)
-
-        def _query_len(chunk: Sequence[str]) -> int:
-            params = {
-                "c[variableMeasured]": _or_list("variableMeasured", chunk),
-                **fixed_params,
-            }
-            return len(str(httpx.QueryParams(params)))
-
-        return _pack_variable_chunks(variables, budget=self._url_budget_bytes, query_len=_query_len)
 
     @contextmanager
     def _open_chunk_rows(
@@ -1888,8 +1830,11 @@ class SdmxClient:
             )
         self._begin_request()
         try:
-            chunks = self._plan_availability_chunks(
-                variables=variables, filters=filters, time_period=time_period
+            chunks = plan_availability_chunks(
+                variables=variables,
+                filters=filters,
+                time_period=time_period,
+                url_budget_bytes=self._url_budget_bytes,
             )
             deadline = bounded_deadline(deadline)
             guard = (
@@ -2535,6 +2480,77 @@ def _pack_variable_chunks(
     if current:
         chunks.append(tuple(current))
     return chunks
+
+
+def plan_variable_chunks(
+    variables: Sequence[str],
+    *,
+    entities: Mapping[str, EntityFilter],
+    facet_ids: Sequence[str] | None,
+    time_period: Literal["LATEST"] | Sequence[str] | None,
+    url_budget_bytes: int,
+) -> list[tuple[str, ...]]:
+    """Pack variables by the actual encoded query-string byte cost, preserving input order.
+
+    The measured query includes entity, facet, and time filters. A list
+    that fits returns as one unchanged chunk. An individually oversized
+    variable raises `SdmxQueryError`. Empty inputs, duplicate variables,
+    and reserved filter characters also raise before HTTP.
+
+    Uses `plan_request_chunks` with `lanes=1`, so only the URL budget
+    controls chunk sizes. Callers that need lane-sized requests split
+    their variables before calling this function.
+    """
+    if not variables:
+        raise SdmxQueryError("data() requires at least one variable")
+    # Check before chunking, which would split a bare string character by character.
+    _reject_bare_string(variables, label="variables")
+    _reject_duplicate_variables(variables)
+    if not entities:
+        raise SdmxQueryError(
+            "data() requires at least one entity filter; the mixer rejects a data request with none"
+        )
+    return plan_request_chunks(
+        variables,
+        entities=entities,
+        facet_ids=facet_ids,
+        time_period=time_period,
+        url_budget_bytes=url_budget_bytes,
+        lanes=1,
+    )
+
+
+def plan_availability_chunks(
+    variables: Sequence[str],
+    *,
+    filters: Mapping[str, EntityFilter] | None,
+    time_period: str | Sequence[str] | None,
+    url_budget_bytes: int,
+) -> list[tuple[str, ...]]:
+    """Pack `/availability` variables against the encoded URL budget.
+
+    Uses the shared packing algorithm with availability filters and time
+    parameters. Empty `filters` are allowed. `availability()` validates
+    variables and rejects `variableMeasured` as a filter key first.
+    Oversized variables and duplicates raise `SdmxQueryError` before HTTP.
+    """
+    # Check before packing, which would split a bare string character by character.
+    _reject_bare_string(variables, label="variables")
+    _reject_duplicate_variables(variables)
+    fixed_params: dict[str, str] = {}
+    if filters:
+        fixed_params.update(_entity_params(filters))
+    if time_period is not None:
+        fixed_params["c[TIME_PERIOD]"] = _availability_time_period_param(time_period)
+
+    def _query_len(chunk: Sequence[str]) -> int:
+        params = {
+            "c[variableMeasured]": _or_list("variableMeasured", chunk),
+            **fixed_params,
+        }
+        return len(str(httpx.QueryParams(params)))
+
+    return _pack_variable_chunks(variables, budget=url_budget_bytes, query_len=_query_len)
 
 
 def _reproject_batch(batch: pa.RecordBatch, roles: tuple[str, ...]) -> pa.RecordBatch:
