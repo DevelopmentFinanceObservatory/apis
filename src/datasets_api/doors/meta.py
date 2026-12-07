@@ -81,7 +81,7 @@ from dataset_store.clock import Clock
 from dataset_store.snapshot import SnapshotNotFound, SnapshotReader, SnapshotRevoked
 from datasets_api.adapter import family_basis
 from datasets_api.backpressure import Backpressure
-from datasets_api.capabilities import Capabilities, build_capabilities
+from datasets_api.capabilities import DatasetsCapabilities, build_capabilities
 from datasets_api.codes_snapshot import (
     SpecNotFound,
 )
@@ -479,7 +479,7 @@ def build_meta_door(
     # Built at construction, so a build failure stops startup.
     capabilities_document(serving_index())
 
-    @router.get("/api/datasets/capabilities", response_model=Capabilities)
+    @router.get("/api/datasets/capabilities", response_model=DatasetsCapabilities)
     async def get_capabilities(request: Request) -> Response:
         # The document includes the serving code index's stamp and the bound release's read
         # time, so it is frozen per index and read time.

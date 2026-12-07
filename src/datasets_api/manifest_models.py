@@ -120,7 +120,7 @@ class MissingYearCoverage(BaseModel):
     end_year: int
 
 
-class ReportedShare(BaseModel):
+class DatasetsReportedShare(BaseModel):
     """How much of a partial period its source has reported so far, against `against`, the
     calendar year before it. `value`: the summed value at the partial period over the summed
     value at `against`, for a currency measure with no denominator, whose values add. It is
@@ -158,10 +158,12 @@ class IncompleteAfter(BaseModel):
     source: str | None
     status: Literal["partial", "projected", "unknown", "unmarked"]
     partial_period: str | None = None
-    reported_share: ReportedShare | None = Field(default=None, exclude_if=lambda v: v is None)
+    reported_share: DatasetsReportedShare | None = Field(
+        default=None, exclude_if=lambda v: v is None
+    )
 
 
-class HeldBack(BaseModel):
+class DatasetsHeldBack(BaseModel):
     """One run of years a read holds back unless its window opts in to them
     (`requested_window.include`): a source's partly reported period, or the projected years
     after its newest actual year. `served` is true when the window opted in and the frame
@@ -174,7 +176,7 @@ class HeldBack(BaseModel):
     source_name: str | None = Field(default=None, exclude_if=_is_none)
     start_year: int
     end_year: int
-    reported_share: ReportedShare | None = Field(default=None, exclude_if=_is_none)
+    reported_share: DatasetsReportedShare | None = Field(default=None, exclude_if=_is_none)
 
 
 class CoverageModel(BaseModel):
@@ -230,7 +232,7 @@ class CoverageModel(BaseModel):
             "minted before versions stated it"
         ),
     )
-    held_back: list[HeldBack] | None = Field(
+    held_back: list[DatasetsHeldBack] | None = Field(
         default=None,
         exclude_if=_is_none,
         description=(

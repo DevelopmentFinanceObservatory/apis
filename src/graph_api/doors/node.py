@@ -125,7 +125,7 @@ from graph_api.node_models import (
     members_link,
 )
 from graph_api.openapi_examples import AS_OF, NODE_DCID, NODES_BODY
-from graph_api.origin_models import DataCommonsRef
+from graph_api.origin_models import GraphDataCommonsRef
 from graph_api.reader import GraphNodeReader, NodeArcsByDcid
 from graph_api.refs import DOCUMENTATION_PATH, NodeRef, first_value
 
@@ -583,7 +583,7 @@ class _NodeBuilder:
                 release_frequency_label=cadence_label(release_frequency),
                 refresh_type=first_value(arcs, "automaticRefreshType"),
             ),
-            data_commons=DataCommonsRef.of(row.data_commons) if row is not None else None,
+            data_commons=GraphDataCommonsRef.of(row.data_commons) if row is not None else None,
             documentation=DOCUMENTATION_PATH.format(ref=dcid),
         )
 
