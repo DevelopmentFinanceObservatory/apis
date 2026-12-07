@@ -25,8 +25,7 @@ from assembler.testing import (
     malaria_ethiopia_frame_ref,
     malaria_ethiopia_resolved_frame,
 )
-
-from ._pipeline_support import _stored_resolved_frame
+from tests.assembler._pipeline_support import _stored_resolved_frame
 
 
 def _selectors():

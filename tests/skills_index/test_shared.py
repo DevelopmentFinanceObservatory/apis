@@ -21,8 +21,7 @@ from graph_release.context import bound_release_or_none
 from skills_index.config import HIERARCHY_PROPERTIES
 from skills_index.graph import SubjectsCoverage, SubjectsPage
 from skills_index.shared import acquire_shared_index, release_shared_index
-
-from .conftest import FakeSkillsGraph, skill_node
+from tests.skills_index.conftest import FakeSkillsGraph, skill_node
 
 
 @pytest.fixture(autouse=True)

@@ -45,8 +45,7 @@ from materialise.formats import write_excel as _real_write_excel
 from materialise.formats import write_frame1 as _real_write_frame1
 from materialise.formats import write_parquet as _real_write_parquet
 from materialise.frame_build import build_frame, unit_cell_for_rebuild
-
-from .conftest import read_fixture_text
+from tests.materialise.conftest import read_fixture_text
 
 
 class _Sink:

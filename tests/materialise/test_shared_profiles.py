@@ -21,9 +21,8 @@ from materialise.shared_profiles import (
     acquire_shared_profiles,
     release_shared_profiles,
 )
-
-from ._scope_availability import ScopeAvailability
-from .test_facet_profile import (
+from tests.materialise._scope_availability import ScopeAvailability
+from tests.materialise.test_facet_profile import (
     _EVERY_PLACE_BOTH,
     _PLACES,
     _POPULATION,

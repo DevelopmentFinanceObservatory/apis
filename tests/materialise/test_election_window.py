@@ -13,8 +13,7 @@ from materialise.generation import _select_member_facets
 from materialise.graph import Facet
 from materialise.pipeline import MaterialisationRequest
 from materialise.window import RequestedWindow, election_window
-
-from .conftest import FakeGraphReader
+from tests.materialise.conftest import FakeGraphReader
 
 _SV = "TESTFIXTURE/ElectionWindow/Amount"
 _PLACE = "country/KEN"

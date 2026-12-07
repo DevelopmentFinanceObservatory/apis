@@ -43,8 +43,7 @@ from materialise.window import RequestedWindow
 from series_coverage.index import CoverageIndex
 from series_coverage.schema import FacetMetadata, RoleNames
 from tests.engine._fake_coverage import build_coverage_index
-
-from .conftest import FakeGraphReader
+from tests.materialise.conftest import FakeGraphReader
 
 _BASE_URL = "https://datacommons.one.org/core/api"
 _STAT_VAR = "dcid:MalariaGrantDisbursements"

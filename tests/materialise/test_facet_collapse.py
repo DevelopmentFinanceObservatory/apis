@@ -13,8 +13,7 @@ from dc_sdmx import SdmxObservation
 from materialise import columnar
 from materialise.facet_collapse import _facet_id_sort_key, collapse_duplicate_identity_facets_table
 from materialise.frame_build import build_frame_from_table
-
-from ._table_support import table_from_observations
+from tests.materialise._table_support import table_from_observations
 
 _STAT_VAR = "dcid:Count_Person_Female"
 _ROLES = ("observationAbout",)

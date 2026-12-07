@@ -41,15 +41,22 @@ from materialise.reported_share import fold_observations, reported_share
 from origin_catalogue import bound_catalogue
 from origin_catalogue.catalogue import CardFacts, Licence
 from origin_catalogue.origins import BASE, DFO
+from tests.materialise._ledger import (
+    LEDGER,
+    NORTH,
+    PLAIN,
+    SOLO,
+    SOLO_MEMBER,
+    SOUTH,
+    bound_ledger_index,
+)
+from tests.materialise.conftest import FakeGraphReader
 from tests.origin_catalogue.fake_catalogue import (
     FakeCatalogue,
     dev_provenance_nodes,
     documenting,
     provenance_row,
 )
-
-from ._ledger import LEDGER, NORTH, PLAIN, SOLO, SOLO_MEMBER, SOUTH, bound_ledger_index
-from .conftest import FakeGraphReader
 
 _STAT_VAR = "dcid:Amount_Ledger"
 _ESTIMATED = "Estimated"

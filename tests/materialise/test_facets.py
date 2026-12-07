@@ -64,10 +64,9 @@ from materialise.window import RequestedWindow
 from series_coverage.facets import facet_candidates
 from series_coverage.schema import RoleNames
 from tests.engine._fake_coverage import build_coverage_index
-
-from ._group_support import served_alone
-from ._scope_availability import NO_SCOPE_READ
-from .conftest import FakeGraphReader
+from tests.materialise._group_support import served_alone
+from tests.materialise._scope_availability import NO_SCOPE_READ
+from tests.materialise.conftest import FakeGraphReader
 
 _STAT_VAR = "dcid:MalariaGrantDisbursements"
 

@@ -19,9 +19,8 @@ from materialise import columnar
 from materialise.facets import CoverageAdmission, FacetSelection, PlaceAdmission
 from materialise.window import AppliedWindow, Coverage, RequestedWindow, _leading_year
 from series_coverage.schema import RoleNames
-
-from . import _row_oracle
-from ._table_support import table_from_cells, table_from_observations
+from tests.materialise import _row_oracle
+from tests.materialise._table_support import table_from_cells, table_from_observations
 
 _ROLES = ("recipient",)
 _STAT_VAR = "dcid:MalariaGrantDisbursements"

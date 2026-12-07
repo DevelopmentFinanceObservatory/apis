@@ -10,8 +10,7 @@ import pytest
 from dc_sdmx.client import SdmxClient
 from dc_sdmx.errors import SdmxResponseError
 from dc_sdmx.results import observation_columns
-
-from .test_chunked_reads import (
+from tests.dc_sdmx.test_chunked_reads import (
     _BASE_URL,
     _BUDGET_ONE_PER_CHUNK,
     _ENTITIES,

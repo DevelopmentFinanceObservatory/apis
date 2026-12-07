@@ -27,8 +27,7 @@ from dc_sdmx.client import (
 )
 from dc_sdmx.errors import SdmxCapExceededError, SdmxHttpError, SdmxQueryError
 from dc_sdmx.results import observation_columns
-
-from .conftest import KeyedConcurrentTransport
+from tests.dc_sdmx.conftest import KeyedConcurrentTransport
 
 _BASE_URL = "https://datacommons.one.org/core/api"
 _CONTENT_TYPE = "application/vnd.sdmx.data+csv;version=2.0.0"

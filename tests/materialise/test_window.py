@@ -15,8 +15,7 @@ from materialise.window import (
     latest_period,
     unserved_entities,
 )
-
-from ._table_support import table_from_observations
+from tests.materialise._table_support import table_from_observations
 
 _ROLES = ("recipient",)
 

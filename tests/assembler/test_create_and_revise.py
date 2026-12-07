@@ -35,8 +35,7 @@ from assembler.testing import (
 )
 from dfo_platform.codes import bound_registry_endpoint
 from presentation_api.refusals import binding_invalid_spec
-
-from ._pipeline_support import _malaria_intent
+from tests.assembler._pipeline_support import _malaria_intent
 
 # -- create / envelope validity -----------------------------------------------
 

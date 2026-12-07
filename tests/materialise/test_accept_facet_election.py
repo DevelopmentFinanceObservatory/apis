@@ -54,11 +54,10 @@ from origin_catalogue import (
 from origin_catalogue.graph import admit_facets
 from search.engine.degraded_reads import note_degraded_read, recording_degraded_reads
 from tests.engine._fake_coverage import FakeCoverageService, build_coverage_index
+from tests.materialise._group_support import served_alone
+from tests.materialise.conftest import FakeGraphReader
 from tests.origin_catalogue.fake_catalogue import provenance_row, restrictive_catalogue
 from tests.origin_catalogue.support import CRS, WDI, sample_tables
-
-from ._group_support import served_alone
-from .conftest import FakeGraphReader
 
 _POPULATION = "Count_Person"
 _PROFILE_READS = ThreadPoolExecutor(max_workers=2, thread_name_prefix="profile-test-reads")

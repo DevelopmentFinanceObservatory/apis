@@ -33,13 +33,7 @@ from materialise.group_facets import select_group_facets
 from origin_catalogue import BASE, DFO, UN_SYSTEM, bound_catalogue
 from series_coverage.schema import FacetMetadata, RoleNames
 from tests.engine._fake_coverage import build_coverage_index
-from tests.origin_catalogue.fake_catalogue import (
-    FakeCatalogue,
-    provenance_row,
-    restrictive_catalogue,
-)
-
-from ._group_support import (
+from tests.materialise._group_support import (
     _BARE_A,
     _BARE_B,
     _CSV_HEADER,
@@ -50,8 +44,13 @@ from ._group_support import (
     _request,
     _sdmx_client_for,
 )
-from ._scope_availability import NO_SCOPE_READ
-from .conftest import FakeGraphReader
+from tests.materialise._scope_availability import NO_SCOPE_READ
+from tests.materialise.conftest import FakeGraphReader
+from tests.origin_catalogue.fake_catalogue import (
+    FakeCatalogue,
+    provenance_row,
+    restrictive_catalogue,
+)
 
 _ELECTED = "provenance/Elected"
 _OTHER = "provenance/Other"

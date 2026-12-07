@@ -31,8 +31,7 @@ from assembler.rolling import (
     period_mode,
 )
 from assembler.testing import build_resolved_frame, malaria_ethiopia_resolved_frame
-
-from ._pipeline_support import _malaria_intent, _stat_card_intent
+from tests.assembler._pipeline_support import _malaria_intent, _stat_card_intent
 
 _SPEC_ID = "spec_" + "a" * 32
 _STAT_VAR = "dcid:MalariaGrantDisbursements"

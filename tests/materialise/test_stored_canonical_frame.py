@@ -23,8 +23,7 @@ from materialise.formats import (
     write_canonical_frame,
 )
 from materialise.statistics import compute_series_statistics_table
-
-from ._canonical_frame import frame_of_document, stored_canonical_frame_959f8bc
+from tests.materialise._canonical_frame import frame_of_document, stored_canonical_frame_959f8bc
 
 _DATA, _FRAME_SHA256, _DOCUMENT = stored_canonical_frame_959f8bc()
 

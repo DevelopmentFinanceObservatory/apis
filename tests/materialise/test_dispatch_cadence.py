@@ -40,9 +40,8 @@ from materialise.generation import (
 from materialise.graph import Facet, FacetDefaultPolicy
 from materialise.group_facets import select_group_facets
 from materialise.window import RequestedWindow
-
-from ._group_support import served_alone
-from .conftest import FakeGraphReader, only_chunk
+from tests.materialise._group_support import served_alone
+from tests.materialise.conftest import FakeGraphReader, only_chunk
 
 _RATE = "UnemploymentRate_ILO"
 _YOUTH = "UnemploymentRate_ILO_Youth"

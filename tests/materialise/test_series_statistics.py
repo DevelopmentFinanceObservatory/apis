@@ -33,8 +33,7 @@ from materialise.statistics import (
     method_status_classes,
     summarise_series,
 )
-
-from ._canonical_frame import frame_of_document, stored_canonical_frame_959f8bc
+from tests.materialise._canonical_frame import frame_of_document, stored_canonical_frame_959f8bc
 
 _STAT_VAR = "dcid:MalariaGrantDisbursements"
 

@@ -16,9 +16,8 @@ from code_index.types import (
     WholeTotalSet,
     covered_class,
 )
+from tests.code_index.conftest import FIXTURE_PATH
 from tests.code_index.support import INDEX_FIXTURE, load_index
-
-from .conftest import FIXTURE_PATH
 
 _DAC2A = "provenance/OECD_DAC2A"
 _DAC2B = "provenance/OECD_DAC2B"

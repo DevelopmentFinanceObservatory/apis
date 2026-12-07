@@ -10,8 +10,7 @@ from materialise.series_conversion import (
     encode_series_conversions,
     series_key,
 )
-
-from ._packed_series_conversions import pack_series_conversions
+from tests.materialise._packed_series_conversions import pack_series_conversions
 
 _SHARED = SeriesConversion(
     recipe_id="ConversionRecipeDAC",

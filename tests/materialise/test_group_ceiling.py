@@ -14,8 +14,7 @@ from materialise.window import RequestedWindow
 from series_coverage.index import CoverageIndex
 from series_coverage.schema import FacetMetadata, RoleNames
 from tests.engine._fake_coverage import build_coverage_index
-
-from ._group_support import (
+from tests.materialise._group_support import (
     _BARE_A,
     _BARE_B,
     _BOUND_FACETS,
@@ -29,7 +28,7 @@ from ._group_support import (
     _request,
     _sdmx_client_for,
 )
-from .conftest import FakeGraphReader
+from tests.materialise.conftest import FakeGraphReader
 
 
 def _coverage_for(entries: list[tuple[str, str, str]]) -> CoverageIndex:

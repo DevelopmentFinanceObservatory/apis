@@ -18,9 +18,8 @@ from dfo_frame_grammar.frame import canonical_frame_schema
 from materialise import EnrichmentLookup
 from materialise.profile import OutputProfile, compute_output_profile_from_chunks
 from materialise.reshape import Table, TableLike
-
-from ._profile_oracle import reference_output_profile_from_chunks
-from .conftest import FakeGraphReader
+from tests.materialise._profile_oracle import reference_output_profile_from_chunks
+from tests.materialise.conftest import FakeGraphReader
 
 _COLUMNS = (
     "stat_var",

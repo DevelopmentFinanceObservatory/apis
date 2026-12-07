@@ -13,8 +13,7 @@ from statvar_members.enumerate import (
     enumerate_members,
 )
 from statvar_members.types import FiveTuple
-
-from .conftest import FakeMemberArcReader, FlakyMemberArcReader
+from tests.statvar_members.conftest import FakeMemberArcReader, FlakyMemberArcReader
 
 _FIVE_TUPLE = FiveTuple(
     population_type="Person", measured_property="lifeExpectancy", stat_type="measuredValue"

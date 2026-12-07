@@ -9,8 +9,7 @@ import pytest
 
 from dc_sdmx.errors import SdmxResponseError
 from dc_sdmx.results import parse_availability_json
-
-from .conftest import read_fixture_text
+from tests.dc_sdmx.conftest import read_fixture_text
 
 
 def _load(name: str) -> dict:

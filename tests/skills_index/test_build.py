@@ -32,8 +32,7 @@ from skills_index.types import (
     TupleMemberAttachment,
     UnconfirmedAttachment,
 )
-
-from .conftest import FakeSkillsGraph, skill_markdown, skill_node, stored
+from tests.skills_index.conftest import FakeSkillsGraph, skill_markdown, skill_node, stored
 
 
 def _roster_dcids(*dcids: str) -> dict[tuple[str, str], list[str]]:

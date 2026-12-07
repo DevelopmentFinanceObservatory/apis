@@ -29,9 +29,12 @@ from materialise.graph import Facet
 from materialise.pipeline import MaterialisationResult, PreviewResult
 from materialise.rate_tables import RateTableCache
 from materialise.window import RequestedWindow
-
-from ._rate_table_support import RateTableServer, conversion_arcs, recipe_table_bodies
-from .conftest import FIXTURES_DIR, FakeGraphReader, only_chunk
+from tests.materialise._rate_table_support import (
+    RateTableServer,
+    conversion_arcs,
+    recipe_table_bodies,
+)
+from tests.materialise.conftest import FIXTURES_DIR, FakeGraphReader, only_chunk
 
 GDP = "ValueAdded_EconomicProduction_IncludingProductTaxes_GrossOfFixedCapitalConsumption_Nominal"
 WEO = "provenance/IMFWorldEconomicOutlook"

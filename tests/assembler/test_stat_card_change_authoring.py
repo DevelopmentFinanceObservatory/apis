@@ -12,8 +12,7 @@ from assembler.mint.validate import component_registry
 from assembler.pipeline import render_component, write_component
 from assembler.ports import FrameRef
 from assembler.testing import build_resolved_frame
-
-from ._pipeline_support import _stat_card_intent
+from tests.assembler._pipeline_support import _stat_card_intent
 
 
 def _zero_from_value_frame():

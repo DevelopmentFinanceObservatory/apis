@@ -20,8 +20,7 @@ from assembler.testing import (
     build_resolved_frame,
     malaria_ethiopia_resolved_frame,
 )
-
-from ._pipeline_support import (
+from tests.assembler._pipeline_support import (
     _bar_chart_intent,
     _donor_and_recipient_frame,
     _malaria_intent,

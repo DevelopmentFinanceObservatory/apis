@@ -9,9 +9,8 @@ import pytest
 
 from datasets_api.manifest import held_back_coverage
 from materialise.window import RequestedWindow
-
-from . import _weo_recorded
-from .test_held_back import (  # noqa: F401  (autouse fixtures: CRS marks 2025 partial)
+from tests.materialise import _weo_recorded
+from tests.materialise.test_held_back import (  # noqa: F401  (autouse fixtures: CRS marks 2025 partial)
     _crs,
     _marked_catalogue,
     _mint,

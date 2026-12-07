@@ -41,9 +41,7 @@ from materialise.window import AppliedWindow, RequestedWindow
 from origin_catalogue import bound_catalogue
 from series_coverage.schema import FacetMetadata, RoleNames
 from tests.engine._fake_coverage import build_coverage_index
-from tests.origin_catalogue.fake_catalogue import dev_provenance_nodes, documenting
-
-from ._group_support import (
+from tests.materialise._group_support import (
     _BARE_A,
     _BARE_B,
     _CSV_HEADER,
@@ -55,7 +53,7 @@ from ._group_support import (
     _request,
     _sdmx_client_for,
 )
-from ._ledger import (
+from tests.materialise._ledger import (
     LEDGER,
     MEMBERS,
     NORTH,
@@ -66,7 +64,8 @@ from ._ledger import (
     bound_ledger_index,
     ledger_index,
 )
-from .conftest import FakeGraphReader
+from tests.materialise.conftest import FakeGraphReader
+from tests.origin_catalogue.fake_catalogue import dev_provenance_nodes, documenting
 
 _LEDGER_DATASET = ElectedDataset(
     provenance=LEDGER, provenances=(NORTH, SOUTH), recorded_provenances=(NORTH, SOUTH)

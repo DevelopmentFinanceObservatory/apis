@@ -20,8 +20,7 @@ from materialise.graph import Facet, FacetDefaultPolicy
 from materialise.pipeline import MaterialisationRequest
 from materialise.rate_tables import RateTableCache
 from materialise.window import RequestedWindow
-
-from .conftest import FakeGraphReader
+from tests.materialise.conftest import FakeGraphReader
 
 _SDMX_BASE_URL = "https://datacommons.one.org/core/api"
 _STAT_VAR = "dcid:Amount_FinancialFlow_DevelopmentAssistance_Nominal"

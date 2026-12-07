@@ -8,9 +8,8 @@ from __future__ import annotations
 from search.engine.clients.graph import SubjectsCoverage as EngineSubjectsCoverage
 from skills_index.build import build_index
 from skills_index.types import TupleMemberAttachment, UnconfirmedAttachment
-
-from .conftest import FakeSkillsGraph, skill_node
-from .test_build import _roster
+from tests.skills_index.conftest import FakeSkillsGraph, skill_node
+from tests.skills_index.test_build import _roster
 
 
 def test_roster_page_from_the_engine_enum_reporting_complete_raises_no_truncation_issue():

@@ -43,11 +43,10 @@ from tests.graph_release.support import (
     build_view_release,
     open_view_release,
 )
+from tests.materialise._ledger import LEDGER, NORTH, SOUTH, bound_ledger_index
+from tests.materialise._scope_availability import ScopeAvailability
+from tests.materialise.conftest import FakeGraphReader
 from tests.origin_catalogue.fake_catalogue import provenance_row, restrictive_catalogue
-
-from ._ledger import LEDGER, NORTH, SOUTH, bound_ledger_index
-from ._scope_availability import ScopeAvailability
-from .conftest import FakeGraphReader
 
 _MAX_BYTES = 2 * 1024 * 1024
 _ABOUT = "observationAbout"

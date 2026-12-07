@@ -20,8 +20,7 @@ from materialise.frame_build import (
     declared_roles,
     fold_method_periods,
 )
-
-from ._table_support import table_from_observations
+from tests.materialise._table_support import table_from_observations
 
 _DC_SDMX_FIXTURES_DIR = Path(__file__).parent.parent / "dc_sdmx" / "fixtures"
 

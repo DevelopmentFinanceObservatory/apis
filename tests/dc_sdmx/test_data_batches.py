@@ -23,7 +23,7 @@ from tests.materialise._table_support import table_from_observations
 if TYPE_CHECKING:
     from _typeshed import WriteableBuffer
 
-from .conftest import read_fixture_bytes
+from tests.dc_sdmx.conftest import read_fixture_bytes
 
 _BASE_URL = "https://datacommons.one.org/core/api"
 

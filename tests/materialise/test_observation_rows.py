@@ -39,10 +39,9 @@ from materialise.observation_rows import (
 from materialise.window import RequestedWindow
 from origin_catalogue import recording_un_blocked_places
 from origin_catalogue.graph import OriginGraphClient, build_graph_client
-
-from ._scope_availability import NO_SCOPE_READ
-from .conftest import FakeGraphReader
-from .un_deployment import (
+from tests.materialise._scope_availability import NO_SCOPE_READ
+from tests.materialise.conftest import FakeGraphReader
+from tests.materialise.un_deployment import (
     OURS_API,
     UN_API,
     UN_FACET_ID,

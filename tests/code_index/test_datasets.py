@@ -28,9 +28,8 @@ from code_index.types import (
     StatedWord,
 )
 from entity_resolution.types import KINDS
+from tests.code_index.conftest import FIXTURE_PATH
 from tests.code_index.support import INDEX_FIXTURE, load_index
-
-from .conftest import FIXTURE_PATH
 
 _CRS_PROVENANCE = "provenance/OECDCreditorReportingSystem"
 _IMPUTED_PROVENANCE = "provenance/ONEImputedMultilateralSectors"

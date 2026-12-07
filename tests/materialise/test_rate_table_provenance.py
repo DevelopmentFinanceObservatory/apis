@@ -5,9 +5,8 @@ from __future__ import annotations
 import pytest
 
 from materialise.rate_tables import RateTable, RateTableCache, load_table
-
-from ._rate_table_support import RateTableServer, rate_csv, rate_row
-from .conftest import FakeGraphReader
+from tests.materialise._rate_table_support import RateTableServer, rate_csv, rate_row
+from tests.materialise.conftest import FakeGraphReader
 
 _STAT_VAR = "Deflator_EconomicProduction_ConversionRecipeIMF"
 _CURRENT_PROVENANCE = "provenance/ONEConversionTablesIMF"
