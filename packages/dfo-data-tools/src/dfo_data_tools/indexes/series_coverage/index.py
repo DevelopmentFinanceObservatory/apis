@@ -1530,6 +1530,293 @@ class FilerReads:
         )
 
 
+def served_row_mask(
+    rows: pa.Table,
+    served: Iterable[tuple[str, str, str | None, str | None]],
+    *,
+    variable_codes: Mapping[str, int],
+    facet_codes: Mapping[str, int],
+) -> np.ndarray:
+    """Whether each of `rows` matches a `served` pattern. A pattern naming no role tests
+    one combined (variable, facet) code per row; a pattern naming a recipient, or a
+    recipient and a provider, also tests those rows' dcids."""
+    width = len(facet_codes) + 1
+    any_pair: list[int] = []
+    by_pair: set[tuple[int, str | None, str | None]] = set()
+    for variable, facet_id, recipient, donor in served:
+        variable_code = variable_codes.get(variable)
+        facet_code = facet_codes.get(facet_id)
+        if variable_code is None or facet_code is None:
+            continue
+        key = variable_code * width + facet_code
+        if recipient is None and donor is None:
+            any_pair.append(key)
+        else:
+            by_pair.add((key, recipient, donor))
+    rows = rows.combine_chunks()
+    keys = _codes(rows[VARIABLE_COLUMN]).astype(np.int64) * width + _codes(
+        rows[FACET_COLUMN]
+    ).astype(np.int64)
+    mask = np.isin(keys, np.array(any_pair, dtype=np.int64))
+    if by_pair:
+        recipients = _key_values(rows[RECIPIENT_COLUMN])
+        donors = _key_values(rows[DONOR_COLUMN])
+        for row, key in enumerate(keys.tolist()):
+            if mask[row]:
+                continue
+            mask[row] = any(
+                (key, recipient, donor) in by_pair
+                for recipient in (recipients[row], None)
+                for donor in (donors[row], None)
+            )
+    return mask
+
+
+def excluded_row_mask(
+    rows: pa.Table, excluded: Iterable[tuple[str, Role, str]], *, variable_codes: Mapping[str, int]
+) -> np.ndarray:
+    """Whether each of `rows` binds, for its variable, an `excluded` dcid on that role.
+    Each role's dictionary is tested once per variable naming it, into a table of
+    `(variable, dictionary entry)` hits that every row then reads in one lookup."""
+    by_role: dict[Role, dict[int, set[str]]] = {}
+    for variable, role, dcid in excluded:
+        if (code := variable_codes.get(variable)) is not None:
+            by_role.setdefault(role, {}).setdefault(code, set()).add(dcid)
+    mask = np.zeros(rows.num_rows, dtype=bool)
+    if not by_role or rows.num_rows == 0:
+        return mask
+    rows = rows.combine_chunks()
+    variables = _codes(rows[VARIABLE_COLUMN]).astype(np.int64)
+    for role, by_variable in by_role.items():
+        column = rows[_ROLE_COLUMNS[role]]
+        chunk = column.chunk(0) if column.num_chunks == 1 else None
+        if chunk is None or not pa.types.is_dictionary(chunk.type) or chunk.null_count:
+            for code, dcids in by_variable.items():
+                hit = (
+                    _key_is_in(column, dcids)
+                    .fill_null(pa.scalar(False))
+                    .to_numpy(zero_copy_only=False)
+                )
+                mask |= (variables == code) & hit
+            continue
+        encoded = cast("pa.DictionaryArray", chunk)
+        # Each excluded variable's row in `hits`, -1 for a variable excluding nothing here.
+        slot = np.full(max(int(variables.max()), *by_variable) + 1, -1, dtype=np.int64)
+        hits = np.zeros((len(by_variable), len(encoded.dictionary)), dtype=bool)
+        for i, (code, dcids) in enumerate(by_variable.items()):
+            slot[code] = i
+            hits[i] = pc.is_in(
+                encoded.dictionary, value_set=pa.array(sorted(dcids), pa.string())
+            ).to_numpy(zero_copy_only=False)
+        row_slots = slot[variables]
+        named = np.flatnonzero(row_slots >= 0)
+        entries = encoded.indices.to_numpy(zero_copy_only=False)
+        mask[named] |= hits[row_slots[named], entries[named]]
+    return mask
+
+
+def admitted_row_mask(rows: pa.Table, admits: Callable[[str, str], bool]) -> np.ndarray:
+    """Whether `admits` admits each of `rows`' variable and facet, asked once per
+    distinct pair."""
+    rows = rows.combine_chunks()
+    variable_column = cast("pa.DictionaryArray", rows[VARIABLE_COLUMN].chunk(0))
+    facet_column = cast("pa.DictionaryArray", rows[FACET_COLUMN].chunk(0))
+    width = len(facet_column.dictionary)
+    keys = _codes(rows[VARIABLE_COLUMN]).astype(np.int64) * width + _codes(rows[FACET_COLUMN])
+    pairs = np.unique(keys)
+    variables = _decode(variable_column.dictionary, pairs // width)
+    facets = _decode(facet_column.dictionary, pairs % width)
+    admitted = [
+        int(key)
+        for key, variable, facet in zip(pairs.tolist(), variables, facets, strict=True)
+        if admits(variable, facet)
+    ]
+    return np.isin(keys, np.array(admitted, dtype=np.int64))
+
+
+def to_build_year(masks: np.ndarray, *, horizon: YearHorizon, build_year: int | None) -> np.ndarray:
+    """`masks` without the years after `build_year`."""
+    return masks & _window_words(horizon, first_year=None, last_year=build_year)
+
+
+def year_count(rows: pa.Table, masks: np.ndarray, year: int, *, horizon: YearHorizon) -> YearCount:
+    """`rows`' observation group, and their distinct provider and recipient dcids, with an
+    observation in `year`, a year inside the horizon. `masks` is `rows`'
+    `(rows, mask_words)` year-mask matrix."""
+    active_rows = rows.filter(pa.array(_year_only_words(masks, year, horizon).any(axis=1)))
+    series = (
+        active_rows.select([VARIABLE_COLUMN, RECIPIENT_COLUMN, DONOR_COLUMN])
+        .group_by([VARIABLE_COLUMN, RECIPIENT_COLUMN, DONOR_COLUMN])
+        .aggregate([])
+        .num_rows
+    )
+    role_counts: dict[Role, int] = {}
+    for role, column in _ROLE_COLUMNS.items():
+        found = set(cast("list[str]", pc.unique(active_rows[column]).to_pylist()))
+        if count := len(found - {ABSENT_ENTITY}):
+            role_counts[role] = count
+    return YearCount(year=year, observations=series, series=series, role_counts=role_counts)
+
+
+def elected_count(
+    rows: pa.Table,
+    masks: np.ndarray,
+    elected: Mapping[str, int],
+    *,
+    horizon: YearHorizon,
+    build_year: int | None,
+    variable_codes: Mapping[str, int],
+) -> YearCount:
+    """The counts of the newest year a variable of `rows` heads under `latest`, over
+    the rows of the variables heading it. A variable heads its `elected` year or,
+    absent from `elected`, its latest year up to `build_year`, and no year when it
+    has none that early. With no variable heading a year, each heads its latest.
+    `rows` are grouped by variable and `masks` is their `(rows, mask_words)` year-mask
+    matrix."""
+    rows = rows.combine_chunks()
+    codes = _codes(rows[VARIABLE_COLUMN])
+    starts = np.flatnonzero(np.r_[True, codes[1:] != codes[:-1]])
+    held = np.bitwise_or.reduceat(masks, starts)
+    built = to_build_year(held, horizon=horizon, build_year=build_year)
+    heads = built.any(axis=1)
+    if not heads.any():
+        built, heads = held, np.ones(len(starts), dtype=bool)
+    years = np.full(len(starts), -1, dtype=np.int64)
+    years[heads] = _year_bounds(built[heads], horizon)[1]
+    for variable, year in elected.items():
+        years[codes[starts] == variable_codes.get(variable, -1)] = year
+    year = int(years.max())
+    serving = np.isin(codes, codes[starts][years == year])
+    return year_count(rows.filter(pa.array(serving)), masks[serving], year, horizon=horizon)
+
+
+def elected_over(masks: np.ndarray, *, horizon: YearHorizon, build_year: int | None) -> int | None:
+    """The year `elected_year` elects over the observation group of `(series, mask_words)` year
+    `masks`, among the three years ending at the newest one any has up to
+    `build_year`; None when none has a year that early."""
+    held = to_build_year(
+        np.bitwise_or.reduce(masks, axis=0), horizon=horizon, build_year=build_year
+    )
+    if not held.any():
+        return None
+    newest = int(_year_bounds(held[None, :], horizon)[1][0])
+    year = elected_year(
+        {
+            year: _series_holding(masks, year, horizon)
+            for year in range(newest, newest - _HEADLINE_YEARS, -1)
+        }
+    )
+    assert year is not None  # `newest` has an observation group
+    return year
+
+
+def seen_at(
+    rows: pa.Table, masks: np.ndarray, year: int, latest_read: LatestRead, *, horizon: YearHorizon
+) -> np.ndarray:
+    """Clear years from `year` onward in `masks` for groups the read found absent.
+
+    `masks` is the `(rows, mask_words)` matrix for `rows`. Use `latest_read`
+    to identify groups read successfully but absent from the served cross-section.
+    Keep the index's dates for unread groups.
+    """
+    rows = rows.combine_chunks()
+    series, inverse = _row_series(rows)
+    keys = _series_key_table(rows, series)
+    indexed = np.ones(keys.num_rows, dtype=bool)
+    missed = ~latest_read.holding(keys, indexed)[inverse]
+    if not missed.any():
+        return masks
+    seen = masks.copy()
+    seen[missed] &= _window_words(horizon, first_year=None, last_year=year - 1)
+    return seen
+
+
+def series_missing(
+    rows: pa.Table,
+    masks: np.ndarray,
+    *,
+    latest_read: LatestRead | None,
+    year: int,
+    horizon: YearHorizon,
+) -> MissingYear | None:
+    """`missing_year` over the observation group of `rows`, each a `(variable, recipient, donor)`
+    key across its facets, whose `(rows, mask_words)` year masks are
+    `masks`."""
+    rows = rows.combine_chunks()
+    series, inverse = _row_series(rows)
+    order = np.argsort(inverse, kind="stable")
+    starts = np.flatnonzero(np.r_[True, np.diff(inverse[order]) != 0])
+    merged = np.bitwise_or.reduceat(masks[order], starts, axis=0)
+    return missing_year(
+        _series_key_table(rows, series),
+        merged,
+        latest_read=latest_read,
+        year=year,
+        horizon=horizon,
+    )
+
+
+def keeping(
+    found: SeriesYears, kept_years: KeptYears, *, horizon: YearHorizon
+) -> SeriesYears | None:
+    """`found` with each observation group's years narrowed to `kept_years`, less the observation group left
+    with none. None when none is left."""
+    masks = found.masks.copy()
+    by_pair: dict[tuple[str, str], np.ndarray | None] = {}
+    for i, (_variable, recipient, donor) in enumerate(found.keys()):
+        pair = (recipient, donor)
+        if pair not in by_pair:
+            years = kept_years(recipient, donor)
+            by_pair[pair] = (
+                None
+                if years is None
+                else np.array(
+                    horizon.masks_from_years(
+                        y for y in years if horizon.epoch_year <= y <= horizon.max_year
+                    ),
+                    dtype=np.uint64,
+                )
+            )
+        if (mask := by_pair[pair]) is not None:
+            masks[i] &= mask
+    held = masks.any(axis=1)
+    if not held.any():
+        return None
+    return SeriesYears(
+        masks=masks[held],
+        key_rows=found.key_rows.filter(pa.array(held)),
+        variables=found.variables,
+    )
+
+
+def kept_facets(
+    rows: pa.Table, *, facet_metadata: Mapping[str, FacetMetadata]
+) -> dict[str, KeptFacets]:
+    """The facets each variable of one-chunk `rows` sits in (`KeptFacets`)."""
+    variable_column = cast("pa.DictionaryArray", rows[VARIABLE_COLUMN].chunk(0))
+    facet_column = cast("pa.DictionaryArray", rows[FACET_COLUMN].chunk(0))
+    width = len(facet_column.dictionary)
+    pairs = np.unique(
+        _codes(rows[VARIABLE_COLUMN]).astype(np.int64) * width + _codes(rows[FACET_COLUMN])
+    )
+    by_variable: dict[str, set[str]] = {}
+    for variable, facet in zip(
+        _decode(variable_column.dictionary, pairs // width),
+        _decode(facet_column.dictionary, pairs % width),
+        strict=True,
+    ):
+        by_variable.setdefault(variable, set()).add(facet)
+    result: dict[str, KeptFacets] = {}
+    for variable, facet_ids in by_variable.items():
+        metadata = [facet_metadata.get(f) for f in facet_ids]
+        groups = {
+            (m.provenance_id, m.measurement_method, m.unit) if m is not None else None
+            for m in metadata
+        }
+        result[variable] = KeptFacets(facet_ids=frozenset(facet_ids), groups=len(groups))
+    return result
+
+
 class CoverageIndex:
     def __init__(
         self,
@@ -1591,10 +1878,6 @@ class CoverageIndex:
         timestamp, or None for an index built without one. A `latest` read elects no later year
         (`elected_family_year`), since a later year would include projections."""
         return self._build_year
-
-    def _to_build_year(self, masks: np.ndarray) -> np.ndarray:
-        """`masks` without the years after `build_year`."""
-        return masks & _window_words(self._horizon, first_year=None, last_year=self._build_year)
 
     @property
     def horizon(self) -> YearHorizon:
@@ -1749,85 +2032,6 @@ class CoverageIndex:
         ):
             admitted.setdefault(facet_id, set()).add((donor, recipient))
         return {facet_id: frozenset(pairs) for facet_id, pairs in admitted.items()}
-
-    def _served_row_mask(
-        self, rows: pa.Table, served: Iterable[tuple[str, str, str | None, str | None]]
-    ) -> np.ndarray:
-        """Whether each of `rows` matches a `served` pattern. A pattern naming no role tests
-        one combined (variable, facet) code per row; a pattern naming a recipient, or a
-        recipient and a provider, also tests those rows' dcids."""
-        width = len(self._rows.facet_codes) + 1
-        any_pair: list[int] = []
-        by_pair: set[tuple[int, str | None, str | None]] = set()
-        for variable, facet_id, recipient, donor in served:
-            variable_code = self._rows.variable_codes.get(variable)
-            facet_code = self._rows.facet_codes.get(facet_id)
-            if variable_code is None or facet_code is None:
-                continue
-            key = variable_code * width + facet_code
-            if recipient is None and donor is None:
-                any_pair.append(key)
-            else:
-                by_pair.add((key, recipient, donor))
-        rows = rows.combine_chunks()
-        keys = _codes(rows[VARIABLE_COLUMN]).astype(np.int64) * width + _codes(
-            rows[FACET_COLUMN]
-        ).astype(np.int64)
-        mask = np.isin(keys, np.array(any_pair, dtype=np.int64))
-        if by_pair:
-            recipients = _key_values(rows[RECIPIENT_COLUMN])
-            donors = _key_values(rows[DONOR_COLUMN])
-            for row, key in enumerate(keys.tolist()):
-                if mask[row]:
-                    continue
-                mask[row] = any(
-                    (key, recipient, donor) in by_pair
-                    for recipient in (recipients[row], None)
-                    for donor in (donors[row], None)
-                )
-        return mask
-
-    def _excluded_row_mask(
-        self, rows: pa.Table, excluded: Iterable[tuple[str, Role, str]]
-    ) -> np.ndarray:
-        """Whether each of `rows` binds, for its variable, an `excluded` dcid on that role.
-        Each role's dictionary is tested once per variable naming it, into a table of
-        `(variable, dictionary entry)` hits that every row then reads in one lookup."""
-        by_role: dict[Role, dict[int, set[str]]] = {}
-        for variable, role, dcid in excluded:
-            if (code := self._rows.variable_codes.get(variable)) is not None:
-                by_role.setdefault(role, {}).setdefault(code, set()).add(dcid)
-        mask = np.zeros(rows.num_rows, dtype=bool)
-        if not by_role or rows.num_rows == 0:
-            return mask
-        rows = rows.combine_chunks()
-        variables = _codes(rows[VARIABLE_COLUMN]).astype(np.int64)
-        for role, by_variable in by_role.items():
-            column = rows[_ROLE_COLUMNS[role]]
-            chunk = column.chunk(0) if column.num_chunks == 1 else None
-            if chunk is None or not pa.types.is_dictionary(chunk.type) or chunk.null_count:
-                for code, dcids in by_variable.items():
-                    hit = (
-                        _key_is_in(column, dcids)
-                        .fill_null(pa.scalar(False))
-                        .to_numpy(zero_copy_only=False)
-                    )
-                    mask |= (variables == code) & hit
-                continue
-            encoded = cast("pa.DictionaryArray", chunk)
-            # Each excluded variable's row in `hits`, -1 for a variable excluding nothing here.
-            slot = np.full(max(int(variables.max()), *by_variable) + 1, -1, dtype=np.int64)
-            hits = np.zeros((len(by_variable), len(encoded.dictionary)), dtype=bool)
-            for i, (code, dcids) in enumerate(by_variable.items()):
-                slot[code] = i
-                hits[i] = pc.is_in(
-                    encoded.dictionary, value_set=pa.array(sorted(dcids), pa.string())
-                ).to_numpy(zero_copy_only=False)
-            row_slots = slot[variables]
-            named = np.flatnonzero(row_slots >= 0)
-            entries = encoded.indices.to_numpy(zero_copy_only=False)
-            mask[named] |= hits[row_slots[named], entries[named]]
-        return mask
 
     def _filtered(
         self,
@@ -2304,8 +2508,24 @@ class CoverageIndex:
         """
         rows = self._member_rows(variables=variables, bound=bound)
         if served is not None and rows.num_rows:
-            rows = rows.filter(pa.array(self._served_row_mask(rows, served)))
-        if rows.num_rows and (dropped := self._excluded_row_mask(rows, excluded)).any():
+            rows = rows.filter(
+                pa.array(
+                    served_row_mask(
+                        rows,
+                        served,
+                        variable_codes=self._rows.variable_codes,
+                        facet_codes=self._rows.facet_codes,
+                    )
+                )
+            )
+        if (
+            rows.num_rows
+            and (
+                dropped := excluded_row_mask(
+                    rows, excluded, variable_codes=self._rows.variable_codes
+                )
+            ).any()
+        ):
             rows = rows.filter(pa.array(~dropped))
         if rows.num_rows == 0:
             return None
@@ -2317,23 +2537,38 @@ class CoverageIndex:
         combined = np.bitwise_or.reduce(masks, axis=0) & window
         if not combined.any():
             return None
-        if elected is not None and (built := self._to_build_year(combined)).any():
+        if (
+            elected is not None
+            and (
+                built := to_build_year(combined, horizon=self._horizon, build_year=self._build_year)
+            ).any()
+        ):
             combined = built
         latest_year = int(_year_bounds(combined[None, :], self._horizon)[1][0])
         earliest = max(latest_year - _HEADLINE_YEARS + 1, self._horizon.epoch_year)
         recent_years = tuple(
-            self._year_count(rows, masks, year) for year in range(latest_year, earliest - 1, -1)
+            year_count(rows, masks, year, horizon=self._horizon)
+            for year in range(latest_year, earliest - 1, -1)
         )
         if elected is None:
             counted, missing = recent_years[0], None
         else:
             seen = (
-                self._seen_at(rows, masks, max(elected.values()), latest_read)
+                seen_at(rows, masks, max(elected.values()), latest_read, horizon=self._horizon)
                 if elected and latest_read is not None
                 else masks
             )
-            counted = self._elected_count(rows, seen, elected)
-            missing = self._series_missing(rows, masks, latest_read=latest_read, year=counted.year)
+            counted = elected_count(
+                rows,
+                seen,
+                elected,
+                horizon=self._horizon,
+                build_year=self._build_year,
+                variable_codes=self._rows.variable_codes,
+            )
+            missing = series_missing(
+                rows, masks, latest_read=latest_read, year=counted.year, horizon=self._horizon
+            )
         return Headline(
             year=counted.year,
             observations=counted.observations,
@@ -2341,50 +2576,6 @@ class CoverageIndex:
             role_counts=counted.role_counts,
             recent_years=recent_years,
             missing=missing,
-        )
-
-    def _seen_at(
-        self, rows: pa.Table, masks: np.ndarray, year: int, latest_read: LatestRead
-    ) -> np.ndarray:
-        """Clear years from `year` onward in `masks` for groups the read found absent.
-
-        `masks` is the `(rows, mask_words)` matrix for `rows`. Use `latest_read`
-        to identify groups read successfully but absent from the served cross-section.
-        Keep the index's dates for unread groups.
-        """
-        rows = rows.combine_chunks()
-        series, inverse = _row_series(rows)
-        keys = _series_key_table(rows, series)
-        indexed = np.ones(keys.num_rows, dtype=bool)
-        missed = ~latest_read.holding(keys, indexed)[inverse]
-        if not missed.any():
-            return masks
-        seen = masks.copy()
-        seen[missed] &= _window_words(self._horizon, first_year=None, last_year=year - 1)
-        return seen
-
-    def _series_missing(
-        self,
-        rows: pa.Table,
-        masks: np.ndarray,
-        *,
-        latest_read: LatestRead | None,
-        year: int,
-    ) -> MissingYear | None:
-        """`missing_year` over the observation group of `rows`, each a `(variable, recipient, donor)`
-        key across its facets, whose `(rows, mask_words)` year masks are
-        `masks`."""
-        rows = rows.combine_chunks()
-        series, inverse = _row_series(rows)
-        order = np.argsort(inverse, kind="stable")
-        starts = np.flatnonzero(np.r_[True, np.diff(inverse[order]) != 0])
-        merged = np.bitwise_or.reduceat(masks[order], starts, axis=0)
-        return missing_year(
-            _series_key_table(rows, series),
-            merged,
-            latest_read=latest_read,
-            year=year,
-            horizon=self._horizon,
         )
 
     def missing_at(
@@ -2442,49 +2633,6 @@ class CoverageIndex:
         indexed = _year_only_words(found.masks, year, self._horizon).any(axis=1)
         unread = indexed & ~_keys_in(found.key_rows, latest_read.read)
         return found.key_rows.filter(pa.array(unread))
-
-    def _elected_count(
-        self, rows: pa.Table, masks: np.ndarray, elected: Mapping[str, int]
-    ) -> YearCount:
-        """The counts of the newest year a variable of `rows` heads under `latest`, over
-        the rows of the variables heading it. A variable heads its `elected` year or,
-        absent from `elected`, its latest year up to `build_year`, and no year when it
-        has none that early. With no variable heading a year, each heads its latest.
-        `rows` are grouped by variable and `masks` is their `(rows, mask_words)` year-mask
-        matrix."""
-        rows = rows.combine_chunks()
-        codes = _codes(rows[VARIABLE_COLUMN])
-        starts = np.flatnonzero(np.r_[True, codes[1:] != codes[:-1]])
-        held = np.bitwise_or.reduceat(masks, starts)
-        built = self._to_build_year(held)
-        heads = built.any(axis=1)
-        if not heads.any():
-            built, heads = held, np.ones(len(starts), dtype=bool)
-        years = np.full(len(starts), -1, dtype=np.int64)
-        years[heads] = _year_bounds(built[heads], self._horizon)[1]
-        for variable, year in elected.items():
-            years[codes[starts] == self._rows.variable_codes.get(variable, -1)] = year
-        year = int(years.max())
-        serving = np.isin(codes, codes[starts][years == year])
-        return self._year_count(rows.filter(pa.array(serving)), masks[serving], year)
-
-    def _year_count(self, rows: pa.Table, masks: np.ndarray, year: int) -> YearCount:
-        """`rows`' observation group, and their distinct provider and recipient dcids, with an
-        observation in `year`, a year inside the horizon. `masks` is `rows`'
-        `(rows, mask_words)` year-mask matrix."""
-        active_rows = rows.filter(pa.array(self._year_only(masks, year).any(axis=1)))
-        series = (
-            active_rows.select([VARIABLE_COLUMN, RECIPIENT_COLUMN, DONOR_COLUMN])
-            .group_by([VARIABLE_COLUMN, RECIPIENT_COLUMN, DONOR_COLUMN])
-            .aggregate([])
-            .num_rows
-        )
-        role_counts: dict[Role, int] = {}
-        for role, column in _ROLE_COLUMNS.items():
-            found = set(cast("list[str]", pc.unique(active_rows[column]).to_pylist()))
-            if count := len(found - {ABSENT_ENTITY}):
-                role_counts[role] = count
-        return YearCount(year=year, observations=series, series=series, role_counts=role_counts)
 
     def _year_only(self, masks: np.ndarray, year: int) -> np.ndarray:
         """Each row of `(rows, mask_words)` year masks keeping only `year`'s bit: zero for
@@ -2545,27 +2693,10 @@ class CoverageIndex:
         if not pooled:
             return None
         masks = np.concatenate(pooled)
-        year = self._elected_over(masks)
+        year = elected_over(masks, horizon=self._horizon, build_year=self._build_year)
         if year is None:
             return None
         return FamilyLatest(year=year, series=_series_holding(masks, year, self._horizon))
-
-    def _elected_over(self, masks: np.ndarray) -> int | None:
-        """The year `elected_year` elects over the observation group of `(series, mask_words)` year
-        `masks`, among the three years ending at the newest one any has up to
-        `build_year`; None when none has a year that early."""
-        held = self._to_build_year(np.bitwise_or.reduce(masks, axis=0))
-        if not held.any():
-            return None
-        newest = int(_year_bounds(held[None, :], self._horizon)[1][0])
-        year = elected_year(
-            {
-                year: _series_holding(masks, year, self._horizon)
-                for year in range(newest, newest - _HEADLINE_YEARS, -1)
-            }
-        )
-        assert year is not None  # `newest` has an observation group
-        return year
 
     def series_by_year(
         self,
@@ -2775,9 +2906,9 @@ class CoverageIndex:
         found = SeriesYears(
             masks=masks,
             key_rows=filtered.select(list(_SERIES_COLUMNS)).take(firsts),
-            variables=self._kept_facets(filtered),
+            variables=kept_facets(filtered, facet_metadata=self._facet_metadata),
         )
-        return found if kept_years is None else self._keeping(found, kept_years)
+        return found if kept_years is None else keeping(found, kept_years, horizon=self._horizon)
 
     def _series_read(
         self,
@@ -2798,10 +2929,26 @@ class CoverageIndex:
             variables=variables, bound=bound, first_year=first_year, last_year=last_year
         )
         if admits is not None and filtered.num_rows:
-            filtered = filtered.filter(pa.array(self._admitted_row_mask(filtered, admits)))
+            filtered = filtered.filter(pa.array(admitted_row_mask(filtered, admits)))
         if served is not None and filtered.num_rows:
-            filtered = filtered.filter(pa.array(self._served_row_mask(filtered, served)))
-        if filtered.num_rows and (dropped := self._excluded_row_mask(filtered, excluded)).any():
+            filtered = filtered.filter(
+                pa.array(
+                    served_row_mask(
+                        filtered,
+                        served,
+                        variable_codes=self._rows.variable_codes,
+                        facet_codes=self._rows.facet_codes,
+                    )
+                )
+            )
+        if (
+            filtered.num_rows
+            and (
+                dropped := excluded_row_mask(
+                    filtered, excluded, variable_codes=self._rows.variable_codes
+                )
+            ).any()
+        ):
             filtered = filtered.filter(pa.array(~dropped))
         if filtered.num_rows == 0:
             return None
@@ -2822,81 +2969,6 @@ class CoverageIndex:
             masks=np.bitwise_or.reduceat(row_masks.take(order, axis=0), starts),
             firsts=order[starts],
         )
-
-    def _keeping(self, found: SeriesYears, kept_years: KeptYears) -> SeriesYears | None:
-        """`found` with each observation group's years narrowed to `kept_years`, less the observation group left
-        with none. None when none is left."""
-        masks = found.masks.copy()
-        by_pair: dict[tuple[str, str], np.ndarray | None] = {}
-        for i, (_variable, recipient, donor) in enumerate(found.keys()):
-            pair = (recipient, donor)
-            if pair not in by_pair:
-                years = kept_years(recipient, donor)
-                by_pair[pair] = (
-                    None
-                    if years is None
-                    else np.array(
-                        self._horizon.masks_from_years(
-                            y
-                            for y in years
-                            if self._horizon.epoch_year <= y <= self._horizon.max_year
-                        ),
-                        dtype=np.uint64,
-                    )
-                )
-            if (mask := by_pair[pair]) is not None:
-                masks[i] &= mask
-        held = masks.any(axis=1)
-        if not held.any():
-            return None
-        return SeriesYears(
-            masks=masks[held],
-            key_rows=found.key_rows.filter(pa.array(held)),
-            variables=found.variables,
-        )
-
-    def _kept_facets(self, rows: pa.Table) -> dict[str, KeptFacets]:
-        """The facets each variable of one-chunk `rows` sits in (`KeptFacets`)."""
-        variable_column = cast("pa.DictionaryArray", rows[VARIABLE_COLUMN].chunk(0))
-        facet_column = cast("pa.DictionaryArray", rows[FACET_COLUMN].chunk(0))
-        width = len(facet_column.dictionary)
-        pairs = np.unique(
-            _codes(rows[VARIABLE_COLUMN]).astype(np.int64) * width + _codes(rows[FACET_COLUMN])
-        )
-        by_variable: dict[str, set[str]] = {}
-        for variable, facet in zip(
-            _decode(variable_column.dictionary, pairs // width),
-            _decode(facet_column.dictionary, pairs % width),
-            strict=True,
-        ):
-            by_variable.setdefault(variable, set()).add(facet)
-        result: dict[str, KeptFacets] = {}
-        for variable, facet_ids in by_variable.items():
-            metadata = [self._facet_metadata.get(f) for f in facet_ids]
-            groups = {
-                (m.provenance_id, m.measurement_method, m.unit) if m is not None else None
-                for m in metadata
-            }
-            result[variable] = KeptFacets(facet_ids=frozenset(facet_ids), groups=len(groups))
-        return result
-
-    def _admitted_row_mask(self, rows: pa.Table, admits: Callable[[str, str], bool]) -> np.ndarray:
-        """Whether `admits` admits each of `rows`' variable and facet, asked once per
-        distinct pair."""
-        rows = rows.combine_chunks()
-        variable_column = cast("pa.DictionaryArray", rows[VARIABLE_COLUMN].chunk(0))
-        facet_column = cast("pa.DictionaryArray", rows[FACET_COLUMN].chunk(0))
-        width = len(facet_column.dictionary)
-        keys = _codes(rows[VARIABLE_COLUMN]).astype(np.int64) * width + _codes(rows[FACET_COLUMN])
-        pairs = np.unique(keys)
-        variables = _decode(variable_column.dictionary, pairs // width)
-        facets = _decode(facet_column.dictionary, pairs % width)
-        admitted = [
-            int(key)
-            for key, variable, facet in zip(pairs.tolist(), variables, facets, strict=True)
-            if admits(variable, facet)
-        ]
-        return np.isin(keys, np.array(admitted, dtype=np.int64))
 
     def served_extent(
         self,
