@@ -28,9 +28,9 @@ import numpy as np
 import pyarrow as pa
 import pyarrow.compute as pc
 
-from dfo_data_tools.datacommons.graph.client import parse_arcs
 from dfo_data_tools.datacommons.graph.errors import GraphCapExceededError, GraphReadError
 from dfo_data_tools.datacommons.graph.visible_arcs import mixer_target, visible_mask
+from dfo_data_tools.datacommons.graph.wire.arcs import parse_arcs
 from dfo_data_tools.datacommons.sdmx.errors import SdmxClientError, SdmxQueryError
 from dfo_data_tools.datacommons.sdmx.results import SdmxDataResult
 from dfo_data_tools.indexes.code_index.views.donor_classes import provenance_exclusions

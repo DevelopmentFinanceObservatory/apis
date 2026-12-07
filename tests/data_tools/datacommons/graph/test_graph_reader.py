@@ -13,23 +13,31 @@ import pytest
 
 import dfo_data_tools.datacommons.graph.client as graph_module
 from dfo_data_tools.datacommons.graph.client import (
-    UNRESOLVED_NODE,
-    ArcSubject,
-    ArcSubjectPage,
-    ArcTarget,
-    Facet,
     GraphClient,
     GraphOmittedDcidsError,
     NodeArcReads,
-    SubjectPage,
-    _arc_spec,
-    parse_arc_targets,
 )
 from dfo_data_tools.datacommons.graph.errors import (
     GraphCapExceededError,
     GraphDeadlineExceededError,
     GraphNotAdvancingError,
     GraphReadError,
+)
+from dfo_data_tools.datacommons.graph.wire.arc_spec import (
+    _arc_spec,
+)
+from dfo_data_tools.datacommons.graph.wire.arcs import (
+    parse_arc_targets,
+)
+from dfo_data_tools.datacommons.graph.wire.facets import (
+    Facet,
+)
+from dfo_data_tools.datacommons.graph.wire.records import (
+    UNRESOLVED_NODE,
+    ArcSubject,
+    ArcSubjectPage,
+    ArcTarget,
+    SubjectPage,
 )
 from tests.data_tools.datacommons.graph.conftest import read_fixture_text
 from tests.data_tools.datacommons.graph.lone_name_mixer import wire_nodes

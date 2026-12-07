@@ -93,7 +93,7 @@ from search.engine.shape import (
 from search.heading.measure_noun import denominator_noun
 
 if TYPE_CHECKING:
-    from dfo_data_tools.datacommons.graph.client import Facet
+    from dfo_data_tools.datacommons.graph.wire.facets import Facet
     from dfo_data_tools.indexes.code_index.model.types import StatVarRow
     from dfo_data_tools.indexes.code_index.views.ratio_twins import RatioTwins
     from dfo_data_tools.indexes.series_coverage.index import CoverageIndex

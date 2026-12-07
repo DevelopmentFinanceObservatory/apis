@@ -17,15 +17,19 @@ import pytest
 from pydantic import BaseModel
 
 import dfo_data_tools.indexes.entity_resolution.shared as shared_module
-from dfo_data_tools.datacommons.graph.client import (
-    DEFAULT_FACET_ARCS,
-    UNRESOLVED_NODE,
-    ArcTarget,
-    FacetDefaultPolicy,
+from dfo_data_tools.datacommons.graph.wire.arcs import (
     _dedup_wire_arcs,
+    parse_arcs,
+)
+from dfo_data_tools.datacommons.graph.wire.facets import (
+    DEFAULT_FACET_ARCS,
+    FacetDefaultPolicy,
     declared_facet_policies,
     declared_facet_policy,
-    parse_arcs,
+)
+from dfo_data_tools.datacommons.graph.wire.records import (
+    UNRESOLVED_NODE,
+    ArcTarget,
 )
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue, current_unit_hold
 from dfo_data_tools.indexes.code_index.model.shared import get_index

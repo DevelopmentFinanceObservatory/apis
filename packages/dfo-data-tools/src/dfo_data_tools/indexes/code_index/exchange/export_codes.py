@@ -43,7 +43,7 @@ from dfo_data_tools.indexes.code_index.tokens import Token, TokenLookup, singula
 from dfo_data_tools.platform.vocabulary.roles import RoleAxis
 
 if TYPE_CHECKING:
-    from dfo_data_tools.datacommons.graph.client import SubjectPage
+    from dfo_data_tools.datacommons.graph.wire.records import SubjectPage
 
 
 # Truncated code-system enumeration aborts. Partition reads use truncation as a split signal.
@@ -586,7 +586,7 @@ class ExportReader(Protocol):
 
 def _graph_label(dcid: str, arcs: Mapping[str, tuple[str, ...]]) -> str | None:
     """The node's label as `GraphClient.node_label` gives it (`dc_graph.label_or_self_name`)."""
-    from dfo_data_tools.datacommons.graph.client import label_or_self_name
+    from dfo_data_tools.datacommons.graph.wire.arcs import label_or_self_name
 
     return label_or_self_name(arcs.get("name", ()), dcid)
 

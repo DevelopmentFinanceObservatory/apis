@@ -11,8 +11,8 @@ from typing import Any
 
 import pytest
 
-from dfo_data_tools.datacommons.graph.client import NAME_ARC
 from dfo_data_tools.datacommons.graph.errors import GraphReadError
+from dfo_data_tools.datacommons.graph.wire.arc_spec import NAME_ARC
 from dfo_data_tools.indexes.origin_catalogue.build.arc_reads import (
     EMPTY_RESOLVER_INDEX,
     SUBJECT_ROLE_PROPERTY,

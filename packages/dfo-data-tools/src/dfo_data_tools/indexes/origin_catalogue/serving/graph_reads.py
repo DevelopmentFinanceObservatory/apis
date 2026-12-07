@@ -7,12 +7,16 @@ from datetime import UTC, date, datetime
 from enum import Enum
 from typing import Any, Final, Protocol
 
-from dfo_data_tools.datacommons.graph.client import (
-    UNRESOLVED_NODE,
-    Facet,
-    SubjectPage,
+from dfo_data_tools.datacommons.graph.wire.arcs import (
     label_or_self_name,
     parse_arcs,
+)
+from dfo_data_tools.datacommons.graph.wire.facets import (
+    Facet,
+)
+from dfo_data_tools.datacommons.graph.wire.records import (
+    UNRESOLVED_NODE,
+    SubjectPage,
 )
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue, note_unit_emptied
 from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import Catalogue

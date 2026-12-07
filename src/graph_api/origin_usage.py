@@ -50,7 +50,7 @@ from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field, replace
 from typing import Literal, NamedTuple
 
-from dfo_data_tools.datacommons.graph.client import display_name
+from dfo_data_tools.datacommons.graph.wire.arcs import display_name
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
 from dfo_data_tools.indexes.code_index.model.types import StatVarRow
 from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import CatalogueSnapshot, entry_ref

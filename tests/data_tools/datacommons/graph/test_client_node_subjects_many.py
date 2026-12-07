@@ -4,10 +4,12 @@ import pytest
 
 import dfo_data_tools.datacommons.graph.client as client_module
 from dfo_data_tools.datacommons.graph.client import (
-    ArcSubject,
     ArcWalks,
     GraphClient,
     GraphTransport,
+)
+from dfo_data_tools.datacommons.graph.wire.records import (
+    ArcSubject,
 )
 
 

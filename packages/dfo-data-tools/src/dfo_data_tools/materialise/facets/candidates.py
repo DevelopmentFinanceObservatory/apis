@@ -12,8 +12,8 @@ from typing import TYPE_CHECKING, Literal, Protocol, final
 
 from dfo_spec_kit.units import Money, UnpricedMoney, parse_unit
 
-from dfo_data_tools.datacommons.graph.client import earliest_date as _earliest
-from dfo_data_tools.datacommons.graph.client import latest_date as _latest
+from dfo_data_tools.datacommons.graph.wire.facets import earliest_date as _earliest
+from dfo_data_tools.datacommons.graph.wire.facets import latest_date as _latest
 from dfo_data_tools.datacommons.sdmx.query import Among, ContainedIn, EntityFilter
 from dfo_data_tools.indexes.binding.catalogue import (
     UnUnserved,

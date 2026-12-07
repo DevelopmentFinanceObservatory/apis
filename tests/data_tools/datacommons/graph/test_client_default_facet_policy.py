@@ -10,8 +10,9 @@ import logging
 
 import pytest
 
-from dfo_data_tools.datacommons.graph import client as client_module
-from dfo_data_tools.datacommons.graph.client import FacetDefaultPolicy, GraphClient, GraphTransport
+from dfo_data_tools.datacommons.graph.client import GraphClient, GraphTransport
+from dfo_data_tools.datacommons.graph.wire import facets
+from dfo_data_tools.datacommons.graph.wire.facets import FacetDefaultPolicy
 from dfo_data_tools.platform.runtime.lru_memo import LruMemo
 
 _STAT_VAR = "Amount_FinancialObligation_Commitment_ClimateChange_Nominal"
@@ -94,10 +95,10 @@ def test_repeat_reads_share_the_arcs_cache(monkeypatch) -> None:
 def test_two_declared_methods_declare_nothing_and_log_an_error_once(monkeypatch, caplog) -> None:
     """Two defaults decide nothing, so the read returns no policy, leaving the axis to the
     deployment ranking, and logs the StatVar once however often it is read."""
-    monkeypatch.setattr(client_module, "_CONFLICTING_DECLARATIONS_LOGGED", LruMemo(16))
+    monkeypatch.setattr(facets, "_CONFLICTING_DECLARATIONS_LOGGED", LruMemo(16))
     client = _client(monkeypatch, _method_arc(_ONE_WEIGHTING, "OECDClimateFinanceFullValue"), [])
 
-    with caplog.at_level(logging.ERROR, logger="dfo_data_tools.datacommons.graph.client"):
+    with caplog.at_level(logging.ERROR, logger="dfo_data_tools.datacommons.graph.wire.facets"):
         policy = client.default_facet_policy(stat_var=_STAT_VAR, axis="measurementMethod")
         client.default_facet_policy(stat_var=_STAT_VAR, axis="measurementMethod")
 

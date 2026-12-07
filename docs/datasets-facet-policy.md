@@ -386,7 +386,7 @@ Each member determines the cadence of every facet id it has
 only when every facet for that member at every place, as the graph
 reports it before any merge, dates by bare years: every date of a complete
 date list, or its first and last dates when the read does not list any complete set
-(`dfo_data_tools.datacommons.graph.client.Facet.reads_annual`). Merging facets of one id, across
+(`dfo_data_tools.datacommons.graph.wire.facets.Facet.reads_annual`). Merging facets of one id, across
 places or blocks of one read, keeps that evidence only when every merged
 facet has it, and never judges the widened bounds. Otherwise, each id has a
 separate cadence. So one `series` split across a `P1Y`

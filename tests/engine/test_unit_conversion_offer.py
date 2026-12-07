@@ -12,7 +12,7 @@ from typing import ClassVar
 import pyarrow as pa
 import pytest
 
-from dfo_data_tools.datacommons.graph.client import SubjectPage
+from dfo_data_tools.datacommons.graph.wire.records import SubjectPage
 from dfo_data_tools.indexes.code_index.model.composites import DECLARED_COMPOSITES
 from dfo_data_tools.indexes.code_index.model.declarations import CRS_INCLUSIVE
 from dfo_data_tools.materialise.conversion.convert import require_conversion_coverage

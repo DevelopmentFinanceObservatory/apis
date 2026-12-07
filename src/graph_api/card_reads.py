@@ -53,7 +53,7 @@ from concurrent.futures import Executor, ThreadPoolExecutor
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from dfo_data_tools.datacommons.graph.client import display_name
+from dfo_data_tools.datacommons.graph.wire.arcs import display_name
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
 from dfo_data_tools.indexes.binding.release import served_content_key
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex

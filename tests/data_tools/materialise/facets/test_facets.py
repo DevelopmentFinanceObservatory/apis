@@ -14,7 +14,7 @@ from typing import Literal
 
 import pytest
 
-from dfo_data_tools.datacommons.graph.client import (
+from dfo_data_tools.datacommons.graph.wire.facets import (
     _build_facet,
     _parse_ordered_facets,
     earliest_date,

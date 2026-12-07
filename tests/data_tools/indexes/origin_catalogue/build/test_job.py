@@ -17,12 +17,14 @@ from typing import Any, cast
 import pytest
 
 from dfo_data_tools.datacommons.graph.client import (
-    UNRESOLVED_NODE,
     GraphClient,
-    SubjectPage,
 )
 from dfo_data_tools.datacommons.graph.errors import (
     GraphReadError,
+)
+from dfo_data_tools.datacommons.graph.wire.records import (
+    UNRESOLVED_NODE,
+    SubjectPage,
 )
 from dfo_data_tools.indexes.origin_catalogue.build import job as catalogue_job
 from dfo_data_tools.indexes.origin_catalogue.build import job_identity, job_stages

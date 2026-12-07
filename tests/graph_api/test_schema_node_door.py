@@ -11,13 +11,15 @@ import httpx
 import pytest
 
 from dfo_data_tools.datacommons.graph.client import (
-    ArcTarget,
     GraphClient,
 )
 from dfo_data_tools.datacommons.graph.errors import (
     GraphCapExceededError,
     GraphNotAdvancingError,
     GraphReadError,
+)
+from dfo_data_tools.datacommons.graph.wire.records import (
+    ArcTarget,
 )
 from dfo_data_tools.indexes.origin_catalogue.serving.graph_reads import UnGeneration
 from dfo_data_tools.materialise.reads.graph import GraphDeadlineExceededError

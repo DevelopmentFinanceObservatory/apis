@@ -35,7 +35,7 @@ from dataclasses import dataclass, field
 
 from pydantic import ConfigDict, Field
 
-from dfo_data_tools.datacommons.graph.client import display_name
+from dfo_data_tools.datacommons.graph.wire.arcs import display_name
 from dfo_data_tools.description.words.world_bank import WORLD_BANK_NAMESPACE, world_bank_definition
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import MeasureIndex, label_for_pairs

@@ -67,7 +67,7 @@ from typing import Final, Literal, cast
 
 import pyarrow as pa
 
-from dfo_data_tools.datacommons.graph.client import display_name
+from dfo_data_tools.datacommons.graph.wire.arcs import display_name
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import (
     CatalogueSnapshot,

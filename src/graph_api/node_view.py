@@ -83,16 +83,18 @@ from concurrent.futures import Executor, Future
 from dataclasses import dataclass, field
 from typing import Final, Protocol
 
-from dfo_data_tools.datacommons.graph.client import (
+from dfo_data_tools.datacommons.graph.errors import (
+    GraphCapExceededError,
+    GraphReadError,
+)
+from dfo_data_tools.datacommons.graph.wire.arcs import (
+    display_name,
+)
+from dfo_data_tools.datacommons.graph.wire.records import (
     UNRESOLVED_NODE,
     ArcTarget,
     InArcs,
     InArcSubject,
-    display_name,
-)
-from dfo_data_tools.datacommons.graph.errors import (
-    GraphCapExceededError,
-    GraphReadError,
 )
 from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import Catalogue
 from dfo_data_tools.platform.runtime.executor import submit_with_context

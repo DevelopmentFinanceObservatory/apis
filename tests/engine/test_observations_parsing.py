@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from dfo_data_tools.datacommons.graph.client import _parse_ordered_facets
+from dfo_data_tools.datacommons.graph.wire.facets import _parse_ordered_facets
 from search.engine.region import _observation_entities
 from search.engine.shape import ShapeDraft
 

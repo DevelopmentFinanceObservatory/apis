@@ -10,14 +10,16 @@ from collections.abc import Callable
 
 import pytest
 
-from dfo_data_tools.datacommons.graph.client import (
+from dfo_data_tools.datacommons.graph.errors import (
+    GraphReadError,
+)
+from dfo_data_tools.datacommons.graph.wire.arcs import (
+    parse_arc_targets,
+)
+from dfo_data_tools.datacommons.graph.wire.records import (
     UNRESOLVED_NODE,
     ArcSubject,
     ArcTarget,
-    parse_arc_targets,
-)
-from dfo_data_tools.datacommons.graph.errors import (
-    GraphReadError,
 )
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.origin_catalogue.tables.origins import BASE, UN_SYSTEM

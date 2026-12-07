@@ -258,8 +258,8 @@ from dfo_data_tools.assembler.core.ports import (
 )
 from dfo_data_tools.assembler.intents.bind import role_columns, series_label
 from dfo_data_tools.assembler.mint.provenance import warned_provenance_refs, warned_refs
-from dfo_data_tools.datacommons.graph.client import label_or_self_name
 from dfo_data_tools.datacommons.graph.read_tally import tallying_reads
+from dfo_data_tools.datacommons.graph.wire.arcs import label_or_self_name
 from dfo_data_tools.description.records.facts import ComposedVariable, DescriptionRecord
 from dfo_data_tools.description.records.steps import Step
 from dfo_data_tools.description.text.citation import figures_processed

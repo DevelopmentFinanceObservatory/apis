@@ -48,8 +48,9 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Final, Protocol, TypedDict
 
-from dfo_data_tools.datacommons.graph.client import GraphClient, SubjectPage
+from dfo_data_tools.datacommons.graph.client import GraphClient
 from dfo_data_tools.datacommons.graph.errors import GraphCapExceededError, GraphReadError
+from dfo_data_tools.datacommons.graph.wire.records import SubjectPage
 from dfo_data_tools.indexes.origin_catalogue.serving import graph_options as origin_graph
 from dfo_data_tools.materialise.vocabulary.errors import UpstreamResponseError
 from dfo_data_tools.release import format as format_module

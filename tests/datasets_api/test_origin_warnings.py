@@ -28,13 +28,13 @@ from datasets_api.origin import (
     withheld_warnings,
 )
 from datasets_api.warnings import DATASETS_WARNING_CATALOGUE
-from dfo_data_tools.datacommons.graph.client import (
-    Facet,
-)
 from dfo_data_tools.datacommons.graph.errors import (
     GraphCapExceededError,
     GraphDeadlineExceededError,
     GraphReadError,
+)
+from dfo_data_tools.datacommons.graph.wire.facets import (
+    Facet,
 )
 from dfo_data_tools.datacommons.sdmx.client import (
     SdmxClient,

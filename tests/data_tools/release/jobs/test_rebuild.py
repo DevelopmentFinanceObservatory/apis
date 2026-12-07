@@ -11,8 +11,8 @@ from pathlib import Path
 
 import pytest
 
-from dfo_data_tools.datacommons.graph.client import SubjectPage
 from dfo_data_tools.datacommons.graph.errors import GraphReadError
+from dfo_data_tools.datacommons.graph.wire.records import SubjectPage
 from dfo_data_tools.release.format import (
     DFO,
     FORMAT,

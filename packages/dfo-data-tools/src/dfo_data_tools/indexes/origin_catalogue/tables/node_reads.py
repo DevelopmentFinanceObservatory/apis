@@ -38,12 +38,16 @@ from dataclasses import dataclass, field
 from typing import Final, Literal, Protocol
 
 from dfo_data_tools.datacommons.graph.client import (
-    NAME_ARC,
     FrontDoorRefused,
-    label_or_self_name,
 )
 from dfo_data_tools.datacommons.graph.errors import (
     GraphReadError,
+)
+from dfo_data_tools.datacommons.graph.wire.arc_spec import (
+    NAME_ARC,
+)
+from dfo_data_tools.datacommons.graph.wire.arcs import (
+    label_or_self_name,
 )
 
 READ_CONCURRENCY: Final[int] = 4

@@ -49,13 +49,13 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import asdict, dataclass, field
 from typing import Final, Protocol
 
-from dfo_data_tools.datacommons.graph.client import (
-    SubjectPage,
-)
 from dfo_data_tools.datacommons.graph.errors import (
     GraphCapExceededError,
     GraphDeadlineExceededError,
     GraphReadError,
+)
+from dfo_data_tools.datacommons.graph.wire.records import (
+    SubjectPage,
 )
 from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import (
     BaseTables,

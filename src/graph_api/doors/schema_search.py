@@ -67,7 +67,8 @@ from fastapi import APIRouter, Query, Request
 from fastapi.responses import JSONResponse
 from pydantic import StringConstraints
 
-from dfo_data_tools.datacommons.graph.client import ArcTarget, display_name
+from dfo_data_tools.datacommons.graph.wire.arcs import display_name
+from dfo_data_tools.datacommons.graph.wire.records import ArcTarget
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
 from dfo_data_tools.indexes.binding.release import served_content_key
 from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import Catalogue

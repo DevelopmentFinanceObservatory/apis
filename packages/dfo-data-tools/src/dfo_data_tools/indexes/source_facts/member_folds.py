@@ -69,7 +69,7 @@ from dfo_data_tools.indexes.source_facts.partial_period import start_of
 _log = logging.getLogger(__name__)
 
 if TYPE_CHECKING:
-    from dfo_data_tools.datacommons.graph.client import FacetDefaultPolicy
+    from dfo_data_tools.datacommons.graph.wire.facets import FacetDefaultPolicy
     from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 
 __all__ = [

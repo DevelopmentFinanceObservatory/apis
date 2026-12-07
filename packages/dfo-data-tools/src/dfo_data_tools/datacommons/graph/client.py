@@ -21,12 +21,11 @@ import contextvars
 import json
 import logging
 import re
-import sys
 import threading
 import time
-from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, as_completed, wait
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from functools import partial
 from time import perf_counter
 from types import MappingProxyType
@@ -51,7 +50,40 @@ from dfo_data_tools.datacommons.graph.read_tally import (
     note_sent,
     note_unread,
 )
-from dfo_data_tools.datacommons.graph.visible_arcs import dfo_visible
+from dfo_data_tools.datacommons.graph.wire.arc_spec import (
+    _arc_spec,
+    _reverse_arc_spec,
+    reject_unsafe_filter_token,
+    reject_unsafe_property_token,
+)
+from dfo_data_tools.datacommons.graph.wire.arcs import (
+    _ArcSubjectFold,
+    _dedup_wire_arcs,
+    _InArcFold,
+    _merge_node_arcs_page,
+    _pick_arc_values,
+    _pick_types,
+    label_or_self_name,
+    parse_arc_targets,
+    parse_arcs,
+)
+from dfo_data_tools.datacommons.graph.wire.facets import (
+    DEFAULT_FACET_ARCS,
+    Facet,
+    FacetDefaultPolicy,
+    _parse_ordered_facets,
+    declared_facet_policies,
+    declared_facet_policy,
+)
+from dfo_data_tools.datacommons.graph.wire.records import (
+    UNRESOLVED_NODE,
+    ArcSubject,
+    ArcSubjectPage,
+    ArcTarget,
+    InArcs,
+    SubjectPage,
+    SubjectsCoverageFlag,
+)
 from dfo_data_tools.platform.cloud_run_auth import cloud_run_auth
 from dfo_data_tools.platform.generation.protocol import (
     GenerationProvider,
@@ -64,7 +96,6 @@ from dfo_data_tools.platform.generation.stamp import (
     ttu_from_stamp_key,
 )
 from dfo_data_tools.platform.runtime.executor import submit_with_context
-from dfo_data_tools.platform.runtime.lru_memo import LruMemo
 from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
 from dfo_data_tools.platform.single_flight_cache import SingleFlightCache, WaitTimeout
 from dfo_data_tools.platform.telemetry.timings import count
@@ -80,8 +111,6 @@ _SENT_AT = "dfo_sent_at"
 _TALLIED = "dfo_read_tally"
 NODE_PATH: Final[str] = "/v2/node"
 
-NAME_ARC: Final[str] = "->[name]"
-"""The property spec that reads a node's `name` arc alone, as `_arc_spec` writes it."""
 _OBSERVATION_PATH = "/v2/observation"
 _RESOLVE_PATH = "/v2/resolve"
 _DEADLINE_EXCEEDED_DETAIL = "the graph read exceeded its absolute caller deadline"
@@ -92,32 +121,7 @@ _OBS_PROPERTIES_FOLLOWER_TIMEOUT_DETAIL = (
     "on the shared read"
 )
 
-_UNSAFE_FILTER_CHARS = frozenset(",:{}<>")
-# Bracket-list arc specs reserve `[` and `]` as delimiters.
-_UNSAFE_PROPERTY_CHARS = _UNSAFE_FILTER_CHARS | frozenset("[]")
-
-UNRESOLVED_NODE: Final[str] = "\x00unresolved-node"
-"""Marker for an arc entry with neither `dcid` nor `value`. The leading NUL distinguishes it from
-real DCIDs and literal arc values.
-"""
-
 _NAME_PROPERTIES: Final[tuple[str, str]] = ("name", "alternateName")
-
-DEFAULT_FACET_ARCS: Final[Mapping[str, str]] = MappingProxyType(
-    {"measurementMethod": "defaultMeasurementMethod"}
-)
-"""The StatVar arc that declares each facet axis's default (`declared_facet_policy`). An axis
-absent here has no graph-declared default."""
-
-_GRAPH_DECLARED_POLICY_VERSION: Final[str] = "1"
-"""`FacetDefaultPolicy.policy_version` of every arc-declared default."""
-
-_GRAPH_DECLARED_SELECTION_REASON: Final[str] = "graph_declared"
-"""`FacetDefaultPolicy.selection_reason` of every arc-declared default."""
-
-_CONFLICTING_DECLARATIONS_LOGGED: Final[LruMemo[tuple[str, str], bool]] = LruMemo(4_096)
-"""The `(stat_var, arc)` pairs `declared_facet_policy` has logged as declaring several values,
-the most recent kept, so each logs once per process however often it is read."""
 
 CURRENCY_UNIT_OF_MEASURE_ISO_CODES: Final[Mapping[str, str]] = MappingProxyType(
     {"USDollar": "USD", "Euro": "EUR", "CanadianDollar": "CAD", "IndianRupee": "INR"}
@@ -143,10 +147,6 @@ _NODE_SUBJECTS_MAX_PAGES = 200
 _NODE_SUBJECTS_STUCK_PAGE_LIMIT: Final[int] = 3
 _NODE_SUBJECTS_MANY_MAX_PAGES = 200
 _ENUM_MEMBERS_TYPEOF_MAX_PAGES = 200
-
-SubjectsCoverageFlag = Literal["complete", "capped", "budget_exhausted"]
-"""Per-lead end state from `node_subjects_many`: complete, capped, or stopped by the page budget.
-"""
 
 # Fixed backoffs make waits deterministic. Index 0 is the first retry.
 _RETRY_BACKOFF_SECONDS: Final[tuple[float, ...]] = (0.5, 2.0)
@@ -235,98 +235,6 @@ def declared_role_refresh_deadline(deadline: float | None):
         _declared_role_refresh_deadline.reset(token)
 
 
-@dataclass(frozen=True)
-class Facet:
-    """One facet for a `(stat_var, entity)` pair. Reads by this client report `obs_count` as the
-    mixer's `obsCount`, or 0 when it is absent.
-
-    `dates` and `values` are index-aligned and have one entry per dated observation. Both are
-    empty unless the read selected dates. `dates_complete` is `False` only when a dated read
-    returned fewer dated observations than `obs_count`.
-
-    `reads_annual` is whether the facet's dates are evidence that it is annual. A facet as
-    read judges its dates (`_reads_annual`). Merging facets of one id
-    (`_merge_facets_by_id`, `dfo_data_tools.materialise.facets.candidates.merge_facets`) stores the AND of the merged
-    facets' evidence in `annual_evidence`, never a judgement of the widened bounds, so one
-    place dated by month keeps the merged facet from reading as annual. A coverage facet
-    states no evidence, so a merge reads the other facets' alone. `annual_evidence` is
-    `None` on a facet no merge built, and on a merge of coverage facets alone
-    (`dfo_data_tools.materialise.facets.candidates.merge_facets`).
-
-    `first_series_end` is the earliest of the observation groups' end dates.
-    A merge across places or statistical variables retains the earliest of
-    the input facets' group ends (`dfo_data_tools.materialise.facets.candidates.merge_facets`). A coverage
-    facet uses the earliest group end in its rows. The field is `None` when
-    every group ends at `latest_date`, including a facet for a single group
-    (`earliest_series_end`).
-
-    `dataset_id` is the id of the declared dataset the facet's provenance is a member of
-    (`dfo_data_tools.indexes.code_index.model.query.CodeIndex.dataset_of`), set where a mint reads the facet
-    (`dfo_data_tools.materialise.facets.candidates.read_as_datasets`), and the value the facet continues the
-    provenance axis (`dfo_data_tools.materialise.facets.facets.facet_axis_value`). `None` on a facet as read, and
-    on a plain table's, whose provenance is its dataset.
-    """
-
-    obs_count: int
-    earliest_date: str | None
-    latest_date: str | None
-    facet_id: str | None = None
-    provenance_id: str | None = None
-    measurement_method: str | None = None
-    unit: str | None = None
-    scaling_factor: str | None = None
-    observation_period: str | None = None
-    dates: tuple[str, ...] = ()
-    values: tuple[float | None, ...] = ()
-    dates_complete: bool = True
-    # True when the dates are coverage's years rather than the graph's dates: they are bare
-    # years whatever the facet's cadence (`dfo_data_tools.materialise.facets.candidates._facet_from_coverage_candidate`,
-    # `search.engine.retrieval.role_scope.facet_from_coverage`).
-    dates_coarsened: bool = False
-    annual_evidence: bool | None = None
-    first_series_end: str | None = None
-    dataset_id: str | None = None
-
-    @property
-    def earliest_series_end(self) -> str | None:
-        """The latest date of the indicator that ends first (`first_series_end`), or
-        `latest_date` on a facet of one indicator."""
-        return self.first_series_end if self.first_series_end is not None else self.latest_date
-
-    @property
-    def reads_annual(self) -> bool:
-        """The merged evidence, or this facet's dates' (`_reads_annual`)."""
-        return self.annual_evidence if self.annual_evidence is not None else _reads_annual(self)
-
-
-def _reads_annual(facet: Facet) -> bool:
-    """Whether `facet`'s dates are evidence that it is annual. With a complete date list
-    (`dates_complete`), every listed date and each known bound must be a bare year, so a
-    month inside bare-year bounds is caught. Without one, both bounds, as the graph reports
-    them, must be bare years. A coverage facet's years are coverage's whatever its cadence
-    (`dates_coarsened`), so they are no evidence."""
-    if facet.dates_coarsened:
-        return False
-    bounds = tuple(date for date in (facet.earliest_date, facet.latest_date) if date is not None)
-    if facet.dates and facet.dates_complete:
-        dates = (*bounds, *facet.dates)
-    elif len(bounds) == 2:
-        dates = bounds
-    else:
-        return False
-    return all(len(date) == 4 and date.isdigit() for date in dates)
-
-
-@dataclass(frozen=True)
-class FacetDefaultPolicy:
-    """Declared default-facet policy and resolved value for one axis."""
-
-    resolved_ref: str
-    policy_node: str
-    policy_version: str
-    selection_reason: str
-
-
 def _count_request(request: httpx.Request) -> None:
     """Count each request this client sends, retries included, on the calling door's timings
     as `graph_requests` and on the bound read tally (`read_tally`), and note when it was sent
@@ -363,96 +271,6 @@ def _log_response(response: httpx.Response) -> None:
             response.status_code,
             elapsed_ms,
         )
-
-
-@dataclass(frozen=True)
-class ProvenanceRefresh:
-    """A provenance's `lastDataRefreshDate`, `None` if the node or the arc is absent.
-
-    `declared_dataset` marks a declared dataset's id with member provenances, whose
-    `members_revision` is a digest of its sorted member provenances, each with its date,
-    so a member's move or a change of membership changes it even if the newest date stays the same.
-    The revision is `None` when a member's date is unknown, as a refresh date is, and for a
-    plain table, whose date is its revision. `member_set` is a digest of the member
-    provenances alone, known whatever their dates, and `None` for a plain table."""
-
-    last_data_refresh_date: str | None
-    members_revision: str | None = None
-    member_set: str | None = None
-    declared_dataset: bool = False
-
-
-@dataclass(frozen=True)
-class ArcTarget:
-    """One target of a node's arc as `/v2/node` answers it: its dcid, or a literal's `value`,
-    and for a node target the `name` and `types` the answer includes beside the dcid. A target
-    with several names includes the first of them, sorted, where `display_name` takes the
-    greatest. `provenances` has the distinct `provenanceId`s of every entry declaring the
-    target, sorted, `()` where no entry includes one. `literal` is true when the target is a
-    literal `value` and false when it is a node `dcid`."""
-
-    value: str
-    name: str | None = None
-    types: tuple[str, ...] = ()
-    provenances: tuple[str, ...] = ()
-    literal: bool = False
-
-
-@dataclass(frozen=True)
-class SubjectPage:
-    """One `node_subjects` page. `truncated` means `node_subjects` found a `(max_results + 1)`th
-    distinct subject. Stuck cursors raise `GraphNotAdvancingError`.
-    """
-
-    dcids: tuple[str, ...]
-    truncated: bool
-
-
-@dataclass(frozen=True)
-class ArcSubject:
-    """One subject of a reverse arc as `/v2/node` answers it: its `dcid`, `names`, the distinct
-    names over every entry for the subject, sorted, and `provenances`, the distinct
-    `provenanceId`s over every entry for the subject, sorted. `names` and `provenances` are `()` where no entry includes one. Each
-    provenance can name a subject its way, so `display_name` over `names` gives one name
-    whatever order the entries arrive in.
-    """
-
-    dcid: str
-    names: tuple[str, ...]
-    provenances: tuple[str, ...]
-
-
-@dataclass(frozen=True)
-class ArcSubjectPage:
-    """One `node_arc_subjects` page, capped and truncated as `SubjectPage` is."""
-
-    subjects: tuple[ArcSubject, ...]
-    truncated: bool
-
-
-@dataclass(frozen=True)
-class InArcSubject:
-    """One subject of a bracket in-arc read: its `dcid`, the `property` it points through, its
-    `name` (`display_name` over the names its entries include, `None` for none), its `types`
-    (distinct, in first-occurrence order) and `provenances` (distinct, sorted). A subject
-    reached through two properties is two `InArcSubject`s."""
-
-    dcid: str
-    property: str
-    name: str | None
-    types: tuple[str, ...]
-    provenances: tuple[str, ...]
-
-
-@dataclass(frozen=True)
-class InArcs:
-    """What `node_in_arcs` read for one node: `subjects` grouped by property in the order the
-    caller named the properties, each property's subjects in first-occurrence order, and
-    `capped`, the properties whose listing stopped at `max_results` with more subjects behind
-    it. A node with no in-arcs has `subjects=()` and `capped=frozenset()`."""
-
-    subjects: tuple[InArcSubject, ...]
-    capped: frozenset[str]
 
 
 @dataclass
@@ -3757,261 +3575,6 @@ class GraphClient:
             self._walks.clear_caches()
 
 
-def _pick_arc_values[T](
-    node_data: dict,
-    *,
-    arc_name: str,
-    field: str,
-    pick: Callable[[list[str], str], T | None],
-    dcid: str,
-) -> T | None:
-    """`pick` over the non-empty `field` values of `node_data`'s `arc_name` arc nodes, a
-    `/v2/node` entry that `_checked_node_page` has checked."""
-    arcs = node_data.get("arcs", {})
-    values = [n.get(field) for n in arcs.get(arc_name, {}).get("nodes", []) if n.get(field)]
-    return pick(values, dcid)
-
-
-def _pick_types(values: list[str], dcid: str) -> tuple[str, ...] | None:
-    """The distinct non-empty `values` in first-occurrence order, `None` for none."""
-    return tuple(dict.fromkeys(value for value in values if value)) or None
-
-
-def _arc_entries(arcs: dict, prop: str) -> list[dict]:
-    """Return the wire entries of `prop` that `dfo_visible` keeps. Both forward-arc parsers read
-    through it."""
-    return [e for e in arcs.get(prop, {}).get("nodes", []) if dfo_visible(prop, e.get("dcid"))]
-
-
-def _dedup_wire_arcs(arcs: dict) -> dict:
-    """Keep the first arc node for each `dcid` or `value`, preserving order. Keep one unresolved
-    entry per property, keyed by `None`. Entries are read through `_arc_entries`.
-    """
-    deduped: dict = {}
-    for prop in arcs:
-        seen: set[str | None] = set()
-        kept = []
-        for entry in _arc_entries(arcs, prop):
-            key = entry.get("dcid") or entry.get("value")
-            if key in seen:
-                continue
-            seen.add(key)
-            kept.append(entry)
-        deduped[prop] = {"nodes": kept}
-    return deduped
-
-
-def _merge_node_arcs_page(merged: dict[str, dict], page_data: dict) -> None:
-    """Append each page's nodes to the existing `(dcid, property)` entry in page order."""
-    for dcid, node_data in page_data.items():
-        node_entry = merged.setdefault(dcid, {"arcs": {}})
-        page_arcs = (node_data or {}).get("arcs", {})
-        for prop, prop_data in page_arcs.items():
-            nodes = node_entry["arcs"].setdefault(prop, {"nodes": []})["nodes"]
-            nodes.extend(prop_data.get("nodes", []))
-
-
-def declared_facet_policy(
-    stat_var: str, *, arc: str, refs: Sequence[str]
-) -> FacetDefaultPolicy | None:
-    """The default facet policy `stat_var` declares through `refs`, the distinct targets of its
-    `arc` (`DEFAULT_FACET_ARCS`). The policy names `arc` as its `policy_node`, so a trace
-    records which declaration chose the facet. `None` when the `StatVar` has no target, and
-    `None` with an error log, once per process for each `StatVar` and arc, when it includes
-    several, since two defaults decide nothing and the unbound axis takes the deployment
-    ranking, as it does without a declaration."""
-    if not refs:
-        return None
-    if len(refs) > 1:
-        if _CONFLICTING_DECLARATIONS_LOGGED.get((stat_var, arc)) is None:
-            _CONFLICTING_DECLARATIONS_LOGGED.put((stat_var, arc), True)
-            logger.error(
-                "%s declares %d values on %s, so no default applies: %s",
-                stat_var,
-                len(refs),
-                arc,
-                list(refs),
-            )
-        return None
-    return FacetDefaultPolicy(
-        resolved_ref=refs[0],
-        policy_node=arc,
-        policy_version=_GRAPH_DECLARED_POLICY_VERSION,
-        selection_reason=_GRAPH_DECLARED_SELECTION_REASON,
-    )
-
-
-def declared_facet_policies(
-    arcs_by_dcid: Mapping[str, dict | None],
-) -> dict[str, dict[str, FacetDefaultPolicy]]:
-    """The default each `StatVar` of `arcs_by_dcid`, its `->*` arcs, declares on each facet
-    axis (`DEFAULT_FACET_ARCS`, `declared_facet_policy`), by `StatVar` and then by axis. Omit
-    a `StatVar` or axis without a declaration."""
-    declared: dict[str, dict[str, FacetDefaultPolicy]] = {}
-    for dcid, arcs in arcs_by_dcid.items():
-        axes = {
-            axis: policy
-            for axis, arc in DEFAULT_FACET_ARCS.items()
-            if (
-                policy := declared_facet_policy(
-                    dcid, arc=arc, refs=parse_arcs(arcs or {}, [arc])[arc]
-                )
-            )
-            is not None
-        }
-        if axes:
-            declared[dcid] = axes
-    return declared
-
-
-def parse_arcs(
-    arcs: dict, properties: Sequence[str], *, mark_unresolved: bool = False
-) -> dict[str, tuple[str, ...]]:
-    """Return distinct values for each requested property in first-occurrence order. Missing
-    properties map to `()`. Entries without `dcid` or `value` are dropped unless
-    `mark_unresolved=True`, which inserts `UNRESOLVED_NODE` to distinguish an unresolvable target
-    from an absent arc. Entries are read through `_arc_entries`.
-    """
-
-    def resolved_value(entry: dict) -> str | None:
-        value = entry.get("dcid") or entry.get("value")
-        if value is not None:
-            return value
-        return UNRESOLVED_NODE if mark_unresolved else None
-
-    return {
-        prop: tuple(
-            dict.fromkeys(
-                value
-                for entry in _arc_entries(arcs, prop)
-                if (value := resolved_value(entry)) is not None
-            )
-        )
-        for prop in properties
-    }
-
-
-def parse_arc_targets(
-    arcs: dict, properties: Sequence[str], *, mark_unresolved: bool = False
-) -> dict[str, tuple[ArcTarget, ...]]:
-    """Each of `properties` with its distinct targets in first-occurrence order, `()` for a
-    missing property. A target is a node `dcid` or a literal `value`, so a node and a literal
-    with the same text are two targets, each with the provenances of its entries. A
-    target's name and types come from its first entry, its provenances from all of them. An
-    entry with neither `dcid` nor `value` is dropped, or with `mark_unresolved` is one node
-    target `UNRESOLVED_NODE` per property. Entries are read through `_arc_entries`."""
-    parsed: dict[str, tuple[ArcTarget, ...]] = {}
-    for prop in properties:
-        entries: dict[tuple[bool, str], list[dict]] = {}
-        for entry in _arc_entries(arcs, prop):
-            is_node = bool(entry.get("dcid"))
-            value = entry.get("dcid") or entry.get("value")
-            if value is None and mark_unresolved:
-                is_node, value = True, UNRESOLVED_NODE
-            if value is not None:
-                entries.setdefault((is_node, value), []).append(entry)
-        targets: list[ArcTarget] = []
-        for (is_node, value), value_entries in entries.items():
-            first = value_entries[0]
-            targets.append(
-                ArcTarget(
-                    value=value,
-                    name=first.get("name") if is_node else None,
-                    types=tuple(first.get("types", ())) if is_node else (),
-                    provenances=_entry_provenances(value_entries),
-                    literal=not is_node,
-                )
-            )
-        parsed[prop] = tuple(targets)
-    return parsed
-
-
-class _ArcSubjectFold:
-    """Each subject's facts, folded from the wire entries of a reverse-arc walk as they
-    arrive: every distinct name and every `provenanceId`."""
-
-    def __init__(self) -> None:
-        self._names: dict[str, set[str]] = {}
-        self._provenances: dict[str, set[str]] = {}
-
-    def __call__(self, dcid: str, entry: dict) -> None:
-        if dcid not in self._names:
-            self._names[dcid] = set()
-            self._provenances[dcid] = set()
-        if (name := entry.get("name")) is not None:
-            self._names[dcid].add(name)
-        if provenance := entry.get("provenanceId"):
-            self._provenances[dcid].add(provenance)
-
-    def subject(self, dcid: str) -> ArcSubject:
-        """`dcid` as an `ArcSubject` over the entries folded for it."""
-        return ArcSubject(
-            dcid=dcid,
-            names=tuple(sorted(self._names[dcid])),
-            provenances=tuple(sorted(self._provenances[dcid])),
-        )
-
-
-class _InArcFold:
-    """One `(node, property)` listing of a bracket in-arc read: its distinct subjects in
-    first-occurrence order, each with the names, types and provenances of every entry read for it."""
-
-    def __init__(self) -> None:
-        self._entries: dict[str, list[dict]] = {}
-
-    @property
-    def count(self) -> int:
-        """The distinct subjects folded."""
-        return len(self._entries)
-
-    def holds(self, entry: dict) -> bool:
-        """Whether `entry` names a subject already folded."""
-        return entry["dcid"] in self._entries
-
-    def add(self, entry: dict, *, limit: int) -> bool:
-        """Fold `entry`. False once it names a subject beyond the `limit`th, which it leaves
-        out."""
-        dcid = entry["dcid"]
-        if dcid not in self._entries and len(self._entries) >= limit:
-            return False
-        self._entries.setdefault(dcid, []).append(entry)
-        return True
-
-    def subjects(self, prop: str) -> Iterator[InArcSubject]:
-        for dcid, entries in self._entries.items():
-            yield InArcSubject(
-                dcid=dcid,
-                property=prop,
-                name=display_name((n for e in entries if (n := e.get("name"))), dcid),
-                types=tuple(dict.fromkeys(t for e in entries for t in e.get("types", ()))),
-                provenances=_entry_provenances(entries),
-            )
-
-
-def _entry_provenances(entries: Iterable[dict]) -> tuple[str, ...]:
-    """The distinct `provenanceId`s of `entries`, sorted and interned, so cached
-    targets share one string per provenance. Entries without one add nothing."""
-    return tuple(sorted({sys.intern(p) for entry in entries if (p := entry.get("provenanceId"))}))
-
-
-def display_name(names: Iterable[str], dcid: str) -> str | None:
-    """The one display name of node `dcid` among its `name` values: the greatest by code point,
-    `None` where it has none. The graph keys arcs on provenance, so a node can include several names
-    in an order the read does not fix. Taking the greatest gives the same name whatever the order.
-    A name equal to the dcid, which some imports assert, an empty name, and `UNRESOLVED_NODE` are
-    no name."""
-    return max(
-        (name for name in names if name and name not in (dcid, UNRESOLVED_NODE)), default=None
-    )
-
-
-def label_or_self_name(names: Collection[str], dcid: str) -> str | None:
-    """The `display_name` of node `dcid`, or the dcid itself for a node named only by its
-    dcid. `node_label` answers this, and `exists_batch` reads the self-name as evidence the
-    node exists."""
-    return display_name(names, dcid) or (dcid if dcid in names else None)
-
-
 def _sent_payload(path: str, payload: dict | None) -> dict | None:
     """`payload` with a lone dcid named twice when it is a one-hop outgoing `/v2/node` read
     naming one dcid (a property of `->*`, `->p` or `->[p1,p2,...]`) with no `limit` and no
@@ -4045,49 +3608,6 @@ _ONE_HOP_OUT_ARC: Final = re.compile(r"->(\*|[^\[\]{}+*,<>-]+|\[[^\[\]{}+*<>-]+\
 def _carries_token(body: object) -> bool:
     """Whether a `/v2/node` answer names a further page."""
     return isinstance(body, dict) and bool(body.get("nextToken"))
-
-
-def _arc_spec(properties: Sequence[str]) -> str:
-    """`"->[p1,p2,...]"`, bracketed for one property too. The dev mixer answers a one-node
-    `->name` read with an empty entry for nodes that have a name (`country/NGA`), and answers
-    `->[name]` with the name, alone and grouped."""
-    for prop in properties:
-        reject_unsafe_property_token(prop)
-    return f"->[{','.join(properties)}]"
-
-
-def _reverse_arc_spec(property: str, filters: Mapping[str, str] | None) -> str:
-    """`"<-prop"` bare, or `"<-prop{k:v,...}"` with `filters` applied,
-    sorted by key for a deterministic request."""
-    reject_unsafe_property_token(property)
-    if not filters:
-        return f"<-{property}"
-    for key, value in filters.items():
-        reject_unsafe_filter_token(key)
-        reject_unsafe_filter_token(value)
-    pairs = ",".join(f"{key}:{value}" for key, value in sorted(filters.items()))
-    return f"<-{property}{{{pairs}}}"
-
-
-def reject_unsafe_property_token(token: str) -> None:
-    """Validate a property token for `->prop`, `<-prop` or `->[p1,p2,...]` syntax. Raise
-    `ValueError` for reserved delimiters or whitespace.
-    """
-    _reject_unsafe_token(token, _UNSAFE_PROPERTY_CHARS)
-
-
-def reject_unsafe_filter_token(token: str) -> None:
-    """Validate a filter key or value for `<-prop{k:v,...}` syntax. Raise `ValueError` for
-    reserved delimiters or whitespace.
-    """
-    _reject_unsafe_token(token, _UNSAFE_FILTER_CHARS)
-
-
-def _reject_unsafe_token(token: str, unsafe_chars: frozenset[str]) -> None:
-    if any(char in unsafe_chars or char.isspace() for char in token):
-        raise ValueError(
-            f"token {token!r} cannot be safely embedded in the graph's inline expression syntax"
-        )
 
 
 def _chunked(seq: Sequence[str], size: int) -> Iterator[list[str]]:
@@ -4173,85 +3693,3 @@ def _pack_by_cost(dcids: Sequence[str], costs: Sequence[int], room: int) -> list
     if current:
         groups.append(current)
     return groups
-
-
-def _parse_ordered_facets(
-    ordered_facets: list[dict], top_facets_map: dict, *, with_dates: bool
-) -> list[Facet]:
-    """Build one pair's `orderedFacets` blocks and merge those sharing a `facet_id`.
-    `with_dates` says whether the read selected dates.
-    """
-    return _merge_facets_by_id(
-        [_build_facet(raw, top_facets_map, with_dates=with_dates) for raw in ordered_facets]
-    )
-
-
-def _build_facet(raw: dict, top_facets_map: dict, *, with_dates: bool) -> Facet:
-    """Build one `orderedFacets` block, joining its metadata from the top-level `facets` map.
-    Observations without a date are left out of `dates` and `values`.
-    """
-    facet_id = raw.get("facetId")
-    facet_meta = top_facets_map.get(facet_id, {}) if facet_id else {}
-    obs_count = raw.get("obsCount", 0)
-    dated = [(o["date"], o.get("value")) for o in raw.get("observations", []) if o.get("date")]
-    return Facet(
-        facet_id=facet_id,
-        provenance_id=facet_meta.get("provenanceId"),
-        measurement_method=facet_meta.get("measurementMethod"),
-        unit=facet_meta.get("unit"),
-        scaling_factor=facet_meta.get("scalingFactor"),
-        obs_count=obs_count,
-        earliest_date=raw.get("earliestDate"),
-        latest_date=raw.get("latestDate"),
-        observation_period=facet_meta.get("observationPeriod"),
-        dates=tuple(date for date, _ in dated),
-        values=tuple(value for _, value in dated),
-        dates_complete=not with_dates or len(dated) >= obs_count,
-    )
-
-
-def _merge_facets_by_id(facets: list[Facet]) -> list[Facet]:
-    """Merge blocks by `facet_id` in first-seen order, summing counts, widening date bounds and
-    concatenating dated observations. Keep id-less blocks separate.
-    """
-    result: list[Facet] = []
-    index_by_id: dict[str, int] = {}
-    for facet in facets:
-        if facet.facet_id is None:
-            result.append(facet)
-            continue
-        existing_index = index_by_id.get(facet.facet_id)
-        if existing_index is None:
-            index_by_id[facet.facet_id] = len(result)
-            result.append(facet)
-        else:
-            existing = result[existing_index]
-            result[existing_index] = replace(
-                existing,
-                obs_count=existing.obs_count + facet.obs_count,
-                earliest_date=earliest_date(existing.earliest_date, facet.earliest_date),
-                latest_date=latest_date(existing.latest_date, facet.latest_date),
-                dates=existing.dates + facet.dates,
-                values=existing.values + facet.values,
-                dates_complete=existing.dates_complete and facet.dates_complete,
-                annual_evidence=existing.reads_annual and facet.reads_annual,
-            )
-    return result
-
-
-def earliest_date(a: str | None, b: str | None) -> str | None:
-    """The merge rule for two facets sharing one identity's `earliest_date`."""
-    if a is None:
-        return b
-    if b is None:
-        return a
-    return min(a, b)
-
-
-def latest_date(a: str | None, b: str | None) -> str | None:
-    """The merge rule for two facets sharing one identity's `latest_date`."""
-    if a is None:
-        return b
-    if b is None:
-        return a
-    return max(a, b)

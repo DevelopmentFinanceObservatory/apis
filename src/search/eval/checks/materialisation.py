@@ -59,7 +59,7 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, cast, get_args
 
-from dfo_data_tools.datacommons.graph.client import Facet
+from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.indexes.binding.release import ReleaseNotBound
 from dfo_data_tools.indexes.code_index.model.composites import (
     DECLARED_COMPOSITES,

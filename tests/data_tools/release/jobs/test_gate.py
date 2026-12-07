@@ -20,9 +20,10 @@ import pyarrow as pa
 import pyarrow.compute as pc
 import pytest
 
-from dfo_data_tools.datacommons.graph.client import GraphClient, GraphTransport, SubjectPage
+from dfo_data_tools.datacommons.graph.client import GraphClient, GraphTransport
 from dfo_data_tools.datacommons.graph.errors import GraphReadError
 from dfo_data_tools.datacommons.graph.visible_arcs import IMPORT_ADDED_CONSTRAINT_PROPERTIES
+from dfo_data_tools.datacommons.graph.wire.records import SubjectPage
 from dfo_data_tools.datacommons.sdmx.errors import SdmxQueryError, SdmxTransportError
 from dfo_data_tools.datacommons.sdmx.results import SdmxDataResult, SdmxObservation
 from dfo_data_tools.indexes.code_index.exchange.export_codes import WHOLE_MARKER_IN_COMPOSITE

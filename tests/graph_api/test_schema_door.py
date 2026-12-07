@@ -14,7 +14,7 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from dfo_data_tools.datacommons.graph.client import UNRESOLVED_NODE, ArcSubject, ArcTarget
+from dfo_data_tools.datacommons.graph.wire.records import UNRESOLVED_NODE, ArcSubject, ArcTarget
 from dfo_data_tools.indexes.entity_resolution.pack.membership import MembershipPolicy
 from dfo_data_tools.indexes.origin_catalogue.tables.origins import BASE
 from dfo_data_tools.materialise.reads.graph import GraphDeadlineExceededError, GraphReadError

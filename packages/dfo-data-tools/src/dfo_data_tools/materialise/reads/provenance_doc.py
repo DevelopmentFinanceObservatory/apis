@@ -134,8 +134,9 @@ from dfo_provenance_docs import (
     parse_transformations,
 )
 
-from dfo_data_tools.datacommons.graph.client import ArcTarget, display_name
 from dfo_data_tools.datacommons.graph.errors import GraphReadError
+from dfo_data_tools.datacommons.graph.wire.arcs import display_name
+from dfo_data_tools.datacommons.graph.wire.records import ArcTarget
 from dfo_data_tools.indexes.code_index.model.composites import DECLARED_COMPOSITES
 from dfo_data_tools.indexes.origin_catalogue.serving.card_facts import (
     DATASET_TYPE,

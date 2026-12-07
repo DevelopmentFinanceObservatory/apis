@@ -27,7 +27,7 @@ from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Final, Literal, Protocol
 
-from dfo_data_tools.datacommons.graph.client import label_or_self_name
+from dfo_data_tools.datacommons.graph.wire.arcs import label_or_self_name
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.scope_conventions import bilateral_side_total
 from dfo_data_tools.indexes.code_index.model.types import ANY_AXIS, ANY_DATASET, PartyRow
