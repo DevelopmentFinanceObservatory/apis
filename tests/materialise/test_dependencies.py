@@ -8,7 +8,8 @@ from __future__ import annotations
 import gzip
 import json
 from dataclasses import replace
-from typing import Any
+from types import SimpleNamespace
+from typing import Any, cast
 
 import httpx
 import pytest
@@ -21,6 +22,7 @@ from code_index.scope_conventions import destination_side
 from dc_sdmx import SdmxClient
 from graph_release.context import current_release
 from materialise import MaterialisationRequest, materialise_group
+from materialise import composite as composite_module
 from materialise.content_version import recipe_dependency_fingerprint
 from materialise.convert import ConversionRecord
 from materialise.dependencies import (
@@ -44,6 +46,7 @@ from materialise.facets import (
 )
 from materialise.graph import Facet
 from materialise.recipe_bodies import RECIPE_BODIES
+from materialise.stated_unit import stated_unit_for
 from materialise.window import LatestYear, RequestedWindow, election_window
 from origin_catalogue import DataCommons, bound_catalogue
 from origin_catalogue.origins import BASE, DFO, UN_SYSTEM
@@ -1118,3 +1121,72 @@ def test_a_stored_run_over_an_official_finance_table_without_the_membership_is_u
     encoded, unstamped
 ):
     assert unstamped_donor_membership(encoded) is unstamped
+
+
+_GROWTH = "dcid:GrowthRate_Amount_EconomicActivity_GrossDomesticProduction"
+_WDI = "provenance/WorldDevelopmentIndicators"
+
+
+def _growth_request(stat_type: str | None) -> MaterialisationRequest:
+    """A request for the growth rate as `adapter.to_materialisation_request` builds it, its
+    `stated_unit` the one `stat_type` fixes."""
+    window = election_window(RequestedWindow(kind="range", start_year=2015), clock_year=2026)
+    return MaterialisationRequest(
+        stat_var=_GROWTH,
+        role_bindings={},
+        declared_roles=("observationAbout",),
+        facet_bindings={},
+        window=window,
+        stat_type=stat_type,
+        stated_unit=stated_unit_for(stat_type),
+    )
+
+
+@pytest.mark.parametrize("composed", [False, True], ids=["group", "composite"])
+@pytest.mark.parametrize(
+    ("minted_stat_type", "now_stat_type", "changed"),
+    [
+        pytest.param(None, "growthRate", ("stated_units:" + _GROWTH,), id="minted-before-the-rule"),
+        pytest.param("growthRate", "growthRate", (), id="minted-under-the-rule"),
+        pytest.param("growthRate", None, ("stated_units:" + _GROWTH,), id="rule-withdrawn"),
+        pytest.param(None, None, (), id="no-unit-fixed"),
+    ],
+)
+def test_a_head_rebuilds_when_the_unit_its_mint_stated_differs_from_the_rule_now(
+    minted_stat_type, now_stat_type, changed, composed
+):
+    """A head minted with identical upstream inputs differs only on `stated_units` when the
+    unit a mint states for its unitless rows has moved, so a head minted before the growth
+    rate's `Percent` rule rebuilds at its next check, and one the rule leaves alone serves.
+    A composite's fingerprint keeps the units its components state, since its check reads
+    the component requests."""
+    minted = build_dependencies(
+        [_growth_request(minted_stat_type)],
+        source_refs=[_WDI],
+        provenance_refresh={_WDI: ProvenanceRefresh("2026-11-01")},
+        conversion_records=[None],
+        latest_years={},
+        candidate_provenances=(),
+        scope_settled=True,
+    )
+    if composed:
+        component = SimpleNamespace(result=SimpleNamespace(dependencies=minted))
+        minted = composite_module._dependencies(
+            cast("Any", [component]),
+            composite=cast("Any", SimpleNamespace(provenance=CRS_INCLUSIVE)),
+            requests=[_growth_request(minted_stat_type)],
+            digest=cast("str", declared_composite_digest(CRS_INCLUSIVE, index=_INDEX)),
+        )
+    stored = minted.as_json()
+    decoded = decode_dependencies(stored)
+    assert decoded is not None and decoded.stated_units == minted.stated_units
+
+    now = refreshed_dependencies(
+        minted,
+        [_growth_request(now_stat_type)],
+        graph=FakeGraphReader(arcs={_WDI: {"lastDataRefreshDate": ("2026-11-01",)}}),
+        coverage=None,
+        code_index=_INDEX,
+    )
+
+    assert dependency_changes(stored, now) == changed

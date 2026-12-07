@@ -639,7 +639,7 @@ def _assemble_role_bulk_series(
     pair_points: Mapping[tuple[str, RoleTuple], list[tuple[str, float | None]]],
     *,
     member_constraints: Mapping[str, Mapping[str, str]] | None,
-    stat_types: Mapping[str, str | None] | None = None,
+    stated_units: Mapping[str, str],
     graph: EngineGraphClient,
     converted: ConvertedPairs | None = None,
     target_unit_ref: str | None = None,
@@ -707,7 +707,7 @@ def _assemble_role_bulk_series(
         on_names_unread=partial(note_degraded_read, "provenance names"),
         index=get_index(),
         member_constraints=member_constraints or {},
-        stat_types=stat_types,
+        stated_units=stated_units,
         order=plan.order,
         unread_obs=plan.population_n_obs - plan.preview_n_obs,
         total_series=plan.total_population,
@@ -739,7 +739,7 @@ def _bulk_role_series(
     facet_filter: Mapping[str, FacetAxisFilter] | None,
     deadline: float | None = None,
     member_constraints: Mapping[str, Mapping[str, str]] | None = None,
-    stat_types: Mapping[str, str | None] | None = None,
+    stated_units: Mapping[str, str],
     conversion: BulkConversion | None = None,
 ) -> tuple[SpecObservations, Warning | None]:
     """Serve the facet `plan` elected across its pairs, continued past each pair's last
@@ -777,8 +777,8 @@ def _bulk_role_series(
     (`bulk_conversion.conversion_failed_omission`). Every path returns a payload.
 
     `member_constraints` labels each observation group, falling back to the resolved `StatVar` label,
-    and `stat_types` gives each member's graph-read `statType`, for the unit a row with none is
-    in (`search.observations.assemble_role_bulk`).
+    and `stated_units` gives the unit each member's rows with none are in, by bare dcid
+    (`search.observations.assemble_role_bulk`).
     A variable the origin catalogue places upstream raises `UpstreamVariableRoutedToSdmx`
     before the read.
     """
@@ -812,7 +812,7 @@ def _bulk_role_series(
                 fetch_plan,
                 {},
                 member_constraints=member_constraints,
-                stat_types=stat_types,
+                stated_units=stated_units,
                 graph=graph,
                 served_years=None if plan.served_years is None else plan.served_years.years,
             )
@@ -825,7 +825,7 @@ def _bulk_role_series(
             graph=graph,
             deadline=deadline,
             member_constraints=member_constraints,
-            stat_types=stat_types,
+            stated_units=stated_units,
             conversion=conversion,
         )
     finally:
@@ -852,7 +852,7 @@ def _read_and_assemble(
     graph: EngineGraphClient,
     deadline: float | None,
     member_constraints: Mapping[str, Mapping[str, str]] | None,
-    stat_types: Mapping[str, str | None] | None = None,
+    stated_units: Mapping[str, str],
     conversion: BulkConversion | None,
 ) -> tuple[SpecObservations, Warning | None]:
     """`_bulk_role_series`'s read of `fetch_plan`, its conversion and its assembly."""
@@ -1040,7 +1040,7 @@ def _read_and_assemble(
         fetch_plan,
         kept,
         member_constraints=member_constraints,
-        stat_types=stat_types,
+        stated_units=stated_units,
         graph=graph,
         converted=converted,
         target_unit_ref=conversion.target_unit_ref if conversion is not None else None,

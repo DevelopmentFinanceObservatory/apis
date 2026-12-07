@@ -368,7 +368,9 @@ def bulk_role_series_planned(
         plan = replace(plan, index_sourced=True).narrowed(lambda _sv, _candidate: True)
     if facet_filter:
         plan = plan.narrowed(lambda _sv, candidate: facet_admitted(facet_filter, candidate))
-    return _bulk_role_series(plan, sv_dcids, facet_filter=facet_filter, **kwargs)
+    return _bulk_role_series(
+        plan, sv_dcids, facet_filter=facet_filter, **{"stated_units": {}, **kwargs}
+    )
 
 
 def bulk_scope_series_planned(
@@ -388,7 +390,9 @@ def bulk_scope_series_planned(
         scope=scope,
     )
     assert isinstance(plan, PairPlan)
-    return _bulk_scope_series(plan, sv_dcids, entity_dcids, scope=scope, **kwargs)
+    return _bulk_scope_series(
+        plan, sv_dcids, entity_dcids, scope=scope, **{"stated_units": {}, **kwargs}
+    )
 
 
 def _planned_read(

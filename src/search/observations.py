@@ -38,7 +38,6 @@ from materialise.member_folds import dataset_origin
 from materialise.provenance_doc import ProvenanceNameReader, provenance_names
 from materialise.roles import axis_for_role
 from materialise.series_conversion import SeriesConversion, SeriesKey
-from materialise.stated_unit import first_stated_unit
 from origin_catalogue import ProvenanceRow, current_catalogue
 from search.models import (
     DataCommonsRef,
@@ -559,28 +558,21 @@ def _wire_conversion(
 
 
 def _with_stated_units(
-    reads: Mapping[SeriesKey, SeriesRead],
-    *,
-    index: CodeIndex,
-    stat_types: Mapping[str, str | None] | None,
+    reads: Mapping[SeriesKey, SeriesRead], *, stated_units: Mapping[str, str]
 ) -> dict[SeriesKey, SeriesRead]:
-    """`reads`, each unconverted read whose facet states no unit given the unit its
-    `StatVar`'s `statType` fixes (`materialise.stated_unit.first_stated_unit`): the
-    `statType` its code index row states, else the one `stat_types` gives for its bare dcid,
-    as the caller read it from the graph. That is the unit a mint writes into the same rows,
-    so a preview and the version minted from it state one unit."""
+    """`reads`, each unconverted read whose facet states no unit given the unit
+    `stated_units` names for its bare `StatVar` dcid. The caller resolves the map: a live
+    preview from each member's `statType`, as a mint of it would state
+    (`search.engine.region.observations.fetch._stated_units`), and a stored version's read
+    passes an empty map, since its frame holds the unit its mint stated."""
     stated: dict[SeriesKey, SeriesRead] = {}
     for key, read in reads.items():
-        unit = None
-        if "unit" not in read.facets and read.conversion is None:
-            bare = key[0].removeprefix("dcid:")
-            row = index.statvar_by_dcid(bare)
-            unit = first_stated_unit(
-                (None if row is None else row.stat_type, (stat_types or {}).get(bare))
-            )
-        stated[key] = (
-            read if unit is None else replace(read, facets={**read.facets, "unit": unit.unit})
+        unit = (
+            stated_units.get(key[0].removeprefix("dcid:"))
+            if "unit" not in read.facets and read.conversion is None
+            else None
         )
+        stated[key] = read if unit is None else replace(read, facets={**read.facets, "unit": unit})
     return stated
 
 
@@ -737,7 +729,7 @@ def assemble_per_series(
     on_names_unread: Callable[[], None],
     index: CodeIndex,
     member_constraints: Mapping[str, Mapping[str, str]],
-    stat_types: Mapping[str, str | None] | None = None,
+    stated_units: Mapping[str, str],
     target_currency_ref: str | None,
 ) -> SpecObservations:
     """The `PreviewMode.PER_SERIES` preview of `reads`.
@@ -747,9 +739,8 @@ def assemble_per_series(
     and source refs. Each origin and destination entity includes the party kind `index` lists
     for it (`_series`). A converted read shows `target_currency_ref` (the `CurrencyUnit` a
     currency request converts to, `currency_unit_ref`) as its unit, or no unit for a role
-    currency, and a read whose facet states no unit shows the unit its `StatVar`'s
-    `statType` fixes, from its code index row, else from `stat_types`
-    (`_with_stated_units`). Sort by `series_rank` within each unit group
+    currency, and a read whose facet states no unit shows the unit `stated_units` names for
+    its bare `StatVar` dcid (`_with_stated_units`). Sort by `series_rank` within each unit group
     (`ranked_series`).
 
     `total_obs` sums every read's `total_rows`. Above `obs_inline_max`, keep the last
@@ -758,7 +749,7 @@ def assemble_per_series(
 
     Raises whatever `label_source.node_labels_batch` raises.
     """
-    reads = _with_stated_units(reads, index=index, stat_types=stat_types)
+    reads = _with_stated_units(reads, stated_units=stated_units)
     labels = _read_labels(
         reads,
         label_source=label_source,
@@ -841,7 +832,7 @@ def assemble_role_bulk(
     on_names_unread: Callable[[], None],
     index: CodeIndex,
     member_constraints: Mapping[str, Mapping[str, str]],
-    stat_types: Mapping[str, str | None] | None = None,
+    stated_units: Mapping[str, str],
     order: PreviewOrder,
     unread_obs: int = 0,
     total_series: int | None = None,
@@ -862,7 +853,7 @@ def assemble_role_bulk(
     Raises whatever `label_source.node_labels_batch` raises.
     """
     settings = observation_settings()
-    reads = _with_stated_units(reads, index=index, stat_types=stat_types)
+    reads = _with_stated_units(reads, stated_units=stated_units)
     shown = {key: reads[key] for key in role_bulk_shown(reads, order=order)}
     labels = _read_labels(
         shown,
@@ -898,7 +889,7 @@ def assemble_scope_bulk(
     on_names_unread: Callable[[], None],
     index: CodeIndex,
     member_constraints: Mapping[str, Mapping[str, str]],
-    stat_types: Mapping[str, str | None] | None = None,
+    stated_units: Mapping[str, str],
     target_currency_ref: str | None = None,
 ) -> SpecObservations:
     """The defaulted-scope bulk preview (`PreviewMode.SCOPE_BULK`) of `reads`, each keyed at
@@ -912,7 +903,7 @@ def assemble_scope_bulk(
 
     Raises whatever `label_source.node_labels_batch` raises.
     """
-    reads = _with_stated_units(reads, index=index, stat_types=stat_types)
+    reads = _with_stated_units(reads, stated_units=stated_units)
     labels = _read_labels(
         reads,
         label_source=label_source,

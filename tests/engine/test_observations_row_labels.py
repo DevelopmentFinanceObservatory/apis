@@ -1,4 +1,5 @@
-"""Tests observation row labels and descending latest-value ordering across preview paths."""
+"""Tests observation row labels, units and descending latest-value ordering across preview
+paths."""
 
 from __future__ import annotations
 
@@ -230,3 +231,90 @@ def test_bulk_scope_rows_order_by_latest_value_descending_and_labels_from_constr
     # BBB (9.0) outranks AAA (3.0), even though AAA was enumerated first.
     assert [s.entities[0].ref for s in observations.series] == ["country/BBB", "country/AAA"]
     assert observations.series[0].stat_var.label == "Male"
+
+
+# ---------------------------------------------------------------------------
+# A member whose `statType` fixes a unit shows it where its source states none.
+# ---------------------------------------------------------------------------
+
+_GROWTH_SV = "TEST/GrowthRate_Output"
+_GROWTH_FACTS = {
+    _GROWTH_SV: ArcsMemberFacts(arcs={"statType": {"nodes": [{"dcid": "growthRate"}]}})
+}
+
+
+def test_a_pair_preview_of_a_growth_rate_shows_per_cent():
+    """A pair read of a `growthRate` member whose source states no unit shows `Percent`,
+    the unit a mint of it writes, resolved from the member's facts."""
+    materialise_graph, materialise_sdmx = materialise_double_from_obs(
+        {
+            f"{_GROWTH_SV}|country/KEN": [
+                {
+                    "obsCount": 1,
+                    "provenanceId": "dc/base/Src",
+                    "observations": [{"date": "2020", "value": 5.6}],
+                }
+            ]
+        }
+    )
+
+    observations, warn = build_observations_planned(
+        [_GROWTH_SV],
+        {"observationAbout": ["country/KEN"]},
+        graph=FakeGraph(nodes={}),
+        materialise_graph=materialise_graph,
+        materialise_sdmx=materialise_sdmx,
+        member_facts=_GROWTH_FACTS,
+        coverage=empty_coverage_snapshot(),
+    )
+
+    assert warn is None
+    (series,) = observations.series
+    assert series.facet["unit"].ref == "Percent"
+
+
+def test_a_scope_preview_of_a_growth_rate_shows_per_cent():
+    """A defaulted-scope bulk read of a `growthRate` member whose rows state no unit shows
+    `Percent` on every place."""
+    places = ("country/AAA", "country/BBB")
+    facet = Facet(earliest_date="2020", latest_date="2020", obs_count=1, facet_id="F1")
+    sdmx = FakeSdmxClient(
+        subject_observations={
+            _GROWTH_SV: {
+                place: [
+                    SdmxObservation(
+                        variable=_GROWTH_SV,
+                        role_values={"observationAbout": place},
+                        unit=None,
+                        measurement_method=None,
+                        observation_period=None,
+                        provenance=None,
+                        time_period="2020",
+                        value=value,
+                        scaling_factor=None,
+                        facet_id="F1",
+                    )
+                ]
+                for place, value in zip(places, ("3.0", "9.0"), strict=True)
+            }
+        }
+    )
+    scope = HarnessScope(
+        places=places,
+        sdmx=sdmx,
+        facets_by_sv_entity={_GROWTH_SV: {place: [facet] for place in places}},
+    )
+
+    observations, warn = build_observations_planned(
+        [_GROWTH_SV],
+        {"observationAbout": list(places)},
+        graph=_SCOPE_GRAPH,
+        materialise_graph=None,
+        materialise_sdmx=None,
+        scope=scope,
+        member_facts=_GROWTH_FACTS,
+        coverage=empty_coverage_snapshot(),
+    )
+
+    assert warn is None
+    assert [s.facet["unit"].ref for s in observations.series] == ["Percent", "Percent"]

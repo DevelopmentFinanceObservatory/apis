@@ -30,7 +30,7 @@ import itertools
 import logging
 import threading
 import time
-from collections.abc import Generator, Mapping, Sequence
+from collections.abc import Generator, Iterable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
@@ -416,7 +416,7 @@ def _bulk_scope_dispatch(
     unit_request: IdentityUnitRequest | None,
     elected: Mapping[str, tuple[Mapping[str, FacetSelection], ...]] | None,
     member_constraints: Mapping[str, Mapping[str, str]],
-    stat_types: Mapping[str, str | None] | None = None,
+    stated_units: Mapping[str, str],
     deadline: float | None,
 ) -> tuple[SpecObservations, Warning | None]:
     """Dispatch a scope-defaulted standard query through the one-facet bulk branch, serving
@@ -456,7 +456,7 @@ def _bulk_scope_dispatch(
         graph=graph,
         facet_filter=facet_filter,
         member_constraints=member_constraints,
-        stat_types=stat_types,
+        stated_units=stated_units,
         conversion=conversion,
     )
 
@@ -476,7 +476,7 @@ def _role_bearing_bulk_dispatch(
     unit_request: IdentityUnitRequest | None,
     elected: Mapping[str, tuple[Mapping[str, FacetSelection], ...]] | None,
     member_constraints: Mapping[str, Mapping[str, str]],
-    stat_types: Mapping[str, str | None] | None = None,
+    stated_units: Mapping[str, str],
     deadline: float | None,
     years: frozenset[int] | None = None,
 ) -> tuple[SpecObservations, Warning | None]:
@@ -544,7 +544,7 @@ def _role_bearing_bulk_dispatch(
         facet_filter=facet_filter,
         deadline=deadline,
         member_constraints=member_constraints,
-        stat_types=stat_types,
+        stated_units=stated_units,
         conversion=conversion,
     )
 
@@ -1117,15 +1117,6 @@ def _bound_filter(bound: _RoleTuple) -> tuple[tuple[str, tuple[str, ...]], ...]:
     return tuple((role, tuple(dcids)) for role, dcids in by_role.items())
 
 
-def _stat_types(member_facts: Mapping[str, MemberFacts] | None) -> dict[str, str | None]:
-    """The `statType` each member's facts state, by bare dcid: a graph read of its arcs, or
-    its code index row."""
-    return {
-        sv: facts.read_five_tuple().stat_type_dcid or None
-        for sv, facts in (member_facts or {}).items()
-    }
-
-
 def _stated_unit(
     stat_var: str, member_facts: Mapping[str, MemberFacts] | None
 ) -> StatedUnit | None:
@@ -1133,9 +1124,28 @@ def _stated_unit(
     states it (`materialise.stated_unit.first_stated_unit`): from the `statType` its code
     index row states, else the one its facts read from the graph."""
     row = get_index().statvar_by_dcid(stat_var)
+    facts = (member_facts or {}).get(stat_var)
     return first_stated_unit(
-        (None if row is None else row.stat_type, _stat_types(member_facts).get(stat_var))
+        (
+            None if row is None else row.stat_type,
+            None if facts is None else facts.read_five_tuple().stat_type_dcid,
+        )
     )
+
+
+def _stated_units(
+    sv_dcids: Iterable[str], member_facts: Mapping[str, MemberFacts] | None
+) -> dict[str, str]:
+    """The unit each of `sv_dcids` states for its rows with none (`_stated_unit`), by bare
+    dcid, for the preview assemblers (`search.observations.assemble_per_series`). A member
+    whose `statType` fixes no unit has no entry."""
+    stated: dict[str, str] = {}
+    for sv in sv_dcids:
+        bare = sv.removeprefix("dcid:")
+        unit = _stated_unit(bare, member_facts)
+        if unit is not None:
+            stated[bare] = unit.unit
+    return stated
 
 
 def _preview_one(
@@ -1684,7 +1694,7 @@ def _assemble_pair_series(
     obs_entities: Mapping[str, Sequence[str]],
     *,
     member_constraints: Mapping[str, Mapping[str, str]],
-    stat_types: Mapping[str, str | None] | None = None,
+    stated_units: Mapping[str, str],
     graph: EngineGraphClient,
     target_currency_ref: str | None,
     facet_filter: Mapping[str, FacetAxisFilter] | None,
@@ -1705,7 +1715,7 @@ def _assemble_pair_series(
             on_names_unread=partial(note_degraded_read, "provenance names"),
             index=get_index(),
             member_constraints=member_constraints,
-            stat_types=stat_types,
+            stated_units=stated_units,
             target_currency_ref=target_currency_ref,
         )
     except GraphInfraError:
@@ -1828,7 +1838,7 @@ def _fetch_pair_observations(
     elected: Mapping[str, tuple[Mapping[str, FacetSelection], ...]] | None,
     coverage: CoverageSnapshot,
     member_constraints: Mapping[str, Mapping[str, str]],
-    stat_types: Mapping[str, str | None] | None = None,
+    stated_units: Mapping[str, str],
 ) -> tuple[SpecObservations, Warning | None]:
     """Fetch each observation group `plan` serves over the plan's years, one read per member and bound
     role tuple (`_dispatches`), reduce a `latest` read's groups to its one period
@@ -1949,7 +1959,7 @@ def _fetch_pair_observations(
         sv_dcids,
         obs_entities,
         member_constraints=member_constraints,
-        stat_types=stat_types,
+        stated_units=stated_units,
         graph=graph,
         target_currency_ref=target_currency_ref,
         facet_filter=facet_filter,
@@ -2143,7 +2153,8 @@ def _read_observations(
     provenance, measurement method, or unit; the plan is already narrowed to it, and it
     classifies empty reads as no matching source. `deadline` is passed to upstream reads. A
     read past it raises `TimeoutError`. `member_facts` supplies row labels, declared
-    roles and each member's `statType`, for the unit a row with none is in (`_stat_types`). `rate_cache` shares conversion tables across pair reads.
+    roles and each member's `statType`, for the unit a row with none is in
+    (`_stated_units`). `rate_cache` shares conversion tables across pair reads.
 
     `unit_request` and `elected` convert the plan's groups on the pair path, whose
     plan the caller narrows to the elected units, and the read's points on both bulk paths
@@ -2182,7 +2193,7 @@ def _read_observations(
     member_constraints: Mapping[str, Mapping[str, str]] = {
         sv: mf.read_constraints() for sv, mf in (member_facts or {}).items()
     }
-    stat_types = _stat_types(member_facts)
+    stated_units = _stated_units(sv_dcids, member_facts)
     # A planned read names the members it reads. An answer without a plan names the members
     # its resolver elected.
     if plan is not None:
@@ -2233,7 +2244,7 @@ def _read_observations(
             unit_request=unit_request,
             elected=elected,
             member_constraints=member_constraints,
-            stat_types=stat_types,
+            stated_units=stated_units,
             deadline=deadline,
         )
     if mode is PreviewMode.ROLE_BULK:
@@ -2251,7 +2262,7 @@ def _read_observations(
             unit_request=unit_request,
             elected=elected,
             member_constraints=member_constraints,
-            stat_types=stat_types,
+            stated_units=stated_units,
             deadline=deadline,
             years=years,
         )
@@ -2299,5 +2310,5 @@ def _read_observations(
         elected=elected,
         coverage=coverage,
         member_constraints=member_constraints,
-        stat_types=stat_types,
+        stated_units=stated_units,
     )

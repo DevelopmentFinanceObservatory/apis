@@ -6,12 +6,14 @@ from __future__ import annotations
 
 import dataclasses
 import json
+from pathlib import Path
 
 import pytest
 from dfo_spec_kit.identity import IdentityError, build_projection
 
 from code_index.loader import parse_index
 from code_index.shared import get_index
+from datasets_api import adapter
 from datasets_api.adapter import (
     build_identity_document,
     identity_requested_window,
@@ -30,6 +32,8 @@ from datasets_api.shape import StatVarShape, resolve_shape
 from datasets_api.surgery import apply_scope_surgery
 from materialise.facets import ElectedDataset
 from materialise.recipes import RoleAxisConflictError
+from search.engine.region.observations import fetch
+from search.engine.retrieval.member_facts import ArcsMemberFacts
 from spec_registry.identity import recompute_identity
 from statvar_members import MemberEnumerator
 from tests.code_index.conftest import FIXTURE_PATH
@@ -888,3 +892,58 @@ def test_to_materialisation_request_states_a_unit_from_the_stat_type_of_the_vari
 
     stated = request.stated_unit
     assert (None if stated is None else stated.unit) == unit
+
+
+_RECORDED_ARCS = Path(__file__).parents[1] / "fixtures" / "recorded_resolver_hit_arcs.json"
+
+
+@pytest.mark.parametrize("row", ["no-row", "typed-row", "untyped-row"])
+def test_a_mint_and_a_live_preview_state_one_unit_for_each_recorded_variable(
+    monkeypatch: pytest.MonkeyPatch, row: str
+) -> None:
+    """For each `StatVar` the dev graph answered for (`recorded_resolver_hit_arcs.json`), the
+    unit a mint states (`adapter._stated_unit`, over `resolve_shape`'s first `statType`) and
+    the one a live preview shows (`fetch._stated_unit`, over the member's fetched arcs)
+    agree, whether the code index has no row for it, a row typing it `growthRate`, or a row
+    stating no `statType`. Each recorded `growthRate` states `Percent` on both sides."""
+    recorded = json.loads(_RECORDED_ARCS.read_text())["variables"]
+    payload = json.loads(FIXTURE_PATH.read_text())
+    if row != "no-row":
+        payload["statvars"].extend(
+            {
+                **payload["statvars"][0],
+                "dcid": dcid,
+                "stat_type": "growthRate" if row == "typed-row" else None,
+            }
+            for dcid in recorded
+        )
+    code_index = parse_index(payload)
+    monkeypatch.setattr(fetch, "get_index", lambda: code_index)
+    identity = {"shape": {"kind": "stat_var"}}
+
+    minted: dict[str, str | None] = {}
+    previewed: dict[str, str | None] = {}
+    for dcid, node in recorded.items():
+        arcs: dict[str, list[str]] = node["arcs"]
+        stat_types = arcs.get("statType", [])
+        shape = dataclasses.replace(
+            _SHAPE, stat_var=f"dcid:{dcid}", stat_type=stat_types[0] if stat_types else None
+        )
+        facts = ArcsMemberFacts(
+            arcs={
+                prop: {"nodes": [{"dcid": value} for value in values]}
+                for prop, values in arcs.items()
+            }
+        )
+        mint = adapter._stated_unit(identity, shape=shape, code_index=code_index)
+        preview = fetch._stated_unit(dcid, {dcid: facts})
+        minted[dcid] = None if mint is None else mint.unit
+        previewed[dcid] = None if preview is None else preview.unit
+
+    assert minted == previewed
+    growth = {
+        dcid for dcid, node in recorded.items() if "growthRate" in node["arcs"].get("statType", [])
+    }
+    assert len(growth) == 6
+    stated = {dcid for dcid, unit in minted.items() if unit == "Percent"}
+    assert stated == (set(recorded) if row == "typed-row" else growth)

@@ -319,8 +319,10 @@ class RankResult:
     the overlapping reporters its value reads (`columnar.reported`) for a next verb.
     None when no cell names any beside the member it shows.
     `entities_summable` is whether the ranked values add up to a total
-    (`entities_summable`): the measure is additive across entities, no ranked entity
-    is a party total, and no two ranked entities overlap. It is a fact only when the
+    (`entities_summable`): the measure is additive across entities and no two ranked
+    entities overlap. No party total is ranked beside another party of its column, and
+    places sit at one level. One entity overlaps nothing, so a column holding one value is
+    summable even when that value is a party total. It is a fact only when the
     caller states whether the measure is additive (`FACT_WHEN_KNOWN`).
     """
 

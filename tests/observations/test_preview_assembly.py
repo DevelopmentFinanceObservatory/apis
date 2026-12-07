@@ -11,6 +11,8 @@ from code_index.types import PartyRow, RoleAxis, StatVarRow
 from materialise.graph import GraphReadError
 from materialise.series_conversion import SeriesConversion
 from origin_catalogue import BASE
+from search.engine.region.observations import fetch
+from search.engine.retrieval.member_facts import ArcsMemberFacts
 from search.observations import (
     PreviewMode,
     SeriesRead,
@@ -173,6 +175,7 @@ def test_per_series_ranks_by_latest_value_and_labels_from_one_batch() -> None:
         on_names_unread=_names_read,
         index=_INDEX,
         member_constraints={},
+        stated_units={},
         target_currency_ref=None,
     )
     assert [s.entities[0].label for s in observations.series] == ["Ghana", "Kenya", "Norway"]
@@ -200,6 +203,7 @@ def test_per_series_ranks_within_unit_groups_ordered_by_their_best_series() -> N
         on_names_unread=_names_read,
         index=_INDEX,
         member_constraints={},
+        stated_units={},
         target_currency_ref=None,
     )
     # Norway's 20 leads its US dollar group, so the group outranks Ghana's percent group,
@@ -228,6 +232,7 @@ def test_a_series_carries_its_member_constraints_as_axes_from_the_one_batch(asse
         on_names_unread=_names_read,
         index=_INDEX,
         member_constraints={_POP: {"gender": "gender-value/Female", "age": "Years15Onwards"}},
+        stated_units={},
         target_currency_ref=None,
     )
     (series,) = observations.series
@@ -246,6 +251,7 @@ def test_a_series_whose_stat_var_declares_no_constraints_has_no_axes() -> None:
         on_names_unread=_names_read,
         index=_INDEX,
         member_constraints={},
+        stated_units={},
         target_currency_ref=None,
     )
     assert observations.series[0].axes == []
@@ -265,6 +271,7 @@ def test_a_converted_series_shows_the_target_unit_and_its_conversion(
         on_names_unread=_names_read,
         index=_INDEX,
         member_constraints={},
+        stated_units={},
         target_currency_ref=target,
     )
     (series,) = observations.series
@@ -285,6 +292,7 @@ def test_per_series_over_the_inline_cap_keeps_each_series_latest_points(search_s
         on_names_unread=_names_read,
         index=_INDEX,
         member_constraints={},
+        stated_units={},
         target_currency_ref=None,
     )
     assert [[p.value for p in s.points] for s in observations.series] == [[2.0, 3.0], [4.0]]
@@ -299,6 +307,7 @@ def test_a_row_limited_read_marks_the_preview_truncated() -> None:
         on_names_unread=_names_read,
         index=_INDEX,
         member_constraints={},
+        stated_units={},
         target_currency_ref=None,
     )
     assert (len(observations.series[0].points), observations.total_obs) == (1, 5)
@@ -317,6 +326,7 @@ def test_a_label_source_error_propagates() -> None:
             on_names_unread=_names_read,
             index=_INDEX,
             member_constraints={},
+            stated_units={},
             target_currency_ref=None,
         )
 
@@ -335,6 +345,7 @@ def test_a_failed_provenance_name_read_calls_on_names_unread_and_leaves_the_sour
         on_names_unread=lambda: unread.append("names"),
         index=_INDEX,
         member_constraints={},
+        stated_units={},
         target_currency_ref=None,
     )
 
@@ -366,6 +377,7 @@ def test_role_bulk_ranked_shows_the_most_recent_and_largest_and_counts_every_row
         on_names_unread=_names_read,
         index=_INDEX,
         member_constraints={},
+        stated_units={},
         order="ranked",
         unread_obs=10,
     )
@@ -394,6 +406,7 @@ def test_each_flow_entity_carries_the_party_kind_the_index_lists(assemble) -> No
         on_names_unread=_names_read,
         index=_INDEX,
         member_constraints={},
+        stated_units={},
         target_currency_ref=None,
     )
     assert sorted(
@@ -422,6 +435,7 @@ def test_role_bulk_fixed_takes_stat_vars_newest_year_first_round_robin(search_se
         on_names_unread=_names_read,
         index=_INDEX,
         member_constraints={},
+        stated_units={},
         order="fixed",
     )
     # The newer StatVar gives its first series by identity, then the older its first, then
@@ -441,6 +455,7 @@ def test_role_bulk_over_the_inline_cap_keeps_each_series_latest_points(search_se
         on_names_unread=_names_read,
         index=_INDEX,
         member_constraints={},
+        stated_units={},
         order="ranked",
     )
     assert [p.value for p in observations.series[0].points] == [3.0]
@@ -462,6 +477,7 @@ def test_scope_bulk_shows_each_place_latest_point_ranked_by_value() -> None:
         on_names_unread=_names_read,
         index=_INDEX,
         member_constraints={},
+        stated_units={},
     )
     assert [(s.entities[0].label, [p.value for p in s.points]) for s in observations.series] == [
         ("Ghana", [8.0]),
@@ -477,6 +493,7 @@ def test_scope_bulk_is_not_truncated_when_every_place_holds_one_row() -> None:
         on_names_unread=_names_read,
         index=_INDEX,
         member_constraints={},
+        stated_units={},
     )
     assert (observations.total_obs, observations.truncated) == (2, False)
 
@@ -501,45 +518,64 @@ def _growth_index(stat_type: str | None) -> CodeIndex:
 
 @pytest.mark.parametrize("assemble", _ASSEMBLERS)
 @pytest.mark.parametrize(
-    ("facets", "index", "stat_types", "unit"),
+    ("facets", "stated_units", "unit"),
     [
-        pytest.param({}, _growth_index("growthRate"), None, "Percent", id="index-row"),
-        pytest.param(
-            {}, _INDEX, {_GROWTH: "growthRate"}, "Percent", id="graph-read-of-an-unindexed-member"
-        ),
-        pytest.param(
-            {}, _growth_index(None), {_GROWTH: "growthRate"}, "Percent", id="untyped-index-row"
-        ),
-        pytest.param({}, _INDEX, None, None, id="no-stat-type"),
+        pytest.param({}, {_GROWTH: "Percent"}, "Percent", id="stated"),
+        pytest.param({}, {}, None, id="none-stated"),
         pytest.param(
             {"unit": "IndexPointBasePeriod1982_1984Equals100"},
-            _growth_index("growthRate"),
-            None,
+            {_GROWTH: "Percent"},
             "IndexPointBasePeriod1982_1984Equals100",
             id="source-states-a-unit",
         ),
     ],
 )
-def test_a_growth_rate_whose_source_states_no_unit_shows_per_cent(
-    assemble,
-    facets: dict[str, str],
-    index: CodeIndex,
-    stat_types: dict[str, str] | None,
-    unit: str | None,
+def test_a_series_whose_source_states_no_unit_shows_the_stated_unit(
+    assemble, facets: dict[str, str], stated_units: dict[str, str], unit: str | None
 ) -> None:
-    """A growth rate's series shows the unit a mint of it states, `Percent`, where its source
-    states none: from the `statType` its code index row states, else the one the caller read
-    from the graph, as the mint falls through. A unit its source states is kept."""
+    """A series whose source states no unit shows the unit the caller's `stated_units` names
+    for its `StatVar`, and only that: the assembly reads no `statType` of its own, so a
+    stored version's read, which passes none, shows its stored cell. A unit its source
+    states is kept."""
     observations = assemble(
         {(_GROWTH, _KEN): _read(5.6, facets=facets)},
         label_source=_Labels(),
         on_names_unread=_names_read,
-        index=index,
+        index=_growth_index("growthRate"),
         member_constraints={},
-        stat_types=stat_types,
+        stated_units=stated_units,
         target_currency_ref=None,
     )
 
     (series,) = observations.series
     shown = series.facet.get("unit")
     assert (None if shown is None else shown.ref) == unit
+
+
+@pytest.mark.parametrize(
+    ("index", "graph_stat_type", "stated"),
+    [
+        pytest.param(_growth_index("growthRate"), None, {_GROWTH: "Percent"}, id="index-row"),
+        pytest.param(
+            _INDEX, "growthRate", {_GROWTH: "Percent"}, id="graph-read-of-an-unindexed-member"
+        ),
+        pytest.param(
+            _growth_index(None), "growthRate", {_GROWTH: "Percent"}, id="untyped-index-row"
+        ),
+        pytest.param(_INDEX, None, {}, id="no-stat-type"),
+    ],
+)
+def test_a_live_preview_states_the_unit_a_mint_of_its_member_states(
+    monkeypatch, index: CodeIndex, graph_stat_type: str | None, stated: dict[str, str]
+) -> None:
+    """A live preview resolves the unit each member's rows with none are in as the mint
+    does: from the `statType` its code index row states, else the one its facts read from
+    the graph."""
+    monkeypatch.setattr(fetch, "get_index", lambda: index)
+    facts = (
+        {}
+        if graph_stat_type is None
+        else {_GROWTH: ArcsMemberFacts(arcs={"statType": {"nodes": [{"dcid": graph_stat_type}]}})}
+    )
+
+    assert fetch._stated_units([f"dcid:{_GROWTH}"], facts) == stated
