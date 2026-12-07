@@ -4,6 +4,7 @@ Tests pin antichain reduction and avoid member enumeration."""
 from __future__ import annotations
 
 import dfo_data_tools.indexes.statvar_members.enumerate
+import dfo_data_tools.indexes.statvar_members.role_elections
 import search.engine.retrieval.read_plan as read_plan
 from dfo_data_tools.indexes.series_coverage.schema import RoleNames
 from search.engine.clients.graph import Facet
@@ -28,7 +29,7 @@ def test_minimal_constraint_svs_uses_the_shared_package_reduction():
     # Both modules must expose the same reduction function.
     assert (
         read_plan.antichain_minimal_ids
-        is dfo_data_tools.indexes.statvar_members.enumerate.antichain_minimal_ids
+        is dfo_data_tools.indexes.statvar_members.role_elections.antichain_minimal_ids
     )
 
 

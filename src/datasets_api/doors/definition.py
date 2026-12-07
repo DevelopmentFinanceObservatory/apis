@@ -169,7 +169,7 @@ from dfo_data_tools.datacommons.sdmx.errors import (
     SdmxUnsupportedFilterError,
 )
 from dfo_data_tools.indexes.statvar_members.cache import shared_enumerator
-from dfo_data_tools.indexes.statvar_members.enumerate import MemberReadDeadline
+from dfo_data_tools.indexes.statvar_members.member_groups import MemberReadDeadline
 from dfo_data_tools.materialise.output.formats import (
     ExcelIllegalCharacterError,
     ExcelLimitError,

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dfo_data_tools.indexes.statvar_members.enumerate import slot_bindings_from_identity
+from dfo_data_tools.indexes.statvar_members.member_groups import slot_bindings_from_identity
 
 
 def _no_widening(ref: str) -> tuple[str, ...]:

@@ -75,7 +75,7 @@ from dfo_data_tools.indexes.origin_catalogue.tables.node_reads import (
 from dfo_data_tools.indexes.origin_catalogue.tables.origins import UN_ID_PREFIX
 from dfo_data_tools.indexes.origin_catalogue.tables.schema import WalkRequest, WalkSelection
 from dfo_data_tools.indexes.origin_catalogue.tables.un_mirror import UnArc
-from dfo_data_tools.indexes.statvar_members.enumerate import CANDIDATE_CAP
+from dfo_data_tools.indexes.statvar_members.member_groups import CANDIDATE_CAP
 from dfo_data_tools.indexes.statvar_members.reverse import reverse_request
 from dfo_data_tools.indexes.statvar_members.types import FiveTuple
 

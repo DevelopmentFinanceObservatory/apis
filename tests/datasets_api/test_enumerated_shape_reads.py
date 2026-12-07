@@ -11,7 +11,7 @@ from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.statvar_members.cache import (
     MemberEnumerator,
 )
-from dfo_data_tools.indexes.statvar_members.enumerate import (
+from dfo_data_tools.indexes.statvar_members.member_groups import (
     slot_bindings_from_identity,
 )
 from dfo_data_tools.indexes.statvar_members.types import (

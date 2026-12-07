@@ -10,8 +10,8 @@ from __future__ import annotations
 
 import pytest
 
-from dfo_data_tools.indexes.statvar_members.enumerate import five_tuple_arcs_match
 from dfo_data_tools.indexes.statvar_members.reverse import five_tuple_reverse_filters
+from dfo_data_tools.indexes.statvar_members.role_elections import five_tuple_arcs_match
 from dfo_data_tools.indexes.statvar_members.types import UNRESOLVED_NODE
 
 

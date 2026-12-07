@@ -18,9 +18,11 @@ from dfo_data_tools.indexes.code_index.model.five_tuples import row_five_tuple
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import StatVarRow
 from dfo_data_tools.indexes.code_index.views.members import FamilyQuery
-from dfo_data_tools.indexes.statvar_members.enumerate import (
-    elect_role_class,
+from dfo_data_tools.indexes.statvar_members.member_groups import (
     five_tuple_from_identity,
+)
+from dfo_data_tools.indexes.statvar_members.role_elections import (
+    elect_role_class,
 )
 from dfo_data_tools.indexes.statvar_members.types import (
     FiveTuple,

@@ -101,7 +101,7 @@ from dfo_data_tools.datacommons.sdmx.errors import (
     SdmxTransportError,
     SdmxUnsupportedFilterError,
 )
-from dfo_data_tools.indexes.statvar_members.enumerate import MemberReadDeadline
+from dfo_data_tools.indexes.statvar_members.member_groups import MemberReadDeadline
 from dfo_data_tools.indexes.statvar_members.types import FiveTuple
 from dfo_data_tools.materialise.output.formats import (
     ExcelIllegalCharacterError,

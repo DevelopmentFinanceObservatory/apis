@@ -29,7 +29,7 @@ from dfo_data_tools.indexes.origin_catalogue.tables.topic_walk import (
     TOPIC_EXPAND_MAX_DEPTH,
     TOPIC_EXPAND_MAX_MEMBERS,
 )
-from dfo_data_tools.indexes.statvar_members.enumerate import DEFAULT_SUBJECT_CEILING
+from dfo_data_tools.indexes.statvar_members.member_groups import DEFAULT_SUBJECT_CEILING
 from dfo_data_tools.indexes.unit_words.currency_codes import ISO_4217_CODES
 from dfo_data_tools.materialise.rates.recipe_bodies import (
     RECIPE_CLASSES as _MATERIALISE_RECIPE_CLASSES,
