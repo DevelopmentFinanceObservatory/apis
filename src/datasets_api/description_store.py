@@ -1,15 +1,15 @@
 """The description store keeps each version's `DescriptionRecord` in `datasets.description_record`.
 
-A record holds the facts and evidence a description is composed from, keyed by the version's
-`(subject_id, content_version)`, where `subject_id` is the record's `id`. The row carries `schema_version` and `basis` beside the record's JSON,
-and the version row's foreign key means a record only ever names a version this store holds.
+A record has the facts and evidence a description is composed from, keyed by the version's
+`(subject_id, content_version)`, where `subject_id` is the record's `id`. The row includes `schema_version` and `basis` beside the record's JSON,
+and the version row's foreign key means a record only ever names a version this store has.
 
 `insert_description` writes a record inside the transaction the caller passes, the one that
 writes the version row. It uses `ON CONFLICT DO NOTHING`, so the first writer's record stands,
 and returns whether this call wrote it. Text is stripped of U+0000 before the insert, because
 `jsonb` refuses it and a failed insert rolls back the version row.
 
-A stored row whose JSON no longer validates as a `DescriptionRecord` counts as no record:
+A stored row whose JSON fails to validate as a `DescriptionRecord` counts as no record:
 `read_description` logs it as `DESCRIPTION_RECORD_INVALID_MARKER` and returns `None`, so every
 reader takes its absent-record path, and `insert_description` replaces it, so any writer that
 builds the version's record, the `backfill-descriptions` task included, repairs it. A row whose
@@ -19,21 +19,21 @@ it, so a rollback keeps the later image's records, their basis and late fields i
 
 Every write stores a record at the lowest schema version that describes it
 (`description.facts.lowest_schema_version`), so a rollback to an image of an earlier version
-loses only the records holding a member that version lacks. A row of an earlier schema version
+loses only the records with a member that version lacks. A row of an earlier schema version
 reads as this image's version (`upgraded_record`). Reading it writes nothing, so the row keeps
 its version until a write replaces or fills it, and every write stores the record's JSON and
 its `schema_version` column together.
 
 `fill_late_fields` sets members that are `null` or unset in a stored record, once each, and
 notes the member's path, arrival time and basis in the record's `late_fields`. A member that
-holds a value is never changed, except a member derived from one the same write fills, such as the computed
+has a value is never changed, except a member derived from one the same write fills, such as the computed
 inputs a late `steps` replaces. It takes an advisory lock on the version first, so concurrent fillers run one
 after another and each sees the previous filler's committed record.
 
 `read_descriptions` reads the records of several versions in one query.
 
-`LiveDescriptionStore` reads a record, or several, and fills late fields in transactions of its own. Store
-errors become `DatasetsStoreUnavailable` after the transaction exits.
+`LiveDescriptionStore` opens a transaction for its record reads and late-field fills.
+Store errors become `DatasetsStoreUnavailable` after the transaction exits.
 """
 
 from __future__ import annotations
@@ -70,7 +70,7 @@ DESCRIPTION_RECORD_INVALID_MARKER = "description_record_invalid"
 
 
 class DescriptionNotStored(LookupError):
-    """The version holds no description record to fill."""
+    """The version has no description record to fill."""
 
     def __init__(self, *, id: str, content_version: str) -> None:
         self.id = id
@@ -81,8 +81,8 @@ class DescriptionNotStored(LookupError):
 def insert_description(
     tx: Transaction, record: DescriptionRecord, *, recorded_at: datetime
 ) -> bool:
-    """Store `record` once. Return `True` only when this call wrote the row; a version that
-    already holds a record keeps it and the call returns `False`. A held row of this image's
+    """Store `record` once. Return `True` only when this call wrote the row. A version that
+    already has a record keeps it and the call returns `False`. A stored row of this image's
     schema version or an earlier one that fails validation is no record: this call replaces it,
     under the lock `fill_late_fields` takes, so of two concurrent writers only the first
     replaces it. A row of a later schema version stands, and the call returns `False`.
@@ -134,7 +134,7 @@ def insert_description(
 
 
 def read_description(tx: Transaction, *, id: str, content_version: str) -> DescriptionRecord | None:
-    """Return the version's record, or `None` when it holds none, its row is of a later
+    """Return the version's record, or `None` when it has none, its row is of a later
     schema version, or its row fails validation, which is logged."""
     row = tx.fetch_one(
         "SELECT schema_version, record FROM datasets.description_record "
@@ -186,9 +186,9 @@ def upgraded_record(stored: object, *, schema_version: int) -> object:
 
     Each version's record is the previous version's with members added, each unset in a record
     written before it, so a row of an earlier version upgrades by taking this version's number
-    alone: a version 1 record is a version 2 record whose dimensions hold no `within_set`. A
+    alone: a version 1 record is a version 2 record whose dimensions have no `within_set`. A
     version whose upgrade would change or drop a member breaks this rule and needs a step of
-    its own here. The upgrade happens in memory: a read never rewrites the row. A row of this
+    its here. The upgrade happens in memory: a read never rewrites the row. A row of this
     version or a later one, or JSON that is no object, is returned as stored."""
     if schema_version >= SCHEMA_VERSION or not isinstance(stored, dict):
         return stored
@@ -205,9 +205,9 @@ def _lock(tx: Transaction, *, id: str, content_version: str) -> None:
 def read_descriptions(
     tx: Transaction, *, versions: Sequence[tuple[str, str]]
 ) -> dict[tuple[str, str], DescriptionRecord]:
-    """The records `versions`, each an `(id, content_version)` pair, hold, in one query, by
-    pair. A version that holds none, whose row is of a later schema version, or whose record
-    fails validation (logged), is left out."""
+    """Read `versions` in one query and return records keyed by `(id, content_version)`.
+    Omit missing records, newer schema versions, and records that fail validation. Log
+    validation failures."""
     if not versions:
         return {}
     matches = " OR ".join(["(subject_id = %s AND content_version = %s)"] * len(versions))
@@ -243,17 +243,17 @@ def fill_late_fields(
     """Fill each member of the stored record that `values` names and that is `null`, or
     unset, as a member added after the record was written is, and note it in `late_fields`
     with `arrived` and `basis`. When this call fills any, it also sets each
-    `derived` member, replacing what it held, and notes it the same way. A record of an earlier
+    `derived` member, replacing what it had, and notes it the same way. A record of an earlier
     schema version is filled as this version reads it (`upgraded_record`). The filled record is
     stored at the lowest version that describes it (`lowest_schema_version`), its column with
     it, so a fill leaves a record an earlier image reads readable there. Return the paths this
-    call filled or set, which leave out a member that already held a value or a value that is
+    call filled or set, which leave out a member that already had a value or a value that is
     `None`.
 
     Raises:
-        DescriptionNotStored: The version holds no record.
+        DescriptionNotStored: The version has no record.
         ValueError: A path names no member of the record, or the record with the filled
-            members fails its own validation, as one naming a member its type does not
+            members fails its validation, as one naming a member its type does not
             declare does. Nothing is written.
     """
     _lock(tx, id=id, content_version=content_version)
@@ -315,7 +315,7 @@ def _fill_member(record: dict[str, object], path: str, value: JsonValue) -> bool
 
 
 def _set_member(record: dict[str, object], path: str, value: JsonValue) -> None:
-    """Set the member at the dotted `path`, whatever it holds."""
+    """Replace the existing member at the dotted `path`."""
     node, leaf = _parent(record, path)
     if leaf not in node:
         raise ValueError(f"{path!r} names no member of the record")
@@ -323,8 +323,7 @@ def _set_member(record: dict[str, object], path: str, value: JsonValue) -> None:
 
 
 def _parent(record: dict[str, object], path: str) -> tuple[dict[str, object], str]:
-    """The mapping holding the member at the dotted `path`, and the member's name, which the
-    mapping may not hold."""
+    """Return the parent mapping at `path` and its final key, even if the key is absent."""
     *parents, leaf = path.split(".")
     node: object = record
     for name in parents:
@@ -349,7 +348,7 @@ class LiveDescriptionStore:
         self._now = now
 
     def read_description(self, *, id: str, content_version: str) -> DescriptionRecord | None:
-        """Return the version's record, or `None` when it holds none."""
+        """Return the version's record, or `None` when it has none."""
         return self._run(
             lambda tx: read_description(tx, id=id, content_version=content_version),
             doing=f"reading description id {id!r} content_version {content_version!r}",
@@ -358,8 +357,8 @@ class LiveDescriptionStore:
     def read_descriptions(
         self, *, versions: Sequence[tuple[str, str]]
     ) -> dict[tuple[str, str], DescriptionRecord]:
-        """The records `versions` hold, by `(id, content_version)`, in one read; a version
-        that holds none is left out."""
+        """The records `versions` have, by `(id, content_version)`, in one read; a version
+        that has none is left out."""
         return self._run(
             lambda tx: read_descriptions(tx, versions=versions),
             doing=f"reading {len(versions)} descriptions",

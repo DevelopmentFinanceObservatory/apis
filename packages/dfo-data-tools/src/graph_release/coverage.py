@@ -1,12 +1,12 @@
-"""Series coverage as a view over the `series` part.
+"""Indicator coverage as a view over the `series` part.
 
-`role_map` reads each variable's `observationProperties` from `edges` and names its donor and
+`role_map` reads each variable's `observationProperties` from `edges` and names its provider and
 recipient roles by one rule: a variable declaring two roles takes the first in sorted order as
-its donor and must have that role on the origin axis and the second on the destination axis.
-A variable declaring one role holds it on the column of its role's flow axis. `coverage_rows`
-turns `series` into the coverage rows `series_coverage.CoverageIndex` holds (columns in
-`series_coverage.schema`), one per series of a variable the role map names: `entity1` is the
-donor, and the recipient for a lone destination-axis role, and `entity2` the recipient of a
+its provider and must have that role on the origin axis and the second on the destination axis.
+A variable declaring one role has it on the column of its role's flow axis. `coverage_rows`
+turns `series` into the coverage rows listed by `series_coverage.CoverageIndex` (columns in
+`series_coverage.schema`), one per indicator of a variable the role map names: `entity1` is the
+provider, and the recipient for a lone destination-axis role, and `entity2` the recipient of a
 two-role variable.
 """
 
@@ -21,6 +21,7 @@ import numpy as np
 import pyarrow as pa
 import pyarrow.compute as pc
 
+from code_index.donor_classes import OfficialExclusions, excluded_rows
 from dfo_platform.roles import RoleAxis
 from graph_release.format import MASK_EPOCH, MASK_WORDS
 from graph_release.platform import PlatformRefusal
@@ -109,10 +110,10 @@ def coverage_rows(series: pa.Table, role_map: RoleMap) -> pa.Table:
     """The coverage rows of `series` for the variables `role_map` names.
 
     The columns are `HORIZON.schema`'s, with the four key columns dictionary-encoded over sorted
-    dictionaries as `CoverageIndex` reads them, and the rows sorted by that key. `series` may hold several chunks with their own dictionaries, as a
+    dictionaries as `CoverageIndex` reads them, and the rows sorted by that key. `series` may have several chunks with their dictionaries, as a
     loaded release does.
 
-    Raises `PlatformRefusal` with code `missing_role_declaration` for a series whose `entity2`
+    Raises `PlatformRefusal` with code `missing_role_declaration` for an indicator whose `entity2`
     disagrees with its variable's role count, set for a variable outside the role map or
     declaring one role and absent for one declaring two.
     """
@@ -178,6 +179,60 @@ def coverage_rows(series: pa.Table, role_map: RoleMap) -> pa.Table:
     return _sorted_rows(chunks)
 
 
+def withheld_rows(
+    rows: pa.Table, provenances: Mapping[str, str | None], exclusions: OfficialExclusions
+) -> tuple[pa.Table, dict[tuple[str, str], frozenset[str]]]:
+    """`rows`, coverage rows, less each row whose provider its `(variable, provenance)` excludes
+    (`code_index.donor_classes.excluded_rows`, `exclusions_by_provenance`), and the providers
+    left out, by each `(variable, provenance)` that left one out. `provenances` gives each
+    facet's provenance. Rows keep their order, and each dictionary-encoded key column names
+    only the values its rows contain."""
+    if not exclusions or not rows.num_rows:
+        return rows, {}
+    facets = _dictionary(rows[FACET_COLUMN].unify_dictionaries().combine_chunks())
+    keep, withheld = excluded_rows(
+        exclusions,
+        variables=rows[VARIABLE_COLUMN],
+        tables=pa.DictionaryArray.from_arrays(
+            facets.indices,
+            pa.array(
+                [
+                    provenances.get(facet)
+                    for facet in cast("list[str]", facets.dictionary.to_pylist())
+                ],
+                pa.string(),
+            ),
+        ),
+        donors=rows[DONOR_COLUMN],
+    )
+    if keep is None:
+        return rows, {}
+    kept = rows.filter(keep)
+    for name in _KEY_COLUMNS:
+        position = kept.schema.get_field_index(name)
+        if pa.types.is_dictionary(kept.schema.field(position).type):
+            # Compacted, so no dictionary names a party whose rows are gone.
+            column = _compacted(kept[name])
+            field = kept.schema.field(position).with_type(column.type)
+            kept = kept.set_column(position, field, column)
+    return kept, withheld
+
+
+def _compacted(column: pa.ChunkedArray) -> pa.DictionaryArray:
+    """`column`, a dictionary-encoded column, over the entries of its dictionary its rows
+    use, in the dictionary's order, so a sorted dictionary stays sorted."""
+    encoded = cast("pa.DictionaryArray", column.unify_dictionaries().combine_chunks())
+    if encoded.null_count:
+        return cast("pa.DictionaryArray", pc.dictionary_encode(_strings(encoded)))
+    codes = encoded.indices.to_numpy(zero_copy_only=False)
+    used = np.zeros(len(encoded.dictionary), dtype=bool)
+    used[codes] = True
+    renumbered = np.cumsum(used) - 1
+    return pa.DictionaryArray.from_arrays(
+        pa.array(renumbered[codes], encoded.indices.type), encoded.dictionary.filter(pa.array(used))
+    )
+
+
 def _sorted_rows(chunks: list[pa.Table]) -> pa.Table:
     """`chunks` as one table in `HORIZON.schema`'s column order, key columns over sorted
     dictionaries, rows sorted by the key."""
@@ -240,4 +295,4 @@ def _examples(items: list[str]) -> str:
     return f"{items[:_EXAMPLES]}{more}"
 
 
-__all__ = ["HORIZON", "RoleMap", "coverage_rows", "role_map"]
+__all__ = ["HORIZON", "RoleMap", "coverage_rows", "role_map", "withheld_rows"]

@@ -20,7 +20,7 @@ name: Deploy dev
 # triggers and GitHub Environment.
 
 on:
-  workflow_run:
+  workflow_run: # zizmor: ignore[dangerous-triggers] runs dev's own deploy.yml after a push-triggered CI on dev
     # The `name:` of ci.yml, which is the handle GitHub matches on.
     workflows: [CI]
     types: [completed]
@@ -62,8 +62,9 @@ jobs:
       contents: read
       id-token: write
       actions: read
-    uses: ./.github/workflows/deploy.yml
+    # actionlint 1.7.12 rejects the `$/` self-repository form zizmor suggests.
+    uses: ./.github/workflows/deploy.yml # zizmor: ignore[self-repository]
     with:
       environment: dev
     # deploy.yml reads WIF_PROVIDER and WIF_SA from its own environment.
-    secrets: inherit
+    secrets: inherit # zizmor: ignore[secrets-inherit] the callee is this repository's deploy.yml

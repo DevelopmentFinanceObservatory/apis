@@ -1,8 +1,8 @@
 """Build a part's shape and sentence events for streaming resolves.
 
-The shape event goes out while bind runs and carries the top admissible reading, marked
-provisional. A resolution that runs sends each part's one sentence event just ahead of its
-response, built from the response's own part (`answer_events`), so it carries the
+The shape event goes out while bind runs and includes the top admissible reading, marked
+provisional. A resolution that runs sends each part's one sentence event ahead of its
+response, built from the response's part (`answer_events`), so it includes the
 `spec_id` the response states. A response served from the response cache describes a
 resolution that did not run and goes out without them. Neither changes the returned
 `RegionResult`.
@@ -46,13 +46,13 @@ from search.render.labels import _humanize_ref
 from search.render.tokens import plan_tokens
 
 # Values shown per slot in the shape-skeleton event's slot_options, same order
-# of magnitude as the bind prompt's own _MAX_TAXONOMY_VALUES_SHOWN (bind.py).
+# of magnitude as the bind prompt's _MAX_TAXONOMY_VALUES_SHOWN (bind.py).
 _SHAPE_EVENT_TAXONOMY_CAP = 15
 
 
 async def _member_count(shape_draft: ShapeDraft) -> int:
     """The number of members `shape_draft` stands for (`shape_population_arcs`), the
-    population the answer reads from. A held family's members are read off the event loop."""
+    population the answer reads from. Read a catalogue family's members off the event loop."""
     if shape_draft.held_family is None:
         return len(shape_draft.sv_arc_facts or {})
     return len(await asyncio.to_thread(shape_population_arcs, shape_draft))
@@ -74,9 +74,9 @@ async def _build_shape_event(
     Bind may elect another shape. Callers run this alongside bind, hiding the
     label batch call behind the LLM request. Index-sourced slots show
     classification roots without their children, for a slot whose property the index rows
-    of the datasets the part may answer from carry (`ShapeDraft.datasets`, else every
-    publisher of the five-tuple; `code_index.members.datasets_carry`). The final Spec
-    carries the full menu. Recall-sourced slots show at most 15 sampled values.
+    of the datasets the part may answer from include (`ShapeDraft.datasets`, else every
+    publisher of the five-tuple. `code_index.members.datasets_carry`). The final Spec
+    includes the full menu. Recall-sourced slots show at most 15 sampled values.
     """
     taxonomy = shape_draft.slot_taxonomy or {}
     index_sourced = shape_draft.slot_taxonomy_index_sourced
@@ -158,7 +158,7 @@ async def _build_shape_event(
     # an unresolved population-type dcid into the sentence plan: it can otherwise
     # be split and title-cased as if it were a confirmed label. Other five-tuple
     # fallbacks remain useful (for example, ``fertilityRate`` becomes "Fertility
-    # rate"). The final `sentence` event carries confirmed component labels.
+    # rate"). The final `sentence` event includes confirmed component labels.
     minimal_shape = build_shape_model(
         shape_draft,
         slot_keys,
@@ -190,7 +190,7 @@ async def _build_shape_event(
 
 def _answer_spec(part: Part) -> Spec | None:
     """The Spec a part answers with: a definite part's Spec, a candidates part's first
-    candidate, or the flagged match a no-data part carries. `None` for any other part."""
+    candidate, or the flagged match a no-data part includes. `None` for any other part."""
     if isinstance(part, DefinitePart):
         return part.spec
     if isinstance(part, CandidatesPart):
@@ -206,7 +206,7 @@ def response_sentence_events(response: ResolveResponse) -> list[SentenceEvent]:
 
     Built from the response itself, so each event's `spec_id` and plan are the ones the
     response states for its part, after the conjunction's same-shape merge has minted the
-    Spec two parts share. Every Spec a part shows carries its plan
+    Spec two parts share. Every Spec a part shows includes its plan
     (`ResolvedSpec.sentence_plan`)."""
     if not isinstance(response, Resolution):
         return []

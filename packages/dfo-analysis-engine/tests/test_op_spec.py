@@ -3,12 +3,13 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import get_args
 
 import pytest
 from dfo_frame_grammar import ANCHOR_RULE
 from dfo_frame_grammar.grammar import ComposedUnit, StatVarPart, UnitRequest
-from pydantic import ValidationError
+from pydantic import BaseModel, ValidationError
 
 from dfo_analysis_engine.calls import build_op_spec
 from dfo_analysis_engine.frame_ref import FrameRef
@@ -19,13 +20,19 @@ from dfo_analysis_engine.op_spec import (
     CategoryMatchPredicate,
     CompareOpSpec,
     FilterOpSpec,
+    FilterOpSpecRequest,
     GrowthOpSpec,
+    GrowthOpSpecRequest,
     JoinOpSpec,
     OpSpecAdapter,
+    OpSpecRequestAdapter,
     OrderedThresholdPredicate,
+    OrderedThresholdPredicateRequest,
     PlaceLevelPredicate,
     QuotientOfOpSpec,
     RankOpSpec,
+    RankOpSpecRequest,
+    RelativeYear,
     RollingRef,
     ShareOfOpSpec,
     Verb,
@@ -58,7 +65,7 @@ def test_every_verb_round_trips_through_the_adapter() -> None:
             payload["right_frame_ref"] = SNAPSHOT_REF
         op_spec = OpSpecAdapter.validate_python(payload)
         assert op_spec.verb == verb
-        # round-trips through JSON, not just the Python object
+        # round-trips through JSON, not only the Python object
         dumped = op_spec.model_dump(mode="json")
         assert OpSpecAdapter.validate_python(dumped) == op_spec
 
@@ -70,7 +77,7 @@ def test_aggregate_requires_the_aggregation_field() -> None:
 
 def test_aggregate_aggregation_is_not_schema_closed() -> None:
     """The vocabulary is closed at the engine, not the schema -- see
-    `AggregateOpSpec`'s own docstring for why."""
+    `AggregateOpSpec`'s docstring for why."""
     op_spec = AggregateOpSpec(frame_ref=SNAPSHOT_REF, aggregation="not_a_real_reduction")
     assert op_spec.aggregation == "not_a_real_reduction"
 
@@ -115,7 +122,7 @@ def test_a_unit_pin_is_a_ref_a_converted_unit_or_a_composed_unit(
 ) -> None:
     """Every verb's unit pin parses a converted-unit object into the
     `UnitRequest`, and a composed-unit object into the `ComposedUnit`, that
-    a frame's `unit` cell holds, so the engine compares the two by
+    a frame's `unit` cell has, so the engine compares the two by
     equality."""
     specs = [
         AggregateOpSpec(frame_ref=SNAPSHOT_REF, aggregation="sum", unit=pin),
@@ -137,7 +144,7 @@ def test_a_unit_pin_is_a_ref_a_converted_unit_or_a_composed_unit(
 
 
 def test_a_converted_pin_dumps_as_its_request_object() -> None:
-    """The op-spec's JSON, and so its identity preimage, carries a converted
+    """The op-spec's JSON, and so its identity preimage, includes a converted
     pin as the request object, with no `base_year` key at current prices."""
     current = AggregateOpSpec(
         frame_ref=SNAPSHOT_REF, aggregation="sum", unit={"currency": "USD", "prices": "current"}
@@ -293,7 +300,7 @@ def test_ordered_threshold_predicate_refuses_non_finite_numeric_values(value: fl
     "period",
     [
         pytest.param("2015-06", id="month"),
-        # The longest period the frame grammar accepts; the filter engine
+        # The longest period the frame grammar accepts. The filter engine
         # refuses it as an interval operand.
         pytest.param("2015-01-01/2016-12-31", id="day-span"),
     ],
@@ -311,7 +318,7 @@ def test_ordered_threshold_predicate_refuses_a_malformed_period_string(period: s
 
 def test_value_threshold_kind_is_refused_by_the_discriminator() -> None:
     """The `value_threshold` kind has no schema to parse against -- a spec
-    naming it fails on `Predicate`'s own discriminator, the same as any
+    naming it fails on `Predicate`'s discriminator, the same as any
     other unrecognised `kind`."""
     with pytest.raises(ValidationError):
         FilterOpSpec(
@@ -341,10 +348,10 @@ def test_compare_has_no_scope_narrowing_field_either() -> None:
 
 @pytest.mark.parametrize("field", ["window_start", "window_end"])
 def test_growth_year_window_refuses_non_ascii_digits(field: str) -> None:
-    """`\\d` matches any Unicode decimal digit, not just ASCII -- a
+    """`\\d` matches any Unicode decimal digit, not only ASCII -- a
     full-width digit string would otherwise pass this pattern. `int()` and
     `range()` handle Unicode decimal digits fine, so the string itself
-    wouldn't crash there; the actual failure is a `KeyError` once the
+    wouldn't crash there. The actual failure is a `KeyError` once the
     still-full-width string is used to look up an NFC-ASCII period key
     inside the engine (e.g. `growth.py`'s `bucket[window_start]`), rather
     than refusing here."""
@@ -419,9 +426,8 @@ def test_share_of_denominator_by_pairing_by_name_round_trips() -> None:
 
 
 def test_share_of_denominator_by_key_not_in_numerator_by_refuses() -> None:
-    """A `denominator_by` key `numerator_by` doesn't name is refused at
-    construction, not deferred to the engine -- see `ShareOfOpSpec`'s own
-    `model_validator`."""
+    """The `ShareOfOpSpec` validator rejects a `denominator_by` key absent from
+    `numerator_by` at construction."""
     with pytest.raises(ValidationError, match="denominator_by names column"):
         ShareOfOpSpec(
             frame_ref=SNAPSHOT_REF,
@@ -431,7 +437,7 @@ def test_share_of_denominator_by_key_not_in_numerator_by_refuses() -> None:
 
 
 def test_share_of_denominator_by_may_leave_a_numerator_by_column_out_at_the_op_spec() -> None:
-    """A partial mapping (every `denominator_by` key names a real
+    """A partial mapping (every `denominator_by` key identifies a real
     `numerator_by` column, but not every `numerator_by` column has one) is
     schema-legal here -- the engine, not this class, refuses it
     (`ShareOfKeyUnknownError`), since "every numerator_by column has an
@@ -559,7 +565,7 @@ def _pairing(
     right: list[dict[str, object]] | None = None,
     keys: dict[str, str] | None = None,
 ) -> dict[str, object]:
-    """A pairing population over `left` and `right`, by default every series of
+    """A pairing population over `left` and `right`, by default every observation group of
     each root, paired on `keys`, by default `recipient` on both sides."""
     return {
         "pair": [
@@ -790,3 +796,196 @@ def test_a_malformed_on_list_refuses_op_spec_invalid(on: list[object]) -> None:
         build_op_spec({"verb": "sum_of", "frame_ref": SNAPSHOT_REF, "on": on})
 
     assert caught.value.refusal.code is RefusalCode.OP_SPEC_INVALID
+
+
+# Relative years ---------------------------------------------------------------
+
+RELATIVE = {"anchor": "latest", "offset": 0}
+
+
+def _relative(offset: int) -> dict[str, object]:
+    return {**RELATIVE, "offset": offset}
+
+
+def test_a_requests_window_bounds_and_period_threshold_take_a_relative_year() -> None:
+    assert _growth_of(_relative(-5), RELATIVE).window_start == RelativeYear(
+        anchor="latest", offset=-5
+    )
+    assert _growth_of("2019", RELATIVE).window_end == RelativeYear(anchor="latest", offset=0)
+    assert _rank_request(window_start=RELATIVE, window_end=RELATIVE).window_end is not None
+    assert isinstance(
+        _filter_request(_threshold(value=_relative(-1))).predicates[0].value, RelativeYear
+    )
+
+
+@pytest.mark.parametrize(
+    ("verb", "parameters", "at", "place"),
+    [
+        pytest.param(
+            "growth",
+            {"window_start": RELATIVE, "window_end": "2024"},
+            ("growth", "window_start"),
+            "window_start",
+            id="growth-bound",
+        ),
+        pytest.param(
+            "rank",
+            {"rank_by": ["reporter"], "window_start": "2020", "window_end": RELATIVE},
+            ("rank", "window_end"),
+            "window_end",
+            id="rank-bound",
+        ),
+        pytest.param(
+            "filter",
+            {"predicates": [_threshold(value=RELATIVE)]},
+            ("filter", "predicates", 0, "ordered_threshold", "value"),
+            "the time_period threshold",
+            id="filter-threshold",
+        ),
+    ],
+)
+def test_an_executable_op_spec_holds_no_relative_year(
+    verb: str, parameters: dict[str, object], at: tuple[object, ...], place: str
+) -> None:
+    stated = {"verb": verb, "frame_ref": SNAPSHOT_REF, **parameters}
+
+    with pytest.raises(ValidationError) as raised:
+        OpSpecAdapter.validate_python(stated)
+    with pytest.raises(AnalysisRefused) as refused:
+        build_op_spec(stated)
+
+    assert {error["loc"][: len(at)] for error in raised.value.errors()} == {at}
+    assert refused.value.refusal.code is RefusalCode.OP_SPEC_INVALID
+    assert refused.value.refusal.fix == {
+        "detail": f"{place} is a relative year, which only the analysis door fills from the "
+        "latest period"
+    }
+    assert OpSpecRequestAdapter.validate_python(stated).verb == verb
+
+
+_GROWTH_FIELDS = (
+    "frame_ref",
+    "verb",
+    "window_start",
+    "window_end",
+    "entity_by",
+    "unit",
+    "change",
+    "rolling",
+)
+_RANK_FIELDS = (
+    "frame_ref",
+    "verb",
+    "rank_by",
+    "aggregation",
+    "window_start",
+    "window_end",
+    "unit",
+    "ascending",
+    "per_period",
+    "limit",
+    "rolling",
+    "partition_by",
+    "allow_sparse_breakdowns",
+)
+_FILTER_FIELDS = ("frame_ref", "verb", "predicates", "rolling")
+_THRESHOLD_FIELDS = ("kind", "column", "op", "value", "rolling")
+
+
+@pytest.mark.parametrize(
+    ("model", "fields"),
+    [
+        (GrowthOpSpec, _GROWTH_FIELDS),
+        (GrowthOpSpecRequest, _GROWTH_FIELDS),
+        (RankOpSpec, _RANK_FIELDS),
+        (RankOpSpecRequest, _RANK_FIELDS),
+        (FilterOpSpec, _FILTER_FIELDS),
+        (FilterOpSpecRequest, _FILTER_FIELDS),
+        (OrderedThresholdPredicate, _THRESHOLD_FIELDS),
+        (OrderedThresholdPredicateRequest, _THRESHOLD_FIELDS),
+    ],
+    ids=lambda value: value.__name__ if isinstance(value, type) else None,
+)
+def test_both_op_spec_families_keep_one_field_order(
+    model: type[BaseModel], fields: tuple[str, ...]
+) -> None:
+    """Field order sets the order of a multi-field refusal's detail lines, of a dump's
+    keys, and of a listed schema's properties."""
+    assert tuple(model.model_fields) == fields
+
+
+def _growth_of(start: object, end: object, **fields: object) -> GrowthOpSpecRequest:
+    return GrowthOpSpecRequest.model_validate(
+        {"frame_ref": SNAPSHOT_REF, "window_start": start, "window_end": end, **fields}
+    )
+
+
+def _rank_request(**fields: object) -> RankOpSpecRequest:
+    return RankOpSpecRequest(frame_ref=SNAPSHOT_REF, rank_by=("reporter",), **fields)
+
+
+def _filter_request(*predicates: dict[str, object], **fields: object) -> FilterOpSpecRequest:
+    return FilterOpSpecRequest(frame_ref=SNAPSHOT_REF, predicates=predicates, **fields)
+
+
+@pytest.mark.parametrize(
+    "build",
+    [
+        pytest.param(lambda: _growth_of(RELATIVE, _relative(-1)), id="growth-reversed-offsets"),
+        pytest.param(lambda: _growth_of(RELATIVE, RELATIVE), id="growth-one-year"),
+        pytest.param(
+            lambda: _rank_request(window_start=RELATIVE, window_end=_relative(-1)),
+            id="rank-reversed",
+        ),
+        pytest.param(
+            lambda: _growth_of("2019", RELATIVE, rolling=_rolling(window_end=LATEST)),
+            id="overlay-on-a-relative-bound",
+        ),
+        pytest.param(
+            lambda: _growth_of(_relative(-1), {**RELATIVE, "rule": "half1"}), id="rule-stated"
+        ),
+        pytest.param(lambda: _growth_of(_relative(-1), _relative(1)), id="forward"),
+        pytest.param(
+            lambda: _filter_request(_threshold(column="value", value=RELATIVE)),
+            id="threshold-off-time",
+        ),
+    ],
+)
+def test_a_relative_year_out_of_place_or_order_is_refused(build: Callable[[], object]) -> None:
+    with pytest.raises(ValidationError):
+        build()
+
+
+def test_a_relative_threshold_beside_rolling_is_refused_as_already_following_the_latest() -> None:
+    with pytest.raises(ValidationError) as raised:
+        _filter_request(_threshold(value=RELATIVE, rolling=LATEST), rolling=_rolling())
+
+    assert [(error["type"], error["loc"]) for error in raised.value.errors()] == [
+        ("value_error", ("predicates", 0, "ordered_threshold"))
+    ]
+
+
+def test_a_relative_year_lifts_into_the_rolling_reference_of_the_frame_grammars_rule() -> None:
+    assert RelativeYear(anchor="latest", offset=-4).as_rolling_ref() == RollingRef(
+        anchor="latest", offset=-4, rule=ANCHOR_RULE
+    )
+
+
+def test_a_window_bound_lists_a_relative_year_as_the_model_reads_one() -> None:
+    schema = GrowthOpSpecRequest.model_json_schema()
+    (relative,) = [
+        branch for branch in schema["properties"]["window_start"]["anyOf"] if "properties" in branch
+    ]
+    offset = relative["properties"]["offset"]
+
+    assert relative["required"] == ["anchor", "offset"]
+    assert relative["additionalProperties"] is False
+    assert relative["properties"]["anchor"] == {"const": "latest", "type": "string"}
+    assert (offset["type"], offset["minimum"], offset["maximum"]) == (
+        "integer",
+        MIN_ROLLING_OFFSET,
+        0,
+    )
+    assert offset["description"] == RelativeYear.model_fields["offset"].description
+    # A verb called alone refuses a relative year, so the listing says where it is taken.
+    assert relative["description"]

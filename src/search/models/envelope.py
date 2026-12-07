@@ -7,9 +7,7 @@ from dfo_platform import WarningSeverity
 from .base import StrictModel
 from .vocab import EntryPath
 
-# ---------------------------------------------------------------------------
 # QueryEcho, Warning, Timing, Diagnostics
-# ---------------------------------------------------------------------------
 
 
 class QueryEcho(StrictModel):
@@ -82,6 +80,11 @@ class Warning(StrictModel):
             "(destination_unclassified, option_not_covered, read_window_not_covered, "
             "scope_undecided, slot_not_served), and for slot_not_served alone the property "
             "of the slot the bilateral composite cannot serve. "
+            "stated_choice_not_applied: {axis, stated, served?, cause, why?}, the axis and "
+            "the option id the request's words state, the option the axis holds (absent "
+            "where the part has no choice on the axis), the cause the answer leaves it out "
+            "for, and for provider_not_offered alone why, one of the reasons "
+            "dfo-spec-kit's registries/warning-reasons.json lists for the code. "
             "currency_unmapped_omitted: {count, entities, entity_labels}, "
             "how many entities the conversion left out, the dcids of the first ten, sorted, "
             "and each one's name, in entities order, '' where the conversion tables hold "

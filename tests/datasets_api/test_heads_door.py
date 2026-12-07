@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import json
 import threading
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
@@ -36,6 +36,7 @@ from datasets_api.version_store import LiveHeadStore
 from datasets_api.versions import StoredHeadRead
 from dfo_platform.timings import count
 from graph_release.context import current_release
+from materialise.dependencies import DONOR_MEMBERSHIP
 from materialise.trace import UNKNOWN_FAMILY
 from spec_registry import LiveSpecRegistry, recompute_identity
 from spec_registry.reader import LiveSpecReader, StoredDefinition
@@ -146,6 +147,7 @@ class _Rig:
         served_periods: tuple[str, ...] | None = None,
         fingerprint: bool = True,
         window: tuple[int, int] | None = None,
+        dependencies: Mapping[str, object] | None = None,
     ) -> None:
         """Write `subject_id`'s head at `content_version`, materialised and confirmed `age`
         before `_NOW`, keyed on `imported_data` when given, with its version record unless
@@ -153,8 +155,10 @@ class _Rig:
         `latest` members served, each electing it, or with `served_periods` electing none
         and recording each member's period where it is not empty. A head with no
         `fingerprint` reads none, and `window` is the `latest` window its version record
-        stores."""
+        stores. `dependencies` adds fields to its fingerprint."""
         record = materialisation_record(subject_id=subject_id, content_version=content_version)
+        if dependencies is not None:
+            record = replace(record, dependencies={**record.dependencies, **dependencies})
         if imported_data is not None:
             record = replace(
                 record, dependencies={**record.dependencies, "imported_data": imported_data}
@@ -284,6 +288,13 @@ def test_each_spec_answers_the_version_a_stored_read_serves_or_null(rig: _Rig) -
     rig.head(one_period, _cv(15), served_years=(2024, 2024), served_periods=("2024-06", "2024-06"))
     year_only = rig.register()
     rig.head(year_only, _cv(16), served_years=(2024, 2024), served_periods=("", ""))
+    # A run over DAC2a that read private donors' rows, recording no donor membership, does
+    # not serve; one recording the membership deployed now does.
+    dac2a = {"sources": [{"ref": "provenance/OECDDAC2A", "token": "2026-01-01"}]}
+    unstamped = rig.register()
+    rig.head(unstamped, _cv(17), dependencies=dac2a)
+    stamped = rig.register()
+    rig.head(stamped, _cv(18), dependencies={**dac2a, "donor_membership": DONOR_MEMBERSHIP})
     expected = {
         fresh: _cv(1),
         past_window: _cv(2),
@@ -303,6 +314,8 @@ def test_each_spec_answers_the_version_a_stored_read_serves_or_null(rig: _Rig) -
         two_periods: None,
         one_period: _cv(15),
         year_only: None,
+        unstamped: None,
+        stamped: _cv(18),
     }
 
     resp = rig.get(list(expected))

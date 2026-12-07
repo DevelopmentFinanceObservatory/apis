@@ -21,7 +21,7 @@ import logging
 import re
 import struct
 import time
-from collections.abc import Callable, Coroutine, Iterator, Sequence
+from collections.abc import Callable, Coroutine, Generator, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
@@ -48,7 +48,7 @@ _SchemaT = TypeVar("_SchemaT", bound=BaseModel)
 logger = logging.getLogger(__name__)
 
 # Lazy singletons, built on first call to generate_structured: the served calls' client, and
-# the client of detached calls (`detached`) with its own pools.
+# the client of detached calls (`detached`) with its pools.
 _CLIENT = None
 _DETACHED_CLIENT = None
 
@@ -62,7 +62,7 @@ UNCOUNTED_CALLS = "uncounted_calls"
 
 
 def sum_usage(a: dict | None, b: dict | None) -> dict | None:
-    """Sum two LLM usage dicts key by key, over every key either holds, in the order they
+    """Sum two LLM usage dicts key by key, over every key present, in the order they
     first appear: the Gemini counts, ``jev_input_tokens`` and ``jev_output_tokens`` from a
     Jev call, ``decision_input_tokens`` and ``decision_output_tokens`` from a decision
     model call, and ``uncounted_calls``. Return `None` when both are `None`."""
@@ -80,15 +80,15 @@ _LLM_WAITER_DEADLINE_EXCEEDED_DETAIL = (
 )
 
 # Followers receive this generic error when the leader fails.
-# The leader's detail belongs to its own caller.
+# The leader's detail belongs to its caller.
 _LLM_MEMO_LEADER_FAILED_DETAIL = "the shared in-flight Gemini structured-output call failed"
 
 
 class _CallTiming:
-    """When the memo-writing call holding this record (`_lead`) left the connection pool's
+    """When the memo-writing call using this record (`_lead`) left the connection pool's
     queue: the first httpcore trace event of its latest request (`_LoopLocalTransport`).
     The client makes one attempt per call and follows redirects (`_build_client`), each a
-    request of its own, so only the request that answered counts. A connection it opens
+    request, so only the request that answered counts. A connection it opens
     counts, its handshake included, since a fresh call pays it too."""
 
     def __init__(self) -> None:
@@ -125,7 +125,7 @@ class _LoopLocalTransport(httpx.AsyncBaseTransport):
         if timing is not None and request.extensions.get("trace") in (None, timing.trace):
             # httpcore traces a request only once the pool has handed it a connection, so the
             # first event ends the pool wait. A redirect the client follows sends a new
-            # request carrying the first one's extensions, and starts the count again.
+            # request including the first one's extensions, and starts the count again.
             timing.sent_at = None
             request.extensions["trace"] = timing.trace
         return await self._pool().handle_async_request(request)
@@ -142,12 +142,15 @@ def _build_client(api_key: str, *, max_connections: int) -> genai.Client:
     Passing an async httpx client selects google-genai's httpx path, avoiding
     aiohttp's 1-10 second retry. Passing the client itself also prevents
     google-genai from wrapping the shared transport in extra clients whose
-    finalizers can close its loop's pool and exceed the connection cap.
+    finalisers can close its loop's pool and exceed the connection cap.
 
     ``HttpOptions.timeout`` is converted from milliseconds to seconds and
     bounds connect, read, write, and pool waits. Saturated pools raise
     ``httpx.PoolTimeout``, translated to ``LLMInfraError`` by the caller.
     ``max_connections`` caps each event loop's pool.
+
+    ``api_version`` names ``v1beta``: google-genai defaults to ``v1``, which lacks the
+    ``gemini-flash-latest`` and ``gemini-flash-lite-latest`` aliases the engine accepts.
     """
     try:
         from google import genai
@@ -159,7 +162,7 @@ def _build_client(api_key: str, *, max_connections: int) -> genai.Client:
         ) from exc
     async_client = httpx.AsyncClient(
         transport=_LoopLocalTransport(max_connections=max_connections),
-        # Every request carries HttpOptions.timeout. google-genai's httpx clients follow redirects.
+        # Every request includes HttpOptions.timeout. google-genai's httpx clients follow redirects.
         timeout=None,
         follow_redirects=True,
     )
@@ -167,6 +170,7 @@ def _build_client(api_key: str, *, max_connections: int) -> genai.Client:
     return genai.Client(
         api_key=api_key,
         http_options=HttpOptions(
+            api_version="v1beta",
             timeout=int(config.settings().llm_timeout_s * 1000),
             httpx_async_client=async_client,
         ),
@@ -190,7 +194,7 @@ def _get_client() -> genai.Client:
 
 def _get_detached_client() -> genai.Client:
     """Return (or build) the singleton genai.Client of detached calls, with
-    ``jev_shadow_max_inflight`` connections per event loop of its own."""
+    ``jev_shadow_max_inflight`` connections per event loop."""
     global _DETACHED_CLIENT
     if _DETACHED_CLIENT is None:
         _DETACHED_CLIENT = _build_client(
@@ -298,7 +302,7 @@ def reseeded(llm: SupportsLLM) -> SupportsLLM:
 class SecondSampleCut(Exception):
     """A second sample still running once its first was read and it reached the earlier of
     its deadlines: `llm_second_sample_settle_s` after that read, widened by a memo-served
-    first's live time, or `llm_timeout_s` from its own start (`Agreement.read_first`).
+    first's live time, or `llm_timeout_s` from its start (`Agreement.read_first`).
     Its read is not judged."""
 
 
@@ -311,7 +315,7 @@ type Outcome = Literal["agreed", "disagreed", "cut", "failed"]
 
 @dataclass(frozen=True, slots=True)
 class Ended:
-    """How a read's second sample ended, recorded once by its own task (`Agreement`):
+    """How a read's second sample ended, recorded once by its task (`Agreement`):
     the outcome, what the second sample cost, and the exception a defect raised, set only
     with outcome `failed`."""
 
@@ -331,7 +335,7 @@ class Agreement:
     """The second sample of a read (`two_samples`) and how it ended (`ended`).
 
     Its task runs the call under a deadline, `llm_timeout_s` from its start or earlier, the
-    cut `read_first` sets once the first sample is read; either reschedules the task's own
+    cut `read_first` sets once the first sample is read; either reschedules the task's
     `asyncio.timeout`, so the cut stops the call wherever it is. Once the call answers and
     the first is read, the task judges the second against the first (`read_first`'s judge,
     which writes an agreed read to the extraction store). It returns how the read ended
@@ -340,14 +344,14 @@ class Agreement:
 
     - Once the first is read, either deadline cuts the sample (`SecondSampleCut`) and logs
       one info line naming `stage`, the deadline and the time it allowed. Before then the
-      model's own deadline is a model failure (`LLMInfraError`), as a memo follower's is.
+      model's deadline is a model failure (`LLMInfraError`), as a memo follower's is.
     - A model failure or refusal (`LLMInfraError`, `LLMOutputRefused`) is `failed` and logs
       a warning naming `stage`.
     - A judge whose extraction-store write fails (`OSError`) is `failed` and logs an error
       naming `stage`.
     - Any other exception, from the call or the judge, is a defect: `failed` with the
       exception kept (`Ended.defect`), logged once at error with its traceback and `stage`.
-      Inside a request the reading is unjudged and the answer intact; a caller outside one
+      Inside a request the reading is unjudged and the answer intact. A caller outside one
       has it raised (`two_samples`)."""
 
     def __init__(
@@ -373,13 +377,13 @@ class Agreement:
         return min(ends, default=None)
 
     def _clamped(self) -> None:
-        """Keep the cut no later than the model's own deadline."""
+        """Keep the cut no later than the model's deadline."""
         if self._cut_at is not None and self._model_at is not None:
             self._cut_at = min(self._cut_at, self._model_at)
 
     def read_first(self, judge: Callable[[Any], bool], *, delay_s: float) -> None:
         """Take the first sample's `judge` of the second's answer and end the sample
-        `delay_s` from now, or at the model's own deadline if that comes first. A sample
+        `delay_s` from now, or at the model's deadline if that comes first. A sample
         already ending, or ended, keeps its end."""
         self._read_at = asyncio.get_running_loop().time()
         self._cut_at = self._read_at + delay_s
@@ -463,7 +467,7 @@ class Agreement:
                     self._scope = None
         except TimeoutError as exc:
             # The deadline that fired is the one scheduled when it fired: the cut where the
-            # first was read by then, else the model's own, even if the first is read in
+            # first was read by then, else the model's deadline, even if the first is read in
             # the moment before this task runs on.
             if self._read_at is not None and fired_at is not None and self._read_at <= fired_at:
                 assert self._cut_at is not None
@@ -492,10 +496,10 @@ class Agreement:
 class SecondSamples:
     """The second samples one request's reads start (`two_samples`), owned until the
     request ends. `bind` gives a copy of an `LLM` whose reads hand their second sample to
-    this holder and serve their first at once; `aclose` cancels every second sample still
+    this holder and serve their first at once. `aclose` cancels every second sample still
     running and awaits it, so no model call outlives the request, and a sample started
     after it is cancelled before it calls the model. `usage` sums what the second samples of
-    served first samples cost. `CacheScope` holds one per request and closes it on every
+    served first samples cost. `CacheScope` has one per request and closes it on every
     exit (`CacheScope.release`).
 
     A second sample runs at most `llm_second_sample_settle_s` after its first is read
@@ -517,7 +521,7 @@ class SecondSamples:
         self._closed = False
 
     def bind(self, llm: SupportsLLM) -> SupportsLLM:
-        """`llm` holding its reads' second samples here: a shallow copy sharing its client,
+        """`llm` with its reads' second samples here: a shallow copy sharing its client,
         memo and extraction store. Any other `SupportsLLM` comes back as it is."""
         if not isinstance(llm, LLM):
             return llm
@@ -528,7 +532,7 @@ class SecondSamples:
     def start(
         self, call: Callable[[], Coroutine[Any, Any, Sampled[Any]]], *, stage: str
     ) -> Agreement:
-        """Run `call()` as a second sample held here (`Agreement`), cancelled before it
+        """Run `call()` as a second sample registered here (`Agreement`), cancelled before it
         calls the model when this holder is closed."""
         agreement = Agreement(call, stage=stage)
         if self._closed:
@@ -568,7 +572,7 @@ class SecondSamples:
 
     def adopt(self, other: SecondSamples) -> None:
         """Take over `other`'s second samples, the counted ones included, so this holder's
-        `aclose` and `usage` cover them and `other` holds none. A closed holder cancels the
+        `aclose` and `usage` cover them and `other` contains none. A closed holder cancels the
         ones still running."""
         self._started.extend(other._started)
         self._served.extend(other._served)
@@ -601,7 +605,7 @@ type AnyAgreement = Agreement | FixedAgreement
 
 async def settle(agreements: Sequence[AnyAgreement]) -> bool | None:
     """The joint verdict of `agreements` (`Agreement.ended`), each already bounded by its
-    second's own deadline: False when any read disagreed, True when every read agreed, and
+    second's deadline: False when any read disagreed, True when every read agreed, and
     None otherwise, some read being unjudged. Each ending logs where it happens."""
     outcomes = [(await agreement.ended()).outcome for agreement in agreements]
     if "disagreed" in outcomes:
@@ -639,7 +643,7 @@ async def two_samples[T, R](
     refuses, raises and cancels the second, which is then never judged. Once the first is
     read, the second runs at most `llm_second_sample_settle_s` more, and at most
     `llm_timeout_s` from its start (`Agreement.read_first`). A first served from the memo
-    took no model call, so the second also gets what the call the memo kept took live beyond
+    did not take any model call, so the second also gets what the call the memo kept took live beyond
     the first's wait (`Sampled.memo_live_s`): a fresh call of the same wording needs about
     that long. A second slower than that and the bound is cut on every repeat.
 
@@ -762,7 +766,7 @@ _SPENT: ContextVar[SpentUsage | None] = ContextVar("llm_spent_usage", default=No
 
 
 @contextmanager
-def recording_llm_usage() -> Iterator[SpentUsage]:
+def recording_llm_usage() -> Generator[SpentUsage]:
     """Collect, for the body of the `with` block and the tasks it starts, the usage of every
     call `generate_structured_async` makes, a refused answer's included. An enclosing record
     gains them when the block closes."""
@@ -778,7 +782,7 @@ def recording_llm_usage() -> Iterator[SpentUsage]:
 
 
 @contextmanager
-def unrecorded_llm_usage() -> Iterator[None]:
+def unrecorded_llm_usage() -> Generator[None]:
     """Keep the usage of every call in the body of the `with` block out of the enclosing
     `recording_llm_usage` record: the calls of a detached comparison are not the answer's."""
     token = _SPENT.set(None)
@@ -791,7 +795,7 @@ def unrecorded_llm_usage() -> Iterator[None]:
 def detached(llm: SupportsLLM) -> SupportsLLM:
     """`llm` for a call no answer waits on: a shallow copy with no memo, so the call reaches
     the model even when an identical request is in flight or stored, on the detached
-    client, whose connections are its own, so the call never takes a served call's
+    client, whose connections are separate, so the call never takes a served call's
     connection. Any other `SupportsLLM` comes back as it is."""
     if not isinstance(llm, LLM):
         return llm
@@ -803,8 +807,8 @@ def detached(llm: SupportsLLM) -> SupportsLLM:
 
 def uncached(llm: SupportsLLM) -> SupportsLLM:
     """`llm` with every call live: a shallow copy with no memo and no extraction store,
-    sharing its client. A parser replay's other stages call it. Any other `SupportsLLM`
-    comes back as it is."""
+    sharing its client. A parser replay's other stages and a skip_cache resolve call it.
+    Any other `SupportsLLM` comes back as it is."""
     if not isinstance(llm, LLM):
         return llm
     clone = copy.copy(llm)
@@ -814,7 +818,7 @@ def uncached(llm: SupportsLLM) -> SupportsLLM:
 
 
 def note_spent_usage(usage: dict | None) -> None:
-    """Add `usage`, that of a call whose answer no result carries, to the enclosing
+    """Add `usage`, that of a call whose answer no result includes, to the enclosing
     `recording_llm_usage` record, if any."""
     record = _SPENT.get()
     if record is not None and usage is not None:
@@ -858,7 +862,7 @@ async def _generate_structured[SchemaT: BaseModel](
 ) -> Sampled[SchemaT]:
     """Run one structured-output request, single-flighted when memoised.
 
-    The resolved request forms the memo key. The memo holds the model's text with how long
+    The resolved request forms the memo key. The memo has the model's text with how long
     the live call took (`_memo_value`). A hit returns freshly validated JSON with zero
     usage and that live time. One leader calls Gemini in a shielded task and publishes the
     model's text, an answer its schema refuses included. Followers wait up to
@@ -926,7 +930,7 @@ def _memo_value(text: str, *, live_s: float) -> bytes:
 def _served[SchemaT: BaseModel](
     value: bytes, schema: type[SchemaT], *, model: str
 ) -> Sampled[SchemaT]:
-    """The answer a memo value holds (`_memo_value`), for a caller that made no call: its
+    """The answer in a memo value (`_memo_value`), for a caller that did not make any call: its
     text parsed, zero usage, and the live call's time. A refusal reaches that caller as
     `LLMOutputRefused` with zero usage."""
     (live_s,) = _LIVE_S.unpack_from(value)
@@ -1000,7 +1004,7 @@ async def _lead[SchemaT: BaseModel](
         task.cancel()
 
     # Registered before the first await, so the callback is in place before
-    # any caller holding this flight can leave it.
+    # any caller with this flight can leave it.
     memo.on_orphaned(lease, cancel_orphan)
     try:
         return await asyncio.shield(task)
@@ -1012,7 +1016,7 @@ def _forget_leader(task: asyncio.Task) -> None:
     """Drop the leader reference and consume an exception with no awaiter.
 
     This prevents asyncio's unretrieved-exception warning for a leader that
-    outlives its caller. Cancelled orphan tasks need no exception retrieval.
+    outlives its caller. Cancelled orphan tasks do not need any exception retrieval.
     """
     _INFLIGHT_LEADERS.discard(task)
     if task.cancelled():
@@ -1058,7 +1062,7 @@ async def warm() -> None:
 
 # LLMMemo stores, by `_memo_key`, an envelope of the model's text and how long its live call
 # took (`_memo_value`). ResponseCache supplies the byte limits, TTL, and single-flight
-# behavior.
+# behaviour.
 LLMMemo = ResponseCache
 
 
@@ -1116,9 +1120,9 @@ def _memo_key(
 
 
 class _ApiKeyClients:
-    """The two clients of an `LLM` built with its own api key, the served calls' and the
+    """The two clients of an `LLM` built with its api key, the served calls' and the
     detached calls', each built on first use with the pool size its singleton has. Clones of
-    the `LLM` hold this same object, so they share both clients."""
+    the `LLM` have this same object, so they share both clients."""
 
     def __init__(self, api_key: str) -> None:
         self._api_key = api_key
@@ -1145,17 +1149,17 @@ class LLM:
         )
 
     Calls are always live. The engine uses ``generate_structured_async`` for
-    memoisation. ``extraction_store`` holds the extractions ``extract()`` reads
+    memoisation. ``extraction_store`` has the extractions ``extract()`` reads
     before it calls the model. Tests inject ``FakeLLM``. Subclasses that skip
     ``__init__`` inherit ``_memo = None`` and ``extraction_store = None`` and keep
     the live-call behaviour.
     """
 
     # Class-level defaults let subclasses that skip __init__ access both stores.
-    # Store-carrying instances override them in __init__.
+    # Store-including instances override them in __init__.
     _memo: LLMMemo | None = None
     extraction_store: ExtractionStore | None = None
-    # The request's holder of second samples (`SecondSamples.bind`); None settles each
+    # The request's holder of second samples (`SecondSamples.bind`). None settles each
     # read's agreement before it returns (`two_samples`).
     _second_samples: SecondSamples | None = None
     _detached = False
@@ -1170,7 +1174,7 @@ class LLM:
         memo: LLMMemo | None = None,
         extraction_store: ExtractionStore | None = None,
     ):
-        # An instance api_key gets its own clients, each built on its first call and shared
+        # An instance api_key gets its clients, each built on its first call and shared
         # with the instance's clones. Otherwise _client() uses the singletons.
         self._model = model or config.settings().engine_model
         self._own_clients = _ApiKeyClients(api_key) if api_key else None
@@ -1231,7 +1235,7 @@ class LLM:
         when Gemini omits usage metadata. This method always makes a live call.
         the engine uses ``generate_structured_async`` for memoisation.
         Cancellation stops the underlying HTTP request. Transport/API errors
-        and text the schema cannot read raise ``LLMInfraError``; an answer the
+        and text the schema cannot read raise ``LLMInfraError``. An answer the
         schema refuses on purpose raises ``LLMOutputRefused``.
         """
         text, usage = await self._fetch_text(
@@ -1456,7 +1460,7 @@ class MistralLLM(_ReplayLLM):
     It sends the request's system instruction with `instruction` appended, its seed, and
     `schema` as a strict JSON schema, and leaves sampling at the provider's defaults, as
     production Gemini does. The inherited parse validates the answer against the
-    request's own schema. With `stream` it reads server-sent chunks and records when the
+    request's schema. With `stream` it reads server-sent chunks and records when the
     first text arrived."""
 
     def __init__(
@@ -1579,7 +1583,7 @@ class MistralLLM(_ReplayLLM):
             raise LLMInfraError("Mistral API request failed") from None
         if finish_reason == "error":
             # Mistral reports a generation that failed mid-answer as a finish reason, with
-            # the tokens it billed, so the call is a failure that still carries usage.
+            # the tokens it billed, so the call is a failure that still includes usage.
             self._note(
                 provider="mistral",
                 prompt=prompt,

@@ -31,8 +31,9 @@ jobs:
       contents: read
       id-token: write
       actions: read
-    uses: ./.github/workflows/deploy.yml
+    # actionlint 1.7.12 rejects the `$/` self-repository form zizmor suggests.
+    uses: ./.github/workflows/deploy.yml # zizmor: ignore[self-repository]
     with:
       environment: production
     # deploy.yml reads WIF_PROVIDER and WIF_SA from its own environment.
-    secrets: inherit
+    secrets: inherit # zizmor: ignore[secrets-inherit] the callee is this repository's deploy.yml

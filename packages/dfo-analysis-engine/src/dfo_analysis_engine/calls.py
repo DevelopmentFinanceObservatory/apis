@@ -27,12 +27,12 @@ Inputs that fill other slots than those the op-spec names refuse
 twice and mints over one `cv_`. Every refusal is raised as `AnalysisRefused`.
 
 `admit` makes a frame an input: its `time_period` cells must be points at one
-grain or exactly one span (`mixed_time_grain`). An input carries what the next
+grain or exactly one span (`mixed_time_grain`). An input includes what the next
 verb reads beside its rows: its `cv_`, its time kind, its derived marker, the
 composite components of the root it descends from through each first slot, and
 the facts about its measure and periods its roots state (`CarriedFacts`).
 
-A `VerbCall` holds what the call computed as typed data: `shape`, the
+A `VerbCall` has what the call computed as typed data: `shape`, the
 `result.VerbResult` fields, and `sides`, the engine side each of a `compare`'s
 or `sum_of`'s `data` and `other` fills (`engine.paired.DATA_SIDE`): `compare`
 gives right minus left, so its `data` is `right`. A caller reads the result's
@@ -53,7 +53,7 @@ next call reads it (`move_facts`), so each aggregate refusal code is the one
 `checked_call` gives that call, and each stated rank and growth call's code the one
 `call_verb` gives it. `ordinal` is the result's derived marker, and
 `composed_unit` its units. `additive_across_entities`, `dimensionless` and
-`periods.complete_through` are carried from the roots (`CarriedFacts`).
+`periods.complete_through` are copied from the roots (`CarriedFacts`).
 A result of more than `RESULT_FACTS_MAX_CELLS` rows, or whose checks pass
 `RESULT_FACTS_BUDGET_S`, states the facts its columns give with no check
 (`MoveFacts.checked` false). `move_facts` is left out when the facts cannot be read and
@@ -70,7 +70,7 @@ from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, S
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 from time import monotonic
-from typing import Any, Literal, assert_never, cast, overload
+from typing import TYPE_CHECKING, Any, Literal, assert_never, cast, overload
 
 import pyarrow as pa
 import rfc8785
@@ -160,19 +160,29 @@ from dfo_analysis_engine.identity import (
     op_spec_hash_for,
 )
 from dfo_analysis_engine.op_spec import (
+    WINDOW_BOUNDS,
     AggregateOpSpec,
     CompareOpSpec,
     FilterOpSpec,
     GrowthOpSpec,
     JoinOpSpec,
     OpSpecAdapter,
+    OpSpecRequestAdapter,
+    OpSpecRequestVariant,
+    OrderedThresholdPredicateRequest,
+    ParameterInvalid,
     Predicate,
     PredicateAdapter,
     QuotientOfOpSpec,
     RankOpSpec,
+    RelativeYear,
+    RollingRef,
     ShareOfOpSpec,
     SumOfOpSpec,
+    check_relative_bound,
+    latest_fills,
 )
+from dfo_analysis_engine.recipe import RollingRefInvalid, parse_rolling_ref
 from dfo_analysis_engine.refusal import (
     AnalysisRefused,
     CompositeComponent,
@@ -187,6 +197,9 @@ from dfo_analysis_engine.summary import bounded_summary
 from dfo_analysis_engine.time_grain import TimeGrain, distinct_time_grains, is_interval, time_grain
 from dfo_analysis_engine.unit_refs import is_relative_change
 
+if TYPE_CHECKING:
+    from pydantic_core import ErrorDetails
+
 __all__ = [
     "DEFAULT_COVERAGE_FLOOR",
     "DEFAULT_MAX_FRAME_ROWS",
@@ -200,6 +213,7 @@ __all__ = [
     "VerbCall",
     "admit",
     "build_op_spec",
+    "build_op_spec_request",
     "call_verb",
     "canonical_columns",
     "canonical_predicates",
@@ -208,10 +222,17 @@ __all__ = [
     "checked_call",
     "derive_frame_content_version",
     "facts_stand",
+    "lift_relative_years",
     "mint_identity",
     "move_facts",
     "op_spec_hash_checked",
+    "refused_parameter",
+    "relative_year",
+    "rolling_ref",
+    "states_relative_year",
 ]
+
+_ROLLING = "rolling"
 
 # The least share of the expected grid an `aggregate` or `rank` result covers.
 DEFAULT_COVERAGE_FLOOR = 0.5
@@ -227,11 +248,11 @@ _ORDINAL_REASON = (
 
 @dataclass(frozen=True, kw_only=True)
 class DerivedMarker:
-    """What a verb's result carries for the verbs that read it: whether its values
+    """What a verb's result includes for the verbs that read it: whether its values
     are a ratio already (`dimensionless`: a relative growth rate or a share),
-    whether it kept its input's StatVar (`inherited_stat_var`, a growth), and
+    whether it kept its input's `StatVar` (`inherited_stat_var`, a growth), and
     whether its values are rank positions (`ordinal`, a per-period rank with no
-    limit). Every verb carries its inputs' flags onward, OR-ed."""
+    limit). Every verb includes its inputs' flags onward, OR-ed."""
 
     dimensionless: bool = False
     inherited_stat_var: bool = False
@@ -259,7 +280,7 @@ def _merged_marker(
     inherited_stat_var: bool = False,
     ordinal: bool = False,
 ) -> DerivedMarker | None:
-    """The marker of a result whose inputs carry `inherited`, with its own flags
+    """The marker of a result whose inputs include `inherited`, with its flags
     set, or `None` when no flag is set."""
     present = [marker for marker in inherited if marker is not None]
     merged = DerivedMarker(
@@ -277,13 +298,13 @@ def _merged_marker(
 @dataclass(frozen=True, kw_only=True)
 class CarriedFacts:
     """The facts about a frame's measure and periods that its rows cannot state,
-    carried from its roots through each verb (`carry`). Each is None where no
+    copied from its roots through each verb (`carry`). Each is None where no
     root states it.
 
     `additive_across_entities` is whether a sum over the frame's entities is a
     total of the same measure, `dimensionless` whether its values are pure
     numbers, and `complete_through` the last period no root serves partly
-    reported or projected. A None `complete_through` leaves no period complete."""
+    reported or projected. A None `complete_through` does not leave any period complete."""
 
     additive_across_entities: bool | None = None
     dimensionless: bool | None = None
@@ -298,13 +319,13 @@ class Input:
     """A frame a verb reads, admitted (`admit`).
 
     `content_version` is the frame-grammar `cv_` the reading verb's `ocv_` is
-    minted over. `span` is the one span its periods carry, `None` for points.
+    minted over. `span` is the one span its periods include, `None` for points.
     `time` is its time kind, `marker` its derived marker, `components` the
     composite components of the root it descends from, and `carried` the facts
-    its roots state. A derived input's `frame` holds its reporter cells in the
+    its roots state. A derived input's `frame` has its reporter cells in the
     `reporting_organisation` column (`VerbCall.as_input`), each naming the overlapping
     reporters the row's value reads beside the member it shows
-    (`engine.columnar.READ_SEPARATOR`); a root's cells name its rows' one reporter each."""
+    (`engine.columnar.READ_SEPARATOR`). A root's cells name its rows' one reporter each."""
 
     frame: Frame
     content_version: str
@@ -317,7 +338,7 @@ class Input:
 
 logger = logging.getLogger(__name__)
 
-# How many spans a `mixed_time_grain` refusal names when a frame carries more than one.
+# How many spans a `mixed_time_grain` refusal names when a frame includes more than one.
 _NAMED_SPANS = 2
 
 
@@ -400,25 +421,214 @@ def _validation_detail(exc: ValidationError) -> str:
     lines = []
     for error in exc.errors():
         location = ".".join(str(part) for part in error["loc"])
-        line = f"{location}: {error['msg']}"
-        if "input" in error:
-            rendered_input = repr(error["input"])
-            if len(rendered_input) <= _MAX_RENDERED_INPUT_CHARS:
-                line = f"{line} (got {rendered_input})"
-        lines.append(line)
+        lines.append(f"{location}: {_error_line(error)}")
     return "\n".join(lines)
 
 
+def _error_line(error: ErrorDetails) -> str:
+    """`error`'s message, and the offending input when its `repr` is short enough to read."""
+    line = error["msg"]
+    if "input" in error:
+        rendered_input = repr(error["input"])
+        if len(rendered_input) <= _MAX_RENDERED_INPUT_CHARS:
+            line = f"{line} (got {rendered_input})"
+    return line
+
+
 def build_op_spec(arguments: Mapping[str, Any]) -> OpSpecVariant:
-    """The op-spec `arguments` state, `verb` included.
+    """The op-spec `arguments` state, `verb` included, which an engine runs.
+
+    Raises:
+        AnalysisRefused: `op_spec_invalid`, naming the first place that contains a relative
+            year when `arguments` parse as a request (`build_op_spec_request`) and differ
+            from an executable op-spec only by relative years, which only the analysis
+            door fills, and otherwise detailing the request form's errors.
+    """
+    try:
+        return OpSpecAdapter.validate_python(dict(arguments))
+    except ValidationError as exc:
+        request = build_op_spec_request(arguments)
+        place = _relative_place(request)
+        if place is None:
+            raise AnalysisRefused(Refusal.op_spec_invalid(detail=_validation_detail(exc))) from exc
+        raise AnalysisRefused(
+            Refusal.op_spec_invalid(
+                detail=f"{place} is a relative year, which only the analysis door fills from "
+                "the latest period"
+            )
+        ) from exc
+
+
+def build_op_spec_request(arguments: Mapping[str, Any]) -> OpSpecRequestVariant:
+    """The op-spec `arguments` state as a request may (`OpSpecRequest`), where a window
+    bound or a `time_period` threshold may be a `RelativeYear`.
 
     Raises:
         AnalysisRefused: `op_spec_invalid`.
     """
     try:
-        return OpSpecAdapter.validate_python(dict(arguments))
+        return OpSpecRequestAdapter.validate_python(dict(arguments))
     except ValidationError as exc:
         raise AnalysisRefused(Refusal.op_spec_invalid(detail=_validation_detail(exc))) from exc
+
+
+def _relative_place(op_spec: OpSpecRequestVariant) -> str | None:
+    """The first window bound, by name, or `time_period` threshold of `op_spec` that contains
+    a `RelativeYear`, `None` when none does."""
+    for bound in WINDOW_BOUNDS:
+        if isinstance(getattr(op_spec, bound, None), RelativeYear):
+            return bound
+    for predicate in getattr(op_spec, "predicates", ()):
+        if isinstance(predicate, OrderedThresholdPredicateRequest) and isinstance(
+            predicate.value, RelativeYear
+        ):
+            return f"the {predicate.column} threshold"
+    return None
+
+
+def relative_year(value: object, *, at: str) -> RelativeYear | None:
+    """The `RelativeYear` a request states at `at` in place of a period, `None`
+    when `value` is a period or unset. An object there is a relative year, so
+    one that does not parse as one is refused.
+
+    Raises:
+        AnalysisRefused: `op_spec_invalid`, from the `ParameterInvalid` naming `at`.
+    """
+    if not isinstance(value, Mapping):
+        return None
+    try:
+        return RelativeYear.model_validate(value)
+    except ValidationError as exc:
+        invalid = ParameterInvalid(at, exc)
+        raise refused_parameter(invalid) from invalid
+
+
+def rolling_ref(value: object, *, at: str) -> RollingRef | None:
+    """The `RollingRef` a request's rolling overlay states at `at`, `None` when `value`
+    states none (`recipe.parse_rolling_ref`).
+
+    Raises:
+        AnalysisRefused: `op_spec_invalid`, from the `RollingRefInvalid` naming `at`.
+    """
+    try:
+        return parse_rolling_ref(value, at=at)
+    except RollingRefInvalid as exc:
+        raise refused_parameter(exc) from exc
+
+
+def lift_relative_years(parameters: dict[str, Any], *, verb: object) -> bool:
+    """Move each relative year `parameters`, the parameters of a `verb` op-spec, states
+    in place of a period into its rolling overlay, as its rolling reference
+    (`RelativeYear.as_rolling_ref`), and leave the period to fill (`None`). Return
+    whether one was.
+
+    A relative year lifts only into a place the op-spec declares
+    (`states_relative_year`). The op-spec's rules decide next. A relative window
+    bound refuses when the overlay also states that bound
+    (`op_spec.check_relative_bound`), as an object or as anything else. A predicate with a relative year must parse as
+    an `OrderedThresholdPredicateRequest`, which takes one as a `time_period` threshold
+    that states no `rolling`.
+
+    Raises:
+        AnalysisRefused: `op_spec_invalid`, from the `ParameterInvalid` naming where.
+    """
+    if not states_relative_year(parameters, verb=verb):
+        return False
+    lifted = False
+    for bound in WINDOW_BOUNDS:
+        if (relative := relative_year(parameters.get(bound), at=bound)) is None:
+            continue
+        overlay = _overlay(parameters)
+        at = f"{_ROLLING}.{bound}"
+        stated = overlay.get(bound)
+        try:
+            if stated is not None and not isinstance(stated, Mapping):
+                raise ParameterInvalid(at, TypeError("must be a rolling reference object"))
+            check_relative_bound(bound, relative, rolling_ref(stated, at=at))
+        except ParameterInvalid as invalid:
+            raise refused_parameter(invalid) from invalid
+        overlay[bound] = relative.as_rolling_ref().model_dump()
+        parameters[bound] = None
+        lifted = True
+    predicates = parameters.get("predicates")
+    for index, predicate in enumerate(predicates if isinstance(predicates, list) else ()):
+        if not isinstance(predicate, dict):
+            continue
+        at = f"predicates.{index}"
+        if (relative := relative_year(predicate.get("value"), at=f"{at}.value")) is None:
+            continue
+        try:
+            OrderedThresholdPredicateRequest.model_validate(predicate)
+        except ValidationError as exc:
+            invalid = ParameterInvalid(at, exc)
+            raise refused_parameter(invalid) from invalid
+        predicate[_ROLLING] = relative.as_rolling_ref().model_dump()
+        predicate["value"] = None
+        _overlay(parameters)
+        lifted = True
+    return lifted
+
+
+def states_relative_year(parameters: Mapping[str, Any], *, verb: object) -> bool:
+    """Whether `parameters`, the parameters of a `verb` op-spec as a request states them,
+    contain a relative year in place of a period: in a window bound, or in the `value` of a
+    predicate in a `predicates` list. A relative year stands only in a place `verb`'s
+    op-spec declares, which a `latest` run fills (`op_spec.latest_fills`), so a caller can
+    refuse one elsewhere before it reads any frame.
+
+    Raises:
+        AnalysisRefused: `op_spec_invalid`, from the `ParameterInvalid` naming where, for an
+            object in place of a period that is no relative year (`relative_year`) and for
+            a relative year in a place `verb`'s op-spec does not declare.
+    """
+    fills = latest_fills(verb)
+    places = [(bound, bound, parameters.get(bound)) for bound in WINDOW_BOUNDS]
+    predicates = parameters.get("predicates")
+    if isinstance(predicates, list):
+        places += [
+            ("value", f"predicates.{index}.value", predicate.get("value"))
+            for index, predicate in enumerate(predicates)
+            if isinstance(predicate, Mapping)
+        ]
+    stated = False
+    for place, at, value in places:
+        if relative_year(value, at=at) is None:
+            continue
+        if place not in fills:
+            invalid = ParameterInvalid(
+                at, ValueError(f"must be a period, since {verb} declares none here to fill")
+            )
+            raise refused_parameter(invalid) from invalid
+        stated = True
+    return stated
+
+
+def _overlay(parameters: dict[str, Any]) -> dict[str, Any]:
+    """The rolling overlay of `parameters`, set to `{}` where it is absent or null.
+
+    Raises:
+        AnalysisRefused: `op_spec_invalid`, for an overlay that is not an object.
+    """
+    overlay = parameters.get(_ROLLING)
+    if overlay is None:
+        overlay = parameters[_ROLLING] = {}
+    if not isinstance(overlay, dict):
+        raise AnalysisRefused(Refusal.op_spec_invalid(detail="rolling: must be an object"))
+    return overlay
+
+
+def refused_parameter(invalid: ParameterInvalid) -> AnalysisRefused:
+    """The `op_spec_invalid` refusal of a request's `invalid` parameter, its detail
+    one line per error, each led by the parameter's location and the error's
+    location inside it, when it has one."""
+    error = invalid.error
+    if not isinstance(error, ValidationError):
+        return AnalysisRefused(Refusal.op_spec_invalid(detail=f"{invalid.at}: {error}"))
+    lines = []
+    for entry in error.errors():
+        location = ".".join([invalid.at, *(str(part) for part in entry["loc"])])
+        lines.append(f"{location}: {_error_line(entry)}")
+    return AnalysisRefused(Refusal.op_spec_invalid(detail="\n".join(lines)))
 
 
 def op_spec_hash_checked(op_spec: OpSpecVariant) -> str:
@@ -496,7 +706,7 @@ def _input_content_versions(first: Input, second: Input, *, second_set: bool) ->
 
 def _run[T](verb: str, engine: Callable[[], T], inputs: Sequence[Input]) -> T:
     """`engine()`, with an exception `verb` refuses raised as its refusal, which
-    names the composite components of `inputs` when it refuses their StatVars."""
+    names the composite components of `inputs` when it refuses their statistical variables."""
     try:
         return engine()
     except Exception as exc:
@@ -533,7 +743,7 @@ def _keyed(parameter: str, columns: Iterable[str]) -> dict[str, str]:
 
 
 def _require_measured(inputs: Sequence[tuple[str, Input]]) -> None:
-    """Refuse `derived_input_ordinal` for the first of `inputs` holding rank positions."""
+    """Refuse `derived_input_ordinal` for the first of `inputs` containing rank positions."""
     for label, frame in inputs:
         if frame.marker is not None and frame.marker.ordinal:
             raise AnalysisRefused(
@@ -600,7 +810,7 @@ def _periods(*, start: str, end: str, grain: TimeGrain) -> Iterator[str]:
 
 
 def _interval(*, start: str, end: str, observed: Sequence[str]) -> Interval:
-    """The `Interval` from `start` to `end`, contiguous when `observed` holds
+    """The `Interval` from `start` to `end`, contiguous when `observed` covers
     every period between them, else naming up to `_ABSENT_CAP` absent periods."""
     grain = time_grain(start)
     total = _period_count(start=start, end=end, grain=grain)
@@ -647,7 +857,7 @@ class _Outcome:
 
 @dataclass(frozen=True, kw_only=True)
 class DroppedSeries:
-    """One series a call dropped for a data gap
+    """One observation group a call dropped for a data gap
     (`engine.common.DATA_GAP_REASONS`): its `(column, value)` coordinates, the
     reason, the engine side it came from (`None` for a single-input verb) and
     the rows it lost."""
@@ -668,7 +878,7 @@ class VerbCall:
     call reads beside the rows (`as_input`), and `carry_rule` how `carried` was read from the
     call's inputs' (`carry`). `shape` and `sides` are described in the module docstring,
     and `result` is the engine's result, which `summary` bounds by `partition_by`, a
-    rank's. `dropped` is every series the call dropped for a data gap, record by record, and
+    rank's. `dropped` is every observation group the call dropped for a data gap, record by record, and
     `step` the call's step record (`call_steps.call_step`), `None` when it could not be
     built.
     `reporters_summed` is the most of `call_verb`'s `overlapping_reporters` one value of the
@@ -676,12 +886,12 @@ class VerbCall:
     its rows read where it adds two or more rows: a sum under `aggregate` or `rank`, a
     `sum_of`, and either side's sums of a `share_of` or `quotient_of`. A mean, maximum,
     minimum, difference, growth rate, ratio or one-row sum adds none.
-    `summed_reporters` holds the distinct sets of them each value adding two or more adds,
+    `summed_reporters` has the distinct sets of them each value adding two or more adds,
     sorted and joined by `engine.columnar.REPORTER_SEPARATOR`
     (`engine.columnar.summed_sets_of`): the evidence the count rests on, and none when
-    `reporters_summed` is 0. `reporter_cells` holds, per row of `frame`, its reporter cell,
+    `reporters_summed` is 0. `reporter_cells` contains one reporter cell per row of `frame`,
     which names the overlapping reporters its value reads, in any step before it, beside the
-    member `frame` shows (`engine.columnar.reported`); None when no cell names any beside it.
+    member `frame` shows (`engine.columnar.reported`). None when no cell names any beside it.
     A next call reads them in place of the column (`as_input`), so a sum over an earlier sum
     counts the reporters that earlier sum read. `framed_reporters` are the overlapping
     reporters the result counts (`framed_reporters`): its rows', with, for a two-sided verb, the
@@ -726,7 +936,7 @@ class VerbCall:
 
     def as_input(self) -> Input:
         """This result, admitted as the input of a next call, its `reporting_organisation`
-        column holding `reporter_cells`.
+        column with `reporter_cells`.
 
         Raises:
             AnalysisRefused: `mixed_time_grain`.
@@ -825,7 +1035,7 @@ def framed_reporters(
     other names the reporters of the matched row of the other side behind it
     (`engine.columnar.FRAMED_SEPARATOR`), and a later step keeping the row keeps them, so a
     row of either side that no result row matched, as a period of one side the other lacks,
-    counts nothing. A join's rows are both sides' own. A result holding no
+    counts nothing. A join keeps input rows from both sides. A result with no
     `reporting_organisation` column counts those every row of every input names."""
     if REPORTING_ORGANISATION_COLUMN not in frame.columns:
         return frozenset().union(*(_input_reporters(each, overlapping) for each in inputs))
@@ -946,7 +1156,7 @@ def _finished(
 
 
 # The verbs whose result is a ratio of its inputs' values, so a sum of it over entities is
-# no total of a measure. A relative `growth` is one too; an absolute one is a difference of
+# no total of a measure. A relative `growth` is one too. An absolute one is a difference of
 # two values of the measure, whose sum over entities is the difference of their totals.
 _RATIO_VERBS = frozenset({"share_of", "quotient_of"})
 
@@ -977,7 +1187,7 @@ def _agreed(values: Sequence[bool | None]) -> bool | None:
 
 @dataclass(frozen=True, kw_only=True)
 class CarryRule:
-    """How a call's result carries its inputs' facts (`carry`), fixed by its op-spec and its
+    """How a call's result includes its inputs' facts (`carry`), fixed by its op-spec and its
     marker (`carry_rule`). `additive` is `"inputs"` for a result additive where every input
     is, `"never"` for one that is not. `dimensionless` is `"inputs"` for a result
     dimensionless where every input is, `"always"` for one that is, and `"unknown"` for one
@@ -989,14 +1199,14 @@ class CarryRule:
 
 
 def carry_rule(op_spec: OpSpecVariant, *, marker: DerivedMarker | None) -> CarryRule:
-    """The `CarryRule` of a call of `op_spec` whose result carries `marker`.
+    """The `CarryRule` of a call of `op_spec` whose result includes `marker`.
 
     A result is additive where every input is when its verb is one of `_ADDITIVE_VERBS`
     (`aggregate`, `compare`, `filter`, absolute `growth`, `join`, `rank` and `sum_of`), its
     aggregation one of `_ADDITIVE_AGGREGATIONS` (`sum` or none) and its values are no rank
     positions. Any other result is not additive: a `share_of`, a `quotient_of`, a relative
     `growth`, rank positions, and a reduction by `mean`, `max` or `min`. It is dimensionless
-    where its marker says so (a share or a relative growth); a quotient's composed unit and
+    where its marker says so (a share or a relative growth). A quotient's composed unit and
     rank positions leave it unknown, and otherwise it is dimensionless where every input is.
     """
     ordinal = marker is not None and marker.ordinal
@@ -1016,7 +1226,7 @@ def carry_rule(op_spec: OpSpecVariant, *, marker: DerivedMarker | None) -> Carry
 
 
 def carry(rule: CarryRule, carried: Sequence[CarriedFacts]) -> CarriedFacts:
-    """The facts a result of `rule` carries from its inputs' `carried`: additive and
+    """The facts a result of `rule` includes from its inputs' `carried`: additive and
     dimensionless as `rule` says, and complete through the earliest input's period, so a
     result period after any input's is not complete."""
     additive = (
@@ -1046,7 +1256,7 @@ def carry(rule: CarryRule, carried: Sequence[CarriedFacts]) -> CarriedFacts:
 
 def _readable_bound(period: str | None) -> str | None:
     """`period`, an input's `complete_through`, when it is a time period; None, logged, when
-    it is not, so a root whose stored facts hold an unreadable bound leaves its periods
+    it is not, so a root whose stored facts have an unreadable bound leaves its periods
     incomplete and every call over it still answers."""
     if period is None:
         return None
@@ -1107,7 +1317,7 @@ def _result_facts(
     states the facts its columns give, unchecked (`MoveFacts.checked`). The facts describe a
     result and refuse nothing. Its periods after `carried.complete_through` are partial, and
     every one is when no root states that bound. A root's bound is the last period before its
-    first partial one, so a partial run in the middle of its series marks every later period
+    first partial one, so a partial run in the middle of its observations marks every later period
     partial (C190)."""
     try:
         partial = _partial_periods(
@@ -1169,7 +1379,7 @@ def _partial_periods(periods: Sequence[str], bound: str | None) -> list[str] | N
 
 def facts_stand(facts: Mapping[str, Any], *, carried: CarriedFacts, periods: Sequence[str]) -> bool:
     """Whether `facts`, the JSON of a result's move facts (`VerbResult.move_facts`), state the
-    three facts its roots decide as a result carrying `carried` (`carry`) states them:
+    three facts its roots decide as a result with `carried` (`carry`) states them:
     `additive_across_entities` and `dimensionless` equal, and `periods.complete_through` the
     bound `carried.complete_through` gives over `periods`, the result's distinct periods, as
     `_result_facts` reads it. A bound that is no time period reads as none
@@ -1213,7 +1423,7 @@ def move_facts(
     for every shape. With `checked` False none of these checks runs, and the facts are those
     `frame`'s columns give (`unchecked_move_facts`).
 
-    `rows` is the row count the facts state, `frame`'s own when None. A caller that hands
+    `rows` is the row count the facts state, the count from `frame` when None. A caller that hands
     the distinct cells of a frame, each once, with their values, states the frame's.
     `partial_periods` are the periods served partly reported or projected
     (`PeriodFacts.complete_through`), None when nothing states them. `ordinal` is `marker`'s,
@@ -1295,11 +1505,11 @@ def unchecked_move_facts(
     """The move facts a frame's columns give with no check over its rows
     (`MoveFacts.checked` False): `calls` empty and every sum's code None, unchecked.
 
-    `columns` holds, for the frame's `stat_var`, `time_period` and `unit` columns, each facet
+    `columns` has, for the frame's `stat_var`, `time_period` and `unit` columns, each facet
     axis (`FACET_IDENTITY_COLUMNS`) and each entity role of `roles`, in column order, the
-    column's values as the frame holds them, or any array of the same distinct values: each
+    column's values as the frame has them, or any array of the same distinct values: each
     fact reads one column's distinct values, so a reader that keeps a column's distinct
-    values alone states a frame's facts without holding its rows. `rows` is the frame's row
+    values alone states the frame facts without access to the rows. `rows` is the frame's row
     count, and the other arguments are stated as `move_facts` states them."""
 
     def column(name: str) -> pa.Table:
@@ -1331,8 +1541,8 @@ def unchecked_move_facts(
 
 
 def _facets_uniform(columns: Mapping[str, pa.Array | pa.ChunkedArray]) -> bool:
-    """Whether each facet axis of `columns` holds at most one declared value, by the facet
-    rule of `narrow_and_resolve` (`_resolve_facets`). The axes may hold different counts of
+    """Whether each facet axis of `columns` has at most one declared value, by the facet
+    rule of `narrow_and_resolve` (`_resolve_facets`). The axes may have different counts of
     values, so each is padded with nulls, which declare none, to the longest."""
     axes = {
         axis: (value if isinstance(value, pa.ChunkedArray) else pa.chunked_array([value]))
@@ -1428,7 +1638,7 @@ def _shape_code(
     coverage_floor: float,
 ) -> RefusalCode | None:
     """The code of the refusal `checked_call` gives the call `arguments` over `frame`,
-    `frame`'s own when it is a refusal, None when it passes."""
+    the facts from `frame` when it is a refusal, None when it passes."""
     if isinstance(frame, AnalysisRefused):
         return frame.code
     op_spec = build_op_spec({**arguments, "frame_ref": _SHAPE_FRAME_REF})
@@ -1444,7 +1654,7 @@ def _rank_code(
     arguments: Mapping[str, object], frame: Input | AnalysisRefused, *, coverage_floor: float
 ) -> RefusalCode | None:
     """The code of the refusal a `rank` call of `arguments` over `frame` gives when it
-    runs (`_rank`), its reduction's included, `frame`'s own when it is a refusal, None when
+    runs (`_rank`), its reduction's included, the facts from `frame` when it is a refusal, None when
     it ranks."""
     if isinstance(frame, AnalysisRefused):
         return frame.code
@@ -1461,7 +1671,7 @@ def _growth_code(
     arguments: Mapping[str, object], frame: Input | AnalysisRefused
 ) -> RefusalCode | None:
     """The code of the refusal a `growth` call of `arguments` over `frame` gives when it
-    runs (`_growth`), `frame`'s own when it is a refusal, None when it computes."""
+    runs (`_growth`), the facts from `frame` when it is a refusal, None when it computes."""
     if isinstance(frame, AnalysisRefused):
         return frame.code
     op_spec = build_op_spec({"verb": "growth", **arguments, "frame_ref": _SHAPE_FRAME_REF})
@@ -1601,13 +1811,13 @@ def checked_call(
     `frame` before it reduces, in the order it gives them, and what the call then reduces,
     with the coverage floor `coverage_floor` it checks once the reduction passes
     (`CheckedAggregateCall.check_coverage`). `call_verb` runs this, the reduction, then the
-    floor; `move_facts` runs this and the floor to state whether a call would refuse.
+    floor. `move_facts` runs this and the floor to state whether a call would refuse.
 
     For `aggregate`: a duplicate `group_by` entry (`op_spec_invalid`) and the engine's
-    checks (`engine.aggregate.checked_aggregate_input`: aggregation, columns, StatVar,
+    checks (`engine.aggregate.checked_aggregate_input`: aggregation, columns, `StatVar`,
     place level, party kind, unit, facet and composed unit). For `rank`: a duplicate
     `rank_by` or `partition_by` entry, an input of rank positions (`derived_input_ordinal`),
-    the engine's checks (`engine.rank.checked_rank_input`) and a window holding no row
+    the engine's checks (`engine.rank.checked_rank_input`) and a window with no row
     (`rank_no_rows_in_window`). An engine refusal over an input with composite components
     is rewritten for them (`refusal.composite_refusal`). The reduction refuses a non-finite
     total, and for a `rank` with no `aggregation` an entity of more than one row
@@ -1815,7 +2025,7 @@ def _slice_pair(
     *,
     overlapping: frozenset[str],
 ) -> _Outcome:
-    """`compare` or `sum_of`, one series a side or, with `on`, paired member by
+    """`compare` or `sum_of`, one observation group a side or, with `on`, paired member by
     member (`engine.paired`). `data` is compare's right side and sum_of's left."""
     stat_var = f"dcid:{op_spec_hash_checked(op_spec)}"
     compare = isinstance(op_spec, CompareOpSpec)
@@ -1868,9 +2078,9 @@ def _refuse_ratio_sides(
 ) -> None:
     """Refuse `quotient_of_side_unit_unsupported` for the first side whose values are a ratio
     already, no amount to divide: one marked `dimensionless` (a share or a relative growth, or a
-    result derived from one), or, given `units`, the units the step's own operands resolved to
+    result derived from one), or, given `units`, the units the step's operands resolved to
     after their entity and unit selection, one in `RelativeChange`, as a stored growth read
-    back as a root states. A row the selection leaves out takes no part. A share of growth
+    back as a root states. A row the selection leaves out does not take any part. A share of growth
     rates would otherwise read as a share in `Percent`."""
     for index, (side, frame) in enumerate((("numerator", numerator), ("denominator", denominator))):
         relative = units is not None and is_relative_change(units[index])
@@ -1946,7 +2156,7 @@ def _quotient_of(
         ),
         [numerator, denominator],
     )
-    # A side with no unit under an operation's own StatVar names nothing a unit can.
+    # A side with no unit under an operation's `StatVar` names nothing a unit can.
     for side, part in (
         ("numerator", result.unit.numerator),
         ("denominator", result.unit.denominator),

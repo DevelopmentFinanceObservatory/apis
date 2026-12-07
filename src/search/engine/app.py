@@ -30,7 +30,7 @@ import logging
 import sys
 import threading
 import time
-from collections.abc import AsyncGenerator, AsyncIterator, Callable, Iterator, Mapping
+from collections.abc import AsyncGenerator, AsyncIterator, Callable, Generator, Mapping
 from concurrent.futures import Future
 from contextlib import (
     AbstractAsyncContextManager,
@@ -42,7 +42,7 @@ from contextlib import (
 )
 from typing import Annotated, NamedTuple, NotRequired, TypedDict
 
-from fastapi import APIRouter, FastAPI, Query, Request
+from fastapi import APIRouter, Body, FastAPI, Query, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 from pydantic import ValidationError
@@ -56,6 +56,7 @@ from dfo_platform import Envelope, HealthResponse, ProblemSpec, health_response,
 from dfo_platform.app import Surface
 from dfo_platform.app import create_app as platform_create_app
 from dfo_platform.build import build_commit
+from dfo_platform.caller import USER_KEY_PREFIX, current_delivery_identity
 from dfo_platform.cloud_logging import log_event, suppress_replay_logs
 from dfo_platform.config import parse_cors_origins
 from dfo_platform.doors import path_registry_endpoints
@@ -140,6 +141,12 @@ from search.engine.errors import (
 )
 from search.engine.events import DoneEvent, ErrorEvent, Event, serialize_sse
 from search.engine.extraction_store import build_extraction_store
+from search.engine.openapi_examples import (
+    CATALOGUE_PLACE,
+    OPTIONS_BODY,
+    RESOLVE_BODY,
+    STATED_SCOPE_BODY,
+)
 from search.engine.options.options_response_cache import (
     ComputedOptions,
     OptionsResponseCache,
@@ -191,7 +198,7 @@ _ENVELOPE = Envelope(catalogue=CODE_CATALOG, capability_version=settings().capab
 
 # Set to "1" on a buffered resolve whose answer stands on less than a later request may read
 # (`DoneEvent.degraded_leg`): a lost read, an unsettled scope, an unevaluated alternate, a
-# swallowed leg error, or the reads an abandoned reading carried.
+# swallowed leg error, or the reads an abandoned reading included.
 DEGRADED_LEG_HEADER = "X-Search-Degraded-Leg"
 
 # Static fallback used when refusal classification or envelope rendering fails.
@@ -222,6 +229,18 @@ def _accepts_sse(request: Request) -> bool:
         if q > 0:
             return True
     return False
+
+
+def _api_key_caller() -> bool:
+    """Whether the request in flight was made with an API key, that is by a vouched `user:`
+    caller. The website names the account key only after it has checked the key
+    (`dfo_platform.caller`)."""
+    identity = current_delivery_identity()
+    return (
+        identity.caller_source == "vouched"
+        and identity.caller is not None
+        and identity.caller.startswith(USER_KEY_PREFIX)
+    )
 
 
 def classify_search_exception(exc: BaseException) -> ProblemSpec | None:
@@ -260,7 +279,7 @@ def _error_event(
     """The problem the route serves for `exc`, on either transport, and the only reading of
     it: the envelope validates its code against the registry, and a code it refuses or a
     classification that fails serves the catch-all, as the platform's exception handler does.
-    The event carries only the client detail."""
+    The event includes only the client detail."""
     try:
         return ErrorEvent(**_ENVELOPE.problem(classify(exc)).model_dump())
     except Exception as classify_exc:
@@ -312,7 +331,7 @@ async def _event_source(
     `line` writes the request's `resolve` log line (`resolve_line`). It wraps the consumer,
     which resumes only once the server took its frame, so `record.delivered` is set when the
     last frame has left. A terminal error is `record.error_code`. The line's wait for the
-    resolve's trace export follows the last frame, so the client holds its answer first.
+    resolve's trace export follows the last frame, so the client has its answer first.
     """
     queue: asyncio.Queue[_Frame] = asyncio.Queue()
 
@@ -461,7 +480,11 @@ class _PipelineDeps(TypedDict):
     generation: GenerationProvider
 
 
-async def resolve(body: ResolveRequest, request: Request, deps: SearchDepsDep) -> Response:
+async def resolve(
+    body: Annotated[ResolveRequest, Body(openapi_examples=RESOLVE_BODY)],
+    request: Request,
+    deps: SearchDepsDep,
+) -> Response:
     replay = parser_replay(request)
     replay_record: ReplayRecord | None = None
     if replay is not None:
@@ -492,18 +515,29 @@ async def resolve(body: ResolveRequest, request: Request, deps: SearchDepsDep) -
                 pointer="/input/query",
             )
 
+    skip_cache = body.response_options is not None and body.response_options.skip_cache
+    if skip_cache and not _api_key_caller():
+        raise EngineInputError(
+            "response_options.skip_cache is open only to requests made with an API key.",
+            code="request_invalid",
+            status=400,
+            pointer="/response_options/skip_cache",
+        )
+
     # Refresh before every generation-keyed cache lookup.
     refresh_t0 = time.monotonic()
     await deps.generation.refresh_if_stale()
     refresh_ms = round((time.monotonic() - refresh_t0) * 1000)
 
+    # A replay compares live calls, and a skip_cache request measures a first-time run, so
+    # neither reads or writes the LLM memo, the extraction store, a cached response or the
+    # part memo. A replay's arm's client parses the query.
+    uncached = replay_record is not None or skip_cache
     pipeline_deps: _PipelineDeps = {
         "graph": deps.graph,
         "resolver": deps.resolver,
         "admission": deps.admission,
-        # A replay compares live calls, so no stage reads the LLM memo, the extraction store
-        # or a cached response, and its arm's client parses the query.
-        "llm": _llm_mod.uncached(deps.llm) if replay_record is not None else deps.llm,
+        "llm": _llm_mod.uncached(deps.llm) if uncached else deps.llm,
         "sdmx": deps.sdmx,
         "materialise_graph": deps.materialise_graph,
         "materialise_sdmx": deps.materialise_sdmx,
@@ -511,8 +545,8 @@ async def resolve(body: ResolveRequest, request: Request, deps: SearchDepsDep) -
         "population_memo": deps.population_memo,
         "place_options_pool": deps.place_options_pool,
         "shared_skills_index": deps.skills_index,
-        "response_cache": None if replay_record is not None else deps.response_cache,
-        "part_memo": None if replay_record is not None else deps.part_memo,
+        "response_cache": None if uncached else deps.response_cache,
+        "part_memo": None if uncached else deps.part_memo,
         "generation": deps.generation,
     }
     if replay_record is not None:
@@ -522,7 +556,7 @@ async def resolve(body: ResolveRequest, request: Request, deps: SearchDepsDep) -
     budget = request_budget(kind=body.input.kind)
     # The skills index builds after the service starts serving. A request asking for skills
     # before its first build finishes waits for it, for at most half the soft deadline so the
-    # pipeline keeps the rest; past that the answer carries `skills_index_unavailable`.
+    # pipeline keeps the rest. Past that the answer includes `skills_index_unavailable`.
     if (
         body.response_options is not None
         and body.response_options.include_skills
@@ -578,7 +612,9 @@ async def resolve(body: ResolveRequest, request: Request, deps: SearchDepsDep) -
             return JSONResponse(result.model_dump(mode="json", exclude_none=True), headers=headers)
 
 
-async def list_options(body: OptionsRequest, deps: SearchDepsDep) -> Response:
+async def list_options(
+    body: Annotated[OptionsRequest, Body(openapi_examples=OPTIONS_BODY)], deps: SearchDepsDep
+) -> Response:
     """The options door: on-demand candidate enumeration for one resolved
     entity role (origin, destination, or observationAbout) of a posted
     identity, queried independently of the /resolve pipeline and fetched
@@ -666,7 +702,9 @@ async def list_options(body: OptionsRequest, deps: SearchDepsDep) -> Response:
     return JSONResponse(result.model_dump(mode="json", by_alias=True, exclude_none=True))
 
 
-def read_stated_scopes(body: StatedScopeRequest) -> StatedScopeResponse:
+def read_stated_scopes(
+    body: Annotated[StatedScopeRequest, Body(openapi_examples=STATED_SCOPE_BODY)],
+) -> StatedScopeResponse:
     """The scope each posted text states, in order: the entries the raw-text door would read
     from it, whether it asks for a total, and every provider option it names
     (`stated_scope.read_stated_scope`). A client confirms which provider options a text
@@ -737,6 +775,7 @@ async def get_catalogue(
         Query(
             pattern=r"^country/\S+$",
             description="a country dcid; scopes the counts and examples to that country",
+            openapi_examples=CATALOGUE_PLACE,
         ),
     ] = None,
 ) -> Response:
@@ -816,7 +855,7 @@ def _build_part_memo(registrations: ExitStack, generation: GenerationProvider) -
         settings().response_cache_memo_max_bytes,
         settings().response_cache_memo_max_entry_bytes,
     )
-    # Refresh calls stats and clear from its own thread. `stats` takes the memo's lock; clear
+    # Refresh calls stats and clear from its thread. `stats` takes the memo's lock. Clear
     # runs on this loop.
     loop = asyncio.get_running_loop()
 
@@ -858,7 +897,7 @@ async def _open_search_deps(
     reach closed caches. Injected instances are neither registered nor released.
     """
     # The Gemini key check runs beside the rest of startup and is awaited before the app
-    # serves. A startup step that fails first cancels it; the done callback reads its outcome
+    # serves. A startup step that fails first cancels it. The done callback reads its outcome
     # so that a failed check left unawaited logs nothing.
     key_check: asyncio.Task[None] | None = None
     if llm is None:
@@ -881,7 +920,7 @@ async def _open_search_deps(
         logger.info("graph generation provider acquired (service base: %s)", settings().graph_base)
 
     # The code index's views are built on first read, so build them before serving, from the
-    # index a request would read. `to_thread` carries the binding into the worker thread.
+    # index a request would read. `to_thread` includes the binding into the worker thread.
     # Each release the service swaps in builds the rows its sources mint from before it
     # serves (`_warm_sources`).
     with bound_served_release(release) as served:
@@ -891,7 +930,7 @@ async def _open_search_deps(
 
     shared_resolvekit: SharedResolver | None = None
     if resolver is None:
-        # The resolver's entity pack holds the served release's records, and follows each swap
+        # The resolver's entity pack has the served release's records, and follows each swap
         # that brings other records.
         with bound_served_release(release):
             shared_resolvekit = acquire_shared()
@@ -1220,7 +1259,7 @@ def _request_scope(
     release: ReleaseService,
     conversion_catalogue: ConversionCatalogueService | None,
     variable_breadth: VariableBreadthReader | None,
-) -> Iterator[None]:
+) -> Generator[None]:
     """Bind the origin catalogue's and the conversion catalogue's loaded snapshots, the
     served graph release, and the process's whole-variable breadth reader, for one request."""
     conversion = conversion_catalogue.snapshot() if conversion_catalogue is not None else None
@@ -1264,11 +1303,11 @@ def _require_jev_key() -> None:
 def _load_catalogue_and_release() -> tuple[CatalogueService, ReleaseService]:
     """The origin catalogue and graph release services, the release loading on a daemon thread
     under the caller's context while the catalogue loads on this one, since each first load
-    downloads its artifact.
+    downloads its artefact.
 
     A failing or interrupted catalogue load raises at once and abandons the release load, which process
     exit does not wait for. When an abandoned load finishes, it gives back the release service
-    it acquired, or logs its own error as `search_startup_stage_failed`. A failing release
+    it acquired, or logs its error as `search_startup_stage_failed`. A failing release
     load raises its error once the catalogue has loaded and gives back the catalogue service."""
     release: Future[ReleaseService] = Future()
     context = contextvars.copy_context()
@@ -1285,7 +1324,7 @@ def _load_catalogue_and_release() -> tuple[CatalogueService, ReleaseService]:
     try:
         catalogue = _timed_load("origin_catalogue", get_catalogue_service)
     except BaseException:
-        # An interrupt abandons the load too, so a process that retries startup holds no
+        # An interrupt abandons the load too, so a process that retries startup has no
         # second release lease.
         release.add_done_callback(_abandon_release_load)
         raise
@@ -1351,7 +1390,7 @@ def search_surface(
     client. The process-wide generation provider rejects duplicate cache registrations, so
     concurrent apps need separate injected generation providers. Each request binds the origin
     catalogue's and the conversion catalogue's loaded snapshots for its whole run, and the
-    release service's served release. An injected `conversion_catalogue` is served as loaded;
+    release service's served release. An injected `conversion_catalogue` is served as loaded.
     without one the lifespan loads a new one.
 
     Raises:
@@ -1359,7 +1398,7 @@ def search_surface(
             unset (`_require_jev_key`).
     """
     _require_jev_key()
-    # Fail during construction when an artifact or the graph release is missing or unreadable.
+    # Fail during construction when an artefact or the graph release is missing or unreadable.
     catalogue, release = _load_catalogue_and_release()
     # The documents read the code index as they are built, so they are built under the
     # release a request would bind.
@@ -1371,7 +1410,7 @@ def search_surface(
     variable_breadth: VariableBreadthReader | None = None
 
     @asynccontextmanager
-    async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+    async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
         nonlocal variable_breadth
         # `registrations` exits before `owned`, on startup failure and on
         # shutdown alike.

@@ -83,7 +83,7 @@ def _is_unresolved(arcs: dict, prop: str) -> bool:
 def _is_provisional_target(arcs: dict, prop: str) -> bool:
     """True when every arc target has exactly the ProvisionalNode type.
 
-    A ProvisionalNode target may carry a dangling dcid. The exact-type check
+    A ProvisionalNode target may include a dangling dcid. The exact-type check
     avoids treating a target with an additional real type as unresolved. This
     applies to denominators and qualifiers, whose dangling targets affect shape
     semantics. Constraint values with dcids remain resolved and filterable.
@@ -147,7 +147,7 @@ def read_constraints(sv_arcs: dict) -> dict[str, str]:
     """Map declared constraint properties to values, omitting unresolved arcs.
 
     A dcid-bearing ProvisionalNode remains a filterable value. Grounding checks
-    the elected shape's taxonomy before echoing it. Each call returns a dict of its own.
+    the elected shape's taxonomy before echoing it. Each call returns a fresh dict.
     """
     return dict(_constraint_pairs(sv_arcs))
 
@@ -166,7 +166,7 @@ def _constraint_pairs(sv_arcs: dict) -> tuple[tuple[str, str], ...]:
 @_kept_on_answer
 def read_declared_constraint_properties(sv_arcs: dict) -> tuple[str, ...]:
     """Return the constraint properties a member lists in `constraintProperties`, whether
-    or not it carries a value arc for each."""
+    or not it includes a value arc for each."""
     return tuple(_dcids_for(sv_arcs, "constraintProperties"))
 
 
@@ -255,7 +255,7 @@ def read_slot_taxonomy(
     order across ``member_facts``. The caller chooses the source and scope.
     ``core.py`` adds the recipient where-slot after entity resolution.
     """
-    # Values keep first-seen order; a dict per property dedupes them in constant time.
+    # Values keep first-seen order. A dict per property dedupes them in constant time.
     observed: dict[str, dict[str, None]] = {}
     for member in member_facts.values():
         for prop_dcid, value_dcid in member.read_constraints().items():

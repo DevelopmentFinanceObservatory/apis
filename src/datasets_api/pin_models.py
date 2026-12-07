@@ -1,4 +1,4 @@
-"""Pin requests name exact artifact bytes by digest. The subject and version come from the path."""
+"""Pin requests name exact artefact bytes by digest. The subject and version come from the path."""
 
 from __future__ import annotations
 

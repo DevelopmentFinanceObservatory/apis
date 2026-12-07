@@ -80,15 +80,20 @@ class Departure(StrictModel):
             "is not its members' sum, says the source publishes its own figure for the "
             "group. 'whole_total_read': a flow side is read as its whole population, the "
             "total its source publishes for every party of that side (official donors (DAC) "
-            "for 'official donors' or a donor side the request named nothing on or summed "
-            "over; official and private donors (DAC) for 'all donors'); the text says what "
+            "for 'official donors', 'all donors', or a donor side the request named nothing "
+            "on or summed over); the text says what "
             "the total holds and how to list the side's members: in the question's words "
             "('by donor') on the raw_text door, with open_roles on the others. "
             "'whole_total_unpublished': the request named a whole population ('all donors', "
             "'all recipients') on a side whose dataset publishes no total of it and holds no "
             "party outside it, so the side is left unnamed and the answer covers every party "
             "the dataset holds there; asked is the request's words, and the text names the "
-            "dataset. 'direction_discarded': a flow direction the request's own words "
+            "dataset. 'official_donors_read': ODA counts official finance, so the donor side "
+            "of an ODA measure holds the official donors alone where its dataset also lists "
+            "private donors; asked is the request's words for a population it read as the "
+            "official donors ('all donors'), or a private donor it named, which has no ODA; "
+            "the text counts the private donors left out and points to private development "
+            "finance. 'direction_discarded': a flow direction the request's own words "
             "named was not applied. 'organisation_read_as_source': an organisation the request "
             "named as a party to a flow, on an answer whose series has flow roles, is read "
             "as the source of the data, since the data that best matches the question does not "
@@ -157,7 +162,7 @@ class Departure(StrictModel):
 
 def departures_in_precedence_order(departures: list[Departure]) -> list[Departure]:
     """Returns `departures` unchanged when they follow `DepartureCode` precedence order, and
-    raises `ValueError` otherwise. A model holding a departure list validates it with this."""
+    raises `ValueError` otherwise. A model receiving a departure list validates it with this."""
     ranks = [DEPARTURE_ORDER.index(departure.code) for departure in departures]
     if ranks != sorted(ranks):
         raise ValueError("departures must follow DepartureCode precedence order")

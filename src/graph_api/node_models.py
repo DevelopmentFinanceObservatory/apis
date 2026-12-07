@@ -3,10 +3,10 @@
 Every node is one envelope: `ref`, `label`, `kind`, `types`, `description`, `links`, `gaps`
 and `built_from`, plus one detail block named for its kind (`graph_api.kinds`). `other` has no
 block. Every reference is `{ref, label}`, with the dcid in `ref`. A value this door cannot know
-is `null` and its member path is named in `gaps`; a verified empty list is `[]`.
+is `null` and its member path is named in `gaps`. A verified empty list is `[]`.
 
-The `stat_var` block holds the variable's `definition` (`graph_api.card_definition`) and its
-`availability` (`graph_api.availability`). A source-family block carries `data_commons`, the
+The `stat_var` block has the variable's `definition` (`graph_api.card_definition`) and its
+`availability` (`graph_api.availability`). A source-family block includes `data_commons`, the
 origin the request's origin catalogue admits for it.
 
 `POST /api/graph/nodes` answers up to `NODES_MAX_DCIDS` dcids in one read, index-aligned,

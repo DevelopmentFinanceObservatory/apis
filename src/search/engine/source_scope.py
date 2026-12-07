@@ -4,7 +4,7 @@ A mention names a source by its words or by a reference. Words match whole again
 dictionary built from the origin catalogue's admitted rows: each provenance's name, its
 Dataset's label and its Source's label, each name also without its parenthesised parts,
 a parenthesised abbreviation whose letters are the initials of the capitalised words
-before it ("World Bank International Debt Statistics (IDS)" yields "IDS"; "ONE
+before it ("World Bank International Debt Statistics (IDS)" yields "IDS". "ONE
 Conversion Tables (IMF)" yields no "IMF"), and the registry's `[[alias]]` names. An
 alias name replaces every key the catalogue derives from the same words. Matching
 ignores case, punctuation and a leading "the".
@@ -12,7 +12,7 @@ ignores case, punctuation and a leading "the".
 A mention resolves to one reference: a provenance, a Dataset, a Source, or a collection
 that an alias of several references names. Words that match several references resolve
 to the one that contains all the others, as a Source contains its Datasets and
-provenances; otherwise they are ambiguous. A provenance expands to the dataset it is a
+provenances. Otherwise they are ambiguous. A provenance expands to the dataset it is a
 member of (`CodeIndex.dataset_of`), itself for a plain table and the declared Dataset for
 a provenance that is part of one, and admits or removes that member alone. A Dataset or
 Source expands to the datasets of its admitted provenances, and admits or removes every
@@ -22,8 +22,7 @@ publishes nothing else. A collection expands to the union of its members' expans
 The part's scope admits the members of its included expansions, or every member of every
 admitted provenance's dataset when it includes none, less the members of its excluded
 expansions. It allows the datasets of the members it admits, and a read under it admits
-exactly those members (`SourceScope.provenances`), so "Ledger North" reads North's series
-alone and excluding Ledger South keeps North. A dataset the part reaches only through
+exactly those members (`SourceScope.provenances`), so "Ledger North" reads only North's observations and excluding Ledger South keeps North. A dataset the part reaches only through
 mentions of its members is pinned by those members even when they are every member it has
 (`SourceScope.member_named`), so its identity keeps the selection when a member joins.
 `named` records whether it includes any. An
@@ -35,7 +34,7 @@ The member provenances a part's excluded mentions remove (`SourceScope.excluded`
 with the part (`ResolveState.excluded_sources`, `RegionResult.excluded_sources`, the scope
 rules' `PartFacts.excluded`), so a composite whose component reads an excluded table is not
 offered (`search.scope.composite.excluded_component`), though each component reads with no
-source scope but its own pin.
+source scope but its pin.
 """
 
 from __future__ import annotations
@@ -73,7 +72,7 @@ class SourceReference:
 @dataclass(frozen=True, slots=True)
 class SourceCollection:
     """The admitted references an alias of several refs names together, labelled with
-    the alias's first name. It has no ref of its own, so a client cannot post one back,
+    the alias's first name. The collection has no ref to resubmit,
     and it is not an ambiguous candidate, since an alias name replaces the catalogue's keys."""
 
     label: str
@@ -88,21 +87,21 @@ class SourceScope:
     """The datasets a part may answer from, by the ids the code index keys them by
     (`CodeIndex.dataset_of`), which a shape's datasets are compared with.
 
-    `omitted` holds the member provenances of `allowed` datasets the part leaves out: a
+    `omitted` has the member provenances of `allowed` datasets the part leaves out: a
     dataset reached through a mention of one of its members, or one of whose members an
-    exclusion removes, admits only its other members. `member_named` holds the `allowed`
+    exclusion removes, admits only its other members. `member_named` has the `allowed`
     datasets the part includes only through mentions of their members, which an answer's
     identity pins by member however many members the dataset has (`admitted_refs`).
-    `removals` holds the member provenances each mention removes, in posted order, empty for
+    `removals` has the member provenances each mention removes, in posted order, empty for
     an included mention and for an excluded one that resolved to nothing, whether or not an
-    included mention admits them again; `excluded` is their union.
+    included mention admits them again. `excluded` is their union.
 
     `named` is true when the part includes a source, so election may serve an opt-in
     product the scope allows. `mentions` are the part's mentions in posted order, each
-    carrying the ref it resolved to (none for a collection, which keeps its words, or for
+    including the ref it resolved to (none for a collection, which keeps its words, or for
     an excluded mention whose words match nothing), `references` what they resolved to
     (`None` for such an excluded mention), and `expansions` the datasets each stands
-    for under its polarity, empty for an excluded mention that resolved to nothing. `idle` holds the
+    for under its polarity, empty for an excluded mention that resolved to nothing. `idle` has the
     positions of the excluded mentions that remove nothing from the shapes the part
     recalled (`region.source_choice.with_idle_exclusions`), empty until candidacy reads
     them, and of the included mentions that serve nothing of the part's answer
@@ -183,7 +182,7 @@ class SourceRefusal:
     `terms` are the unmatched included words for `source_not_resolved` and the ambiguous
     ones for `source_ambiguous`, in mention order. `ambiguous` pairs each ambiguous
     wording with its candidates. `mentions` are the part's mentions with every resolved
-    one carrying its ref, for the part a client posts back with a candidate chosen."""
+    one including its ref, for the part a client posts back with a candidate chosen."""
 
     reason: SourceRefusalReason
     terms: tuple[str, ...]
@@ -198,7 +197,7 @@ class SourceDictionary:
     `keys` maps a normalised name to its references in catalogue order, or to the
     collection an alias gives it. `provenances` maps every reference to its admitted
     provenances, `parents` a reference to the references containing it, and `every`
-    holds every admitted provenance. `keys_by_first_word` maps each key's first word to the
+    has every admitted provenance. `keys_by_first_word` maps each key's first word to the
     words of every key starting with it, longest first, built once with the dictionary so
     every scan of a text reads it (`source_scan._key_runs`)."""
 
@@ -248,7 +247,7 @@ def without_source_words(variable: str, scope: SourceScope) -> str:
     """`variable` less each run of words that repeats the words of a mention of `scope`
     that resolved to a source, compared as `normalise_source_text` reads them: "DAC2a ODA"
     under the mention "DAC2a" reads "ODA". Words read as a source are not the measure's
-    too, so recall and vetting read the measure's own words alone. A variable made only of
+    too, so recall and vetting read the measure's words alone. A variable made only of
     source words stays as it is."""
     rest = variable
     for mention, named in zip(scope.mentions, scope.references, strict=True):
@@ -276,7 +275,7 @@ def _initials(text: str) -> list[str]:
 def _name_keys(name: str) -> list[str]:
     """The keys a catalogue name yields: the name, the name without its parenthesised
     parts, and each parenthesised abbreviation whose letters are the initials of the
-    capitalised words just before it."""
+    capitalised words immediately before it."""
     keys = [name, _PARENTHESISED.sub(" ", name)]
     for match in _PARENTHESISED.finditer(name):
         letters = [char.upper() for char in match.group(1) if char.isalnum()]
@@ -426,7 +425,7 @@ def _included_datasets(
 
 
 def _members(dictionary: SourceDictionary, named: NamedSource, *, include: bool) -> frozenset[str]:
-    """The member provenances `named` admits or removes: a provenance reference its own id,
+    """The member provenances `named` admits or removes: a provenance reference its id,
     and a Dataset or Source every member (`read_provenances`) of each dataset it expands to
     (`_expand`). A collection takes the union of its members'."""
     if isinstance(named, SourceCollection):

@@ -200,6 +200,27 @@ def test_a_get_inside_the_window_answers_current_and_submits_nothing():
     assert rig.task_client.enqueued == []
 
 
+def test_a_get_inside_the_window_rebuilds_a_head_read_without_the_donor_membership():
+    """A head inside its recheck window whose run read DAC2a with no donor membership
+    recorded read private donors' rows, so the request rebuilds it."""
+    rig = _Rig()
+    head = rig.head_store.head_for(rig.spec_id)
+    rig.head_store._heads[rig.spec_id] = dataclasses.replace(
+        head,
+        dependencies={
+            **(head.dependencies or {}),
+            "sources": [{"ref": "provenance/OECDDAC2A", "token": "2026-01-01"}],
+        },
+    )
+    sdmx_calls = rig.sdmx_calls.n
+
+    resp = rig.get()
+
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["trace"]["served_from"] == "materialise"
+    assert rig.sdmx_calls.n == sdmx_calls + 1
+
+
 def test_a_get_past_the_serve_stale_ceiling_rebuilds_in_the_request(
     caplog: pytest.LogCaptureFixture,
 ):

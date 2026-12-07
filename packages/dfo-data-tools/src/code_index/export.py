@@ -2,7 +2,7 @@
 
 `export_graph_blocks` reads the graph through `ExportReader` and joins it with the authored
 declarations (`code_index.declarations`). `export_index` completes those blocks into the
-document: provenances and parties from the release's series it joins (`CoverageJoin`), and the
+document: provenances and parties from the release's indicator it joins (`CoverageJoin`), and the
 stamp.
 `graph_release.dfo` builds a release's code index part with it. `index_bytes` is the one
 serialisation of an index document, so the same document gives the same bytes. Nothing here
@@ -106,8 +106,8 @@ if TYPE_CHECKING:
 # Truncated code-system enumeration aborts. Partition reads use truncation as a split signal.
 _DEFAULT_MAX_RESULTS = 5000
 # Subjects one unsplit read of a listed row's five-tuple may return
-# (`_verify_listed_five_tuples`). The dev graph's `FinancialFlow` amount five-tuple holds about
-# 14,000 StatVars, CRS, DAC and IDS together, and reads whole in about 45 s.
+# (`_verify_listed_five_tuples`). The dev graph's `FinancialFlow` amount five-tuple includes about
+# 14,000 statistical variables, CRS, DAC and IDS together, and reads whole in about 45 s.
 _UNSPLIT_MAX_RESULTS = 40_000
 # Six levels cover every partition axis and bound recursive splitting.
 _MAX_PARTITION_DEPTH = 6
@@ -145,8 +145,8 @@ _STATVAR_PASS1_PROPERTIES = (
 
 class ExportRefused(Exception):
     """The graph or the declarations break a rule the code index relies on, so the export
-    refuses to build it. The message names the rule and the offending rows. A refusal that
-    carries them for a reader also sets `code`, the rule broken, and `rows`, the offending
+    refuses to build it. The message identifies the rule and the offending rows. A refusal that
+    includes them for a reader also sets `code`, the rule broken, and `rows`, the offending
     rows as tuples, with `omitted` counting the offending rows `rows` leaves out. Any other
     refusal leaves `code` `None`, `rows` empty and `omitted` zero."""
 
@@ -167,7 +167,7 @@ class ExportRefused(Exception):
 @dataclass(frozen=True)
 class PartyPublication:
     """Each `(dataset, axis)` pair that publishes one party: a dataset's provenance and the
-    flow axis it publishes the party on, `origin` as a donor, `destination` as a recipient.
+    flow axis it publishes the party on, `origin` as a provider, `destination` as a recipient.
     `years` gives the first and last year, inclusive, in which each dataset publishes it."""
 
     pairs: frozenset[tuple[str, RoleAxis]]
@@ -207,8 +207,8 @@ def _kind_from_types(
 
 
 def _dac_codes(arcs: Mapping[str, tuple[str, ...]]) -> tuple[int, ...]:
-    """The numeric OECD donor codes in a party's `dacCode` arcs. A code that is not an integer is
-    not a donor code and is left out."""
+    """The numeric OECD provider codes in a party's `dacCode` arcs. A code that is not an integer is
+    not a provider code and is left out."""
     return tuple(int(code) for code in arcs.get("dacCode", ()) if code.isdecimal())
 
 
@@ -220,9 +220,9 @@ def _check_private_providers(
 ) -> None:
     """Raises `ExportRefused` when `private_providers` and the published parties disagree.
 
-    `codes` is each published party's donor codes and `origins` the parties published as a donor.
-    A listed code must be carried by its listed party alone once either is published; an origin
-    party carrying a code in `_PRIVATE_CODE_BLOCK` must be listed; a listed party takes no kind
+    `codes` is each published party's provider codes and `origins` the parties published as a provider.
+    Once either is published, only the listed party may publish the listed code and it must do so. An origin
+    party with a code in `_PRIVATE_CODE_BLOCK` must be listed. A listed party does not take any kind
     override, since only a `party` can be private."""
     holders: dict[int, list[str]] = defaultdict(list)
     for dcid, party_codes in codes.items():
@@ -325,18 +325,20 @@ def export_parties(
     whole_totals: Mapping[str, WholePopulationTotal],
 ) -> list[dict]:
     """Each party's kind, class, label, the datasets that publish it and the flow axes they
-    publish it on (`parties`, each sorted), the group and residuals a total holds, and for a
+    publish it on (`parties`, each sorted), the group and residuals a total covers, and for a
     whole population total what it covers in each dataset (`whole`), sorted by dcid.
 
     A party in `kind_overrides` with no `datasets` takes its override's kind. Any other takes
     the kind its graph types give under `type_kinds`, and one whose override names `datasets`
     takes the override's kind in each of them (`dataset_kinds`, one `{dataset, kind}` per
-    dataset, sorted). A `party` whose OECD donor code is in `private_providers` has
+    dataset, sorted). A `party` whose OECD provider code is in `private_providers` has
     the class `private`, every other `party` `official`, on every axis, and every residual
     `residual`. A total in `whole_totals` has the one class its windows cover (`covered_class`),
-    none when they cover more than one, and every other total none; the document refuses to
+    none when they cover more than one, a total whose override applies in every dataset and
+    declares a class (`KindOverride.party_class`) that class, as the loader reads it, and every
+    other total none. The document refuses to
     load when two windows of a total name different classes. Its label is its graph name, `None` when the graph gives it
-    none. A row carries `whole` only for a total in `whole_totals`, and a marker's `years` only
+    none. A row includes `whole` only for a total in `whole_totals`, and a marker's `years` only
     for a window with a first year, ending in the last year the dataset publishes the total.
     `types` lists the party's graph types (`typeOf`), sorted and each once.
 
@@ -344,17 +346,17 @@ def export_parties(
     `kind_overrides` row naming a dataset that does not publish its party, or none, or every one,
     or whose party a dataset it was not reviewed against publishes (`_check_override_datasets`),
     a dataset-scoped override giving the kind the party's types already give, a party the
-    graph holds no node or type for, a party carrying a type `type_kinds` does not name, a party
+    graph has no node or type for, a party with a type `type_kinds` does not name, a party
     whose types give it no single kind, a `total_groups` row naming a party that is not a total
     of `parties`, a `total_groups` residual that is not a residual of `parties`, a
     `private_providers` row the graph contradicts (`_check_private_providers`) or whose party the
     types give a kind other than `party`, a `whole_totals` row the parties contradict
     (`_check_whole_population_totals`) or that marks a total in a table of a composite of
-    several tables (`check_composite_whole_totals`), a party that takes no one kind under a
-    provenance whose rows can hold it (`_check_provenance_reads`), and a `parentEntity` chain
+    several tables (`check_composite_whole_totals`), a party that does not take any one kind under a
+    provenance whose rows can have it (`_check_provenance_reads`), and a `parentEntity` chain
     with a node of two parents or a cycle (`_party_parents`).
 
-    A row carries `parent` only for a party with a `parentEntity` ancestor among `parties`: the
+    A row includes `parent` only for a party with a `parentEntity` ancestor among `parties`: the
     nearest such ancestor (`_party_parents`).
     """
     published = frozenset(parties)
@@ -403,7 +405,14 @@ def export_parties(
         row: dict = {
             "dcid": dcid,
             "kind": kind,
-            "party_class": _party_class(kind, private=dcid in private),
+            "party_class": (
+                override.party_class
+                if override is not None
+                and override.datasets is None
+                and kind == "total"
+                and override.party_class is not None
+                else _party_class(kind, private=dcid in private)
+            ),
             "label": _graph_label(dcid, party_arcs),
             "types": sorted(set(party_arcs.get("typeOf", ()))),
             "totals": None if total is None else total.group,
@@ -482,14 +491,14 @@ def _party_parents(
     published: frozenset[str],
 ) -> dict[str, str]:
     """The nearest `parentEntity` ancestor of each of the `published` parties that has one
-    among them. `arcs` holds each published party's `parentEntity` arcs; the walk reads the
+    among them. `arcs` has each published party's `parentEntity` arcs. The walk reads the
     arcs of every ancestor outside `published` from `reader`, so a chain through a node no
     dataset publishes ("FCDO" to a ministry to `country/GBR`) still reaches the country, and
-    a chain ending outside `published` gives no parent.
+    a chain ending outside `published` does not give any parent.
 
     Raises `ExportRefused` with code `PARTY_PARENT_NOT_ONE` where a node's parents lead a
     published party to two nearest published ancestors, and `PARTY_PARENT_CYCLE` where a
-    chain returns to a node it holds through a published party, since
+    chain reaches a node through a published party, since
     `CodeIndex.party_ancestors` walks one finite chain. Two parents, or a cycle, that change
     no party's nearest published ancestor are left alone."""
     parents_of: dict[str, tuple[str, ...]] = {}
@@ -562,7 +571,7 @@ def check_composite_whole_totals(whole_totals: Mapping[str, WholePopulationTotal
     marking a total in a component table of a declared composite of several tables
     (`declared_composite_tables`), its `rows` each `(party, dataset, composite)`. A table's
     marker rests on a composition check of that table's rows alone, so it says nothing of the
-    composite's sum, and a reader takes no marker there (`PartyRow.marker_over`). The rule a
+    composite's sum, and a reader does not take any marker there (`PartyRow.marker_over`). The rule a
     marker over several tables needs is on `CompositeDeclaration`. The check reads the
     declarations alone, so it runs before any graph read."""
     marked = sorted(
@@ -583,12 +592,12 @@ def check_composite_whole_totals(whole_totals: Mapping[str, WholePopulationTotal
 
 
 def _check_provenance_reads(rows: Sequence[Mapping]) -> None:
-    """Raises `ExportRefused` with code `PARTY_KIND_UNRESOLVED` for a party row that takes no
-    one kind (`PartyRow.kind_over`) under a provenance whose rows can hold it: a dataset that
+    """Raises `ExportRefused` with code `PARTY_KIND_UNRESOLVED` for a party row that does not take a single
+    kind (`PartyRow.kind_over`) under a provenance whose rows can have it: a dataset that
     publishes it, or a declared composite one of whose component tables does. It checks each
     axis the provenance publishes the party on, and either axis (`ANY_AXIS`, recorded as
     `any`), as a reader of a role on no flow axis and the whole-total read take it. A frame's
-    rows carry one of these provenances, and a party cell with no kind leaves every sum and
+    rows include one of these provenances, and a party cell with no kind leaves every sum and
     rank over the role unavailable.
 
     The composites are the module-level `DECLARED_COMPOSITES`, the set a `PartyRow` reads them
@@ -607,7 +616,7 @@ def _check_provenance_reads(rows: Sequence[Mapping]) -> None:
 
 
 def unkinded_reads(parties: Iterable[PartyRow]) -> list[tuple[str, str, str]]:
-    """The `(party, axis, provenance)` reads of `parties` that give no one kind
+    """The `(party, axis, provenance)` reads of `parties` that do not give any one kind
     (`PartyRow.kind_over`), in party order, sorted within each: under each dataset that
     publishes the party on an axis and each declared composite one of whose tables does, on
     that axis and on either axis (`ANY_AXIS`, recorded as `any`)."""
@@ -650,7 +659,7 @@ def _check_override_datasets(
 ) -> None:
     """Raises `ExportRefused` for a `kind_overrides` row whose `datasets` are empty, name a
     provenance that does not publish its party (an unknown provenance among them), or name
-    every dataset that does, where the override holds everywhere and takes no `datasets`, and
+    every dataset that does, where the override applies everywhere and does not take any `datasets`, and
     for a row with `datasets` whose party a dataset outside its `reviewed` publishes."""
     wrong = sorted(
         (dcid, sorted(override.datasets - parties[dcid].datasets))
@@ -757,7 +766,7 @@ class ExportReader(Protocol):
 
     def node_arcs_batch(self, dcids: list[str]) -> Mapping[str, dict | None]:
         """Each dcid's forward arcs as the graph sends them, `None` for an absent node. The
-        values carry the provenance that asserted them, which `export_source_codes` needs.
+        values include the provenance that asserted them, which `export_source_codes` needs.
         See `dc_graph.GraphClient.node_arcs_batch`."""
         ...
 
@@ -792,8 +801,8 @@ def _fetch_arcs_many(
 
 def _build_code_row(config: CodeSystemConfig, dcid: str, arcs: dict[str, tuple[str, ...]]) -> dict:
     """One code row of `config`'s system. A value of a system declaring classification codes
-    must carry one, except a dcid in `config.uncoded`, which must carry none, and a value of a
-    system declaring none must carry none (`CodeSystemConfig.classification_codes`)."""
+    must include one, except a dcid in `config.uncoded`, which must include none, and a value of a
+    system declaring none must include none (`CodeSystemConfig.classification_codes`)."""
     codes = arcs.get("classificationCode", ())
     if dcid in config.uncoded:
         if codes:
@@ -839,7 +848,7 @@ def _synonym_groups(
     codes `_apply_concept_groups` gives each other's texts. A member of one code reads as
     that code. A member of several codes reads as their parent among `codes` where they are
     every child it has, as the CRS's purposes 720, 730 and 740 read as its humanitarian aid
-    (700), and otherwise takes no part."""
+    (700), and otherwise does not take any part."""
     children: dict[tuple[str, str], set[str]] = {}
     for row in codes:
         if isinstance(parent := row.get("parent"), str):
@@ -877,12 +886,12 @@ def _check_concepts(
     A concept id is declared once. A concept states each code system once, by one member or
     in `absent`, and a member binds each code system once and at least one code of each,
     and ties only codes it binds to a dataset (`MemberCodes.dataset_codes`), each one of
-    `datasets`, the ids `code_index.declarations.DATASETS` declares. A release may hold fewer
+    `datasets`, the ids `code_index.declarations.DATASETS` declares. A release may have fewer
     datasets, and `code_index.loader.parse_index` strips the codes tied to one the index does
-    not hold, so a misspelt id would strip them from every index.
+    not list, so a misspelt id would strip them from every index.
     Two members of different concepts may not bind the same codes, since a binding reads as
     one concept. A member naming a code of an exported system (`exported_systems`) must name
-    a code row of that system; a member of a system the export does not enumerate is not
+    a code row of that system. A member of a system the export does not enumerate is not
     checked."""
     by_dcid = {row["dcid"]: row for row in codes}
     ids = Counter(concept.id for concept in concepts)
@@ -948,9 +957,9 @@ def _apply_concept_groups(
     datasets: Collection[str],
 ) -> None:
     """Give the code row each `exact` member of each of `concepts` reads as (`_synonym_groups`)
-    the union of those rows' labels and synonyms as its synonyms, its own label left out. A
+    the union of those rows' labels and synonyms as its synonyms, its label left out. A
     member of a code system the export does not enumerate (`exported_systems`) is skipped.
-    `datasets` holds every declared dataset id (`_check_concepts`).
+    `datasets` has every declared dataset id (`_check_concepts`).
 
     Raises:
         ExportRefused: `_check_concepts` refuses `concepts`.
@@ -966,7 +975,7 @@ def _apply_concept_groups(
 
 def _check_quantities(quantities: Sequence[Quantity], concepts: Sequence[Concept]) -> None:
     """Raise `ExportRefused` where a quantity id repeats, a quantity names a dataset twice,
-    a dataset sits in two quantities, a caveat or scope names a dataset outside its quantity,
+    a dataset is in two quantities, a caveat or scope names a dataset outside its quantity,
     or a scope names no declared concept. The loader serves each quantity with the datasets
     the index declares, so the export writes every dataset a quantity names."""
     concept_ids = {concept.id for concept in concepts}
@@ -1032,11 +1041,11 @@ def _measure_names(
 def _measure_runs(
     text: str, measure_texts: TokenLookup[_MeasureNames]
 ) -> list[tuple[int, int, _MeasureNames]]:
-    """The runs of `text`'s words a query holding `text` would lose to it, as `(start, end,
+    """The runs of `text`'s words a query with `text` would lose to it, as `(start, end,
     names)` word ranges, left to right and longest first at each start.
 
     The matcher (`search.engine.qualifier_match`) reads a query as `code_index.tokens` words
-    and separators, and a query holding `text` matches it whatever separators `text` holds
+    and separators, and a query with `text` matches it regardless of separators in `text`
     ("ODA: Total Net"). A matching `text` claims its every word, so it takes each run of its
     words that a measure text matches, exact or less one trailing "s". A `text` that is
     itself a measure text ("PPP") shares its span with the measure value, which keeps both
@@ -1072,16 +1081,16 @@ def _strip_measure_words(
     """Take the measure words out of every code synonym that would take them from a query.
 
     Measure values are read in every code system together, and the matcher claims the longest
-    span first, so a code synonym holding "net" or "gross" would take the word from the netting
+    span first, so a code synonym containing "net" or "gross" would take the word from the netting
     basis in every vocabulary: "gross ODA" would read the ODA code and no basis
     (`_measure_runs`). Such a synonym keeps the rest of its words, so "Gross ODA Loans" becomes
     "ODA Loans", so a query reads the code in the remainder and the measure in the word. A run
-    stays when every series carrying any code that holds the text has the measure it names,
+    stays when every indicator with any code that has the text has the measure it names,
     since the text then implies it ("ODA grant equivalents of bilateral loans" on a code whose
-    one series is a grant equivalent). The test covers every code holding the text, because
+    one indicator is a grant equivalent). The test covers every code with the text, because
     the text takes the words in every vocabulary, and codes of a concept group must keep
     reading one set of texts. A synonym left with no words is dropped, and a remainder the code
-    already reads adds nothing. A label stays, since it is the code's own name, and so does a
+    already reads adds nothing. A label stays, since it is the code's name, and so does a
     text in `MEASURE_WORD_SYNONYMS_KEPT`.
     """
     measure_texts = _measure_texts(measure_values)
@@ -1144,7 +1153,7 @@ def _reject_cross_system_parents(
     """Reject parents outside this code system's enumeration with `ExportRefused`.
 
     `specializationOf` must stay within one vocabulary. Parent and child dcids are already in hand,
-    so this check needs no graph read.
+    so this check does not need any graph read.
     """
     for row in rows:
         parent = row["parent"]
@@ -1178,7 +1187,7 @@ def _broad_reading_to_dict(reading: BroadReading) -> dict:
 def _verify_broad_readings(
     statvars: Sequence[dict], broad_readings: Sequence[BroadReading]
 ) -> None:
-    """Require every row holding a broad reading's narrow value to hold its `held_with`
+    """Require every row with a broad reading's narrow value to have its `held_with`
     value on `unless_bound`. A row that does not raises `ExportRefused`, since a question could
     then name the narrow category without naming a value on `unless_bound`, and the reading
     would take that category from it."""
@@ -1237,7 +1246,7 @@ def _declared_parent_row(
     itself as the parent of each of its children in `rows_by_dcid`, the system's graph rows.
 
     Returns `None` where the graph enumerates a node of `parent.dcid` whose children are
-    exactly the declared ones. The graph then holds the same parent, so its row is the
+    exactly the declared ones. The graph then has the same parent, so its row is the
     parent: the graph's name and definition replace `parent.name` and `parent.definition`,
     and the row adds the authored synonyms and keeps the authored short name unless the
     graph gives a `shortName` (`_build_code_row`). Raises `ExportRefused` with code
@@ -1293,7 +1302,7 @@ def _declared_parent_row(
 
 def _reject_shared_declared_children(config: CodeSystemConfig) -> None:
     """Raise `ExportRefused` where two of `config`'s declared parents name one child. A code
-    has one parent, so the declaration contradicts itself whatever the graph holds."""
+    has one parent, so the declaration contradicts itself whatever the graph has."""
     first: dict[str, str] = {}
     for parent in config.declared_parents:
         for child in parent.children:
@@ -1408,9 +1417,9 @@ def _validate_declared_defaults(
 ) -> None:
     """Validate each default against exported rows, raising `ExportRefused` on invalid entries.
 
-    Its code must belong to its own system. `when_bound_under` codes must belong to other systems.
+    Its code must belong to its system. `when_bound_under` codes must belong to other systems.
     `when_named` entries are non-empty lowercase strings. A default that fires on an open slot
-    (`when_open`) carries a note and is its system's last (`misplaced_when_open`).
+    (`when_open`) includes a note and is its system's last (`misplaced_when_open`).
     """
     dcids_by_system = {
         system: {row["dcid"] for row in rows} for system, rows in code_rows_by_system.items()
@@ -1479,7 +1488,7 @@ class _PartitionAxis:
 def _complete_systems(
     dataset: DatasetDeclaration, code_systems: Sequence[CodeSystemConfig]
 ) -> list[CodeSystemConfig]:
-    """Return the code systems every StatVar of `dataset` declares."""
+    """Return the code systems every `StatVar` of `dataset` declares."""
     return [config for config in code_systems if dataset.id in config.declared_by_every_statvar_of]
 
 
@@ -1488,8 +1497,8 @@ def _choose_spine(
     code_systems: Sequence[CodeSystemConfig],
     code_rows_by_system: dict[str, list[dict]],
 ) -> CodeSystemConfig:
-    """Return the code system `dataset`'s StatVars are enumerated through, or raise if none
-    qualifies: the largest system every one of its StatVars declares.
+    """Return the code system `dataset`'s statistical variables are enumerated through, or raise if none
+    qualifies: the largest system every one of its statistical variables declares.
     """
     eligible = _complete_systems(dataset, code_systems)
     if not eligible:
@@ -1538,7 +1547,7 @@ def _observe_axis_values(
 
 
 class _ObservedAxisPool:
-    """Pool observed axis values across one StatVar enumeration.
+    """Pool observed axis values across one `StatVar` enumeration.
 
     Truncated leaf samples are arbitrary prefixes, so a leaf can use values found by earlier
     reads. `used()` records split values for `_verify_axis_coverage` against exported rows.
@@ -1698,7 +1707,7 @@ def _verify_spine_coverage(
 
 
 _AXIS_ROW_FIELD = {"populationType": "population_type"}
-# Map each observed partition axis to its StatVar row field for coverage checks.
+# Map each observed partition axis to its `StatVar` row field for coverage checks.
 
 
 def _verify_axis_coverage(
@@ -1706,7 +1715,7 @@ def _verify_axis_coverage(
 ) -> None:
     """Require every exported value on a used observed axis to appear in its partition filters.
 
-    Unexpected values raise `ExportRefused` with the axis and StatVar dcid.
+    Unexpected values raise `ExportRefused` with the axis and `StatVar` dcid.
     """
     for axis_property, used_values in observed_axis_usage.items():
         row_field = _AXIS_ROW_FIELD[axis_property]
@@ -1729,7 +1738,7 @@ _ROW_SHAPE_FIELDS = (
     "measurement_qualifier",
     "measurement_denominator",
 )
-# A refusal names at most this many missing StatVars, then the total.
+# A refusal names at most this many missing statistical variables, then the total.
 _MISSING_STATVAR_NAME_CAP = 20
 
 type _FiveTuple = tuple[str | None, ...]
@@ -1747,7 +1756,7 @@ def _read_five_tuple_subjects(
     max_results: int,
     max_depth: int,
 ) -> set[str]:
-    """Return every `<-measuredProperty` subject on `five_tuple` that carries a value of each axis.
+    """Return every `<-measuredProperty` subject on `five_tuple` that includes a value of each axis.
 
     Filters on the tuple's other set fields and splits first on every value of the first axis,
     since an unsplit read of a CRS five-tuple does not finish inside a request. A read still
@@ -1789,12 +1798,11 @@ def _read_five_tuple_subjects(
 def _minimal_system_sets(
     key_sets: set[frozenset[str]], code_rows_by_system: Mapping[str, list[dict]]
 ) -> list[frozenset[str]]:
-    """Return the code systems each key set of one five-tuple declares, keeping only the sets
-    no other set is a proper subset of.
+    """Return the code systems each key set of one five-tuple declares, keeping only sets with no proper subset.
 
-    A StatVar covering some row's key set carries every system of that set, so a read split on
-    a minimal set below it reaches the StatVar. Two datasets on one five-tuple with disjoint
-    systems, such as the CRS and DAC1, each get a read of their own.
+    A `StatVar` covering some row's key set includes every system of that set, so a read split on
+    a minimal set below it reaches the `StatVar`. Two datasets on one five-tuple with disjoint
+    systems, such as the CRS and DAC1, each get a separate read.
     """
     system_sets = {
         frozenset(system for system in keys if system in code_rows_by_system) for keys in key_sets
@@ -1814,24 +1822,24 @@ def _verify_five_tuple_completeness(
     max_results: int = _DEFAULT_MAX_RESULTS,
     max_depth: int = _MAX_PARTITION_DEPTH,
 ) -> None:
-    """Refuse an export that misses a StatVar the index would decide.
+    """Refuse an export that misses a `StatVar` the index would decide.
 
-    Search takes a StatVar's family from the index when its constraint properties hold every
+    Search takes a `StatVar`'s family from the index when its constraint properties have every
     constraint property of some exported row of its five-tuple (`index_covers_slot_keys` in
-    `code_index.members`, which this check shares through `key_sets_cover`), so such a StatVar
-    must be an exported row. One the index would not decide, such as an IDS debt series with
+    `code_index.members`, which this check shares through `key_sets_cover`), so such a `StatVar`
+    must be an exported row. One the index would not decide, such as an IDS debt indicator with
     no CRS keys, passes. It is a listed row (`_verify_listed_five_tuples`) or the graph walk
     resolves it.
 
-    A decided StatVar carries every code system of the exported row it covers. Each five-tuple
+    A decided `StatVar` includes every code system of the exported row it covers. Each five-tuple
     gets one reverse read per minimal set of code systems its rows declare
     (`_minimal_system_sets`), split on those systems' enum codes, smallest non-spine system first
-    and spine systems last, so the reads reach StatVars the spine enumeration did not. Values
+    and spine systems last, so the reads reach statistical variables the spine enumeration did not. Values
     come from the enum, since exported rows would hide a value no row shows. The forward read of
     each unexported subject confirms its five-tuple, including the denominator, and its key set.
-    Truncated or exhausted reads refuse, as does a subject the forward read finds no node for.
+    Truncated or exhausted reads refuse, as does a subject the forward read does not find any node for.
 
-    A decided StatVar whose codes lie outside the typed enums escapes both the spine and this
+    A decided `StatVar` whose codes lie outside the typed enums escapes both the spine and this
     check, and nothing else catches it. The check proves completeness at export time.
     """
     key_sets: dict[_FiveTuple, set[frozenset[str]]] = {}
@@ -1895,11 +1903,11 @@ def _verify_five_tuple_completeness(
 def listed_dcids(
     provenances: Mapping[str, Collection[str]], datasets: Collection[str]
 ) -> tuple[str, ...]:
-    """Return the sorted StatVars `provenances` assigns to any of `datasets`.
+    """Return the sorted statistical variables `provenances` assigns to any of `datasets`.
 
-    `provenances` maps a StatVar to the datasets publishing it (`CoverageJoin.provenances`), so a
-    StatVar any series of a dataset measures is listed whatever roles it declares. A dataset of
-    `datasets` with no StatVar raises `ExportRefused`, since the export could not list its
+    `provenances` maps a `StatVar` to the datasets publishing it (`CoverageJoin.provenances`), so a
+    `StatVar` any indicator of a dataset measures is listed whatever roles it declares. A dataset of
+    `datasets` with no `StatVar` raises `ExportRefused`, since the export could not list its
     rows."""
     found = {dcid: set(datasets).intersection(sets) for dcid, sets in provenances.items()}
     empty = sorted(set(datasets).difference(*found.values()))
@@ -1932,19 +1940,19 @@ def _check_source_code_units(
 ) -> None:
     """Raises `ExportRefused` where `pins` and the graph disagree.
 
-    With code `SOURCE_CODE_UNIT_DRIFT`: a pinned `(provenance, code)` that no StatVar of
-    `members` holds, and a unit-dcid pin none of whose code's StatVars has a facet of that unit
+    With code `SOURCE_CODE_UNIT_DRIFT`: a pinned `(provenance, code)` that no `StatVar` of
+    `members` has, and a unit-dcid pin none of whose code's statistical variables has a facet of that unit
     under the provenance (`units`, by variable and provenance). A national-currency pin needs
-    some StatVar of its code to have a facet under the provenance in a currency at current
+    some `StatVar` of its code to have a facet under the provenance in a currency at current
     prices other than the currencies its sibling codes' unit-dcid pins name, some place of
-    its code's StatVars to hold under the provenance a facet in the currency
+    its code's statistical variables to have a facet under the provenance in the currency
     `national_currencies` names for the place (`place_units`, by variable and provenance), and
-    every StatVar of its code to declare no observation property besides
+    every `StatVar` of its code to declare no observation property besides
     `observationAbout` (`roles`, by variable; a variable `roles` does not name refuses),
     since Search serves a national
-    currency only at the places a subject-only series is about. With code
-    `SOURCE_CODE_UNIT_PINS_INCOMPLETE`: a StatVar with one pinned code under a provenance and
-    another that is unpinned or pinned to the same unit. A StatVar none of whose codes is pinned
+    currency only at the places a subject-only indicator is about. With code
+    `SOURCE_CODE_UNIT_PINS_INCOMPLETE`: a `StatVar` with one pinned code under a provenance and
+    another that is unpinned or pinned to the same unit. A `StatVar` none of whose codes is pinned
     passes, as IDS's `DT.NFL.IMFC.CD` and `DT.NFL.MIDA.CD` do."""
     unheld = sorted(key for key in pins if key not in members)
     if unheld:
@@ -1990,7 +1998,7 @@ def _check_source_code_units(
         )
 
 
-# The one role a subject-only series declares, the place it is about.
+# The one role a subject-only indicator declares, the place it is about.
 _SUBJECT_ROLE = "observationAbout"
 
 
@@ -2005,7 +2013,7 @@ def _nominal_currency(ref: str | None) -> str | None:
 
 
 def _holds_own_currency(unit: str | None, currencies: Collection[str]) -> bool:
-    """Whether `unit` is money in a place's own currency: the one code `nationalCurrencyOf`
+    """Whether `unit` is money in a place's currency: the one code `nationalCurrencyOf`
     names for the place (`currencies`). A place naming several has none, as Search and a
     mint exclude it (`materialise.national_currency`)."""
     return len(currencies) == 1 and _nominal_currency(unit) in currencies
@@ -2020,9 +2028,9 @@ def _check_national_currency_pins(
     national_currencies: Mapping[str, Collection[str]],
 ) -> None:
     """Raises `ExportRefused` with `SOURCE_CODE_UNIT_DRIFT` for a national-currency pin whose
-    code's StatVars hold no facet in a currency besides the ones its sibling codes pin, whose
-    code's StatVars hold at no place a facet in the place's own currency
-    (`national_currencies`, `_holds_own_currency`), or whose code names a StatVar that
+    code's statistical variables have no facet in a currency besides the ones its sibling codes pin, whose
+    code's statistical variables have at no place a facet in the place's currency
+    (`national_currencies`, `_holds_own_currency`), or whose code identifies a `StatVar` that
     declares a role besides `observationAbout` (`_check_source_code_units`)."""
     unnative: list[tuple[str, str]] = []
     nowhere_native: list[tuple[str, str]] = []
@@ -2097,21 +2105,21 @@ def export_source_codes(
     national_currencies: Mapping[str, Collection[str]] = MappingProxyType({}),
 ) -> list[dict]:
     """Build the `source_codes` rows from the `sourceIndicatorCode` arcs of `dcids`: one row
-    per arc provenance and upper-cased code, naming its StatVars, sorted.
+    per arc provenance and upper-cased code, naming its statistical variables, sorted.
 
-    The rows key on the provenance each arc value carries. `CoverageJoin.provenances` gives the
-    same StatVar its datasets separately, and `parse_index` refuses a code row whose
-    provenance's dataset its StatVar's row lacks. A StatVar of `dcids` with no code, and a code value with
+    The rows key on the provenance each arc value includes. `CoverageJoin.provenances` gives the
+    same `StatVar` its datasets separately, and `parse_index` refuses a code row whose
+    provenance's dataset its `StatVar`'s row lacks. A `StatVar` of `dcids` with no code, and a code value with
     no provenance or no text, raise `ExportRefused`. Every listed dataset (World Bank IDS and the
-    IMF World Economic Outlook) gives each StatVar it has series of a series code, and a StatVar
-    may carry several (WEO's GDP in national currency and in US dollars). A listed dataset
+    IMF World Economic Outlook) gives each `StatVar` it has indicator of an indicator code, and a `StatVar`
+    may include several (WEO's GDP in national currency and in US dollars). A listed dataset
     without codes must lift this rule before it is listed.
 
-    A row whose `(provenance, code)` is in `pins` carries it as `unit`, either the unit
+    A row whose `(provenance, code)` is in `pins` includes it as `unit`, either the unit
     dcid or `{"national_currency": {"role": R}}` as identity v1 writes the binding.
     `_check_source_code_units` refuses a pin the graph contradicts, reading the facet units of
     each variable by provenance from `units`, the places those facets are at from `place_units`
-    (`(place, unit)` pairs) and the currency the graph names each place's own from
+    (`(place, unit)` pairs) and the national currency the graph identifies for each place from
     `national_currencies`, and the observation properties each variable declares from
     `roles`."""
     arcs = reader.node_arcs_batch(list(dcids))
@@ -2155,10 +2163,9 @@ def export_source_codes(
 
 def export_value_parents(reader: ExportReader, statvars: Sequence[dict]) -> list[dict]:
     """Build the `value_parents` rows: the `specializationOf` chain above each constraint
-    value a row of `statvars` holds, one row per value with a parent, the parents' own
-    parents included, sorted by dcid.
+    values each row of `statvars` includes, one row per value with a parent and its ancestors, sorted by dcid.
 
-    A value with two parents, and a chain that returns to a value it holds, raise
+    A value with two parents, and a chain that returns to a value already visited, raise
     `ExportRefused`, since `CodeIndex.value_ancestors` walks one finite chain."""
     parent_of: dict[str, str] = {}
     read: set[str] = set()
@@ -2194,12 +2201,12 @@ def _verify_listed_five_tuples(
     max_results: int = _UNSPLIT_MAX_RESULTS,
     max_depth: int = _MAX_PARTITION_DEPTH,
 ) -> None:
-    """Refuse an export when a five-tuple a listed row has holds a StatVar that is neither an
-    exported nor a listed row, or when a listed StatVar is also an exported row.
+    """Refuse an export when a five-tuple a listed row has has a `StatVar` that is neither an
+    exported nor a listed row, or when a listed `StatVar` is also an exported row.
 
-    Search and the mint elect a family that holds a listed row from the index's rows of its
+    Search and the mint elect a family that has a listed row from the index's rows of its
     five-tuple, in place of a graph walk over it (`code_index.members.listed_group`), so those
-    rows must be every StatVar of the five-tuple. Listed rows declare no code system to split
+    rows must be every `StatVar` of the five-tuple. Listed rows declare no code system to split
     on, so each five-tuple gets one unsplit read of up to `max_results` subjects, and a read
     still truncated refuses."""
     exported = {row["dcid"] for row in statvars}
@@ -2236,12 +2243,12 @@ def enumerate_statvar_dcids(
     max_results: int = _DEFAULT_MAX_RESULTS,
     max_partition_depth: int = _MAX_PARTITION_DEPTH,
 ) -> tuple[tuple[str, ...], dict[str, tuple[str, ...]]]:
-    """Return sorted StatVar dcids and observed-axis values used for partitioning.
+    """Return sorted `StatVar` dcids and observed-axis values used for partitioning.
 
-    Enumerate each dataset through its own spine (`_choose_spine`), split incomplete reads on the
-    systems every StatVar of that dataset declares, and share one `_ObservedAxisPool` across all
+    Enumerate each dataset through its spine (`_choose_spine`), split incomplete reads on the
+    systems every `StatVar` of that dataset declares, and share one `_ObservedAxisPool` across all
     reads. Datasets with the same spine and axes share one pass. Check non-spine coverage of the
-    union afterward.
+    union afterwards.
     """
     pool = _ObservedAxisPool()
     dcids: set[str] = set()
@@ -2317,7 +2324,7 @@ def _reject_provisional_constraint_values(
 
 
 def export_statvars(reader: ExportReader, statvar_dcids: Sequence[str]) -> list[dict]:
-    """Build StatVar rows with two forward reads.
+    """Build `StatVar` rows with two forward reads.
 
     Pass 1 reads types, shape fields, and each node's declared `constraintProperties`. Pass 2 reads
     the union of those properties and fills each row's mapping.
@@ -2416,7 +2423,7 @@ def _observed_measure_values(
     axes: Sequence[MeasureAxis],
     declared: Mapping[str, Sequence[str]],
 ) -> dict[str, set[str]]:
-    """Return distinct axis values carried by exported StatVar rows, plus `declared` values.
+    """Return distinct axis values present in exported `StatVar` rows, plus `declared` values.
 
     Filtering to observed values excludes unpopulated `GrossValue` and `NettingBasisEnum.Gross`,
     whose name collides with `GrossValue`. A declared value is exported only on an axis in `axes`.
@@ -2482,7 +2489,7 @@ def export_measure_values(
 def _observed_measure_partitions(
     statvars: Sequence[dict], axes: Sequence[MeasureAxis]
 ) -> set[tuple[tuple[str, str | None], ...]]:
-    """Return distinct measure-axis tuples exhibited by exported StatVar rows."""
+    """Return distinct measure-axis tuples exhibited by exported `StatVar` rows."""
     return {tuple((axis.axis, _measure_axis_value(row, axis)) for axis in axes) for row in statvars}
 
 
@@ -2521,10 +2528,10 @@ def _verify_measure_partition_labels(
 def _verify_constraint_axis_values_preferred(
     statvars: Sequence[dict], axes: Sequence[MeasureAxis]
 ) -> None:
-    """Require every value an exported StatVar row carries on a constraint measure axis to
+    """Require every value an exported `StatVar` row continues a constraint measure axis to
     appear in that axis's `prefer`. A measure family spans values of the axis only through
     `prefer`: a value outside it can sit in a partition no election orders, and a family
-    holding rows with and without a value on the axis would then span values the election
+    containing rows both with and without a value on the axis would then span values the election
     never chose between."""
     outside = {
         (axis.axis, value)
@@ -2542,7 +2549,7 @@ def _verify_constraint_axis_values_preferred(
 
 
 def _verify_measure_nouns(statvars: Sequence[dict], nouns: Sequence[MeasurePartitionLabel]) -> None:
-    """Require that no exported StatVar row matches a measure noun: every row belongs to a
+    """Require that no exported `StatVar` row matches a measure noun: every row belongs to a
     measure partition, whose label names it, and a noun beside it would put two names on
     one measure."""
     matched = sorted(
@@ -2573,14 +2580,14 @@ def _verify_measure_label_named_values(
     labels: Sequence[MeasurePartitionLabel],
 ) -> None:
     """Require the codes each label names or keys on to be exported codes of their
-    property's code system, and the label each StatVar row reads, matched with the codes it
-    holds (`label_for_pairs`), to name something the row holds.
+    property's code system, and the label each `StatVar` row reads, matched with the codes it
+    includes (`label_for_pairs`), to name something the row has.
 
-    Each label's `named_values` pair must be held, at the code or below it, by at least one
-    row reading the label, and a row reading a label with `named_values` must hold one of
+    Each label's `named_values` pair must occur at that code or below it on at least one
+    row reading the label, and a row reading a label with `named_values` must have one of
     them: a label naming the imputed multilateral ODA aid type does not name a climate row
-    that holds none. A pair that fails names nothing and silences nothing in a heading.
-    Each named value must also carry a label or synonym whose words all lie inside the label,
+    that has none. A pair that fails names nothing and silences nothing in a heading.
+    Each named value must also include a label or synonym whose words all lie inside the label,
     so a query naming the measure as its heading does ("climate finance") reads the value.
     Empty axes make validation a no-op, as in `_verify_measure_partition_labels`."""
     if not axes:
@@ -2649,7 +2656,7 @@ def _words_within(text: str, label: str) -> bool:
 def _held_codes(
     constraints: Mapping[str, str], parent_of: Mapping[str, str | None]
 ) -> frozenset[tuple[str, str]]:
-    """The `(property, code)` pairs a row with `constraints` holds: each value that is an
+    """The `(property, code)` pairs a row's `constraints` includes: each value that is an
     exported code and the codes above it, as `code_index.labels.held_codes` reads them from a
     loaded index."""
     held: set[tuple[str, str]] = set()
@@ -2811,13 +2818,13 @@ def verify_one_unit_per_dataset_code(
     source_codes: Sequence[Mapping], members: Mapping[str, Sequence[str]]
 ) -> None:
     """Require the member provenances of one dataset (`members`, each declared dataset's
-    member provenances) that pin a series code to pin it to one unit. `CodeIndex` reads a
+    member provenances) that pin an indicator code to pin it to one unit. `CodeIndex` reads a
     code's pin by dataset (`CodeIndex.source_code_unit`), so two pins would leave the unit a
     code names to row order. Raises `ExportRefused` with code `SOURCE_CODE_UNIT_CONFLICT`,
-    its `rows` each the dataset, the code and its units, sorted. A member that holds the code
-    without a pin counts as its own unit, shown as `(unpinned)`, since the dataset's pin
-    would otherwise hold that member to a unit it never declared. A provenance no dataset
-    lists is its own dataset."""
+    its `rows` each the dataset, the code and its units, sorted. A member that has the code
+    without a pin counts as its unit, shown as `(unpinned)`, since the dataset's pin
+    would otherwise have that member to a unit it never declared. A provenance no dataset
+    lists is its dataset."""
     dataset_of = {provenance: dataset for dataset, held in members.items() for provenance in held}
     units: dict[tuple[str, str], set[str]] = defaultdict(set)
     for row in source_codes:
@@ -2844,7 +2851,7 @@ def verify_one_unit_per_dataset_code(
 
 
 def _statvar_shape_counts(statvars: list[dict], code_systems: Sequence[str]) -> dict[str, int]:
-    """Count, by code system, the StatVar rows that name it in their
+    """Count, by code system, the `StatVar` rows that name it in their
     `constraint_properties`.
     """
     return {
@@ -2882,15 +2889,15 @@ def export_graph_blocks(
 ) -> dict:
     """Build every document block the graph and the authored config determine, sorted.
 
-    `listed` names the StatVars of the datasets no code system enumerates (`listed_dcids`),
-    read into `listed_statvars` and checked by `_verify_listed_five_tuples`, their series
+    `listed` names the statistical variables of the datasets no code system enumerates (`listed_dcids`),
+    read into `listed_statvars` and checked by `_verify_listed_five_tuples`, their indicator
     codes into `source_codes` (`export_source_codes`, with `source_code_units`, the facet
     `units` and `place_units` of each variable by provenance, and `national_currencies`),
     and the parents of their constraint values into `value_parents`
     (`export_value_parents`). Each of `broad_readings` is checked against the rows of both
     blocks (`_verify_broad_readings`).
 
-    StatVar rows carry no `datasets`, dataset rows no `members`, and the result has no stamp,
+    `StatVar` rows have no `datasets`, dataset rows no `members`, and the result has no stamp,
     so it does not load as an index. `export_index` completes it.
     """
     declarations = []
@@ -3017,13 +3024,13 @@ def resolve_dataset_members(
 
     A declared id the graph types `Dataset` owns the `covered` provenances whose `isPartOf`
     names it. Any other declared id, each of `listed` and each covered provenance no declared
-    Dataset owns is its own sole member.
+    Dataset owns is its sole member.
 
     Raises `ExportRefused` with code `DATASET_MEMBER_CLAIMED_TWICE` for a covered provenance
     two of these claim, its `rows` each the provenance followed by its claimants, sorted, and
     with code `DATASET_WITHOUT_MEMBERS` for a declared Dataset that owns no covered provenance,
     its `rows` each `(dataset,)`, unless `may_be_empty`, where such a Dataset has no members:
-    the reading of datasets a build withholds, which the graph may not hold yet."""
+    the reading of datasets a build withholds, which the graph may not list yet."""
     declared_ids = sorted(set(declared))
     typed = reader.node_arcs_many(declared_ids, properties=["typeOf"])
     dataset_nodes = {
@@ -3078,12 +3085,12 @@ def check_member_series(
     conflicts: int,
 ) -> None:
     """Raises `ExportRefused` with code `DATASET_MEMBERS_SHARE_SERIES` where two provenances of
-    one dataset (`dataset_of`) both hold a series. `conflicts` counts the `(dataset, series
-    key)` pairs two members hold, and `series` witnesses some of them, each a series key (its
-    variable and role entities) and a provenance holding it. Member provenances partition their
-    dataset's series, so a sum over them counts each series once and no ranking has to pick
-    one publisher's figures. The `rows` are each witnessed dataset, series key and the
-    provenances holding it, sorted, and `omitted` counts the conflicts `series` does not
+    one dataset (`dataset_of`) both publish the same observation group. `conflicts` counts the
+    `(dataset, series key)` pairs shared by members. `series` witnesses some conflicts with an
+    observation-group key (variable and role entities) and one provenance. Member provenances
+    partition the dataset's observation groups, so summing across them counts each group once
+    without choosing a publisher. The `rows` list each witnessed dataset, observation-group key
+    and its provenances, sorted, and `omitted` counts the conflicts `series` does not
     witness."""
     holders: dict[tuple[str, tuple[str, ...]], set[str]] = defaultdict(set)
     for key, provenance in series:
@@ -3107,13 +3114,13 @@ def check_member_series(
 
 @dataclass(frozen=True)
 class CoverageJoin:
-    """What the export takes from the release's series: each variable's sorted datasets
-    (`provenances`, each provenance mapped to its dataset), from every series of it whatever
-    roles it declares, and, from the coverage rows, the donors and recipients of the declared
+    """What the export takes from the release's indicator: each variable's sorted datasets
+    (`provenances`, each provenance mapped to its dataset), from every indicator of it whatever
+    roles it declares, and, from the coverage rows, the providers and recipients of the declared
     and listed datasets. `members` gives each declared dataset's member provenances
-    (`resolve_dataset_members`); a declared dataset `members` does not name is its own sole
+    (`resolve_dataset_members`). A declared dataset `members` does not name is its sole
     member. `units` gives the units of each variable's facets under each provenance,
-    `place_units` the `(place, unit)` pairs of its series under each provenance, and
+    `place_units` the `(place, unit)` pairs of its indicator under each provenance, and
     `national_currencies` the ISO codes of the currencies the graph's `nationalCurrencyOf`
     names for each place, which `export_source_codes` checks unit pins against."""
 
@@ -3160,18 +3167,18 @@ def export_index(
     quantities: Sequence[Quantity] = QUANTITIES,
     concepts: Sequence[Concept] = CONCEPTS,
 ) -> dict:
-    """Build the index document: the graph blocks (`export_graph_blocks`), with the StatVars
+    """Build the index document: the graph blocks (`export_graph_blocks`), with the statistical variables
     `coverage` assigns to `listed_datasets` as listed rows (`listed_dcids`), each row's
     provenances from `coverage`, every party of `coverage` with its kind, class, group and
     whole markers (`export_parties`, read through `party_reader`), each dataset row's members
     from `coverage`, and the stamp. `quantities` and `concepts` are the ones the graph blocks
     check the code rows against.
 
-    The stamp holds only what the blocks determine and `graph_endpoint`, so an unchanged index
+    The stamp has only what the blocks determine and `graph_endpoint`, so an unchanged index
     keeps its bytes. Its empty `exported_at` and null `coverage_build` keep the document's
-    format. `code_index.loader` reads neither, and the serving release carries both
+    format. `code_index.loader` reads neither, and the serving release includes both
     (`graph_release.service.Release`). `statvars_without_coverage` counts the
-    StatVar rows `coverage` gives no provenance, those no series measures.
+    `StatVar` rows `coverage` does not give any provenance, those no indicators measures.
 
     Raises `ExportRefused` where a step refuses the graph or the declarations. Whether the
     finished document loads is checked once, where it is read: the release gate refuses a code

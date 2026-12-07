@@ -1,10 +1,10 @@
-"""What decides the answer a routed graph read gives, for the caches that hold such answers.
+"""What decides the answer a routed graph read gives, for caches of such answers.
 
 A read through `origin_catalogue.graph.OriginGraphClient` is answered by the backends the
 reader reads (`source_key`), by our mixer's serving revision (the generation stamp's token), by
 the tables of the origin catalogue build bound to the request, and, for a member walk's reverse
 read and its page's arcs, by the build's walk table while the bound graph release comes from the
-ingestion the build read (`Catalogue.walk_current`). `ReadIdentity` holds all four, and a cache
+ingestion the build read (`Catalogue.walk_current`). `ReadIdentity` has all four, and a cache
 whose values come from routed reads keys on it beside the release's content key, which covers
 what the release's views decide. A release that serves the same views from another import keeps
 the content key and can turn the walk table off, so the content key alone keys such a value too

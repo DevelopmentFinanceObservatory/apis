@@ -1,5 +1,5 @@
 """The register door writes definitions. Minting handles
-materialisation and artifact writes.
+materialisation and artefact writes.
 
 It maps six exception types. Identity mismatches return 422. Collisions and
 quarantines return non-retryable 500s. Registry and executor capacity failures
@@ -8,7 +8,7 @@ return retryable 503s. Invalid identity documents return `request_invalid`
 schema versions.
 
 Callers reach the API through the website's proxy, which answers `429` once an
-IP passes its allowance, 120 calls a minute on `/api/*` by default, counted in a
+IP passes its limit, 120 calls a minute on `/api/*` by default, counted in a
 fixed window that every proxy instance shares in Postgres. A call whose count
 fails goes through. The proxy passes `Authorization` upstream unread. The deployment platform
 limits request-body size.
@@ -18,9 +18,10 @@ from __future__ import annotations
 
 import functools
 import logging
+from typing import Annotated
 
 from dfo_spec_kit.identity import IdentityError
-from fastapi import APIRouter
+from fastapi import APIRouter, Body
 from fastapi.responses import JSONResponse, Response
 
 from datasets_api.backpressure import Backpressure
@@ -30,6 +31,7 @@ from datasets_api.models import (
     DefinitionResponse,
     RegisterRequest,
 )
+from datasets_api.openapi_examples import REGISTER_BODY
 from datasets_api.refusals import classify_datasets_refusal
 from datasets_api.timings import door_call, phase, run_with_timings
 from dfo_platform import ProblemSpec
@@ -84,7 +86,9 @@ def build_register_door(*, deps: DepsCell) -> DoorContribution:
     router = APIRouter()
 
     @router.post("/api/datasets/register", response_model=DefinitionResponse)
-    async def register(body: RegisterRequest) -> Response:
+    async def register(
+        body: Annotated[RegisterRequest, Body(openapi_examples=REGISTER_BODY)],
+    ) -> Response:
         current = deps.get()
         trace_id = get_trace_id()
         definition = body.definition
@@ -103,7 +107,7 @@ def build_register_door(*, deps: DepsCell) -> DoorContribution:
             )
             body_json = DefinitionResponse(
                 definition=CanonicalDefinition(
-                    # The request carries the validated `Literal[1]`.
+                    # The request includes the validated `Literal[1]`.
                     # The registry result has no schema-version field.
                     schema_version=definition.schema_version,
                     spec_id=result.spec_id,

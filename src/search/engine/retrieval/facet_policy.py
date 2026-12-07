@@ -1,8 +1,8 @@
-"""Read the default facet each admitted StatVar declares in the graph.
+"""Read the default facet each admitted `StatVar` declares in the graph.
 
-A mint serves a StatVar's declared default on an unbound axis ahead of the deployment
+A mint serves a `StatVar`'s declared default on an unbound axis ahead of the deployment
 ranking (`materialise.facets.select_facet`, `materialise.group_facets.elect_group`). Search
-reads the same declarations once for every admitted StatVar, and every read plan elects under
+reads the same declarations once for every admitted `StatVar`, and every read plan elects under
 them from its first election (`read_plan.plan_pairs`, `read_plan.role_election`), so a
 preview, the answer's facets, an option's coverage and a download serve one method.
 
@@ -38,8 +38,8 @@ def read_declared_policies(
 ) -> DeclaredPolicies:
     """The default each of `stat_vars` declares on each facet axis, the declaration a mint of
     each reads (`GraphReader.default_facet_policy`), in one read
-    (`EngineGraphClient.default_facet_policies`). The origin client answers a variable the
-    catalogue holds from its arc rows and reads the rest in one batch, by `deadline` and the
+    (`EngineGraphClient.default_facet_policies`). The origin client uses catalogue arc rows for mirrored variables
+    and reads the rest in one batch, by `deadline` and the
     request deadline bound to the context. A provenance default naming a member provenance
     reads as its dataset (`materialise.member_folds.dataset_policy`), as a mint reads it.
 

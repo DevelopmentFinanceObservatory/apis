@@ -3,8 +3,8 @@
 Each question reads the variable phrase and one thing beside it: a shape, a measure-axis
 value, a slot value or a dropped phrase. Jev answers each over the request's state and that
 question alone, and `jev_assemble` turns the answers into the bind output and the quantity
-read. The state holds the phrases, the query and, for the quantity request, its rules and
-denominators; shapes appear only inside question text.
+read. The state has the phrases, the query and, for the quantity request, its rules and
+denominators. Shapes appear only inside question text.
 
 Question ids are positional: ``m|i`` names menu shape i, ``n|P|j`` value j of slot P's
 union (`jev_menu.asked_values`), and ``unread|i|k`` word k of shape i's nominated words
@@ -20,11 +20,11 @@ the bind rated as unread are asked again over the shape as those values restrict
 (`restated_request`).
 
 The house move after the election asks, alone, for each slot P the elected shape keys by
-and the house rule's table lacks, whether the query asks the measure split by P in a way
+but the house table lacks. It asks whether the query requests a split by P in a way
 that table cannot give (``split|P``) and whether it limits the measure to a value of P that
 table cannot state (``narrow|P``), quoting the table and its reading of the query in the
 question (`move_questions`, `phase_rank_bind._judge_move`). P is the slot's property dcid.
-The ``split|P`` questions go out only where the query holds a breakdown phrase that names
+The ``split|P`` questions go out only where the query has a breakdown phrase that names
 no flow party and no slot that table keys by (`phase_rank_bind._asks_unplaced_split`).
 """
 
@@ -89,7 +89,7 @@ QUANTITY_RULES: list[JSONContent] = [
 
 def bind_request(menu: JevMenu) -> JevRequest:
     """The bind request over `menu`: the variable phrase and, when the request has it, the
-    query in the state, and every bind question. Without a query the request asks no
+    query in the state, and every bind question. Without a query the request does not ask any
     ``electq`` and no ``mq|i``."""
     request = menu.request
     state: dict[str, JSONContent] = {"variable_phrase": request.variable}
@@ -98,8 +98,8 @@ def bind_request(menu: JevMenu) -> JevRequest:
     return state, _bind_questions(menu, query=request.query_text is not None)
 
 
-# The question whether a shape's series states what a nominated word names: yes when the
-# series measures only what the word names, so the word is read. A calibration run swaps
+# This question asks whether the reading measures exactly what the nominated
+# word names. A calibration run swaps
 # these two to choose the wording on labelled pairs.
 STATED_WORD_INSTRUCTIONS = (
     "Does the measure {measure} measure only what '{word}' names in `variable_phrase`, "
@@ -128,7 +128,7 @@ def restated_request(
     """The stated-word questions asked again once the bind has bound values: the variable
     phrase in the state, and one ``unread|index|k`` noul per word k of `words`, quoting menu
     shape `index` as the values `bindings` restrict it to, those its measure's definition
-    fixes, and the `served` series when they differ from its label (`describe`)."""
+    fixes, and the `served` readings when their names differ from its label (`describe`)."""
     desc = describe(shape, bindings=bindings, definition=True, served=served)
     questions: dict[str, JevQuestion] = {
         unread_id(index, k): NoulModel(
@@ -205,7 +205,7 @@ def _bind_questions(menu: JevMenu, *, query: bool) -> dict[str, JevQuestion]:
         )
         words = request.nominated_words[i] if request.nominated_words else ()
         # The stated-word questions also quote what the measure's definition fixes, which the
-        # menu's own description leaves out.
+        # menu's description leaves out.
         stated = describe(request.shapes[i], menu.menus[i].fixed, definition=True) if words else ""
         for k, word in enumerate(words):
             q[unread_id(i, k)] = NoulModel(
@@ -299,7 +299,7 @@ def move_questions(
     ``narrow|P`` whether it limits the measure to a value or kind of P that table cannot
     state (`narrow_question`). Both quote the table and its reading of the query from
     `context` (`phase_rank_bind._house_move_context`). With `splits` false, where the
-    query asks no breakdown that table lacks (`phase_rank_bind._asks_unplaced_split`),
+    query does not ask any breakdown that table lacks (`phase_rank_bind._asks_unplaced_split`),
     only the ``narrow|P`` nouls are asked."""
     questions: dict[str, JevQuestion] = {}
     for prop, label in slots:
@@ -320,7 +320,7 @@ def split_question(label: str, *, field: str, house_table: str, house_reading: s
     whether the text asks for a figure per value of the slot, or a ranking of its values,
     that the house rule's table cannot give. The question quotes that table (`house_table`,
     whose description lists the parts it can be split by) and its reading of the query
-    (`house_reading`), so a split the table gives in its own slots, "by purpose" on the
+    (`house_reading`), so a split the table gives in its slots, "by purpose" on the
     CRS, reads false: the move keeps it."""
     return NoulModel(
         type="noul",
@@ -347,7 +347,7 @@ def narrow_question(label: str, *, field: str, house_table: str, house_reading: 
     whether the text limits the measure to a value or kind of the slot that the house
     rule's table cannot state. The question quotes that table (`house_table`, as
     `jev_menu.describe` quotes a shape) and what it reads in the query and covers by
-    default (`house_reading`), so the request's state stays the bind's own. "ODA" reads
+    default (`house_reading`), while reusing the bind state. "ODA" reads
     as aid type 206 on DAC2a, so it narrows nothing DAC2a loses; "education aid" names a
     sector DAC2a has no value for."""
     return NoulModel(
@@ -433,7 +433,7 @@ def span_questions(
 def spans(variable: str) -> list[str]:
     """Every run of one to five words of `variable`, as it spells them, words split at
     whitespace, hyphens and slashes so "GDP" is a span of "debt-to-GDP", at most one fewer
-    than a choice holds."""
+    than each choice contains."""
     words = list(_WORD_RE.finditer(variable))
     found: dict[str, None] = {}
     for i in range(len(words)):
@@ -480,7 +480,7 @@ def quantity_request(
     """The quantity request: the quantity read's questions on `variable`, the bind's
     variable phrase less its place words, over the numbered `denominators`.
 
-    The state holds `bind_variable` as ``variable_phrase``, the query when given, the rules
+    The state has `bind_variable` as ``variable_phrase``, the query when given, the rules
     as ``quantity_rules``, the denominators when there are any, and `variable` as
     ``quantity_phrase`` when it differs from `bind_variable`; the questions read the
     phrase under that key."""

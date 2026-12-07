@@ -1,18 +1,18 @@
-"""Observation rows for one fetch, from the Data Commons that holds its variables.
+"""Observation rows for one fetch, from the Data Commons that has its variables.
 
 DFO and base variables stream from our mixer's SDMX service. UN System Data
 Commons variables (`undata/`) are absent there, so their rows come from the
-UN deployment through the origin graph client, whose dated facet read carries
+UN deployment through the origin graph client, whose dated facet read includes
 each observation's date and value. Those rows are laid out as the SDMX service
-lays out its own: `observation_schema(("observationAbout",))`, series sorted
-by variable, place and facet id, newest period first, one row per series under
+uses: `observation_schema(("observationAbout",))`, observation group sorted
+by variable, place and facet id, newest period first, one row per observation group under
 `LATEST`, narrowed to the requested facet ids and capped at `max_rows`. Every
 later stage reads them as it reads SDMX rows, and the read fails as an SDMX
 read does.
 
-A row's `provenance` cell holds its dataset's id from the read on
-(`code_index.shared.dataset_of`). A row of a declared dataset's member provenance holds the
-dataset's id and names the member in `reporting_organisation`, and a plain table's row holds
+A row's `provenance` cell has its dataset's id from the read on
+(`code_index.shared.dataset_of`). A row of a declared dataset's member provenance has the
+dataset's id and names the member in `reporting_organisation`, and a plain table's row has
 its provenance and names none.
 
 One fetch names variables of one origin: `generation.request_batch_key` keeps
@@ -22,13 +22,14 @@ UN variables out of chunks with the others.
 from __future__ import annotations
 
 import time
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Generator, Iterable, Iterator, Mapping, Sequence
 from contextlib import AbstractContextManager, contextmanager
 from typing import Final, Literal
 
 import pyarrow as pa
 
-from code_index.shared import dataset_of
+from code_index.donor_classes import excluded_rows
+from code_index.shared import dataset_of, get_index
 from dc_graph import Facet, GraphCapExceededError, GraphDeadlineExceededError, GraphReadError
 from dc_sdmx import (
     REPORTING_ORGANISATION_COLUMN,
@@ -44,6 +45,7 @@ from dc_sdmx import (
     observation_schema,
     place_slices,
 )
+from dfo_platform.roles import axis_for_role
 from materialise.columnar import dataset_cells
 from materialise.errors import MaterialisationUsageError
 from materialise.graph import GraphReader, UnObservationReader
@@ -78,9 +80,10 @@ def stream_observation_batches(
     roles: Sequence[str] | None = None,
     max_rows: int | None = None,
     deadline: float | None = None,
-) -> Iterator[tuple[tuple[str, ...], Iterator[pa.RecordBatch]]]:
+) -> Generator[tuple[tuple[str, ...], Iterator[pa.RecordBatch]]]:
     """Yields `(roles, batches)` for `variables`, as `SdmxClient.stream_data_batches` does,
-    each row's `provenance` cell holding its dataset's id (`columnar.dataset_cells`).
+    each row's `provenance` cell with its dataset's id (`columnar.dataset_cells`), less each
+    row of a provider its variable leaves out on that dataset (`official_rows`).
 
     Variables with no UN dcid stream through `sdmx` with every argument
     passed on, `time_period` as `LATEST` or a list of exact periods. A UN read takes
@@ -104,7 +107,10 @@ def stream_observation_batches(
             max_rows=max_rows,
             deadline=deadline,
         ) as (streamed_roles, batches):
-            yield streamed_roles, (dataset_cells(batch) for batch in batches)
+            yield (
+                streamed_roles,
+                official_rows(streamed_roles, (dataset_cells(batch) for batch in batches)),
+            )
         return
     if len(un_variables) != len(variables):
         raise MaterialisationUsageError(
@@ -132,6 +138,29 @@ def stream_observation_batches(
     )
 
 
+def official_rows(
+    roles: Sequence[str], batches: Iterable[pa.RecordBatch]
+) -> Iterator[pa.RecordBatch]:
+    """`batches`, SDMX observation rows under `roles` whose `provenance` cells contain dataset
+    ids, less each row whose provider its variable excludes on that dataset, since the variable
+    counts official finance alone there (`CodeIndex.official_exclusions`). Rows with no provider
+    role pass unchanged. Every SDMX observation read of a mint or of Search reads through
+    it."""
+    donor = next((role for role in roles if axis_for_role(role) == "origin"), None)
+    exclusions = get_index().official_exclusions
+    if donor is None or not exclusions:
+        yield from batches
+        return
+    for batch in batches:
+        keep, _withheld = excluded_rows(
+            exclusions,
+            variables=batch.column("variableMeasured"),
+            tables=batch.column("provenance"),
+            donors=batch.column(donor),
+        )
+        yield batch if keep is None else batch.filter(keep)
+
+
 @contextmanager
 def _stream_place_slices(
     sdmx: SdmxClient,
@@ -143,7 +172,7 @@ def _stream_place_slices(
     roles: Sequence[str] | None,
     max_rows: int | None,
     deadline: float | None,
-) -> Iterator[tuple[tuple[str, ...], Iterator[pa.RecordBatch]]]:
+) -> Generator[tuple[tuple[str, ...], Iterator[pa.RecordBatch]]]:
     """`sdmx.stream_data_batches`, reading a plain subject place list in URL-budget slices.
 
     The first slice's stream supplies the roles. Each later slice opens once the one before it
@@ -213,7 +242,7 @@ def un_observation_batches(
 
     Only facets named in `facet_ids` are kept. An empty or absent
     `facet_ids` keeps every facet, as the SDMX `facetId` filter does.
-    `latest` keeps each series' newest observation. The read passes through
+    `latest` keeps each observation group's newest observation. The read passes through
     admission, and places the UN front door refuses come back empty and are
     reported by the origin client's `un_blocked_places()`.
 
@@ -221,8 +250,8 @@ def un_observation_batches(
     `SdmxHttpError` with the upstream status, or `SdmxTransportError` when
     no response arrived. Response bytes past `UN_READ_MAX_BYTES` raise
     `SdmxCapExceededError`, and so do rows past `max_rows`, counted over the
-    kept series before any batch is built.
-    A kept series whose dated read came back short of its observation count
+    kept observation group before any batch is built.
+    A kept observation group whose dated read came back short of its observation count
     raises `SdmxResponseError`. `deadline` bounds the read, and an expired
     one raises `TimeoutError` before it, during it and between batches.
     """
@@ -270,8 +299,8 @@ def un_observation_batches(
 def _refuse_truncated_series(
     facets: Mapping[str, Mapping[str, Sequence[Facet]]], *, wanted: frozenset[str] | None
 ) -> None:
-    """Raises `SdmxResponseError` when a kept series carries fewer dated observations than its
-    observation count, so a short read fails instead of yielding a short series."""
+    """Raises `SdmxResponseError` when a kept observation group includes fewer dated observations than its
+    observation count, so a short read fails instead of yielding a short observation group."""
     for variable, by_place in facets.items():
         for place, place_facets in by_place.items():
             for facet in place_facets:
@@ -304,7 +333,7 @@ def _subject_places(entities: Mapping[str, EntityFilter]) -> list[str]:
 def _kept_series(
     by_place: Mapping[str, Sequence[Facet]], *, wanted: frozenset[str] | None
 ) -> list[tuple[str, Facet]]:
-    """One variable's kept series as `(place, facet)`, sorted by place and facet id."""
+    """One variable's kept observation group as `(place, facet)`, sorted by place and facet id."""
     return sorted(
         (
             (place, facet)
@@ -368,6 +397,7 @@ def _check_deadline(deadline: float | None) -> None:
 __all__ = [
     "UN_OBSERVATION_ROLES",
     "UN_READ_MAX_BYTES",
+    "official_rows",
     "stream_observation_batches",
     "un_observation_batches",
 ]

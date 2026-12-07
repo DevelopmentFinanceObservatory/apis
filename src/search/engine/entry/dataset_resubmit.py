@@ -4,10 +4,10 @@ Identity entries call `resolve_spec_resubmit` in worker threads, or take the reg
 response cache's part memo stored for the same payload under the same engine options and
 stamps (`PartMemoScope`). A hit binds its relaunch closures over this request's clients
 (`promote_relaunch.bind_relaunches`). Candidate entries
-promote each candidate under the same request semaphore. A placeholder that carries the
+promote each candidate under the same request semaphore. A placeholder that includes the
 form of a refusal the reads decided resolves it again beside the parsed fan-out, in a
-fan-out of its own under a model that refuses every call, to the request deadline; one
-that carries a choice refusal's form and facts builds it with no read; any other builds a
+separate fan-out under a model that refuses every call, to the request deadline; one
+that includes a choice refusal's form and facts builds it with no read. Any other builds a
 stub `RegionResult` without graph or LLM calls (`placeholder_replay`). Parsed entries use
 one shared fan-out. Only that entry kind calls the LLM, once per entry to bind it.
 
@@ -16,7 +16,7 @@ legs together. Entity pre-resolution is one `resolver.resolve()` call for the pa
 entries and one per replayed form, outside that cap.
 
 Promote tasks start before parsed fan-out, so both tracks use the deadline in
-parallel. Candidate regions carry the posted ordering override so the combiner
+parallel. Candidate regions include the posted ordering override so the combiner
 preserves candidate order.
 
 The door emits no interpretation or per-leg progress events. Parsed fan-out
@@ -32,29 +32,29 @@ Otherwise the lowest-index exception propagates. Resolution outcomes remain 200 
 Timeouts and infrastructure errors fail the request with 504 or 5xx. Timeouts never
 return placeholder no-data. On parsed-fan-out timeout, an already-completed promote
 `EngineInputError` takes precedence. Pending promotes are ignored so the deadline
-holds.
+applies.
 
 Identity and candidate promotes elect their members as the Datasets mint does. A member
 walk whose first page truncates without proof reads the whole filtered set under a
 deadline `resubmit_full_read_timeout_s` (90 s) from request start, and the promote's later
-phases share it. The wait for promotes is bound by that deadline, since a promote's own
+phases share it. The wait for promotes is bound by that deadline, since the promote's
 reads end at `params.deadline` (45 s) unless its walk ran the full read. The trailing
 stream runs to the latest `RegionResult.reads_deadline` among the parts, so it keeps the
 request deadline unless a promote ran the full read. A composite entry's component reads run
-to its own region's `reads_deadline` too, so a composite whose walk ran the full read previews
+to its region's `reads_deadline` too, so a composite whose walk ran the full read previews
 its components past the request deadline.
 
 An identity entry's part books the time `_served_entry` and `_as_composite` take under the
 `served_entry` and `as_composite` steps of its `timing_by_step`, a buffered composite
 preview's read under `composite_preview`, and the component-plan resolves that state every
-composite's continuation and held-back runs under `composite_plans`, beside the steps
+composite's continuation and excluded runs under `composite_plans`, beside the steps
 `resolve_spec_resubmit` books, so the part's total covers the scope compile and the
 composite answer.
 
 An identity entry that posts `scope_entries` compiles them over its identity
-(`scope.build.build_part_scope`), resolves the identity they compile to, and carries the
+(`scope.build.build_part_scope`), resolves the identity they compile to, and includes the
 scope on its definite part (`_compiled_scope`, `_served_scope`); one that asks for its
-`whole` resolves and carries the whole's scope (`scope.whole.derive_whole`). A composite identity, posted
+`whole` resolves and includes the whole's scope (`scope.whole.derive_whole`). A composite identity, posted
 or compiled, resolves the identity its option was set on
 (`identity_edit.composite_table_identity`) with no observation preview, mints its Spec as
 the composite (`ResubmitIdentityPayload.composite`), and launches none of that table's
@@ -62,14 +62,14 @@ option or preview probes (`_as_composite`). The composite's preview reads each o
 components through the part memo (`composite_answer`), in a trailing task where the request
 streams observations and inline where it embeds them. Before either, and on a request
 reading no preview, each component's read plan resolves through the memo with no row read,
-and the part states the continuation and held-back runs those plans serve
-(`composite_answer.settled_composite`). A definite part read as its own
+and the part states the continuation and excluded runs those plans serve
+(`composite_answer.settled_composite`). A definite part read as its
 identity states the `bilateral_reading_unavailable` warning a fresh answer of it states
 (`_with_withheld_reading`). A posted identity, as a posted candidate, is read as a fresh
 search of it would serve it (`resubmit_request.served_posted_identity`). A flow side it
 leaves open binds its dataset's containing total, and an inclusive composite whose providers a fresh search would not offer
 the inclusive scope answers its bilateral line, its scope reporting the inclusive scope
-dropped as a carried entry. A
+dropped as a included entry. A
 posted one asking for the latest year reads the year its tables elect, as a compiled one does
 (`scope.provider.elect_latest_window`).
 
@@ -77,9 +77,9 @@ A part whose answer stands on less than a later request may read
 (`RegionResult.degraded`) marks the `DoneEvent` `degraded_leg`, as the parsed door does.
 
 An identity entry's part keeps the entry's origin while the identity it answers is one of
-that origin's offers, the spec_ids the origin carries (`PartOrigin.offers`,
-`sources.wire.keeps_origin`), as after a source click. Any other edit makes the part its
-own origin, carrying the excluded datasets, exclusions, measure kinds and latest window of
+that origin's offers, the spec_ids the origin includes (`PartOrigin.offers`,
+`sources.wire.keeps_origin`), as after a source click. Any other edit resets the part's
+origin, including the excluded datasets, exclusions, measure kinds and latest window of
 the `asked` the entry echoes (`_part_origin`). The decision mints nothing and is applied
 after the part memo lookup, outside the memo's key. A definite part then reads its
 question's record (`PartAsked.question`) back onto its region (`asked.restored_question`),
@@ -111,7 +111,9 @@ from materialise.rate_tables import RateTableCache
 from origin_catalogue import current_catalogue
 from search.engine.asked import (
     carried_asked,
+    posted_stated_scope,
     refuse_inconsistent_populations,
+    refuse_unworded_readings,
     restated_response_warnings,
     restated_warnings,
     restored_question,
@@ -149,6 +151,7 @@ from search.engine.events import DoneEvent, DoneTelemetry, Event, LateDepartures
 from search.engine.identity_edit import composite_table_identity
 from search.engine.options.population_memo import OptionsPopulationMemo
 from search.engine.region import RegionResult, resolve_spec_resubmit
+from search.engine.region.codes import STATED_CHOICE_NOT_APPLIED
 from search.engine.region.composite_answer import (
     ComponentReads,
     CompositeRelaunch,
@@ -162,18 +165,26 @@ from search.engine.region.result import (
     unserved_scope_refusal,
     with_runnable_operations,
 )
-from search.engine.region.scope_decision import bilateral_withheld_warning, scope_facts
+from search.engine.region.scope_decision import (
+    bilateral_withheld_warning,
+    carries_withheld,
+    scope_facts,
+    stated_scope_warnings,
+)
 from search.engine.region.sentence_events import answer_events, response_sentence_events
 from search.engine.region.state import EngineOptions
+from search.engine.region.whole_totals import stating_wholes
 from search.engine.response_cache_flow import PartMemoScope
 from search.engine.retrieval.bound_values import identity_dataset
 from search.engine.sources.wire import keeps_origin, listed_sources
+from search.engine.spec_id import identity_spec_id
 from search.models import (
     AskedQuestion,
     AskedSet,
     BaseIdentity,
     DatasetResubmitInput,
     EntityGroup,
+    Entry,
     PartAsked,
     PartOrigin,
     PartScope,
@@ -203,20 +214,33 @@ logger = logging.getLogger(__name__)
 
 def full_read_deadline_for(deadline: float) -> float:
     """The monotonic deadline of a resubmit whose member walk runs the full read, for a
-    request whose own deadline is `deadline`: `resubmit_full_read_timeout_s` from request
+    request whose deadline is `deadline`: `resubmit_full_read_timeout_s` from request
     start where `deadline` is `request_timeout_s` from it."""
     return deadline + settings().resubmit_full_read_timeout_s - settings().request_timeout_s
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
-class _Promoted:
-    """An identity entry's promote: the scope its scope entries compiled to, the identity it
-    answers, the table identity it read, the part memo key it stores
-    under, the region, which the part memo held when `stored`, the ms `_served_entry`
-    took."""
+class _Served:
+    """An identity entry as a fresh search would serve it (`_served_entry`): the entry, the
+    scope its scope entries compile to, the scope judging its record's stated entries where
+    it posts none, the identity it answers, the origin it keeps and what it includes of its
+    echoed `asked` where it is its origin (`_part_origin`)."""
 
+    entry: ResubmitIdentityEntry
     scope: PartScope | None
+    stated: PartScope | None
     identity: BaseIdentity
+    origin: PartOrigin | None
+    carried: PartAsked | None
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class _Promoted:
+    """An identity entry's promote: the entry as served (`_served_entry`), the table
+    identity it read, the part memo key it stores under, the region, which the part memo
+    cached when `stored`, the ms `_served_entry` took."""
+
+    served: _Served
     read: BaseIdentity
     key: str | None
     region: RegionResult
@@ -226,11 +250,16 @@ class _Promoted:
 
 def _served_entry(
     entry: ResubmitIdentityEntry, *, index: int, coverage: CoverageSnapshot
-) -> tuple[ResubmitIdentityEntry, PartScope | None]:
+) -> _Served:
     """`entry` with its identity and scope entries as a fresh search of the identity would
     serve them (`resubmit_request.served_posted_identity`), so a no-op resubmit of a fresh
-    answer answers the same Spec, and the scope its scope entries compile to
-    (`_compiled_scope`), or its whole's where it asks for one; None when it posts neither."""
+    answer answers the same Spec, with the scope its scope entries compile to
+    (`_compiled_scope`), or its whole's where it asks for one, the identity it answers and
+    the question record that identity keeps (`_part_origin`). Where it posts neither scope
+    entries nor a whole, the scope its identity compiles to with no entry judges the stated
+    entries that record holds (`_stated_entries`). No scope compiles a stated entry, so the
+    identity the record is chosen for is the one the part answers with them."""
+    posted = entry
     identity, entries = served_posted_identity(
         entry.identity,
         entry.scope_entries,
@@ -240,20 +269,70 @@ def _served_entry(
     if identity is not entry.identity:
         entry = entry.model_copy(update={"identity": identity, "scope_entries": entries})
     if entry.scope_entries is None and entry.whole is None:
-        return entry, None
-    return entry, _compiled_scope(entry, index=index, coverage=coverage)
+        answered = elect_latest_window(
+            entry.identity, ScopeFacts(index=get_index(), coverage=coverage)
+        )
+        origin, carried = _part_origin(posted, answered)
+        stated = _stated_entries(origin, carried)
+        return _Served(
+            entry=entry,
+            scope=None,
+            stated=_stated_scope(entry, stated, coverage=coverage) if stated else None,
+            identity=answered,
+            origin=origin,
+            carried=carried,
+        )
+    scope = _compiled_scope(entry, index=index, coverage=coverage)
+    origin, carried = _part_origin(posted, scope.compiled.identity)
+    if stated := _stated_entries(origin, carried):
+        scope = _compiled_scope(entry, index=index, coverage=coverage, read=stated)
+    return _Served(
+        entry=entry,
+        scope=scope,
+        stated=None,
+        identity=scope.compiled.identity,
+        origin=origin,
+        carried=carried,
+    )
+
+
+def _stated_scope(
+    entry: ResubmitIdentityEntry, stated: tuple[Entry, ...], *, coverage: CoverageSnapshot
+) -> PartScope:
+    """The scope `entry`'s identity compiles to with no posted entry, with the basis record
+    it reads, reporting each of `stated` it leaves out. It refuses nothing, as a fresh
+    search's scope does not (`scope.build.build_part_scope` with `refuse` false), so a
+    stated entry never refuses an entry that answers without it."""
+    basis = identity_basis_record(entry.identity, get_index(), [])
+    built = build_part_scope(
+        base=entry.identity,
+        entries=[],
+        records={} if basis is None else {"measure_basis": basis},
+        facts=_entry_scope_facts(entry, coverage),
+        read=stated,
+        refuse=False,
+    )
+    assert isinstance(built, PartScope)
+    return built
+
+
+def _stated_entries(origin: PartOrigin | None, carried: PartAsked | None) -> tuple[Entry, ...]:
+    """The stated entries of the question record a part returns: its kept `origin`'s, else
+    what it includes of its entry's echo (`_part_origin`)."""
+    asked = origin.asked if origin is not None else carried
+    return posted_stated_scope(None if asked is None else asked.question)
 
 
 def _part_origin(
     entry: ResubmitIdentityEntry, answered: BaseIdentity
 ) -> tuple[PartOrigin | None, PartAsked | None]:
-    """The origin `entry`'s part keeps, and what it carries of its echoed `asked` when it is
-    its own origin, given `answered`, the served identity it answers.
+    """The origin `entry`'s part keeps, and what it includes of its echoed `asked` when it is
+    its origin, given `answered`, the served identity it answers.
 
     The part keeps the entry's origin while its answer is one of that origin's offers
     (`sources.wire.keeps_origin`), as after a source click. An edit of intent, the date, a place, the measure, a breakdown or
-    the unit, makes the part its own origin, and so does an entry posting none. Such a part
-    carries its entry's `asked`, else its origin's (`carried_asked`)."""
+    the unit, makes the part its origin, and so does an entry posting none. Such a part
+    includes its entry's `asked`, else its origin's (`carried_asked`)."""
     origin = entry.origin
     if origin is not None and keeps_origin(origin, answered):
         return origin, None
@@ -265,7 +344,7 @@ def _with_asked_warnings(
     region: RegionResult, *, origin: PartOrigin | None, carried: PartAsked | None
 ) -> RegionResult:
     """`region`, a rebuilt part, stating again the warnings its question's reading raised,
-    recorded in its origin's `asked`, else in what it carries of its entry's echo, with no
+    recorded in its origin's `asked`, else in what it includes of its entry's echo, with no
     model call (`asked.restated_warnings`). Only a definite answer states them: a reading
     warning or an idle mention while it reads the measure they were raised on, and an
     organisation its question left out as a source under the roles of the dataset it now
@@ -275,7 +354,7 @@ def _with_asked_warnings(
     if region.status != "definite" or asked is None:
         return region
     spec = region.specs[0]
-    # A warning the door raised again on its own is stated once.
+    # A warning repeated by the door is stated once.
     warned = [w for w in restated_warnings(spec, asked) if w not in region.warnings]
     return dataclasses.replace(
         region,
@@ -289,7 +368,7 @@ def _with_asked_warnings(
 
 def _response_warnings(regions: list[RegionResult]) -> list[Warning]:
     """The response's warnings the rebuilt parts state again: each phrase of the question no
-    part applied, which a part carries while it reads the measure it was raised on
+    part applied, which a part includes while it reads the measure it was raised on
     (`asked.restated_response_warnings`), once."""
     found: list[Warning] = []
     for warning in (w for r in regions for w in r.unapplied_qualifier_warnings):
@@ -298,22 +377,15 @@ def _response_warnings(regions: list[RegionResult]) -> list[Warning]:
     return found
 
 
-def _compiled_scope(
-    entry: ResubmitIdentityEntry, *, index: int, coverage: CoverageSnapshot
-) -> PartScope:
-    """The scope `entry`'s scope entries compile to over its identity, with the basis record
-    the identity reads (`basis.identity_basis_record`), or the scope of its whole
-    (`scope.whole.derive_whole`) where it asks for one. Raises the compile's refusal as a
-    422 error pointed at the scope entry it refuses, and the whole's at `whole`."""
+def _entry_scope_facts(entry: ResubmitIdentityEntry, coverage: CoverageSnapshot) -> ScopeFacts:
+    """The facts `entry`'s scope is built over (`_compiled_scope`): the code index,
+    `coverage`, and its operations, groups, dataset and excluded sources."""
     dataset = identity_dataset(entry.identity)
     # The comprehension widens the posted role keys to `str`, which `dict()` cannot.
     groups: dict[str, EntityGroup] = {  # noqa: C416
         role: group for role, group in (entry.entity_groups or {}).items()
     }
-    posted = entry.scope_entries or []
-    basis = identity_basis_record(entry.identity, get_index(), posted)
-    records: dict[ScopeAxis, AxisRecord] = {} if basis is None else {"measure_basis": basis}
-    facts = ScopeFacts(
+    return ScopeFacts(
         index=get_index(),
         coverage=coverage,
         part=PartFacts(
@@ -323,7 +395,29 @@ def _compiled_scope(
             excluded=frozenset(entry.excluded_sources),
         ),
     )
-    built = build_part_scope(base=entry.identity, entries=posted, records=records, facts=facts)
+
+
+def _compiled_scope(
+    entry: ResubmitIdentityEntry,
+    *,
+    index: int,
+    coverage: CoverageSnapshot,
+    read: tuple[Entry, ...] = (),
+) -> PartScope:
+    """The scope `entry`'s scope entries compile to over its identity, with the basis record
+    the identity reads (`basis.identity_basis_record`), or the scope of its whole
+    (`scope.whole.derive_whole`) where it asks for one. `read` are the stated entries its
+    question record holds: none compiles, and each the scope leaves out is reported in
+    `dropped_entries` as `stated_choice_not_applied`, as on the fresh search that stated it.
+    Raises the compile's refusal as a 422 error pointed at the scope entry it refuses, and
+    the whole's at `whole`."""
+    posted = entry.scope_entries or []
+    basis = identity_basis_record(entry.identity, get_index(), posted)
+    records: dict[ScopeAxis, AxisRecord] = {} if basis is None else {"measure_basis": basis}
+    facts = _entry_scope_facts(entry, coverage)
+    built = build_part_scope(
+        base=entry.identity, entries=posted, records=records, facts=facts, read=read
+    )
     if isinstance(built, Refusal):
         raise refusal_error(built, pointer=f"/input/entries/{index}/scope_entries/{built.entry}")
     if entry.whole is None:
@@ -338,13 +432,13 @@ def _as_composite(
     region: RegionResult, identity: BaseIdentity, *, reads: ComponentReads
 ) -> RegionResult:
     """`region`, whose Spec `resolve_spec_resubmit` minted as composite `identity`
-    (`ResubmitIdentityPayload.composite`), carrying the closure that reads the composite's
+    (`ResubmitIdentityPayload.composite`), including the closure that reads the composite's
     preview per component over `reads` (`composite_answer.CompositeRelaunch`), which
     `_launch_trailing_tasks` launches once every promote has returned, or
     `composite_answer.settled_composite` reads inline. The slot-options, place-options and
     preview probes of the table identity it read are dropped, so none launches and no table
     option event streams under the composite's spec_id. The closure reads the composite's
-    identity alone, so a region the part memo held answers with one too."""
+    identity alone, so a region cached by the part memo answers with one too."""
     assert region.spec.definition.identity == identity, "the resubmit minted another Spec"
     return dataclasses.replace(
         region,
@@ -364,8 +458,8 @@ def _with_withheld_reading(
     *,
     coverage: CoverageSnapshot,
 ) -> RegionResult:
-    """`region`, a definite answer read as its own identity, carrying the
-    `bilateral_reading_unavailable` warning a fresh answer of that identity carries where
+    """`region`, a definite answer read as its identity, including the
+    `bilateral_reading_unavailable` warning a fresh answer of that identity includes where
     the bilateral default reaches it and cannot apply on a part with no provider axis
     (`scope_decision.bilateral_withheld_warning`), read over the facts its Spec states and
     the entries its scope applied (the posted ones, or its whole's), so a provider entry
@@ -389,9 +483,50 @@ def _with_withheld_reading(
     return dataclasses.replace(region, warnings=(*region.warnings, warning))
 
 
-def _served_scope(scope: PartScope | None, region: RegionResult) -> PartScope | None:
-    """`scope`, for a region answering a Spec; None when it answers none."""
-    return scope if region.status == "definite" else None
+def _served_scope(
+    scope: PartScope | None, region: RegionResult, *, stated: PartScope | None = None
+) -> PartScope | None:
+    """`scope`, for a region answering a Spec; None when it answers none. A part posting no
+    scope entry states `stated`, the scope judging its record's stated entries
+    (`_served_entry`), only where it leaves one of them out and compiles the Spec the region
+    answers, so the part carries each such entry's row, as the fresh search that stated it
+    did (`scope_decision.answer_scope`), and otherwise states no scope, as a replayed part
+    does."""
+    if region.status != "definite":
+        return None
+    if scope is not None or stated is None:
+        return scope
+    if not _stated_rows(stated):
+        return None
+    if identity_spec_id(stated.compiled.identity) != region.spec.spec_id:
+        return None
+    return stated
+
+
+def _stated_rows(scope: PartScope) -> bool:
+    """Whether `scope` leaves out an entry a question's words stated."""
+    return any(d.code == STATED_CHOICE_NOT_APPLIED for d in scope.dropped_entries)
+
+
+def _with_stated_warnings(
+    region: RegionResult, entry: ResubmitIdentityEntry, *, coverage: CoverageSnapshot
+) -> RegionResult:
+    """`region`, a definite rebuilt part, stating `stated_choice_not_applied` for each stated
+    entry of its question record the scope it attaches still leaves out, built as a fresh
+    search builds them (`scope_decision.stated_scope_warnings`). A switch to the stated
+    option leaves its entry on an axis another entry settles (`entry_on_axis`), and a part
+    that now serves it has no row, so neither warns. A warning the region already states is
+    stated once."""
+    spec_id = region.spec.spec_id
+    warnings = stated_scope_warnings(
+        spec_id,
+        region.scope_choices,
+        facts=_entry_scope_facts(entry, coverage),
+        withheld=carries_withheld(spec_id, region.warnings),
+    )
+    keys = set(map(warning_key, region.warnings))
+    added = tuple(w for w in warnings if warning_key(w) not in keys)
+    return dataclasses.replace(region, warnings=(*region.warnings, *added)) if added else region
 
 
 def _rewrite_pointer(exc: EngineInputError, index: int) -> EngineInputError:
@@ -468,7 +603,7 @@ def _unsupported_detail(code: str, *, index: int) -> str:
 def _check_variable_text(entry: ResubmitEntry, *, index: int) -> None:
     """Refuse `request_invalid` for an identity, candidates or placeholder entry whose
     `variable_text` is longer than a query may be (`max_query_chars`), the most text a part
-    the engine answers carries, so every entry a part carries posts back."""
+    the engine answers includes, so every entry a part includes posts back."""
     if isinstance(entry, ResubmitParsedEntry):
         return
     if len(entry.variable_text) > (cap := settings().max_query_chars):
@@ -533,15 +668,17 @@ def _with_questions(entry: ResubmitEntry, index: int, edit: _QuestionEdit) -> Re
 def _posted_sets(inp: DatasetResubmitInput) -> list[AskedSet]:
     """Every set the question records of `inp` name, in entry order, each record refused
     first where the code index cannot place its whole populations on one flow side
-    (`asked.refuse_inconsistent_populations`). It reads nothing, so it runs on the loop.
+    (`asked.refuse_inconsistent_populations`) or it states a reading under a label it has
+    no words for (`asked.refuse_unworded_readings`). It reads nothing, so it runs on the loop.
 
     Raises:
-        EngineInputError: request_invalid, 422, for an inconsistent population.
+        EngineInputError: request_invalid, 422, for an inconsistent population or reading.
     """
     posted: list[AskedSet] = []
 
     def collect(pointer: str, question: AskedQuestion) -> AskedQuestion:
         refuse_inconsistent_populations(question, pointer=pointer)
+        refuse_unworded_readings(question, pointer=pointer)
         posted.extend(question.named_sets)
         return question
 
@@ -571,9 +708,8 @@ def _with_confirmed_sets(
 
 
 def _placeholder_region(entry: ResubmitPlaceholderEntry, index: int) -> RegionResult:
-    """Build a no-data or unsupported stub region inline with zero graph and LLM calls,
-    stating the warnings and the restatement the entry carries, the restated part's own,
-    and no entity refs (`RegionResult.refs_unread`)."""
+    """Build a no-data or unsupported region from the entry's warnings and restatement.
+    Build this without graph or LLM calls, leaving entity refs unread (`RegionResult.refs_unread`)."""
     warnings = tuple(entry.warnings)
     if entry.status == "no_data":
         assert entry.reason is not None, (
@@ -636,7 +772,7 @@ async def handle(
     # Validate placeholder codes, choice forms and candidate counts before creating tasks.
     # These static errors precede resolution failures and point to their entry. A choice
     # placeholder restates its refusal from its posted facts with no read, or its stub where
-    # the facts no longer bear it out (`placeholder_replay.choice_region`).
+    # current facts do not support it (`placeholder_replay.choice_region`).
     choices: dict[int, RegionResult | None] = {}
     for i, entry in enumerate(inp.entries):
         _check_variable_text(entry, index=i)
@@ -658,13 +794,13 @@ async def handle(
         inp = await asyncio.to_thread(
             _with_confirmed_sets, inp, posted_sets, graph=graph, deadline=params.deadline
         )
-    # A choice region carries its entry's origin as the confirmed sets left it.
+    # A choice region includes its entry's origin as the confirmed sets left it.
     for i, region in choices.items():
         entry = inp.entries[i]
         if region is not None and isinstance(entry, ResubmitPlaceholderEntry):
             choices[i] = dataclasses.replace(region, origin=entry.origin)
     # Parsed entries share one resolver call (`dataset_entries.resolve_parsed_entries`). A
-    # placeholder's replayed form counts toward its own budget instead, which restates a
+    # placeholder's replayed form counts towards its budget instead, which restates a
     # form past it as a stub rather than refusing (`placeholder_replay.within_budget`).
     check_entity_count(
         [entry.part for entry in inp.entries if isinstance(entry, ResubmitParsedEntry)],
@@ -706,13 +842,9 @@ async def handle(
         and scan families, then the part memo's region for its payload or a fresh
         `resolve_spec_resubmit`."""
         started = now_ms()
-        entry, scope = _served_entry(entry, index=index, coverage=params.coverage)
+        served = _served_entry(entry, index=index, coverage=params.coverage)
         served_entry_ms = now_ms() - started
-        facts = ScopeFacts(index=get_index(), coverage=params.coverage)
-        # A composite posted with no scope entries reads as a compiled one does.
-        identity = (
-            elect_latest_window(entry.identity, facts) if scope is None else scope.compiled.identity
-        )
+        entry, scope, identity = served.entry, served.scope, served.identity
         table = composite_table_identity(
             identity, pointer=f"/input/entries/{index}/identity", coverage=params.coverage
         )
@@ -746,8 +878,7 @@ async def handle(
         stored = memo.lookup(key) if memo is not None and key is not None else None
         if stored is not None:
             return _Promoted(
-                scope=scope,
-                identity=identity,
+                served=served,
                 read=read,
                 key=None,
                 region=stored,
@@ -766,8 +897,7 @@ async def handle(
         except EngineInputError as exc:
             raise _rewrite_pointer(exc, index) from exc
         return _Promoted(
-            scope=scope,
-            identity=identity,
+            served=served,
             read=read,
             key=key,
             region=region,
@@ -789,26 +919,26 @@ async def handle(
             # Stored before any trailing task launches, without its closures.
             if memo is not None and promoted.key is not None:
                 memo.store(promoted.key, region)
-        scope = promoted.scope
+        served = promoted.served
+        scope, origin, carried = served.scope, served.origin, served.carried
         steps = {"served_entry": promoted.served_entry_ms}
-        origin, carried = _part_origin(entry, promoted.identity)
-        if promoted.read is promoted.identity and region.status == "definite":
+        if promoted.read is served.identity and region.status == "definite":
             # It reads coverage and scans families, so it runs off the event loop. The memo
             # stores the region without it, since the posted scope entries decide it.
             region = await asyncio.to_thread(
                 _with_withheld_reading, region, entry, scope, coverage=params.coverage
             )
-        composite = promoted.read is not promoted.identity and region.status == "definite"
+        composite = promoted.read is not served.identity and region.status == "definite"
         if composite:
             started = now_ms()
-            # The components read to the deadline the entry's own reads ran to, the
+            # The components read to the deadline the entry's reads ran to, the
             # full-read bound where its member walk ran the full read.
             reads = (
                 component_reads
                 if region.reads_deadline is None
                 else dataclasses.replace(component_reads, deadline=region.reads_deadline)
             )
-            region = _as_composite(region, promoted.identity, reads=reads)
+            region = _as_composite(region, served.identity, reads=reads)
             steps["as_composite"] = now_ms() - started
         answered = dataclasses.replace(
             region,
@@ -820,13 +950,21 @@ async def handle(
             variable_text=entry.variable_text,
             earliest_index=index,
             separate=entry.separate,
-            scope_choices=_served_scope(scope, region),
+            scope_choices=_served_scope(scope, region, stated=served.stated),
             excluded_sources=frozenset(entry.excluded_sources),
             posted_identity=True,
         )
-        # After the memo lookup, since the memo keys the payload, which holds no exclusion.
+        # After the memo lookup, since the memo keys the payload, which has no exclusion.
         answered = _with_asked_warnings(answered, origin=origin, carried=carried)
-        # The question's words for the part's departures, read against the rebuilt answer.
+        if answered.scope_choices is not None and _stated_rows(answered.scope_choices):
+            # After the memo lookup, since the memo keys the payload, which has no stated
+            # entry. It reads coverage, so it runs off the event loop.
+            answered = await asyncio.to_thread(
+                _with_stated_warnings, answered, entry, coverage=params.coverage
+            )
+        # The official providers its dataset reads, then the question's words for the part's
+        # departures, read against the rebuilt answer.
+        answered = stating_wholes(answered, params.coverage.index, {})
         answered = restored_question(
             answered,
             origin.asked if origin is not None else carried,
@@ -849,7 +987,7 @@ async def handle(
         return answered
 
     def _memo_hit(stored: RegionResult) -> RegionResult:
-        """Return `stored` with this request's relaunch closures, built over its own conversion
+        """Return `stored` with this request's relaunch closures, built over its conversion
         memo as `resolve_spec_resubmit` builds them, and the lookup as its only timing step.
         A hit runs no member walk, so its trailing reads run to this request's deadline."""
         started = now_ms()
@@ -963,14 +1101,14 @@ async def handle(
                 )
         except TimeoutError:
             # An already-completed promote refusal takes precedence. Pending
-            # promotes remain unconsulted so the parsed deadline holds.
+            # promotes remain unconsulted so the parsed deadline applies.
             refusal = _first_completed_refusal(promote_tasks)
             if refusal is not None:
                 raise refusal from None
             raise
 
         # Timeout fails the request instead of replacing a resolved part with no-data. A
-        # promote that ran no full read ends by its own reads' deadline, `params.deadline`.
+        # promote that ran no full read ends by its reads' deadline, `params.deadline`.
         resolved = (
             await _await_bounded(_gather_all(), deadline=full_read_deadline)
             if promote_tasks
@@ -1021,7 +1159,7 @@ async def handle(
     )
     degraded_leg = any_degraded(regions)
 
-    # Candidate regions carry the posted ordering override for the combiner.
+    # Candidate regions include the posted ordering override for the combiner.
     echo = QueryEcho(
         entry_path="dataset_resubmit",
         raw_query=inp.raw_query,
@@ -1066,7 +1204,7 @@ async def handle(
                 deadline=trailing_deadline,
                 warnings_out=slot_options_warnings,
                 late_departures_out=late_departures,
-                # This door stores no response bundle, so its trailing losses need no report.
+                # This door stores no response bundle, so its trailing losses do not need any report.
                 incomplete_out=[],
                 response=response,
                 answered=[region],

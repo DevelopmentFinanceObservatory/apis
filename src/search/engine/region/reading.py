@@ -4,16 +4,16 @@ elected before Search reads the part's table.
 DAC2a's total ODA is read at its bilateral destinations alone where the part names none or
 only bilateral ones (`scope.provider.with_bilateral_default`), and that reading reads other
 rows of the table than the total does. `elect_reading` makes the part's provider choice
-from what the part holds before its read: its shape and bindings, the place the read is
-tried at, the scope entries and records its binders hold, the coverage snapshot, and the
+from the part's pre-read state: its shape and bindings, the place the read is
+tried at, the scope entries and records its binders retain, the coverage snapshot, and the
 years the read reads (`extract.read_window`). The read can then read the composite's table
 within its population (`ReadingDecision.table`), and the answer's scope applies the same
 choice to the identity minted after the read (`scope_decision.build_part_scope`). What the
-composite's table read binds beyond the part's own places, the population's total in place
+composite's table read binds beyond the part's places, the population's total in place
 of a destination the part leaves out, is bound inside the read alone (`ReadBinding`), so the
 part's place, bindings and minted identity stay as the request named them.
 
-The window is the read's own. A trailing request settles on a narrower range after the read
+The window belongs to the read. A trailing request settles on a narrower range after the read
 (`trailing.settle_trailing`), always inside the read window (`trailing._assert_inside`), and
 the bilateral option is judged year by year (`provider._sibling_option`), so a composite
 elected over the read window covers every range the answer can settle on."""
@@ -23,7 +23,7 @@ from __future__ import annotations
 import dataclasses
 import logging
 import threading
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Generator, Mapping, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
 from typing import TYPE_CHECKING
@@ -111,13 +111,11 @@ _refusals_lock = threading.Lock()
 
 
 @contextmanager
-def noting_refusals_once() -> Iterator[None]:
+def noting_refusals_once() -> Generator[None]:
     """Bind a fresh record of refused composites for one region's resolution
     (`pipeline.resolve_variable`), so each composite whose table read refuses is logged at
     ERROR and noted as a degraded read once there however many of its reads elect it: the
-    answer's, each alternate's, each stand-in's and each nearest-real suggestion's. A region
-    binds its own, so each region's record of degraded reads, which decides whether a cache
-    stores it, holds the note. Outside a binding every refusal is logged and noted."""
+    answer's, each alternate's, each stand-in's and each nearest-real suggestion's. The region's degraded-read record retains the note for cache admission. Outside a binding every refusal is logged and noted."""
     token = _REFUSALS.set(set())
     try:
         yield
@@ -165,7 +163,7 @@ class ReadingDecision:
     # which reads nothing, is the table's Spec and says it reads total ODA.
     refused: bool = False
     # Whether the election raised (`elect_reading`), so it chose nothing and the part reads
-    # the table. The answer's scope then judges over the answer's own identity whether the
+    # the table. The answer's scope then judges over the answer's identity whether the
     # bilateral default reaches it (`decide_read_scope`, `scope_decision.undecided_choice`).
     undecided: bool = False
     # The window of the document the election read (`_pre_read_identity`): the years the
@@ -176,11 +174,11 @@ class ReadingDecision:
 
 class ElectionFacts:
     """The scope facts the elections of one part's reads read (`elect_reading`): the
-    request's `coverage`, the part's `operations`, the member provenances its source mentions
-    exclude (`excluded`) and the dataset the code index elects for each election's
-    document. One `ScopeFacts` is held per dataset, so the elections of every place a read tries (`ElectedReads`), of a part's alternates and of its nearest-real
-    relaxations share the family scans and coverage reads it memoises, each keyed by what it
-    reads. The elections run one at a time, as a part's reads do."""
+        request's `coverage`, the part's `operations`, the member provenances its source mentions
+        exclude (`excluded`) and the dataset the code index elects for each election's
+    document. One `ScopeFacts` is stored per dataset, so the elections of every place a read tries (`ElectedReads`), of a part's alternates and of its nearest-real
+        relaxations share the family scans and coverage reads it memoises, each keyed by what it
+        reads. The elections run one at a time, as a part's reads do."""
 
     def __init__(
         self,
@@ -357,7 +355,7 @@ class ReadBinding:
         return [*dcids, *(dcid for dcid in self.totals.get(axis, ()) if dcid not in dcids)]
 
     def entities(self, shape: ShapeDraft, place: PlaceContext) -> dict[str, list[str]]:
-        """The entities by role name a read of `shape` at `place` binds: the context's own
+        """The entities by role name a read of `shape` at `place` binds: the context's
         (`PlaceRoles.resolved_entities`) and the totals, each on its axis."""
         entities = place.roles.resolved_entities
         if not self.totals:
@@ -410,11 +408,11 @@ def roles_read(
     roles: Sequence[tuple[str, EntityRoleKey]], reading: ReadingDecision | None
 ) -> list[tuple[str, EntityRoleKey]]:
     """`roles`, a context's wire roles, each kept in order, with each total the read elected
-    as `reading` binds (`read_totals`) that `roles` does not hold: the entities the
+    as `reading` binds (`read_totals`) that `roles` omits: the entities the
     reading's Spec lists. A destination total goes before the first origin, as a resubmit of
     the composite lists the places of its table identity destinations first
     (`promote_places._posted_place_roles`), and an origin total goes last. A total binds on
-    an axis the part leaves out, so this lists destinations first wherever `roles` holds
+    an axis the part leaves out, so this lists destinations first wherever `roles` includes
     flow roles alone. Each total binds on a flow axis (`ReadingDecision.totals`)."""
     listed = list(roles)
     for dcid, key in sorted(read_totals(reading)):
@@ -444,7 +442,7 @@ class ElectedReads[T]:
     it. A composite that refuses its table read reads nothing and answers no_data,
     `facet_not_available`.
 
-    Each place tried is held by identity with its election, so its identity is not reused
+    Each place tried is keyed by identity with its election, so its identity is not reused
     while the settlement runs, and the place the sets settle on gives its election
     (`settled`). `bindings` is read at each call, so a caller that edits the list between
     rounds reads the edited bindings."""
@@ -504,17 +502,17 @@ class ReadScope:
 
     def warnings(self, spec: Spec, stated: Sequence[Warning]) -> tuple[Warning, ...]:
         """The warnings of the reading `spec`, the Spec minted from this scope, shown beside
-        a part's own answer, each stamped with `spec`'s spec_id. Where `spec` is minted as a
-        composite, they hold each `role_scope_defaulted` warning of `stated`, the warnings the
+        a part's answer, each stamped with `spec`'s spec_id. Where `spec` is minted as a
+        composite, they have each `role_scope_defaulted` warning of `stated`, the warnings the
         read it was elected at raised, counting the composite's parties
-        (`CompositeMint.role_scope_warnings`). They also hold the decision's
-        `bilateral_reading_unavailable` (`ScopeDecision.warning`)."""
+        (`CompositeMint.role_scope_warnings`). They also have the decision's
+        warnings (`ScopeDecision.warnings`)."""
         scoped: list[Warning] = []
         if self.minted is not None:
             defaulted = [warning for warning in stated if warning.code == ROLE_SCOPE_DEFAULTED]
             scoped.extend(self.minted.mint.role_scope_warnings(defaulted, spec))
-        if self.decision is not None and self.decision.warning is not None:
-            scoped.append(self.decision.warning)
+        if self.decision is not None:
+            scoped.extend(self.decision.warnings)
         return tuple(warning.model_copy(update={"spec_id": spec.spec_id}) for warning in scoped)
 
 
@@ -533,23 +531,23 @@ def decide_read_scope(
     (`phase_answer._decide_answer_scope`), each candidate's
     (`candidate_grounding._candidate_answer`), each nearest-real suggestion's
     (`grounding._relaxed_binding_suggestion`) and a flagged match's
-    (`phase_shared._elected_flagged_match`). `selection` holds the part's scope entries and
+    (`phase_shared._elected_flagged_match`). `selection` has the part's scope entries and
     records, `operations` its operations, `excluded` the member provenances its source
     mentions exclude, and the composite is minted under `catalogue`, else the one in force.
 
     The scope applies the provider choice `reading` elected (`scope_decision.build_part_scope`)
     and chooses nothing, so the reading that labels the Spec is the one that read its rows.
-    A reading that elected none applies the choice its own identity makes
+    A reading that elected none applies the choice its identity makes
     (`_unelected_choice`). A reading whose election raised (`ReadingDecision.undecided`)
     reads the table as total ODA, saying so where the bilateral default reaches `answer`'s
-    identity (`scope_decision.undecided_choice`). The scope is built over the reading's own identity, which names
+    identity (`scope_decision.undecided_choice`). The scope is built over the reading's identity, which names
     what the request named, and checked against the scope decided over it (`_checked`). A
     scope that compiles a composite mints the Spec as it (`MintedComposite`), with the
     composite's components listed on its compiled scope and the identity its rows were read
     for (`_read_identity`). A decision that raises leaves the reading as a single table that
     states no scope (`scope_decision.guarded_scope_decision`).
 
-    A read made within a composite's population (`ReadingDecision.table`) holds that
+    A read made within a composite's population (`ReadingDecision.table`) has that
     population's rows alone, so it fails closed: where its scope cannot be decided, the mint
     raises, or the scope compiles no composite, no table label stands over those rows. It is
     logged at ERROR, noted as a degraded read so no cache stores it, and the decision is
@@ -682,14 +680,14 @@ def _checked(
     facts: ScopeFacts,
 ) -> ScopeDecision:
     """`decision`, built from the choice `reading` elected before the read, checked against
-    the scope decided over `identity`, the reading's own identity, itself under `selection`
+    the scope decided over `identity`, the reading's identity, itself under `selection`
     (`scope_decision.decide_scope`). The check decides nothing the reading states but one
     thing: the reading was elected over the years the read reads (`extract.read_window`), so
     where the election kept the table and the range the answer settled on reads a composite,
     the read window explains it when `identity` over those years chooses as the election
     chose (`_window_explains`). The answer then reads the table it read. Where the election
     withheld the composite because it does not cover every year read (`option_not_covered`),
-    its `bilateral_reading_unavailable` warning names `read_window_not_covered`; a part with
+    its `bilateral_reading_unavailable` warning names `read_window_not_covered`. A part with
     a provider axis states the composite's years on its bilateral option.
 
     Any other difference, or a check that raises, is a fault in the election: it is logged at
@@ -753,7 +751,7 @@ def _window_explains(
     identity: BaseIdentity, reading: ReadingDecision, *, selection: ScopeState, facts: ScopeFacts
 ) -> bool:
     """Whether the years the read reads explain why `reading` kept the table where
-    `identity`, the answer's own identity over the narrower range it settled on, reads a
+    `identity`, the answer's identity over the narrower range it settled on, reads a
     composite: `identity` over the election's window (`ReadingDecision.window`) withholds
     what the election withheld and compiles no composite."""
     if reading.window is None:

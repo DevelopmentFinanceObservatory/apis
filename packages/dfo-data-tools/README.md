@@ -132,8 +132,18 @@ from materialise.statistics import SeriesStatisticsSink, compute_series_statisti
 frame = Frame.build(
     role_keys=["observationAbout"],
     rows=[
-        {"stat_var": "dcid:Count_Person", "observationAbout": "country/KEN", "time_period": "2020", "value": 50000000.0},
-        {"stat_var": "dcid:Count_Person", "observationAbout": "country/NGA", "time_period": "2020", "value": 200000000.0},
+        {
+            "stat_var": "dcid:Count_Person",
+            "observationAbout": "country/KEN",
+            "time_period": "2020",
+            "value": 50000000.0,
+        },
+        {
+            "stat_var": "dcid:Count_Person",
+            "observationAbout": "country/NGA",
+            "time_period": "2020",
+            "value": 200000000.0,
+        },
     ],
 )
 

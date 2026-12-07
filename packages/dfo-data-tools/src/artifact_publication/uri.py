@@ -1,9 +1,9 @@
-"""Reads and writes artifact bytes for `gs://` and `file://` URIs.
+"""Reads and writes artefact bytes for `gs://` and `file://` URIs.
 
 GCS libraries load lazily. `gs://` deployments need `dfo-data-tools[coverage]`.
 Missing paths raise `FileNotFoundError`. Failed conditional writes return
 `False`. Listing a missing prefix returns an empty map, and deleting one is a
-no-op. Serving code reads artifacts. The publishing jobs
+no-op. Serving code reads artefacts. The publishing jobs
 (`origin_catalogue.job`, `graph_release.job`, `search.catalogue.job`) write
 and prune them.
 """
@@ -87,7 +87,7 @@ def _write_gs(*, bucket: str, object_name: str, data: bytes) -> None:
 
 
 def download_uri_to_path(uri: str, path: Path) -> None:
-    """Streams the object to `path`, overwriting it, without holding it in
+    """Streams the object to `path`, overwriting it, without keeping it in
     memory. Missing files or objects raise `FileNotFoundError`, and invalid
     schemes or an empty GCS bucket raise `ArtifactUriError`."""
     parsed = urlsplit(uri)
@@ -373,7 +373,7 @@ def _delete_gs_prefix(*, bucket: str, prefix: str) -> None:
     prefix = prefix.rstrip("/") + "/"
     for blob in client.list_blobs(bucket, prefix=prefix):
         # A concurrent prune of the same build can delete this blob between
-        # this listing and this delete -- the docstring's own "two prune
+        # this listing and this delete -- the docstring's "two prune
         # runs racing the same build is not an error" guarantee, so a
         # blob already gone by the time we get here is a no-op, not a
         # propagated `NotFound`.

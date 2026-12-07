@@ -74,7 +74,7 @@ def _resolve_standard_promote(
     """Resolve a resubmit from the identity alone, its Spec minted as `composite` where one
     is given (`spec_build.build_spec`), its preview reading rows in `preview_years` where set
     (`fetch._build_observations`) and every phase before it electing under the identity's
-    own window.
+    window.
 
     The identity's members are elected as the Datasets mint elects them
     (`promote_reread._elected_members`): the release's code index for a named measure family or
@@ -84,11 +84,11 @@ def _resolve_standard_promote(
     `full_read_deadline`. An election that settles no member returns `no_data`. A family
     too broad to settle returns the `scope_too_broad` part. A walk past its deadline or a
     failed graph read raises. Multiple five-tuples raise `request_invalid`. Shape
-    mismatches raise `shape_mismatch`. Donor refs on standard shapes raise
-    `role_incompatible` (422). Absent observationAbout or donor refs raise
+    mismatches raise `shape_mismatch`. Provider refs on standard shapes raise
+    `role_incompatible` (422). Absent observationAbout or provider refs raise
     `invalid_role_ref` (422).
 
-    The result's `timing_by_step` books each phase's time that its own steps left out
+    The result's `timing_by_step` books each phase's time that its steps left out
     under `phase_<name>` (`phase_timing.book_unbooked_time`), so its steps sum to the
     pass's wall time. The result's `reads_deadline` is the bound its later phases ran to. A
     read a phase swallows is noted as lost (`degraded_reads.note_degraded_read`), and
@@ -133,7 +133,7 @@ def _resolve_standard_promote(
     emptied: UnitEmptied | None = None
     try:
         for phase in _PROMOTE_PHASES:
-            # Every phase after the member election reads under the identity's unit hold
+            # Every phase after the member election reads under the identity's unit constraint
             # over the members it elected (`identity_unit_held_reads`).
             if state.stat_var_dcids and not holding:
                 holding = True
@@ -148,7 +148,7 @@ def _resolve_standard_promote(
             finally:
                 # Every `_PROMOTE_PHASES` entry is a plain function, but `Callable` hides
                 # its `__name__`.
-                name = phase.__name__.removeprefix("_phase_")  # ty: ignore[unresolved-attribute]
+                name = phase.__name__.removeprefix("_phase_")  # ty: ignore[missing-attribute]
                 book_unbooked_time(
                     state,
                     unbooked,
@@ -166,13 +166,15 @@ def _resolve_standard_promote(
                 # Include timings from phases that returned early, the departures of the
                 # posted values the answer leaves unapplied (`with_requirement_departures`),
                 # and the departures raised beside the warnings the result keeps. A resubmit posts no words for any
-                # entity, so its departures quote none (`RegionResult.entity_words`).
+                # entity, so its departures quote none (`RegionResult.entity_words`) and it
+                # states no reading of them (`RegionResult.entity_readings`).
                 return with_departure_facts(
                     with_requirement_departures(
                         dataclasses.replace(
                             result,
                             timing_by_step=dict(state.timing),
                             entity_words=None,
+                            entity_readings={},
                             reads_deadline=state.deadline,
                         ),
                         state.requirements,

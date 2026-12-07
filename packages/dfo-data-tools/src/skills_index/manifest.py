@@ -3,7 +3,7 @@
 Every figure is computed from the decoded UTF-8 bytes of a file. A digest is
 `sha256:` plus the lower-case hex SHA-256 of those bytes. The manifest lists
 `SKILL.md` first, then each reference in path order. The content version is
-`sha256:` plus the hex SHA-256 of one UTF-8 string holding, for each manifest
+`sha256:` plus the hex SHA-256 of one UTF-8 string containing, for each manifest
 entry in order, its path, a tab, its digest and a newline.
 """
 

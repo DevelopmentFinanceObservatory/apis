@@ -55,7 +55,7 @@ class _AlternatesAdmission:
     unevaluated: dict[int, AlternateUnevaluatedReason] = field(default_factory=dict)
     # Whether the candidate budget clipped the pool.
     candidate_budget_truncated: bool = False
-    # Whether a capped alternate blocks the candidate path; `state.mat_result` holds its
+    # Whether a capped alternate blocks the candidate path. `state.mat_result` has its
     # refusal.
     blocked: bool = False
 
@@ -69,12 +69,12 @@ class _AlternatesAdmission:
 async def _materialise_candidates(
     state: ResolveState, indices: list[int], *, group: Sequence[int]
 ) -> tuple[dict[int, _Candidate], dict[int, AlternateUnevaluatedReason], frozenset[int], bool]:
-    """Materialise the capped shapes at `indices`, each in its own place context. Returns
+    """Materialise the capped shapes at `indices`, each in its place context. Returns
     the candidates with data by index, in `indices` order, each with the basis the status
     rule offers it on (`ResolveState.offer_bases`), the indices left unevaluated for
     want of a presence read, each with the reason, the indices dropped for the bound on the
     places a Spec binds, and whether a capped shape blocked the fan-out, in which case
-    `state.mat_result` holds its refusal.
+    `state.mat_result` has its refusal.
 
     A stand-in that status rule 1 offered is taken as re-election materialised it
     (`state.sibling_candidates`) and is not read again: re-election probed it in the same
@@ -85,7 +85,7 @@ async def _materialise_candidates(
     `group` (`_read_alternates_presence`), so only a shape that passed the admission guards
     and is about to be materialised can ask for a read. A shape whose read could not be
     completed is left unevaluated and is neither materialised nor offered. Each shape
-    settles its own place sets on its own read (`_materialise_alt_shapes`). A shape whose
+    settles its place sets on its read (`_materialise_alt_shapes`). A shape whose
     places exceed the bound on the places a Spec binds is dropped, as a shape the admission
     guards reject is. It is not offered or counted as evaluated, since no read of the
     places it would bind found it empty.
@@ -169,12 +169,12 @@ async def admit_alternates(state: ResolveState) -> _AlternatesAdmission:
     have settled more of D (`_plan_status`), then the admission guards and the candidate
     budget are applied, with no request (`_plan_admission`), so no read is made for an
     alternate they reject and the failure of one cannot reach the answer. Each surviving
-    alternate is materialised in its own place context (`place_context`): a subject-only
-    alternate with no place takes the default scope of its own StatVars. A subject-only
+    alternate is materialised in its place context (`place_context`): a subject-only
+    alternate with no place takes the default scope of its statistical variables. A subject-only
     elected shape's presence read covers that scope; beside a role-bearing elected shape,
     the read started beside its materialisation does (`_phase_place_bindings`). Presence
     either lacks is read here before the alternates are materialised, on the alternates'
-    own pool. A stand-in re-election offered is taken as re-election materialised it
+    pool. A stand-in re-election offered is taken as re-election materialised it
     (`_materialise_candidates`).
 
     When that read does not complete, for want of a worker, on a source failure or on a

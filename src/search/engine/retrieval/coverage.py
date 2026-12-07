@@ -3,25 +3,26 @@
 Coverage counts and dates what the plan's preview serves, over the whole population, never
 the part a preview delivers (`read_plan`):
 
-- A per-series plan (`PairPlan`) serves each served series' group. Materialise collapses the
-  group's rows to one per date and observation period (`materialise.facet_collapse`), so a
-  series counts its distinct points (`read_plan.series_points`). Under `latest` the read
-  serves one period, one point from each series holding it (`PairPlan.served`).
-  A range counts the points inside it. A scope-defaulted plan serves its one facet at every
-  place.
+- A pair plan (`PairPlan`) dispatches the elected facets of each observation group.
+  Materialise collapses duplicate grain keys (`materialise.facet_collapse`). Coverage
+  counts distinct dates when available and uses facet lifetime counts if the dates are
+  incomplete (`read_plan.series_points`). Under `latest`, count one point per group with
+  data at its served period (`PairPlan.served`). A range counts dated points within its
+  bounds. A scope-defaulted plan uses one lead facet across all places and can dispatch
+  continuing facets.
 - A bulk role plan (`BulkPlan`) serves its elected facet across every pair of each member
   in that member's years (`BulkPlan.member_years`). Under `latest` those are the read's one
   year alone (`BulkPlan.member_year`). It counts each pair's years
   with data (`n_obs`), which are its observations, since the graph release refuses a facet
-  whose period is not `P1Y` and a role-bearing series with two observations in a year
+  whose period is not `P1Y` and a role-bearing group with two observations in a year
   (`graph_release.platform.build_platform_parts`).
 
 The window a range or `latest` answer states spans the years of the dates the plan serves
-(`read_plan.served_dates`), the dates each StatVar is dated from.
+(`read_plan.served_dates`), the dates each `StatVar` is dated from.
 
 The headline counts the plan's served rows (`served_rows`) inside the plan's years. Under
 `latest` a role-bearing plan elects one year for every member once, over the pooled rows
-they hold before any reduction (`plan_election`, which the plan runs as `elected_years`), and the
+available before any reduction (`plan_election`, which the plan runs as `elected_years`), and the
 plan's reductions, the headline and the download read it there (`latest_election`,
 `counted_rows`). Option coverage plans each option's facets the same way. This module
 performs no I/O beyond the coverage index lookups the headline and bulk counts make.
@@ -81,7 +82,7 @@ class CoverageForm:
     """How an answer states its coverage: the labels of its source and observation
     dimensions, whether the first dimension counts the places served (`counts_places`, for a
     place set) instead of citable sources, whether a `variables` dimension counts the
-    StatVars served, and for a discovered role scope the open axis's label and coverage role
+    statistical variables served, and for a discovered role scope the open axis's label and coverage role
     (`open_axis`), which makes the coverage a breadth summary led by the members served."""
 
     facet_label: str = "sources"
@@ -105,7 +106,7 @@ def citable_source_ids(facets: Sequence[Facet]) -> list[str]:
 def stated_window(plan: ReadPlan) -> TimeWindow | None:
     """The window coverage states for `plan`: the span of the years of the dates it serves
     (`read_plan.served_dates`), earliest to latest, whether a range named its bounds or left
-    them open. A range that serves nothing states its own years, a `latest` read with no
+    them open. A range that serves nothing states its years, a `latest` read with no
     dated point states none, and an every-date read states none."""
     if plan.years is None:
         return None
@@ -127,9 +128,9 @@ def scope_members(plan: ReadPlan, form: CoverageForm) -> list[str]:
     """The members of a defaulted scope that `plan` serves.
 
     For a discovered role scope (`form.open_axis`) they are the open role's dcids, sorted:
-    those of the served series, or in bulk those the elected facet holds data for inside
+    those of the served groups, or in bulk those the elected facet contains data for inside
     each member's years (`BulkPlan.pair_members`). Otherwise they are the places of the
-    served series, in series order. An answer lists it as its scope (`ResolvedSpec.scope`),
+    served groups in dispatch order. An answer lists it as its scope (`ResolvedSpec.scope`),
     totals included. Coverage's open-role breadth dimension, the `role_scope_defaulted`
     warning and the role's `RoleAxisFact.member_count` count it without its totals
     (`enrichment.party_split`), so the three agree."""
@@ -148,7 +149,7 @@ def _open_role_dim(
     label: str, members: Collection[str], *, role: CoverageRole, sv_dcids: Iterable[str]
 ) -> BreadthDim:
     """The breadth dimension of an open `role`: how many of its `members` a frame minted
-    `without_party_totals` holds on its axis (`series_coverage.coverage_types.
+    `without_party_totals` contains on its axis (`series_coverage.coverage_types.
     COVERAGE_ROLE_AXES`), its parties and residual members together, and how many of them
     are residual (`enrichment.party_split`), read in the datasets that publish `sv_dcids`,
     as the role's axis fact and warning count them."""
@@ -175,8 +176,8 @@ def answer_coverage(
 
     A plan with no candidate returns `CoverageBare` without data. A range or `latest` window
     over a served data-bearing facet without complete dates returns `CoverageBreadth` with
-    lifetime counts in its observation dimension. The observation dimension is the largest
-    per-series count.
+    the largest individual facet's lifetime count in its observation dimension.
+    Otherwise the observation dimension is the largest count across groups.
     """
     if isinstance(plan, BulkPlan):
         return _bulk_coverage(plan, form)
@@ -217,7 +218,7 @@ def _pair_coverage(
         )
 
     if plan.years == "latest" and window is not None:
-        # Each served series serves one point, at the read's one period.
+        # Count one point for each group with a served date.
         per_series = [1 for s in served if plan.series_dates(s) is not None]
     else:
         per_series = [series_points(s, read) for s in served]
@@ -284,10 +285,9 @@ def _bulk_coverage(plan: BulkPlan, form: CoverageForm) -> CoverageExact | Covera
 
 
 def served_rows(plan: ReadPlan) -> frozenset[ServedRow]:
-    """The coverage rows `plan` serves: each served series' group facets at its recipient
-    and donor (`None` on a role it does not declare), or in bulk the elected facet and the
-    facets continuing it at every pair of every member it serves
-    (`BulkPlan.served_candidates`)."""
+    """The elected facets of each served observation group at its recipient and provider,
+    with `None` for an undeclared role. For bulk reads include the elected and continuing
+    facets for every served member and pair (`BulkPlan.served_candidates`)."""
     if isinstance(plan, BulkPlan):
         return frozenset(
             (sv, c.facet_id, None, None)
@@ -302,10 +302,9 @@ def served_rows(plan: ReadPlan) -> frozenset[ServedRow]:
 
 
 def held_rows(plan: ReadPlan) -> frozenset[ServedRow]:
-    """The coverage rows `plan` holds before a `latest` window reduces them, the rows its
-    members elect their year over (`plan_election`): each held series' group facets
-    at its recipient and donor (`PairPlan.held`), or in bulk every pair of the facets the
-    read dispatches (`served_rows`)."""
+    """The coverage rows before the `latest` reduction, used by `plan_election`.
+    For pair reads use the facets in each group in `PairPlan.held` at its recipient and
+    provider. For bulk reads use every pair in the dispatched facets (`served_rows`)."""
     if isinstance(plan, BulkPlan):
         return served_rows(plan)
     return frozenset(
@@ -318,7 +317,7 @@ def held_rows(plan: ReadPlan) -> frozenset[ServedRow]:
 def plan_election(coverage_index: CoverageIndex) -> Election:
     """The election a role-bearing plan is built with (`read_plan.plan_role_read`): the one
     year a `latest` read of every member serves (`CoverageIndex.elected_family_year`), over
-    the rows the plan holds before any reduction (`held_rows`) less those a conversion leaves
+    the rows available before any reduction (`held_rows`) less those a conversion leaves
     out, as a mint of the answer's Spec elects it (`materialise.generation
     .family_latest_year`). Every member maps to that year, and a member with no row in it
     serves nothing. With no year elected the mapping is empty and the read serves the newest
@@ -326,7 +325,7 @@ def plan_election(coverage_index: CoverageIndex) -> Election:
     `BulkPlan.elected_years`), and nothing else elects for a plan."""
 
     def elect(plan: ReadPlan) -> Mapping[str, int]:
-        assert plan.roles is not None  # only a role-bearing plan holds an election
+        assert plan.roles is not None  # only a role-bearing plan has an election
         year = coverage_index.elected_family_year(
             selections=[
                 SeriesSelection(
@@ -345,16 +344,15 @@ def plan_election(coverage_index: CoverageIndex) -> Election:
 
 def latest_election(plan: ReadPlan, years: PlanYears) -> Mapping[str, int] | None:
     """The year `plan`'s `latest` read elected, keyed by member, for a count of it under
-    `years` (`ReadPlan.elected_years`). None unless `years` is `latest`. A plan holding no
-    election elects nothing."""
+    `years` (`ReadPlan.elected_years`). Return `None` for other windows. A `latest` plan
+    without an election returns an empty mapping."""
     return (plan.elected_years or {}) if years == "latest" else None
 
 
 def counted_rows(plan: ReadPlan, elected: Mapping[str, int] | None) -> frozenset[ServedRow]:
-    """The coverage rows the headline and the download count of `plan`: a member that
-    elected its year (`elected`, from `latest_election`) counts the rows it holds, of
-    which a read serves those holding that year, and any other member the rows the plan
-    serves (`served_rows`)."""
+    """The coverage rows for the headline and download. For members in `elected` use
+    `held_rows`, which the caller counts in their elected year. For the other members use
+    `served_rows`."""
     served = served_rows(plan)
     if not elected:
         return served
@@ -369,11 +367,11 @@ def answer_headline(
     """The headline of a role-bearing plan: the latest year its served rows reach inside its
     years clipped to the years the request names (`DateRequest.window`), with that year's
     counts, and under `latest` the year the read elected (`latest_election`), with the
-    counts of the series holding it. The rows a conversion leaves out
+    counts of the observation groups with data in that year. The rows a conversion leaves out
     (`ReadPlan.omitted`) count for nothing. The clip keeps the count inside the years the
     headline names: a span counted back from now that keeps its request reads every span it
     may settle on (`extract.read_window`), years before the ones it names. Under `latest` it
-    states the series the plan reads that hold no value in its year
+    states the observation groups with no value in the served year
     (`latest_missing_year`), as the index dates them before any read. None for a plan that
     is not role-bearing."""
     if plan.roles is None:
@@ -413,13 +411,11 @@ def latest_missing_year(
     year: int,
     latest_read: LatestRead | None = None,
 ) -> MissingYear | None:
-    """The `missing_year` of a `latest` read of role-bearing `plan` serving `year`: the
-    series it reads before any reduction (`held_rows`), less those a conversion leaves out,
-    that the cross-section the read observed, `latest_read`, leaves out, each at its newest
-    indexed year before `year` (`series_coverage.index.missing_year`). `latest_read` keys
-    each series by `(variable, recipient, donor)`; None, before the read, holds the series
-    the index dates in `year`, as a series the read did not read holds. None when no series
-    is left out."""
+    """Describe groups missing from a role-bearing `latest` read in `year`. Consider
+    `held_rows` minus conversion omissions and use each missing group's newest indexed
+    year before `year` (`series_coverage.index.missing_year`). `latest_read` keys groups
+    by `(variable, recipient, donor)`. Use the index for groups the preview did not read,
+    or for every group if `latest_read` is `None`. Return `None` if no group is missing."""
     assert plan.roles is not None
     found = coverage_index.missing_at(
         selection=SeriesSelection(
@@ -439,10 +435,9 @@ def latest_missing_year(
 def latest_unread_at(
     plan: ReadPlan, coverage_index: CoverageIndex, *, year: int, latest_read: LatestRead
 ) -> list[tuple[str, str, str]]:
-    """The series a `latest` read of role-bearing `plan` reads (`held_rows`), less those a
-    conversion leaves out, that `latest_read` did not read and the index dates in `year`,
-    each `(variable, recipient, donor)` (`CoverageIndex.unread_at`): the series a
-    cross-section serving `year` holds as the index dates them."""
+    """The `(variable, recipient, donor)` keys in `held_rows` that the index dates in
+    `year` and the preview did not read. Exclude conversion omissions
+    (`CoverageIndex.unread_at`)."""
     assert plan.roles is not None
     found = coverage_index.unread_at(
         selection=SeriesSelection(
@@ -492,20 +487,20 @@ def headline_from_coverage_index(
     `served` rows inside `[first_year, last_year]` less the `excluded` `(variable, role,
     dcid)` rows, so the headline names the year the preview's points reach. A `latest`
     read passes the year each variable `elected` (`CoverageIndex.headline`), and once it has
-    read, what it observed, `latest_read`, each series a `(variable, recipient, donor)`: the
-    year's counts leave out the series it read and did not serve. It states no `missing_year`, which counts
-    the series a read holds before any reduction (`latest_missing_year`).
+    read, what it observed in `latest_read`, keyed by `(variable, recipient, donor)`.
+    Exclude groups the preview read but did not serve from that year's counts. Compute
+    `missing_year` separately over the groups available before reduction (`latest_missing_year`).
 
     Return `None` when no candidate survives. Map coverage labels such as
-    `donor` and `recipient` to Data Commons role dcids for the wire; omit roles
+    `donor` and `recipient` to Data Commons role dcids for the wire. Omit roles
     absent from the mapping.
 
     The counts are for the latest year with data inside `[first_year, last_year]`,
     which a read plan sets to the years it reads (`answer_headline`). `named_window` is
     the request's window, a single year, a range or an open range, and `year_named` is
-    true whenever there is one; both are unset for a `latest` request and for no
+    true whenever there is one. Both are unset for a `latest` request and for no
     request. The counts leave out the years the request's window does not opt in to
-    (`CoverageIndex.headline`); `named_window` states its years alone.
+    (`CoverageIndex.headline`). `named_window` states its years alone.
     """
     named_window = date_request.window if date_request is not None else None
     result = coverage_index.headline(

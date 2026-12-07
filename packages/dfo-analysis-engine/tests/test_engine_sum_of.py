@@ -1,5 +1,5 @@
 """`run_sum_of`: period intersection, the per-period sum, the facet policy,
-the result's own `stat_var`, and every refusal condition.
+the result's `stat_var`, and every refusal condition.
 """
 
 from __future__ import annotations
@@ -22,7 +22,7 @@ from dfo_analysis_engine.result import observed_shape
 
 _OWN_REF = "dcid:ops_" + "e" * 32
 
-# Nigerian naira at constant 2024 prices, as DAC2a aid (a donor's deflator) and IDS debt
+# Nigerian naira at constant 2024 prices, as DAC2a aid (a provider's deflator) and IDS debt
 # service (the debtor's) are converted, and as a cell that names no deflation basis.
 _NGN_2024 = {"currency": "NGN", "prices": "constant", "base_year": 2024}
 _NGN_DONOR = {**_NGN_2024, "deflation_basis": "donor"}
@@ -225,7 +225,7 @@ def test_two_sides_deflated_alike_sum() -> None:
 
 
 def test_two_sides_in_a_composed_unit_refuse() -> None:
-    """Two per-head series agree on their unit, so the pairing's own unit
+    """Both sets of per-head observations use the same unit, so the pairing's unit
     rules pass and the sum is refused for what it would add."""
     per_head = {"numerator": "dcid:USDollar", "denominator": {"stat_var": "dcid:Count_Person"}}
     left = _frame([_row(value=2.0, unit=per_head)])

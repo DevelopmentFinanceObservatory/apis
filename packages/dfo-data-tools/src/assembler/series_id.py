@@ -1,7 +1,7 @@
-"""Mints deterministic series IDs from coordinates, stable across frame refreshes.
+"""Mints deterministic observation group IDs from coordinates, stable across frame refreshes.
 
 An id is `s_` followed by a prefix of the SHA-256 digest of every coordinate. The
-prefix is 16 hex characters and grows by two for each extra series that shares it,
+prefix is 16 hex characters and grows by two for each extra observation group that shares it,
 up to 62, so no id exceeds the 64 characters the spec-kit schemas allow."""
 
 from __future__ import annotations
@@ -36,7 +36,7 @@ def mint_series_id(*, coordinates: Coordinates) -> str:
 def mint_series_ids(*, coordinates_list: Sequence[Coordinates]) -> tuple[str, ...]:
     """Mints IDs for one response, extending every colliding tail in full-digest order.
 
-    Collision handling is invariant to input order. A group of colliding series
+    Collision handling is invariant to input order. A group of colliding observation group
     extends its tails by two hex characters per rank, capped at 62."""
     digests = [_digest(coordinates) for coordinates in coordinates_list]
     groups: dict[str, list[int]] = {}

@@ -22,6 +22,7 @@ from description.facts import (
     DescriptionRecord,
     DimensionFacts,
     DimensionValue,
+    DrawnSeries,
     Evidence,
     FixedValue,
     PipelineStep,
@@ -54,7 +55,10 @@ from tests.description.test_accept_compose import (
     _INDEX,
     _MEASURES,
     _ODA,
+    _PER_USD,
+    _PER_USD_CELL,
     _SECTOR,
+    _USD,
     _WORKED_DIMENSIONS,
     _checked,
     _computed_record,
@@ -1377,14 +1381,369 @@ def test_a_figure_the_rules_cannot_word_leaves_the_lead_a_gap(
     assert "lead" in card["gaps"]
 
 
-def test_a_card_with_no_measure_has_no_lead() -> None:
-    """A card drawn from a computed version carries no measure, so nothing names its figure."""
+_ODA_HEALTH = "ODA_GrossDisbursements_Health"
+_HEALTH_LABEL = "Gross ODA disbursements for health"
+_IDA, _WB = "InternationalDevelopmentAssociation", "WorldBank"
+_IDA_NAME = "International Development Association"
+_ODA_FAMILY = VersionRef(
+    id=f"spec_{'3' * 32}", content_version=f"cv_{'3' * 32}", label="Gross ODA disbursements"
+)
+_OPS_INPUT = VersionRef(
+    id="ops_0a0b0c0d0e0f1a1b",
+    content_version="ocv_0a0b0c0d0e0f1a1b",
+    label="Gross ODA disbursements",
+)
+
+
+def _input(version: VersionRef, variable: str | None) -> DescriptionRecord:
+    """The held record of input `version`, which resolved to `variable` (`None` for several)."""
+    return _dataset_record(
+        variables=_variables([], variable=variable, fixed=[]),
+        id=version.id,
+        content_version=version.content_version,
+    )
+
+
+_ODA_INPUT = _input(_ODA, _ODA_GROSS)
+_INPUTS = (_ODA_INPUT, _input(_GNI, "Amount_EconomicActivity_GrossNationalIncome"))
+_FAMILY_INPUT = (_input(_ODA_FAMILY, None),)
+_NAMED_FAMILY_INPUT = (
+    _dataset_record(
+        variables=_variables([], variable=None),
+        id=_ODA_FAMILY.id,
+        content_version=_ODA_FAMILY.content_version,
+    ),
+)
+_STALE_ODA_INPUT = _input(_ODA, _ODA_GROSS).model_copy(update={"content_version": f"cv_{'9' * 32}"})
+_HELD_OPS_INPUT = _computed_record(steps=[], caveats=[], inputs=[_ODA]).model_copy(
+    update={"id": _OPS_INPUT.id}
+)
+_PERCENT = SimpleUnit(ref="Percent")
+_B = f"{_OF} Nigeria stood at US$1 million (current prices) in 2020."
+
+
+def _one_series(
+    value: float = 1e6,
+    *,
+    unit: Unit = _USD,
+    period: str = "2020",
+    variable: str = _ODA_GROSS,
+    name: str = "s_one",
+    **coordinates: str,
+) -> DrawnSeries:
+    """A drawn series of `variable` at `coordinates`, by default to Nigeria, reporting `value`
+    in `unit` at `period`."""
+    held = coordinates or {"recipient": _NGA}
+    drawn = _drawn(
+        name,
+        {"stat_var": variable, **held},
+        latest=ReportedValue(period=period, value=value, partial=False),
+    )
+    return drawn.model_copy(update={"unit": unit})
+
+
+def _on(op: str, step_input: str, step_id: str = "s2", unit: Unit = None, **params: Any) -> Step:
+    """Step `step_id` applying `op` with `params` to `step_input`, stating `unit` when given."""
+    stated = {} if unit is None else {"unit": unit}
+    return Step(id=step_id, op=op, input=step_input, params=params, **stated)
+
+
+def _pair(op: str, first: str, second: str, unit: Unit = None) -> Step:
+    """Two-sided step `s3`: numerator and denominator for a quotient or share, left and
+    right otherwise."""
+    roles = ("numerator", "denominator") if op in ("quotient", "share") else ("left", "right")
+    stated = {} if unit is None else {"unit": unit}
+    return Step(id="s3", op=op, inputs=dict(zip(roles, (first, second), strict=True)), **stated)
+
+
+def _over(*versions: VersionRef) -> list[Step]:
+    """A retrieve `s1`, `s2`, ... of each of `versions`."""
+    return [_retrieve(f"s{n}", version) for n, version in enumerate(versions, start=1)]
+
+
+def _retrieved(**update: Any) -> list[Step]:
+    """A retrieve `s1` of ODA carrying `update`."""
+    return [_retrieve("s1", _ODA).model_copy(update=update)]
+
+
+_REPORTERS_SUMMED_SCHEMA = 4
+"""The first schema version a record whose step carries `reporters_summed` takes."""
+_VALUE_ABOVE = {"column": "value", "op": "gt", "operand": 1_000_000}
+_FROM_2010 = {"column": "time_period", "op": "ge", "operand": "2010"}
+_RECIPIENT_IN = {"kind": "category_match", "column": "recipient", "values": [_NGA]}
+_REPORTER_IN = {"kind": "category_match", "column": "reporter", "values": [_WB]}
+_HEALTH_ONLY = {"kind": "category_match", "column": "stat_var", "values": [_ODA_HEALTH]}
+_TWO_RECIPIENTS = [_one_series(), _one_series(period="2019", name="s_two", recipient=_SSD)]
+
+
+@pytest.mark.parametrize(
+    ("steps", "inputs", "series", "lead"),
+    [
+        pytest.param(_over(_ODA), (_ODA_INPUT,), [_one_series()], _B, id="a-retrieve"),
+        pytest.param(
+            [*_over(_ODA), _on("filter", "s1", predicates=[_FROM_2010])],
+            (_ODA_INPUT,),
+            _TWO_RECIPIENTS,
+            _B,
+            id="a-filter-on-years-leaves-out-the-count-of-series-reporting",
+        ),
+        pytest.param(
+            [*_over(_ODA), _on("filter", "s1", predicates=[_REPORTER_IN])],
+            (_ODA_INPUT,),
+            _TWO_RECIPIENTS,
+            _B,
+            id="a-filter-on-a-reporter-leaves-out-the-count-of-series-reporting",
+        ),
+        pytest.param(
+            [
+                *_over(_ODA),
+                _on(
+                    "filter",
+                    "s1",
+                    predicates=[
+                        {
+                            "kind": "category_match",
+                            "column": "observationAbout_type",
+                            "values": ["country"],
+                        }
+                    ],
+                ),
+            ],
+            (_ODA_INPUT,),
+            [
+                _one_series(observationAbout=_NGA),
+                _one_series(period="2019", name="s_two", observationAbout=_SSD),
+            ],
+            f"{_OF} Nigeria stood at US$1 million (current prices) in 2020; 1 of 2 series reports 2020.",
+            id="a-filter-on-an-entity-roles-type-column-keeps-the-count",
+        ),
+        pytest.param(
+            [*_over(_ODA), _on("rank", "s1", per_period=True, limit=1)],
+            (_ODA_INPUT,),
+            [_one_series(80.0, unit=_PERCENT)],
+            f"{_OF} Nigeria stood at 80% in 2020.",
+            id="a-top-one-of-stored-percentages",
+        ),
+        pytest.param(
+            [*_over(_ODA), _on("rank", "s1", per_period=True, limit=5)],
+            (_ODA_INPUT,),
+            _TWO_RECIPIENTS,
+            _B,
+            id="a-top-five-leaves-out-the-count-of-series-reporting",
+        ),
+        pytest.param(
+            [*_over(_ODA), _on("filter", "s1", predicates={"column": "value"})],
+            (_ODA_INPUT,),
+            [_one_series()],
+            None,
+            id="a-filter-whose-predicates-are-not-a-list",
+        ),
+        pytest.param(
+            [*_over(_ODA), _on("rank", "s1", per_period=True, limit=True)],
+            (_ODA_INPUT,),
+            [_one_series()],
+            None,
+            id="a-rank-whose-limit-is-a-bool",
+        ),
+        pytest.param(
+            [*_over(_ODA), _on("filter", "s1", predicates=[_VALUE_ABOVE])],
+            (_ODA_INPUT,),
+            [_one_series(2e6), _one_series(name="s_two", recipient=_SSD)],
+            None,
+            id="highest-and-lowest-above-a-threshold-have-no-sentence",
+        ),
+        pytest.param(
+            [*_over(_ODA), _on("filter", "s1", predicates=[_RECIPIENT_IN])],
+            (_ODA_INPUT,),
+            [
+                _one_series(2e6, recipient=_NGA, financingProvider=_IDA),
+                _one_series(name="s_two", recipient=_NGA, financingProvider=_WB),
+            ],
+            f"In 2020, {_IDA_NAME} had the highest {_GROSS_MID}, at US$2 million (current"
+            " prices), and World Bank the lowest, at US$1 million (current prices).",
+            id="series-are-named-by-what-tells-them-apart",
+        ),
+        pytest.param(
+            _over(_ODA),
+            (_ODA_INPUT,),
+            [_one_series(recipient=_NGA, financingProvider=_IDA)],
+            f"{_OF} Nigeria / {_IDA_NAME} stood at US$1 million (current prices) in 2020.",
+            id="one-series-is-named-by-its-entities",
+        ),
+        pytest.param(
+            _over(_ODA_FAMILY),
+            _NAMED_FAMILY_INPUT,
+            [_one_series(variable=_ODA_HEALTH)],
+            f"{_HEALTH_LABEL} for Nigeria stood at US$1 million (current prices) in 2020.",
+            id="a-family-input-with-a-measure-is-named-by-the-variable-drawn",
+        ),
+        pytest.param(
+            [*_over(_ODA_FAMILY), _on("filter", "s1", predicates=[_HEALTH_ONLY])],
+            _NAMED_FAMILY_INPUT,
+            [_one_series(variable=_ODA_HEALTH)],
+            f"{_HEALTH_LABEL} for Nigeria stood at US$1 million (current prices) in 2020.",
+            id="a-filter-to-one-variable-of-a-family-with-a-measure-names-the-variable",
+        ),
+        pytest.param(
+            [*_over(_ODA_FAMILY), _on("filter", "s1", predicates=[_HEALTH_ONLY])],
+            _FAMILY_INPUT,
+            [_one_series(variable=_ODA_HEALTH)],
+            None,
+            id="a-retrieved-version-with-no-measure-has-no-subject",
+        ),
+        pytest.param(
+            _over(_ODA),
+            (_ODA_INPUT,),
+            [
+                _one_series(variable=_ODA_HEALTH),
+                _one_series(period="2019", variable=_ODA_GROSS, name="s_two"),
+            ],
+            None,
+            id="series-of-two-variables-have-no-subject",
+        ),
+        pytest.param(_over(_ODA), (), [_one_series()], None, id="an-input-not-held"),
+        pytest.param(
+            _over(_ODA),
+            (_STALE_ODA_INPUT,),
+            [_one_series()],
+            None,
+            id="an-input-held-at-another-content-version",
+        ),
+        pytest.param(
+            _retrieved(summed=Summed(count=2, variables=[])),
+            (_ODA_INPUT,),
+            [_one_series()],
+            None,
+            id="a-summed-retrieve",
+        ),
+        pytest.param(
+            _retrieved(options={"groupby": {"by": ["recipient"]}}),
+            (_ODA_INPUT,),
+            [_one_series()],
+            None,
+            id="a-retrieve-grouped-by",
+        ),
+        pytest.param(
+            _retrieved(reporters_summed=True),
+            (_ODA_INPUT,),
+            [_one_series()],
+            None,
+            id="a-retrieve-of-overlapping-reporters",
+        ),
+        pytest.param(
+            [*_over(_ODA), _on("rank", "s1", per_period=True)],
+            (_ODA_INPUT,),
+            [_one_series(3, unit=None)],
+            None,
+            id="rank-positions",
+        ),
+        pytest.param(
+            [*_over(_ODA), _on("rank", "s1", limit=1)],
+            (_ODA_INPUT,),
+            [_one_series()],
+            None,
+            id="a-rank-over-the-whole-window",
+        ),
+        pytest.param(
+            [
+                *_over(_ODA),
+                _on("aggregate", "s1", unit=_USD, aggregation="sum", group_by=["time_period"]),
+            ],
+            (_ODA_INPUT,),
+            [_one_series()],
+            None,
+            id="an-aggregate",
+        ),
+        pytest.param(
+            [*_over(_ODA), _on("rank", "s1", unit=_USD, aggregation="sum", limit=1)],
+            (_ODA_INPUT,),
+            [_one_series()],
+            None,
+            id="a-rank-with-an-aggregation",
+        ),
+        pytest.param(
+            [*_over(_ODA, _GNI), _pair("quotient", "s1", "s2", unit=_PER_USD)],
+            _INPUTS,
+            [_one_series(0.042, unit=_PER_USD_CELL)],
+            None,
+            id="a-quotient",
+        ),
+        pytest.param(
+            [*_over(_ODA, _GNI), _pair("share", "s1", "s2")],
+            _INPUTS,
+            [_one_series(4.2, unit=_PERCENT)],
+            None,
+            id="a-share",
+        ),
+        pytest.param(
+            [*_over(_ODA), _on("growth", "s1", unit=_USD, change="absolute")],
+            (_ODA_INPUT,),
+            [_one_series(period="2015/2020")],
+            None,
+            id="a-growth",
+        ),
+        pytest.param(
+            [*_over(_ODA, _GNI), _pair("sum", "s1", "s2", unit=_USD)],
+            _INPUTS,
+            [_one_series()],
+            None,
+            id="a-two-sided-sum",
+        ),
+        pytest.param(
+            _over(_OPS_INPUT),
+            (_HELD_OPS_INPUT,),
+            [_one_series()],
+            None,
+            id="a-retrieve-of-ops",
+        ),
+        pytest.param(
+            [*_over(_ODA, _GNI), _on("filter", "s1", "s3", predicates=[_FROM_2010])],
+            _INPUTS,
+            [_one_series()],
+            None,
+            id="several-inputs",
+        ),
+    ],
+)
+def test_a_computed_card_leads_only_with_stored_values(
+    steps: list[Step],
+    inputs: tuple[DescriptionRecord, ...],
+    series: list[DrawnSeries],
+    lead: str | None,
+) -> None:
+    """A card drawn from a computed version leads as a dataset version's card does when its
+    steps are one retrieve of a held `spec_` input followed by filters and per-period
+    ranks with a limit, which keep its stored values, with the label of the measure of the
+    version it retrieves as the subject. A rank limit, a value filter, or a filter on a column that is
+    neither the variable nor an entity role drops the count of series reporting and any
+    sentence naming several. Any other chain leaves the lead a gap."""
+    versions = [step.input for step in steps if isinstance(step.input, VersionRef)]
+    record = DescriptionRecord.model_validate(
+        _computed_record(steps=[], caveats=[], inputs=versions).model_dump()
+        | {"schema_version": _REPORTERS_SUMMED_SCHEMA, "steps": steps}
+    )
+    columns = list(
+        dict.fromkeys(
+            coordinate.column
+            for one in series
+            for coordinate in one.coordinates
+            if coordinate.column != "stat_var"
+        )
+    )
+    labels = _LEAD_WORDS | {
+        _NGA: "Nigeria",
+        _SSD: "South Sudan",
+        _IDA: _IDA_NAME,
+        _WB: "World Bank",
+        _ODA_HEALTH: _HEALTH_LABEL,
+    }
     card = _describe_card(
-        _quotient_record(), _selection(_reporting(_NGA, "2020", 1e6), entity_columns=["recipient"])
+        record, _selection(*series, entity_columns=columns), _words_labelling(labels), inputs=inputs
     )
 
     assert "measure" not in card["about"]
-    assert card["lead"] is None
+    assert card["lead"] == lead
+    assert ("lead" in card["gaps"]) is (lead is None)
 
 
 _PER_PERSON = ComposedUnit(
@@ -1405,6 +1764,10 @@ _PER_PERSON = ComposedUnit(
         pytest.param(1.2e12, SimpleUnit(ref="CurrencyUSD"), "US$1.2 trillion", id="trillion"),
         pytest.param(2_345_678_901, SimpleUnit(ref="CurrencyEUR"), "€2.35 billion", id="eur"),
         pytest.param(1_523, SimpleUnit(ref="INR"), "1,523 Indian rupees", id="currency-noun"),
+        pytest.param(1, SimpleUnit(currency="KES"), "1 Kenyan shilling", id="currency-noun-one"),
+        pytest.param(
+            -1, SimpleUnit(currency="KES"), "-1 Kenyan shillings", id="currency-noun-minus-one"
+        ),
         pytest.param(
             1_200_000,
             SimpleUnit(currency="XDR", label="Special drawing rights"),
@@ -1430,6 +1793,53 @@ _PER_PERSON = ComposedUnit(
             SimpleUnit(ref="KilowattHour", label="Kilowatt hours"),
             "12,340 kilowatt hours",
             id="labelled-unit",
+        ),
+        pytest.param(63.8, SimpleUnit(ref="Year", label="Year"), "63.8 years", id="unit-plural"),
+        pytest.param(1, SimpleUnit(ref="Year", label="Year"), "1 year", id="unit-singular"),
+        pytest.param(
+            1_234_567, SimpleUnit(ref="Year", label="Year"), "1.23 million years", id="unit-large"
+        ),
+        pytest.param(
+            1.04, SimpleUnit(ref="Year", label="Year"), "1.04 years", id="unit-only-one-is-singular"
+        ),
+        pytest.param(
+            1, SimpleUnit(ref="Person", label="people"), "1 person", id="unit-plural-noun-one"
+        ),
+        pytest.param(1, SimpleUnit(ref="Year", label="Years"), "1 year", id="unit-plural-year-one"),
+        pytest.param(
+            7, SimpleUnit(ref="Person", label="people"), "7 people", id="unit-plural-noun"
+        ),
+        pytest.param(7, SimpleUnit(ref="Day", label="DAY"), "7 DAYS", id="unit-upper-case"),
+        pytest.param(
+            7, SimpleUnit(ref="Index", label="Index"), "7 index", id="unit-no-countable-noun"
+        ),
+        pytest.param(7, SimpleUnit(ref="Kilogram", label="kg"), "7 kg", id="unit-symbol-stays"),
+        pytest.param(
+            7,
+            SimpleUnit(ref="TonneCO2Eq", label="tonnes CO2 equivalent"),
+            "7 tonnes CO2 equivalent",
+            id="unit-outside-the-table-stays",
+        ),
+        pytest.param(
+            7,
+            SimpleUnit(ref="TonneOilEq", label="Tonnes of oil equivalent"),
+            "7 tonnes of oil equivalent",
+            id="unit-phrase-stays",
+        ),
+        pytest.param(
+            0.042,
+            _PER_USD,
+            "US$0.042 per US dollar",
+            id="composed-over-a-currency-reads-its-singular-noun",
+        ),
+        pytest.param(
+            2_100,
+            ComposedUnit(
+                numerator=SimpleUnit(ref="CurrencyUSD"),
+                denominator=SimpleUnit(ref="Person", label="people"),
+            ),
+            "US$2,100 per person",
+            id="composed-over-a-plural-label-reads-it-singular",
         ),
         pytest.param(
             2_100,
@@ -1495,3 +1905,34 @@ def test_a_value_per_person_reads_per_person() -> None:
 
     assert per("Count_Person", "Population") == "US$2,100 per person"
     assert per("Count_Person_Female", "Female population") == "US$2,100 per female population"
+
+
+def test_a_version_s_description_over_the_gaps_cap_warns_once_per_process(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A version whose description holds more gaps than the kit's cap, here two sums of 64
+    variables no vocabulary labels, logs a warning the first time this process describes it
+    and at DEBUG after that, each record carrying the count."""
+    from description import compose
+
+    monkeypatch.setattr(compose, "_OVER_CAP_WARNED", set())
+    steps = [
+        Step(
+            id=f"m{n}",
+            op="sum_variables",
+            policy="sum_family_members",
+            summed=Summed(
+                count=64, variables=[StepRef(ref=f"dc/var/m{n}_{i:02d}") for i in range(64)]
+            ),
+        )
+        for n in (1, 2)
+    ]
+    record = _dataset_record(variables=_variables(_WORKED_DIMENSIONS), steps=steps)
+
+    with caplog.at_level("DEBUG", logger="description.compose"):
+        for _ in range(2):
+            describe_version(record, _words())
+
+    logged = [one for one in caplog.records if "description_gaps" in one.__dict__]
+    assert [one.levelname for one in logged] == ["WARNING", "DEBUG"]
+    assert all(one.__dict__["description_gaps"] > compose.MAX_GAPS for one in logged)

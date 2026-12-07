@@ -53,14 +53,14 @@ def collapse_duplicate_identity_facets_table(
     contested normalised `Frame.build` grain key. At most one distinct `facetId`, including
     null, returns the original table without conversion. Otherwise it dictionary-codes the
     key and rank columns, normalising each distinct value once, and filters in input order
-    (`_columnar_keep_mask`). A null is a code of its own, so null grain fields match, as
+    (`_columnar_keep_mask`). A null has a distinct code, so null grain fields match, as
     they do in `keep_mask`.
 
-    `rank_within_series` ranks each facet over its rows in each series, one dcid on every
-    declared role, and contests keys only within a series: the result of collapsing each
-    series on its own. `ranks` ranks the facets in place of their rows, for a table holding
+    `rank_within_series` ranks each facet over its rows in each observation group, one dcid on every
+    declared role, and contests keys only within an observation group: the result of collapsing each
+    observation group independently. `ranks` ranks the facets in place of their rows, for a table with
     only part of the rows they rank over, when it names every facet of `table`. A table
-    holding a facet `ranks` lacks (a null `facetId`, one the graph has not listed yet) ranks
+    with a facet `ranks` lacks (a null `facetId`, one the graph has not listed yet) ranks
     every facet by its rows, since a rank over rows and one over a whole window are on
     different scales. The fallback counts on the request's timings (`collapse_rank_fallbacks`) and logs at
     INFO, rare by design, with the facets `ranks` lacks."""
@@ -105,17 +105,17 @@ def keep_mask(
     ranks: Mapping[str | None, FacetRank] | None = None,
 ) -> tuple[bool, ...]:
     """The cells of `cells` that `collapse_duplicate_identity_facets_table` keeps of a table
-    holding them, in input order, under the same `rank_within_series`: on a grain key two
+    with them, in input order, under the same `rank_within_series`: on a grain key two
     facets contest (one date at one set of role values under the same unit, method and
     provenance), those of the best-ranked facet; every other cell. Cells under different
-    methods hold different grain keys, so both stay.
+    methods have different grain keys, so both stay.
 
-    A facet ranks by `facet_rank` over its cells, or over its cells in each series under
-    `rank_within_series`. A caller holding only part of a member's table, such as Search's
+    A facet ranks by `facet_rank` over its cells, or over its cells in each observation group under
+    `rank_within_series`. A caller with only part of a member's table, such as Search's
     bulk role read, which reads a subset of pairs, passes each facet's rank over the whole
     table in `ranks`, built from the same `FacetRankStats`, so the winner does not depend on
-    the cells it holds. `ranks` must name every facet of `cells`, else `ValueError`, since a
-    rank over the whole table and one over the cells held are on different scales. It applies
+    the cells it contains. `ranks` must name every facet of `cells`, else `ValueError`, since a
+    rank over the whole table and one over the selected cells are on different scales. It applies
     only without `rank_within_series`."""
     if ranks is not None and rank_within_series:
         raise ValueError("ranks are a whole table's; a within-series rank reads the cells")
@@ -136,11 +136,11 @@ def _columnar_keep_mask(
     rank_within_series: bool,
     ranks: Mapping[str | None, FacetRank] | None,
 ) -> pa.Array:
-    """`keep_mask` over the cells of `table`, which holds more than one `facetId`, computed
-    on dictionary codes. Each column is coded by its distinct raw values; a grain column's
-    codes then merge raw values that normalise alike (`_grain_key`). A series is the raw
-    role values, as in `keep_mask`. Each (series, facet) group ranks by `facet_rank` over its
-    rows, or by `ranks`, and a row stays when its group ranks best among the groups holding
+    """`keep_mask` over the cells of `table`, which has more than one `facetId`, computed
+    on dictionary codes. Each column is coded by its distinct raw values. A grain column's
+    codes then merge raw values that normalise alike (`_grain_key`). an observation group is the raw
+    role values, as in `keep_mask`. Each (observation group, facet) group ranks by `facet_rank` over its
+    rows, or by `ranks`, and a row stays when its group ranks best among the groups with
     its grain key."""
     role_codes = [_dictionary_codes(table[role]) for role in sorted_declared_roles]
     facet_codes = _dictionary_codes(table[_FACET_ID_COLUMN])
@@ -162,7 +162,7 @@ def _columnar_keep_mask(
         )
         .group_by("group", use_threads=False)
         .aggregate(
-            [  # ty: ignore[invalid-argument-type]  # pyarrow-stubs narrow the aggregation name to literals
+            [
                 ("facet", "min"),
                 ("group", "count"),
                 ("has_period", "any"),
@@ -199,7 +199,7 @@ def _columnar_keep_mask(
                 )
             )
         )
-    # Facets in one series rank in a strict order, since `facet_rank` ends on the id, so a
+    # Facets in one observation group rank in a strict order, since `facet_rank` ends on the id, so a
     # group's position in the sorted ranks picks the same winner as comparing the ranks.
     position_by_group = [0] * group.count
     for position, group_code in enumerate(
@@ -223,7 +223,7 @@ def _columnar_keep_mask(
     best_position = _flat(
         pa.table({"grain": grain.codes, "position": row_position})
         .group_by("grain", use_threads=False)
-        .aggregate([("position", "min")])  # ty: ignore[invalid-argument-type]  # pyarrow-stubs narrow the aggregation name to literals
+        .aggregate([("position", "min")])
         .sort_by("grain")["position_min"]
     )
     return array_kernel("equal", row_position, array_kernel("take", best_position, grain.codes))
@@ -255,7 +255,7 @@ class _ColumnCodes(NamedTuple):
 
 
 def _dictionary_codes(column: pa.ChunkedArray) -> _ColumnCodes:
-    """Codes `column` by its distinct values. Null is a distinct value of its own."""
+    """Codes `column` by its distinct values. Null is a distinct value."""
     distinct = pc.unique(column)
     codes = _flat(pc.index_in(column, value_set=distinct, skip_nulls=False))
     return _ColumnCodes(_Codes(codes.cast(pa.int64()), len(distinct)), distinct.to_pylist())
@@ -296,7 +296,7 @@ def _duplicate_facet_keep_mask(
     rank_within_series: bool,
     ranks: Mapping[str | None, FacetRank] | None = None,
 ) -> tuple[bool, ...] | None:
-    """Ranks each facet over all its cells, or over its cells in each series under
+    """Ranks each facet over all its cells, or over its cells in each observation group under
     `rank_within_series`, or by `ranks`, which must name every facet, then marks rows from
     the best facet for every contested grain key. Returns `None` for at most one facet.
     Otherwise returns a parallel boolean keep-mask."""
@@ -360,7 +360,7 @@ def _nfc(value: str | None) -> str | None:
 
 class FacetRankStats(NamedTuple):
     """What a facet's collapse rank reads (`facet_rank`): its id, whether it states an
-    observation period, the rows it holds, and the years between its first and last row,
+    observation period, the rows it contains, and the years between its first and last row,
     -1 for none."""
 
     facet_id: str | None

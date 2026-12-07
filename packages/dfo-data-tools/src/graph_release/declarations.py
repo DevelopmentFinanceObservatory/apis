@@ -1,9 +1,9 @@
 """DFO's hand-written declarations, the one input of the DFO layer beside the platform parts.
 
-`Declarations` holds what `graph_release.dfo` and `graph_release.platform` pass on: the
+`Declarations` has what `graph_release.dfo` and `graph_release.platform` pass on: the
 code-index declarations `code_index.export` takes as arguments, the quantities and concepts
 among them, `ROLE_AXES` and the authored rows. `declarations_json` serialises them with the
-tables `code_index.export`, `dc_graph.visible_arcs` and `search.scope` read from their own
+tables read by `code_index.export`, `dc_graph.visible_arcs` and `search.scope` from their
 modules (the synonym tables, short names, composites, measure value texts, slot plain names, the
 scope conventions and `IMPORT_ADDED_CONSTRAINT_PROPERTIES`), so the declarations hash moves when
 any input of the DFO layer does.
@@ -11,8 +11,8 @@ any input of the DFO layer does.
 `withhold_datasets` derives the declarations a release is built with when opt-in datasets are
 withheld: the declarations less those datasets and everything declared for them alone. The
 builder reads the datasets to withhold from `WITHHOLD_DATASETS_ENV`
-(`graph_release.job.JobSettings.withhold_datasets`), so a graph that does not yet hold a dataset
-builds a release, with its own declarations hash, before its import lands.
+(`graph_release.job.JobSettings.withhold_datasets`), so a graph that does not yet have a dataset
+builds a release, with its declarations hash, before its import lands.
 """
 
 from __future__ import annotations
@@ -82,6 +82,7 @@ _MODULE_TABLES: Final[tuple[tuple[ModuleType, str], ...]] = (
     (scope_conventions, "DONOR_ORGANISATIONS"),
     (scope_conventions, "INCLUSIVE_SOURCES"),
     (scope_conventions, "MEASURE_BASIS_CONVENTIONS"),
+    (scope_conventions, "OFFICIAL_DONOR_MEASURES"),
     (scope_conventions, "OPTION_LABELS"),
     (scope_conventions, "PROVIDER_CONVENTIONS"),
     (scope_conventions, "PROVIDER_SCOPE_RULES"),
@@ -104,7 +105,7 @@ unique across modules, since `declarations_json` keys each table by its name alo
 class Withheld:
     """What `withhold_datasets` left out: the withheld datasets as the full declarations declare
     them, and the code systems it removed with them. `graph_release.dfo.dfo_inputs` reads both,
-    so the build holds no series of a withheld dataset's members and no StatVar binding a
+    so the build has no indicator of a withheld dataset's members and no `StatVar` binding a
     removed system's property."""
 
     datasets: tuple[DatasetDeclaration, ...]
@@ -113,7 +114,7 @@ class Withheld:
 
 @dataclass(frozen=True)
 class Declarations:
-    """The declarations one release is built with. `DECLARATIONS` holds the committed ones, and
+    """The declarations one release is built with. `DECLARATIONS` has the committed ones, and
     `withhold_datasets` derives them less some opt-in datasets, recording those in `withheld`.
     A test may replace fields to build from a smaller graph."""
 
@@ -175,7 +176,7 @@ def _plain(value: object) -> object:
     """`value` as JSON values: a dataclass as an object of its fields, a mapping as an object
     (an integer key as its decimal text, a tuple of strings as its JSON array text), a set as
     a sorted array, a compiled pattern as its pattern and flags. Raises `TypeError` for
-    anything else that JSON cannot hold, and for a mapping key of any other type."""
+    anything else that JSON cannot represent, and for a mapping key of any other type."""
     if dataclasses.is_dataclass(value) and not isinstance(value, type):
         return {
             field.name: _plain(getattr(value, field.name)) for field in dataclasses.fields(value)
@@ -257,8 +258,8 @@ def withhold_datasets(declarations: Declarations, names: Collection[str]) -> Dec
 
     Each code system's `declared_by_every_statvar_of` loses the withheld datasets. A system all
     of whose listed datasets are withheld goes too where it is `table_local`, the withheld
-    table's own codes. Any other such system stays with an empty listing, since a remaining
-    dataset's StatVars may state it without every one stating it, as CRS StatVars state
+    table's codes. Any other such system stays with an empty listing, since a remaining
+    dataset's statistical variables may state it without every one stating it, as CRS statistical variables state
     `crsCooperationModality`. Of the other declarations, a party kind override scoped to
     withheld datasets alone goes and a scoped one loses them, as do a whole total's datasets,
     a whole total set naming a total that went, a source code unit and a partly stated value
@@ -452,8 +453,8 @@ def _concepts_without(
 def _overrides_without(
     overrides: Mapping[str, KindOverride], withheld: frozenset[str]
 ) -> dict[str, KindOverride]:
-    """`overrides`, each scoped one less the `withheld` datasets, and less every scoped one
-    that held in `withheld` datasets alone."""
+    """`overrides` with the `withheld` datasets removed from each scope, and with every
+    override scoped only to withheld datasets removed."""
     kept: dict[str, KindOverride] = {}
     for party, override in overrides.items():
         if override.datasets is None:

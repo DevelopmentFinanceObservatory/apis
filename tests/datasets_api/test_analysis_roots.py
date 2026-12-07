@@ -2138,6 +2138,33 @@ def test_two_planned_roots_of_one_request_root_needing_one_version_count_its_row
     assert len(staged) == 2
 
 
+@pytest.mark.parametrize(
+    ("second", "refused"),
+    [({"columns": ["origin"]}, False), ({"columns": ["destination"]}, True)],
+    ids=["one-rendering", "two-renderings"],
+)
+def test_request_roots_needing_one_version_s_stat_vars_count_once_per_rendering(
+    second: dict[str, Any], refused: bool
+) -> None:
+    """Two request roots of one version whose options wait on its StatVars (`StatVarsNeeded`)
+    count their rows once when they ask for one rendering, and each when they ask for two,
+    since the run reads two frames."""
+    staged = [
+        (
+            PlannedRoot(root=DatasetRoot(spec_id=_SPEC, content_version=_CV), path_words=None),
+            analysis.StatVarsNeeded(spec_id=_SPEC, content_version=_CV, rows=6, options=options),
+        )
+        for options in ({"columns": ["origin"]}, second)
+    ]
+
+    if refused:
+        with pytest.raises(analysis.AnalysisTooLarge) as raised:
+            analysis._bounded(staged, cap=10)
+        assert raised.value.count == 12
+    else:
+        analysis._bounded(staged, cap=10)
+
+
 def test_a_rendered_root_that_still_needs_a_render_is_refused_by_name() -> None:
     """A root that a rendering made in memory resolved and that still needs another render
     when located is a fault of its source, so the verification stops, naming the root."""

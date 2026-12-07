@@ -3,8 +3,8 @@
 Provenance comes from facet `provenanceId`. Every provenance is named by
 `provenance_labels`, which is `materialise.provenance_doc.provenance_names`: the
 bound origin catalogue's name for a listed one, with no graph read, else its
-parent Dataset's name or its own. A listed provenance also takes its source and
-Data Commons from the catalogue, and an unlisted one carries neither. Admission
+parent Dataset's name or the provenance's name. A listed provenance also takes its source and
+Data Commons from the catalogue, and an unlisted one includes neither. Admission
 drops every unlisted provenance in production, so the graph read is empty there.
 Other label helpers preserve input order, omit unresolved refs, or raise
 `GroundingMiss` as specified. `confirm_dcids_present` batch-checks posted refs
@@ -119,7 +119,7 @@ def refuse_wrong_kind(
     """Refuse an entity in `entities`, by role key, whose kind its flow role does not take
     (`search.role_kinds.check_role_kinds`, the rule the Datasets mint refuses by) as
     `invalid_role_ref` (422) at `{pointer_prefix}/entities/{role}`, naming the role in the
-    wording of the series' flow `family`."""
+    wording of the observation group's flow `family`."""
     try:
         check_role_kinds(entities, read_types=read_types, code_index=get_index(), family=family)
     except RoleKindRefused as refused:

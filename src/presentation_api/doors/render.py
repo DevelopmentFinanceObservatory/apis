@@ -3,7 +3,7 @@
 `POST .../components/{component_id}/revisions/{revision}/render` answers what a read of that
 revision answers, built from the revision's stored intent on the frame the body names, through
 `assembler.pipeline.render_component`. Its envelope's `provenance.inputs` names that frame and
-`provenance.refreshed_from` names the revision. `stored_intent` is the revision's own, so its
+`provenance.refreshed_from` names the revision. `stored_intent` comes from the revision, so its
 `frame_ref` names the frame the revision was stored on, and `retention` is the named frame's
 (`presentation_api.retention.stated_retention`), `null` when it cannot be read, so a render
 that drew answers 200 whatever the retention read meets. No revision is appended and
@@ -21,23 +21,23 @@ before FastAPI validates the path or reads the body, and refuses every other cal
 
 The door accepts the target frame before it renders, in `_accept_target`:
 
-- the frame the revision is stored on is always accepted;
+- the frame the revision is stored on is always accepted.
 - a dataset frame (`spec_`) is accepted for a revision stored on a frame of the same `spec_id`
   when it is a frame the refresh of the stored frame answers with
   (`datasets_api.doors.refresh.refresh_can_answer`). The stored frame's rendering is the one
   the revision recorded when the card was made (`RevisionRecord.frame_rendering`), so a file of
-  another rendering linked later under the stored version changes nothing; a revision stored
+  another rendering linked later under the stored version changes nothing. A revision stored
   before renderings were recorded is read from the stored frame's records. A plain card accepts any raw version of
   its dataset, whatever files are linked under it. A card on a groupby sum accepts a collapse
   recording that groupby, and a raw version linking a file of it. A stored frame recorded
   under several renderings, raw or collapsed, accepts a version linking a file of each of
   their groupbys and cuts, and a raw version alone when the plain rendering is one of them;
 - a derived frame (`ops_`) is accepted for a revision stored on a derived frame when the
-  recipe store holds a recipe for both frames under one `normal_form_hash`. The recipe rows
-  hold a derived frame's identity, so the hash a revision recorded is not read.
+  recipe store has a recipe for both frames under one `normal_form_hash`. The recipe rows
+  have a derived frame's identity, so the hash a revision recorded is not read.
 
 Any other target refuses `render_target_mismatch` (409): another dataset or rendering, a frame
-of the other kind, a version or recipe the stores do not hold, and a door with no reader for
+of the other kind, a version or recipe absent from the stores, and a door with no reader for
 the rule. A `note_narration` binds no frame, so no target can stand in for one, and it refuses
 `render_target_mismatch` too.
 
@@ -60,9 +60,9 @@ would answer `correct_and_retry`. A refusal of the render request itself, its bo
 from __future__ import annotations
 
 from collections.abc import Awaitable, Callable, Mapping
-from typing import TYPE_CHECKING, Literal, cast
+from typing import TYPE_CHECKING, Annotated, Literal, cast
 
-from fastapi import APIRouter, Path, Query
+from fastapi import APIRouter, Body, Query
 from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, ConfigDict
 
@@ -89,6 +89,15 @@ from dfo_platform.codes import bound_endpoint
 from presentation_api.codes import replay_retryable, retryable_for
 from presentation_api.doors.component_data import COMPONENT_DATA_MEDIA_TYPES
 from presentation_api.models import ComponentReadResponse
+from presentation_api.openapi_examples import (
+    BUNDLE,
+    CONTENT_VERSION,
+    FORMAT,
+    RENDER_BODY,
+    SPEC_ID,
+    ComponentIdPath,
+    RevisionPath,
+)
 from presentation_api.path_params import (
     require_component_id,
     require_content_version,
@@ -220,7 +229,7 @@ def _same_dataset_rendering(
 
 
 def _same_recipe(*, stored: FrameRef, target: FrameRef, recipe_reader: RecipeReader | None) -> bool:
-    """Whether the recipe store holds a recipe for both `stored` and `target` under one
+    """Whether the recipe store has a recipe for both `stored` and `target` under one
     `normal_form_hash`."""
     if recipe_reader is None:
         return False
@@ -308,7 +317,9 @@ def build_render_router(
 
     @router.post(RENDER_PATH, responses={200: {"model": ComponentReadResponse}})
     async def render_component_revision(
-        component_id: str, body: RenderBody, revision: int = Path(ge=1)
+        component_id: ComponentIdPath,
+        body: Annotated[RenderBody, Body(openapi_examples=RENDER_BODY)],
+        revision: RevisionPath,
     ) -> JSONResponse:
         """Draw one stored revision on the frame the body names. Appends no revision."""
         require_component_id(component_id)
@@ -351,12 +362,14 @@ def build_render_router(
         },
     )
     async def read_rendered_component_data(
-        component_id: str,
-        spec_id: str,
-        content_version: str,
-        revision: int = Path(ge=1),
-        format_: Literal["csv", "xlsx", "parquet"] = Query("csv", alias="format"),
-        bundle: bool = Query(True),
+        component_id: ComponentIdPath,
+        spec_id: Annotated[str, Query(openapi_examples=SPEC_ID)],
+        content_version: Annotated[str, Query(openapi_examples=CONTENT_VERSION)],
+        revision: RevisionPath,
+        format_: Literal["csv", "xlsx", "parquet"] = Query(
+            "csv", alias="format", openapi_examples=FORMAT
+        ),
+        bundle: bool = Query(True, openapi_examples=BUNDLE),
     ) -> Response:
         """The data export of one stored revision drawn on the frame the query names."""
         require_component_id(component_id)

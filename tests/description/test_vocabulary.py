@@ -27,7 +27,7 @@ from description.vocabulary import (
 from dfo_platform.roles import GENERIC_ROLE_WORDING, ROLE_WORDING
 from origin_catalogue.registry import load_registry
 from tests.code_index.support import INDEX_FIXTURE, load_index, load_measure_axes
-from unit_words.currency_nouns import CURRENCY_NOUNS
+from unit_words.currency_nouns import CURRENCY_NOUNS, CURRENCY_SINGULAR_NOUNS
 
 _CRS = "provenance/OECDCreditorReportingSystem"
 _OECD = "dc/s/OrganisationForEconomicCo-operationAndDevelopmentOecd"
@@ -377,6 +377,14 @@ def _perturb(perturbed: str, inputs: dict[str, str], monkeypatch: pytest.MonkeyP
         case "currency_nouns":
             changed_nouns = MappingProxyType({**CURRENCY_NOUNS, "USD": "American dollars"})
             monkeypatch.setattr(vocabulary, "CURRENCY_NOUNS", changed_nouns)
+        case "currency_singular_nouns":
+            changed_singulars = MappingProxyType({**CURRENCY_SINGULAR_NOUNS, "KES": "shilling"})
+            monkeypatch.setattr(vocabulary, "CURRENCY_SINGULAR_NOUNS", changed_singulars)
+        case "unit_plurals":
+            changed_plurals = MappingProxyType({**vocabulary.UNIT_PLURALS, "year": "yrs"})
+            monkeypatch.setattr(vocabulary, "UNIT_PLURALS", changed_plurals)
+        case "generic_role_wording":
+            monkeypatch.setattr(vocabulary, "GENERIC_ROLE_WORDING", ROLE_WORDING["debt_service"])
         case "role_wording":
             changed_roles = MappingProxyType({**ROLE_WORDING, "debt_service": GENERIC_ROLE_WORDING})
             monkeypatch.setattr(vocabulary, "ROLE_WORDING", changed_roles)
@@ -400,7 +408,10 @@ def _perturb(perturbed: str, inputs: dict[str, str], monkeypatch: pytest.MonkeyP
         "composer_version",
         "publishers",
         "currency_nouns",
+        "currency_singular_nouns",
+        "unit_plurals",
         "role_wording",
+        "generic_role_wording",
         "how_connectives",
         "role_class_properties",
     ],

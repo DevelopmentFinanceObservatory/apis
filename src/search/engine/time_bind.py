@@ -10,14 +10,14 @@ recent year available") yields an open-ended range, as ``since``, ``depuis``, an
 
 Wording measured from now resolves against the caller-supplied ``current_year``. Spans
 back ("last 5 years", "la última década", "au cours des dix dernières années") yield
-closed ranges that include the current year and carry their count of years as
-``trailing_years``: they ask for the newest years the data holds, which the resolver
-settles once it knows the series (`extract.DateRequest`). "This decade" runs from the
+closed ranges that include the current year and include their count of years as
+``trailing_years``: they ask for the newest years with data, which the resolver
+settles after reading the observations (`extract.DateRequest`). "This decade" runs from the
 decade's first year to the current one and trails nothing. Spans ahead ("the next 5
 years", "los próximos cinco años") start the year after the current one, so a forecast
 over them targets their last year and its window leaves the data years alone. "Last
 year", "this year", "so far this year" and "next year" yield single years. "The past
-year" and "the last year" are one trailing year; bare "last year" is the previous
+year" and "the last year" are one trailing year. Bare "last year" is the previous
 calendar year. A count of months trails as many years as it covers, part years rounded
 up, so "the last 12 months" is one year and "the last 18 months" two. A span ahead with
 no count ("the coming years") names no last year and stays unparsed. The relative rows read with
@@ -44,7 +44,7 @@ from search.models import Warning
 
 TIME_TEXT_NOT_PARSED: str = "time_text_not_parsed"
 
-# "latest" and "most recent" take "the" and a "year"/"available" suffix; "current" and
+# "latest" and "most recent" take "the" and a "year"/"available" suffix. "current" and
 # "now" stand alone.
 _LATEST = r"(?:(?:the\s+)?(?:latest|most\s+recent)(?:\s+year)?(?:\s+available)?|current|now)"
 _LATEST_RE = re.compile(rf"^{_LATEST}$")
@@ -289,7 +289,7 @@ def parse_time_text(text: str, *, current_year: int) -> tuple[list[ExtractedDate
                 return [], _not_parsed_warning(text)
             span = span_years(count, current_year)
             if span.start < 1:
-                # A span reaching back before year 1 names no year a request can hold.
+                # Reject spans that start before year 1.
                 return [], _not_parsed_warning(text)
             date = ExtractedDate(
                 kind="range",
@@ -330,7 +330,7 @@ def scan_named_years(text: str, *, current_year: int) -> list[int]:
     first and last years of a span ahead ("the next 3 years" from 2026 names 2027 and
     2029). "2030 Agenda" and "Agenda 2030" name none. A span back ("the last couple of
     years", "the past 5 years") and "the last year" name none, since they ask for the
-    newest years the data holds. The relative wording reads in the languages
+    newest years with data. The relative wording reads in the languages
     `parse_time_text` accepts."""
     folded = fold_accents(text.casefold())
     years = {

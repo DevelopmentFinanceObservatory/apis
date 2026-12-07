@@ -2,17 +2,16 @@
 
 Nine verbs, closed at the `Verb` enum: `aggregate`, `compare`, `growth`,
 `rank`, `share_of`, `join`, `filter`, `sum_of`, and `quotient_of`. Each verb is
-its own pydantic model carrying `frame_ref` plus that verb's own keyword-only
-parameters -- there is no single "parameters" bag a caller could stuff
-arbitrary keys into, because every model sets `extra="forbid"` and pydantic's
-own `BaseModel.__init__` already refuses positional arguments. `OpSpec` unions
+its pydantic model with `frame_ref` plus that verb's keyword-only
+parameters. Every model uses `extra="forbid"` and Pydantic's
+`BaseModel.__init__` refuses positional arguments. `OpSpec` unions
 the nine, discriminated on `verb`, so parsing a verb outside the closed set
 (or a positional call, or an unknown key) refuses at parse time rather than
 reaching an engine.
 
-Per-verb parameter *content* is deliberately minimal here -- each verb's own
+Per-verb parameter *content* is minimal here. Each verb's
 correctness policy (aggregate's null-skip rule, share_of's coverage-match
-rule, and so on) belongs to that verb's own implementation, not to this
+rule, and so on) belongs to that verb's implementation, not to this
 schema. This schema locks the outer shape: the verb field, the
 keyword-only/no-positional/no-unknown-key discipline, and the one piece of
 parameter vocabulary shared across verbs today -- `filter`'s row-value
@@ -21,7 +20,7 @@ predicates, closed to `OrderedThresholdPredicate`, `CategoryMatchPredicate` and
 
 `frame_ref` is `dfo_analysis_engine.frame_ref.FrameRef`: one pair type,
 `{spec_id, content_version}`, naming either a Datasets snapshot or a prior
-toolkit result -- see that model's own docstring for the two families it
+toolkit result -- see that model's docstring for the two families it
 accepts.
 
 A period can be stated as rolling. The op-spec keeps the literal period
@@ -33,6 +32,12 @@ overlay is hashed with the literals, so a rolling call and a fixed call over
 the same periods compute the same rows under different `ops_` ids. Nothing in
 this module reads a frame. Whoever builds the call resolves the latest period
 and writes the literals.
+
+An offset, in `RollingRef` and in `RelativeYear`, counts periods at the frame's
+grain: one year on an annual frame, one quarter on a quarterly one.
+`RelativeYear` is named for the annual frames most data has. A `growth` or
+`rank` window takes annual bounds only (`Year`), so a relative bound there
+filled from a month or a quarter, such as `2024-06`, is refused.
 """
 
 from __future__ import annotations
@@ -41,9 +46,10 @@ import math
 import unicodedata
 from collections.abc import Mapping
 from enum import StrEnum
-from typing import Annotated, Literal, NotRequired, Self, TypedDict
+from types import MappingProxyType
+from typing import Annotated, Literal, NotRequired, Self, TypedDict, get_args
 
-from dfo_frame_grammar import shift_period
+from dfo_frame_grammar import ANCHOR_RULE, shift_period
 from dfo_frame_grammar.grammar import (
     TIME_PERIOD_COLUMN,
     DeflationBasis,
@@ -116,11 +122,11 @@ class Verb(StrEnum):
 class RollingRef(BaseModel):
     """A period stated relative to the latest period of the data.
 
-    `anchor` names the reference period; `latest` is the only one. `offset`
+    `anchor` names the reference period. `latest` is the only one. `offset`
     counts whole periods from it, 0 for the latest period itself and -5 for
     five periods earlier. `rule` names how the latest period is chosen:
     `half1`, the value of `dfo_frame_grammar.ANCHOR_RULE`, is the newest
-    period at least half of the series hold. Another rule is another string
+    period that at least half of the time series have data for. Another rule is another string
     here, and so another `ops_` id.
     """
 
@@ -131,14 +137,94 @@ class RollingRef(BaseModel):
     rule: Literal["half1"]
 
 
+class ParameterInvalid(ValueError):
+    """A request or stored op-spec parameter at `at`, such as `window_start` or
+    `predicates.0.value`, that one of this module's models or rules refuses with
+    `error`."""
+
+    def __init__(self, at: str, error: Exception) -> None:
+        self.at = at
+        self.error = error
+        super().__init__(f"{at}: {error}")
+
+
+# The offset of a `RelativeYear`, as the model and a tool's listing describe it.
+_RELATIVE_OFFSET_DESCRIPTION = (
+    "Periods back from the latest period of the data, at the frame's grain: one year on an "
+    "annual frame, one quarter on a quarterly one. 0 is the latest period itself."
+)
+
+
+class RelativeYear(BaseModel):
+    """A period given as its distance from the latest period of the data, in
+    periods at the frame's grain: on an annual frame 0 is the latest year and
+    -9 the year nine years before it, and on a quarterly frame -1 is the
+    quarter before the latest. It is the frame grammar's relative-period form
+    `{anchor: "latest", offset: n}`, which states no rule.
+
+    A request states one in place of a window bound or a `time_period`
+    threshold (`OpSpecRequest`). The analysis door lifts it into the op-spec's
+    `rolling` overlay (`as_rolling_ref`) and fills the literal year from the
+    tree's latest year, so the `OpSpec` an engine runs contains none.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    anchor: Literal["latest"]
+    offset: int = Field(
+        strict=True, ge=MIN_ROLLING_OFFSET, le=0, description=_RELATIVE_OFFSET_DESCRIPTION
+    )
+
+    def as_rolling_ref(self) -> RollingRef:
+        """The overlay entry that follows this year: its offset under `ANCHOR_RULE`."""
+        return RollingRef(anchor="latest", offset=self.offset, rule=ANCHOR_RULE)
+
+
+# A `RelativeYear` as a tool lists it: the model's schema without its titles, and a
+# description saying where it is taken, since a verb called alone (`calls.call_verb`)
+# refuses it.
+_RELATIVE_YEAR_SCHEMA = {
+    "type": "object",
+    "description": (
+        "A period relative to the latest period of the data. Only an analysis request "
+        "takes it, filling it from the latest period of the tree's data; a verb called "
+        "on its own refuses it, so state a calendar year there."
+    ),
+    "properties": {
+        "anchor": {"const": "latest", "type": "string"},
+        "offset": {
+            "type": "integer",
+            "minimum": MIN_ROLLING_OFFSET,
+            "maximum": 0,
+            "description": _RELATIVE_OFFSET_DESCRIPTION,
+        },
+    },
+    "required": ["anchor", "offset"],
+    "additionalProperties": False,
+}
+ListedRelativeYear = Annotated[RelativeYear, WithJsonSchema(_RELATIVE_YEAR_SCHEMA)]
+# A `RelativeYear` as a `growth` or `rank` window bound, which takes a year alone.
+_RELATIVE_WINDOW_YEAR_SCHEMA = {
+    **_RELATIVE_YEAR_SCHEMA,
+    "description": (
+        f"{_RELATIVE_YEAR_SCHEMA['description']} A growth or rank window takes annual bounds "
+        "only: over data whose latest period is a month or a quarter, such as 2024-06, the "
+        "filled bound is no calendar year and the step is refused."
+    ),
+}
+Year = Annotated[str, Field(pattern=r"^[0-9]{4}$")]
+# A window bound: a calendar year, or one relative to the latest year.
+WindowYear = Year | Annotated[RelativeYear, WithJsonSchema(_RELATIVE_WINDOW_YEAR_SCHEMA)]
+
+
 class RootPopulation(BaseModel):
-    """The series of one root dataset that count towards the latest period.
+    """The time series of one root dataset that count towards the latest period.
 
     `spec_id` names the dataset, with no `content_version`, so the value
-    holds on newer data. `bindings` narrows its series, each column to the
-    values kept; empty keeps every series. `levels` holds a place-type column,
+    stays valid on newer data. `bindings` narrows its time series, each column to the
+    values kept. Empty keeps every time series. `levels` limits a place-type column,
     such as `observationAbout_type`, to one level of place, such as `Country`,
-    as a `place_level` predicate does; it is written only when set.
+    as a `place_level` predicate does. It is written only when set.
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -187,20 +273,20 @@ class RootPopulation(BaseModel):
 
 
 class PairingPopulation(BaseModel):
-    """The series a keyed verb (`share_of` or `quotient_of` with
+    """The time series a keyed verb (`share_of` or `quotient_of` with
     `denominator_by`, `join` with `join_keys`) pairs key by key.
 
-    `pair` holds the populations of the verb's two sides, left then right,
+    `pair` lists the populations of the verb's two sides, left then right,
     each flat or pairing. `keys` maps each key column of the left side's frame
-    to the right side's column holding the same entities, as the verb's own
+    to the right side's column containing the same entities, as the verb's
     arguments state them (`dfo_analysis_engine.rolling.anchor_populations`).
     """
 
     model_config = ConfigDict(extra="forbid")
 
     # The advertised schema gives a side's populations as plain objects, since a
-    # recursive schema keeps every tool schema that holds a population from
-    # being inlined. The compiler writes the value, and validation holds its shape.
+    # recursive schema keeps every tool schema that has a population from
+    # being inlined. The compiler writes the value, and validation has its shape.
     pair: Annotated[
         tuple[Populations, Populations],
         WithJsonSchema(
@@ -251,7 +337,7 @@ def _canonical_populations(populations: tuple[Population, ...]) -> tuple[Populat
 # each root dataset of the recipe a rolling call belongs to, and one
 # `PairingPopulation` for each keyed verb whose two sides both count. The
 # caller builds it, since a call on one branch of a recipe cannot see the other
-# roots, and every rolling call of one recipe carries the same value.
+# roots, and every rolling call of one recipe includes the same value.
 # `_canonical_populations` gives it one spelling, so the same populations hash
 # the same however they were listed.
 Populations = Annotated[
@@ -263,7 +349,7 @@ PairingPopulation.model_rebuild()
 class WindowRolling(BaseModel):
     """Which bounds of a `growth` or `rank` window are rolling.
 
-    `window_start` and `window_end` each hold the `RollingRef` governing the
+    `window_start` and `window_end` each contain the `RollingRef` governing the
     op-spec's literal of the same name, and at least one is set. `population`
     lists the populations the latest period is taken over.
     """
@@ -283,7 +369,7 @@ class WindowRolling(BaseModel):
 
 class FilterRolling(BaseModel):
     """The populations the latest period is taken over, for a `filter` whose
-    predicates hold a rolling threshold."""
+    predicates contain a rolling threshold."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -298,7 +384,10 @@ def _implied_anchor(literal: str, ref: RollingRef) -> str:
 
 
 def _check_window_rolling(
-    rolling: WindowRolling | None, *, window_start: str | None, window_end: str | None
+    rolling: WindowRolling | None,
+    *,
+    window_start: str | RelativeYear | None,
+    window_end: str | RelativeYear | None,
 ) -> None:
     """Refuse an overlay on a bound the op-spec does not state, and two rolling
     bounds whose literals are not the same latest period at their offsets:
@@ -314,7 +403,9 @@ def _check_window_rolling(
             continue
         if literal is None:
             raise ValueError(f"rolling.{name} is set, but {name} is not")
-        anchors.add(_implied_anchor(literal, ref))
+        check_relative_bound(name, literal, ref)
+        if isinstance(literal, str):
+            anchors.add(_implied_anchor(literal, ref))
     if len(anchors) > 1:
         raise ValueError(
             "window_start and window_end disagree with their rolling offsets: "
@@ -322,19 +413,45 @@ def _check_window_rolling(
         )
 
 
-class OrderedThresholdPredicate(BaseModel):
+def check_relative_bound(name: str, literal: object, ref: RollingRef | None) -> None:
+    """Refuse a window bound `name` that is a `RelativeYear` and is also governed by
+    the rolling overlay's `ref`: a relative bound follows the latest year by itself.
+
+    Raises:
+        ParameterInvalid: at `rolling.<name>`, when `literal` is relative and `ref`
+            is set.
+    """
+    if ref is not None and isinstance(literal, RelativeYear):
+        raise ParameterInvalid(
+            f"rolling.{name}", ValueError(f"must be unset, since {name} is relative")
+        )
+
+
+def _window_order(start: str | RelativeYear | None, end: str | RelativeYear | None) -> int | None:
+    """How many periods `end` lies after `start`: years between two calendar
+    years, and periods at the frame's grain between two relative bounds. `None`
+    when that is unknown here: a bound is unset, or one is a year and the other
+    relative."""
+    if isinstance(start, RelativeYear) and isinstance(end, RelativeYear):
+        return end.offset - start.offset
+    if isinstance(start, str) and isinstance(end, str):
+        return int(end) - int(start)
+    return None
+
+
+class _OrderedThreshold[V: float | str | RelativeYear](BaseModel):
     """`column <op> value` over an ordered column: `value >= 1_000_000`, or
     `time_period >= "2015"`, comparing the period string lexically against
-    `time_period`'s own zero-padded `YYYY`/`YYYY-MM`/`YYYY-MM-DD` forms,
+    `time_period`'s zero-padded `YYYY`/`YYYY-MM`/`YYYY-MM-DD` forms,
     which sort in true chronological order at every grain. A coarser period
-    compares at its own start, not its own span, so a `"2015"` row satisfies
+    compares at its start, not its span, so a `"2015"` row satisfies
     `gt "2014"` but fails `gte "2015-06"`.
 
     `value` is a number against the numeric `value` column, or a string
     against `time_period` or any other column. A string against
     `time_period` must be a well-formed period string, checked here ahead
-    of the engine; a string against any other column passes op-spec
-    validation unchecked and reaches the engine's own type check instead.
+    of the engine. A string against any other column passes op-spec
+    validation unchecked and reaches the engine's type check instead.
 
     `rolling` marks a `time_period` threshold as following the latest period:
     `value` stays the literal period the comparison runs on. It sits on the
@@ -347,15 +464,32 @@ class OrderedThresholdPredicate(BaseModel):
     kind: Literal["ordered_threshold"] = "ordered_threshold"
     column: str = Field(min_length=1, max_length=_MAX_COLUMN_NAME_CHARS)
     op: Literal["gt", "gte", "lt", "lte", "eq", "ne"]
-    value: float | Annotated[str, Field(max_length=_MAX_ORDERED_THRESHOLD_STRING_CHARS)]
-    rolling: Annotated[RollingRef | None, HASHED_WHEN_SET] = None
+    value: V
+    rolling: Annotated[
+        RollingRef | None,
+        HASHED_WHEN_SET,
+        Field(
+            description=(
+                "Marks a time_period threshold as following the latest period of the data, "
+                "{anchor: 'latest', offset: 0, rule: 'half1'}, with offset counting whole "
+                "periods back: value stays the literal period the comparison runs on."
+            )
+        ),
+    ] = None
 
     @model_validator(mode="after")
-    def _validate_value(self) -> OrderedThresholdPredicate:
+    def _validate_value(self) -> Self:
         """A numeric operand must be finite. A string operand against
-        `time_period` must be a well-formed period string; a string operand
-        against any other column passes through unchecked here."""
-        if isinstance(self.value, str):
+        `time_period` must be a well-formed period string. A string operand
+        against any other column passes through unchecked here. A relative
+        year is a `time_period` threshold's value, which follows the latest
+        period with no `rolling` beside it."""
+        if isinstance(self.value, RelativeYear):
+            if self.column != TIME_PERIOD_COLUMN:
+                raise ValueError(f"a relative year is a {TIME_PERIOD_COLUMN} threshold's value")
+            if self.rolling is not None:
+                raise ValueError("a relative year already follows the latest period")
+        elif isinstance(self.value, str):
             if self.column == TIME_PERIOD_COLUMN:
                 validate_time_period(self.value)
         elif not math.isfinite(self.value):
@@ -363,7 +497,7 @@ class OrderedThresholdPredicate(BaseModel):
         return self
 
     @model_validator(mode="after")
-    def _rolling_governs_a_period(self) -> OrderedThresholdPredicate:
+    def _rolling_governs_a_period(self) -> Self:
         self.implied_anchor()
         return self
 
@@ -386,6 +520,19 @@ class OrderedThresholdPredicate(BaseModel):
         return _implied_anchor(self.value, self.rolling)
 
 
+_ThresholdValue = float | Annotated[str, Field(max_length=_MAX_ORDERED_THRESHOLD_STRING_CHARS)]
+
+
+class OrderedThresholdPredicate(_OrderedThreshold[_ThresholdValue]):
+    """An ordered threshold an engine runs, over a literal `value`."""
+
+
+class OrderedThresholdPredicateRequest(_OrderedThreshold[_ThresholdValue | ListedRelativeYear]):
+    """An `OrderedThresholdPredicate` as a request states it, whose `value` may
+    instead be a `RelativeYear`: a `time_period` threshold the analysis door
+    fills."""
+
+
 class CategoryMatchPredicate(BaseModel):
     """`column in values`, over a closed, caller-supplied set of category values."""
 
@@ -405,7 +552,7 @@ class CategoryMatchPredicate(BaseModel):
         `category_match` verbatim against already-NFC cells, and
         `dfo_analysis_engine.identity` separately NFC-normalises this same field
         before hashing -- normalising here, at construction, is the one
-        place that feeds both, so an NFD- and an NFC-spelled predicate carry
+        place that feeds both, so an NFD- and an NFC-spelled predicate include
         identical values into each.
         """
         return tuple(unicodedata.normalize("NFC", value) for value in values)
@@ -415,11 +562,11 @@ class PlaceLevelPredicate(BaseModel):
     """`column`, a place's type enrichment, names a place at `level`.
 
     Reads a `{role}_type` column such as the `observationAbout_type` column a
-    `get_data(place_types=true)` frame carries (`Country`,
+    `get_data(place_types=true)` frame has (`Country`,
     `AdministrativeArea1,State`), by `dfo_analysis_engine.place_type.levels_of`: a place sits
-    at each of its types, except that one carrying a Eurostat NUTS type is not
+    at each of its types, except that one with a Eurostat NUTS type is not
     at `Country`. `level="Country"` keeps every country and territory and
-    leaves out Åland (`nuts/FI2`), whose figures Finland's include.
+    leaves out Åland (`nuts/FI2`), whose numbers Finland's include.
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -433,10 +580,15 @@ class PlaceLevelPredicate(BaseModel):
 # The closed predicate vocabulary: a row-value predicate is one of these
 # shapes, discriminated on `kind`, and nothing else. Scope-narrowing
 # predicates (roles, windows, facet bindings) are out of this grammar
-# entirely. They are Datasets-door input, and a verb's own parameters
+# They are Datasets-door input, and a verb's parameters
 # cannot express them (see `FilterOpSpec`'s docstring).
 Predicate = Annotated[
     OrderedThresholdPredicate | CategoryMatchPredicate | PlaceLevelPredicate,
+    Field(discriminator="kind"),
+]
+# A predicate as a request states it, whose threshold may contain a relative year.
+PredicateRequest = Annotated[
+    OrderedThresholdPredicateRequest | CategoryMatchPredicate | PlaceLevelPredicate,
     Field(discriminator="kind"),
 ]
 
@@ -459,7 +611,7 @@ class ConvertedUnit(TypedDict):
 
 # A composed pin as a tool's input schema advertises it. A caller copies one
 # from a `unit_heterogeneous` refusal and never writes one, so the schema
-# states where the object comes from and `_parse_pinned_unit` holds its shape.
+# states where the object comes from and `_parse_pinned_unit` has its shape.
 _ComposedUnitPin = Annotated[
     dict[str, object],
     WithJsonSchema(
@@ -474,9 +626,9 @@ _ComposedUnitPin = Annotated[
 def _parse_pinned_unit(value: object) -> UnitCell:
     """A unit pin as the engines compare it against a frame's `unit` cells:
     a unit ref stays a string, a converted-unit object becomes the
-    `UnitRequest` a converted cell holds, and a composed-unit object the
-    `ComposedUnit` a composed cell holds. `unit_cell_from_json` decides
-    which objects are units, the same check a frame's own cells pass, so a
+    `UnitRequest` a converted cell has, and a composed-unit object the
+    `ComposedUnit` a composed cell has. `unit_cell_from_json` decides
+    which objects are units, the same check a frame's cells pass, so a
     pin and a cell can never disagree on the shape."""
     if isinstance(value, (UnitRequest, ComposedUnitCell)):
         return value
@@ -516,7 +668,7 @@ PinnedUnit = Annotated[
 
 
 class _OpSpecBase(BaseModel):
-    """Fields every verb's op-spec carries."""
+    """Fields every verb's op-spec has."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -524,13 +676,13 @@ class _OpSpecBase(BaseModel):
 
 
 class AggregateOpSpec(_OpSpecBase):
-    """`aggregate`'s own reduction parameters.
+    """`aggregate`'s reduction parameters.
 
     `aggregation` is deliberately a plain, length-bounded `str` rather than a
     pydantic `Literal`. The closed vocabulary (`dfo_analysis_engine.engine.
     aggregate.AGGREGATIONS`) is enforced by the engine at runtime, so a
     caller naming an aggregation outside the closed set reaches the tool's
-    own `operation_uncovered` refusal, with the vocabulary listed in `fix`,
+    `operation_uncovered` refusal, with the vocabulary listed in `fix`,
     rather than a generic pydantic schema error indistinguishable from a
     malformed request.
 
@@ -559,7 +711,7 @@ _Column = Annotated[str, Field(min_length=1, max_length=_MAX_COLUMN_NAME_CHARS)]
 
 
 def _pairing_mapping(value: object) -> object:
-    """`on` as a mapping: a list names each column on both sides, so it is the
+    """`on` as a mapping: a list identifies each column on both sides, so it is the
     mapping of each column to itself, and both spellings hash alike."""
     if not isinstance(value, list | tuple):
         return value
@@ -583,7 +735,7 @@ class _SlicePairOpSpec(_OpSpecBase):
 
     Each side is a *slice*: `frame_ref` (the base class's
     field) plus `left_entity`, a `{role_column: value}` binding narrowing it
-    to one entity's own time series -- empty when `frame_ref` already names
+    to one entity's time series -- empty when `frame_ref` already names
     exactly one entity. `right_frame_ref` names the other side; left `None`,
     the other side is a *second slice of the same frame_ref* (`right_entity`
     then does the narrowing), which is what makes "two frame_refs" and "two
@@ -596,12 +748,12 @@ class _SlicePairOpSpec(_OpSpecBase):
 
     `on` pairs the two sides member by member
     (`dfo_analysis_engine.engine.paired`). It maps each member column of the
-    call's `data` side to the column of its `other` side holding the same
+    call's `data` side to the column of its `other` side containing the same
     entities, as `{"destination": "observationAbout"}`, or lists columns both
     sides name alike, which it stores as each column mapped to itself. `data`
     is `sum_of`'s `frame_ref` and `compare`'s `right_frame_ref` side, so a
     call gives `data` plus or minus `other`. Left empty, each side is one
-    series, and the op-spec hashes as it did before `on` existed.
+    time series, and the op-spec hashes as it did before `on` existed.
     """
 
     right_frame_ref: FrameRef | None = None
@@ -637,26 +789,55 @@ class SumOfOpSpec(_SlicePairOpSpec):
     verb: Literal[Verb.SUM_OF] = Verb.SUM_OF
 
 
-class GrowthOpSpec(_OpSpecBase):
-    """`growth`'s own endpoint policy parameters.
+class _GrowthOpSpec[W: str | RelativeYear](_OpSpecBase):
+    """The `growth` fields and rules `GrowthOpSpec` and `GrowthOpSpecRequest`
+    share. Each leaf types the window bounds (`W`)."""
+
+    verb: Literal[Verb.GROWTH] = Verb.GROWTH
+    window_start: W
+    window_end: W
+    entity_by: tuple[
+        Annotated[str, Field(min_length=1, max_length=_MAX_COLUMN_NAME_CHARS)], ...
+    ] = ()
+    unit: PinnedUnit | None = None
+    change: Literal["relative", "absolute"] = "relative"
+    rolling: Annotated[WindowRolling | None, HASHED_WHEN_SET] = None
+
+    @model_validator(mode="after")
+    def _window_is_ordered(self) -> Self:
+        order = _window_order(self.window_start, self.window_end)
+        if order is not None and order <= 0:
+            raise ValueError("window_end must be a later year than window_start")
+        return self
+
+    @model_validator(mode="after")
+    def _rolling_agrees_with_the_window(self) -> Self:
+        _check_window_rolling(
+            self.rolling, window_start=self.window_start, window_end=self.window_end
+        )
+        return self
+
+
+class GrowthOpSpec(_GrowthOpSpec[Year]):
+    """`growth`'s endpoint policy parameters.
 
     `window_start`/`window_end` are whole calendar years (`YYYY`) -- the
-    endpoint policy (`dfo_analysis_engine.engine.growth`'s own docstring) reads each
+    endpoint policy (`dfo_analysis_engine.engine.growth`'s docstring) reads each
     entity's rows in those two years and counts coverage over the integer
     calendar span between them, so both are pinned to that
     format at the schema layer rather than the general `time_period` grammar
     (which also allows `YYYY-MM`/`YYYY-MM-DD`).
 
-    `entity_by` names the role column(s) identifying each entity whose own
+    `entity_by` names the role column(s) identifying each entity whose
     growth rate is computed -- the same "grouping columns" shape
     `AggregateOpSpec.group_by` uses, empty meaning the whole frame is one
-    entity's own series.
+    entity's time series.
 
     `change` picks the arithmetic: `relative` (the default) computes
     `(value_end - value_start) / value_start`, undefined -- and refused --
     over a zero or sign-crossing base; `absolute` computes
     `value_end - value_start` directly, defined over any base including
-    zero or a sign crossing (`dfo_analysis_engine.engine.growth`'s own docstring).
+    zero or a sign crossing (`dfo_analysis_engine.engine.growth`'s docstring).
     A `Literal` rather than `AggregateOpSpec.aggregation`'s open,
     engine-enforced `str`: the vocabulary is fixed at two members forever,
     so there is no retry-friendlier engine refusal being traded away by
@@ -666,51 +847,81 @@ class GrowthOpSpec(_OpSpecBase):
     (`WindowRolling`). The years stay literal and keep the ordering rule.
     """
 
-    verb: Literal[Verb.GROWTH] = Verb.GROWTH
-    window_start: str = Field(pattern=r"^[0-9]{4}$")
-    window_end: str = Field(pattern=r"^[0-9]{4}$")
-    entity_by: tuple[
-        Annotated[str, Field(min_length=1, max_length=_MAX_COLUMN_NAME_CHARS)], ...
-    ] = ()
+
+class GrowthOpSpecRequest(_GrowthOpSpec[WindowYear]):
+    """A `GrowthOpSpec` as a request states it. A bound may instead be a
+    `RelativeYear`, which the analysis door fills; two relative bounds keep the
+    ordering rule by their offsets. The window takes annual bounds only: a
+    relative bound filled from data whose latest period is a month or a
+    quarter, such as `2024-06`, is no `YYYY` year and is refused.
+    """
+
+
+class _RankOpSpec[W: str | RelativeYear](_OpSpecBase):
+    """The `rank` fields and rules `RankOpSpec` and `RankOpSpecRequest` share.
+    Each leaf types the window bounds (`W`)."""
+
+    verb: Literal[Verb.RANK] = Verb.RANK
+    rank_by: tuple[Annotated[str, Field(min_length=1, max_length=_MAX_COLUMN_NAME_CHARS)], ...] = (
+        Field(min_length=1)
+    )
+    aggregation: str | None = Field(default=None, max_length=_MAX_AGGREGATION_NAME_CHARS)
+    window_start: W | None = None
+    window_end: W | None = None
     unit: PinnedUnit | None = None
-    change: Literal["relative", "absolute"] = "relative"
+    ascending: bool = False
+    per_period: bool = False
+    limit: Annotated[int | None, HASHED_WHEN_SET] = Field(default=None, ge=1, le=MAX_RANK_LIMIT)
     rolling: Annotated[WindowRolling | None, HASHED_WHEN_SET] = None
+    partition_by: Annotated[
+        tuple[Annotated[str, Field(min_length=1, max_length=_MAX_COLUMN_NAME_CHARS)], ...],
+        HASHED_WHEN_SET,
+    ] = ()
+    allow_sparse_breakdowns: Annotated[bool, HASHED_WHEN_SET] = False
 
     @model_validator(mode="after")
-    def _window_is_ordered(self) -> GrowthOpSpec:
-        if int(self.window_end) <= int(self.window_start):
-            raise ValueError("window_end must be a later year than window_start")
+    def _partition_is_apart_from_the_ranked(self) -> Self:
+        if shared := sorted(set(self.partition_by) & set(self.rank_by)):
+            raise ValueError(f"partition_by names columns rank_by names too: {shared}")
         return self
 
     @model_validator(mode="after")
-    def _rolling_agrees_with_the_window(self) -> GrowthOpSpec:
+    def _window_bounds_are_paired(self) -> Self:
+        if (self.window_start is None) != (self.window_end is None):
+            raise ValueError("window_start and window_end must both be set, or both be None")
+        order = _window_order(self.window_start, self.window_end)
+        if order is not None and order < 0:
+            raise ValueError("window_end must not be earlier than window_start")
+        return self
+
+    @model_validator(mode="after")
+    def _rolling_agrees_with_the_window(self) -> Self:
         _check_window_rolling(
             self.rolling, window_start=self.window_start, window_end=self.window_end
         )
         return self
 
 
-class RankOpSpec(_OpSpecBase):
-    """`rank`'s own coverage-floor parameters.
+class RankOpSpec(_RankOpSpec[Year]):
+    """`rank`'s coverage-floor parameters.
 
     `rank_by` names the role column(s) identifying each ranked entity --
     required and non-empty, since ranking with no entity-identifying column
     would rank a single, undifferentiated row. `aggregation`, left `None`,
-    ranks each entity's own single already-present value directly; set to
+    ranks each entity's single already-present value directly. Set to
     one of `dfo_analysis_engine.engine.aggregate.AGGREGATIONS`, it reduces each
     entity's rows first (optionally windowed by `window_start`/`window_end`,
-    which -- like `GrowthOpSpec`'s own fields -- must both be set or both be
+    which -- like `GrowthOpSpec`'s fields -- must both be set or both be
     `None`) via the aggregate engine before ranking the reduced values.
 
     `per_period`, left `False` (the default), collapses the window into one
     ranking, one row per entity. Set to
-    `True`, the window's periods stay apart: each period is ranked on its
-    own, and the output carries one row per entity per period whose own
+    `True`, the window's periods stay apart: each period is ranked separately, and the output has one row per entity per period whose
     `value` is that entity's rank *position* in that period, not the
     measured value the collapsing mode emits (`dfo_analysis_engine.engine.rank`'s
-    own module docstring). `aggregation` still means "reduce to one value
+    module docstring). `aggregation` still means "reduce to one value
     before ranking", now per (entity, period) cell rather than per entity,
-    needed only when a cell carries more than one row.
+    needed only when a cell contains more than one row.
 
     `limit`, left `None`, keeps every ranked entity. Set, it keeps every
     entity whose rank number is at most `limit`, within each period under
@@ -724,60 +935,23 @@ class RankOpSpec(_OpSpecBase):
     `partition_by`, left empty, ranks every entity in one ranking. Set, it
     names the role columns of each partition. The entities sharing a
     partition's values are ranked among themselves, and `limit` keeps the
-    top of each partition ("the top 6 donors per recipient"). It names no
+    top of each partition ("the top 6 providers per recipient"). It names no
     column `rank_by` names.
 
     `allow_sparse_breakdowns` is `AggregateOpSpec`'s, over the grid of
     `partition_by` and `rank_by`.
     """
 
-    verb: Literal[Verb.RANK] = Verb.RANK
-    rank_by: tuple[Annotated[str, Field(min_length=1, max_length=_MAX_COLUMN_NAME_CHARS)], ...] = (
-        Field(min_length=1)
-    )
-    aggregation: str | None = Field(default=None, max_length=_MAX_AGGREGATION_NAME_CHARS)
-    window_start: str | None = Field(default=None, pattern=r"^[0-9]{4}$")
-    window_end: str | None = Field(default=None, pattern=r"^[0-9]{4}$")
-    unit: PinnedUnit | None = None
-    ascending: bool = False
-    per_period: bool = False
-    limit: Annotated[int | None, HASHED_WHEN_SET] = Field(default=None, ge=1, le=MAX_RANK_LIMIT)
-    rolling: Annotated[WindowRolling | None, HASHED_WHEN_SET] = None
-    partition_by: Annotated[
-        tuple[Annotated[str, Field(min_length=1, max_length=_MAX_COLUMN_NAME_CHARS)], ...],
-        HASHED_WHEN_SET,
-    ] = ()
-    allow_sparse_breakdowns: Annotated[bool, HASHED_WHEN_SET] = False
 
-    @model_validator(mode="after")
-    def _partition_is_apart_from_the_ranked(self) -> RankOpSpec:
-        if shared := sorted(set(self.partition_by) & set(self.rank_by)):
-            raise ValueError(f"partition_by names columns rank_by names too: {shared}")
-        return self
-
-    @model_validator(mode="after")
-    def _window_bounds_are_paired(self) -> RankOpSpec:
-        if (self.window_start is None) != (self.window_end is None):
-            raise ValueError("window_start and window_end must both be set, or both be None")
-        if (
-            self.window_start is not None
-            and self.window_end is not None
-            and int(self.window_end) < int(self.window_start)
-        ):
-            raise ValueError("window_end must not be earlier than window_start")
-        return self
-
-    @model_validator(mode="after")
-    def _rolling_agrees_with_the_window(self) -> RankOpSpec:
-        _check_window_rolling(
-            self.rolling, window_start=self.window_start, window_end=self.window_end
-        )
-        return self
+class RankOpSpecRequest(_RankOpSpec[WindowYear]):
+    """A `RankOpSpec` as a request states it. A bound may instead be a
+    `RelativeYear`, as on `GrowthOpSpecRequest`, and the window takes annual
+    bounds only, as there."""
 
 
 class _TwoSidedOpSpec(_OpSpecBase):
     """The numerator/denominator parameters `share_of` and `quotient_of`
-    share: two slices, each narrowed and unit-pinned on its own, and the
+    share: two slices, each narrowed and unit-pinned separately, and the
     columns that key the result. `ShareOfOpSpec`'s docstring describes each
     field.
     """
@@ -817,38 +991,38 @@ class _TwoSidedOpSpec(_OpSpecBase):
 
 
 class ShareOfOpSpec(_TwoSidedOpSpec):
-    """`share_of`'s own numerator/denominator parameters.
+    """`share_of`'s numerator/denominator parameters.
 
     Mirrors `CompareOpSpec`'s two-side shape exactly, renamed left/right to
     numerator/denominator: `frame_ref` (the base class's field) is the
-    numerator's own slice, `denominator_frame_ref` left `None` means "the
+    numerator's slice, `denominator_frame_ref` left `None` means "the
     other side is a second slice of the same frame_ref" (the same "two
     frame_refs, or two slices of one frame" unification `CompareOpSpec`'s
-    own docstring explains). `numerator_entity`/`denominator_entity` narrow
+    docstring explains). `numerator_entity`/`denominator_entity` narrow
     each side; empty binds nothing, and -- unlike `compare`'s ambiguous-
     slice refusal -- more than one row per period on a side is not an
-    error here, it is summed (`dfo_analysis_engine.engine.share_of`'s own
+    error here, it is summed (`dfo_analysis_engine.engine.share_of`'s
     docstring: `sums.summed_total` totals any summed side).
 
     `numerator_unit`/`denominator_unit` pin each side's unit independently,
     the same disambiguation-retry shape `CompareOpSpec.left_unit`/
     `right_unit` use.
 
-    `numerator_by` names role column(s), on the numerator's own frame, to
+    `numerator_by` names role column(s), on the numerator's frame, to
     key the output by -- one row per (key, period) instead of one row per
     period. `denominator_by` pairs each `numerator_by` column with the
-    denominator's own column carrying that same role, **by name, never by
+    denominator's column with that same role, **by name, never by
     position**: `dfo_analysis_engine.identity._normalise_parameters` and
     `calls.canonical_columns` both sort every
     array-shaped field, so two independently sorted column lists would
-    silently pair the wrong columns whenever the two sides' own
+    silently pair the wrong columns whenever the two sides'
     alphabetical orders disagree. `denominator_by` is a JSON
     object precisely so JCS sorts its *members*, not the pairing itself --
-    the same reason `numerator_entity`/`denominator_entity` need no
-    canonicalisation of their own beyond key order (see
+    the same reason `numerator_entity`/`denominator_entity` do not need
+    canonicalisation beyond key order (see
     `calls.call_verb`, which sorts a binding's keys).
     `denominator_by` left empty means a pooled denominator, the total every
-    numerator key divides by; when non-empty it must name every
+    numerator key divides by. When non-empty it must name every
     `numerator_by` column -- a partial mapping is refused at the engine
     (`ShareOfKeyUnknownError`), not here.
     """
@@ -881,9 +1055,9 @@ class QuotientOfOpSpec(_TwoSidedOpSpec):
 
 
 class JoinOpSpec(_OpSpecBase):
-    """`join`'s own key parameters.
+    """`join`'s key parameters.
 
-    Unlike `compare`/`share_of`, `join` always needs two genuinely distinct
+    Unlike `compare`/`share_of`, `join` always needs two distinct
     frames -- there is no "two slices of one frame_ref" reading of joining a
     frame with itself, so `right_frame_ref` (the frame joined against
     `frame_ref`, the left side) is required rather than defaulting to
@@ -891,19 +1065,19 @@ class JoinOpSpec(_OpSpecBase):
 
     `join_keys` names the role columns to match rows on, beyond the
     `time_period` every join also matches on implicitly
-    (`dfo_analysis_engine.engine.join`'s own docstring). Left empty (the default),
-    the engine auto-detects the role columns both frames declare in common;
-    a non-empty tuple pins the key list explicitly instead of relying on
+    (`dfo_analysis_engine.engine.join`'s docstring). Left empty (the default),
+    the engine auto-detects the role columns both frames declare in common.
+    A non-empty tuple pins the key list explicitly instead of relying on
     that auto-detection. The key list stays minimal and closed: no facet
     or unit column may be named here, only a role column present on both
     sides, or, under `right_keys`, a left column and its right counterpart.
 
-    `right_keys` pairs each `join_keys` column with the right frame's own
-    column holding the same entities, by name, as `denominator_by` does for
+    `right_keys` pairs each `join_keys` column with the right frame's
+    column containing the same entities, by name, as `denominator_by` does for
     `numerator_by`: `{"observationAbout": "destination"}` matches a WHO
-    series' Kenya with a CRS series' Kenya by value, and the output's key
+    time series' Kenya with a CRS time series' Kenya by value, and the output's key
     column takes the left name. Left empty, each `join_keys` column keys
-    both sides under its own name. When non-empty it names every
+    both sides under that name. When non-empty it names every
     `join_keys` column and nothing else. A partial mapping pairs the columns
     it leaves out with nothing, so it is refused here.
 
@@ -944,35 +1118,24 @@ class JoinOpSpec(_OpSpecBase):
         return self
 
 
-class FilterOpSpec(_OpSpecBase):
-    """Row-value predicates only.
-
-    `filter` operates on a frame the materialisation library has already
-    narrowed by entity, window, and facet scope. Narrowing that scope is
-    Datasets-door input that this verb's parameters cannot express. This
-    schema enforces that boundary structurally. `predicates` accepts only the
-    closed `Predicate` vocabulary, so a role, a window, or a facet binding has
-    no field to occupy even if a caller tried to supply one.
-
-    A rolling threshold carries its own `RollingRef`. `rolling` holds the
-    populations the latest period is taken over (`FilterRolling`), and is set
-    exactly when a threshold is rolling. Every rolling threshold of one filter
-    stands for the same latest period.
-    """
+class _FilterOpSpec[P: BaseModel](_OpSpecBase):
+    """The `filter` fields and rules `FilterOpSpec` and `FilterOpSpecRequest`
+    share. Each leaf types the predicates (`P`)."""
 
     verb: Literal[Verb.FILTER] = Verb.FILTER
-    predicates: tuple[Predicate, ...] = ()
+    predicates: tuple[P, ...] = ()
     rolling: Annotated[FilterRolling | None, HASHED_WHEN_SET] = None
 
     @model_validator(mode="after")
-    def _rolling_thresholds_share_one_anchor(self) -> FilterOpSpec:
+    def _rolling_thresholds_share_one_anchor(self) -> Self:
+        thresholds = [
+            predicate for predicate in self.predicates if isinstance(predicate, _OrderedThreshold)
+        ]
         anchors = {
-            anchor
-            for predicate in self.predicates
-            if isinstance(predicate, OrderedThresholdPredicate)
-            and (anchor := predicate.implied_anchor()) is not None
+            anchor for threshold in thresholds if (anchor := threshold.implied_anchor()) is not None
         }
-        if self.rolling is not None and not anchors:
+        relative = any(isinstance(threshold.value, RelativeYear) for threshold in thresholds)
+        if self.rolling is not None and not anchors and not relative:
             raise ValueError("rolling is set, but no predicate is rolling")
         if self.rolling is None and anchors:
             raise ValueError("a predicate is rolling, but rolling states no population")
@@ -982,6 +1145,29 @@ class FilterOpSpec(_OpSpecBase):
                 f"they imply the latest periods {sorted(anchors)}"
             )
         return self
+
+
+class FilterOpSpec(_FilterOpSpec[Predicate]):
+    """Row-value predicates only.
+
+    `filter` operates on a frame the materialisation library has already
+    narrowed by entity, window, and facet scope. Narrowing that scope is
+    Datasets-door input that this verb's parameters cannot express. This
+    schema enforces that boundary structurally. `predicates` accepts only the
+    closed `Predicate` vocabulary, so a role, a window, or a facet binding has
+    no field to occupy even if a caller tried to supply one.
+
+    A rolling threshold has its `RollingRef`. `rolling` lists the
+    populations the latest period is taken over (`FilterRolling`), and is set
+    exactly when a threshold is rolling. Every rolling threshold of one filter
+    stands for the same latest period.
+    """
+
+
+class FilterOpSpecRequest(_FilterOpSpec[PredicateRequest]):
+    """A `FilterOpSpec` as a request states it. A threshold may contain a
+    `RelativeYear` (`OrderedThresholdPredicateRequest`), which follows the
+    latest period too, so `rolling` may stand beside one."""
 
 
 class _AnchorKeyUse(BaseModel):
@@ -1004,7 +1190,7 @@ def with_anchor_key[T: GrowthOpSpec | RankOpSpec | FilterOpSpec](
 ) -> T:
     """`op_spec`, once `anchor_key` is checked against it.
 
-    An anchor key names the stored record of the latest period a rolling
+    An anchor key identifies the stored record of the latest period a rolling
     call's literals were written from. It is a handle beside the op-spec, so
     two calls that differ only in their key share one `ops_` id.
 
@@ -1033,3 +1219,41 @@ OpSpec = Annotated[
 # unrecognised `verb` (outside the closed `Literal` set on every branch) the
 # same way it refuses any other schema violation.
 OpSpecAdapter: TypeAdapter[OpSpec] = TypeAdapter(OpSpec)
+
+# An op-spec as a request states it: `OpSpec`, with a window bound or a `time_period`
+# threshold that may be a `RelativeYear` the analysis door fills. An engine runs only
+# an `OpSpec`.
+OpSpecRequestVariant = (
+    AggregateOpSpec
+    | CompareOpSpec
+    | GrowthOpSpecRequest
+    | RankOpSpecRequest
+    | ShareOfOpSpec
+    | JoinOpSpec
+    | FilterOpSpecRequest
+    | SumOfOpSpec
+    | QuotientOfOpSpec
+)
+OpSpecRequest = Annotated[OpSpecRequestVariant, Field(discriminator="verb")]
+OpSpecRequestAdapter: TypeAdapter[OpSpecRequest] = TypeAdapter(OpSpecRequest)
+
+# The parameters each verb's op-spec declares, by verb.
+DECLARED_PARAMETERS: Mapping[str, frozenset[str]] = MappingProxyType(
+    {
+        str(model.model_fields["verb"].default): frozenset(model.model_fields)
+        for model in get_args(get_args(OpSpec)[0])
+    }
+)
+# The parameters that give a window bound, a period a rolling overlay can govern.
+WINDOW_BOUNDS = ("window_start", "window_end")
+
+
+def latest_fills(verb: object) -> frozenset[str]:
+    """The literals a rolling reference may govern on `verb`'s op-spec, each of which a
+    `latest` run writes and a stored recipe may therefore leave out: each window bound
+    (`WINDOW_BOUNDS`) the op-spec declares, kept in its parameters, and `value`, kept in
+    an ordered threshold, when it declares `predicates`. A `verb` no op-spec names
+    declares none."""
+    declared = DECLARED_PARAMETERS.get(str(verb), frozenset())
+    bounds = declared.intersection(WINDOW_BOUNDS)
+    return (bounds | {"value"}) if "predicates" in declared else bounds

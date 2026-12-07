@@ -35,6 +35,7 @@ from search.models import (
     StatVar,
     TimeWindow,
     Warning,
+    YearsWithData,
 )
 from tests.engine._conjoin_fixtures import _region
 from tests.engine.test_conjoin_measure_merge import _RECIPIENT_PROP, _gr, _recipient_only_shape
@@ -700,6 +701,61 @@ def test_a_merged_answer_states_the_union_of_its_members_runs_under_their_opt_in
     window = merged.spec.definition.identity.requested_window
     assert (window.kind, window.include) == ("range", include)
     assert merged.spec.resolved.coverage.held_back == held
+
+
+def _with_years(region: RegionResult, years: YearsWithData | None) -> RegionResult:
+    (spec,) = region.specs
+    resolved = spec.resolved.model_copy(update={"years_with_data": years})
+    return dataclasses.replace(region, specs=(spec.model_copy(update={"resolved": resolved}),))
+
+
+@pytest.mark.parametrize(
+    ("first", "second", "stated"),
+    [
+        pytest.param(
+            YearsWithData(start_year=2000, end_year=2005, gap_years=[2003]),
+            YearsWithData(start_year=2004, end_year=2010, gap_years=[2007]),
+            YearsWithData(start_year=2000, end_year=2010, gap_years=[2003, 2007]),
+            id="gaps-recomputed-over-the-union",
+        ),
+        pytest.param(
+            YearsWithData(start_year=2000, end_year=2005, gap_years=[2003]),
+            YearsWithData(start_year=2002, end_year=2004),
+            YearsWithData(start_year=2000, end_year=2005),
+            id="a-member-fills-the-others-gap",
+        ),
+        pytest.param(
+            YearsWithData(start_year=2000, end_year=2005, gap_years=[2003]),
+            YearsWithData(start_year=2002, end_year=2010, gaps_known=False),
+            YearsWithData(start_year=2000, end_year=2010, gaps_known=False),
+            id="an-unknown-member-makes-the-union-unknown",
+        ),
+        pytest.param(
+            YearsWithData(start_year=2000, end_year=2005),
+            None,
+            None,
+            id="a-member-states-none",
+        ),
+    ],
+)
+def test_a_merged_answer_with_no_merged_plan_states_the_union_of_its_members_years(
+    first: YearsWithData, second: YearsWithData | None, stated: YearsWithData | None
+) -> None:
+    """With no preview reads the merge rebuilds no plan, so it states the years its members
+    hold: their union with the gaps recomputed, and none where a member states none."""
+    (merged,), residual = collapse_same_shape(
+        [
+            _with_years(
+                _windowed_region("country/KEN", include=None, held=[], earliest_index=0), first
+            ),
+            _with_years(
+                _windowed_region("country/UGA", include=None, held=[], earliest_index=1), second
+            ),
+        ]
+    )
+
+    assert residual == []
+    assert merged.spec.resolved.years_with_data == stated
 
 
 @pytest.mark.parametrize(

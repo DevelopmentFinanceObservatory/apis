@@ -25,7 +25,7 @@ from materialise.roles import RoleAxis
 from origin_catalogue import CatalogueSnapshot, bound_catalogue, current_catalogue
 from origin_catalogue.artifact import load_catalogue
 from scripts.stage_origin_catalogue_fixture import stage_fixture
-from search.engine import config, studio_router
+from search.engine import config, source_scan, studio_router
 from search.engine.binders import GeminiBinder
 from search.engine.clients.graph import DetectedSV, Detection, settled_un
 from search.engine.clients.llm import FixedAgreement
@@ -2357,6 +2357,96 @@ def test_find_organisations_reads_the_pack_names_no_source_or_entity_holds(
         requests=_requests(query),
     )
     assert [(mention.text, mention.targets) for mention in mentions] == found
+
+
+@pytest.mark.parametrize(
+    ("query", "variables", "entity_spans", "requests", "found"),
+    [
+        # The lender a requested parent's name opens still reads.
+        (
+            "World Bank IDA concessional flows to Kenya",
+            ["IDA concessional flows"],
+            ["Kenya"],
+            [_ask("World Bank", _org("World Bank"))],
+            [("IDA", (0,))],
+        ),
+        # The parent's name before an entity qualifies it and names no second organisation.
+        ("World Bank IDA loans to Kenya", ["loans"], ["IDA", "Kenya"], [], []),
+        # A run overlapping both an entity and a requested source is passed over whole.
+        # The entity is checked first, so the lender after the source is not reported.
+        (
+            "World Bank IDA loans to Kenya",
+            ["loans"],
+            ["IDA", "Kenya"],
+            [_ask("World Bank", _org("World Bank"))],
+            [],
+        ),
+        # A run overlapping an entity is passed over whole, the names inside it with it.
+        (
+            "Black Sea Trade and Development Bank loans to Kenya",
+            ["loans"],
+            ["Black Sea", "Kenya"],
+            [],
+            [],
+        ),
+    ],
+)
+def test_find_organisations_reads_on_only_after_a_taken_span(
+    dictionary: SourceDictionary,
+    query: str,
+    variables: list[str],
+    entity_spans: list[str],
+    requests: list[SourceRequest],
+    found: list[tuple[str, tuple[int, ...]]],
+):
+    """Where the pack's longest name at a word overlaps a requested source, a shorter name
+    is one only where it starts after that source. Where it overlaps an entity, no name
+    inside it is one."""
+    mentions = find_organisations(
+        query,
+        dictionary=dictionary,
+        entity_spans=entity_spans,
+        measures=variables,
+        index=get_index(),
+        requests=requests,
+    )
+    assert [(mention.text, mention.targets) for mention in mentions] == found
+
+
+@pytest.mark.parametrize(
+    ("query", "found"),
+    [
+        # The stored name running into the requested World Bank yields to the shorter one
+        # ending before it.
+        ("Gates Foundation World Bank grants to Kenya", ["Gates Foundation"]),
+        # With no shorter name before the source the scan moves past the source.
+        ("Gates World Bank grants to Kenya", []),
+    ],
+)
+def test_find_organisations_tries_shorter_names_before_a_requested_source(
+    dictionary: SourceDictionary,
+    monkeypatch: pytest.MonkeyPatch,
+    query: str,
+    found: list[str],
+):
+    """The pack here also stores "Gates Foundation World Bank", "Gates World Bank" and
+    "Gates Foundation", so the longest name at "Gates" overlaps the requested World Bank."""
+    stored = {"gates foundation world bank", "gates world bank", "gates foundation"}
+    named = source_scan.is_organisation_name
+    monkeypatch.setattr(
+        source_scan,
+        "is_organisation_name",
+        lambda text: text.casefold() in stored or named(text),
+    )
+    mentions = find_organisations(
+        query,
+        dictionary=dictionary,
+        entity_spans=["Kenya"],
+        measures=["grants"],
+        index=get_index(),
+        requests=[_ask("World Bank", _org("World Bank"))],
+    )
+    assert [mention.text for mention in mentions] == found
 
 
 def _prep(query: str, extraction: Extraction, catalogue: CatalogueSnapshot) -> Any:

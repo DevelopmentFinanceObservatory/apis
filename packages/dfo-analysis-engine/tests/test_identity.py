@@ -29,6 +29,7 @@ from dfo_analysis_engine.op_spec import (
     AggregateOpSpec,
     CategoryMatchPredicate,
     OpSpecAdapter,
+    OpSpecRequestAdapter,
     QuotientOfOpSpec,
     ShareOfOpSpec,
 )
@@ -137,10 +138,10 @@ def test_share_of_and_quotient_of_over_the_same_parameters_mint_different_hashes
 def test_op_spec_hash_is_independent_of_denominator_by_key_order(
     model: type[ShareOfOpSpec | QuotientOfOpSpec],
 ) -> None:
-    """Two calls differing only in `denominator_by`'s own key insertion
+    """Two calls differing only in `denominator_by`'s key insertion
     order mint one `op_spec_hash` and (via `calls.call_verb`, which sorts a binding's keys) execute over one order -- JCS sorts an
-    object's own members regardless of Python dict insertion order, so this
-    requires no explicit registration in `identity._normalise_parameters`,
+    object's members regardless of Python dict insertion order, so this
+    does not require any explicit registration in `identity._normalise_parameters`,
     unlike an array-shaped field."""
     a = op_spec_hash_for(
         _two_sided_op_spec(
@@ -272,6 +273,27 @@ _ROLLING_VECTORS = json.loads(
     (_FIXTURES / "vectors" / "op_spec_rolling_hash_vectors.json").read_text()
 )["vectors"]
 _ROLLING_POSITIVE = {v["name"]: v for v in _ROLLING_VECTORS if v["classification"] == "positive"}
+
+
+@pytest.mark.parametrize(
+    "vector",
+    [*TestOpSpecHashVectors._vectors, *_ROLLING_VECTORS],
+    ids=lambda v: v["name"],
+)
+def test_a_vector_parses_alike_as_a_request_and_as_an_executable_op_spec(
+    vector: dict[str, object],
+) -> None:
+    """The request and executable families differ only in what a window bound or a
+    threshold may contain, so a vector with no relative year dumps alike through both."""
+    try:
+        executable = OpSpecAdapter.validate_python(vector["op_spec"])
+    except ValidationError:
+        with pytest.raises(ValidationError):
+            OpSpecRequestAdapter.validate_python(vector["op_spec"])
+        return
+    request = OpSpecRequestAdapter.validate_python(vector["op_spec"])
+
+    assert request.model_dump(mode="json") == executable.model_dump(mode="json")
 
 
 class TestRollingOpSpecHashVectors:

@@ -1,6 +1,6 @@
 """Allow warning assertions only where firing is deterministic for a case's door.
 
-A case's ``warnings`` lists codes the answer must carry. The allowlist uses
+A case's ``warnings`` lists codes the answer must include. The allowlist uses
 ``(code, door)`` because the same warning can depend on model output for one door and on
 request or graph data for another. Tests check emission sites, and the registry check
 confirms each pair is registered for ``search.resolve`` on that door.
@@ -41,19 +41,19 @@ ASSERTABLE_WARNINGS: frozenset[tuple[str, str]] = frozenset(
         # entity dcids come from the request. raw_text depends on extraction.
         ("entity_label_unresolved", "parsed"),
         ("entity_label_unresolved", "dataset_resubmit"),
-        # dispatch._deflator_projected_warning fires when a converted series has projected
+        # dispatch._deflator_projected_warning fires when a converted indicator has projected
         # points, and only while the request sets include_observations, which a case
-        # opts into with its own include_observations field. A resubmit posts the
+        # opts into with its include_observations field. A resubmit posts the
         # identity's unit and window, and the projected rate or deflator facets come from
-        # the graph, so no model output decides it.
+        # the graph, so model output does not determine it.
         ("deflator_projected", "dataset_resubmit"),
         # The bound-unit gate (convertibility.unit_coverage) emits currency_unmapped_omitted
-        # when a conversion into each entity's own currency leaves out entities no currency
+        # when a conversion into each entity's currency leaves out entities no currency
         # names. A resubmit posts the identity's unit and roles, and nationalCurrencyOf comes
-        # from the graph, so no model output decides it.
+        # from the graph, which determines the result.
         ("currency_unmapped_omitted", "dataset_resubmit"),
         # The answer's deflator omission (convertibility.deflator_omissions) reads the
-        # posted unit and base year and the deflator tables, so no model output decides it.
+        # posted unit and base year and the deflator tables, which determines the result.
         ("deflator_missing_omitted", "dataset_resubmit"),
         # region.source_choice.idle_exclusion_warnings emits query_qualifier_dropped for an excluded
         # source that removes nothing, from the posted sources and the recalled shapes'
@@ -66,6 +66,11 @@ ASSERTABLE_WARNINGS: frozenset[tuple[str, str]] = frozenset(
         # before it is stored, and the warning follows from the read, the answer's bindings
         # and the code index. A case asserts it only through `exclusions`, by its params.
         ("query_qualifier_dropped", "raw_text"),
+        # scope_decision.stated_scope_warnings emits stated_choice_not_applied where a parsed
+        # part's user_message states a scope option the data cannot serve on the part. The
+        # entry is read from the words by rule (`stated_scope`) and the cause from the code
+        # index and coverage. On raw_text the part's identity depends on extraction.
+        ("stated_choice_not_applied", "parsed"),
     }
 )
 
@@ -105,7 +110,7 @@ def check_cases_assertable_warnings(cases: Iterable[Case]) -> list[str]:
 def _registry_resolve_doors_by_code() -> dict[str, frozenset[str] | None]:
     """Every door a `search.resolve` mapping in the pinned `spec-kit` registry
     names for each active code, unioned across every such mapping. `None` means
-    at least one matching mapping named no `doors` of its own, which the
+    at least one matching mapping named no `doors`, which the
     registry format treats as applying to every door (the same convention
     `tests/platform/test_registry_binding.py`'s `_registered_resolve_warning_doors`
     reads).

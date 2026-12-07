@@ -1,23 +1,23 @@
 """Read the quantity a query names and the quantity a shape serves, and match the two.
 
 The request side is the normalisation a phrase names (`query_normalisation`): per person,
-a numbered per-head base, per area, a rate or a share. A leg's `QuantityRequirement` holds
+ a numbered per-head base, per area, a rate or a share. A leg's `QuantityRequirement` specifies
 the strong reading of its variable and its sidecar qualifier phrases.
 
 The shape side is the normalisation class of a shape's five-tuple (`normalisation_class`).
-A per-person series divides by `Count_Person` or `PerCapita`, a density by `area`. Any
-other denominator is a StatVar, and its own arcs say what it counts: a population type of
+A per-person observation set divides by `Count_Person` or `PerCapita`, a density by `area`. Any
+other denominator is a `StatVar`, and its arcs say what it counts: a population type of
 `Person` measured by `count` is a person count (`Count_Person_15OrMoreYears`), a measured
 property of `area` is an area, and anything else (a GNI amount) is other. `denominator_kinds`
-reads those arcs for every StatVar denominator in one batch; the schema terms need no read.
+reads those arcs for every `StatVar` denominator in one batch. The schema terms do not need any read.
 
 `serves_every_form` says whether a shape honours every form a requirement names, through
 `honours`.
 
 A question can also name the denominator itself ("debt to GDP"). The quantity read
-(`quantity_read`) picks it from the StatVar denominators the menu's shapes divide by
+(`quantity_read`) picks it from the `StatVar` denominators the menu's shapes divide by
 (`NamedDenominator`), and
-`check_denominator` holds the elected shape to it.
+`check_denominator` checks the elected shape against it.
 
 A role class of a ratio family (`bound_values.ratio_twins_of`) divides by its family's
 base (`denominator_base`): the share by creditor of the by-creditor PPG debt stock and the
@@ -56,7 +56,7 @@ PER_AREA_DENOMINATOR = "area"
 
 
 def schema_denominator_kind(denominator: str) -> DenominatorKind | None:
-    """Return the kind a schema-term denominator names, or None for a StatVar denominator."""
+    """Return the kind a schema-term denominator names, or None for a `StatVar` denominator."""
     if is_per_head_denominator(denominator):
         return "person"
     if denominator == PER_AREA_DENOMINATOR:
@@ -66,11 +66,11 @@ def schema_denominator_kind(denominator: str) -> DenominatorKind | None:
 
 def shape_denominator_kind(shape: ShapeDraft) -> DenominatorKind | None:
     """Return the kind of the schema term `shape` divides by, or None when it divides by a
-    StatVar or by nothing (`schema_denominator_kind`).
+        `StatVar` or by nothing (`schema_denominator_kind`).
 
-    The arc's dcid states the term whether or not its target resolves: base Data Commons
-    holds `PerCapita` as a ProvisionalNode, and a series dividing by it divides by the same
-    per-person base as one dividing by `Count_Person`."""
+        The arc's dcid states the term whether or not its target resolves: base Data Commons
+    has `PerCapita` as a ProvisionalNode, and a denominator using it divides by the same
+        per-person base as one dividing by `Count_Person`."""
     denominator = shape.meas_denom_dcid
     return schema_denominator_kind(denominator) if denominator is not None else None
 
@@ -78,9 +78,9 @@ def shape_denominator_kind(shape: ShapeDraft) -> DenominatorKind | None:
 def denominator_base(shape: ShapeDraft) -> str | None:
     """The denominator `shape` divides by as its ratio family's base: for a role-bearing
     shape whose five-tuple is a class of a ratio family (`bound_values.ratio_twins_of`), the
-    base class's denominator, else the shape's own arc. The share by creditor of the
-    by-creditor PPG stock has the PPG stock as its base; a ratio over the by-creditor stock
-    that the index holds no validated family of has its own denominator."""
+    base class's denominator, else the shape's arc. The share by creditor of the
+    by-creditor PPG stock has the PPG stock as its base. When the index cannot validate
+    a ratio family for a by-creditor stock, the shape uses its denominator."""
     denominator = shape.meas_denom_dcid
     if denominator is None or shape.meas_denom_unresolved or not is_role_bearing(shape):
         return denominator
@@ -111,7 +111,7 @@ def stated_denominator(shape: ShapeDraft) -> str | None:
 
 
 def denominator_kind_from_arcs(arcs: dict | None) -> DenominatorKind:
-    """Return the kind of a denominator StatVar from its arcs, `unknown` when none resolved.
+    """Return the kind of a denominator `StatVar` from its arcs, `unknown` when none resolved.
 
     Constraint arcs such as age or sex leave a person count a person count.
     """
@@ -126,7 +126,7 @@ def denominator_kind_from_arcs(arcs: dict | None) -> DenominatorKind:
 
 
 def statvar_denominators(shapes: Iterable[ShapeDraft]) -> list[str]:
-    """The distinct StatVar denominators `shapes` divide by, in shape order. A shape still
+    """The distinct `StatVar` denominators `shapes` divide by, in shape order. A shape still
     spanning its ratio family's classes (`ShapeDraft.twin_families`) divides by each
     class's denominator, its base's first, so a question naming the by-creditor PPG stock
     reads it on DT.CUR.USDL.ZS's one shape. Schema-term denominators
@@ -149,7 +149,7 @@ def statvar_denominators(shapes: Iterable[ShapeDraft]) -> list[str]:
 
 @dataclass(frozen=True, slots=True)
 class DenominatorRead:
-    """What the graph says of one StatVar denominator: its kind, its name, `None` when it
+    """Describe one `StatVar` denominator: its kind, its name, `None` when it
     gives none, and `pairs`, its five-tuple pairs (`measure_verdict.shape_pairs`) and
     constraint values as `(property, value)`, empty when the graph gives none."""
 
@@ -177,10 +177,10 @@ def _measure_pairs(arcs: dict) -> tuple[tuple[str, str], ...]:
 def read_denominators(
     denominators: Iterable[str], *, graph: EngineGraphClient
 ) -> dict[str, DenominatorRead]:
-    """Return the kind and name of each StatVar denominator, read in one `node_arcs_batch`.
+    """Return the kind and name of each `StatVar` denominator, read in one `node_arcs_batch`.
 
     Schema-term denominators (`schema_denominator_kind`) are left out of the map and the
-    read, and no read happens when no StatVar denominator remains.
+    read, and no read happens when no `StatVar` denominator remains.
     """
     unique = [
         denominator
@@ -215,7 +215,7 @@ _PER_HEAD_NOUNS = ("capita", "person", "head", "inhabitant", "resident", "citize
 _PER_CAPITA_FRAMING_RE = re.compile(r"\bper\s+(?:" + "|".join(_PER_HEAD_NOUNS) + r")\b|\bcapita\b")
 
 # A whole phrase naming a per-person rate base: "per capita", "per person", "per 100 people",
-# "per 1,000 inhabitants". The `count` group holds the number of a numbered base.
+# "per 1,000 inhabitants". The `count` group has the number of a numbered base.
 PER_HEAD_RATE_BASE_RE = re.compile(
     r"per\s+(?:(?P<count>\d[\d,]*)\s+)?"
     r"(?:capita|head|people|persons?|inhabitants?|residents?|population)",
@@ -234,7 +234,7 @@ _FRAMING_TOKEN_RE = re.compile(r"[a-z]+|\d+|[/²]")
 # Stem shared by dense, denser, densest, densely, density, and densities.
 _DENSITY_STEM = "dens"
 
-# Units that name an area on their own. Add new spellings here.
+# Units that name an area independently. Add new spellings here.
 _AREA_UNITS = frozenset({"ha", "hectare", "hectares", "acre", "acres"})
 
 # Length units that name an area once squared. Add new spellings here.
@@ -302,7 +302,7 @@ def _names_per_area_framing(variable_lower: str, *, strong: bool) -> bool:
     after ``per``, ``per unit`` or ``relative to``. It decides the normalisation pin,
     where a false match refuses every alternate that is not a density. A bare length
     unit is a distance, so ``per mile driven`` and ``cost per km of road`` match
-    neither, and ``crowded`` holds no area token.
+    neither, and ``crowded`` has no area token.
     """
     tokens = ["", *_FRAMING_TOKEN_RE.findall(variable_lower), ""]
     for i in range(1, len(tokens) - 1):
@@ -356,10 +356,10 @@ _FORM_WORDING_RES = (
 
 
 def names_only_form(text: str) -> bool:
-    """Whether `text` holds no word beyond the wording `query_normalisation` reads as a
+    """Whether `text` has no word beyond the wording `query_normalisation` reads as a
     form and function words (`FUNCTION_WORDS`): "ratio", "a share of", "per capita" and
     "density" name a form and nothing it divides by, while "share of GDP" names GDP.
-    Bare "capita" is per-head wording (`_PER_CAPITA_FRAMING_RE`); bare "people" and
+    Bare "capita" is per-head wording (`_PER_CAPITA_FRAMING_RE`). Bare "people" and
     "population" are not, since only "per" before them makes a per-head base."""
     lower = text.lower()
     for pattern in _FORM_WORDING_RES:
@@ -383,15 +383,15 @@ def normalisation_class(
 ) -> NormalisationClass:
     """Return the normalisation class of a shape's five-tuple.
 
-    A schema-term denominator's kind is the term's (`shape_denominator_kind`: `PerCapita`
-    or `Count_Person` is a person, `area` an area), whether or not its arc resolves. Any
-    other unresolved denominator arc is `unknown`. A StatVar denominator's kind is the
-    entry in `kinds` of its ratio family's base (`denominator_base`), the denominator the
-    menu lists a merged shape under, else other: a person is `per_person`,
-    an area `per_area`, other a `series`, and a StatVar whose arcs did not resolve
-    `unknown`. With no denominator arc, a plain stat type over a count or a declared amount
-    property (`_LEVEL_PROPERTIES`) is a `level`, and anything else, such as an SDG `value`
-    series, a fertility rate or a growth rate, is `other`.
+        A schema-term denominator's kind is the term's (`shape_denominator_kind`: `PerCapita`
+        or `Count_Person` is a person, `area` an area), whether or not its arc resolves. Any
+        other unresolved denominator arc is `unknown`. A `StatVar` denominator's kind is the
+        entry in `kinds` of its ratio family's base (`denominator_base`), the denominator the
+        menu lists a merged shape under, else other: a person is `per_person`,
+        an area `per_area`, other a `series`, and a `StatVar` whose arcs did not resolve
+        `unknown`. With no denominator arc, a plain stat type over a count or a declared amount
+        property (`_LEVEL_PROPERTIES`) is a `level`, and anything else, such as an SDG `value`
+    fertility rate or growth rate is `other`.
     """
     if (schema_kind := shape_denominator_kind(shape)) is not None:
         return _CLASS_OF_DENOMINATOR[schema_kind]
@@ -410,11 +410,11 @@ def normalisation_class(
 def honours(shape: ShapeDraft, cls: NormalisationClass, named: NamedNormalisation) -> bool:
     """Whether a shape of class `cls` is a reading of the named normalisation.
 
-    An unresolved arc contradicts nothing. A count of persons per person is a share of
-    the population, and an amount or an event count per person is not. A numbered per-head
-    base names a rate per person, which an `other` series may hold with its denominator
-    unstated (the SDG homicide rate per 100,000 people), while a `series` names a
-    denominator that is not a person.
+        An unresolved arc contradicts nothing. A count of persons per person is a share of
+        the population, and an amount or an event count per person is not. A numbered per-head
+    base names a rate per person, which an `other` measure may pair with its denominator
+        unstated (the SDG homicide rate per 100,000 people), while a `series` names a
+        denominator that is not a person.
     """
     if cls == "unknown":
         return True
@@ -447,7 +447,7 @@ NO_REQUIREMENT = QuantityRequirement()
 
 
 def quantity_requirement(phrases: Iterable[str]) -> QuantityRequirement:
-    """Read one leg's requirement from its own phrases."""
+    """Read one leg's requirement from its phrases."""
     phrases = list(phrases)
     return QuantityRequirement(
         named=frozenset().union(*(query_normalisation(p, strong=True) for p in phrases)),
@@ -485,7 +485,7 @@ def share_numerator_requirement(
     variable: str, qualifier_phrases: Iterable[str]
 ) -> QuantityRequirement:
     """The requirement of a part whose `share_of` spans its `variable`
-    (`share_spans_variable`): the variable's own forms less the share and rate the operation
+    (`share_spans_variable`): the variable's forms less the share and rate the operation
     computes (`SHARE_FORMS`), and every form its `qualifier_phrases` name, as
     `quantity_requirement` reads them. "share of bilateral ODA" names none, and a qualifier
     "as a percentage of GNI" beside it still names a share."""
@@ -515,7 +515,7 @@ def serves_every_form(
     kinds: Mapping[str, DenominatorKind] | None = None,
 ) -> bool:
     """Whether `shape`'s class (`normalisation_class` under `kinds`) honours every form
-    `requirement` names (`honours`), as the materialise gate holds the elected shape:
+    `requirement` names (`honours`), as the materialise gate has the elected shape:
     "incidence per capita" names a rate and a per-person form, and a rate that is not per
     person serves only one of them."""
     if not requirement.named:
@@ -526,9 +526,9 @@ def serves_every_form(
 
 @dataclass(frozen=True, slots=True)
 class NamedDenominator:
-    """The denominator a question names, as the quantity read chose it from the StatVar
+    """The denominator a question names, as the quantity read chose it from the `StatVar`
     denominators the admissible shapes divide by: `ref`, or `None` when the read matched
-    the base to none of them ("none of these"), and `base_words`, the question's own words
+    the base to none of them ("none of these"), and `base_words`, the question's words
     for the base, which the read quoted and the phrase grounds."""
 
     ref: GraphRef | None
@@ -556,7 +556,7 @@ def _same_denominator(named: str, shape: ShapeDraft, stated: str) -> bool:
 
 
 def check_denominator(shape: ShapeDraft, named: NamedDenominator) -> DenominatorCheck:
-    """Hold `shape` to the denominator the question names.
+    """Have `shape` to the denominator the question names.
 
     A shape stating its base (`stated_denominator`: a resolved arc, or a schema term such as
     the ProvisionalNode `PerCapita`) `matches` when that base is the named denominator and
@@ -565,11 +565,11 @@ def check_denominator(shape: ShapeDraft, named: NamedDenominator) -> Denominator
     terse graph names, and an absent match proves nothing about the arc ("total government
     spending" against "Amount Of Economic Activity: Expenditure Activity, Government" flips
     on one capital letter). A shape whose arc resolves to no stated base, or that has no
-    arc and classes as `other`, as UN and WHO ratio series do, states its base only in its
+    arc and classes as `other`, as UN and WHO ratios do, states its base only in its
     name, so it passes `unverified`. Any other shape with no arc, such as a level, divides
     by nothing and is `refused`: the question's grounded words name a base.
 
-    A named denominator matches when it is the shape's own, its ratio family's base
+    A named denominator matches when it is the shape's denominator, its ratio family's base
     (`denominator_base`), or, for a shape still spanning its family's classes, any class's
     (`_same_denominator`), directly or as a member of one registered equivalence cluster
     (`CLUSTER_BY_MEMBER`): the share by creditor of the by-creditor PPG stock divides by the
@@ -596,8 +596,8 @@ def serves_quantity(
 ) -> bool:
     """Whether `shape` serves a leg's whole quantity: a class that honours every form
     `requirement` names (`serves_every_form`) and, when the question names a denominator
-    (`named`), one `check_denominator` does not refuse. The materialise gate holds the
-    elected shape to it, and the alternate guard holds every alternate to it."""
+    (`named`), one `check_denominator` does not refuse. The materialise gate has the
+    elected shape to it, and the alternate guard checks every alternate against it."""
     if not serves_every_form(requirement, shape, kinds):
         return False
     return named is None or check_denominator(shape, named) != "refused"

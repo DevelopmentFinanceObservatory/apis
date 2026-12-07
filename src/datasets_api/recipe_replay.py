@@ -1,18 +1,18 @@
-"""Stored recipes computed again on their own root versions, storing nothing.
+"""Stored recipes computed again on their root versions, storing nothing.
 
-`StoredRootSource` is an `analysis.RootSource` that reads only what the stores already hold: a
+`StoredRootSource` is an `analysis.RootSource` that reads only what the stores already contain: a
 root read with no `columns` is its version's stored frame, and a root read with `columns` is
 the frame-layout file of those columns its version links in the render format and code index
 the root's recorded frame pair names, so a file a later format rendered is never read under an
-earlier pair; a root record carrying `artifact_digest` reads the file of those bytes. A root
+earlier pair. A root record with `artifact_digest` reads the file of those bytes. A root
 is read by the options its frame was read with (`root_options.read_options`): the
 `read_options` `maintenance normalise-recipes` recorded where it rewrote the root's `options`,
 else its `options`, so a rewritten request never moves the file a replay reads. A version with
-no record answers `RootNotStored`, a frame or file the version no longer holds `RootExpired`,
+no record answers `RootNotStored`, a frame or file the version does not have `RootExpired`,
 and a frame pair named under no format this build knows `RootRenderingUnreadable`.
 A root or stored frame read from a frame1 document past `StoredRootSource.frame1_max_bytes`
 refuses `over_ceiling` (`bytes`) before its document is requested
-(`render.Frame1PastDecodeBound`, a refusal for capacity), and each root carries the
+(`render.Frame1PastDecodeBound`, a refusal for capacity), and each root includes the
 rows its version's coverage records, so `analysis.locate_roots` checks the run's root-row cap
 first.
 It renders nothing and refreshes nothing, so a run through it writes to no store. It serves
@@ -20,7 +20,7 @@ expanded recipe roots alone, the dataset roots each recipe it reads names
 (`replay_verdict.recorded_roots`), kept with their records as `recipe` reads them; a Spec root,
 which the runner would serve by building it, raises `RootRenderingUnreadable`.
 
-`replay_recipe` computes one stored recipe again through the runner's own path
+`replay_recipe` computes one stored recipe again through the runner's path
 (`analysis.compute_analysis` on the derived root alone, `latest` false) and compares the
 result's frame `cv_` and output digest with the stored frame's. The stored frame's digest names
 the variables its operations wrote by the stored tree over the roots the run read, each stored
@@ -32,10 +32,10 @@ located by a recorded `read_options`. Its `Replay.outcome` is one of:
 - `equal`: both match, and no root of the recipe is marked `RENDERING_SHARED`;
 - `rendering_unproven`: both match, but a root of the recipe is marked `RENDERING_SHARED`, so
   its recorded options may be another request's and which rendering the stored frame was
-  computed from cannot be proved; `detail` names those roots. It signs nothing off;
+  computed from cannot be proved. `detail` names those roots. It signs nothing off.
 - `differs`: either differs, or the runner refuses or fails on a recipe whose roots and stored
   frame it read, an output past the rows the publish door stores (`analysis_output_rows`)
-  included, since the stored output, published under that cap, holds fewer;
+  included, since the stored output, published under that cap, has fewer;
 - `over_job_budget`: a refusal for capacity (`ledger.CapacityOverCeiling`) under the caller's
   budget, before anything is compared: a stored frame or root stored as a frame1 document past
   `frame1_max_bytes` and a sum past the fold ceiling (`render.FoldPastCeiling`) included. Its
@@ -46,14 +46,14 @@ located by a recorded `read_options`. Its `Replay.outcome` is one of:
   store that failed (`store_errors.DatasetsStoreUnavailable`, `SpecRegistryStoreError`), or
   any failure a door answers as retryable, backpressure (`MintBackpressure`) included
   (`_unavailable`), its `detail` naming it, so a later run computes it again;
-- `roots_unreadable`: a root version or its frame is no longer held, the recipe reads a root
+- `roots_unreadable`: a root version or its frame is unavailable, the recipe reads a root
   with options the runner does not read, or its verdict refuses a run storing nothing
   (`replay_verdict.recorded_roots`: a body the runner does not walk, or a root stating a scope
   `normalise-recipes` has not cleared);
 - `over_ceiling`: the runner refuses past a bound every instance shares before anything is
   compared, a tree past the node cap (`analysis_nodes`) or roots past the root-row cap
   (`analysis_root_rows`), its `detail` naming the ceiling kind;
-- `frame_unreadable`: the stored frame itself is no longer held.
+- `frame_unreadable`: the stored frame itself is unavailable.
 
 `recipe_family` sorts a recipe as `compare` when any of its steps is a `compare`, else `sum_of`
 when any is a `sum_of`, else `other`, since those two verbs pair their sides by role and their
@@ -99,6 +99,7 @@ from datasets_api.analysis import (
     RootRenderingUnreadable,
     SpecRoot,
     compute_analysis,
+    matched_root_variables,
 )
 from datasets_api.analysis_roots import frame_from_frame_layout, frame_ref_under
 from datasets_api.derived import root_rendering
@@ -114,7 +115,7 @@ from datasets_api.render import (
     refuse_frame1_past_decode_bound,
     stored_frame_location,
 )
-from datasets_api.replay_verdict import recorded_roots
+from datasets_api.replay_verdict import FrozenReason, recorded_roots, walks_tree
 from datasets_api.root_options import READ_OPTIONS, filled_options, read_options
 from datasets_api.store_errors import DatasetsStoreUnavailable, read_stored_frame
 from datasets_api.version_store import rendering_key_under
@@ -132,7 +133,7 @@ from dfo_platform.config import PublicSiteSettings
 from materialise.errors import OverCeilingError
 from spec_registry.errors import SpecRegistryStoreError
 
-# A frame-layout file's rendering holds no site setting, which only a bundle's names.
+# A frame-layout file's rendering has no site setting, which only a bundle's names.
 _NO_SITE = PublicSiteSettings(public_site_url="https://dfo.invalid")
 
 
@@ -146,7 +147,7 @@ class _Located:
 
 @dataclass(kw_only=True)
 class StoredRootSource:
-    """`analysis.RootSource` over what the stores hold, for one replay, since it keeps the
+    """`analysis.RootSource` over what the stores contain, for one replay, since it keeps the
     root records of the recipe it expands. `frame1_max_bytes` is Datasets'
     `frame1_decode_max_bytes` (`config.Frame1DecodeSettings`), the largest frame1 document a
     read decodes. See the module docstring."""
@@ -161,7 +162,7 @@ class StoredRootSource:
     @property
     def code_index(self) -> None:
         """None: a replay computes a stored recipe's op-specs as stored, so a filter value
-        on a breakdown column matches only the cells its root frames hold as written."""
+        on a breakdown column matches only the cells its root frames have as written."""
         return None
 
     def recipe(self, *, spec_id: str, content_version: str) -> Mapping[str, Any] | None:
@@ -177,7 +178,9 @@ class StoredRootSource:
             # The runner refuses it by its verdict.
             return body
         read = {**body, "roots": [_as_read(root) for root in body["roots"]]}
-        roots = recorded_roots(read)
+        # The runner plans the roots pinned (`analysis.compute_analysis`), so two records of
+        # one version and rendering that read two files are two roots, each resolving to its file.
+        roots = recorded_roots(read, pinned=True)
         if isinstance(roots, tuple):
             self._records.extend(zip(roots, body["roots"], strict=True))
         return read
@@ -191,7 +194,7 @@ class StoredRootSource:
         path_words: frozenset[str] | None = None,
         codes: Mapping[str, Sequence[str]] | None = None,
     ) -> ResolvedRoot:
-        """`root` as its stored recipe's record names it. A recipe's roots carry no path words
+        """`root` as its stored recipe's record names it. A recipe's roots have no path words
         (`analysis.PlannedRoot`), so `path_words` and `codes` stay `None`."""
         record = next((held for seen, held in self._records if seen == root), None)
         if record is None or latest:
@@ -285,8 +288,8 @@ class StoredRootSource:
             ) from None
 
     def locate_output(self, *, spec_id: str, content_version: str) -> StoredArtifactLocation | None:
-        """Where the stored frame of the derived version is held, read from records alone, or
-        `None` when it is no longer held, with a frame1 document past `frame1_max_bytes`
+        """Where the stored frame of the derived version is stored, read from records alone, or
+        `None` when it is unavailable, with a frame1 document past `frame1_max_bytes`
         refused on its recorded size.
 
         Raises:
@@ -326,21 +329,21 @@ def _recorded_file(
 ) -> StoredArtifactLocation | None:
     """The frame-layout file `record`, a root record as read (`_as_read`) with `columns`,
     read: one of its rendering linked under the key of the render format and code index its
-    frame is named by, or `None` when none is held.
+    frame is named by, or `None` when none is available.
 
     The frame's pair is the only record of the format its file was written in and the rule its
     sums were added by: it is `analysis_roots.frame_ref_under` of the record's options and
     `enrichment_stamp` under one of `versions.KNOWN_RENDER_FORMATS` and one of
-    `versions.KNOWN_SUM_RULES`, `None` for either on a root named before the pair carried it,
+    `versions.KNOWN_SUM_RULES`, `None` for either on a root named before the pair included it,
     so a recipe recorded before a format or sum rule change reads a file linked under that
     format and rule, the file it read. A record whose `enrichment_stamp` is set read a file
     linked under that digest; one without read a file linked under no digest or
-    `NO_PARTY_ROLE` (`versions.link_digest`), under today's party roles or before keys carried
+    `NO_PARTY_ROLE` (`versions.link_digest`), under today's party roles or before keys included
     them (`versions.party_role_names`). The newest file matched is read.
 
-    A record carrying `artifact_digest` names its frame by the digest of the file it read
+    A record with `artifact_digest` names its frame by the digest of the file it read
     (data-mcp's `frame_ref_for`), a pair no format here reproduces, so it reads the file of its
-    rendering holding those bytes and its pair is not checked.
+    rendering with those bytes and its pair is not checked.
 
     Raises:
         RootRenderingUnreadable: The frame's pair is that of no known format, on a record
@@ -460,8 +463,8 @@ def recipe_family(tree: Mapping[str, Any]) -> str:
 
 @dataclass(frozen=True, kw_only=True)
 class Replay:
-    """One stored recipe computed again. `stored` and `computed` hold each frame's
-    `frame_content_version` and `output_digest` where it was read or computed; `detail`
+    """One stored recipe computed again. `stored` and `computed` have each frame's
+    `frame_content_version` and `output_digest` where it was read or computed. `detail`
     names why a run differs or could not read, or the roots that leave a match unproven. `read_options_roots` counts the recipe's roots
     located by the `read_options` the sweep recorded, whose request has moved since."""
 
@@ -496,26 +499,11 @@ def frame_facts(frame: Frame, names: Mapping[str, str]) -> dict[str, str]:
     }
 
 
-def _stored_root_variables(
-    records: Sequence[Mapping[str, Any]], computed: Computed
-) -> dict[int, frozenset[str]] | None:
-    """The `stat_var` values of each root of the stored recipe, by its index in the stored
-    tree, taken from the root the run read under the same record, or `None` when a record has
-    no such root. The run numbers its roots in its own order (`analysis._renumbered`), which
-    need not be the stored one."""
-    variables: dict[int, frozenset[str]] = {}
-    for index, record in enumerate(records):
-        read = next((at for at, root in enumerate(computed.roots) if root.record == record), None)
-        if read is None:
-            return None
-        variables[index] = computed.root_variables[read]
-    return variables
-
-
 @dataclass(frozen=True, kw_only=True)
 class _ComputedFacts:
     """What a replay keeps of its computed frame, none of it a frame: the frame's `cv_` and
-    output digest, and the `stat_var` values of each stored root (`_stored_root_variables`)."""
+    output digest, and the `stat_var` values of each stored root
+    (`analysis.matched_root_variables`)."""
 
     facts: dict[str, str]
     variables: dict[int, frozenset[str]] | None
@@ -529,7 +517,7 @@ def _computed_facts(records: Sequence[Mapping[str, Any]], computed: Computed) ->
             "frame_content_version": computed.evaluation.shape.frame_content_version,
             "output_digest": computed.output_digest,
         },
-        variables=_stored_root_variables(records, computed),
+        variables=matched_root_variables(records, computed),
     )
 
 
@@ -545,21 +533,23 @@ def replay_recipe(
     """Compute the stored recipe of `{spec_id, content_version}` again and compare. See the
     module docstring.
 
-    It holds `permit`, of `budget_bytes` when the caller sizes it, which an `over_job_budget`
+    It has `permit`, of `budget_bytes` when the caller sizes it, which an `over_job_budget`
     detail names, twice, and reads and writes no record under either: once while the roots
     are read and the frame computed (`compute_analysis`), which keeps only its facts
     (`_ComputedFacts`), and once while the stored frame is read and its facts taken. The
     stored frame is located from records before either, and the names its facts need are
     taken from the computed facts between them. An unreadable stored frame answers
     `frame_unreadable` whatever the computation did, and a refusal for capacity on the stored
-    frame's read answers `over_job_budget`, as when both frames were read under one hold."""
-    family = recipe_family(recipe["tree"])
+    frame's read answers `over_job_budget`, as when both frames were read under one reservation."""
+    # A body the runner does not walk names no verbs to sort by and no roots to compute from,
+    # and its verdict refuses the run (`roots_unreadable`, detail `body_unreadable`).
+    walks = walks_tree(recipe)
     replay = functools.partial(
         Replay,
         spec_id=spec_id,
         content_version=content_version,
-        family=family,
-        read_options_roots=sum(READ_OPTIONS in root for root in recipe["roots"]),
+        family=recipe_family(recipe["tree"]) if walks else "other",
+        read_options_roots=sum(READ_OPTIONS in root for root in recipe["roots"]) if walks else 0,
     )
     try:
         location = source.locate_output(spec_id=spec_id, content_version=content_version)
@@ -570,13 +560,17 @@ def replay_recipe(
         )
     if location is None:
         return replay(outcome=ReplayOutcome.FRAME_UNREADABLE)
-    computed = _computed(
-        spec_id=spec_id,
-        content_version=content_version,
-        recipe=recipe,
-        source=source,
-        permit=permit,
-        budget_bytes=budget_bytes,
+    computed = (
+        _computed(
+            spec_id=spec_id,
+            content_version=content_version,
+            recipe=recipe,
+            source=source,
+            permit=permit,
+            budget_bytes=budget_bytes,
+        )
+        if walks
+        else (ReplayOutcome.ROOTS_UNREADABLE, FrozenReason.BODY_UNREADABLE.value)
     )
     names = (
         minted_variable_names(recipe["tree"], computed.variables)
@@ -679,7 +673,7 @@ def _stored_facts(
     names: Mapping[str, str] | None,
 ) -> dict[str, str] | None:
     """The facts of the stored frame at `location`, its variables named by `names`, or its
-    `cv_` alone when the computation gave no names; `None` when its bytes are gone. The frame
+    `cv_` alone when the computation did not give any names; `None` when its bytes are gone. The frame
     lives only here, under the caller's reservation."""
     frame = source.read_output(location, spec_id=spec_id, content_version=content_version)
     if frame is None:

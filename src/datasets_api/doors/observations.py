@@ -4,7 +4,7 @@ It returns the stored version's observation preview as `SpecObservations`, bare,
 version's stored frame by the assembly live resolve uses (`search.observations`):
 the same preview mode, labels, sources, conversion block, ranking and caps. The body is
 serialised as the live preview's observations event serialises it. A natively satisfied unit
-request (one naming the series' own currency, which converts no member) shows each series under
+request (one naming each observation group's native currency, which converts no member) shows each observation group under
 the traced native unit ref with no conversion block, as live does.
 
 The path id resolves to the served ids the registry binds to it, and a version recorded under
@@ -12,29 +12,29 @@ the posted id itself answers too (`doors.snapshot.read_under_served_id`). Refusa
 snapshot door (`read_stored_version`): `spec_not_found`, `identity_quarantined`,
 `snapshot_not_found`, `snapshot_revoked` before expiry, and `artifact_expired` once no listable
 rendering is servable. A derived version (`base_content_version` set: a groupby collapse or a
-party-totals cut), a converted version that stores no per-series conversion record for a
-converted series, and a version whose preview needs rows but which holds no servable stored
+party-totals cut), a converted version that stores no per-group conversion record for a
+converted observation groups, and a version whose preview needs rows but which has no servable stored
 frame refuse `observations_unavailable`. A
 graph read failure refuses retryable `service_unavailable`. The route takes `spec_` ids alone
 (`routing.SpecIdConvertor`), as every Datasets route does, so any other id matches no route and
 answers the platform's `not_found`.
 
 The preview mode comes from the stored version without reading frame bytes: role-bearing when
-no resolved StatVar declares `observationAbout`; places defaulted for a standard version that
+no resolved `StatVar` declares `observationAbout`. Places defaulted for a standard version that
 binds no place and whose mint's default place scope was plural, as the version's stored
 `default_scope_plural` records (such a version minted before versions stored it refuses
 `observations_unavailable`); bound pairs from the members times the entities bound on each
-role; the series count from the manifest. A too-large preview, a converted version's bulk
+role. The observation-group count from the manifest. A too-large preview, a converted version's bulk
 preview and a scope-defaulted version's range read return live's omissions without reading the
 stored frame. Bulk `total_obs` counts frame rows, where live counts coverage rows. Under a latest
 window the mint keeps each member's latest period, so a place short of it has no frame row and
-the read needs no short-of-latest guard.
+the read does not need any short-of-latest guard.
 
 Reads run on the surface's read executor with `submit_with_context`, so the request's origin
-catalogue stays bound. The frame load and decode hold a reservation of the surface's byte
-ledger priced from the version's recorded rows and series (`pricing.observations`), since the
-frame loads whole. Once the frame is decoded and freed the reservation shrinks to the series
-the preview keeps (`pricing.observations_retained_bytes`), which it holds through the graph
+catalogue stays bound. The frame load and decode have a reservation of the surface's byte
+ledger priced from the version's recorded row and observation group counts (`pricing.observations`), since the
+frame loads whole. Once the frame is decoded and freed the preview keeps a smaller reservation for its retained groups
+(`pricing.observations_retained_bytes`) through the graph
 reads for labels and the assembly. A version whose price passes the caller's class cap
 (`pricing.observations_rows_fitting`), and a frame1 document past `frame1_decode_max_bytes`,
 refuse `over_ceiling` before the reservation is taken. A canonical frame is read without its
@@ -91,6 +91,7 @@ from datasets_api.manifest import (
     stored_series_conversions,
 )
 from datasets_api.manifest_models import Manifest
+from datasets_api.openapi_examples import ContentVersionPath, SpecIdPath
 from datasets_api.refusals import classify_datasets_refusal
 from datasets_api.render import (
     refuse_frame1_past_decode_bound,
@@ -155,7 +156,7 @@ class ObservationsGraphUnavailable(Refusal):
 
 
 class StoredFrameCorrupt(Refusal):
-    """A stored frame holds one series under two facets, which a mint never writes. Maps to
+    """A stored frame has one observation group under two facets, which a mint never writes. Maps to
     `internal_error` (500)."""
 
     code = "internal_error"
@@ -170,7 +171,7 @@ class StoredFrameCorrupt(Refusal):
 
 
 def classify_observations_exception(exc: BaseException) -> ProblemSpec | None:
-    """Classify the door's own refusals and the snapshot refusals it shares."""
+    """Classify the door's refusals and the snapshot refusals it shares."""
     return classify_datasets_refusal(exc)
 
 
@@ -194,7 +195,7 @@ class _IndexLabels:
 
 @dataclass(frozen=True)
 class _StoredPreview:
-    """What the stored version says about its preview, read without frame bytes."""
+    """What the stored version indicates about its preview, read without frame bytes."""
 
     role_bearing: bool
     places_defaulted: bool
@@ -214,11 +215,10 @@ class _StoredPreview:
         it), since the mode turns on that fact.
 
         `native_unit_ref` is the traced unit selection's ref when the version requests a unit
-        and converts no member (`trace.conversion` absent), so the request named each series'
-        own currency. A definition's members share one unit selection
+        and converts no member (`trace.conversion` absent), so the request named the native currency of each group. A definition's members share one unit selection
         (`materialise.generation._plan_group_members`), so the request is natively satisfied
         for every member or for none."""
-        assert manifest.definition is not None  # A `spec_` id names a definition.
+        assert manifest.definition is not None  # A `spec_` id identifies a definition.
         identity = manifest.definition.identity
         entities = cast("Mapping[str, Sequence[str]]", identity.get("entities", {}))
         resolved = cast("list[Mapping[str, object]]", manifest.trace.get("resolved_stat_vars", []))
@@ -268,16 +268,16 @@ def _series_reads(
     id: str,
     content_version: str,
 ) -> dict[SeriesKey, SeriesRead]:
-    """Group stored frame rows into series keyed as `materialise.series_conversion.series_key` keys
-    them: the bare StatVar and its `(role, entity)` pairs sorted by role.
+    """Group stored frame rows using the keys from `materialise.series_conversion.series_key`
+    them: the bare `StatVar` and its `(role, entity)` pairs sorted by role.
 
-    Each series' facet refs come from its rows' `provenance`, `measurementMethod` and `unit`
+    Each group's facet refs come from its rows' `provenance`, `measurementMethod` and `unit`
     cells, and its reporting organisation from its rows' `reporting_organisation` cells
     (`search.observations.shared_reporter`), none for a frame without the column. A unit cell
-    holding a unit request marks a natively satisfied series when
-    `native_unit_ref` is set, which takes that ref as its unit, and a converted series
+    with a unit request marks an observation group in its native unit when
+    `native_unit_ref` is set, which takes that ref as its unit, and a converted observation group
     otherwise, which takes its record from `conversions`. Raises `StoredFrameCorrupt` for a
-    series under two facets and `ObservationsUnavailable` for a converted series without a
+    observation group under two facets and `ObservationsUnavailable` for a converted observation group without a
     record.
     """
     column = {name: index for index, name in enumerate(columns)}
@@ -333,8 +333,8 @@ def _load_series_reads(
 ) -> dict[SeriesKey, SeriesRead]:
     """Read the stored frame at `frame`, decode it and group its rows (`_series_reads`). The
     caller refused a frame1 document past the decode bound and a version past its price's cap
-    (`pricing.observations`) before it took the ledger reservation it holds, and binds neither
-    the bytes nor the decoded rows, so both are freed when this returns. The series it returns
+    (`pricing.observations`) before it took the current ledger reservation, and binds neither
+    the bytes nor the decoded rows, so both are freed when this returns. The groups it returns
     stay under the reservation, shrunk to them, until the preview is assembled
     (`read_snapshot_observations`)."""
     with phase("frame_load"):
@@ -356,7 +356,7 @@ def _load_series_reads(
 def _member_constraints(
     stat_vars: Iterable[str], *, index: CodeIndex, graph: GraphReader
 ) -> dict[str, dict[str, str]]:
-    """Each StatVar's constraint values, which compose its row label
+    """Each `StatVar`'s constraint values, which compose its row label
     (`search.observations.member_row_label`): the code-index row's, else the graph's
     `constraintProperties` and their value arcs. Unresolved values are left out."""
     wanted = set(stat_vars)
@@ -392,8 +392,8 @@ def _member_constraints(
 
 def read_snapshot_observations(*, id: str, content_version: str, deps: Deps) -> SpecObservations:
     """The stored version's observation preview (see the module docstring). The ledger
-    reservation the frame's read takes shrinks to the series decoded from the frame once the
-    frame is freed, is held until the preview is assembled, since the series live until then,
+    reservation shrinks to the bytes of the decoded observation groups once the
+    frame is freed and persists through preview assembly,
     and is given back once they are freed.
 
     Raises the snapshot refusals, `ObservationsUnavailable`, `ObservationsBackpressure` when
@@ -410,7 +410,7 @@ def _snapshot_observations(
     *, id: str, content_version: str, deps: Deps, reservation: ExitStack
 ) -> SpecObservations:
     """`read_snapshot_observations`, its frame read reserved on `reservation`, which the
-    caller closes once this returns and the series it decoded are freed."""
+    caller closes once this returns and the decoded groups are freed."""
     read_at = deps.now()
     stored = read_under_served_id(
         id=id,
@@ -458,7 +458,7 @@ def _snapshot_observations(
                 id=id, content_version=content_version, reason="holds no servable stored frame"
             )
         conversions = stored_series_conversions(facts)
-        # The recorded size, rows and series decide these, so they refuse before the
+        # The recorded size, row count and group count decide these, so they refuse before the
         # reservation, which a refusal bound to come would otherwise wait on.
         refuse_frame1_past_decode_bound(frame, max_bytes=deps.settings.frame1_decode_max_bytes)
         price = pricing.observations(
@@ -491,8 +491,8 @@ def _snapshot_observations(
                 id=id, content_version=content_version, reason="has lost its stored frame bytes"
             ) from None
         if held is not None:
-            # The frame and its decoded rows are freed; the series are what the graph reads
-            # for labels and the assembly hold beside.
+            # The frame and its decoded rows are freed. The observation groups are what the graph reads
+            # for labels and assembly require alongside them.
             retained = pricing.observations_retained_bytes(
                 points=sum(len(read.points) for read in series.values()), series=len(series)
             )
@@ -517,7 +517,7 @@ def _snapshot_observations(
 
     series = reads()
     labels = _IndexLabels(graph=deps.graph, index=deps.code_index)
-    # The frame holds the rows the answer keeps, the count the live read gates on. A
+    # The frame has the rows the answer keeps, the count the live read gates on. A
     # converted bulk version was omitted above.
     order = (
         role_bulk_order(
@@ -583,7 +583,7 @@ def build_observations_door(*, deps: DepsCell) -> DoorContribution:
         "/api/datasets/{id:dfo_spec_id}/{content_version}/observations",
         response_model=SpecObservations,
     )
-    async def get_observations(id: str, content_version: str) -> JSONResponse:
+    async def get_observations(id: SpecIdPath, content_version: ContentVersionPath) -> JSONResponse:
         current = deps.get()
         with door_call("observations", logger=logger, delivers=True) as call:
             observations = await current.read_executor.run(

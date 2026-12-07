@@ -37,7 +37,7 @@ def served_wire_schemas() -> dict[str, dict[str, Any]]:
     """The JSON Schema of each served request and response body, keyed by name.
 
     A request schema is built in validation mode, where a defaulted field is optional. A
-    response schema is built in serialization mode, which describes the body the server emits.
+    response schema is built in serialisation mode, which describes the body the server emits.
     """
     return {
         "health_response": HealthResponse.model_json_schema(mode="serialization"),

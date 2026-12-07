@@ -1,7 +1,7 @@
 """The Search eval case model: one YAML case format, its loader, and its eligibility rules.
 
 A case file under ``corpus/`` is a YAML list of cases. Measure families live under
-``corpus/families/<source>.yaml`` as a mapping from family id to family; a family id is
+``corpus/families/<source>.yaml`` as a mapping from family id to family. A family id is
 unique across files. Loading validates every case against ``Case`` with the families in
 the validation context, so each measure arrives with its families expanded into
 ``Measure.forms`` and evaluators read one form whether the case named a family or wrote
@@ -12,7 +12,7 @@ Under ``expect``, the status keys (``definite``, ``candidates``, ``no_data``,
 when that status returns. Fields beside them (``measure``, ``entities``, ``provenance``,
 ``window``, ``unit``, ``operations``, ``warnings``) apply to every accepted status, and
 ``Expect.for_status`` merges the two. ``{gl: "..."}`` marks a value the grounding pass has
-yet to read from the graph, and a case holding one is ineligible.
+yet to read from the graph, and a case with one is ineligible.
 """
 
 from __future__ import annotations
@@ -189,7 +189,7 @@ def _family_form(
     open_slots: list[Pending],
     stat_vars: list[Pending] | None,
 ) -> MeasureForm:
-    """Expand one family under a case's own bound and open slots."""
+    """Expand one family under a case's bound and open slots."""
     unconfirmed = [side for side in (family.fixed, bound) if isinstance(side, Gl)]
     fixed = {} if isinstance(family.fixed, Gl) else family.fixed
     case_bound = {} if isinstance(bound, Gl) else bound
@@ -225,7 +225,7 @@ class Measure(_CaseModel):
 
     @property
     def forms(self) -> list[MeasureForm]:
-        """The acceptable measures with families expanded; any one matching passes."""
+        """The acceptable measures with families expanded. Any one matching passes."""
         return self._forms
 
     @model_validator(mode="after")
@@ -493,7 +493,7 @@ class _StatusKeyed(_Assertions):
         return tuple(s for s in get_args(StatusKey) if getattr(self, s, None) is not None)
 
     def for_status(self, status: StatusKey) -> StatusExpect | None:
-        """The status key's own fields merged with the shared ones, or None when not accepted."""
+        """The status key's fields merged with the shared ones, or None when not accepted."""
         block = getattr(self, status, None)
         if block is None:
             return None
@@ -653,7 +653,7 @@ class Case(_CaseModel):
 
 
 class CorpusError(Exception):
-    """The corpus failed to load; ``errors`` lists every problem found."""
+    """The corpus failed to load. ``errors`` lists every problem found."""
 
     def __init__(self, errors: list[str]):
         super().__init__("\n".join(errors))
@@ -714,7 +714,7 @@ def _load_families(families_dir: Path) -> tuple[dict[str, Family], list[str]]:
 
 
 def load_families(families_dir: Path) -> dict[str, Family]:
-    """Load every family under ``families_dir``; a missing directory holds none.
+    """Load every family under ``families_dir``. A missing directory contains none.
 
     Raises:
         CorpusError: a file fails to parse, a family fails validation, or an id repeats.
@@ -811,7 +811,7 @@ def _gl_paths(node: Any, path: str) -> Iterator[str]:
 
 
 def unconfirmed_paths(case: Case) -> list[str]:
-    """Paths of every ``gl`` value the case asserts, including those its families carry."""
+    """Paths of every ``gl`` value the case asserts, including those its families include."""
     return list(_gl_paths(_normalised(case)["expect"], "expect"))
 
 
@@ -884,9 +884,9 @@ def asserted_checks(case: Case) -> frozenset[CheckName]:
 
 
 def ineligibility(case: Case, *, implemented_checks: Collection[str]) -> list[str]:
-    """Why the case cannot gate; empty when it is eligible.
+    """Why the case cannot gate. Empty when it is eligible.
 
-    A case is eligible when it sits in the main slice, its activation is live, it holds no
+    A case is eligible when it sits in the main slice, its activation is live, it has no
     ``gl`` value, and every check it asserts is in ``implemented_checks``.
     """
     reasons = []

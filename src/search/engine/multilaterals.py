@@ -1,14 +1,14 @@
-"""Which donors are multilateral organisations, whose outflows spend the core contributions
+"""Which providers are multilateral organisations, whose outflows spend the core contributions
 their funders made to them.
 
-A donor's total that counts its core contributions to the multilaterals (DAC1's total ODA)
-already holds what a multilateral then spends from them, so a caller summing the two counts
+A provider's total that counts its core contributions to the multilaterals (DAC1's total ODA)
+already has what a multilateral then spends from them, so a caller summing the two counts
 the money twice. Search states which parties are multilaterals (`ResolvedEntity.multilateral`)
-and whether a donor population can hold one (`EntityGroup.holds_multilaterals`,
+and whether a provider population can have one (`EntityGroup.holds_multilaterals`,
 `RoleAxisFact.holds_multilaterals`). Each bound party's kind and class come with its marker
 (`party_facts`).
 
-The classifier itself (`party_facts`, `is_multilateral`) lives in `code_index.multilaterals`,
+The classifier itself (`party_facts`, `is_multilateral`) is in `code_index.multilaterals`,
 where the mint reads it too.
 """
 

@@ -22,9 +22,9 @@ the observation data. It chooses scan places, then makes two passes over them.
    bit for the place is set, as is the place's bit of each such provenance.
    A variable with a facet under one of the rest
    at some scan place and none under an admitted base provenance at any is
-   withheld. DFO's facets count toward neither table, so a variable whose
+   withheld. DFO's facets count towards neither table, so a variable whose
    facets are all DFO's is in neither, as is a variable with no facet at
-   any scan place, which covers the variables pass 1 lists that hold no data.
+   any scan place, which covers the variables pass 1 lists that have no data.
 
 The topic table maps every Topic on our mixer to every leaf of its walk.
 The walk is `topic_walk.walk_topics`, the one search runs at query time, with
@@ -152,7 +152,7 @@ class PassStats:
 @dataclass(frozen=True, slots=True)
 class EnumerationStats:
     """What a build read, emitted as `origin_catalogue_enumerated`.
-    `candidate_places` were read in pass 1; `scan_places` survived it."""
+    `candidate_places` were read in pass 1. `scan_places` survived it."""
 
     candidate_places: int
     scan_places: int
@@ -365,7 +365,7 @@ class _Run:
         dfo: frozenset[str],
     ) -> tuple[dict[str, BaseVariable], dict[str, int], frozenset[str]]:
         """The base variable table, admitted provenances and place bits per
-        variable; the place bits of each admitted provenance holding one;
+        variable. The place bits of each admitted provenance with one.
         and the withheld variables."""
         size = self.settings.variables_per_request
         tasks = [

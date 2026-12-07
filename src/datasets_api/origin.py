@@ -8,14 +8,14 @@ its citation sources and its warnings name one build.
 The graph withholds a facet whose provenance the catalogue does not admit. Finding what it
 withheld costs a facet read with no domain filter, so a mint re-reads only when its answer left
 an entity without rows, and under the request's deadline and `WITHHELD_READ_MAX_BYTES`. A
-re-read names an entity only where the catalogue admits none of the series' facets there
+re-read names an entity only where the catalogue admits none of the statistical variable's facets there
 (`WithheldReader.withheld_at`).
 
 - When no member's facet probe returns a candidate, materialisation returns the empty result
   (`MaterialisationResult.probe_empty`). `refuse_unserved_empty_probe` re-reads every
   subject-only member's variable at its entities, one read per distinct list of entities,
-  and refuses `excluded_by_registry` when a withheld provenance holds data there. The empty
-  result says the places hold no data, so a re-read that fails or passes its byte cap refuses
+  and refuses `excluded_by_registry` when a withheld provenance has data there. The empty
+  result indicates the places have no data, so a re-read that fails or passes its byte cap refuses
   the mint as a retryable upstream failure.
 - When one member's candidates leave an unbound facet axis without a default
   (`DefaultFacetUndefinedError.request`), `refuse_unserved_selection` makes the same re-read
@@ -23,7 +23,7 @@ re-read names an entity only where the catalogue admits none of the series' face
 - When some subject entities came back with no rows, `withheld_finding` re-reads the first such
   request's variable at those entities and warns `withheld_by_registry`.
 
-Both warnings count in their message and name no ref: the places, the series and the withheld
+Both warnings count in their message and name no ref: the places, the members and the withheld
 provenances ride `unserved_entities`, `withheld_members` and `withheld_provenances` as
 `dcid:` refs, the first `MAX_COUNTED_REFS` of each, for a reader to label.
 
@@ -31,14 +31,14 @@ In the last two a failed re-read is logged and leaves the answer as it was, sinc
 itself was read in full.
 
 A subject-only request that binds no entity covers its default place scope, every place where it
-holds data or its countries with data (`materialise.place_scope`). The warning takes those places
-from the materialisation's result, which carries the ones its facet probe read. The refusal reads
-the scope again (`_refusal_scopes`), to cover every place a countries fallback could hold.
+has data or its countries with data (`materialise.place_scope`). The warning takes those places
+from the materialisation's result, which includes the ones its facet probe read. The refusal reads
+the scope again (`_refusal_scopes`) to cover every place a country-only fallback could serve.
 
-A mint materialises inside `origin_catalogue.recording_un_blocked_places`, whose record holds
+A mint materialises inside `origin_catalogue.recording_un_blocked_places`, whose record has
 what UN observation reads could not serve. These are places the UN front door refuses, and UN
 reads that failed inside a read that served our variables. A facet probe made
-before the record opened carries its own record, and the materialisation that reuses the probe
+before the record opened includes its record, and the materialisation that reuses the probe
 adds it to this one, so the record covers the probe at every door. `un_unavailable_warnings`
 counts those places as `un_system_unavailable`. Each warning has an `OriginGap` beside it, the
 places it names as the manifest's trace records them. A UN member with no candidate, or with no
@@ -55,13 +55,15 @@ from __future__ import annotations
 import logging
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from typing import Final, Literal, Protocol, runtime_checkable
+from typing import TYPE_CHECKING, Final, Literal, Protocol, runtime_checkable
 
+from code_index.donor_classes import provenance_exclusions
 from datasets_api.codes_materialise import ExcludedByRegistry, UnSystemUnavailable
 from datasets_api.manifest_models import CountedRefsModel, WarningModel
 from datasets_api.warnings import DATASETS_WARNING_CATALOGUE
 from dc_graph import GraphCapExceededError, GraphReadError
 from dc_sdmx import Among, ContainedIn
+from dfo_platform.roles import axis_for_role
 from materialise import MaterialisationRequest
 from materialise.facets import binds_no_place
 from materialise.finish import MAX_COUNTED_REFS
@@ -76,6 +78,10 @@ from materialise.window import Coverage
 from origin_catalogue import UnBlockedPlaces, current_catalogue
 from origin_catalogue.graph import is_un_dcid
 
+if TYPE_CHECKING:
+    from code_index.query import CodeIndex
+    from series_coverage.index import CoverageIndex
+
 logger = logging.getLogger(__name__)
 
 _SUBJECT_ROLE: Final[str] = "observationAbout"
@@ -88,9 +94,9 @@ the entities of one request."""
 
 @dataclass(frozen=True)
 class OriginGap:
-    """The places an answer holds no data at for a reason the origin reads found, as the
+    """The places an answer has no data at for a reason the origin reads found, as the
     manifest's trace records them (`ManifestTrace.origin_gaps`): for `withheld_by_registry`,
-    the variable, the places and the withheld provenances holding data there; for
+    the variable, the places and the withheld provenances with data there; for
     `un_system_unavailable`, the places the UN could not serve."""
 
     code: Literal["withheld_by_registry", "un_system_unavailable"]
@@ -122,7 +128,7 @@ class WithheldReader(Protocol):
         deadline: float | None = None,
         max_bytes: int | None = None,
     ) -> Mapping[str, tuple[str, ...]]:
-        """Per entity, the provenances the catalogue does not admit that hold data for a
+        """Per entity, the provenances the catalogue does not admit that have data for a
         variable there, for entities where it admits none of that variable's facets."""
         ...
 
@@ -157,8 +163,8 @@ def refuse_unserved_empty_probe(
     deadline: float | None,
 ) -> None:
     """Refuse a materialisation whose every member probed no candidate
-    (`MaterialisationResult.probe_empty`) when the empty probe does not mean the places hold
-    no data. Call it inside the `recording_un_blocked_places` block the materialisation ran
+    (`MaterialisationResult.probe_empty`) when the empty probe does not mean the places lack
+    any data. Call it inside the `recording_un_blocked_places` block the materialisation ran
     in, with that block's record.
 
     Each subject-only member is checked at its bound entities or, when it binds none, at the
@@ -167,7 +173,7 @@ def refuse_unserved_empty_probe(
     place or a failed read counts for a member that names its places, and a failed read
     naming its variable alone for a member that binds none, so that check reads no scope.
     Otherwise every member is re-read, the members that share a list of entities in one read,
-    and the first read where a withheld provenance holds data raises `ExcludedByRegistry`
+    and the first read where a withheld provenance has data raises `ExcludedByRegistry`
     naming that read's variables.
 
     Returning means every check completed and found nothing. The members that bind no entity
@@ -197,7 +203,7 @@ def refuse_unserved_selection(
     caller's `default_facet_undefined` refusal standing.
 
     A failed scope read raises the read's error. A failed re-read is logged and refuses
-    nothing, since the caller's refusal holds for the candidates either way."""
+    nothing, since the caller's refusal applies to the candidates either way."""
     if unavailable := _un_unavailable(blocked, request):
         raise unavailable
     scopes = _refusal_scopes([request], graph, availability=availability, deadline=deadline)
@@ -246,7 +252,7 @@ def un_unavailable_warnings(
 
 def un_system_unavailable_warning(places: Sequence[str]) -> WarningModel:
     """`un_system_unavailable` counting `places`, bare dcids in the order the UN reads
-    recorded them, which `unserved_entities` carries."""
+    recorded them, which `unserved_entities` includes."""
     _title, detail, severity = DATASETS_WARNING_CATALOGUE["un_system_unavailable"]
     return WarningModel(
         code="un_system_unavailable",
@@ -283,13 +289,13 @@ def withheld_finding(
 ) -> tuple[int, WarningModel, OriginGap] | None:
     """`withheld_by_registry` for the first request in `served` that left a subject entity
     without rows, with that request's index and the places it names, when that entity has no
-    admitted data and the catalogue withholds a provenance holding data there. At most one
+    admitted data and the catalogue withholds a provenance that has data there. At most one
     facet read runs.
 
     `served` pairs each request with the coverage of the result that served it. A request that
     binds no entity is checked at `default_scope`, the places of the default place scope its
-    result carries (`MaterialisationResult.default_scope`), so this reads no scope. A role-bearing
-    request and a `ContainedIn` scope are skipped: role-bearing series are DFO's and always
+    result includes (`MaterialisationResult.default_scope`), so this reads no scope. A role-bearing
+    request and a `ContainedIn` scope are skipped: role-bearing observation groups are DFO's and always
     admitted, and a scope's members are unknown here. A `graph` without the re-read reads
     nothing.
     """
@@ -402,11 +408,11 @@ def _refusal_scopes(
 ) -> dict[tuple[str, ...], list[str]]:
     """The entities each subject-only request among `requests` covers, as each distinct list
     of entities with the bare variables that cover it, in first-seen order. A request covers
-    its plain bound list, or when it binds none the places its default place scope could
-    hold. A role-bearing request and a `ContainedIn` scope are left out.
+    its plain bound list, or the places in its default place scope if it binds none.
+    Omit role-bearing requests and `ContainedIn` scopes.
 
     The requests that bind none have their scopes read again, in one batch. Every place with
-    data counts every provenance, so it holds the withheld data's places. The countries
+    data counts every provenance, so it has the withheld data's places. The countries
     fallback counts admitted data only, so a variable whose data is all withheld has an empty
     one, and its entities are then Earth's countries and Earth."""
     scopes: dict[tuple[str, ...], dict[str, None]] = {}
@@ -464,12 +470,101 @@ def _un_unserved(
     return tuple(places)
 
 
+def official_donors_warnings(
+    requests: Sequence[MaterialisationRequest],
+    *,
+    coverage_index: CoverageIndex | None,
+    code_index: CodeIndex,
+) -> tuple[WarningModel, ...]:
+    """`official_donors_read` where a request's provider side reads the official providers in place
+    of a party it would otherwise read, since its variable counts official finance alone under
+    the request's dataset's member provenances (`_left_out_donors`). The message counts the
+    private providers left out, totals aside. None where no request leaves one out."""
+    left_out: set[str] = set()
+    for request in requests:
+        left_out.update(
+            _left_out_donors(request, coverage_index=coverage_index, code_index=code_index)
+        )
+    if not left_out:
+        return ()
+    members = [
+        dcid
+        for dcid in left_out
+        if (party := code_index.parties.get(dcid)) is None or party.kind != "total"
+    ]
+    _title, detail, severity = DATASETS_WARNING_CATALOGUE["official_donors_read"]
+    count = len(members)
+    dropped = (
+        f" The rows of {count} private {'donor' if count == 1 else 'donors'} were left out."
+        if count
+        else ""
+    )
+    return (WarningModel(code="official_donors_read", severity=severity, message=detail + dropped),)
+
+
+def _left_out_donors(
+    request: MaterialisationRequest,
+    *,
+    coverage_index: CoverageIndex | None,
+    code_index: CodeIndex,
+) -> frozenset[str]:
+    """The providers `request`'s provider side would read but for its variable counting official
+    finance alone under its dataset's member provenances
+    (`code_index.donor_classes.provenance_exclusions`).
+
+    A side binding no provider, a containment or a population reads every provider the coverage
+    build left out of the variable (`CoverageIndex.withheld_donors`), within the population's
+    members. A side binding parties reads each excluded one it names, as "ODA from Bloomberg
+    Philanthropies" or a stored "all donors" naming the private providers' total do, and, where
+    it names a member of a whole total set (`CodeIndex.whole_total_sets`, the official and
+    the private providers' totals), every provider the coverage build left out, since such a total
+    stands for a side read whole. A total of official providers alone, such as DAC countries',
+    leaves out nobody. Empty for a request with no elected dataset."""
+    if request.dataset is None:
+        return frozenset()
+    variable = request.stat_var.removeprefix(_DCID_REF_PREFIX)
+    provenances = request.dataset.provenances
+
+    def withheld() -> frozenset[str]:
+        if coverage_index is None:
+            return frozenset()
+        return frozenset(coverage_index.withheld_donors(variable, provenances))
+
+    binding = next(
+        (
+            binding
+            for role, binding in request.role_bindings.items()
+            if axis_for_role(role) == "origin"
+        ),
+        None,
+    )
+    if binding is None or isinstance(binding, ContainedIn):
+        return withheld()
+    if isinstance(binding, Among):
+        return withheld() & frozenset(binding.members)
+    exclusions = provenance_exclusions(code_index)
+    excluded = {
+        donor
+        for provenance in provenances
+        if variable in (held := exclusions.get(provenance, {})).get("variables", ())
+        for donor in held["donors"]
+    }
+    named = frozenset(binding) & excluded
+    whole = {
+        member
+        for total_set in code_index.whole_total_sets
+        if total_set.axis == "origin"
+        for member in total_set.members
+    }
+    return named | withheld() if whole.intersection(binding) else named
+
+
 def withheld_by_registry_warning(
     variable: str, withheld: Mapping[str, tuple[str, ...]]
 ) -> WarningModel:
     """`withheld_by_registry` counting the places of `withheld`, in the order the request names
     them, and the provenances withheld there, in the order they first occur across those
-    places. `unserved_entities`, `withheld_members` and `withheld_provenances` carry the
+    places. `unserved_entities`, `withheld_members` and `withheld_provenances` include the
     places, the bare dcid `variable` and the provenances."""
     _title, detail, severity = DATASETS_WARNING_CATALOGUE["withheld_by_registry"]
     places = tuple(withheld)
@@ -508,6 +603,7 @@ __all__ = [
     "OriginGap",
     "WithheldReader",
     "catalogue_build_id",
+    "official_donors_warnings",
     "refuse_unserved_empty_probe",
     "refuse_unserved_selection",
     "stale_warnings",

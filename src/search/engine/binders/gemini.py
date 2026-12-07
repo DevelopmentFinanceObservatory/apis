@@ -1,4 +1,4 @@
-"""The Gemini binder: the engine's own quantity read, choose-and-bind call and stated-words
+"""The Gemini binder: the engine's quantity read, choose-and-bind call and stated-words
 read."""
 
 from __future__ import annotations
@@ -36,7 +36,7 @@ if TYPE_CHECKING:
 RATED_POOL_FLOOR = 0.1
 RATED_POOL_FRACTION = 0.1
 
-# A reply that rates its own pick below `DECLINE_FLOOR` (`pick_rating`) declines
+# A reply that rates its pick below `DECLINE_FLOOR` (`pick_rating`) declines
 # (`declined`). The part asks, as a reply that asked does, and no policy runs.
 DECLINE_FLOOR = 0.6
 
@@ -55,7 +55,7 @@ class GeminiBinder:
 
     The reply rates each shape that measures the phrase, and the pool is the shapes it rates
     near the best and the pick's twins (`rated_pool`), over which all six policies run with
-    the ratings. Each pool shape holds the pick's constraints when it holds each value the
+    the ratings. Each pool shape has the pick's constraints when it has each value the
     reply drafted as named and every value of each slot the reply asks for in full
     (`holds_mentioned_values`), which the pool reads as it admits each shape, once the
     reply's ``requested_all`` claims are validated (`with_valid_requested_all`). A
@@ -86,7 +86,7 @@ class GeminiBinder:
     async def rate_words_stated(
         self, request: StatedWordsRequest, *, llm: SupportsLLM
     ) -> tuple[Mapping[str, float], dict | None]:
-        """The rating of each word from one call of its own (`read_stated_words`), whose
+        """The rating of each word from one call (`read_stated_words`), whose
         fixed schema leaves the bind schema as it is. Raises `LLMInfraError` for a read
         that failed."""
         return await read_stated_words(
@@ -140,7 +140,7 @@ class GeminiBinder:
         return result, usage
 
 
-# The `ask` a reply declined on its own rating carries (`declined`).
+# The `ask` a reply declined on its rating includes (`declined`).
 _UNRATED_PICK_ASK = "the reply rates its chosen shape as measuring something else"
 
 
@@ -163,7 +163,7 @@ def with_valid_requested_all(
 ) -> _UniversalBindOutput:
     """`output` with its ``requested_all`` claims validated on its `pick`
     (`bind.validate_requested_all_bindings`), before the pool and `reelect` read them, so
-    a "total" that names no slot keeps no shape out. The drafts as the reply wrote them
+    a "total" that names no slot does not keep any shape out. The drafts as the reply wrote them
     (`_UniversalBindOutput.drafted`) are validated alike, since `reelect` grounds a moved
     election from them. A claim demoted on the bindings alone would come back there."""
     update: dict[str, object] = {}
@@ -214,7 +214,7 @@ def pick_rating(
 def rated_pool(
     shapes: Sequence[ShapeDraft], output: _UniversalBindOutput, ratings: Mapping[int, float]
 ) -> tuple[PolicyPool, dict[int, bool]]:
-    """The rated pool of the shape `output` elects, and whether each pool shape holds the
+    """The rated pool of the shape `output` elects, and whether each pool shape has the
     chosen shape's constraints (`holds_mentioned_values`). The pool is that shape first,
     then in menu order every menu shape rated above `RATED_POOL_FLOOR` and near the best
     rating of the menu (`near_best` with `RATED_POOL_FRACTION`), that states the chosen
@@ -222,9 +222,9 @@ def rated_pool(
     shape the menu states as its reading (`bind._states_same_reading`), so the menu-rank
     tie-break (`bind.rank_elected`) can choose between the two.
 
-    A rated shape joins only when it holds every value the phrase names as the chosen shape
-    does, so the phrase's own words stand before any policy runs, and so holds them. A twin
-    joins whether or not it holds them, and the house policies read which."""
+    A rated shape joins only when it has every value the phrase names as the chosen shape
+    does, so the phrase's words stand before any policy runs, and so contains them. A twin
+    joins whether or not it contains them, and the house policies read which."""
     chosen = output.chosen_shape_index
     pick = shapes[chosen]
     denominator = stated_reading(pick).denominator

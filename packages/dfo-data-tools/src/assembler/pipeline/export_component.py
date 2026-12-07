@@ -1,52 +1,51 @@
 """Exports the frame rows behind a component revision's shown values as CSV, XLSX, or Parquet.
 
 `export_component_data` reads one stored revision and collects the `(series, period)` pairs the
-card shows a value for: each valued point of a line or bar chart series, each valued table row, and
-a stat card's headline period plus both of its change basis periods. Series ids map to frame
+card shows a value for: each valued point of a line or bar chart observation group, each valued table row, and
+a stat card's headline period plus both of its change basis periods. Observation group ids map to frame
 coordinates through the revision's `series_coordinates`, a stored `unit` coordinate read as the
 frame cell it binds (`unit_cells.bind_unit_key`). The frame loads through `FrameStore.load`,
 which rechecks revocation and expiry, and a frame row is kept when its period and either of its
-`frame_view.series_keys` keys, its own cells or its key under the frame's continuation
+`frame_view.series_keys` keys, its cells or its key under the frame's continuation
 (`ResolvedFrame.continuation`), as `resolve_selectors` groups them, name a shown pair. Every shown
-pair must match exactly one row, observed and holding the value the card shows, or the export
+pair must match exactly one row, observed and with the value the card shows, or the export
 raises `ComponentExportMismatch` and serves nothing. A table's rows are traced by their
-`series_id`. A table revision stored before rows carried it raises
-`ComponentPredatesRowIdentities`, and one whose rows carry it on only some rows, or carry a
+`series_id`. A table revision stored before rows included it raises
+`ComponentPredatesRowIdentities`, and one whose rows include it on only some rows, or include a
 non-string or empty one, raises `ComponentExportMismatch`.
 
 With a `target_frame`, the export is of the revision's intent rendered on that frame through
 `assembler.pipeline.render.render_on_frame`. The shown pairs come from that rendering and the
-rows from the same frame, so they match by construction. The bundle names the target frame, is
-dated by that frame's retrieval date, and carries no `dfo.reproducing_call`, because the route
-that serves it needs a credential a reader does not hold. Its `links.version` is the stored
-revision's own export.
+rows from the same frame, so they match by construction. The bundle identifies the target frame, is
+dated by that frame's retrieval date, and has no `dfo.reproducing_call`, because the route
+that serves it needs a credential a reader does not have. Its `links.version` is the stored
+revision's export.
 
-The file has a `series` column holding the card's own label for the row, then the frame's
+The file has a `series` column with the card's label for the row, then the frame's
 columns in frame order, with a `{column}_label` column after `stat_var`, each entity role, and
 `provenance`, read from `ResolvedFrame.labels`. A generated name that a frame column or an
-earlier generated column already holds gains the first free suffix `_2`, `_3`, and so on, so
-every frame column keeps its own name. The Datasets writers render it, so CSV and Excel
+earlier generated column already has gains the first free suffix `_2`, `_3`, and so on, so
+every frame column keeps its name. The Datasets writers render it, so CSV and Excel
 cells starting with a formula trigger are neutralised.
 
-A bundle is a zip holding the file at `data/<card-slug>.<format>` beside
+A bundle is a zip with the file at `data/<card-slug>.<format>` beside
 `materialise.bundle.assemble_component_bundle`'s documents, `data/codes.csv` among them. When the
 revision's `select` lists the members of exactly one dimension other than `stat_var` and the frame
-holds a member of it the card leaves out, as for a chart cut to its largest members, the bundle
-also holds `data/<card-slug>-all-members.<format>`. It holds the valued frame rows at the periods
+has a member of it the card leaves out, as for a chart cut to its largest members, the bundle
+also has `data/<card-slug>-all-members.<format>`. It has the valued frame rows at the periods
 the card shows whose other `select`-bound dimensions match the card, so every member with a value
 at those periods, group totals, aggregates and `untyped` members included, in frame order, its
-`series` cell empty on rows the card does not show. On a party role whose kind column holds `total`
-in one of those rows, its description names that column as marking the totals. On the place role,
+`series` cell empty on rows the card does not show. On a party role whose kind column has `total`
+in one of those rows, its description identifies that column as marking the totals. On the place role,
 where those rows' places sit at more than one level
 (`dfo_analysis_engine.place_type.at_one_level`), it names the type column as giving each row's
-place type (`_column_note`). `stat_var` is held to the StatVars the card's shown series hold, at
+place type (`_column_note`). `stat_var` is limited to the statistical variables in the card's shown observation groups, at
 the periods it shows them, even where `select` leaves it unbound. Every other dimension `select`
 leaves unbound, `unit`, `measurementMethod` and `provenance` among them when unbound, is free, so a
 member served under another method or source is kept. The revision does not record whether the
 listed members were cut for display or chosen, so both get the same file. Each file's resource
-`description` and README row say which file is which, with "The card shows N of M; <file> holds all
-M." on the shown file. `ComponentExportMismatch` guards the shown file alone, and a bare file holds
-the shown rows. Each provenance ref the kept rows carry is cited from the frame manifest's
+`description` and README row say which file is which, with `The card shows N of M; <file> holds all M.` on the shown file. `ComponentExportMismatch` guards the shown file alone, and a bare file has
+the shown rows. Each provenance ref the kept rows include is cited from the frame manifest's
 citation, its licence and documentation included, through `materialise.bundle_sources`. A
 declared composite is cited by its component tables, as its citation names them, and named with
 what it adds or reads in the README, SOURCES.md and the datapackage description
@@ -178,7 +177,7 @@ class ComponentHoldsNoData(Exception):
 
 
 class ComponentPredatesRowIdentities(ComponentHoldsNoData):
-    """A table revision stored before its rows carried `series_id`, so its rows cannot be
+    """A table revision stored before its rows included `series_id`, so its rows cannot be
     traced to frame rows. Maps to `not_found` as its base class does."""
 
 
@@ -239,7 +238,7 @@ def export_component_data(
     `assembler.pipeline.render.render_component`, and the refusals that function raises for a
     stored intent that does not bind the frame, a note, or a newer release apply here too.
     Nothing is pinned or appended. The file is dated by the frame's `retrieved_on`, and a
-    bundle carries no reproducing call.
+    bundle has no reproducing call.
 
     Raises `DraftNotFound` for an unknown component, `RevisionNotFound` for a missing revision
     (`EditConflict` when the component has no head),
@@ -324,7 +323,7 @@ def export_component_data(
     title = _card_title(component, component_id=component_id)
     slug = card_slug(title)
     tag = revision_tag(revision)
-    # A rendering on a target frame holds that frame's data, so the frame dates the file.
+    # A rendering on a target frame has that frame's data, so the frame dates the file.
     prepared_at = (
         created_at
         if target_frame is None
@@ -451,7 +450,7 @@ def _shown_points(
     series_coordinates: Sequence[Mapping[str, object]],
     mismatch: Callable[[str], ComponentExportMismatch],
 ) -> tuple[_ShownPoint, ...]:
-    """The values the card shows, in the card's own order."""
+    """The values the card shows, in the card's order."""
     coordinates_by_id = {
         cast(str, entry["id"]): _coordinate_key(cast("Mapping[str, object]", entry["coordinates"]))
         for entry in series_coordinates
@@ -556,7 +555,7 @@ class _AllMembers:
 
 @dataclass(frozen=True)
 class _KeyedFrame:
-    """A frame's column positions, its rows, and each row's own and continued series keys, as
+    """A frame's column positions, its rows, and each row's primary and continued observation group keys, as
     `resolve_selectors` groups them."""
 
     index: Mapping[str, int]
@@ -586,7 +585,7 @@ def _bind_units(
 ) -> tuple[_ShownPoint, ...]:
     """`shown` with each `unit` coordinate read as the frame cell it binds (`bind_unit_key`),
     so coordinates stored before converted units named their deflation basis match a frame
-    whose cells name it. A unit the frame holds under several bases raises
+    whose cells name it. A unit the frame has under several bases raises
     `ComponentExportMismatch`."""
     held = frozenset(
         value
@@ -655,12 +654,12 @@ def _all_members(
 ) -> _AllMembers | None:
     """The valued frame rows of every member of the one dimension `select` lists, at the
     periods the card shows and with each dimension `select` binds to one value as the card
-    holds it, in frame order. `stat_var` is held to the card's even where `select` leaves it
-    unbound, so a row is kept only for a StatVar a shown series holds at that period, and the
-    file holds no other measure. Every other dimension `select` leaves unbound, the facets
+    has it, in frame order. `stat_var` is limited to the card's even where `select` leaves it
+    unbound, so a row is kept only for a `StatVar` a shown observation group has at that period, and the
+    file has no other measure. Every other dimension `select` leaves unbound, the facets
     among them, is free, so a member served under another unit, method or source is kept.
-    `None` when `select` lists no dimension, more than one, or `stat_var`, the card's
-    measure, or when the frame holds no member the card leaves out.
+    `None` when `select` does not list any dimension, more than one, or `stat_var`, the card's
+    measure, or when the frame has no member the card leaves out.
 
     The revision does not record whether the listed members were cut for display or chosen,
     so a card listing some of the frame's members gets this file either way."""
@@ -705,7 +704,7 @@ def _column_note(
     dimension: str, *, index: Mapping[str, int], rows: Sequence[Sequence[object]]
 ) -> str:
     """The sentence naming the frame column that tells `rows` apart, with a leading space,
-    or empty. On a party role, its kind column (`kind_column`) where a row holds
+    or empty. On a party role, its kind column (`kind_column`) where a row has
     `TOTAL_KIND`, as marking the totals. On the place role, its type column (`type_column`)
     where the rows' places sit at more than one level (`place_type.at_one_level`), as giving
     each row's place type, which tells a region from a country."""
@@ -728,7 +727,7 @@ def _export_table(
 ) -> tuple[Table, tuple[str | None, ...], dict[str, str | None]]:
     """The export table of `rows`. Also returns the distinct provenance refs of the rows in
     first-seen order, and each generated column's name mapped to the frame column it labels,
-    `None` for the series column."""
+    `None` for the `series` column."""
     columns = tuple(cast("Sequence[str]", resolved_frame.frame["columns"]))
     index = {column: position for position, column in enumerate(columns)}
 
@@ -880,12 +879,12 @@ def _known_labels(
 def _column_docs(
     scan: TableScan, *, generated: Mapping[str, str | None], partly_shown: bool
 ) -> tuple[ColumnDoc, ...]:
-    """Each column documented by `bundle_columns.column_docs`, with the series column and each
+    """Each column documented by `bundle_columns.column_docs`, with the `series` column and each
     `{column}_label` column described as what they are, the card's label and the name of the
-    column they follow. When the member also holds rows the card does not show
-    (`partly_shown`), the series column says it is empty on those."""
+    column they follow. When the member also has rows the card does not show
+    (`partly_shown`), the `series` column indicates it is empty on those."""
     docs = column_docs(scan, code_system_names={})
-    # A doc names its column as written, so match `generated`'s frame names by file position.
+    # A doc identifies its column as written, so match `generated`'s frame names by file position.
     titles = {column: doc.title for column, doc in zip(scan.columns, docs, strict=True)}
     out: list[ColumnDoc] = []
     for column, doc in zip(scan.columns, docs, strict=True):

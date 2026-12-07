@@ -37,7 +37,7 @@ CODE_CATALOG: dict[str, tuple[str, str]] = merge_catalogues(
 # `refresh_not_permitted` is the frame refresh door's caller refusal, which the Presentation
 # render routes serve too. `verify_not_permitted` is the caller refusal of the analysis route's
 # `verify` mode, which the Presentation share sample serves too. `allowance_exhausted` is the pin door's refusal of an open caller
-# that has spent its daily pin allowance, and the exports door's too. `not_found` is the export
+# that has spent its daily pin limit, and the exports door's too. `not_found` is the export
 # link's refusal of an unknown export id. Registry-binding tests use this served-code set.
 SHARED_PLATFORM_CODES: frozenset[str] = frozenset(
     {

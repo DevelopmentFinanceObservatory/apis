@@ -14,10 +14,8 @@ from .identity import BaseIdentity
 from .options import SlotOption
 from .vocab import SCHEMA_VERSION, _require_schema_version_int
 
-# ---------------------------------------------------------------------------
 # OptionsRequest/OptionsResponse: the options door
 # (POST /api/search/options)
-# ---------------------------------------------------------------------------
 
 
 class OptionsFor(StrictModel):

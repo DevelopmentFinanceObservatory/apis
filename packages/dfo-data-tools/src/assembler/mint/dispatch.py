@@ -27,7 +27,7 @@ from assembler.mint.provenance import (
     drawn_rows,
 )
 from assembler.mint.source_refs import check_source_refs
-from assembler.mint.validate import _validate, component_registry
+from assembler.mint.validate import COMPONENT_PATH, _validate, component_registry
 from assembler.ports import ResolvedFrame
 from assembler.resolve import ResolvedSeries
 
@@ -39,12 +39,12 @@ def _utc_now() -> datetime.datetime:
 @dataclass(frozen=True)
 class MintedComponent:
     """Minted component and provenance. `description` is the card revision's description, and
-    `None` for a card that carries none (`assembler.mint.card_description`). `source_ids` maps
+    `None` for a card that includes none (`assembler.mint.card_description`). `source_ids` maps
     the frame's source ref behind each `provenance.sources` entry, `None` for rows naming none,
     to the entry's id.
     `drawn` is the frame rows the card draws (`provenance.drawn_rows`), `None` for a card that
-    binds no series and so draws the whole frame. `drawn_periods` is the periods behind those
-    rows, keyed by bound series id (`_drawn_periods`). The description's lead is chosen from
+    binds no observation group and so draws the whole frame. `drawn_periods` is the periods behind those
+    rows, keyed by bound observation group id (`_drawn_periods`). The description's lead is chosen from
     them, a stat card's narrowed to its headline period
     (`assembler.mint.card_description.with_card_description`). `change_left_out` is the change a
     stat card's intent asks for and the card leaves out, which its description states as a
@@ -71,11 +71,12 @@ def mint_component(
 ) -> MintedComponent:
     if member == "note_narration":
         # No frame, no sources, nothing to pin -- the write-side grammar
-        # carries no `frame_ref` field for this member.
+        # has no `frame_ref` field for this member.
         component, _ = _build_note_narration(merged_intent=merged_intent)
         _validate(
             schema=release.component_schemas[member],
             instance=component,
+            at=COMPONENT_PATH,
             legal_fields=tuple(
                 sorted(
                     cast(
@@ -92,9 +93,9 @@ def mint_component(
     assert resolved_frame is not None  # every member but note_narration resolves a frame
 
     if member == "source_card":
-        # Every source the frame's own rows carry, not just the ones a
-        # resolved series happened to reference -- source_card binds no
-        # series of its own.
+        # Every source the frame's rows include, not only the ones a
+        # resolved observation group happened to reference -- source_card binds no
+        # observation group.
         sources, source_id_by_raw_ref = _build_all_sources(resolved_frame=resolved_frame)
     else:
         sources, source_id_by_raw_ref = _build_sources(
@@ -141,6 +142,7 @@ def mint_component(
     _validate(
         schema=release.component_schemas[member],
         instance=component,
+        at=COMPONENT_PATH,
         legal_fields=tuple(
             sorted(
                 cast(Mapping[str, object], release.component_schemas[member].get("properties", {}))
@@ -180,9 +182,9 @@ def _drawn_periods(
     bound_series: Sequence[BoundSeries],
     observed_periods: frozenset[str],
 ) -> dict[str, frozenset[str]]:
-    """The periods of each bound series the card draws. A stat card draws its headline period
-    and its change's basis periods of its primary series alone. Any other card draws each
-    series' own points holding a value among the periods its builder observed
+    """The periods of each bound observation group the card draws. A stat card draws its headline period
+    and its change's basis periods of its primary observation group alone. Any other card draws each
+    observation group's points with a value among the periods its builder observed
     (`observed_periods`), such as an entity-mode bar chart's one shared period."""
     if member == "stat_card":
         change = cast("Mapping[str, object] | None", component.get("change"))
@@ -200,7 +202,7 @@ def stamp_envelope(
     *, minted: MintedComponent, component_id: str, revision: int, release: CatalogueRelease
 ) -> dict[str, object]:
     """The envelope of `minted` at `component_id` and `revision`, with its description where
-    it carries one, validated against the release's envelope schema. Each component
+    it includes one, validated against the release's envelope schema. Each component
     `source_ref` and `source_refs` entry must name a source the envelope lists
     (`check_source_refs`)."""
     envelope: dict[str, object] = {
@@ -216,6 +218,7 @@ def stamp_envelope(
     _validate(
         schema=release.envelope_schema,
         instance=envelope,
+        at=(),
         legal_fields=tuple(
             sorted(cast("Mapping[str, object]", release.envelope_schema.get("properties", {})))
         ),

@@ -28,7 +28,7 @@ _FIELDS = ("kind", "binding_ref", "text")
 def assumptions(
     block: StatusExpect, part: PartView, response: Mapping[str, Any], ctx: ScoreContext
 ) -> Result:
-    """The part carries the expected assumptions, in order."""
+    """The part includes the expected assumptions, in order."""
     expected = block.assumptions
     if expected is None:
         return NA

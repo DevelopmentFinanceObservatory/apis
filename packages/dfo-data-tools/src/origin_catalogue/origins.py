@@ -1,7 +1,7 @@
 """The three Data Commons a fact can come from, with their wire ids and labels.
 
 The wire field is `data_commons`, because the Search contract already uses
-`origin` as a donor role key. The ids are the only contract. The labels
+`origin` as a provider role key. The ids are the only contract. The labels
 travel inline beside them.
 """
 

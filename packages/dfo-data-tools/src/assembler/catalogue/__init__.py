@@ -1,7 +1,7 @@
 """Loads the versioned presentation catalogue from `dfo_spec_kit_components`.
 
 Schemas, intents, fixtures, and the digest manifest ship as package data. The envelope
-references the description and step schemas of `dfo_descriptions` by `$id`; those load from
+references the description and step schemas of `dfo_descriptions` by `$id`. Those load from
 that package, and the manifest's `referenced_schemas` digests pin their bytes. `CatalogueRelease` lives here because `assembler.ports` imports it for the
 `ReleaseRegistry` protocol's return type.
 """
@@ -31,7 +31,7 @@ _NON_CLEARABLE_FIELDS = frozenset({"type", "frame_ref", "select"})
 class CatalogueRelease:
     """Immutable, digest-verified release. Its fields define the `ReleaseRegistry` contract.
 
-    `referenced_schemas` holds the schemas of other kit packages the envelope references by
+    `referenced_schemas` has the schemas of other kit packages the envelope references by
     `$id`, keyed by `$id`."""
 
     catalog_version: str
@@ -113,8 +113,8 @@ class CatalogueRelease:
 
 
 class CatalogueIntegrityError(Exception):
-    """A bundle artifact's or referenced schema's digest differs from its `manifest.json` entry.
-    `path` is the artifact's path in the bundle, or the referenced schema's `$id`."""
+    """A bundle artefact's or referenced schema's digest differs from its `manifest.json` entry.
+    `path` is the artefact's path in the bundle, or the referenced schema's `$id`."""
 
     def __init__(self, *, path: str, expected: str, actual: str) -> None:
         self.path = path
@@ -137,9 +137,9 @@ def _digest(content: bytes) -> str:
 def _verify_digests(
     *, directory: Path, manifest: Mapping[str, object], referenced: Mapping[str, bytes]
 ) -> None:
-    """Checks each bundle artifact's bytes, then each schema the envelope references by `$id`
+    """Checks each bundle artefact's bytes, then each schema the envelope references by `$id`
     (`referenced`, the installed bytes by `$id`), against the manifest's digests. A schema the
-    manifest names that is not installed, or one installed that it does not name, refuses too."""
+    manifest identifies that is not installed, or one installed that it does not name, refuses too."""
     artifacts = cast("Mapping[str, str]", manifest["artifacts"])
     for relative_path, expected in artifacts.items():
         actual = _digest((directory / relative_path).read_bytes())
@@ -204,7 +204,7 @@ class CatalogueShapeError(Exception):
 
 def _select_value_branches(schema: Mapping[str, object]) -> Sequence[Mapping[str, object]]:
     """The `anyOf` branches a select value of a member's intent schema may take. A tolerant
-    schema holds `select` as the strict one does (`_NON_CLEARABLE_FIELDS`)."""
+    schema has `select` as the strict one does (`_NON_CLEARABLE_FIELDS`)."""
     properties = cast("Mapping[str, Mapping[str, object]]", schema.get("properties", {}))
     select = properties.get("select", {})
     values = cast("Mapping[str, object]", select.get("additionalProperties", {}))
@@ -248,7 +248,7 @@ def _chart_max_items(
     component_schemas: Mapping[str, Mapping[str, object]], field_name: str, *, series_defs: bool
 ) -> int:
     """The one `maxItems` the `line_chart` and `bar_chart` component schemas share for
-    `field_name`, a property of the component itself or, with `series_defs`, of one series."""
+    `field_name`, a property of the component itself or, with `series_defs`, of one observation group."""
     caps = {
         _component_max_items(
             component_schemas,
@@ -268,8 +268,8 @@ def _chart_max_items(
 def without_select_list_cap(schema: Mapping[str, object]) -> dict[str, object]:
     """`schema`, a `line_chart` intent schema, without the `maxItems` of its select array.
 
-    The array's `maxItems` is the line chart's series cap
-    (`CatalogueRelease.line_chart_max_series`), which a write holds a select to only where it
+    The array's `maxItems` is the line chart's observation group cap
+    (`CatalogueRelease.line_chart_max_series`), which a write applies to a select only where it
     creates a line chart or changes its select, so the assembler validates against this form
     and checks the cap itself. Every other rule of the schema is kept."""
     properties = cast("Mapping[str, Mapping[str, object]]", schema["properties"])

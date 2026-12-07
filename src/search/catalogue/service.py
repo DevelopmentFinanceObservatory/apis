@@ -61,7 +61,7 @@ class _Loaded:
 
 
 class SearchCatalogueService:
-    """Holds the loaded catalogue build, or `None` before one loads, and
+    """Has the loaded catalogue build, or `None` before one loads, and
     refreshes it in the background. `recheck_seconds <= 0` disables refresh."""
 
     def __init__(

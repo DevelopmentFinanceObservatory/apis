@@ -7,13 +7,13 @@ surface.py's job, over the ResolvedOptionsTarget this module returns).
 
 Before any of that, `resolve_options_target` runs the posted identity
 through the authoritative identity core (`identity_edit.
-validate_edited_identity`), the same gate `region.resubmit_promote`'s own
+validate_edited_identity`), the same gate that `region.resubmit_promote`
 `_phase_validate` runs first -- `BaseIdentity`'s pydantic schema mirrors most
 of the core's shape but not every cross-member invariant (two slots naming
 the same property collapse silently in a naive dict build rather than
 refuse, for one), so this door needs the same core pass every other door
 already gets. It also runs `_check_entity_role_admission`, mirroring
-`region.resubmit_promote._phase_ground_build`'s own admission rule (an
+`region.resubmit_promote._phase_ground_build`'s admission rule (an
 observationAbout entity refused for a role-bearing population, a
 destination/origin entity refused for a subject-only one, and an entity on
 a flow axis the population declares no role for) -- inline against
@@ -22,37 +22,37 @@ itself, since this door builds no `ShapeDraft` to hand that function.
 
 ## What this module derives, and from where
 
-- **The StatVar population**: `options.population.options_population`, the
+- **The `StatVar` population**: `options.population.options_population`, the
   server-side derivation seam -- either the release's code index's full
-  population for a shape it carries (CRS today), or the mint's graph walk
+  population for a shape it includes (CRS today), or the mint's graph walk
   through the shared enumerator (`statvar_members.shared_enumerator`,
-  SDG-shaped asks). See that module's own docstring for the two-source split
+  SDG-shaped asks). See that module's docstring for the two-source split
   and its refusals (`population_empty`, `scope_too_broad`,
   `role_signature_incompatible`), which propagate uncaught from here.
-  `options_population` reads its own `graph` parameter as a
+  `options_population` reads its `graph` parameter as a
   `materialise.GraphReader` (`node_subjects`/`node_arcs_many`) -- NOT
-  Search's own `EngineGraphClient`, which does not implement that
-  Protocol (see `MemberArcReader`'s own module docstring) -- so this module
+  Search's `EngineGraphClient`, which does not implement that
+  Protocol (see `MemberArcReader`'s module docstring) -- so this module
   calls it with `materialise_graph`, the same materialise-package client
   pair app.py already threads through every door, required here rather
-  than optional: `app.py`'s own route refuses `EngineInfraError` ahead of
+  than optional: `app.py`'s route refuses `EngineInfraError` ahead of
   calling this module at all when it is unconfigured, since deriving a
-  population is this door's one genuinely load-bearing use of it.
+  population is the main reason this door uses it.
 - **Typed anchors**: every dcid `identity.entities` binds (observationAbout,
   origin, destination alike), typed in one batched `graph.node_types_batch`
-  call (`_typed_anchors`). A posted dcid the graph does not carry -- absent,
+  call (`_typed_anchors`). A posted dcid the graph does not include -- absent,
   or present but type-less, indistinguishable through this one batched read
   -- refuses `invalid_role_ref` (422), the same refusal
   `region.resubmit_promote._phase_where_places` raises for the identical
   fact (there via `node_labels_batch`; here via `node_types_batch`,
   since a typed anchor is what the surface half needs, not a label).
-- **Facets**: `identity.facets`, carried through unchanged -- a sparse
+- **Facets**: `identity.facets`, passed through unchanged -- a sparse
   `{axis: IdentityFacetBinding}` map, `None` when no axis is bound. No
   re-derivation: the identity core already IS the source of truth for what
   was bound.
 - **The requested window**: `identity.requested_window` (the identity
-  core's own always-present `IdentityWindow` tagged union), translated to
-  the engine's own `RequestedWindow` form via
+  core's always-present `IdentityWindow` tagged union), translated to
+  the engine's `RequestedWindow` form via
   `region.resubmit_request._requested_window_from_identity` -- reused
   rather than re-implemented, since it is already the one place that
   translation happens.
@@ -69,20 +69,20 @@ itself, since this door builds no `ShapeDraft` to hand that function.
 
 `_check_role_target` is the single check for both directions of the
 role-target question: a subject-only population (`role_names_by_axis ==
-{}`) accepts only `observationAbout`; a role-bearing population accepts
-exactly its own declared flow axes (origin and/or destination) and refuses
+{}`) accepts only `observationAbout`. A role-bearing population accepts
+exactly its declared flow axes (origin and/or destination) and refuses
 `observationAbout`. The client names the role the slot is bound to
 (financingRecipient, say), never `observationAbout` as a stand-in for it.
 Both directions raise the identical `option_target_invalid` (422, pointer
-`/for/role`), naming the population's own accepted axes as `alternatives`.
-Deriving `role_names_by_axis` costs no graph read: it is already implied by
+`/for/role`), naming the population's accepted axes as `alternatives`.
+Deriving `role_names_by_axis` does not cost any graph read: it is already implied by
 the population this module derives, regardless of which role the request
 names.
 
 The population is derived from the identity with the requested flow axis open
 (`identity_edit.open_requested_role`), the identity an edit binding that axis posts.
 An IDS total asked for `origin` therefore reads its by-creditor twin, which declares
-the creditor role, while a population with no StatVar declaring the axis drops the
+the creditor role, while a population with no `StatVar` declaring the axis drops the
 open role at election and still refuses.
 """
 
@@ -154,7 +154,7 @@ def _typed_anchors(
 
 
 def _declared_axis_roles(population: OptionsPopulation) -> dict[RoleAxis, str]:
-    """Map declared flow axes to their role names; subject-only populations yield `{}`.
+    """Map declared flow axes to their role names. Subject-only populations yield `{}`.
 
     Duplicate roles on one axis raise `role_signature_incompatible`/422.
     """
@@ -175,7 +175,7 @@ def _check_entity_role_admission(
 ) -> None:
     """Refuse entity bindings the population's role signature cannot use.
 
-    Subject-only populations accept `observationAbout`; role-bearing
+    Subject-only populations accept `observationAbout`. Role-bearing
     populations accept only declared flow axes. Without this check, an
     unsupported anchor would be ignored by the surface builders.
 
@@ -226,7 +226,7 @@ def _check_role_target(req: OptionsRequest, role_names_by_axis: dict[RoleAxis, s
     declared role signature does not accept. See the module docstring's
     "Role-target derivation" section for why this is one check covering
     both directions: a subject-only population accepts only
-    `observationAbout`; a role-bearing one accepts exactly its own declared
+    `observationAbout`. A role-bearing one accepts exactly its declared
     flow axes and refuses `observationAbout`.
     """
     declared_axes: tuple[str, ...] = tuple(sorted(role_names_by_axis)) or ("observationAbout",)
@@ -248,13 +248,13 @@ class ResolvedOptionsTarget:
 
     `identity` is the posted identity, canonicalised, with the requested flow axis open
     (`identity_edit.open_requested_role`). The population is the one it elects.
-    `population` supplies StatVars; `anchors` are typed entities from one
+    `population` supplies statistical variables. `anchors` are typed entities from one
     `node_types_batch` call. `facets` and `requested_window` pass through the
     identity, with the window translated to engine form. `role_names_by_axis`
-    maps declared flow axes to role names; it is empty for subject-only data.
-    `sides` holds the population of each flow axis a posted composite reads on one side
+    maps declared flow axes to role names. It is empty for subject-only data.
+    `sides` has the population of each flow axis a posted composite reads on one side
     alone, and `within` the members each role it binds to a population is open within
-    (`identity_edit.TableRead`); both are empty for any other identity.
+    (`identity_edit.TableRead`). Both are empty for any other identity.
     """
 
     identity: BaseIdentity
@@ -284,7 +284,7 @@ def resolve_options_target(
     against (`composite_table_identity`), the release's where None.
 
     Args:
-        population_memo: optional per-surface population memo; `None` derives
+        population_memo: optional per-surface population memo. `None` derives
             directly without caching.
         deadline: bounds the population's graph walk and a memo follower's wait.
         join_inflight: when false, an occupied memo key raises
@@ -296,9 +296,9 @@ def resolve_options_target(
             (`composite_table_identity`) or an identity that fails the
             authoritative identity core (`validate_edited_identity`) --
             duplicate slot properties chief among what this catches that
-            `BaseIdentity`'s own schema does not, or an identity binding more
-            places than a Spec holds (`refuse_over_place_bound`), at the role's path
-            or at `/identity/entities`; `facet_not_available` (422) at
+            `BaseIdentity`'s schema does not, or an identity binding more
+            places than a Spec allows (`refuse_over_place_bound`), at the role's path
+            or at `/identity/entities`. `facet_not_available` (422) at
             `/identity/facets/provenance` for an identity naming a dataset that does
             not publish its five-tuple (`refuse_source_outside_family`), before any
             read, and for a composite reading one side of its destinations posted with a
@@ -308,31 +308,31 @@ def resolve_options_target(
             `options.population.options_population` raises propagates
             unchanged (`population_empty`, `scope_too_broad`,
             `role_signature_incompatible`, 422 each); `invalid_role_ref`
-            (422) for a posted entity ref the graph does not carry
+            (422) for a posted entity ref the graph does not include
             (`_typed_anchors`, run before population derivation so an
             unresolvable ref refuses before the door pays for an expensive
-            enumeration or index read); `role_signature_incompatible` (422)
+            enumeration or index read). `role_signature_incompatible` (422)
             for a population whose declared roles conflict on one flow axis
-            (`_declared_axis_roles`); `role_incompatible` (422) for an
+            (`_declared_axis_roles`). `role_incompatible` (422) for an
             entity bound to an axis the resolved population does not serve
-            (`_check_entity_role_admission`); `invalid_role_ref` (422) for a
+            (`_check_entity_role_admission`). `invalid_role_ref` (422) for a
             flow-role entity whose kind the role does not take
-            (`region.refs.refuse_wrong_kind`); `option_target_invalid` (422)
+            (`region.refs.refuse_wrong_kind`). `option_target_invalid` (422)
             when `req.for_.role` names a role the population does not
             accept (`_check_role_target`).
         options.population_memo.PopulationInFlight: only when
             `join_inflight=False` and `population_memo` is not `None` --
             the population key is already owned by another caller's
-            in-flight derivation (see `OptionsPopulationMemo.get_or_derive`'s
-            own docstring). Never raised at the default `join_inflight=True`.
+            in-flight derivation (see the docstring for
+            `OptionsPopulationMemo.get_or_derive`). Never raised at the default `join_inflight=True`.
     """
     identity = req.identity
-    # This door's own field for a pinned-ask shape is /identity/shape, not
+    # This door's field for a pinned-ask shape is /identity/shape, not
     # the resubmit path's /input/identity/shape -- this door has no entry
     # wrapper to remove a pointer prefix from, so the pointer is passed
     # directly rather than rewritten after the fact. Likewise
-    # validate_edited_identity's own pointer, /identity, not
-    # /input/identity -- the same door-own-field reasoning.
+    # validate_edited_identity's pointer, /identity, not
+    # /input/identity -- the same door field path reasoning.
     check_described_arm(identity.shape, pointer="/identity/shape")
     validate_edited_identity(identity, pointer="/identity")
     # A composite's options are those of the identity its option was set on, whose one
@@ -366,16 +366,16 @@ def resolve_options_target(
     refuse_source_outside_family(identity, pointer="/identity/facets/provenance")
 
     # Anchors first: one batched node_types_batch call, cheap next to
-    # options_population's own index read or graph enumeration (up to
-    # enumerate_members's own cost bound). A posted ref the graph does not
-    # carry refuses invalid_role_ref before the door pays for the expensive
+    # options_population's index read or graph enumeration (up to
+    # enumerate_members's cost bound). A posted ref the graph does not
+    # include refuses invalid_role_ref before the door pays for the expensive
     # read, rather than after.
     anchors = _typed_anchors(identity, graph=graph)
-    # Through the caller's own memo (options.population_memo), not
+    # Through the caller's memo (options.population_memo), not
     # options_population directly, whenever one is supplied: a repeat ask
     # for the same shape+slots -- across requests on the same surface, not
-    # just within one -- is a hit rather than another enumeration. See that
-    # module's own docstring for the staleness trade-off this accepts.
+    # within one -- is a hit rather than another enumeration. See that
+    # module's docstring for the staleness trade-off this accepts.
     population = (
         population_memo.get_or_derive(
             identity, materialise_graph, deadline=deadline, join_inflight=join_inflight

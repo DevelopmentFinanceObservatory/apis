@@ -11,21 +11,21 @@ options are refused.
 this handler. It rejects every query key with `request_invalid` and an `/options/<key>` pointer.
 It is the GET with no rendering: a rebuild records the version and advances the head, and the
 answer is the `OptionsEnvelope` of its manifest. Resolve refusals and `over_ceiling` match
-retrieval behaviour. `POST /options` carries the spec's canonical definition
+retrieval behaviour. `POST /options` includes the spec's canonical definition
 (`DefinitionOptionsRequest`), so it also answers for a spec no mint or register call has stored.
 That definition is admitted and registered as a mint registers a sidecar, then served as a
 registered id is, so the rebuild records the version and advances the head the next mint reads.
 
 `POST /api/datasets/{id}/members` takes a `spec_` id and resolves the members a mint of it serves
 without materialising a frame (`MembersEnvelope`): each member's ref, label, roles and
-constraints, their count, and the family's count and digest. Its optional body carries the
+constraints, their count, and the family's count and digest. Its optional body includes the
 canonical definition an unregistered id needs, admitted as a mint admits a sidecar, and nothing
 is written. It refuses as member resolution does.
 
 Retrieval delegates shared materialisation, registry, and snapshot errors to their classifiers.
 This door adds registry-miss, backpressure, and stored-data errors. A refusal a rebuild's
 admission or materialisation raises, whose mint classification points into a POST body, is
-marked `strip_pointer` (`current.without_pointers`). Conversion refusals carry
+marked `strip_pointer` (`current.without_pointers`). Conversion refusals include
 no request pointer because their binding comes from the stored identity.
 
 Rehydration checks stored identities against the current graph. It can refuse unresolvable members,
@@ -34,7 +34,7 @@ identities. `MemberNotResolvable` is wrapped so retrieval issues omit the mint b
 `/input/statvars` pointer. Other member errors abort retrieval immediately.
 
 `GET` and `/options` first run on the surface's read executor, which answers from a head
-confirmed inside the recheck window that holds the requested rendering (`serve_fresh_head`).
+confirmed inside the recheck window that has the requested rendering (`serve_fresh_head`).
 `GET` also answers there from such a head past the window, up to the serve-stale ceiling, and
 submits its check to the worker (`serve_stored_head`), stating the head's freshness in
 `x-dfo-freshness` with a strong ETag over the body and the freshness, `no-cache`, and 304 on a
@@ -55,11 +55,11 @@ import time
 from collections.abc import Callable, Mapping, Sequence
 from datetime import timedelta
 from itertools import chain
-from typing import Any
+from typing import Annotated, Any
 
 from dfo_frame_grammar import FrameError
 from dfo_spec_kit.identity import IdentityError
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Body, Request
 from fastapi.responses import JSONResponse, Response
 
 from artifact_store import ArtifactInventoryError, ArtifactRecordConflictError, ArtifactWriteError
@@ -132,6 +132,11 @@ from datasets_api.mint_models import (
     MintOptions,
 )
 from datasets_api.models import CanonicalDefinition
+from datasets_api.openapi_examples import (
+    DEFINITION_MEMBERS_BODY,
+    DEFINITION_OPTIONS_BODY,
+    SpecIdPath,
+)
 from datasets_api.operation_store import OperationBacklogFull
 from datasets_api.operations.submit import (
     OperationSubmitted,
@@ -250,20 +255,17 @@ class DefinitionMemberNotResolvable(Refusal):
 
     It maps to `member_not_resolvable`, 422, without a pointer.
 
-    `truncated` is true when the member list was capped, and `retryable` carries the
+    `truncated` is true when the member list was capped, and `retryable` includes the
     wrapped `MemberNotResolvable`'s.
     """
 
     code = "member_not_resolvable"
 
-    @property
-    def issues(self) -> tuple[ProblemIssue, ...]:
-        return tuple(ProblemIssue(member=member) for member in self.members)
-
     def __init__(
         self, *, members: tuple[str, ...], truncated: bool = False, retryable: bool = False
     ) -> None:
         self.members = members
+        self.issues = tuple(ProblemIssue(member=member) for member in members)
         self.truncated = truncated
         self.retryable = retryable
         detail = f"member(s) did not resolve to exactly one registered shape: {members!r}"
@@ -346,19 +348,19 @@ def _verify_posted_definition(*, spec_id: str, definition: CanonicalDefinition) 
     except IdentityError as exc:
         raise MalformedSidecarIdentity(detail=str(exc), pointer=_DEFINITION_POINTER) from exc
     if definition.spec_id != spec_id:
-        # The identity hashes to the path id, so the definition's own id is the one at fault.
+        # The identity hashes to the path id, so the definition's id is the one at fault.
         raise SpecIdMismatch(supplied=definition.spec_id, computed=spec_id)
 
 
 def _register_posted_definition(
     *, spec_id: str, body: DefinitionOptionsRequest, deps: DefinitionDeps, trace_id: str | None
 ) -> tuple[StoredDefinition, Sequence[MaterialisationRequest]]:
-    """Register the definition `POST /options` carries for the unregistered `spec_id` as a
+    """Register the definition `POST /options` includes for the unregistered `spec_id` as a
     `spec_id` mint registers a sidecar (`kinds.spec_id.register_sidecar`). Returns its served
     definition (`resolve_served_definition`) and the requests its admitted members build.
 
     `_verify_posted_definition` has already checked the body against `spec_id`. Admission
-    refusals leave no registry row. Member refusals keep the GET route's pointer-free form.
+    refusals do not leave any registry row. Member refusals keep the GET route's pointer-free form.
     """
     try:
         registered, shapes = register_sidecar(
@@ -477,7 +479,7 @@ def settle_head(
     (`DefinitionDeps.inline_rebuilds`). The serve names the bare frame file
     (`render.FRAME_FILE_OPTIONS`), since a serve naming no rendering refuses an estimate over
     the inline ceiling where this one submits an operation, and a rebuild makes the raw version
-    and that file alone; a root's own rendering of the version is made when the root is read.
+    and that file alone. A root's rendering of the version is made when the root is read.
     Returns the raw version a rebuild of this call materialised, which `on_materialised` is
     told of, else the version of the head it kept. Revocations under the served id refuse
     here, and those under an id a root posted refuse when that root reads the version.
@@ -523,7 +525,7 @@ def _serve_spec_options(
     head_read: HeadRead | None,
 ) -> OptionsEnvelope:
     """`serve_spec` with no rendering: a rebuild records the version and advances the head
-    as a GET does, and the envelope carries the manifest's fields alone.
+    as a GET does, and the envelope includes the manifest's fields alone.
 
     `head_read` is the head `_serve_spec_options_head` read for the served definition, and
     `None` when `_serve_spec_options_head` found `spec_id` unregistered with a posted `body`.
@@ -567,7 +569,7 @@ def _resolve_spec_members(
 
     A registered id resolves its served definition (`resolve_served_definition`) as the GET
     route does, with its roles checked (`rehydrate_definition`). An unregistered one needs
-    `definition`, admitted as a mint admits a sidecar (`admit_sidecar`), and keeps its own id.
+    `definition`, admitted as a mint admits a sidecar (`admit_sidecar`), and keeps its id.
     Without it the call refuses `spec_not_found`. Member refusals take the GET route's
     pointer-free form.
     """
@@ -753,7 +755,7 @@ async def _run_retrieval[T](
 def _serve_spec_head(
     *, spec_id: str, options: MintOptions, deps: DefinitionDeps, trace_id: str | None
 ) -> StoredHeadAnswer | HeadRead:
-    """The served definition's answer from a stored head that holds the requested rendering,
+    """The served definition's answer from a stored head that has the requested rendering,
     current or checked on the worker, or the head read for `serve_spec` (`serve_stored_head`).
     The head honours revocations under the served id and under `spec_id`, the id the request
     named."""
@@ -769,7 +771,7 @@ def _serve_spec_head(
     )
     if isinstance(answer, HeadRead):
         return answer
-    # The manifest carries its version's retention, as `retaining` gives the work executor's.
+    # The manifest includes its version's retention, as `retaining` gives the work executor's.
     manifest = answer.manifest
     return dataclasses.replace(
         answer,
@@ -791,7 +793,7 @@ def _serve_spec_options_head(
 ) -> OptionsEnvelope | HeadRead | None:
     """`_serve_spec_options` answered from a current head alone, or the head read. A posted
     `body` is verified against `spec_id` first, since a current head answers without
-    resolving; `_serve_spec_options` relies on this check. `None` means `spec_id` is
+    resolving. `_serve_spec_options` relies on this check. `None` means `spec_id` is
     unregistered and a `body` came with it, so the work executor registers it."""
     with phase("resolve"):
         if body is not None:
@@ -944,7 +946,7 @@ async def _definition_members_impl(
     deps: Deps,
     body: DefinitionMembersRequest | None,
 ) -> JSONResponse:
-    """Resolve members on the read executor; nothing is materialised."""
+    """Resolve members on the read executor. Nothing is materialised."""
     _refuse_query_keys(request, route="members")
     with door_call("definition_members", logger=logger) as call:
         envelope = await _run_retrieval(
@@ -963,7 +965,7 @@ async def _definition_members_impl(
 
 # The failures of member resolution: its graph reads fail or run past a deadline, and building
 # requests from the identity raises `CurrencyRoleUndeclared` for a unit request whose currency
-# role the StatVar shape lacks.
+# role the `StatVar` shape lacks.
 _RESOLUTION_EXCEPTION_TYPES: tuple[type[Exception], ...] = (
     GraphReadError,
     GraphDeadlineExceededError,
@@ -990,7 +992,7 @@ _RUN_EXCEPTION_TYPES: tuple[type[Exception], ...] = (
     # A rebuild at one place whose tie needs an unread whole-variable breadth refuses rather
     # than store another facet (`current.serve_current`).
     VariableBreadthUnreadError,
-    # A materialisation and a head-hit render hold a reservation of the byte ledger.
+    # A materialisation and a head-hit render have a reservation of the byte ledger.
     MintBackpressure,
     # A frame the grammar refuses, built fresh or read back from the store.
     FrameError,
@@ -1241,11 +1243,11 @@ def build_definition_door(*, deps: DepsCell) -> DoorContribution:
         response_model=Manifest,
         responses=DEFINITION_GET_RESPONSES,
     )
-    async def get_definition(id: str, request: Request) -> Response:
+    async def get_definition(id: SpecIdPath, request: Request) -> Response:
         return await _get_definition_impl(id, request, deps=deps.get())
 
     @router.get("/api/datasets/{id:dfo_spec_id}/options", response_model=OptionsEnvelope)
-    async def get_definition_options(id: str, request: Request) -> JSONResponse:
+    async def get_definition_options(id: SpecIdPath, request: Request) -> JSONResponse:
         """The definition's current version with no rendering, reported as
         `output_options`: what the data honours. A rebuild records the version and advances
         the head as a GET does. Any query key refuses `request_invalid` with an
@@ -1257,7 +1259,9 @@ def build_definition_door(*, deps: DepsCell) -> DoorContribution:
 
     @router.post("/api/datasets/{id:dfo_spec_id}/options", response_model=OptionsEnvelope)
     async def post_definition_options(
-        id: str, body: DefinitionOptionsRequest, request: Request
+        id: SpecIdPath,
+        body: Annotated[DefinitionOptionsRequest, Body(openapi_examples=DEFINITION_OPTIONS_BODY)],
+        request: Request,
     ) -> JSONResponse:
         """The GET route's envelope for a spec id whose canonical `definition` the body
         carries, registered or not. An unregistered definition is admitted as a mint admits a
@@ -1268,7 +1272,11 @@ def build_definition_door(*, deps: DepsCell) -> DoorContribution:
 
     @router.post("/api/datasets/{id:dfo_spec_id}/members", response_model=MembersEnvelope)
     async def post_definition_members(
-        id: str, request: Request, body: DefinitionMembersRequest | None = None
+        id: SpecIdPath,
+        request: Request,
+        body: Annotated[
+            DefinitionMembersRequest | None, Body(openapi_examples=DEFINITION_MEMBERS_BODY)
+        ] = None,
     ) -> JSONResponse:
         """The members a mint of the spec serves, resolved without materialising a frame:
         each member's ref, label, declared roles and constraints, their count, and the

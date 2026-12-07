@@ -6,19 +6,19 @@ Context variables do not cross `ThreadPoolExecutor.submit`, so work handed to
 a pool runs under a copied context, as it does for the catalogue
 (`origin_catalogue.context`).
 
-Every release carries its serving views (`graph_release.service.ReleaseViews`), from which
+Every release includes its serving views (`graph_release.service.ReleaseViews`), from which
 `code_index.shared.get_index` and `series_coverage.shared.ReleaseCoverage` read
 (`current_views`), and its origin view (`graph_release.origin`), from which the origin
 catalogue reads its DFO half (`served_origin`). A cache whose values a request computes from
 the release's views (a member group, an options answer, a node's facts) keys on the release's
 content key (`served_content_key`), which a swap that changes no view leaves equal. A stamp
 that names the release a value was read under (the description words' build,
-`served_origin_key`) holds the release id.
+`served_origin_key`) has the release id.
 """
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Generator
 from contextlib import AbstractContextManager, contextmanager
 from contextvars import ContextVar, Token
 from typing import TYPE_CHECKING
@@ -70,7 +70,7 @@ def unbind_release(token: Token[Release | None]) -> None:
 
 
 @contextmanager
-def bound_release(release: Release) -> Iterator[Release]:
+def bound_release(release: Release) -> Generator[Release]:
     """Binds `release` for the body of the `with` block."""
     token = _BOUND.set(release)
     try:
@@ -85,8 +85,8 @@ def bound_served_release(service: ReleaseService) -> AbstractContextManager[Rele
 
 
 def bound_release_or_none() -> Release | None:
-    """The bound release, or `None` when none is bound. For work that carries
-    its caller's binding into a context of its own."""
+    """The bound release, or `None` when none is bound. For work that includes
+    its caller's binding into a context."""
     return _BOUND.get()
 
 

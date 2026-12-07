@@ -1,7 +1,7 @@
-"""Decide unit conversion for each resolved StatVar before fetching observations.
+"""Decide unit conversion for each resolved `StatVar` before fetching observations.
 
 The text, parsed, and promote paths share request construction. Each caller maps
-decision errors to its own wire response. Request fields match the preview
+decision errors to its wire response. Request fields match the preview
 builder, including the window, which narrows the facets the decision reads.
 """
 
@@ -40,8 +40,6 @@ from materialise.recipes import (
     RecipeNotDeclaredError,
     currency_unmapped_error,
     deflator_missing_error,
-    graph_role_for_spec_role,
-    resolve_deflator_role,
     resolve_entity_currencies,
 )
 from search.engine.clients.graph import Facet
@@ -63,6 +61,8 @@ from search.engine.region.facet_probe import FacetPins, facet_pins
 from search.engine.region.facets import FilteredAnswer, plan_answer
 from search.engine.retrieval.download import deflator_omissions
 from search.engine.retrieval.elected_dataset import NO_DATASETS, ElectedDatasets, provenance_axis
+from search.engine.retrieval.rate_years import FacetKey as _FacetKey
+from search.engine.retrieval.rate_years import converted_years, served_keys
 from search.engine.retrieval.read_plan import (
     BulkPlan,
     Omissions,
@@ -75,13 +75,11 @@ from search.engine.retrieval.read_plan import (
     facet_dates,
     plan_window,
     served_dates,
-    served_role_entities,
     serves_nothing,
     year_of,
 )
 from search.engine.unit.conversion import (
     UNDECIDED,
-    ConversionAvailability,
     ConversionPeriod,
     CountedConversion,
     conversion_period,
@@ -114,9 +112,9 @@ _STAT_VAR_REF_PREFIX = "dcid:"
 
 
 def survivor_declared_roles(mat_result: Materialised) -> tuple[str, ...]:
-    """Return the roles the resolved StatVars declare, for a unit decision.
+    """Return the roles the resolved statistical variables declare, for a unit decision.
 
-    A shape's own `declared_roles` is the union over its group, so it can name a
+    A shape's `declared_roles` is the union over its group, so it can name a
     role the survivors lack (the by-creditor role beside a total). SDMX gets the
     survivors' shared signature, in the first survivor's order, which the role-class
     election guarantees exists. A result without `member_facts`, or whose survivors
@@ -135,7 +133,7 @@ def survivor_declared_roles(mat_result: Materialised) -> tuple[str, ...]:
 def unit_request_for_materialise(request: IdentityUnitRequest) -> UnitRequest:
     """Convert the identity request to a materialise unit request.
 
-    A string currency passes through; a role-object currency becomes its bare
+    A string currency passes through. A role-object currency becomes its bare
     role key. ``decide_group_unit`` checks whether that role is declared.
     """
     currency = request.currency if isinstance(request.currency, str) else request.currency.role
@@ -306,31 +304,31 @@ def decide_spec_unit(
     deadline: float | None = None,
 ) -> Mapping[str, tuple[Mapping[str, FacetSelection], ...]]:
     """Decide unit conversion for the members of one Spec under every bound-facet
-    combination, as a mint of the Spec decides it: one election per combination across
+    combination. As in a mint, run one shared election per combination across
     every member (`materialise.pipeline.decide_group_unit`, the election
     `generation._plan_group_members` runs), then each served member's conversion under it.
 
-    `datasets` holds the elected dataset of each member of an index-resolved family. Each
-    decision's request carries it (`MaterialisationRequest.dataset`), so the decision ranks
-    that dataset's facets alone, over `probes` or over its own probe, as a mint does. When
+    `datasets` has the elected dataset of each member of an index-resolved family. Each
+    decision's request includes it (`MaterialisationRequest.dataset`), so the decision ranks
+    that dataset's facets alone, over `probes` or over its probe, as a mint does. When
     every member has one the family is index-resolved, and the election agrees on
     provenance and unit (`MaterialisationRequest.index_sourced`).
 
-    `probes` holds each member's election input from the answer's read plan
+    `probes` has each member's election input from the answer's read plan
     (`read_plan.plan_probes`): its candidates merged across the places and role tuples the
-    answer names, and each facet's count of those it holds a point at. A member with a
-    dispatchable candidate there decides over it and makes no graph read, so the decision
+    answer names, and each facet's count of those it has a point at. A member with a
+    dispatchable candidate there decides over it and does not make any graph read, so the decision
     ranks what the plan ranks. Any other member probes, once per combination, and joins
     the same election.
 
     Role bindings and declared roles describe the resolved shape. Non-unit
-    axes such as provenance and measurementMethod hold a ref, `None` for the facets
+    axes such as provenance and measurementMethod have a ref, `None` for the facets
     without a value, or a sequence of refs. The unit axis is always a request. ``coverage``
     is forwarded unchanged.
 
     Return each served member's selection mappings in combination order, the election's,
-    every served member holding the same ones. A member the group of a combination leaves
-    out holds none of that combination's, and one no combination serves is absent, so
+    every served member with the same ones. A member the group of a combination leaves
+    out contains none of that combination's, and one no combination serves is absent, so
     `elected_unit_refs` admits none of its facets: the requested currency decides which
     members serve, native data first among the groups serving the most members
     (`materialise.group_facets.elect_group`). Skip ``FacetNotAvailableError`` and
@@ -344,7 +342,7 @@ def decide_spec_unit(
 
     Decisions read the graph through one ``conversion_graph_reader``: the first member
     read fetches every member's conversion arcs in one batch, then each provenance,
-    dataset and currency node is read once. A decision that needs no graph read makes none.
+    dataset and currency node is read once. A decision that does not need any graph read makes none.
     """
     _check_probe_budget(len(members), bound_facets)
     if not members:
@@ -380,13 +378,13 @@ def decide_option_units(
     deadline: float | None = None,
 ) -> Mapping[str, tuple[Mapping[str, FacetSelection], ...]]:
     """Decide unit conversion for each of `sv_dcids` alone, as `decide_spec_unit` decides a
-    Spec of that one StatVar: the options door's StatVars are alternatives to one another,
-    not members of one Spec, so each elects its own unit. Every StatVar is returned or the
+    Spec of that one `StatVar`: the options door's statistical variables are alternatives to one another,
+    not members of one Spec, so each elects its unit. Every `StatVar` is returned or the
     first refusal raises, in `sv_dcids` order.
 
     Raise ``BoundFacetCombinationsCeilingExceededError`` before any probe when the
-    per-StatVar product exceeds 60 or ``len(sv_dcids) * combination_count`` exceeds 10,000,
-    the probes the call pays across every StatVar. One ``conversion_graph_reader`` serves
+    per-`StatVar` product exceeds 60 or ``len(sv_dcids) * combination_count`` exceeds 10,000,
+    the probes the call pays across every `StatVar`. One ``conversion_graph_reader`` serves
     every decision, as `decide_spec_unit` describes."""
     _check_probe_budget(len(sv_dcids), bound_facets)
     graph = conversion_graph_reader(graph, stat_vars=sv_dcids)
@@ -489,7 +487,7 @@ def _decide_group(
 
 
 def _dispatchable(probe: MemberProbe | None) -> MemberProbe | None:
-    """`probe` when a candidate of it carries a facet id, which a decision can dispatch, and
+    """`probe` when a candidate of it includes a facet id, which a decision can dispatch, and
     None otherwise, so the decision probes the member itself."""
     if probe is None or not any(c.facet_id is not None for c in probe.candidates):
         return None
@@ -501,8 +499,8 @@ def option_pins(
     elected: Mapping[str, tuple[Mapping[str, FacetSelection], ...]] | None,
 ) -> FacetPins:
     """The pins a spec's facet options are judged against: its identity's facets, with a
-    request-form unit admitted per StatVar by the units `decide_spec_unit` elected, the same
-    units its pin refusal admits. With no election the request is tested literally. A first
+    request-form unit admitted per `StatVar` by the units `decide_spec_unit` elected, the same
+    units its pin refusal admits. With no election, test the requested unit binding as written. A first
     resolve, a candidate and a resubmit all build their option pins here."""
     return facet_pins(
         facets, elected_units=elected_unit_refs(elected) if elected is not None else None
@@ -512,7 +510,7 @@ def option_pins(
 def elected_unit_refs(
     elected: Mapping[str, tuple[Mapping[str, FacetSelection], ...]],
 ) -> Mapping[str, frozenset[str]]:
-    """Return each StatVar's elected unit refs. Unset selections are omitted."""
+    """Return each `StatVar`'s elected unit refs. Unset selections are omitted."""
     return {
         sv: frozenset(
             selections["unit"].ref
@@ -525,17 +523,13 @@ def elected_unit_refs(
 
 type UnitCoverageRefusal = RateCoverageGapError | RecipeNotDeclaredError | NonCurrencyUnitError
 
-type _FacetKey = tuple[str | None, str | None]
-"""A served facet's unit and provenance axis value (`elected_dataset.provenance_axis`, the
-declared dataset's id), the two axes a conversion decision reads."""
-
 type _ServedRows = set[ServedBlock]
 """The rows a plan serves under one facet key, as conversion sees them
 (`member_conversion.ServedBlock`)."""
 
 
 def _facet_years(facet: Facet, years: PlanYears) -> set[int]:
-    """The years `facet` serves under `years`: its dated points when it carries them all,
+    """The years `facet` serves under `years`: its dated points when it includes them all,
     else every year of its span there (`read_plan.facet_dates`)."""
     if facet.dates and facet.dates_complete:
         window = years if isinstance(years, TimeWindow) else None
@@ -552,9 +546,8 @@ def _facet_years(facet: Facet, years: PlanYears) -> set[int]:
 
 
 def _pair_rows(served: Sequence[tuple[PlanSeries, Facet, PlanYears]]) -> _ServedRows:
-    """The rows each `(series, facet, years)` serves: one per year the facet serves under the
-    series' read years, binding the series' own role tuple, so each block is one row and an
-    entity is paired only with the entities its series names."""
+    """Build one block per served facet year and observation group's role tuple.
+    Pair only the entities the group binds."""
     rows: _ServedRows = set()
     for series, facet, years in served:
         entities = {role: (dcid,) for role, dcid in series.role_tuple}
@@ -566,19 +559,19 @@ def _bulk_member_rows(candidates: Sequence[RoleFacetCandidate], years: YearBound
     """A member's rows in a bulk read of `candidates`, its candidates under the elected facet
     and the facets continuing it (`BulkPlan.served_candidates`): for each candidate and each
     year of `years`, the years the read serves the member in (`BulkPlan.member_years`), that
-    its pairs hold data in, one block of the members of each role with a tuple holding data
+    its pairs contain data in, one block of the members of each role with a tuple containing data
     in that year (`RolePairs.members_with_data`), so a member is checked in exactly the years
-    its own tuples reach. A continuing facet's tuples are checked in every such year, which
+    its tuples reach. A continuing facet's tuples are checked in every such year, which
     includes the years the read leaves to the elected facet (`BulkPlan.continued_pairs`),
     since telling them apart decodes the tuples.
 
     A block pairs its roles' members without stating which tuples exist, since listing
     tuples decodes the population (`RolePairs.head`), which a bulk read exists to avoid.
     The check stays exact because every conversion term is keyed on one entity or currency
-    and the year (`convert._gather_terms`), so the block needs no term a served tuple does
+    and the year (`convert._gather_terms`), so the block does not need any term a served tuple does
     not. `candidates` must already leave out the tuples a conversion omits (`BulkPlan.omitting`,
     which `unit_coverage` applies first). A member whose tuples in a year all bound an
-    omitted entity then holds no data there and is not checked, as the read never converts
+    omitted entity then has no data there and is not checked, as the read never converts
     its rows."""
     first, last = years
     rows: _ServedRows = set()
@@ -597,25 +590,24 @@ def _bulk_member_rows(candidates: Sequence[RoleFacetCandidate], years: YearBound
 
 
 def _served_keys(plan: ReadPlan) -> dict[str, dict[_FacetKey, Callable[[], _ServedRows]]]:
-    """Each StatVar's facet keys `plan` serves rows under, in plan order, each with the
-    expansion of those rows (`_ServedRows`), which runs only for a key whose rows convert.
+    """Each `StatVar`'s facet keys `plan` serves rows under (`rate_years.served_keys`), each
+    with the expansion of those rows (`_ServedRows`), which runs only for a key whose rows
+    convert.
 
-    A per-series read keys each served series' group facets, and under `latest` reads each
-    series in the year of the read's one period alone (`PairPlan.series_dates`), the
-    period a latest read serves and every served series holds (`PairPlan.served`). A bulk
-    read keys its served members under the lead's unit and provenance, which every facet
-    its group's selection serves (`BulkPlan.selected`) and every facet continuing the lead
-    share."""
+    A pair read expands each observation group's served facets under the key. Under
+    `latest`, check only the year of each group's served period (`PairPlan.series_dates`). A
+    bulk read expands each served member's candidates under the lead's key
+    (`_bulk_member_rows`)."""
+    keys = served_keys(plan)
     if isinstance(plan, BulkPlan):
-        best = plan.elected
-        if best is None:
-            return {}
-        key: _FacetKey = (best.unit, provenance_axis(best))
         return {
-            sv: {key: partial(_bulk_member_rows, plan.served_candidates(sv), plan.member_years(sv))}
-            for sv in plan.served_members
+            sv: {
+                key: partial(_bulk_member_rows, plan.served_candidates(sv), plan.member_years(sv))
+                for key in by_key
+            }
+            for sv, by_key in keys.items()
         }
-    by_sv: dict[str, dict[_FacetKey, list[tuple[PlanSeries, Facet, PlanYears]]]] = {}
+    rows: dict[tuple[str, _FacetKey], list[tuple[PlanSeries, Facet, PlanYears]]] = {}
     for series in plan.served:
         years = plan.years
         if years == "latest":
@@ -625,11 +617,12 @@ def _served_keys(plan: ReadPlan) -> dict[str, dict[_FacetKey, Callable[[], _Serv
                 continue
             years = TimeWindow(start_year=latest, end_year=latest)
         for f in series.group:
-            keys = by_sv.setdefault(series.stat_var, {})
-            keys.setdefault((f.unit, provenance_axis(f)), []).append((series, f, years))
+            rows.setdefault((series.stat_var, (f.unit, provenance_axis(f))), []).append(
+                (series, f, years)
+            )
     return {
-        sv: {key: partial(_pair_rows, served) for key, served in keys.items()}
-        for sv, keys in by_sv.items()
+        sv: {key: partial(_pair_rows, rows[sv, key]) for key in by_key}
+        for sv, by_key in keys.items()
     }
 
 
@@ -642,7 +635,7 @@ def facet_selections(
     combos: Sequence[Mapping[str, FacetSelection]], key: _FacetKey
 ) -> Mapping[str, FacetSelection] | None:
     """The conversion input for rows a facet keyed `key` (its unit and provenance) serves:
-    the elected selections whose native unit is the facet's, with the facet's own
+    the elected selections whose native unit matches the facet, under the facet's
     provenance, the provenance the read converts them under. None when no elected unit is
     the facet's. A ref-form unit converts nothing, so its selections come as elected and
     their decision (`coverage_decision`) is None. The answer's gate (`unit_coverage`) and a
@@ -661,9 +654,9 @@ def facet_selections(
 @dataclass(frozen=True)
 class UnitCoverage:
     """What the elected conversion does to the rows a plan serves: `refusal` is the first
-    StatVar whose rows it cannot convert, with its refusal, or None when every row
-    converts; `omitted` are the rows a conversion into each entity's own currency leaves
-    out because no single currency names their entity, by StatVar, graph role and entity
+    `StatVar` whose rows it cannot convert, with its refusal, or None when every row
+    converts. `omitted` are the rows a conversion into each entity's currency leaves
+    out because no single currency names their entity, by `StatVar`, graph role and entity
     (`read_plan.Omission`)."""
 
     refusal: tuple[str, UnitCoverageRefusal] | None = None
@@ -678,8 +671,8 @@ class UnitCoverage:
         self, *, catalogue: ConversionCatalogue | None, spec_id: str | None = None
     ) -> Warning | None:
         """The `currency_unmapped_omitted` warning counting `omitted_entities`, the one a read
-        of the same rows carries (`materialise.finish.currency_unmapped_omitted_warning`),
-        with the entities it carries as `params` (`_omitted_params`) named from `catalogue`,
+        of the same rows includes (`materialise.finish.currency_unmapped_omitted_warning`),
+        with the entities it includes as `params` (`_omitted_params`) named from `catalogue`,
         or None when no entity was omitted."""
         if not self.omitted_entities:
             return None
@@ -695,8 +688,8 @@ class UnitCoverage:
 
 
 class DatedFacetReader(Protocol):
-    """The Search graph's facet read (`EngineGraphClient.observation_facets_batch`), through
-    which the gate reads the dates of a series whose facets state only their span."""
+    """The Search graph read that supplies dates for facets with only a span
+    (`EngineGraphClient.observation_facets_batch`)."""
 
     def observation_facets_batch(
         self,
@@ -712,11 +705,11 @@ class DatedFacetReader(Protocol):
 def _dated_plan(
     plan: PairPlan, reader: DatedFacetReader, *, deadline: float | None
 ) -> PairPlan | None:
-    """`plan` with the group facets of each served place series that lacks its dates
-    (`read_plan.dated_without_complete_dates`) replaced by the same facets read with every
-    date, where that read returns them all. The read runs under `deadline`. None when no
-    such series is served, the deadline has passed, or the read fails, and the gate then
-    keeps the span's result. The last two log why and note a degraded read
+    """Re-read facets for served place groups whose dates are incomplete
+    (`read_plan.dated_without_complete_dates`). Replace each facet for which the reader
+    returns complete dates. Return `None` when no group needs dates, the deadline has
+    passed, or the read fails. The gate then keeps the span's result. On a timeout or
+    failure, log why and note a degraded read
     (`degraded_reads.note_lost_read`), so no cache stores an answer a later request
     with time to read the dates could decide otherwise."""
     sparse = [
@@ -781,7 +774,7 @@ def _coverage(
     """`unit_coverage` over the years `plan`'s facets state."""
     groups: dict[MemberConversionDecision, tuple[list[str], _ServedRows]] = {}
     decision_refusal: tuple[str, UnitCoverageRefusal] | None = None
-    # Rows no conversion reads survive as served; their keys expand only when an
+    # Rows no conversion reads survive as served. Their keys expand only when an
     # omission makes survival decide the outcome.
     native: list[Callable[[], _ServedRows]] = []
     for sv, by_key in _served_keys(plan).items():
@@ -799,7 +792,7 @@ def _coverage(
                     deadline=deadline,
                 )
             except (RecipeNotDeclaredError, NonCurrencyUnitError) as exc:
-                # A key serving no row needs no decision, so its refusal stands only
+                # A key serving no row does not need any decision, so its refusal stands only
                 # when the key serves one.
                 if role_years():
                     decision_refusal = (sv, exc)
@@ -863,42 +856,40 @@ def unit_coverage(
     dated_facets: DatedFacetReader | None = None,
     deadline: float | None = None,
 ) -> UnitCoverage:
-    """The first StatVar, in plan order, whose served rows the elected conversion cannot
+    """The first `StatVar`, in plan order, whose served rows the elected conversion cannot
     convert, with its refusal, and the rows the conversion omits.
 
     The rows are the years and entities `plan`, narrowed to the elected units, serves
-    (`_served_keys`). Each StatVar's facet keys are decided before any row is expanded, so
+    (`_served_keys`). Each `StatVar`'s facet keys are decided before any row is expanded, so
     a natively satisfied or ref-form unit expands none unless survival decides the
     outcome. Members whose conversion decisions are equal
     (`materialise.member_conversion.coverage_decision`) read the same tables through the
     same recipe, so their distinct terms are pooled and checked once through
     `require_decision_coverage`, the lookup a read's conversion runs, and a refusal is
-    attributed to the group's first StatVar. A role-shaped target omits the rows of
-    entities no single currency names, as a read does, from every StatVar of the group that
+    attributed to the group's first `StatVar`. A role-shaped target omits the rows of
+    entities no single currency names, as a read does, from every `StatVar` of the group that
     serves them; when no served row survives, the plan refuses `currency_unmapped` naming
     them, attributed to the first group that omitted any, as a read refuses
     (`refuse_if_every_row_omitted`). A decision refusal
     stops the collection, and the groups collected before it are checked first. A natively
     satisfied unit loads no table.
 
-    A facet carrying all its dates serves those years; one stating only its span is first
+    A facet including all its dates serves those years. One stating only its span is first
     checked over every year of the span, which reads no observation. When that check finds
-    a rate gap or omits an entity in a windowed or dateless per-series plan, the served place
-    series lacking their dates are read with every date through `dated_facets` and the whole
-    check runs again over the years they hold, which decides the refusal, the omitted
-    entities and whether any row survives. A series whose span covers a year it holds no
-    point in serves no row there, so that year needs no rate, and a series with no point in
-    the window keeps no row to survive or omit. Without `dated_facets`, past `deadline`, or when that read
-    fails, the span's result stands. An answer therefore refuses, and names the entities it
-    omits, exactly as its preview or mint would, short of a dated read it could not make.
+    a rate gap or omits an entity in a range or dateless pair plan, use `dated_facets`
+    to retry with complete dates for served place groups. Recheck the years with
+    points to decide the refusal, omissions and row survival. Skip rate checks for
+    years without points. A group without points in the window contributes no rows.
+    If `dated_facets` is unavailable or the read fails or exceeds `deadline`, use the
+    span's result.
 
-    A bulk plan, and a per-series plan under `latest`, omit first, as a read does. The read
+    A bulk plan and a pair plan under `latest` omit first, as a read does. The read
     leaves out the rows of every entity no currency names among the rows it fetched, and
-    only then converts them and, under `latest`, takes each StatVar's latest period
-    (`materialise.generation._servable_rows`), so an omitted series cannot set it. Their
+    only then converts them and, under `latest`, takes each `StatVar`'s latest period
+    (`materialise.generation._servable_rows`), so an omitted group cannot set it. Their
     omissions are therefore found over the rows the read fetches (`_plan_omissions`), the
     plan drops them (`ReadPlan.omitting`, which moves a `latest` period to the newest one a
-    remaining series or pair holds), and the check runs over that plan (`_omit_then_check`),
+    remaining observation group or pair reaches), and the check runs over that plan (`_omit_then_check`),
     so a member whose rows all bound an omitted entity is never checked. One pass suffices:
     the remaining rows bind no entity left to omit.
     """
@@ -940,9 +931,9 @@ def _omit_then_check(
     check: Callable[[ReadPlan], UnitCoverage],
 ) -> UnitCoverage:
     """`unit_coverage` of `plan` given the rows its read omits before converting
-    (`omissions`, with the first StatVar omitting any). It runs the check over the plan less
+    (`omissions`, with the first `StatVar` omitting any). It runs the check over the plan less
     those rows, with their omissions added. The currency read's refusal is the first
-    StatVar's. A plan left serving nothing refuses `currency_unmapped` naming the omitted
+    `StatVar`'s. A plan left serving nothing refuses `currency_unmapped` naming the omitted
     entities."""
     first_sv, omitted = omissions
     if isinstance(omitted, NonCurrencyUnitError):
@@ -962,15 +953,15 @@ def _omit_then_check(
 def _fetched_entities(
     plan: ReadPlan,
 ) -> dict[str, dict[_FacetKey, Callable[[str], frozenset[str]]]]:
-    """Each StatVar's facet keys among the rows `plan`'s read fetches before it omits any,
+    """Each `StatVar`'s facet keys among the rows `plan`'s read fetches before it omits any,
     each with the entities those rows bind on a graph role. A bulk read fetches its served
     members' pairs under the facets its group's selection serves and the facets continuing
     the lead (`BulkPlan.served_candidates`), keyed by the unit and provenance they share,
     over every year under `latest`, the pairs each
     member's year is elected or dated from before the read reduces it to that year, and
-    the member's years (`BulkPlan.member_years`) otherwise. A per-series read fetches its
-    held series (`PairPlan.held`), every series with data under `latest`, under their group
-    facets."""
+    the member's years (`BulkPlan.member_years`) otherwise. A pair read fetches the groups
+    in `PairPlan.held` under their elected facets, including all groups with data before
+    the `latest` reduction."""
     if isinstance(plan, BulkPlan):
         best = plan.elected
         if best is None:
@@ -995,7 +986,7 @@ def _fetched_entities(
 def _pair_members(
     candidates: Sequence[RoleFacetCandidate], first: int | None, last: int | None, role: str
 ) -> frozenset[str]:
-    """The entities on `role` the pairs of `candidates` hold data for in `first`..`last`."""
+    """The entities on `role` the pairs of `candidates` contain data for in `first`..`last`."""
     return frozenset().union(
         *(
             c.pairs.members_with_data(first_year=first, last_year=last, role=role)
@@ -1017,11 +1008,11 @@ def _plan_omissions(
     graph: GraphReader,
     deadline: float | None,
 ) -> tuple[str, Omissions | NonCurrencyUnitError]:
-    """The rows `plan`'s read leaves out before it converts: for each facet key of a StatVar
-    whose elected conversion targets each entity's own currency, the entities on that role
+    """The rows `plan`'s read leaves out before it converts: for each facet key of a `StatVar`
+    whose elected conversion targets each entity's currency, the entities on that role
     among the rows the read fetches (`_fetched_entities`) that no single currency names,
     resolved in one read (`recipes.resolve_entity_currencies`). Returned with the first
-    StatVar omitting any, or with the `NonCurrencyUnitError` that read raises. A key whose
+    `StatVar` omitting any, or with the `NonCurrencyUnitError` that read raises. A key whose
     decision refuses is left to the check, which refuses it."""
     served: list[tuple[str, str, frozenset[str]]] = []
     for sv, by_key in _fetched_entities(plan).items():
@@ -1085,12 +1076,12 @@ def unit_gate(
     from, which a fresh request, a resubmit and each candidate read before their conversion.
 
     That plan is `plan`, except under `latest`: its read omits the rows of entities no
-    currency names before it takes each StatVar's latest period, so the gate reads the plan
+    currency names before it takes each `StatVar`'s latest period, so the gate reads the plan
     less those rows (`_plan_omissions`, one currency read and no rate table), whose latest
     periods are the ones the read serves. A windowed or dateless plan keeps its years
     whatever it omits, so the gate reads it as it is. A currency read that refuses
     leaves the plan as it is, for the conversion to refuse. The final gate reads the
-    returned plan until the conversion narrows the answer's own."""
+    returned plan until the conversion narrows the answer plan."""
     gate_plan = plan
     if plan is not None and plan.years == "latest" and elected and graph is not None:
         _first, omitted = _plan_omissions(
@@ -1170,12 +1161,9 @@ def unit_request_period(
     reads the answer again over the period's window.
 
     The served years run from the first to the last year the plan serves
-    (`read_plan.served_dates`). The years that convert are those
-    `unit.conversion.ConversionAvailability` gives for the rows the elected units convert
-    (`_reads_tables`): from their facets' currencies into the target currency, or into each
-    currency the role's served entities are named by, and at constant prices through each
-    entity the plan serves on the recipe's deflator role, in the request's base year. The
-    offers read the same availability, so a period never starts before a year they state.
+    (`read_plan.served_dates`). The years that convert are those `converted_years` gives for
+    the rows the elected units convert (`_reads_tables`). The offers read the same
+    availability, so a period never starts before a year they state.
 
     None when the plan serves `latest` or no dated year, its facets name no single recipe or
     a unit outside a currency, no catalogue is loaded, the request's base-year terms are
@@ -1184,42 +1172,18 @@ def unit_request_period(
     if catalogue is None or plan is None or plan.years == "latest":
         return None
     served = _served_span(plan)
-    keys = {
-        key
-        for sv, by_key in _served_keys(plan).items()
-        for key in by_key
-        if _reads_tables(facet_selections(elected.get(sv, ()), key))
-    }
-    if not keys:
+    if served is None:
         return None
-    recipes = {catalogue.recipe(provenance) if provenance else None for _unit, provenance in keys}
-    natives = {nominal_currency(unit) for unit, _provenance in keys}
-    recipe = next(iter(recipes)) if len(recipes) == 1 else None
-    if served is None or recipe is None or None in natives:
-        return None
-    tables = catalogue.tables[recipe.recipe_id]
-    deflator_entities: frozenset[str] = frozenset()
-    try:
-        targets = _target_currencies(plan, unit_request, declared_roles, catalogue)
-        if unit_request.prices == "constant":
-            role = resolve_deflator_role(recipe, declared_roles=declared_roles)
-            deflator_entities = served_role_entities(plan, role)
-    except RecipeNotDeclaredError:
-        return None
-    if not targets:
-        return None
-    availability = ConversionAvailability.of(
-        tables,
-        recipe,
-        natives=[code for code in natives if code is not None],
-        deflator_entities=deflator_entities,
-    )
-    converted = availability.converted_years(
+    converted = converted_years(
+        plan,
+        unit_request,
+        lambda sv, key: _reads_tables(facet_selections(elected.get(sv, ()), key)),
         years=frozenset(range(served[0], served[1] + 1)),
-        targets=targets,
-        prices=unit_request.prices,
-        base_year=unit_request.base_year,
+        declared_roles=declared_roles,
+        catalogue=catalogue,
     )
+    if converted is None:
+        return None
     return conversion_period(served=served, converted=converted)
 
 
@@ -1245,7 +1209,7 @@ def over_conversion_period(
     if plan is None:
         return mat
     window = date_request.read
-    assert window is not None  # a narrowed request holds `period`'s window
+    assert window is not None  # a narrowed request has `period`'s window
     return replace(mat, read_plan=replace(plan.windowed(window), request_filtered=True))
 
 
@@ -1288,9 +1252,9 @@ def deflator_omission_departure(
     for an answer whose constant-price conversion leaves out the rows of entities whose
     deflator the tables lack in some served years, or in the base year
     (`download.deflator_omissions`, over the rows the answer's counts read). The fact names
-    the entities that lose the most years first, by the name the catalogue holds for each
-    (`ConversionCatalogue.entity_names`), and counts those it holds no name for. The
-    warning's `params` carry the entities it counts, named from the same catalogue, with
+    the entities that lose the most years first, by the name the catalogue contains for each
+    (`ConversionCatalogue.entity_names`), and counts those it has no name for. The
+    warning's `params` include the entities it counts, named from the same catalogue, with
     their years (`_omitted_params`). When the conversion cannot be read in memory
     (`unit.conversion.counted_conversion` is `UNDECIDED`), a constant-price answer warns,
     with no `params`, that rows may be left out and departs naming no entity, since the mint still leaves out the rows its deflators lack. None
@@ -1351,9 +1315,9 @@ def _omitted_params(
     count: int, refs: Sequence[str], *, catalogue: ConversionCatalogue | None
 ) -> dict[str, int | str | list[str]]:
     """The `params` of a conversion's omission warning: `count`, the entities it counts;
-    `entities`, the bare dcids of `refs`, the `dcid:` refs of the first ten it carries; and
+    `entities`, the bare dcids of `refs`, the `dcid:` refs of the first ten it includes; and
     `entity_labels`, each one's name in `catalogue` (`ConversionCatalogue.entity_names`),
-    `""` where it holds none, in `entities` order. The catalogue names deflator-table
+    `""` where it contains none, in `entities` order. The catalogue names deflator-table
     entities and places with a national currency, so an entity no currency names, such as
     a regional aggregate, usually has `""`; its dcid stays in `entities`."""
     names = catalogue.entity_names if catalogue is not None else {}
@@ -1367,7 +1331,7 @@ def _omitted_params(
 
 def _reads_tables(selections: Mapping[str, FacetSelection] | None) -> bool:
     """Whether rows served under `selections` (`facet_selections`) read conversion tables:
-    a request-form unit other than a current-price request for the facet's own currency,
+    a request-form unit other than a current-price request for the facet's currency,
     which is natively satisfied, as `member_conversion.coverage_decision` reads it."""
     if selections is None or (request := selections["unit"].request) is None:
         return False
@@ -1377,32 +1341,10 @@ def _reads_tables(selections: Mapping[str, FacetSelection] | None) -> bool:
 
 
 def _served_span(plan: ReadPlan) -> tuple[int, int] | None:
-    """The first and last years `plan` serves across its StatVars (`served_dates`), or None
-    when a StatVar's bound is unknown or none is served."""
+    """The first and last years `plan` serves across its statistical variables (`served_dates`), or None
+    when a `StatVar`'s bound is unknown or none is served."""
     years = [year_of(date) for span in served_dates(plan).values() for date in span]
     if not years or None in years:
         return None
     known = [year for year in years if year is not None]
     return min(known), max(known)
-
-
-def _target_currencies(
-    plan: ReadPlan,
-    unit_request: IdentityUnitRequest,
-    declared_roles: tuple[str, ...],
-    catalogue: ConversionCatalogue,
-) -> frozenset[str]:
-    """The currencies `unit_request` converts the plan's rows into: its ISO code, or each
-    national currency of the entities the plan serves on the role it names
-    (`graph_role_for_spec_role`), leaving out an entity no single currency names, whose
-    rows the conversion omits. Raises `RecipeNotDeclaredError` for a role the members do
-    not declare."""
-    currency = unit_request.currency
-    if isinstance(currency, str):
-        return frozenset({currency})
-    role = graph_role_for_spec_role(spec_role=currency.role, declared_roles=declared_roles)
-    return frozenset(
-        code
-        for entity in served_role_entities(plan, role)
-        if (code := catalogue.national_currencies.get(entity)) is not None
-    )

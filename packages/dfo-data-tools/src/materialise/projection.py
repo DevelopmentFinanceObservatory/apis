@@ -1,6 +1,6 @@
 """The column layout of long (unpivoted) output, applied at the writer boundary.
 
-Reshape works in the grammar's own column names: decode adds `stat_var_<code_system>` code columns,
+Reshape works in the grammar's column names: decode adds `stat_var_<code_system>` code columns,
 each cell the code's dcid, groupby collapses over them, and `options.columns`, `groupby.by` and
 `pivot` name them. `LongProjection` maps that table to the published layout as the last step before
 the writer:
@@ -10,14 +10,14 @@ the writer:
   for a party role (`materialise.enrichment.is_party_role`) its party's kind in words
   (`<role>_kind`, `long_kind_cell`), and any requested enrichment (`_iso2`, `_iso3`, `_type`);
 - each decoded code system in property order, as `<code_system>` (the cell's code dcid) and
-  `<code_system>_label` (the code's label). A cell holding a code's label, as a version summed
-  before decoded cells held dcids does, reads the dcid of the one code of the axis with that
+  `<code_system>_label` (the code's label). A cell with a code's label, as in a version summed
+  before decoding cells to dcids, reads the dcid of the one code of the axis with that
   label, and a label several codes share leaves the code cell empty and counted unavailable;
 - `time_period` (an integer year for a frame of year points, `period_cell`), `value`;
 - the unit split into `unit` (the unit node dcid), `unit_label`, `currency` (ISO 4217),
   `price_basis` (`current` or `constant`) and `base_year`;
 - `measurementMethod` and `provenance`, each followed by its `_label`;
-- any other column, in the order the table carries it.
+- any other column, in the order the table includes it.
 
 `status` is dropped: the grammar reserves it and no source fills it. The projection reads the
 table and leaves every frame alone, so frames, collapse frames and their content versions keep
@@ -27,17 +27,17 @@ Names come from a `names` mapping (cell value to name) read by the caller for ea
 lookup (`LongProjection.refs_to_name`). Kinds come from the code index's `parties` rows, read per
 row: a `<role>_kind` cell is `long_kind_cell` of the party for the row's `provenance` and the year
 of its `time_period`, a composite's rows reading the composite's component tables, so a whole
-total reads `whole total` only in the dataset and years its marker holds (`PartyRow.whole`). A
+total reads `whole total` only in the dataset and years listed by its marker (`PartyRow.whole`). A
 table with no `provenance` or `time_period` column, or a row with no readable value in one, gives
 `total`. A name or kind cell left empty beside a non-empty entity counts as unavailable. `apply` reports those counts per column so the caller can warn. The machine
-party cells (`materialise.enrichment.PARTY_FIELDS`) belong to the frame layout; the long layout's
+party cells (`materialise.enrichment.PARTY_FIELDS`) belong to the frame layout. The long layout's
 `<role>_kind` reads all three.
 
-`measurementMethod_label` holds only a name that differs from the method's dcid, and its empty
-cells are not counted as unavailable. Many methods carry their dcid as their graph name, and some
+`measurementMethod_label` has only a name that differs from the method's dcid, and its empty
+cells are not counted as unavailable. Many methods include their dcid as their graph name, and some
 have no name, so an empty method name is normal.
 
-A row is a total when a role `totals_roles` names holds a total there, its `<role>_kind` cell
+A row is a total when a role `totals_roles` names has a total there, its `<role>_kind` cell
 reading `total` or `whole total` (`split_totals`). The CSV and XLSX writers keep those rows out
 of the main table.
 """
@@ -154,7 +154,7 @@ def long_kind_cell(
     (`PartyRow.kind_over`, `PartyRow.class_of`), a composite's row reading the composite's
     component tables. A row with no `provenance` reads the kind of every dataset that publishes
     the party on that axis. `None` for a ref the code index does not list, one that is not text,
-    and a party that takes no one kind for the row, a party whose kind differs between those
+    and a party that does not take any one kind for the row, a party whose kind differs between those
     datasets."""
     party = parties.get(ref) if isinstance(ref, str) else None
     if party is None:
@@ -179,7 +179,7 @@ def long_kind_cell(
 
 def period_grain(periods: Iterable[object]) -> str | None:
     """The grain of a frame whose `time_period` cells are `periods` when every one is a point at
-    that grain (`parse_time_period`), `None` when any is empty or a span, the points hold more
+    that grain (`parse_time_period`), `None` when any is empty or a span, the points have more
     than one grain, or there are none. Long output reads it once over the whole frame before its
     first row, so a frame mixing year points with year spans writes every period as text."""
     grains: set[str] = set()
@@ -237,8 +237,8 @@ def totals_roles(identity: Mapping[str, object], entity_columns: Sequence[str]) 
 
 def split_totals(table: Table, *, roles: Sequence[str]) -> tuple[Table, Table]:
     """`table`, a table in the long layout, split into the rows of parties and residuals and
-    the rows where any of `roles` holds a total (its `<role>_kind` cell reads `total` or
-    `whole total`). A role the table does not carry splits nothing."""
+    the rows where any of `roles` has a total (its `<role>_kind` cell reads `total` or
+    `whole total`). A role the table does not include splits nothing."""
     positions = [
         list(table.columns).index(column)
         for role in roles
@@ -308,11 +308,11 @@ def split_unit(
     """The unit columns of one `unit` cell, `None` for an empty cell.
 
     A converted cell (`UnitRequest`) names one concrete currency per row, a role-currency
-    request included (`validate_unit_request`), and states its own prices and base year. At
-    constant prices it carries its own `deflation_basis`. A
+    request included (`validate_unit_request`), and states its prices and base year. At
+    constant prices it includes its `deflation_basis`. A
     native unit is a currency when `currency_of` gives its currency. A unit that states its
     prices keeps them, with its base year and chaining. Any other takes `native_price_basis`,
-    the price basis of the row's StatVar. A composed cell (`ComposedUnit`) is no one currency: `unit` holds
+    the price basis of the row's `StatVar`. A composed cell (`ComposedUnit`) is no one currency: `unit` contains
     the JCS text of its `as_json`, as the tabular writers render it, and the rest are `None`.
     """
     if isinstance(cell, ComposedUnit):
@@ -431,11 +431,11 @@ def plan_long_projection(
     `entity_columns` are the frame's declared roles. `grain` is the grain of the frame's
     periods (`period_grain`), which types its `time_period` cells (`period_cell`).
     `axis_labels` maps each code system the deployment declares to `{code dcid: label}`. A
-    decoded `stat_var_<code_system>` cell holds its code's dcid, the code a groupby grouped the
+    decoded `stat_var_<code_system>` cell has its code's dcid, the code a groupby grouped the
     row under, so the code column copies it and the label column reads its label. A cell the
-    mapping lacks is a declared absence's `absent_reading`, which the label column holds with an
-    empty code cell; an empty decode gap leaves both empty. A cell that is a code's label, as a
-    version summed before decoded cells held dcids holds, gives the code column the dcid of the
+    mapping lacks is a declared absence's `absent_reading`, which the label column has with an
+    empty code cell. An empty decode gap leaves both empty. A cell that is a code's label, as in a
+    version summed before decoding cells to dcids, gives the code column the dcid of the
     one code of the axis with that label (`_codes_by_label`), and a label several codes of the
     axis share leaves it empty and counts it unavailable.
     """
@@ -652,7 +652,7 @@ def _name_missing(cell: object, names: Mapping[str, object]) -> bool:
 
 
 def _codes_by_label(labels: Mapping[str, str]) -> tuple[dict[str, str], frozenset[str]]:
-    """From one axis's `{code dcid: label}`, each label one code holds mapped to that code's
+    """From one axis's `{code dcid: label}`, each label assigned to one code maps to that code's
     dcid, and the labels several codes share."""
     by_label: dict[str, str] = {}
     shared: set[str] = set()
@@ -685,7 +685,7 @@ def long_output_selection(
 ) -> tuple[str, ...] | None:
     """The grammar-named columns a long output keeps for an `options.columns` selection.
 
-    `axis_columns` are the decoded `stat_var_<code_system>` columns the table carries. They
+    `axis_columns` are the decoded `stat_var_<code_system>` columns the table includes. They
     describe `stat_var`, which is grain and always kept, so a selection that names none of them
     keeps all of them, and one that names some keeps those. `None` (no selection) stays `None`.
     """

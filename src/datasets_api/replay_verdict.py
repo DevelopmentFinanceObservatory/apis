@@ -4,22 +4,22 @@
 
 1. the body is no recipe the runner reads: no object, `roots` no list of root records naming a
    dataset version, a `tree` whose nodes are neither a root index inside `roots` nor an op-spec
-   over inputs, a `tree` holding an op-spec the engine does not parse
+   over inputs, a `tree` with an op-spec the engine does not parse
    (`dfo_analysis_engine.evaluate.op_specs_parse`), which every run refuses `op_spec_invalid`,
-   or a `FROZEN_MARK` that is no string: `Frozen(body_unreadable)`;
+   or a `FROZEN_MARK` that is no string: `Frozen(body_unreadable)`.
 2. a root states a rendering the runner does not read (`root_options.record_rendering`), such as
-   a pivot, or states a scope in a body at `RECIPE_FORM`, which holds none, so nothing clears
-   it: `Frozen(root_not_read)`;
+   a pivot, or states a scope in a body at `RECIPE_FORM`, which has none, so nothing clears
+   it: `Frozen(root_not_read)`.
 3. a root is marked `RENDERING_SHARED`, so its options may be another request's:
    `Frozen(rendering_shared)`;
-4. the owner accepted the row as never replaying (`FROZEN_MARK`): `Frozen(accepted)`, holding
-   the reason `maintenance normalise-recipes` left it;
+4. the owner accepted the row as never replaying (`FROZEN_MARK`): `Frozen(accepted)`, with
+   the reason `maintenance normalise-recipes` left it.
 5. the body states `RECIPE_FORM`: `Replayable`, with the dataset root each root record names;
 6. otherwise `Settleable`: a version 1 row `normalise-recipes` may still bring to the form.
 
 A root's scope (`recipe_store.states_scope`) is read only once `normalise-recipes` proves it a
 fixed point of the root's `dataset.spec_id` and clears it, writing the row at `RECIPE_FORM`. So
-a body holding a scoped root is never `Replayable`, and `recorded_roots` reads none either.
+a body with a scoped root is never `Replayable`, and `recorded_roots` reads none either.
 
 The function is total: any JSON value answers a verdict and raises nothing. The analysis runner
 expands a derived root in a run that stores its answer from a `Replayable` verdict's roots, and
@@ -39,7 +39,13 @@ from typing import Any, cast, final
 
 from pydantic import ValidationError
 
-from datasets_api.recipe_store import FROZEN_MARK, RECIPE_FORM, RENDERING_SHARED, states_scope
+from datasets_api.recipe_store import (
+    FROZEN_MARK,
+    PINNED_FILE,
+    RECIPE_FORM,
+    RENDERING_SHARED,
+    states_scope,
+)
 from datasets_api.root_options import DatasetRoot, record_rendering
 from dfo_analysis_engine.evaluate import op_specs_parse
 
@@ -77,8 +83,8 @@ class Settleable:
 @final
 @dataclass(frozen=True)
 class Frozen:
-    """A recipe the runner never computes again, for `reason`. `accepted` is the reason the
-    owner's mark holds (`FROZEN_MARK`), `None` for any other reason. `root` is the index in the
+    """A recipe the runner never computes again, for `reason`. `accepted` is the reason recorded in the
+    owner's mark (`FROZEN_MARK`), `None` for any other reason. `root` is the index in the
     body's `roots` of the root record a `root_not_read` or `rendering_shared` verdict names,
     the first such record, `None` for any other reason."""
 
@@ -90,25 +96,33 @@ class Frozen:
 type Verdict = Replayable | Settleable | Frozen
 
 
-def recorded_roots(body: object) -> tuple[DatasetRoot, ...] | Settleable | Frozen:
+def recorded_roots(
+    body: object, *, pinned: bool = False
+) -> tuple[DatasetRoot, ...] | Settleable | Frozen:
     """The dataset roots a run storing nothing reads the recipe `body` through, in the order of
     its `roots`: a `Replayable` verdict's, or those of any other recipe whose roots the
     runner reads (rules 1 and 2) when none states a scope. Otherwise the body's verdict, which
     names why no run reads them: a scoped root's row answers as its verdict does, `Settleable`
-    until `normalise-recipes` proves its scope and clears it."""
+    until `normalise-recipes` proves its scope and clears it.
+
+    With `pinned`, as archived replay reads a recipe, each root pins the file its record names
+    (`recipe_store.PINNED_FILE`), so two records of one version and rendering that read two
+    files are two roots. A record naming a file by no digest a root pins
+    (`root_options.ARTIFACT_DIGEST_PATTERN`) then makes the body `Frozen(body_unreadable)`."""
     verdict = replay_verdict(body)
-    if isinstance(verdict, Replayable):
-        return verdict.roots
     if isinstance(verdict, Frozen) and verdict.reason in _UNREAD:
         return verdict
-    # Rules 1 and 2 read `body` as a recipe whose every root record is a mapping it reads.
-    recipe = cast("Mapping[str, Any]", body)
-    if any(states_scope(record) for record in recipe["roots"]):
-        return verdict
-    return cast("tuple[DatasetRoot, ...]", _read_roots(recipe))
+    if not isinstance(verdict, Replayable):
+        # Rules 1 and 2 read `body` as a recipe whose every root record is a mapping it reads.
+        recipe = cast("Mapping[str, Any]", body)
+        if any(states_scope(record) for record in recipe["roots"]):
+            return verdict
+    if isinstance(verdict, Replayable) and not pinned:
+        return verdict.roots
+    return _read_roots(body, pinned=pinned)
 
 
-# The reasons rules 1 and 2 give, which leave no root a run reads.
+# The reasons rules 1 and 2 give, which do not leave any root a run reads.
 _UNREAD = frozenset({FrozenReason.BODY_UNREADABLE, FrozenReason.ROOT_NOT_READ})
 
 
@@ -133,32 +147,30 @@ def replay_verdict(body: object) -> Verdict:
     return Settleable(scoped=_first(records, states_scope))
 
 
-def _read_roots(body: object) -> tuple[DatasetRoot, ...] | Frozen:
+def _read_roots(body: object, *, pinned: bool = False) -> tuple[DatasetRoot, ...] | Frozen:
     """The dataset root each root record of the recipe `body` names, in the order of its
     `roots`, or `Frozen` by the module's rule 1, or by rule 2 for a root whose rendering the
-    runner does not read."""
-    if not isinstance(body, Mapping):
+    runner does not read. With `pinned`, each root pins the file its record names
+    (`recorded_roots`)."""
+    if not walks_tree(body):
         return Frozen(FrozenReason.BODY_UNREADABLE)
     recipe = cast("Mapping[str, Any]", body)
-    records = recipe.get("roots")
-    if not isinstance(records, list) or not _reads_tree(recipe.get("tree"), len(records)):
-        return Frozen(FrozenReason.BODY_UNREADABLE)
+    records = cast("list[object]", recipe["roots"])
     if not op_specs_parse(recipe["tree"]):
         return Frozen(FrozenReason.BODY_UNREADABLE)
     if FROZEN_MARK in recipe and not isinstance(recipe[FROZEN_MARK], str):
         return Frozen(FrozenReason.BODY_UNREADABLE)
     pairs: list[DatasetRoot] = []
-    for record in cast("list[object]", records):
+    for record in records:
         dataset = record.get("dataset") if isinstance(record, Mapping) else None
         if not isinstance(dataset, Mapping):
             return Frozen(FrozenReason.BODY_UNREADABLE)
         dataset = cast("Mapping[str, Any]", dataset)
+        pair = {key: dataset.get(key) for key in ("spec_id", "content_version")}
+        if pinned and (file := cast("Mapping[str, Any]", record).get(PINNED_FILE)) is not None:
+            pair[PINNED_FILE] = file
         try:
-            pairs.append(
-                DatasetRoot.model_validate(
-                    {key: dataset.get(key) for key in ("spec_id", "content_version")}
-                )
-            )
+            pairs.append(DatasetRoot.model_validate(pair))
         except ValidationError:
             return Frozen(FrozenReason.BODY_UNREADABLE)
     roots: list[DatasetRoot] = []
@@ -168,6 +180,16 @@ def _read_roots(body: object) -> tuple[DatasetRoot, ...] | Frozen:
             return Frozen(FrozenReason.ROOT_NOT_READ, root=index)
         roots.append(pair.model_copy(update={"rendering": rendering}))
     return tuple(roots)
+
+
+def walks_tree(body: object) -> bool:
+    """Whether the recipe `body` has a `roots` list and a `tree` the runner walks over them
+    (`_reads_tree`), the first test of rule 1."""
+    if not isinstance(body, Mapping):
+        return False
+    recipe = cast("Mapping[str, Any]", body)
+    records = recipe.get("roots")
+    return isinstance(records, list) and _reads_tree(recipe.get("tree"), len(records))
 
 
 def _first(

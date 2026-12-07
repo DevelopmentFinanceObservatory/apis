@@ -19,7 +19,7 @@ from typing import Any
 
 import pytest
 from dfo_frame_grammar import Frame
-from pydantic.experimental.missing_sentinel import MISSING
+from pydantic import MISSING
 
 import datasets_api.description_record as description_record
 from code_index.shared import get_index, get_measure_index
@@ -1321,6 +1321,7 @@ _WARNING_ROWS = [
     ("coverage_below_scope", "warning", "warnings"),
     ("empty_result", "warning", "warnings"),
     ("enrichment_unavailable", "warning", "warnings"),
+    ("official_donors_read", "warning", "warnings"),
     ("observation_attributes_in_notes", "warning", "warnings"),
     ("members_deduplicated", "retired", None),
 ]
@@ -1333,7 +1334,7 @@ def test_each_datasets_warning_code_goes_to_its_destination(
     assert WARNING_DESTINATIONS[code] == (destination, member)
 
 
-def test_the_destinations_cover_the_seventeen_datasets_warning_codes() -> None:
+def test_the_destinations_cover_the_eighteen_datasets_warning_codes() -> None:
     assert set(WARNING_DESTINATIONS) == {code for code, _, _ in _WARNING_ROWS}
 
 

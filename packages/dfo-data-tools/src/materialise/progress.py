@@ -1,5 +1,5 @@
 """A thread-safe row counter for materialisation progress and cancellation.
-Callers increment it when rows enter the result frame; a cancelled run raises
+Callers increment it when rows enter the result frame. A cancelled run raises
 `MaterialisationCancelled` on its next increment. This package must not import
 `datasets_api`, keeping materialisation independent of the operation store.
 """
@@ -11,7 +11,7 @@ import threading
 
 class MaterialisationCancelled(Exception):
     """Raised by `RowProgress.add` once `RowProgress.cancel` has been
-    called: the caller that owns the counter no longer wants the run."""
+    called: the caller that owns the counter has cancelled the run."""
 
 
 class RowProgress:

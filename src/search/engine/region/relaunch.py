@@ -1,6 +1,6 @@
 """Shared slot- and place-options relaunch closures for definite region results.
 
-Callers bind each region's probe context; relaunches can target a merged spec. Resubmits
+Callers bind each region's probe context. Relaunches can target a merged spec. Resubmits
 build separate closures because they invoke them from the event loop after a worker-thread run."""
 
 from __future__ import annotations
@@ -39,10 +39,10 @@ def _relaunch_slot_options(
 ) -> asyncio.Task[_OptionProbeResult]:
     """Relaunch with this survivor's probe context and supplied spec id and slot options.
 
-    A supplied facet probe overrides the survivor's own, letting a merged result judge its
+    A supplied facet probe overrides the survivor's probe, letting a merged result judge its
     options over every member. Each caller binds the other context when building the result,
     `facets_pinned` (whether the survivor's identity binds a facet), `variable_labels`
-    (the survivor's member names) and `date_request` (the survivor's own) among it."""
+    (the survivor's member names) and `date_request` (the survivor's request) among it."""
     return _launch_slot_options_task(
         spec_id,
         shape_draft,

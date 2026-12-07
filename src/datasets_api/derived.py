@@ -3,32 +3,32 @@ stored under an `ops_` id and an `ocv_` content version.
 
 `read_derived_manifest` gives the facts a client builds a Dataset from, in one read:
 
-- `retention`: the frame's own (`retention.version_retention`), `pinned` or `held_until`;
+- `retention`: the frame's retention (`retention.version_retention`), `pinned` or `held_until`;
 - `recipe`: the stored recipe's `schema_version` as stored, its hashes, execution identity,
   `tree` and `roots`;
 - `roots`: each root dataset version once, with the rendering its frame was read with,
-  `groupby` included, and `party_totals_left_out`, the entries of the root version's own
-  `trace.party_totals_left_out` (`root_reads`), absent when that version's read left no group
-  total out;
+  `groupby` included, and `party_totals_left_out`, the entries of the root version's
+  `trace.party_totals_left_out` (`root_reads`), absent when that version's read did not leave any group
+  total out.
 - `resolved_periods`: each period the recipe states relative to the latest, with the period it
   resolved to (`analysis.resolved_periods`), and `anchor`, the recipe's rolling anchor;
-- `left_out`: every series a step of the recipe dropped for a data gap, each naming its
+- `left_out`: every observation group a step of the recipe dropped for a data gap, each naming its
   coordinates, its step (verb and node index), the step input it came from, the reason and its
   rows, as the run that stored the recipe recorded them (`analysis.left_out_of`), with
   `left_out_complete`. Both are null for a recipe stored without them, as one a client
   published, and `recipe` is null, with no roots, for a frame published
-  without a recipe;
-- `citation`: the sources of every root, the root versions' own citations merged, each source
-  once;
+  without a recipe.
+- `citation`: the sources of every root, the merged root-version citations, each source
+  once.
 - `move_facts`: the record of the frame's move facts stored for its frame file under the
   serving stamp (`datasets.move_facts`, `VersionRecordWriter.read_derived_facts`),
   written by the last analysis run under that stamp that computed the frame
   (`manifest_models.derived_frame_facts`, `analysis.derived_facts_stamp`). The read takes the
-  frame file the version's servable listing already holds and reads that one record, so it
+  frame file already in the version's servable listing and reads that one record, so it
   reads no answer, no recipe hash, no root and no frame. The record
   describes the frame's bytes, so a recipe rewrite leaves it. Null for a file with no record
   under the serving stamp, as for a frame a client published, one no run has computed since
-  the stamp moved, or one whose servable listing holds no frame file, for a run whose result
+  the stamp moved, or one whose servable listing has no frame file, for a run whose result
   stated none, and for a record this build cannot read;
 - `warnings`: the warnings Analysis runs of the recipe raised under an overlap policy the
   request serves, one per code (`frame_warnings`), empty for a frame stored without a recipe.
@@ -38,19 +38,19 @@ frame past retention `artifact_expired`.
 
 `render_derived_file` writes the frame in the format the file selector names
 (`doors.files.selector_options`): `csv`, `xlsx` or `parquet`, alone or in a bundle zip beside the
-Data Package documents a dataset bundle holds (`materialise.bundle.assemble_bundle`), citing the
+Data Package documents in a dataset bundle (`materialise.bundle.assemble_bundle`), citing the
 sources the frame's `provenance` column names from its roots' citations. A declared composite
 there is cited by its component tables (`code_index.composites.provenance_datasets`), as its
 root's citation names them, and named with what it adds or reads
 (`materialise.bundle_sources.composite_notes`). A derived frame's files
-hold the frame's own grammar columns, the frame layout, so `layout` takes only `frame`. Bare
+have the frame's grammar columns, the frame layout, so `layout` takes only `frame`. Bare
 Parquet is the frame file the publish stored beside the canonical frame
 (`render.render_and_store_frame_file`), the file a format 2 ref's `artifact.digest` names, as a
 dataset version's file selector serves the file its ref names: a flat file whose `unit` is
 text, a ref as its string and a converted or composed unit as its JCS text. A frame whose file
 is gone, past retention or published before frames stored one, renders it again from the
 canonical frame, which gives the same bytes, and stores it through the caller's deferred view of
-the artifact store, inside the caller's ledger reservation. Once the reservation ends the caller
+the artefact store, inside the caller's ledger reservation. Once the reservation ends the caller
 writes the file's inventory rows and links it under the version (`link_frame_file`), so the next
 request reads it in place of rendering it again. Every other file renders from the canonical
 frame and is not stored.
@@ -93,7 +93,12 @@ from datasets_api.manifest_models import (
 from datasets_api.mint_models import MintOptions
 from datasets_api.party_totals import TRACE_KEY
 from datasets_api.publish_models import Recipe
-from datasets_api.recipe_store import RecipeReader, RecipeRecord, RunWarnings
+from datasets_api.recipe_store import (
+    RecipeReader,
+    RecipeRecord,
+    RunWarnings,
+    check_stored_recipe,
+)
 from datasets_api.render import (
     frame_file_location,
     refuse_frame1_past_decode_bound,
@@ -227,7 +232,7 @@ def root_reads(
 ) -> tuple[list[dict[str, Any]], CitationModel]:
     """`roots` as the derived manifest serves them, and their citations merged
     (`roots_citation`), from one version read per root. A root whose version's trace lists
-    `party_totals_left_out` entries carries them under that key. Any other root is served as
+    `party_totals_left_out` entries includes them under that key. Any other root is served as
     the recipe names it. Ref roots keep the recipe's shape, so the key belongs to the derived
     manifest alone."""
     served: list[dict[str, Any]] = []
@@ -291,22 +296,22 @@ def frame_warnings(
 ) -> list[dict[str, Any]]:
     """One warning per code from the stored run warning rows that warn under `serving_policy`
     (`_warns_under`): the warning of the row stored under `serving_policy` itself
-    when it holds that code, else that of the newest qualifying row holding it. `rows` come
+    when it has that code, else that of the newest qualifying row with it. `rows` come
     oldest first, as `RecipeReader.read_recipe_with_warnings` reads them, and the codes keep
     the order they first appear in. Empty when no row qualifies.
 
-    A row holds the text of the latest run under its policy (`recipe_store`), so the row of the
-    serving policy holds what a run under it last answered, and a row of a smaller policy
-    written under an older warning catalogue adds no second entry of the code.
+    A row has the text of the latest run under its policy (`recipe_store`), so the row of the
+    serving policy has what a run under it last answered, and a row of a smaller policy
+    written under an older warning catalogue does not add any second entry of the code.
 
     A row warns under every policy naming two members of one of its `summed_reporters`: each
-    set holds the reporters one value of the frame adds together, so a run under such a
-    policy counts two on that value. A row raised by a root version's own stored warning
-    holds no set and warns under every policy, since that warning reads no policy
+    set has the reporters one value of the frame adds together, so a run under such a
+    policy counts two on that value. A row raised by a root version's stored warning
+    has no set and warns under every policy, since that warning reads no policy
     (`analysis.summed_evidence`). A release dropping one reporter of a value adding three
     leaves the row standing while two remain. A run under `serving_policy` that warned stored
     a row the rule reads, so the manifest warns wherever such a run's answer does. A row past
-    its budget holds the union of its sets (`recipe_store.stored_summed_reporters`), which
+    its budget has the union of its sets (`recipe_store.stored_summed_reporters`), which
     also warns under a policy naming two reporters no single value added together, so there
     the manifest can warn where a run under that policy would not.
 
@@ -318,7 +323,7 @@ def frame_warnings(
     The reporter warning, `reporters_summed` or `reporters_combined`, is the verdict of one run
     on the frame's rows: the row of `serving_policy` decides it whenever one qualifies, so a row
     of an older policy adds none beside it, and a frame never serves both codes, since
-    `reporters_summed` already says the frame holds several. A row of another policy serves its
+    `reporters_summed` already says the frame has several. A row of another policy serves its
     reporter warning as stored: a fixed frame's count moves with the policy only when a dataset
     is newly declared overlapping, and the next run under that policy restates it."""
     serving_key = overlap_policy_key(serving_policy)
@@ -359,10 +364,10 @@ def served_run_warnings(
     reader: RecipeReader, *, spec_id: str, content_version: str, serving_policy: frozenset[str]
 ) -> list[dict[str, Any]]:
     """The warnings the pair's derived manifest serves under `serving_policy`, from its run
-    warning rows (`frame_warnings`), none for a pair holding no recipe. A computed version's
+    warning rows (`frame_warnings`), none for a pair with no recipe. A computed version's
     description states its reporter verdict from them (`description_record.served_record`).
     It reads the rows alone (`RecipeReader.read_run_warnings`), not the recipe body, since a
-    pair holding no recipe holds no row either."""
+    pair with no recipe has no row either."""
     rows = reader.read_run_warnings(spec_id=spec_id, content_version=content_version)
     return frame_warnings(rows, serving_policy=serving_policy)
 
@@ -372,8 +377,8 @@ def _combined_under(
 ) -> dict[str, Any] | None:
     """`row`'s `reporters_combined` `warning` counted under `serving_policy`: the members of it
     among the reporters the row's frame sets side by side (`RunWarnings.summed_reporters`,
-    which a combined row holds as one set, or their union past its budget), with its message
-    and `reporting_organisation_count` restated, or `None` under two. A row holding no
+    which a combined row has as one set, or their union past its budget), with its message
+    and `reporting_organisation_count` restated, or `None` under two. A row with no
     evidence keeps the warning as stored."""
     if not row.summed_reporters:
         return dict(warning)
@@ -413,6 +418,7 @@ def read_derived_manifest(
     Raises:
         SnapshotNotFound, SnapshotRevoked: The version has no record, or is taken down.
         ArtifactExpired: No servable stored frame is left.
+        StoredRecipeInvalid: An anchored recipe has a rolling entry that does not parse.
     """
     now = reads.now()
     stored = read_servable_version(
@@ -428,6 +434,10 @@ def read_derived_manifest(
     )
     record, rows = (None, []) if stored_recipe is None else stored_recipe
     recipe = None if record is None else Recipe.model_validate(record.body)
+    if record is not None and recipe is not None and recipe.anchor is not None:
+        # Only a recipe with a rolling anchor has its tree walked here, for the periods it
+        # states (`resolved_periods`), so only its entries need to parse.
+        check_stored_recipe(record.body, spec_id=spec_id, content_version=content_version)
     roots, citation = root_reads(
         reads.snapshot_reader,
         [] if recipe is None else recipe_roots(recipe.model_dump(mode="json")["roots"]),
@@ -525,7 +535,11 @@ def manifest_body(facts: DerivedManifestFacts) -> dict[str, Any]:
             **({} if recipe.frozen is None else {"frozen": recipe.frozen}),
         },
         "resolved_periods": list(
-            resolved_periods(recipe.tree, rule=None if anchor is None else anchor.rule)
+            resolved_periods(
+                recipe.tree,
+                period=None if anchor is None else anchor.period,
+                rule=None if anchor is None else anchor.rule,
+            )
         ),
         "anchor": None if anchor is None else anchor.model_dump(mode="json"),
         "left_out": None
@@ -696,7 +710,7 @@ def link_frame_file(
     content_version: str,
     reads: DerivedReads,
 ) -> None:
-    """Write the inventory rows `batch` holds, those a derived render's deferred stores owe
+    """Write the inventory rows in `batch`, those a derived render's deferred stores owe
     (`ArtifactStore.deferred`), then link `stored_again`, the frame file it stored again, under
     the version. Its caller's reservation has ended, so neither write waits under it. A write
     that fails is logged, and the bytes the render made are served all the same."""
@@ -730,7 +744,7 @@ def render_derived_file(
     code_index: CodeIndex,
 ) -> DerivedFile:
     """The derived frame's file in `options`' format, alone or in a bundle, from the frame
-    `source` locates (`locate_derived_frame`), citing the sources `source` carries, so the
+    `source` locates (`locate_derived_frame`), citing the sources `source` includes, so the
     render reads no record. A bundle's composite notes read the serving code index,
     `code_index`. A bare Parquet file whose stored copy is gone is stored again
     through `reads.artifact_store`, the caller's deferred view, and named in

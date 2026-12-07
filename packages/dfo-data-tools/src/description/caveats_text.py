@@ -4,25 +4,24 @@
 
 - `estimated` and `provisional` name the count of values and what they cover: "7 values of
   infectious disease control in 2024 are provisional."
-- `break_in_series` names where the series break: "A break in series of infectious disease
-  control in 2015."
+- `break_in_series` names where observations break, for example
+  `A break in series of infectious disease control in 2015.`
 - `coverage_gap` that points at a step words what that step left out, with the party noun and
-  reason phrases of the step's own sentence: "16 recipients, among them South Sudan and
+  reason phrases of the step's sentence: "16 recipients, among them South Sudan and
   Somalia, left out of the division: 9 with no gross national income figure, 5 sharing no year
-  with it and 2 with zero gross national income." Series it names lead: "Tuberculosis grant
-  disbursements for Kenya left out of the selection in 2022."
-- `coverage_gap` without a step names who holds no data: "South Sudan and Somalia have no data
+  with it and 2 with zero gross national income." Named observation groups lead:
+  "Tuberculosis grant disbursements for Kenya left out of the selection in 2022."
+- `coverage_gap` without a step names who has no data: "South Sudan and Somalia have no data
   in 2024."
 - `reporters_summed` reads as one fixed sentence, `REPORTERS_SUMMED_TEXT`.
-- `reporters_combined` counts the reporting organisations the frame sets side by side: "This
-  frame sets figures from 3 reporting organisations side by side; their accounts overlap, so
-  do not add them together."
+- `reporters_combined` counts the reporting organisations whose accounts appear
+  side by side, for example `This frame sets figures from 3 reporting organisations side by side; their accounts overlap, so do not add them together.`
 - `change_left_out` says why a stat card leaves its change out, as its provenance warning
   does: "The change is left out: 2020 has no value." for `basis_unobserved`, and "The change
   from 2020 to 2022 is left out: it cannot be computed from their values." for
   `change_undefined`.
 
-Every noun comes from data: series and entities by the labels the caveat is served with,
+Every noun comes from data: observation group and entities by the labels the caveat is served with,
 periods by the version's grain, and parties by the role wording of the step's parameters, as
 `steps_text` words them.
 """
@@ -116,7 +115,7 @@ def caveat_text(
 
 def _change_left_out(periods: Sequence[str], reason: str | None, grain: str | None) -> str:
     """Why a stat card leaves its change out, in the words of its `change_left_out` warning:
-    the basis `periods` hold no value (`basis_unobserved`), or the change from the first to
+    the basis `periods` have no value (`basis_unobserved`), or the change from the first to
     the second cannot be computed from their values (`change_undefined`). A caveat stating no
     reason names its periods alone."""
     if reason == "basis_unobserved":
@@ -144,8 +143,8 @@ def _left_out(
     grain: str | None,
     family: FlowFamily | None,
 ) -> str:
-    """What the step left out: the series, for the entities. The step's reasons follow when
-    their counts add up to the caveat's; a step no id matches is named by its id."""
+    """What the step left out: the observation group, for the entities. The step's reasons follow when
+    their counts add up to the caveat's. A step no id matches is named by its id."""
     step = left_out_of(steps, step_id, vocabulary, grain=grain, family=family)
     operation = step.operation if step is not None else f"step {step_id}"
     reasons = step.reasons if step is not None else []

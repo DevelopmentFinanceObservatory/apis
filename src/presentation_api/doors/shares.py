@@ -11,23 +11,23 @@ card, a `canvas` or `conversation` share 0 to 24, and a `search` share none, and
 `request_invalid` at `/cards`, except the exact retry of an earlier create stored with several
 cards, which answers that share. A replace takes the card count the share's kind takes, except
 that a replace giving a live `card` share several cards makes it a `canvas` share. A canvas
-share stays one, and no other replace changes a share's kind. A live share holds at most `MAX_LIVE_SHARE_DATA_CARDS` (20) data cards, those that draw a frame, on
+share stays one, and no other replace changes a share's kind. A live share has at most `MAX_LIVE_SHARE_DATA_CARDS` (20) data cards, those that draw a frame, on
 create and on replace (the website's `LIVE_SHARE_MAX_DATA_CARDS`). More refuses 400 `request_invalid` at `/cards`.
 `payload` is website-owned JSON of at most `presentation_store.MAX_SHARE_PAYLOAD_BYTES` (10 MiB)
 as compact UTF-8, stored as given and read back on GET. A larger one refuses 413
-`payload_too_large`, and one holding NaN or Infinity, which JSON lacks, 400 `request_invalid`
-at `/payload`. The create spends one unit of the caller's `share` allowance
+`payload_too_large`, and one containing NaN or Infinity, which JSON lacks, 400 `request_invalid`
+at `/payload`. The create spends one unit of the caller's `share` limit
 (`datasets_api.allowance`, caller named by `dfo_platform.caller.resolve_caller`), refusing 429
 `allowance_exhausted` once it is spent. It then pins the frame each card revision draws
 (`presentation_store.pin_card_frames`), live or snapshot, since a share first including a card
 pins it. A pin or write that then fails gives the unit back (`datasets_api.allowance.spending`),
-so a retry spends one unit in all. The reply carries the share's page, embed and per-slot data
+so a retry spends one unit in all. The reply includes the share's page, embed and per-slot data
 URLs under the public site, and the `shw_` write token. The store keeps its SHA-256 digest.
 
-A create may carry its own `shw_` token in `write_token`, in the form the server mints
+A create may include its `shw_` token in `write_token`, in the form the server mints
 (`assembler.write_token.require_client_write_token`). The token keys the create. A retry with
 the same token and the same body, defaults filled, answers the share the first create made,
-201 with its current URLs and revision, spending no allowance and pinning nothing. The
+201 with its current URLs and revision, spending no limit and pinning nothing. The
 same token with another body refuses 400 `request_invalid` at `/write_token`, and a token whose
 share was taken down answers 404 `not_found`. A server-minted token appears only in the
 create's reply.
@@ -46,32 +46,32 @@ whose first 204 was lost can retry it, and 404 `not_found` to any other caller.
 
 `POST /api/presentation/shares/{share_id}/snapshot` turns a live share into a snapshot in place,
 under the same URLs, with the share's token. Each slot keeps the frame it serves now (its last
-newest-data check, else its card's own frame). The door pins those frames, then writes the
+newest-data check, else its card's frame). The door pins those frames, then writes the
 share's next revision with them and the snapshot mode. A snapshot answers as it is, and a share
 replaced meanwhile refuses 409 `edit_conflict`. No route turns a snapshot live.
 
 The create, replace and snapshot conversion pin as the pin door does for a caller without the
 pin grant: each new pinned copy, a card's frame or a derived frame's root, spends one unit of the
-daily pin budget, of the open callers' budget and of the caller's `pin` allowance
+daily pin budget, of the open callers' budget and of the caller's `pin` limit
 (`datasets_api.retention_admission.copy_to_pinned`), and a frame pinned already spends nothing.
-A spent budget refuses 503 `service_unavailable`, retryable, and a spent allowance 429
+A spent budget refuses 503 `service_unavailable`, retryable, and a spent limit 429
 `allowance_exhausted`, each with `Retry-After` naming the next UTC midnight. A copy made before
 the refusal, or before any later failure of the write, keeps its units, since the pinned bytes
 stay and a retry finds them pinned.
 
-`PUT /api/presentation/shares/{share_id}/import` stores a website share under its own id, for
+`PUT /api/presentation/shares/{share_id}/import` stores a website share under its id, for
 the website's share migration job (`presentation_store.share_import`). It admits one caller, the
 value of `PRESENTATION_SHARE_IMPORT_PRINCIPAL` in the principal header, checked before the body
 is read; another caller, and every caller while the principal is unset, refuses 403
 `share_import_not_permitted`. The body is the share's export line less its `id`, plus
-`write_token_sha256`, the hex digest of the write token the website holds, or null for a
+`write_token_sha256`, the hex digest of the website's write token, or null for a
 guest's share. It pins the frames the share shows as an operator's import does, spending no
-allowance or budget. It answers 201 `{id, imported: true}` when it stores the share and 200 with
+limit or budget. It answers 201 `{id, imported: true}` when it stores the share and 200 with
 `imported` false when an earlier import stored it, with the same kind, `created_at` and digest,
-taken down since or not; the first import wins, so other content answers 200 too. An id holding
-another share, or this one under another digest, and a digest another share holds, refuse 409
+taken down since or not; the first import wins, so other content answers 200 too. An id already used by another share or by this share under another digest, or a
+digest already used by another share, returns 409
 `share_id_taken`. Neither pins anything. A body that is not such a line refuses 400 `request_invalid`, a card
-revision this service does not hold 404 `not_found`, and a frame that cannot be pinned
+revision absent from this service 404 `not_found`, and a frame that cannot be pinned
 `frame_unavailable`, as a create does.
 
 `GET /api/presentation/shares/{share_id}` is public and allows any origin. It returns kind,
@@ -86,10 +86,10 @@ refresh or the run gave. The JSON body and the `x-dfo-freshness` header state `c
 or `pending`, and a live slot's `x-dfo-checked-at` says when the check ran. `csv`, `xlsx` and
 `parquet` are the card's data file as the components door's data route serves it, unbundled by
 default. `bundle=true` serves that route's zip, and with `json` refuses 400 `request_invalid`.
-The reply carries a strong `ETag` over what its body is drawn from: the share, its mode and the
+The reply includes a strong `ETag` over what its body is drawn from: the share, its mode and the
 slot, the card revision, the frame served and its freshness, the format, and for a card drawn
 on a newer frame the catalogue release. An `If-None-Match` naming it answers 304 without
-drawing the body while the slot needs no check: a snapshot, or a live slot whose last check is
+drawing the body while the slot does not need any check: a snapshot, or a live slot whose last check is
 not yet due. A live slot's reply is `no-cache`, so a cache revalidates it, and a snapshot's is
 `public, max-age=300`. A slot number the share has not had, or a slot a
 replacement left empty, answers 404 `not_found`, and so does a note's slot.
@@ -110,11 +110,11 @@ refuses 400 `request_invalid`. Beside the frame, both routes take `component_id`
 card the card read states, which bind the frame to that card: all four together, the frame pair
 alone, or none. A card without the frame, one of the card pair without the other, or a malformed id
 refuses 400 `request_invalid`. A read naming a frame draws the slot's card on it when the history
-holds an entry of that card on that frame, the card is the one the read names, and the frame's
-retention holds (`share_slots.named_frame`). It states `current` while that entry is the slot's
+has an entry of that card on that frame, the card is the one the read names, and the frame's
+retention remains valid (`share_slots.named_frame`). It states `current` while that entry is the slot's
 newest and `stale` once the slot has shown something since, runs no newer-data check and records no
-history entry. A frame the history never recorded for the card the slot holds now, its component id
-and revision, refuses 404 `frame_not_served`, and so does a named card the slot no longer holds,
+history entry. A frame the history never recorded for the card the slot has now, its component id
+and revision, refuses 404 `frame_not_served`, and so does a named card the slot does not contain,
 even when a replace put a card in the slot that was served on the same frame, and a note's card on
 the card route. A note's data route answers 404 `not_found`, as it does without a frame. A frame
 whose version record is gone or revoked, that links no stored frame, or whose `held_until` has
@@ -122,11 +122,11 @@ passed is past the share route's retention and refuses 410 `frame_expired`. When
 `held_until` has passed, a dataset file read can renew its rows while their stored bytes exist. A
 share client reads the slot without a frame for its newest version. A door with no snapshot reader
 cannot read retention and refuses retryable 503 `service_unavailable`. A retention read that fails
-answers its own refusal, so a Datasets store that cannot answer gives 503 `service_unavailable`.
+answers its refusal, so a Datasets store that cannot answer gives 503 `service_unavailable`.
 Each is checked before a 304, and the read takes the retention once for its checks, its body and its
 `ETag`. The reply is `public, max-age=300`, a snapshot's, under a strong `ETag` hashed as a default
 read's is. Its rows are always the named frame's. The share's mode, the frame's retention, the
-freshness and, on a frame other than the card's own, the catalogue release and vocabulary it is
+freshness and, on a frame other than the card's frame, the catalogue release and vocabulary it is
 drawn under follow the share's current state and each moves the `ETag`, so a cache revalidating
 after five minutes learns of a takedown, an expiry, a pin or a newer frame. A replace that moves the
 slot to another card makes the read refuse `frame_not_served`. A read that names its card keeps
@@ -151,7 +151,7 @@ shares (1 to `SHARE_SAMPLE_MAX`, `SHARE_SAMPLE_DEFAULT` when left out) at random
 taken down, made at or after `created_after` and before `created_before` where given (ISO 8601
 with an offset). Each entry states `share_id`, `kind`, `mode`, `created_at` and `slots`, the
 slots of the share's latest revision that show a card, and nothing about its owner, title,
-write token or payload. It reads only, and is not cacheable. It admits the caller holding the
+write token or payload. It reads only, and is not cacheable. It admits the caller with the
 `verify` grant alone (`VERIFY_PRINCIPAL` in the principal header), checked before the query is
 read; another caller, and every caller while the principal is unset, refuses 403
 `verify_not_permitted`. A `limit` out of range or a timestamp without an offset refuses 400
@@ -166,9 +166,9 @@ is gone answers 404 `frame_unavailable`, and a frame read that fails answers ret
 
 Handlers are module-level functions that read `SHARES_DEPS_SLOT`, which the door's lifespan
 sets. Every route runs on one executor of `PRESENTATION_COMPONENTS_MAX_CONCURRENCY` threads. A
-request that finds every thread busy waits up to `SHARES_ADMISSION_WAIT_SECONDS` for one, so a
-share page reading more slots than the executor holds is served, and past the wait it answers
-retryable 503.
+request can wait up to `SHARES_ADMISSION_WAIT_SECONDS` for a busy executor. That
+lets a page read more slots than there are workers. Requests that exhaust the
+wait return a retryable 503.
 """
 
 from __future__ import annotations
@@ -184,7 +184,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Annotated, Literal, Self, cast
 
-from fastapi import APIRouter, Depends, FastAPI, Header, Path, Query, Request
+from fastapi import APIRouter, Body, Depends, FastAPI, Header, Path, Query, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, Response
 from pydantic import (
@@ -296,6 +296,23 @@ from presentation_api.models import (
     ShareWriteResponse,
 )
 from presentation_api.newest_frames import NewestFrames
+from presentation_api.openapi_examples import (
+    BUNDLE,
+    COMPONENT_ID,
+    CONTENT_VERSION,
+    CREATE_SHARE_BODY,
+    CREATED_AFTER,
+    CREATED_BEFORE,
+    FORMAT,
+    HISTORY_LIMIT,
+    REPLACE_SHARE_BODY,
+    REVISION,
+    SAMPLE_LIMIT,
+    SHARE_IMPORT_BODY,
+    SLOT,
+    SPEC_ID,
+    ShareIdPath,
+)
 from presentation_api.path_params import (
     PathParamInvalid,
     require_component_id,
@@ -429,7 +446,7 @@ def _card_count_refusal(kind: str, count: int) -> str | None:
 
 
 def _holds_non_finite(value: JsonValue) -> bool:
-    """Whether `value` holds a NaN or an infinite number anywhere."""
+    """Whether `value` has a NaN or an infinite number anywhere."""
     if isinstance(value, float):
         return not math.isfinite(value)
     if isinstance(value, list):
@@ -540,7 +557,7 @@ class CreateShareBody(BaseModel):
         no kind matches the digest its share was stored with, whatever kind it was made as.
 
         Raises:
-            CreateRequestInvalid: The payload holds a value RFC 8785 cannot represent.
+            CreateRequestInvalid: The payload has a value RFC 8785 cannot represent.
         """
         body = self.model_dump(mode="json", exclude={"write_token"})
         if body["kind"] is None:
@@ -549,7 +566,7 @@ class CreateShareBody(BaseModel):
 
 
 class WriteTokenRequired(Exception):
-    """A replace or delete carries no write token. Maps to 403 `write_token_required`."""
+    """A replace or delete has no write token. Maps to 403 `write_token_required`."""
 
     def __init__(self, share_id: str) -> None:
         self.share_id = share_id
@@ -583,7 +600,7 @@ class ShareImportNotPermitted(Exception):
 
 
 def _share_import_gate(principals: Principals) -> Callable[[Request], Principal]:
-    """The check the import route runs before FastAPI reads its body: the caller must hold
+    """The check the import route runs before FastAPI reads its body: the caller must have
     `share_import` under `principals`.
 
     Raises:
@@ -627,13 +644,13 @@ class SharesDeps:
     caller: CallerSettings
     site: PublicSiteSettings
     executor: DoorExecutor
-    # The frame store the share import pins through, spending no allowance or budget.
+    # The frame store the share import pins through, spending no limit or budget.
     import_frame_store: FrameStore
-    # The version records history entries take their retention from; `None` states none.
+    # The version records history entries take their retention from. `None` states none.
     snapshot_reader: SnapshotReader | None = None
-    # Where a live slot asks for newer data; `None` leaves every live slot stale.
+    # Where a live slot asks for newer data. `None` leaves every live slot stale.
     newest: NewestFrames | None = None
-    # The words a card drawn on a newer frame is described in; `None` describes none.
+    # The words a card drawn on a newer frame is described in. `None` describes none.
     vocabulary_source: VocabularySource | None = None
     now: Callable[[], datetime] = field(default=lambda: datetime.now(UTC))
 
@@ -695,7 +712,7 @@ def _require_live_data_cards(cards: Iterable[ShareCard]) -> None:
     """Refuse more than `MAX_LIVE_SHARE_DATA_CARDS` data cards for a live share.
 
     Raises:
-        RequestValidationError: `cards` holds more data cards than a live share takes.
+        RequestValidationError: `cards` has more data cards than a live share takes.
     """
     count = sum(1 for card in cards if card.frame is not None)
     if count > MAX_LIVE_SHARE_DATA_CARDS:
@@ -811,7 +828,7 @@ def _replay_create(
     *, token: str, token_sha256: bytes, request_sha256: bytes, deps: SharesDeps
 ) -> Response | None:
     """The first share a client's token made, answered as its create was, or `None` when no
-    share holds the token.
+    share has the token.
 
     Raises:
         CreateRequestInvalid: The token's share was made from another request, or from none.
@@ -830,7 +847,11 @@ def _replay_create(
     return _created(share, token=token, deps=deps)
 
 
-async def create_share(body: CreateShareBody, request: Request, deps: SharesDepsDep) -> Response:
+async def create_share(
+    body: Annotated[CreateShareBody, Body(openapi_examples=CREATE_SHARE_BODY)],
+    request: Request,
+    deps: SharesDepsDep,
+) -> Response:
     caller = resolve_caller(request, deps.caller)
 
     def job() -> Response:
@@ -872,7 +893,7 @@ async def create_share(body: CreateShareBody, request: Request, deps: SharesDeps
         except ShareWriteTokenInUse:
             # A create with the same token committed first, so this one replays it. A collision of
             # a server-minted token, 128 random bits, means the minter is broken. The unit went
-            # back, since the first create spent its own.
+            # back, since the first create used its allocation.
             if request_sha256 is None:
                 raise GeneratedIdCollision(subject_kind="share write token") from None
             replayed = _replay_create(
@@ -887,8 +908,8 @@ async def create_share(body: CreateShareBody, request: Request, deps: SharesDeps
 
 
 async def replace_share(
-    share_id: str,
-    body: ShareCardsBody,
+    share_id: ShareIdPath,
+    body: Annotated[ShareCardsBody, Body(openapi_examples=REPLACE_SHARE_BODY)],
     request: Request,
     deps: SharesDepsDep,
     write_token: WriteTokenHeader = None,
@@ -935,7 +956,7 @@ def _holds_token(share_id: str, *, presented: str | None, deps: SharesDeps) -> b
 
 
 async def delete_share(
-    share_id: str, deps: SharesDepsDep, write_token: WriteTokenHeader = None
+    share_id: ShareIdPath, deps: SharesDepsDep, write_token: WriteTokenHeader = None
 ) -> Response:
     require_share_id(share_id)
 
@@ -955,7 +976,7 @@ async def delete_share(
     return await _run(deps, job)
 
 
-async def read_share(share_id: str, deps: SharesDepsDep) -> Response:
+async def read_share(share_id: ShareIdPath, deps: SharesDepsDep) -> Response:
     require_share_id(share_id)
 
     def job() -> Response:
@@ -966,7 +987,10 @@ async def read_share(share_id: str, deps: SharesDepsDep) -> Response:
 
 
 async def post_share_snapshot(
-    share_id: str, request: Request, deps: SharesDepsDep, write_token: WriteTokenHeader = None
+    share_id: ShareIdPath,
+    request: Request,
+    deps: SharesDepsDep,
+    write_token: WriteTokenHeader = None,
 ) -> Response:
     require_share_id(share_id)
 
@@ -996,7 +1020,11 @@ async def post_share_snapshot(
     return await _run(deps, job)
 
 
-async def put_share_import(share_id: str, body: ShareImport, deps: SharesDepsDep) -> Response:
+async def put_share_import(
+    share_id: ShareIdPath,
+    body: Annotated[ShareImport, Body(openapi_examples=SHARE_IMPORT_BODY)],
+    deps: SharesDepsDep,
+) -> Response:
     require_share_id(share_id)
 
     def job() -> Response:
@@ -1017,7 +1045,7 @@ async def put_share_import(share_id: str, body: ShareImport, deps: SharesDepsDep
 
 
 async def read_share_history(
-    share_id: str,
+    share_id: ShareIdPath,
     deps: SharesDepsDep,
     limit: Annotated[
         int,
@@ -1025,6 +1053,7 @@ async def read_share_history(
             ge=1,
             le=HISTORY_PAGE_MAX,
             description=f"the most entries the page holds, 1 to {HISTORY_PAGE_MAX}",
+            openapi_examples=HISTORY_LIMIT,
         ),
     ] = HISTORY_PAGE_DEFAULT,
     before: Annotated[
@@ -1067,15 +1096,22 @@ async def read_share_sample(
             ge=1,
             le=SHARE_SAMPLE_MAX,
             description=f"the most shares the sample draws, 1 to {SHARE_SAMPLE_MAX}",
+            openapi_examples=SAMPLE_LIMIT,
         ),
     ] = SHARE_SAMPLE_DEFAULT,
     created_after: Annotated[
         AwareDatetime | None,
-        Query(description="draw only shares made at or after this ISO 8601 timestamp"),
+        Query(
+            description="draw only shares made at or after this ISO 8601 timestamp",
+            openapi_examples=CREATED_AFTER,
+        ),
     ] = None,
     created_before: Annotated[
         AwareDatetime | None,
-        Query(description="draw only shares made before this ISO 8601 timestamp"),
+        Query(
+            description="draw only shares made before this ISO 8601 timestamp",
+            openapi_examples=CREATED_BEFORE,
+        ),
     ] = None,
 ) -> Response:
     def job() -> Response:
@@ -1141,9 +1177,9 @@ def _settled_state(
 def _redrawn_under(
     card: ShareCard, frame: FrameRef | None, *, worded: bool, deps: SharesDeps
 ) -> list[str | None] | None:
-    """The catalogue release a card drawn on `frame`, a frame other than its own, is drawn
+    """The catalogue release a card drawn on `frame` instead of its original frame, is drawn
     under, and with `worded` the vocabulary revision its read is worded in. `None` on the card's
-    own frame, whose export and read are stored, and for a note."""
+    frame, whose export and read are stored, and for a note."""
     if frame is None or frame == card.frame:
         return None
     vocabulary = (
@@ -1173,7 +1209,7 @@ def _slot_etag(
     share, its mode and the slot, the card revision, the frame served and its freshness,
     `variant` (the route and format), and `drawn_with`, whatever else the body states (a card
     read's retention, a newer frame's release and vocabulary). Equal inputs draw equal bodies,
-    so they carry one ETag."""
+    so they include one ETag."""
     validator = {
         "body": _SLOT_BODY_VERSION,
         "share": share.id,
@@ -1230,18 +1266,22 @@ def _slot_response(
     return Response(content=data.body, media_type=data.media_type, headers=headers)
 
 
-type _FrameQuery = Annotated[
-    str | None,
-    Query(
-        description="with spec_id and content_version both set, serve the slot on that frame, "
-        "one the share's history lists for the slot's card, as the history's frame states it"
-    ),
+_FRAME_QUERY_DESCRIPTION = (
+    "with spec_id and content_version both set, serve the slot on that frame, one the share's "
+    "history lists for the slot's card, as the history's frame states it"
+)
+type _SpecIdQuery = Annotated[
+    str | None, Query(description=_FRAME_QUERY_DESCRIPTION, openapi_examples=SPEC_ID)
+]
+type _ContentVersionQuery = Annotated[
+    str | None, Query(description=_FRAME_QUERY_DESCRIPTION, openapi_examples=CONTENT_VERSION)
 ]
 type _CardIdQuery = Annotated[
     str | None,
     Query(
         description="with revision, spec_id and content_version, serve the frame only while "
-        "the slot holds this card, as the slot's card read states its component_id"
+        "the slot holds this card, as the slot's card read states its component_id",
+        openapi_examples=COMPONENT_ID,
     ),
 ]
 type _RevisionQuery = Annotated[
@@ -1250,6 +1290,7 @@ type _RevisionQuery = Annotated[
         ge=1,
         description="with component_id, spec_id and content_version, serve the frame only "
         "while the slot holds this card revision, as the slot's card read states its revision",
+        openapi_examples=REVISION,
     ),
 ]
 
@@ -1307,13 +1348,13 @@ def _named_state(named: NamedFrame) -> _SlotState:
 
 
 async def read_share_slot_data(
-    share_id: str,
+    share_id: ShareIdPath,
     deps: SharesDepsDep,
-    slot: Annotated[int, Path(ge=1)],
-    format_: Annotated[SlotFormat, Query(alias="format")] = "json",
-    bundle: Annotated[bool, Query()] = False,
-    spec_id: _FrameQuery = None,
-    content_version: _FrameQuery = None,
+    slot: Annotated[int, Path(ge=1, openapi_examples=SLOT)],
+    format_: Annotated[SlotFormat, Query(alias="format", openapi_examples=FORMAT)] = "json",
+    bundle: Annotated[bool, Query(openapi_examples=BUNDLE)] = False,
+    spec_id: _SpecIdQuery = None,
+    content_version: _ContentVersionQuery = None,
     component_id: _CardIdQuery = None,
     revision: _RevisionQuery = None,
     if_none_match: Annotated[str | None, Header()] = None,
@@ -1377,11 +1418,11 @@ async def read_share_slot_data(
 
 
 async def read_share_slot_card(
-    share_id: str,
+    share_id: ShareIdPath,
     deps: SharesDepsDep,
-    slot: Annotated[int, Path(ge=1)],
-    spec_id: _FrameQuery = None,
-    content_version: _FrameQuery = None,
+    slot: Annotated[int, Path(ge=1, openapi_examples=SLOT)],
+    spec_id: _SpecIdQuery = None,
+    content_version: _ContentVersionQuery = None,
     component_id: _CardIdQuery = None,
     revision: _RevisionQuery = None,
     if_none_match: Annotated[str | None, Header()] = None,
@@ -1530,7 +1571,7 @@ def build_shares_door(
 ) -> DoorContribution:
     """Build the shares door. The lifespan builds each store left out over the live pools: the
     share and revision stores over the presentation pool, the frame store over the datasets
-    pool, and the allowance ledger over the datasets pool with `DatasetsBuildSettings`' limits.
+    pool, and the limit ledger over the datasets pool with `DatasetsBuildSettings`' limits.
     The share unit and a frame store built here spend from one ledger, `allowances` when given.
     A frame store built here brings its snapshot reader; with one given, `snapshot_reader` is
     the history's, and left out the history states no retention. `newest` answers live slots'
@@ -1555,7 +1596,7 @@ def build_shares_door(
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         opened_presentation_pool = False
-        # The live frame store and the allowance ledger each borrow the datasets pool once.
+        # The live frame store and the limit ledger each borrow the datasets pool once.
         dataset_borrows = 0
         owned_graph = None
 

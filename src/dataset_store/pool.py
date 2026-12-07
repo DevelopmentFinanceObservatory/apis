@@ -1,8 +1,8 @@
 """Lazy, bounded DB-API pool with connection checks for Cloud Run freeze/thaw.
 
 The dataset pool is shared across surfaces. The separate presentation pool
-is lazy. Their defaults are 10 and 2, so an apis instance holds at most 12
-connections. A Datasets request holds one connection at a time, so the pool
+is lazy. Their defaults are 10 and 2, so an apis instance has at most 12
+connections. A Datasets request has one connection at a time, so the pool
 bounds the store transactions an instance runs at once.
 
 Every service sharing the Postgres instance sizes against one budget:
@@ -22,7 +22,7 @@ are reopened. Those idle over 60 seconds receive a `SELECT 1` check.
 
 A borrow records its slot wait as the `db_pool_wait` phase, a new connection's
 dial (including the Cloud SQL Connector dial) as `db_connect`, and the idle
-check as `db_ping`. These nest inside the caller's own phase, such as
+check as `db_ping`. These nest inside the caller's phase, such as
 `head_read` or `operation`, so they break that phase down rather than add to it.
 """
 
@@ -139,7 +139,7 @@ class ConnectionPool:
                 finally:
                     cursor.close()
                 # The driver opened a transaction for the ping; end it, so the borrower's first
-                # statement opens its own, as `SET TRANSACTION ISOLATION LEVEL` requires.
+                # statement opens a new transaction, as `SET TRANSACTION ISOLATION LEVEL` requires.
                 conn.rollback()
                 return True
             except Exception:

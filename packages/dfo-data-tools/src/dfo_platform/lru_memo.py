@@ -9,7 +9,7 @@ from collections.abc import Hashable
 
 class LruMemo[K: Hashable, V]:
     """At most `size` entries, the most recently read or kept. Reading an entry makes it
-    the most recently read; keeping one past `size` drops the least recently read."""
+    the most recently read. Keeping one past `size` drops the least recently read."""
 
     def __init__(self, size: int) -> None:
         self._size = size

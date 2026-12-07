@@ -5,9 +5,9 @@ A case is one directory:
 
 - `case.json`: `{"origin", "spec_id", "content_version", "recipe", "roots", "expected"}`.
   `origin` names where the case was recorded (`dfo-dev`, or `synthetic` for one built from the
-  engine's own fixture frames). `recipe` is the stored recipe body. `roots` lists each root
+  engine's fixture frames). `recipe` is the stored recipe body. `roots` lists each root
   record the recipe's tree names, in order, with `file`, its frame's path in the case. `expected`
-  holds the stored output frame's `frame_content_version` and `output_digest`
+  has the stored output frame's `frame_content_version` and `output_digest`
   (`recipe_replay.frame_facts`), its operations' variables named over the recorded roots.
 - `roots/<i>.parquet`: each root frame as the runner read it, in the canonical frame encoding.
 - `output.parquet`: the stored output frame.
@@ -71,7 +71,7 @@ class CaseOutcome(StrEnum):
     """What `record_case` did with one stored recipe, and why a skipped one was skipped."""
 
     WRITTEN = "written"
-    # The frame holds no recipe, or it, a root version or a root's frame is no longer held, the
+    # The frame has no recipe, or it, a root version or a root's frame is unavailable, the
     # recipe reads a root with options the replay does not read (`RootRenderingUnreadable`), or
     # its verdict refuses a run storing nothing (`RecipeFrozen`, `RecipeNotMigrated`).
     NOT_HELD = "not_held"
@@ -93,7 +93,7 @@ def record_case(
 ) -> CaseOutcome:
     """Write the case of the stored recipe of `{spec_id, content_version}` under `out`, and
     return what it did (`CaseOutcome`). The recipe and the stored output's location are read,
-    and the roots planned, resolved and located (`analysis.locate_roots`), holding nothing, so
+    and the roots planned, resolved and located (`analysis.locate_roots`), with nothing, so
     roots past a bound are refused unread. The stored output and the roots are then read and
     the case files written inside one `permit`, under which no record is read or written, and
     live only in `_recorded`, so they are freed before it is given back.
@@ -111,7 +111,7 @@ def record_case(
     if recipe is None or location is None:
         return CaseOutcome.NOT_HELD
     request = AnalysisRequest(tree=DerivedRoot(spec_id=spec_id, content_version=content_version))
-    _, roots = plan_roots(request, source=source, bounds=_BOUNDS)
+    _, roots = plan_roots(request, source=source, bounds=_BOUNDS, pinned_records=True)
     resolved = resolve_roots(roots, source=source, latest=False, trace_id=None)
     located = locate_roots(resolved, source=source, cap=_BOUNDS.max_root_rows)
     with permit():
@@ -198,7 +198,7 @@ class FixtureRootSource:
     @property
     def code_index(self) -> None:
         """None: a case computes a stored recipe's op-specs as stored, so a filter value
-        on a breakdown column matches only the cells its root frames hold as written."""
+        on a breakdown column matches only the cells its root frames have as written."""
         return None
 
     @classmethod
@@ -207,12 +207,12 @@ class FixtureRootSource:
 
     def recipe(self, *, spec_id: str, content_version: str) -> Mapping[str, Any] | None:
         """The case's recipe when it is `{spec_id, content_version}`'s, each of its roots kept
-        with the case root holding its frame for `resolve`, else `None`."""
+        with the case root with its frame for `resolve`, else `None`."""
         body = self.body
         if (spec_id, content_version) != (body["spec_id"], body["content_version"]):
             return None
         recipe = body["recipe"]
-        roots = recorded_roots(recipe)
+        roots = recorded_roots(recipe, pinned=True)
         if isinstance(roots, tuple):
             for root, record in zip(roots, recipe["roots"], strict=True):
                 held = next(held for held in body["roots"] if held["frame"] == record["frame"])
@@ -228,7 +228,7 @@ class FixtureRootSource:
         path_words: frozenset[str] | None = None,
         codes: Mapping[str, Sequence[str]] | None = None,
     ) -> ResolvedRoot:
-        """`root` as its stored recipe's record names it. A recipe's roots carry no path words
+        """`root` as its stored recipe's record names it. A recipe's roots have no path words
         (`analysis.PlannedRoot`), so `path_words` and `codes` stay `None`."""
         held = next(held for seen, held in self._seen if seen == root)
         record = {key: value for key, value in held.items() if key != "file"}
@@ -241,7 +241,7 @@ class FixtureRootSource:
         )
 
     def locate(self, root: ResolvedRoot) -> LocatedRoot:
-        """`root` as it is. A case file names its frame as it resolves."""
+        """`root` as it is. A case file identifies its frame as it resolves."""
         return LocatedRoot.of(root)
 
     def read(self, root: LocatedRoot) -> Frame:

@@ -9,8 +9,8 @@ and a definition longer than a served definition's 4096 characters is clipped to
 measure words are looked up in the indexes, so building a vocabulary costs the size of the
 caller's inputs.
 
-A description carries the vocabulary's `revision` in `built_from`. The revision hashes the
-inputs that decide the words (`vocabulary_revision`); no snapshot is kept behind it.
+A description includes the vocabulary's `revision` in `built_from`. The revision hashes the
+inputs that decide the words (`vocabulary_revision`). No snapshot is kept behind it.
 """
 
 from __future__ import annotations
@@ -35,10 +35,10 @@ from code_index.query import CodeIndex
 from code_index.types import MeasureIndex, label_for_pairs
 from description.stored import DEFINITION_MAX_LENGTH, clipped
 from dfo_platform.roles import GENERIC_ROLE_WORDING, ROLE_WORDING, FlowFamily, RoleWording
-from unit_words.currency_nouns import CURRENCY_NOUNS
+from unit_words.currency_nouns import CURRENCY_NOUNS, CURRENCY_SINGULAR_NOUNS
 from unit_words.unit_class import classify_unit
 
-COMPOSER_VERSION: Final = "7"
+COMPOSER_VERSION: Final = "8"
 """The version of how the composer phrases sentences from the same words. Raising it moves
 every `voc_` revision. An edit to the packaged word tables moves the revision on its own
 (`vocabulary_revision`)."""
@@ -51,8 +51,8 @@ class SourceDocumentFacts:
     """What a source's document says about the source today, as the caller read it.
 
     `publisher` is the dcid of the `Source` that publishes it
-    (`dc/s/OrganisationForEconomicCo-operationAndDevelopmentOecd`); a UN agency's provenance is
-    its own source (`undata/p/WHO`). `last_downloaded` is the date the DFO pipeline last
+    (`dc/s/OrganisationForEconomicCo-operationAndDevelopmentOecd`). A UN agency's provenance is
+    its source (`undata/p/WHO`). `last_downloaded` is the date the DFO pipeline last
     downloaded the source (`2026-10-08`) and `next_release` the publisher's next release
     (`2026-09`), each as the document writes it. Each is `None` when the document gives none.
     """
@@ -81,10 +81,10 @@ class Vocabulary:
     `revision` is the `voc_` revision of the inputs (`vocabulary_revision`). `index` and
     `measure_index` give code and measure-value labels, axis nouns and the measure label's
     inputs, read through `label`, `axis_name` and `measure`. The remaining mappings are
-    read-only copies of the caller's inputs and hold non-empty strings only. `labels` maps any
+    read-only copies of the caller's inputs, limited to non-empty strings. `labels` maps any
     other dcid (a place, an organisation, a variable, a source) to its current label, and
     `definitions` maps any other dcid to its current definition, read through `definition`.
-    `role_wording` holds the provider and recipient nouns of each flow family.
+    `role_wording` has the provider and recipient nouns of each flow family.
     `publishers` maps a `Source` dcid to the short name people cite it by ("OECD"). `sources`
     maps a source's provenance or dataset dcid to what its document says today.
     """
@@ -110,7 +110,7 @@ class Vocabulary:
 
     def definition(self, dcid: str) -> str | None:
         """The current definition of `dcid`: a code's index definition, then a measure
-        value's, then the caller's, else `None`. A code or measure value whose row carries
+        value's, then the caller's, else `None`. A code or measure value whose row includes
         no definition falls through to the caller's."""
         if (row := self.index.code_by_dcid(dcid)) is not None and (
             text := _definition(row.definition)
@@ -141,8 +141,8 @@ class Vocabulary:
                 `measuredProperty`, `statType`, `measurementQualifier`).
             constraints: the values the definition fixes, by property.
 
-        The measure is the partition label over the measure axes and the codes `constraints`
-        holds (`code_index.labels.held_codes`), each axis read from `shape` or `constraints`
+        The measure is the partition label over the measure axes and the codes in `constraints`
+        (`code_index.labels.held_codes`), each axis read from `shape` or `constraints`
         by its kind as Search keys a partition (`measure_label_for_partition`) and worded by
         `code_index.labels.compose_measure_label` ("gross disbursements"). A bound code that
         names the measure renames the partition (`code_index.labels.bound_code_label`,
@@ -227,18 +227,42 @@ def vocabulary_revision(
     return "voc_" + hashlib.sha256(canonical.encode("utf-8")).hexdigest()[:32]
 
 
+UNIT_PLURALS: Final[Mapping[str, str]] = MappingProxyType(
+    {
+        "year": "years",
+        "month": "months",
+        "day": "days",
+        "hour": "hours",
+        "person": "people",
+        "death": "deaths",
+        "birth": "births",
+        "kilometre": "kilometres",
+        "hectare": "hectares",
+        "tonne": "tonnes",
+        "case": "cases",
+        "project": "projects",
+    }
+)
+"""The countable unit nouns a number pluralises, singular to plural, in lower case."""
+
+
 @cache
 def packaged_words_digest() -> str:
     """The hex SHA-256 of the canonical JSON of the packaged word tables: the publisher short
-    names (`publisher_names`), the currency nouns (`CURRENCY_NOUNS`), the role wording of
-    each flow family (`ROLE_WORDING`), the connective before each constraint property's
+    names (`publisher_names`), the currency nouns (`CURRENCY_NOUNS`) and their singulars
+    (`CURRENCY_SINGULAR_NOUNS`), the plurals of countable unit nouns (`UNIT_PLURALS`), the
+    role wording of each flow family (`ROLE_WORDING`) and of none (`GENERIC_ROLE_WORDING`),
+    the connective before each constraint property's
     value (`HOW_CONNECTIVES`) and the properties whose values read as a role's entities
     (`ROLE_CLASS_PROPERTIES`). A code's short name is the code index's, whose stamp joins
     the revision. Computed once per process."""
     tables = {
         "publishers": dict(publisher_names()),
         "currency_nouns": dict(CURRENCY_NOUNS),
+        "currency_singular_nouns": dict(CURRENCY_SINGULAR_NOUNS),
+        "unit_plurals": dict(UNIT_PLURALS),
         "role_wording": {family: asdict(wording) for family, wording in ROLE_WORDING.items()},
+        "generic_role_wording": asdict(GENERIC_ROLE_WORDING),
         "how_connectives": dict(HOW_CONNECTIVES),
         "role_class_properties": dict(ROLE_CLASS_PROPERTIES),
     }
@@ -317,12 +341,12 @@ def build_vocabulary(
 
 
 def _word(text: str | None) -> str | None:
-    """`text` clipped to the length a served label holds, `None` when empty or blank."""
+    """Clip `text` to the label length limit. Return `None` for empty or blank input."""
     return clipped(text) if text is not None and text.strip() else None
 
 
 def _definition(text: str | None) -> str | None:
-    """`text` clipped to the length a served definition holds, `None` when empty or blank."""
+    """Clip `text` to `DEFINITION_MAX_LENGTH`. Return `None` for empty or blank input."""
     return clipped(text, limit=DEFINITION_MAX_LENGTH) if text is not None and text.strip() else None
 
 

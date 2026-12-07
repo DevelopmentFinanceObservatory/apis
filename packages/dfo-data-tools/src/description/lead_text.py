@@ -1,36 +1,48 @@
 """The lead sentence of a card's description, and a value in words.
 
-`lead_sentence` states the drawn frame's latest reported figure in one sentence, by the
-rules the kit's descriptions README states for `lead`:
+`lead_sentence` describes the latest reported values in the drawn frame, following
+spec-kit's rules for `lead`.
 
-- P is the latest period at which a drawn series holds a reported value (`ReportedValue`,
-  which is never a projection). Periods rank by the day they end, then by the day they
-  start, so "2018/2021" ranks after "2019" and, of two periods ending on one day, the
-  shorter ranks higher: "2019-12" after "2019". A series reports P when its latest reported
-  period is P. A partial P reads "(partial year)" for one year and "(partial)" for any other
-  period.
-- The subject is the label of the variable every drawn series holds ("Official development
-  assistance (gross disbursements)"), which is the version's measure or narrower. Series of
-  several variables, or of a variable no label names, take the measure's label.
-- The forms need no agreement with the subject's number. One series reporting P reads
-  "<Subject> for <series> stood at <value> in <P>.", or "<Subject> stood at <value> in <P>."
-  when no coordinate names the series apart from the subject. Several read "In <P>, <A> had
-  the highest <subject>, at <value>, and <Z> the lowest, at <value>." Both end "; <k> of <n>
-  series report <P>" ("reports" for one) when fewer than all <n> drawn series report P.
-  When every value is equal, "In <P>, <subject> stood at <value> for each of the <k> series
-  reporting it", with ", out of <n>" when k < n, and a full stop. Ties at the highest or
-  lowest value go to the series whose name sorts first.
-- A series is named by the labels of its entity-role coordinates in frame order, and its
-  variable's label first, as it reads mid-sentence, when the drawn series' variables differ,
-  joined by " / " as the card's legend joins them. Among several series, only the coordinates whose values differ name
-  each, and all of them when none differ. Series reporting P that share a name add, in brackets, the labels of the facets
-  that tell them apart: their source, then any other facet such as the measurement method.
+- P is the latest period at which any observation group has a reported value
+  (`ReportedValue` excludes projections). Compare end dates, then start dates:
+  "2018/2021" ranks after "2019", and "2019-12" after "2019". A group reports P
+  if P is its most recent reported period. Append "(partial year)" for a partial
+  year and "(partial)" for any other partial period.
+- If every group has the same labelled variable, use that variable's label as
+  the subject, for example "Official development assistance (gross disbursements)".
+  Otherwise, use the measure's label.
+- For one group, use `<Subject> for <series> stood at <value> in <P>.` or
+  `<Subject> stood at <value> in <P>.` if its coordinates give it no separate name.
+  For several groups, use
+  `In <P>, <A> had the highest <subject>, at <value>, and <Z> the lowest, at <value>.`
+  When fewer than all `<n>` groups report P, end either form with
+  `; <k> of <n> series report <P>` (`reports` when `<k>` is one). If all values
+  are equal, use `In <P>, <subject> stood at <value> for each of the <k> series reporting it`,
+  add `, out of <n>` if `<k>` is less than `<n>`, and end with a full stop. Resolve
+  ties for highest or lowest by the first name in sort order.
+- Join the group names' entity-role labels in frame order with " / ". If the
+  groups use different variables, put the variable's mid-sentence label first.
+  If coordinates differ, include only the differing ones. If they all agree,
+  include all coordinates. For groups that report P and share a name, add the
+  distinguishing facet labels in brackets, starting with the source.
 
-The lead is `None` without a gap when the card has no measure or no drawn series reports a
-value. It is `None` with a gap at `lead` when the frame holds a figure the rules cannot
-word: the series reporting P hold different units, a series the sentence names has a
-coordinate or facet no label names, the two named series still share a name, a value it
-states has no words (`value_words`), or the sentence passes `LEAD_MAX_LENGTH`.
+A card drawn from a computed version has no measure. Describe it as a dataset version's
+card when its values are stored values of its one input
+(`description.steps_text.stored_chain`), with the label of the measure of the version its
+`retrieve` step retrieves (`about.measure.label` of the stored input) as its subject and
+no measure to fall back on. When a step dropped rows by rank or by value, or filtered on a
+column other than the variable and the frame's entity-role columns (`ComputedLead`), a group
+missing at P can still have data there, so leave out the count clause and do not return a sentence
+for a form naming several groups. A filter on the variable, an entity role, or that role's type
+column (`observationAbout_type`) removes whole groups and keeps the count.
+
+Return `None` without a gap if no group has a reported value, or if a card drawn from a
+dataset version has no measure. Return `None` with a `lead` gap if a card drawn from a
+computed version has values other than stored ones, retrieves a version with no measure
+label, or draws groups of several variables. Also return `None` with a `lead` gap if the
+groups reporting P use different units, a named group lacks a coordinate or facet label, the
+two names still match, `value_words` cannot format a value, or the sentence exceeds
+`LEAD_MAX_LENGTH`.
 
 `value_words` writes a value with its unit. From a million it is scaled to million, billion
 or trillion by its size, to three significant digits ("US$127 million (constant 2023
@@ -46,20 +58,27 @@ from __future__ import annotations
 import calendar
 import math
 from collections.abc import Callable, Sequence
+from dataclasses import dataclass
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Final
 
 from dfo_frame_grammar import FACET_IDENTITY_COLUMNS, STAT_VAR_COLUMN, FrameError, parse_time_period
 from dfo_spec_kit.units import Rate, parse_unit
-from pydantic.experimental.missing_sentinel import MISSING
+from pydantic import MISSING
 
 from description.blocks import Words
 from description.facts import DrawnSeries, ReportedValue, SelectionFacts
 from description.steps import ComposedUnit, SimpleUnit, Unit, VariableSide
-from description.steps_text import mid_sentence, price_basis_words, unit_label
+from description.steps_text import (
+    mid_sentence,
+    plural_label,
+    price_basis_words,
+    singular_label,
+    unit_label,
+)
 from description.vocabulary import Vocabulary
 from dfo_platform.columns import PROVENANCE_COLUMN
-from unit_words.currency_nouns import CURRENCY_NOUNS
+from unit_words.currency_nouns import CURRENCY_NOUNS, CURRENCY_SINGULAR_NOUNS
 from unit_words.unit_class import classify_unit, rate_phrase
 
 LEAD_MAX_LENGTH: Final = 300
@@ -94,29 +113,67 @@ type _Names = Callable[[DrawnSeries], str | None]
 coordinate or facet no label names would name it."""
 
 
-def lead_sentence(*, measure: str | None, selection: SelectionFacts, words: Words) -> str | None:
+@dataclass(frozen=True, slots=True)
+class ComputedLead:
+    """What the lead of a card drawn from a computed version reads from its steps.
+
+    `subject` is the measure label of the version its `retrieve` step retrieves when its values
+    are stored values of its one input (`description.steps_text.stored_chain`), else `None`.
+    The lead names the one variable the drawn rows cover in preference to it. `cut` is true
+    when a step dropped rows by rank or by value. `filtered_on` lists the columns its other
+    filter predicates name (`StoredChain.filtered_on`)."""
+
+    subject: str | None
+    cut: bool
+    filtered_on: frozenset[str] = frozenset()
+
+
+def lead_sentence(
+    *,
+    measure: str | None,
+    selection: SelectionFacts,
+    words: Words,
+    computed: ComputedLead | None = None,
+) -> str | None:
     """The lead of a card drawing `selection`, by the rules the module docstring states.
 
     Args:
         measure: the label of the card's measure (`about.measure.label`), `None` for a card
             with none.
         selection: what the card draws.
-        words: the description's words, which label each series and collect the gap a lead
+        words: the description's words, which label each observation group and collect the gap a lead
             the rules cannot word leaves.
+        computed: for a card drawn from a computed version, what its steps say
+            (`ComputedLead`). Its lead is a gap unless its values are stored ones.
 
     Returns:
         One sentence, or `None`.
     """
     reported = [series for series in selection.series if series.latest is not None]
-    if measure is None or not reported:
+    if not reported:
+        return None
+    if computed is None:
+        if measure is None:
+            return None
+        subject: str | None = _subject(selection, words) or measure
+    else:
+        several = len({_coordinate(series, STAT_VAR_COLUMN) for series in selection.series}) > 1
+        subject = (
+            None
+            if several or computed.subject is None
+            else _subject(selection, words) or computed.subject
+        )
+    if subject is None:
+        words.gap(LEAD_GAP)
         return None
     period = max((_latest(series).period for series in reported), key=_period_rank)
     sentence = _worded(
-        subject=_subject(selection, words) or measure,
+        subject=subject,
         period=period,
         at_period=[series for series in reported if _latest(series).period == period],
         selection=selection,
         words=words,
+        computed=computed,
     )
     if sentence is None or len(sentence) > LEAD_MAX_LENGTH:
         words.gap(LEAD_GAP)
@@ -131,6 +188,7 @@ def _worded(
     at_period: Sequence[DrawnSeries],
     selection: SelectionFacts,
     words: Words,
+    computed: ComputedLead | None,
 ) -> str | None:
     """The sentence, or `None` when the rules cannot word it."""
     if any(series.unit != at_period[0].unit for series in at_period):
@@ -139,9 +197,14 @@ def _worded(
     partial = any(_latest(series).partial for series in at_period)
     when = _period_words(period) + (_partial_label(period) if partial else "")
     total, k = len(selection.series), len(at_period)
+    cut = computed is not None and (
+        computed.cut or not computed.filtered_on <= _whole_series_columns(selection)
+    )
+    if cut and k > 1:
+        return None
     count = (
         f"; {k} of {total} series {'reports' if k == 1 else 'report'} {_period_words(period)}"
-        if k < total
+        if k < total and not cut
         else ""
     )
     if k > 1 and len({_latest(series).value for series in at_period}) == 1:
@@ -174,8 +237,15 @@ def _worded(
     )
 
 
+def _whole_series_columns(selection: SelectionFacts) -> frozenset[str]:
+    """The columns a filter can name and remove only every row of a time series: the variable, each entity
+    role, and that role's type column (`observationAbout_type`)."""
+    roles = selection.entity_columns
+    return frozenset({STAT_VAR_COLUMN, *roles, *(f"{role}_type" for role in roles)})
+
+
 def _subject(selection: SelectionFacts, words: Words) -> str | None:
-    """The label of the one variable every drawn series holds, else `None`."""
+    """The label of the variable shared by every drawn group, else `None`."""
     variables = {_coordinate(series, STAT_VAR_COLUMN) for series in selection.series}
     if len(variables) != 1:
         return None
@@ -190,16 +260,16 @@ def _coordinate(series: DrawnSeries, column: str) -> str | None:
     )
 
 
-# Series names
+# Observation group names
 
 
 def _names(at_period: Sequence[DrawnSeries], selection: SelectionFacts, words: Words) -> _Names:
-    """Each series' name, as the module docstring states, labelled only when asked for."""
+    """Each observation group's name, as the module docstring states, labelled only when asked for."""
     several = len(selection.series) > 1
     varying = _varying_columns(selection.series) if several else frozenset()
 
     def labels(series: DrawnSeries) -> list[str | None]:
-        """The labels of the series' name parts: its variable's mid-sentence, then its
+        """The labels of the observation group's name parts: its variable's mid-sentence, then its
         entities' as they stand."""
         refs = [
             (column, value)
@@ -249,7 +319,7 @@ def _mid_label(ref: str, words: Words) -> str | None:
 
 
 def _varying_columns(series: Sequence[DrawnSeries]) -> frozenset[str]:
-    """The columns whose values differ between the drawn series."""
+    """The columns whose values differ across the drawn observation groups."""
     seen: dict[str, set[str | None]] = {}
     for one in series:
         for coordinate in one.coordinates:
@@ -306,9 +376,9 @@ def value_words(value: float, unit: Unit, vocabulary: Vocabulary) -> str | None:
     as "+4.2%", a rate's base after it, any other
     unit's label after it, and a price basis the unit states in brackets at the end. A
     composed unit reads "<numerator value> per <denominator> (<basis>)", the denominator
-    "person" when the code index lists its variable as a count of people (`_counts_people`)
-    and its label otherwise. A unit no word names leaves the number alone. `None` for a value
-    that has no words (`_number`)."""
+    "person" when the code index lists its variable as a count of people (`_counts_people`),
+    a currency's singular noun ("per US dollar"), and its label otherwise. A unit no word
+    names leaves the number alone. `None` for a value that has no words (`_number`)."""
     if _number(value) is None:
         return None
     if isinstance(unit, ComposedUnit):
@@ -327,20 +397,31 @@ def _with_basis(words: str, unit: SimpleUnit) -> str:
     return f"{words} ({basis})" if basis is not None else words
 
 
+def _currency(unit: SimpleUnit) -> str | None:
+    """The currency code a unit names, or its ref's unit class names (`classify_unit`)."""
+    ref = _held(unit.ref)
+    classed = (
+        classify_unit(unit=ref, denominator=None, currency_units={}) if ref is not None else None
+    )
+    return _held(unit.currency) or (classed.currency if classed is not None else None)
+
+
 def _unit_value(value: float, unit: SimpleUnit, vocabulary: Vocabulary) -> str:
     """The number with its unit's symbol, noun or label, without the price basis."""
     ref = _held(unit.ref)
     classed = (
         classify_unit(unit=ref, denominator=None, currency_units={}) if ref is not None else None
     )
-    currency = _held(unit.currency) or (classed.currency if classed is not None else None)
+    currency = _currency(unit)
     if currency is not None:
         if (symbol := CURRENCY_SYMBOLS.get(currency)) is not None:
             number = _words(abs(value))
             sign = "-" if value < 0 and number != "0" else ""
             return f"{sign}{symbol}{number}"
-        noun = CURRENCY_NOUNS.get(currency) or unit_label(unit, vocabulary) or currency
-        return f"{_words(value)} {noun}"
+        number = _words(value)
+        nouns = CURRENCY_SINGULAR_NOUNS if number == _ONE else CURRENCY_NOUNS
+        noun = nouns.get(currency) or unit_label(unit, vocabulary) or currency
+        return f"{number} {noun}"
     if classed is not None and classed.kind == "percent":
         return f"{_in_full(value)}%"
     if classed is not None and classed.kind == "relative_change":
@@ -349,7 +430,15 @@ def _unit_value(value: float, unit: SimpleUnit, vocabulary: Vocabulary) -> str:
     if ref is not None and isinstance(rate := parse_unit(ref), Rate):
         return f"{_words(value)} {rate_phrase(rate)}"
     label = unit_label(unit, vocabulary)
-    return f"{_words(value)} {mid_sentence(label)}" if label is not None else _words(value)
+    number = _words(value)
+    if label is None:
+        return number
+    word = mid_sentence(label)
+    return f"{number} {singular_label(word) if number == _ONE else plural_label(word)}"
+
+
+_ONE: Final = "1"
+"""The number in words whose unit reads singular ("1 Kenyan shilling", "1 year")."""
 
 
 def _registry_basis(unit: SimpleUnit) -> str | None:
@@ -428,11 +517,17 @@ def _digits(value: float) -> str:
 
 def _denominator_words(side: SimpleUnit | VariableSide, vocabulary: Vocabulary) -> str | None:
     """A composed unit's denominator after "per": "person" for a variable the code index
-    lists as a count of people, else the side's label mid-sentence, else `None`."""
-    if isinstance(side, VariableSide) and _counts_people(side.stat_var, vocabulary):
-        return "person"
+    lists as a count of people, a currency's singular noun (`CURRENCY_SINGULAR_NOUNS`), else
+    the side's label mid-sentence in the singular (`singular_label`), else `None`."""
+    if isinstance(side, VariableSide):
+        if _counts_people(side.stat_var, vocabulary):
+            return "person"
+    elif (currency := _currency(side)) is not None and (
+        noun := CURRENCY_SINGULAR_NOUNS.get(currency)
+    ) is not None:
+        return noun
     label = unit_label(side, vocabulary)
-    return mid_sentence(label) if label is not None else None
+    return singular_label(mid_sentence(label)) if label is not None else None
 
 
 def _counts_people(stat_var: str, vocabulary: Vocabulary) -> bool:
@@ -442,10 +537,10 @@ def _counts_people(stat_var: str, vocabulary: Vocabulary) -> bool:
     row = vocabulary.index.statvar_by_dcid(stat_var)
     return (
         row is not None
-        and row.population_type == "Person"
         and row.measured_property == "count"
         and row.stat_type in (None, "measuredValue")
         and row.measurement_denominator is None
+        and row.population_type == "Person"
         and not row.constraint_properties
     )
 

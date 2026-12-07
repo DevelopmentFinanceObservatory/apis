@@ -163,7 +163,7 @@ def make_response(
     """Build a resolution and its composed sentence pair.
 
     This is the sole engine constructor, keeping the sentence and plan in sync.
-    `include_skills` preserves the request option when parts contain no Specs;
+    `include_skills` preserves the request option when parts have no Specs.
     `skills_index` shares the generation used by part builders.
     """
     composed = compose_envelope_sentence(parts)

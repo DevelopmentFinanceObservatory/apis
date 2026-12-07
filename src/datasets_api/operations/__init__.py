@@ -1,4 +1,4 @@
-"""Async operation submission, dispatch, worker execution, and task authorization.
+"""Async operation submission, dispatch, worker execution, and task authorisation.
 
 The worker calls shared serve functions after admission, so the sync budget runs once.
 """

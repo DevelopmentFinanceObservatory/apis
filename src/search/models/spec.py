@@ -14,7 +14,7 @@ from pydantic import (
 from dfo_platform.roles import FlowAccount
 
 from .base import StrictModel
-from .coverage import Coverage, Headline, HeldBack
+from .coverage import Coverage, Headline, HeldBack, YearsWithData
 from .definition import SpecDefinition
 from .entity import EntityGroup, ResolvedEntity, _is_none
 from .grammar import DataCommonsRef, GraphRef, SentenceToken, Shape, Slot, SourceRef, TimeWindow
@@ -662,8 +662,8 @@ class UnitConversion(StrictModel):
 
 
 class MembersNotStated(LookupError):
-    """A Spec rebuilt from its wire form holds no served members, sentence facts or built
-    shape label: the engine states them in `build_spec`, and the wire carries none. Reading
+    """A Spec rebuilt from its wire form has no served members, sentence facts or built
+    shape label: the engine states them in `build_spec`, and the wire includes none. Reading
     one there is a programming error, raised so the reader does not answer from an empty
     list."""
 
@@ -738,6 +738,26 @@ class ResolvedSpec(StrictModel):
             "exact latest-year summary for a role-bearing answer (see Headline); "
             "None for a non-role-bearing Spec, which coverage above already answers exactly "
             "or approximately enough that no separate latest-year summary is computed"
+        ),
+    )
+    years_with_data: YearsWithData | None = Field(
+        default=None,
+        exclude_if=_is_none,
+        description=(
+            "the first and last year the answer's series hold data, and, when gaps_known is "
+            "true, the years between them that none holds, whatever window the request named: a year is stated when a read "
+            "of the answer under a window of that year alone counts a row. The years are those "
+            "of the plan the answer builds with its window removed and no opt-in, so under "
+            "latest a series whose data ended long ago sets start_year although the answer "
+            "serves only its newest year. They leave out partly reported and projected years "
+            "and, under a unit request, years the conversion or its exchange rates leave out "
+            "(see YearsWithData). A resubmit with another window elects again unless the "
+            "identity binds its provenance, measurementMethod and unit facets. Absent for a "
+            "composite answer, an answer with no read plan or one read in the years a composite "
+            "serves, a unit request whose conversion or exchange rates cannot be read in "
+            "memory, a role-bearing answer with no coverage artifact or one lacking a served "
+            "StatVar, a standard answer whose facets leave a first or last date unknown, and an "
+            "answer whose series hold no year"
         ),
     )
     download: DownloadFacts | None = Field(
@@ -1088,46 +1108,46 @@ class ResolvedSpec(StrictModel):
         ),
     )
     # The named entities the answer's read plan serves no point at, each with the role it
-    # was asked on (`ResolvedSpec.unserved_entities`), and the years the served series
-    # hold over every date (`ResolvedSpec.data_years`). The part states them in its
+    # was asked on (`ResolvedSpec.unserved_entities`), and the years with observations
+    # for every date (`ResolvedSpec.data_years`). The part states them in its
     # departures, so they reach the wire in `departures` alone, and a response read back
-    # from the cache holds neither. Equality compares the wire state (`__eq__`).
+    # from the cache has neither. Equality compares the wire state (`__eq__`).
     _unserved_entities: tuple[tuple[str, str], ...] = PrivateAttr(default=())
-    # The members holding data that the answer's one group leaves out
+    # The members with data that the answer's one group leaves out
     # (`ResolvedSpec.unserved_members`), which the part states in its departures alike.
     _unserved_members: tuple[GraphRef, ...] = PrivateAttr(default=())
     _data_years: tuple[int, int] | None = PrivateAttr(default=None)
-    # The StatVars the answer's read plan serves a point of in its years
+    # The statistical variables the answer's read plan serves a point of in its years
     # (`ResolvedSpec.held_members`), which a `codes_summed` departure reads.
     _held_members: frozenset[str] = PrivateAttr(default=frozenset())
-    # Whether the served series include points continuing a series past its last period
+    # Whether served observations include points continuing past the last reported period
     # (`ResolvedSpec.continued`), which the part states in a `modelled_values` departure.
     _continued: bool = PrivateAttr(default=False)
-    # For a composite answer, whether its own read plan serves a continuation in the years
+    # For a composite answer, whether its read plan serves a continuation in the years
     # each component that reads that same table previews, keyed by the component's spec_id
     # and those years (`ResolvedSpec.component_continued`).
     _component_continued: tuple[tuple[str, frozenset[int], bool], ...] = PrivateAttr(default=())
-    # For a composite answer, the held-back runs its own read plan states for each component
+    # For a composite answer, the excluded runs its read plan states for each component
     # that reads that same table, keyed by the component's spec_id
     # (`ResolvedSpec.component_held_back`).
     _component_held_back: tuple[tuple[str, tuple[HeldBack, ...]], ...] = PrivateAttr(default=())
     # The sets the request named whose every member a role binds, each with its role and
     # member dcids (`ResolvedSpec.named_sets`). The part's departures count a set's members
-    # without values against it. `entity_groups` carries the one set a role's entities equal.
+    # without values against it. `entity_groups` includes the one set a role's entities equal.
     _named_sets: tuple[tuple[str, EntityGroup, frozenset[str]], ...] = PrivateAttr(default=())
-    # The members of those sets the request also named on their own, by role
+    # The members of those sets the request also named independently, by role
     # (`ResolvedSpec.named_alone`).
     _named_alone: frozenset[tuple[str, str]] = PrivateAttr(default=frozenset())
     # The total a dataset publishes for the group each role reads as its members, by role
     # (`ResolvedSpec.group_totals`). `entity_groups` names a total only when the role binds
-    # it, and a group with no node of its own carries no dcid to look one up by.
+    # it, and a group with no node of its has no dcid to look one up by.
     _group_totals: tuple[tuple[str, str], ...] = PrivateAttr(default=())
     # The members the answer serves and what the renderer reads of them, set by
-    # `engine.spec_build.build_spec`. A Spec rebuilt from its wire form holds neither, and
+    # `engine.spec_build.build_spec`. A Spec rebuilt from its wire form has neither, and
     # reading one there raises `MembersNotStated`.
     _members: tuple[StatVar, ...] | None = PrivateAttr(default=None)
     _sentence_facts: SentenceFacts | None = PrivateAttr(default=None)
-    # Facts the engine reads and the wire does not carry: the code pairs the measure label
+    # Facts the engine reads and the wire does not include: the code pairs the measure label
     # names, which the sentence renderer keeps silent, and the two versions a same-shape
     # merge requires its members to share (`same_shape._check_merge_gates`).
     _measure_label_named_values: tuple[tuple[str, str], ...] = PrivateAttr(default=())
@@ -1148,7 +1168,7 @@ class ResolvedSpec(StrictModel):
 
     @property
     def unserved_members(self) -> tuple[GraphRef, ...]:
-        """The members holding data that the one group the answer reads leaves out, each
+        """The members with data that the one group the answer reads leaves out, each
         with its label, in member order (`read_plan.unserved_members`), as a mint of the
         Spec names them in `coverage_below_scope`'s `unserved_members`. The part names them
         in a `member_unavailable` departure (`engine.departures.spec_departure_facts`)."""
@@ -1158,15 +1178,15 @@ class ResolvedSpec(StrictModel):
     def named_sets(self) -> tuple[tuple[str, EntityGroup, frozenset[str]], ...]:
         """The sets the request named whose every member a role of `entities` binds, as
         `(role, group, member dcids)` (`engine.spec_build.role_named_sets`). A role that
-        binds a set's members beside other places carries no `entity_groups` entry and
+        binds a set's members beside other places has no `entity_groups` entry and
         still names the set here, so an `entity_unavailable` departure counts its members
         without values against the set (`engine.departures.unavailable_entity_facts`). A
-        set the role binds at its own node is served there and is left out."""
+        set the role binds at its node is served there and is left out."""
         return self._named_sets
 
     @property
     def named_alone(self) -> frozenset[tuple[str, str]]:
-        """The members of `named_sets` the request also named on their own, as `(role,
+        """The members of `named_sets` the request also named independently, as `(role,
         dcid)` on the role key it named each on. On that role a departure names such a
         member as the request did and counts only the rest under its set
         (`engine.departures.unavailable_entity_facts`)."""
@@ -1181,24 +1201,24 @@ class ResolvedSpec(StrictModel):
 
     @property
     def data_years(self) -> tuple[int, int] | None:
-        """The first and last years the served series hold over every date, unclipped by
-        the requested window (`read_plan.data_years`), `None` when unknown. Each StatVar's
-        `data_date_range` is clipped to the window; a `year_unavailable` departure states
+        """The first and last years with observations for every date, unclipped by
+        the requested window (`read_plan.data_years`), `None` when unknown. Each `StatVar`'s
+        `data_date_range` is clipped to the window. A `year_unavailable` departure states
         this span as where the data starts and ends."""
         return self._data_years
 
     @property
     def held_members(self) -> frozenset[str]:
-        """The dcids of the StatVars the answer's read plan serves a point of in its years
-        (`read_plan.stat_vars_with_points`). A part binding a declared parent code names
-        the children they carry in a `codes_summed` departure
+        """The dcids of the statistical variables for which the answer's read plan serves
+        a point in its years (`read_plan.stat_vars_with_points`). A part binding a declared
+        parent code includes these children in a `codes_summed` departure
         (`engine.departures.spec_departure_facts`). Empty for a Spec rebuilt from its wire
         form."""
         return self._held_members
 
     @property
     def continued(self) -> bool:
-        """Whether the served series include points from a facet continuing a series past
+        """Whether served observations include points from a facet continuing past
         its last period, the same source's estimates (`read_plan.serves_continuation`).
         Coverage counts those points, and a `modelled_values` departure marks them
         (`engine.departures.spec_departure_facts`), with or without observations."""
@@ -1206,7 +1226,7 @@ class ResolvedSpec(StrictModel):
 
     @property
     def members(self) -> tuple[StatVar, ...]:
-        """Every StatVar the answer serves, in served order, uncapped.
+        """Every `StatVar` the answer serves, in served order, uncapped.
 
         Raises:
             MembersNotStated: the Spec was rebuilt from its wire form.
@@ -1231,21 +1251,21 @@ class ResolvedSpec(StrictModel):
         """The `(constraint property dcid, code dcid)` pairs outside the measure partition
         that `measure_label`'s authored text names, such as `(dac2aAidType,
         DAC2aAidType106)` for 'imputed multilateral ODA'. The renderer keeps a how slot
-        carrying one of these values silent, since the measure label already says it.
+        including one of these values silent, since the measure label already says it.
         Empty when `measure_label` is None."""
         return self._measure_label_named_values
 
     @property
     def unit_lexicon_version(self) -> str | None:
         """The unit binder's lexicon version (`engine.unit.bind.LEXICON_VERSION`) that
-        produced this Spec's unit facet; None when no unit request was bound."""
+        produced this Spec's unit facet. None when no unit request was bound."""
         return self._unit_lexicon_version
 
     @property
     def declaration_version(self) -> str | None:
         """The packaged code index's `content_hash` when the index decided this Spec's
         membership or declares a bound slot's code system
-        (`retrieval.bound_values.declaration_version`); None otherwise."""
+        (`retrieval.bound_values.declaration_version`). None otherwise."""
         return self._declaration_version
 
     @property
@@ -1264,7 +1284,7 @@ class ResolvedSpec(StrictModel):
 
     def __eq__(self, other: object) -> bool:
         """Equal when the wire state is: the private read facts above are inputs to the
-        part's departures, which a cached response carries already written."""
+        part's departures, which a cached response includes already written."""
         if not isinstance(other, ResolvedSpec):
             return NotImplemented
         return self.__dict__ == other.__dict__
@@ -1319,12 +1339,12 @@ class ResolvedSpec(StrictModel):
 
     @property
     def states_component_continued(self) -> bool:
-        """Whether the answer states its own plan's continuation for some component
+        """Whether the answer states its plan's continuation for some component
         (`component_continued`)."""
         return bool(self._component_continued)
 
     def component_continued(self, spec_id: str, years: frozenset[int]) -> bool | None:
-        """Whether the composite answer's own read plan serves a continuation in `years`, for
+        """Whether the composite answer's read plan serves a continuation in `years`, for
         the component whose preview resolves `spec_id` in them, or None where the answer read
         no such component (`spec_build.build_spec`)."""
         return next(
@@ -1340,14 +1360,14 @@ class ResolvedSpec(StrictModel):
         self, stated: Iterable[tuple[str, frozenset[int], bool]]
     ) -> ResolvedSpec:
         """A copy stating `stated`, each a component's spec_id, the years it previews and
-        whether the answer's own read plan serves a continuation in them
+        whether the answer's read plan serves a continuation in them
         (`component_continued`)."""
         copy = self.model_copy()
         copy._component_continued = tuple(stated)
         return copy
 
     def component_held_back(self, spec_id: str) -> tuple[HeldBack, ...] | None:
-        """The held-back runs the composite answer's own read plan states for the component
+        """The excluded runs the composite answer's read plan states for the component
         whose preview resolves `spec_id`, or None where the answer read no such component
         (`spec_build.build_spec`)."""
         return next(
@@ -1358,8 +1378,8 @@ class ResolvedSpec(StrictModel):
     def stating_component_held_back(
         self, stated: Iterable[tuple[str, Sequence[HeldBack]]]
     ) -> ResolvedSpec:
-        """A copy stating `stated`, each a component's spec_id and the held-back runs the
-        answer's own read plan states for it (`component_held_back`)."""
+        """A copy stating `stated`, each a component's spec_id and the excluded runs the
+        answer's read plan states for it (`component_held_back`)."""
         copy = self.model_copy()
         copy._component_held_back = tuple((spec_id, tuple(runs)) for spec_id, runs in stated)
         return copy

@@ -5,8 +5,8 @@ from ``dc_sdmx.SdmxClient.stream_data_batches``. ``CachingMaterialiseSdmxClient`
 batches a read yields and stores them once the consumer exhausts the stream, so every entry is
 a complete read. A read the consumer leaves early, or that raises, stores nothing. A hit replays
 the stored roles and batches without a request. Each entry is weighed once, when it is stored,
-by its Arrow bytes plus the heap its key and stored tuples hold and a fixed charge for the
-cache's own bookkeeping, so an empty read costs more than zero and the byte budget bounds the
+by its Arrow bytes plus the heap its key and stored tuples occupy and a fixed charge for the
+cache's bookkeeping, so an empty read costs more than zero and the byte budget bounds the
 entry count. Entries expire with the graph generation they were read under. Other methods are
 uncached.
 """
@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import threading
 import time
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Generator, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import Literal
@@ -75,7 +75,7 @@ class CachingMaterialiseSdmxClient(SdmxClient):
 
     The key is every read argument except ``deadline``, under the generation stamp key, with
     the caller's order kept, since order can change the rows' order. ``max_bytes`` bounds the
-    weight held in total, and ``0`` turns the cache off. A read weighing over
+    total weight, and ``0`` turns the cache off. A read weighing over
     ``max_entry_bytes`` is served and not kept, so one large read cannot evict the rest.
     Concurrent misses on one key each read.
     """
@@ -113,7 +113,7 @@ class CachingMaterialiseSdmxClient(SdmxClient):
         self._misses = 0
 
     def stats(self) -> Mapping[str, int]:
-        """Hit, miss and entry counts and the weight held in bytes, for graph-generation
+        """Hit, miss and entry counts and the total weight in bytes, for graph-generation
         registration."""
         with self._lock:
             return {
@@ -140,7 +140,7 @@ class CachingMaterialiseSdmxClient(SdmxClient):
         max_rows: int | None = None,
         max_bytes: int | None = None,
         deadline: float | None = None,
-    ) -> Iterator[tuple[tuple[str, ...], Iterator[pa.RecordBatch]]]:
+    ) -> Generator[tuple[tuple[str, ...], Iterator[pa.RecordBatch]]]:
         """``SdmxClient.stream_data_batches``, served from the cache when an equal read
         completed under the current generation."""
         if self._max_bytes == 0:
@@ -195,7 +195,7 @@ class CachingMaterialiseSdmxClient(SdmxClient):
     ) -> Iterator[pa.RecordBatch]:
         """Yield `batches`, then store them under `key` once they run out, unless the entry's
         weight passes the per-entry cap. Once the running Arrow total passes the cap the kept
-        batches are dropped, so an oversized read holds only the batch in flight."""
+        batches are dropped, so an oversized read has only the batch in flight."""
         kept: list[pa.RecordBatch] = []
         size = 0
         for batch in batches:

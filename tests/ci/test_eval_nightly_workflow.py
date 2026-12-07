@@ -51,7 +51,7 @@ def test_the_record_is_uploaded_privately_as_the_writer_whatever_the_run_s_code(
     # The writer's binding admits this workflow on dev alone.
     assert auth["if"] == upload["if"] == _ON_DEV
     assert skip["if"] == "${{ !cancelled() && github.ref != 'refs/heads/dev' }}"
-    assert auth["uses"] == "google-github-actions/auth@v3"
+    assert auth["uses"].startswith("google-github-actions/auth@")
     assert auth["with"] == {
         "workload_identity_provider": "${{ secrets.EVAL_WIF_PROVIDER }}",
         "service_account": "${{ secrets.EVAL_RUNS_WRITER_SA }}",

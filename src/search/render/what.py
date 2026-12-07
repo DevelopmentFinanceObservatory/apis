@@ -29,7 +29,7 @@ if TYPE_CHECKING:
     from .heading import ShapeLike
 
 
-# Generic measured properties use a more specific StatVar or population label when available.
+# Generic measured properties use a more specific `StatVar` or population label when available.
 _STOPWORD_MEASURED_PROPS = frozenset({"amount", "count", "value"})
 
 
@@ -68,7 +68,7 @@ def _is_plain_title_case(word: str) -> bool:
 
 
 # Closed function-word list: tokens ignored when (1) checking whether a
-# candidate StatVar label adds a real content word over the humanized
+# candidate `StatVar` label adds a real content word over the humanised
 # property text it might replace (_content_words, the what-fallback
 # promotion gate) and (2) deciding whether a label's head is Title Case
 # throughout (_head_is_title_case, the sentence-casing gate). A lowercase
@@ -106,8 +106,8 @@ def _recase_words(text: str) -> str:
 
 
 def _lower_first_word(text: str) -> str:
-    """Lower the first word when it is plain Title Case, for a phrase that no longer
-    starts the sentence ("Kenya's external debt stocks"). Acronyms stay."""
+    """Lower the first word when it is plain Title Case, for a phrase that does not
+    start the sentence ("Kenya's external debt stocks"). Acronyms stay."""
     first, _, rest = text.partition(" ")
     if not _is_plain_title_case(first):
         return text
@@ -115,7 +115,7 @@ def _lower_first_word(text: str) -> str:
 
 
 def breakdown_phrase(slot_labels: Sequence[str]) -> str:
-    """The slots an answer breaks a series down by, as a phrase inside a sentence: each
+    """The slots an answer groups observations by, as a phrase inside a sentence: each
     label's first word lowered (`_lower_first_word`), joined ("sex and age")."""
     return join_labels([_lower_first_word(label) for label in slot_labels])
 
@@ -149,7 +149,7 @@ def _head_is_title_case(head: str) -> bool:
 
 
 def _normalize_what_label(text: str) -> str:
-    """Clean a catalog label for sentence rendering.
+    """Clean a catalogue label for sentence rendering.
 
     Repeatedly strip trailing symbol-only parentheses and periods, then turn
     a trailing bracketed qualifier into a recased parenthetical of its values
@@ -243,19 +243,19 @@ def _names_every_measure_extra(sv_text: str, shape: ShapeLike) -> bool:
 def _fallback_what(
     shape: ShapeLike, sv_labels: list[str] | None, slots: list[Slot]
 ) -> tuple[str, bool]:
-    """Choose fallback what-text and report whether it names one StatVar.
+    """Choose fallback what-text and report whether it names one `StatVar`.
 
     A bound what slot takes precedence upstream. The engine's ``measure_label``
     also bypasses this ladder when available. Otherwise, prefer a non-generic
-    measured property. Promote one StatVar's normalised label only when its
+    measured property. Promote one `StatVar`'s normalised label only when its
     content words strictly extend the property and it names every adjectival
-    how value and measure extra. Generic properties prefer a single StatVar
+    how value and measure extra. Generic properties prefer a single `StatVar`
     label, then population type, the property, and finally the shape label.
     Reject unsplittable uppercase dcids at both property rungs. Normalise all
     returned labels except the final shape label.
 
     Pre-materialisation callers pass ``sv_labels=None``. They cannot use a
-    StatVar label or set ``used_sv_name``, so their how clauses remain visible.
+    `StatVar` label or set ``used_sv_name``, so their how clauses remain visible.
     """
     measured_property = shape.measured_property
     has_property = measured_property is not None and (
@@ -287,7 +287,7 @@ def _fallback_what(
 def _measure_extras(shape: ShapeLike) -> list[str]:
     """The stat type's and measurement qualifier's phrases that qualify a graph name.
 
-    Preserve that order and omit defaults. Normalise catalog labels. A heading states
+    Preserve that order and omit defaults. Normalise catalogue labels. A heading states
     them only beside a graph name (`MeasureNoun.kind` "graph_name"). A qualifier that
     states a price basis (`is_price_basis`: nominal, real) belongs to the unit and is left
     out.
@@ -421,7 +421,7 @@ _CURRENCY_NAMES: Mapping[str, re.Pattern[str]] = {
 
 def _names_currency(measure_name: str, currency: str | None) -> bool:
     """Whether a graph measure name names ``currency`` (`_CURRENCY_NAMES`). The graph
-    holds no fact saying a name carries its unit, so this matches the name's text."""
+    has no fact saying a name includes its unit, so this matches the name's text."""
     pattern = _CURRENCY_NAMES.get(currency or "")
     return pattern is not None and pattern.search(measure_name) is not None
 
@@ -454,27 +454,26 @@ def _unit_heading_phrase(
     A unit stays in the heading when it changes the magnitude and is no currency: the base
     of a rate ("per 1,000 people", `unit_class.rate_phrase`), "per capita" for a per-head
     denominator (`UnitClass.per_head`: `PerCapita` or `Count_Person` under any unit but a
-    rate or a percent), "as a share of exports of goods, services and primary income", "in
-    PPP international dollars", or "in percent". A currency, whatever its code, is the
+    rate or a per cent), "as a share of exports of goods, services and primary income", "in
+    PPP international dollars", or `"in percent"`. A currency, whatever its code, is the
     byline's (`heading._byline_unit`), so a per-capita amount in euros reads "per capita"
     here and "current euros" there. Units outside these classes return empty.
     ``graph_heading_text`` is the heading so far when a graph name states the measure,
     and None when an authored noun or measure label does. A base a graph name already
     states after "per" (`_stated_bases`) is left out, so no unit reads twice: "CO2
-    emissions per capita" adds no "per capita", and a rate whose base the name states adds
+    emissions per capita" does not add "per capita", and a rate whose base the name states adds
     nothing, while a murder rate named "per capita" and served per 100,000 people adds
     "per 100,000 people". An authored noun never names a unit, so it is not inspected.
     Before facets resolve (``facets`` None) the unit is unknown, so the phrase is empty:
-    "per capita" waits for a unit that is no percent or rate, and the final sentence adds
-    to the streamed one without contradicting it. Series that select several units
-    (``per_series``) read per head when every unit does (`_per_head`), and their unit has no
+    "per capita" waits for a unit that is no per cent or rate, and the final sentence adds
+    to the streamed one without contradicting it. A variable-level unit selection
+    (``per_series``) reads per head when every unit does (`_per_head`), and its unit has no
     other class.
     A ratio whose dataset declares whose total it divides by (`_ratio_base_owner`) names
     that party in ``wording``'s noun: DAC2a's "as a share of the recipient's GNI", DAC1's
     "as a share of the provider's GNI".
 
-    The phrase names the unit (`UnitPhrase.names_unit`) when it states a percent ("in
-    percent", "as a share of ..."), a rate's base, or a purchasing-power unit. "per capita"
+    The phrase names the unit (`UnitPhrase.names_unit`) when it states a per cent (`"in percent"`, "as a share of ..."), a rate's base, or a purchasing-power unit. "per capita"
     and "relative to ..." name only the denominator.
     """
     if facets is None:
@@ -523,13 +522,13 @@ def _unit_heading_phrase(
 def _per_head(
     unit: ResolvedFacet | None, unit_class: UnitClass, *, denominator: str | None
 ) -> bool:
-    """Whether the heading reads "per capita", over the units the answer's series hold.
+    """Whether the heading reads "per capita", over the units selected for the answer.
 
-    Series that select different units (``per_series``) read per head only when every unit
-    they select does (`ResolvedFacet.refs`). A series with no unit qualifies, so it adds no
+    Different units selected per variable (``per_series``) read per head only when every unit
+    does (`ResolvedFacet.refs`). A variable with no unit qualifies, so it does not add a
     ref, and a facet listing no refs reads as an unknown unit does. Any other answer reads
     its one unit's class, ``unit_class``. Whether a unit reads per head turns only on its
-    rate and percent classes, so no currency read applies.
+    rate and per cent classes, so no currency read applies.
     """
     if unit is None or unit.selection != "per_series" or unit.refs is None:
         return unit_class.per_head
@@ -540,9 +539,9 @@ def _per_head(
 
 
 def _ratio_base_owner(facets: Mapping[str, ResolvedFacet], wording: RoleWording) -> str | None:
-    """The noun of the party whose own total the answer's ratio divides by, as the one
+    """The noun of the party whose total the answer's ratio divides by, as the one
     dataset it serves from declares it (`DatasetDeclaration.ratio_base_axis`), else `None`:
-    for a dataset that declares none, and for series of several datasets, as a composite's
+    for a dataset that declares none, and for observations from several datasets, as a composite's
     are when its components read several (`code_index.composites.provenance_datasets`)."""
     provenance = facets.get("provenance")
     if provenance is None or provenance.ref is None:

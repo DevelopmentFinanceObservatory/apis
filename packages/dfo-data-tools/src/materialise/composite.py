@@ -1,41 +1,41 @@
 """Composes a composite definition's component materialisations into one frame.
 
-A composite provenance (`code_index.types.CompositeDeclaration`) names the series it is
+A composite provenance (`code_index.types.CompositeDeclaration`) names the observation group it is
 served from. Each component materialises through `pipeline.materialise_group` alone, and
 `compose_components` makes one result of them:
 
 - A stacked composite serves the years every component's table covers in the coverage
   snapshot (`read_table_years`) and every component that reads a missing row as unknown
-  holds a row in for some of the frame's keys, read from the rows the mint read for them
+  has a row in for some of the frame's keys, read from the rows the mint read for them
   (`stacked_years`), inside the requested window. Rows of other years are dropped, and each
   component's summary names the years it lost (`dropped_years`). Search states the same
   rule from the coverage snapshot alone (`read_component_years`,
   `search.scope.composite.served_components`). Table years come from the snapshot on both
-  sides, so a year no series of the table holds in the snapshot (one a source published
+  sides, so a year no observation group of the table has in the snapshot (one a source published
   before the snapshot rebuilt) is dropped and named in `dropped_years`, while a year the
-  table holds for another key and the rows hold for this one can appear in the mint before
+  table has for another key and the rows have for this one can appear in the mint before
   Search states it. A spliced composite serves each
-  component's rows in its own declared years.
+  component's rows in its declared years.
 - Inside those years, each member of a component whose absence reads as zero
   (`ComponentRecipe.zero_absent`) gets a row of value 0 in every cell, a role tuple and
   period, that another component fills and it does not. Outside them no zero row is
   written, so a year a component does not cover is missing. A zero row states the unit its
-  cell's rows state, its own component's where that component holds the cell, and the
+  cell's rows state, its component's where that component has the cell, and the
   member's measurement method, so a cell's rows share one unit when the components'
-  conversions agree on it. A zero-filling component holding no row at all copies another
+  conversions agree on it. A zero-filling component with no row at all copies another
   component's row, with the one method its facet selection names, or none. Each component is converted before it is composed, and a
   converted zero is a zero in its cell's unit. A component without
-  the flag contributes nothing where it holds no row, and neither does a member its facet
-  group election left out (`MaterialisationResult.unserved_members`), whose series sit under
+  the flag contributes nothing where it has no row, and neither does a member its facet
+  group election left out (`MaterialisationResult.unserved_members`), whose observation group sit under
   another source, unit or method.
-- Every row carries the composite provenance. `stat_var` keeps naming the component's member,
+- Every row includes the composite provenance. `stat_var` keeps naming the component's member,
   so the rows of two components never share a grain and no row is a total.
 
 The frame keeps `row_sort_key` order by construction. Every row of one `stat_var` comes from
 one component, and `stat_var` leads the sort key (`dfo_frame_grammar.grammar.derive_columns`),
 so the composed frame is each component's rows of one member at a time, merged across
 components by `stat_var` alone. It is composed once: the pass that hashes it also counts it,
-folds its series statistics and output profile, and writes it as Parquet, one row group per
+folds its observation group statistics and output profile, and writes it as Parquet, one row group per
 composed chunk (`_COMPOSED_CHUNK_TARGET_ROWS`), which every later pass reads
 (`frame_build.ParquetFrameChunks`). The output profile is measured and its role columns' graph
 fields are left to read (`profile.MeasuredProfile`), so composing reads no graph.
@@ -139,7 +139,7 @@ a wider `unit` struct than one without, so each member's table is widened to the
 class ComponentYears:
     """The years one component of a stacked composite reads: those its table covers under
     any place (`table_years`), and, for a component that reads a missing row as unknown,
-    those it holds a series in for the frame's keys, which Search reads from the coverage
+    those it has an observation group in for the frame's keys, which Search reads from the coverage
     snapshot (`held_years`, `read_component_years`) and the mint from the rows it read
     (`compose_components`). `held` is None for a zero-filling component
     (`ComponentRecipe.zero_absent`), whose zero rows fill the places it lacks, so its years
@@ -164,7 +164,7 @@ class ComponentResult:
 
 
 def family_variables(index: CodeIndex, identity: Mapping[str, object]) -> list[str]:
-    """The StatVars of the index family `identity` reads (`code_index.members.index_family`).
+    """The statistical variables of the index family `identity` reads (`code_index.members.index_family`).
     Empty for a family the index does not decide, or one its named dataset does not
     publish."""
     try:
@@ -193,10 +193,9 @@ def bound_roles(identity: Mapping[str, object]) -> BoundRoles:
 def table_years(
     index: CodeIndex, coverage: CoverageIndex, identity: Mapping[str, object]
 ) -> frozenset[int]:
-    """The years the table a component `identity` reads covers: those any series of its
-    index family (`family_variables`) holds in `coverage`, under any place
-    (`CoverageIndex.years_held`), under the source scope bound to the caller's context, less
-    the years its window holds back unless it opts in to them (`window_include`)."""
+    """Return years with data anywhere in the component table's index family
+    (`family_variables`). Read `coverage` under the caller's source scope and use
+    `window_include` to decide which excluded rows count."""
     variables = family_variables(index, identity)
     if not variables:
         return frozenset()
@@ -206,12 +205,10 @@ def table_years(
 def held_years(
     index: CodeIndex, coverage: CoverageIndex, identity: Mapping[str, object]
 ) -> frozenset[int]:
-    """The years some series of the index family component `identity` reads
-    (`family_variables`) holds in `coverage` under the places its entities bind
-    (`bound_roles`), over the snapshot's whole horizon and under the source scope bound to
-    the caller's context. These are the years `CoverageIndex.series_by_year` counts a series
-    in for the same binding, less the years its window holds back unless it opts in to them
-    (`window_include`)."""
+    """Return years with data in the index family (`family_variables`) at the component's
+    bound places (`bound_roles`). Read the whole snapshot under the caller's source scope.
+    Use `window_include` to decide which excluded rows count, as in
+    `CoverageIndex.series_by_year`."""
     variables = family_variables(index, identity)
     if not variables:
         return frozenset()
@@ -221,7 +218,7 @@ def held_years(
 
 
 def window_include(identity: Mapping[str, object]) -> frozenset[str]:
-    """The kinds of held-back rows the `requested_window` of `identity` opts in to
+    """The kinds of excluded rows the `requested_window` of `identity` opts in to
     (`window.RequestedWindow.include`), empty for a window naming none."""
     window = cast("Mapping[str, object]", identity.get("requested_window") or {})
     return frozenset(cast("Sequence[str]", window.get("include") or ()))
@@ -249,10 +246,10 @@ def read_table_years(
 def read_component_years(
     index: CodeIndex, coverage: CoverageIndex, component: ComponentIdentity
 ) -> ComponentYears:
-    """The years `component` of a stacked composite reads in `coverage` (`ComponentYears`),
-    its held years from the snapshot too, under the provenances its identity pins alone
-    (`component_reads`), as the mint reads its rows. Search states a composite's years
-    from these, and the mint reads held years from its rows (`compose_components`)."""
+    """Read a stacked component's table years from the coverage snapshot under the
+    provenances its identity pins (`component_reads`). If missing rows count as unknown,
+    also read the years with data at its bound places. Search uses these years, while the
+    mint gets the years with data from its rows (`compose_components`)."""
     with component_reads(component.identity):
         return ComponentYears(
             table=table_years(index, coverage, component.identity),
@@ -266,11 +263,11 @@ def read_component_years(
 
 def stacked_years(components: Iterable[ComponentYears]) -> frozenset[int]:
     """The years a stacked composite serves: those every component's table covers, in which
-    every component that reads a missing row as unknown holds a series under some of the
+    every component that reads a missing row as unknown has an observation group under some of the
     frame's places. The rule reads the frame as a whole, the union over its keys. A year
-    one component holds for one key and another holds for another serves, and a cell of it
-    one line lacks keeps the other line's row alone. A zero-filling component (`held` None)
-    bounds the years by its table alone, since its zero rows fill the places it lacks.
+    qualifies even if the components have data at different keys. Where one line lacks a
+    cell, keep the other line's row. A zero-filling component (`held` is `None`) bounds
+    the years by its table alone because its zero rows fill the places it lacks.
 
     Search states the years from the coverage snapshot (`read_component_years`), and the
     mint from the rows it read for the frame's keys (`compose_components`), so a year a
@@ -304,9 +301,9 @@ def _count_true(mask: pa.Array) -> int:
 @dataclass(frozen=True)
 class ComponentSummary:
     """What one component contributed to a composed frame: the provenance it was served from,
-    its own content version, the years it serves in the frame as closed spans, the years
+    its content version, the years it serves in the frame as closed spans, the years
     dropped from it outside the composite's years, its members, its rows, the zero rows
-    written for it, the codes of its own warnings, and its facet selections."""
+    written for it, the codes of its warnings, and its facet selections."""
 
     role: ComponentRole
     provenance: str | None
@@ -339,7 +336,7 @@ class _Plan:
     """What the first pass over the components settles: the years each component's rows are
     kept in; the cells of those years (`covered`, `_COVERED_SCHEMA`), in row sort order;
     the distinct units the components' rows state, which `zero_units` codes by position;
-    each zero-filling member's own cells and the row its zero rows copy their measurement
+    each zero-filling member's cells and the row its zero rows copy their measurement
     method from; and, for each zero-filling component, the cells it zero-fills with the unit
     code of its zero rows there (`_zero_units`)."""
 
@@ -375,9 +372,9 @@ def compose_components(
     parties: Mapping[str, PartyRow],
     digest: str,
 ) -> MaterialisationResult:
-    """One result composed from `components`, each materialised under its own role, as the
+    """One result composed from `components`, each materialised under its role, as the
     module docstring states. `window` is the composite's requested window, `role_columns`
-    the role columns every component's frame holds, and `digest` the composite's digest under
+    the role columns every component's frame has, and `digest` the composite's digest under
     the code index the run read (`code_index.composites.composite_digest`), which the
     dependency fingerprint records. The result's output profile is measured, its graph fields
     left to the caller (`profile.MeasuredProfile.labelled`), so composing reads no graph.
@@ -388,11 +385,11 @@ def compose_components(
     selections in its summary (`ManifestTrace.components`), and lists every member served. A
     warning code is stated once: `coverage_below_scope` counts the requested entities any
     component leaves out of the composed frame and names, per component, how many it leaves
-    out; `empty_result` stands for a composed frame with no row.
+    out. `empty_result` stands for a composed frame with no row.
 
     Raises `MaterialisationUsageError` for no components, two components sharing a member,
     components with different role columns, a zero-filling member that needs zero rows and
-    whose method neither its own rows nor its component's one method states, or a cell
+    whose method neither its rows nor its component's one method states, or a cell
     needing zero rows whose rows state more than one unit (`_zero_units`)."""
     if not components:
         raise MaterialisationUsageError("compose_components requires at least one component")
@@ -534,7 +531,7 @@ def _year_totals(
     components: Sequence[ComponentResult], *, composite: CompositeDeclaration
 ) -> dict[tuple[str | None, str], YearTotals]:
     """Every component's year sums (`MaterialisationResult.year_totals`), keyed by the
-    composite provenance its rows carry in the composed frame."""
+    composite provenance its rows include in the composed frame."""
     totals: dict[tuple[str | None, str], YearTotals] = {}
     for component in components:
         for (_provenance, stat_var), held in component.result.year_totals.items():
@@ -566,7 +563,7 @@ def _stacked_component_years(
     components: Sequence[ComponentResult], *, held: Mapping[ComponentRole, Iterable[int]]
 ) -> list[ComponentYears]:
     """Each stacked component's years: its table's in the coverage snapshot and, for a
-    component that reads a missing row as unknown, the years its rows hold in `held`, read
+    component that reads a missing row as unknown, the years its rows have in `held`, read
     for the frame's keys. Raises `MaterialisationUsageError` for a component whose table
     years were not read."""
     found: list[ComponentYears] = []
@@ -671,12 +668,12 @@ def _runs(values: pa.Array) -> list[tuple[str, int, int]]:
     """Each run of equal consecutive `values`: its value, first row and row count."""
     encoded = array_kernel("run_end_encode", values)
     assert isinstance(encoded, pa.RunEndEncodedArray)
-    ends = cast("list[int]", encoded.run_ends.to_pylist())  # ty: ignore[invalid-argument-type]  # pyarrow-stubs
+    ends = cast("list[int]", encoded.run_ends.to_pylist())
     starts = [0, *ends[:-1]] if ends else []
     return [
         (value, start, end - start)
         for value, start, end in zip(
-            cast("list[str]", encoded.values.to_pylist()),  # ty: ignore[invalid-argument-type]  # pyarrow-stubs
+            cast("list[str]", encoded.values.to_pylist()),
             starts,
             ends,
             strict=True,
@@ -741,7 +738,7 @@ def _plan(components: Sequence[ComponentResult], *, composite: CompositeDeclarat
     # One row per cell, its cell code its position, then those of the kept years.
     first_rows = (
         rows.group_by(_CELL, use_threads=False)
-        .aggregate([(_ROW, "min")])  # ty: ignore[invalid-argument-type]  # pyarrow-stubs narrow the aggregation name to literals
+        .aggregate([(_ROW, "min")])
         .sort_by(_CELL)[f"{_ROW}_min"]
     )
     by_cell = rows.select([_CELL, *cell_columns, _YEAR]).take(first_rows)
@@ -830,7 +827,7 @@ def _plan(components: Sequence[ComponentResult], *, composite: CompositeDeclarat
 
 
 def _member_cells(rows: pa.Table) -> dict[str, pa.Array]:
-    """The cell codes each member's `rows` hold."""
+    """The cell codes each member's `rows` have."""
     pairs = rows.group_by([_MEMBER, _CELL], use_threads=False).aggregate([]).sort_by(_MEMBER)
     cells = _flat(pairs[_CELL])
     return {
@@ -840,7 +837,7 @@ def _member_cells(rows: pa.Table) -> dict[str, pa.Array]:
 
 def _borrowed_template(component: ComponentResult, row: pa.Table) -> pa.Table:
     """`row`, another component's, as the template of zero-filling `component`'s zero rows
-    when it holds no row: its measurement method is the one `component`'s facet selection
+    when it has no row: its measurement method is the one `component`'s facet selection
     names, or none."""
     methods = {
         facet.get("ref")
@@ -857,7 +854,7 @@ def _borrowed_template(component: ComponentResult, row: pa.Table) -> pa.Table:
 def _zero_cells(
     covered: pa.Table, members: Sequence[str], *, member_cells: Mapping[str, pa.Array]
 ) -> pa.Table:
-    """The cells of `covered` some one of `members` holds no row in, so a zero row fills,
+    """The cells of `covered` some one of `members` has no row in, so a zero row fills,
     in `covered`'s order."""
     held = [member_cells[member] for member in members if member in member_cells]
     covered_cells = _flat(covered[_CELL])
@@ -867,7 +864,7 @@ def _zero_cells(
         counted = (
             pa.table({_CELL: pa.concat_arrays(held)})
             .group_by(_CELL, use_threads=False)
-            .aggregate([(_CELL, "count")])  # ty: ignore[invalid-argument-type]  # pyarrow-stubs narrow the aggregation name to literals
+            .aggregate([(_CELL, "count")])
         )
         holders = _at(counted, f"{_CELL}_count", covered_cells, missing=0)
     return covered.filter(array_kernel("less", holders, pa.scalar(len(members), pa.int64())))
@@ -895,16 +892,16 @@ def _zero_units(
     roles: Sequence[str],
 ) -> pa.Table:
     """Each of `cells`, by `_CELL`, with the unit code of component `role`'s zero rows
-    there (`_UNIT_CODE`): the unit its own rows state in the cell, else the unit every
-    other component's rows state there. `cell_units` holds each distinct (cell, role code,
-    unit code) of the rows. Every covered cell holds a row of some component, and each
+    there (`_UNIT_CODE`): the unit its rows state in the cell, else the unit every
+    other component's rows state there. `cell_units` has each distinct (cell, role code,
+    unit code) of the rows. Every covered cell has a row of some component, and each
     component is converted to the unit its request settles for the cell before it is
     composed, so a zero converts to that unit. Raises `MaterialisationUsageError` for the
     first of `cells` whose rows state more than one unit."""
 
     def stated(units: pa.Table) -> pa.Table:
         return units.group_by(_CELL, use_threads=False).aggregate(
-            [(_UNIT_CODE, "count_distinct"), (_UNIT_CODE, "min")]  # ty: ignore[invalid-argument-type]  # pyarrow-stubs narrow the aggregation name to literals
+            [(_UNIT_CODE, "count_distinct"), (_UNIT_CODE, "min")]
         )
 
     own = stated(
@@ -968,11 +965,11 @@ def _note_templates(
             }
         )
         .group_by("method", use_threads=False)
-        .aggregate([(_ROW, "min")])  # ty: ignore[invalid-argument-type]  # pyarrow-stubs narrow the aggregation name to literals
+        .aggregate([(_ROW, "min")])
         .sort_by("method")[f"{_ROW}_min"]
         .to_pylist()
     )
-    distinct = cast("list[str | None]", methods.dictionary.to_pylist())  # ty: ignore[invalid-argument-type]  # pyarrow-stubs
+    distinct = cast("list[str | None]", methods.dictionary.to_pylist())
     for method, row in zip(distinct, cast("list[int]", first_rows), strict=True):
         if method not in by_method:
             by_method[method] = table.take([row])
@@ -1024,7 +1021,7 @@ def _component_runs(
     zero_rows: dict[ComponentRole, int],
 ) -> Iterator[tuple[str, pa.Table]]:
     """`component`'s rows in its kept years, one member at a time in `stat_var` order, each
-    member of a zero-filling component with its zero rows, including members holding no row.
+    member of a zero-filling component with its zero rows, including members with no row.
     The zero rows written are counted into `zero_rows`."""
     kept = plan.kept_years[component.role]
     runs = _member_runs(component.result.frame_chunks, kept=kept)
@@ -1092,10 +1089,10 @@ def _zero_rows(
     role_columns: tuple[str, ...],
 ) -> tuple[pa.Table, int]:
     """`table`, the member's rows in its kept years, with a zero row for every covered cell
-    the member holds no row in, in row sort order, and the number of zero rows. Each zero
+    the member has no row in, in row sort order, and the number of zero rows. Each zero
     row states its cell's unit, the unit `units` codes for the cell, and copies the member's template
-    row's method. Zero cells differ from the member's own cells in their roles or period,
-    so a stable sort on those keeps the order of the member's own rows."""
+    row's method. Zero cells differ from the member's cells in their roles or period,
+    so a stable sort on those keeps the order of the member's rows."""
     held = plan.member_cells.get(stat_var)
     covered = plan.covered
     missing = (
@@ -1177,7 +1174,7 @@ def _fold(
     fold.rows += table.num_rows
     encoded = array_kernel("dictionary_encode", _flat(table[STAT_VAR_COLUMN]))
     assert isinstance(encoded, pa.DictionaryArray)
-    members = cast("list[str]", encoded.dictionary.to_pylist())  # ty: ignore[invalid-argument-type]  # pyarrow-stubs
+    members = cast("list[str]", encoded.dictionary.to_pylist())
     roles = [owner[member] for member in members]
     codes = encoded.indices.cast(pa.int64())
     counted = pc.value_counts(table[STAT_VAR_COLUMN])
@@ -1282,8 +1279,8 @@ def _composite_facets(
 def _continuations(
     components: Sequence[ComponentResult], *, composite: CompositeDeclaration
 ) -> tuple[ContinuedSeries, ...]:
-    """The continuations of every component's series, scoped to the composite provenance its
-    rows carry in the composed frame."""
+    """The continuations of every component's observation group, scoped to the composite provenance its
+    rows include in the composed frame."""
     return tuple(
         dict.fromkeys(
             replace(series, provenance=composite.provenance)
@@ -1321,8 +1318,9 @@ def _dependencies(
     source, conversion source, recipe and latest year any component recorded. The window
     is the first component's, as `dependencies.refreshed_dependencies` reads the first
     request's. `imported_data` is the components' when every one records the same key, and
-    `None` when any records none or another. `composites` holds `composite`'s provenance and
-    `digest`, the digest of the declaration it was composed by."""
+    `None` when any records none or another. `composites` has `composite`'s provenance and
+    `digest`, the digest of the declaration it was composed by. `donor_membership` is the one
+    any component records."""
     fingerprints = [component.result.dependencies for component in components]
     imported = {fingerprint.imported_data for fingerprint in fingerprints}
 
@@ -1341,6 +1339,9 @@ def _dependencies(
         latest_years=cast("tuple", merged("latest_years")),
         imported_data=imported.pop() if len(imported) == 1 else None,
         composites=((composite.provenance, digest),),
+        donor_membership=next(
+            (f.donor_membership for f in fingerprints if f.donor_membership is not None), None
+        ),
     )
 
 
@@ -1463,8 +1464,8 @@ def _member_warnings(
 
 
 def _counted_refs(counted: Mapping[str, object]) -> list[str]:
-    """The refs a counted field carries, followed by an empty ref for each member it counts
-    and does not name, so the merged count stays exact. A field names its first five
+    """The refs a counted field includes, followed by an empty ref for each member it counts
+    and does not name, so the merged count stays exact. A field identifies its first five
     members, and a count past five is the only one padded, so the five refs the merged
     warning names (`finish._counted`) come first."""
     refs = list(cast("Sequence[str]", counted.get("refs", ())))

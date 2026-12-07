@@ -1,10 +1,10 @@
-"""The search catalogue artifact: its schema, build key and publication.
+"""The search catalogue artefact: its schema, build key and publication.
 
 `SEARCH_CATALOGUE_URI` (`gs://` or `file://`) is the bucket root. The job
 reads and writes only its format root,
 `<SEARCH_CATALOGUE_URI>/format-<N>-graph-<G>/`, keyed by the catalogue format
 `N` and the graph release format `G` the image reads, so images that differ in
-either never share a pointer. The root holds `current.json` (the pointer,
+either never share a pointer. The root has `current.json` (the pointer,
 written last), one
 `versions/<catalogue_version>/catalogue.json` per build, the job's
 `lease.json`, and `refused.json`, the key of the last build that fell under
@@ -279,7 +279,7 @@ def read_refusal(base_uri: str) -> CatalogueRefusal | None:
 
 def record_refusal(base_uri: str, refusal: CatalogueRefusal) -> None:
     """Writes `refused.json` over any earlier refusal. The run writing it
-    holds the lease."""
+    has the lease."""
     write_uri_bytes(
         join_uri(format_root(base_uri), REFUSAL_FILE), refusal.model_dump_json().encode("utf-8")
     )
@@ -287,8 +287,8 @@ def record_refusal(base_uri: str, refusal: CatalogueRefusal) -> None:
 
 def publish(base_uri: str, artifact: CatalogueArtifact, *, expected_generation: str | None) -> bool:
     """Writes the build create-only, then `current.json` conditional on
-    `expected_generation` (`None` requires no pointer). Returns whether the
-    pointer write landed; `False` means another run published first."""
+    `expected_generation` (`None` does not require any pointer). Returns whether the
+    pointer write landed. `False` means another run published first."""
     root = format_root(base_uri)
     build_uri = _build_uri(base_uri, artifact.catalogue_version)
     if not write_uri_bytes_if_unchanged(
@@ -310,7 +310,7 @@ def publish(base_uri: str, artifact: CatalogueArtifact, *, expected_generation: 
 def load_build(base_uri: str, catalogue_version: str) -> CatalogueArtifact:
     """Reads one build. Raises `CatalogueArtifactError` when
     `catalogue_version` is not one path segment, or the build is missing,
-    does not parse, or carries another version."""
+    does not parse, or includes another version."""
     uri = _build_uri(base_uri, catalogue_version)
     try:
         artifact = CatalogueArtifact.model_validate_json(read_uri_bytes(uri))
@@ -335,7 +335,7 @@ def _build_uri(base_uri: str, catalogue_version: str) -> str:
 
 def load_published(base_uri: str) -> CatalogueArtifact:
     """Reads the build `current.json` names. Raises `CatalogueArtifactError`
-    when nothing is published, or the build is unreadable or carries
+    when nothing is published, or the build is unreadable or includes
     another version or key than the pointer."""
     pointer, _ = read_pointer(base_uri)
     if pointer is None:

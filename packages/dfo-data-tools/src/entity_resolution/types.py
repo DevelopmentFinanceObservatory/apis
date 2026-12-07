@@ -79,7 +79,7 @@ class Matched:
     a code.
 
     `text` is the input as written for resolvekit and fallback matches, and the listed label
-    or synonym for code matches. A fallback match on a folded spelling still carries the input
+    or synonym for code matches. A fallback match on a folded spelling still includes the input
     as written. It matches a listed name once dashes, whitespace, soft hyphens, and
     apostrophes are folded. A query alias ("EU countries") matches as `alias` with the text
     as asked."""
@@ -112,14 +112,14 @@ class Entity:
 @dataclass(frozen=True, slots=True)
 class Resolved:
     """One graph-confirmed entity, or a confirmed code. `matched` is the listed text the
-    entity matched; `reading` is `members` when the text resolved through a query alias that
+    entity matched. `reading` is `members` when the text resolved through a query alias that
     declares it names the entity's members.
 
-    `near_matches` holds up to 3 other graph-confirmed nodes that list a resolvekit hit's text
+    `near_matches` has up to 3 other graph-confirmed nodes that list a resolvekit hit's text
     as a name, of the requested kinds, in the graph's order: the US state `geoId/13` beside the
     country Georgia. It is empty unless the caller asked for near matches, and for a result
     the fallback ladder or a code produced. When a `kinds` filter removed every resolvekit hit
-    and one such node answers in its place, `near_matches` holds the removed hits instead
+    and one such node answers in its place, `near_matches` has the removed hits instead
     (`resolve("Georgia", kinds=["place_other"])` resolves to `geoId/13` beside the
     country)."""
 
@@ -131,11 +131,11 @@ class Resolved:
 
 @dataclass(frozen=True, slots=True)
 class Group:
-    """A group the membership registry holds (`groups.GroupRegistry`); its kind is `group`.
+    """A group the membership registry has (`groups.GroupRegistry`). Its kind is `group`.
 
     The registry confirms the group and its members, so no graph read does. `dcid` is the
     group's id (`regions.identity_to_dcid`), such as `GroupOfSeven` or `groups/UN.LDC`, whether
-    or not the graph holds a node for it, and `label` the registry's label. `members` is the
+    or not the graph has a node for it, and `label` the registry's label. `members` is the
     authority's member list under the `countries` projection (`membership.DEFAULT_PROJECTION`)
     today, ordered by dcid, typed `Country` and named by resolvekit. It is the resolver's
     answer: Search binds it, and the resolve door serves it on request. `entity` is the group's
@@ -161,7 +161,7 @@ class Ambiguous:
 
     Resolvekit candidates sort by confidence then dcid. Fallback candidates sort by dcid, as
     do the graph nodes that answer when a `kinds` filter removed every resolvekit hit;
-    `near_matches` then holds the removed hits, and is empty otherwise."""
+    `near_matches` then has the removed hits, and is empty otherwise."""
 
     candidates: tuple[Entity, ...]
     near_matches: tuple[Entity, ...] = ()
@@ -170,7 +170,7 @@ class Ambiguous:
 @dataclass(frozen=True, slots=True)
 class NotHeld:
     """resolvekit (or the region id map) named a real entity, but this
-    deployment's graph holds no node for its dcid."""
+    deployment's graph has no node for its dcid."""
 
     dcid: str
     name: str
@@ -181,10 +181,10 @@ class NotFound:
     """No resolution was found. `near_matches` lists up to 3 gate-rejected candidates, ordered
     by confidence and deduplicated by dcid. They are hints the graph has not confirmed, so their
     `graph_types` are empty and their kind comes from the candidate's resolvekit type
-    (`candidate_kind`). It is empty when resolvekit returns no candidates or the text is empty.
-    `removed` holds the candidates a `kinds` filter left out, with their kinds, in the order
-    the resolver ranked them; a caller shows them as near matches. A hit the graph does not
-    hold is among them with its resolvekit kind and no `graph_types`."""
+    (`candidate_kind`). It is empty when resolvekit does not return any candidates or the text is empty.
+    `removed` has the candidates a `kinds` filter left out, with their kinds, in the order
+    the resolver ranked them. A caller shows them as near matches. A hit absent from the graph
+    keeps its ResolveKit kind and has empty `graph_types`."""
 
     near_matches: tuple[Entity, ...] = ()
     removed: tuple[Entity, ...] = ()
@@ -308,7 +308,7 @@ _KIND_BY_ENTITY_TYPE: dict[str, EntityKind] = {
     "org.organisation": "organisation",
     "org.dac_aggregate": "aggregate",
     # Resolvekit's membership groups (G20, OPEC) are intergovernmental organisations. One the
-    # group registry holds resolves as `group` before this table is read.
+    # group registry has resolves as `group` before this table is read.
     "geo.organization": "organisation",
 }
 

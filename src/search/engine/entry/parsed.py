@@ -3,8 +3,8 @@
 Parsed inputs bypass extraction. A part names or excludes the sources it answers from in
 `sources`, which `interpret_parts` compiles into each part's source scope. The scope words of
 the user's message (`ParsedInput.user_message`) on a request of one part, or of each part's
-own text on a request of several, become the part's explicit scope entries beside the
-conversation's carried entries (`ParsedInput.carried_entries`,
+text on a request of several, become the part's explicit scope entries beside the
+conversation's included entries (`ParsedInput.carried_entries`,
 `stated_scope.part_scope_intakes`).
 """
 
@@ -89,7 +89,7 @@ logger = logging.getLogger(__name__)
 def _time_for_part(part: ParsedPart) -> tuple[list[ExtractedDate], Warning | None]:
     """Parse one part's time text, warning when it is absent.
 
-    Unparsed text gets its own parser warning. `current_year()` keeps date parsing
+    Unparsed text gets its parser warning. `current_year()` keeps date parsing
     pure and testable.
     """
     if part.time_text:
@@ -125,7 +125,7 @@ def _role_query_for_part(part: ParsedPart) -> tuple[str, list[Warning]]:
 
 def _entity_roles_for_part(part: ParsedPart) -> dict[str, list[DoorRole]]:
     """Map each entity's identity (`ParsedEntity.identity`) to its declared axes, each with
-    the entity's text as its verbatim span and whether the row asks for its members
+    the entity's text as its verbatim span and whether the row requests its members
     (`DoorRole.members`), for one part.
 
     Preserve distinct mentions in order, including a repeated name on opposite
@@ -254,9 +254,8 @@ class PartsInterpretation:
     restatements: list[ParsedPart | None]
 
     def interpreted(self, region: RegionResult, position: int) -> RegionResult:
-        """`region`, the fan-out leg of part `position`, carrying that part's warnings
-        after its own, the words of each entity (`with_entity_words`), and its
-        restatement carrying the part's source mentions with their resolved references, or
+        """`region`, the fan-out leg of part `position`, including the part's warnings after the region's warnings, the words of each entity (`with_entity_words`), and its
+        restatement including the part's source mentions with their resolved references, or
         for a part naming none the dataset the leg's answer binds
         (`fanout.restated_sources`)."""
         restatement = self.restatements[position]
@@ -282,16 +281,16 @@ def interpret_parts(
     parts: list[ParsedPart], *, pointer_prefixes: Sequence[str]
 ) -> PartsInterpretation:
     """Interpret posted parts for the parsed door and for `dataset_resubmit`'s parsed
-    entries, so identical parts carry the same inputs and warnings on either door.
+    entries, so identical parts include the same inputs and warnings on either door.
 
-    Only absent time text gets `time_window_defaulted`; unrecognised text gets the
-    parser's own warning. An open role word `_open_axes_for_part` refuses, an entity
+    Only absent time text gets `time_window_defaulted`. Unrecognised text gets the
+    parser's warning. An open role word `_open_axes_for_part` refuses, an entity
     `part_entities` refuses, and a source mention `compile_part_sources` refuses, point
     into its part's entry of `pointer_prefixes`. Each part's
     `source_scopes` entry is its compiled sources against the request's catalogue:
     `None` when it names none, a `SourceRefusal` when its words resolve to no source or
-    to several. Each part's `source_codes` entry is its series code compiled against its
-    scope (`source_code.compile_part_code`): `None` when it names none, the StatVars the code
+    to several. Each part's `source_codes` entry is its variable code compiled against its
+    scope (`source_code.compile_part_code`): `None` when it names none, the statistical variables the code
     names, or a `SourceCodeRefusal`. A part's variable text leaves out the words of each
     source its scope resolved (`source_scope.without_source_words`) and of its code
     (`source_code.without_code_words`), and its restatement states the rest.
@@ -387,7 +386,7 @@ def _dedupe_parts_with_indices(parts: list[ParsedPart]) -> list[tuple[int, Parse
 
     Equality includes variable text, entities with name, role text, dcid pins and the
     members flag, time, unit, source mentions (the deprecated `provenance` and `source_text`
-    folded in), series code, operations, open roles, and `separate`. Parts sharing only variable text
+    folded in), variable code, operations, open roles, and `separate`. Parts sharing only variable text
     remain distinct. Original indices keep refusal pointers aligned with the client's
     posted `/input/parts/{i}`.
     """
@@ -419,13 +418,13 @@ async def confirm_part_pins(
 
     Pins key by the entity's identity (`ParsedEntity.identity`), which for a pinned row is
     its dcid, so rows pinning one dcid are one entity. An unconfirmed dcid raises
-    `invalid_role_ref` (422). A pin that asks for the members of a group's own node
+    `invalid_role_ref` (422). A pin that asks for the members of a group's node
     (`EntityResolver.group_node_dcids`) raises `request_invalid` at the entity: a group's
     members come from resolving its name, which a pin skips. Refusals point to the posted
     field.
 
     Type confirmation decides validity: one cached read of every type of each pin
-    (`node_types_batch`), and a node with none is not confirmed. A pin carries all its types
+    (`node_types_batch`), and a node with none is not confirmed. A pin includes all its types
     and the kind they give. Labels load concurrently. `Entity.name` uses
     the graph label or dcid fallback. Label warnings name the exception and pinned
     dcids. Type confirmation remains authoritative. Graph data supplies the pin's label.
@@ -511,7 +510,7 @@ async def confirm_part_pins(
 class ConfirmedParts:
     """Posted parts with their pins confirmed (`confirm_part_pins`) and their inputs read
     (`interpret_parts`), the steps both parsed-entry doors run once per request ahead of
-    the fan-out. `timing` holds how long each took, as ``confirm_pins`` and
+    the fan-out. `timing` has how long each took, as ``confirm_pins`` and
     ``interpret_parts``, and ``resolve_entities`` once `resolve_entities` has run; every
     leg's timing starts from it (`fanout` ``base_timing``)."""
 
@@ -568,18 +567,18 @@ async def per_part_pre_resolved(
     resolver: EntityResolver,
     deadline: float,
 ) -> list[dict[str, Resolution]]:
-    """Batch-resolve the entities unpinned in any part, then give each part its own
+    """Batch-resolve the entities unpinned in any part, then give each part its
     entities' resolutions with its pins.
 
     Each map keys by identity (`ParsedEntity.identity`). An entity resolves through its
     part's surface for it (`PartsInterpretation.entity_surfaces`,
     `surface_resolution.resolve_names`), so an identity two parts post under two surfaces
-    resolves once per surface, each in its own resolver call; every other request makes
+    resolves once per surface, each in its resolver call; every other request makes
     one.
     An entity pinned everywhere is excluded. Both parsed-entry doors use this map.
     """
     unpinned = resolver_names(parts, pinned=pins, surfaces=surfaces)
-    # `resolve_names` reads one surface per identity, so each batch holds an identity once.
+    # `resolve_names` reads one surface per identity, so each batch has an identity once.
     batches: list[dict[str, str | None]] = []
     for identity, surface in unpinned:
         batch = next((b for b in batches if identity not in b), None)
@@ -638,7 +637,7 @@ async def handle(
     place_options_pool: PlaceOptionsPool | None = None,
     scope: CacheScope | None = None,
 ) -> AsyncGenerator[Event]:
-    """Answer a parsed request, from `scope`'s layer 2 when it holds the same input.
+    """Answer a parsed request, from `scope`'s layer 2 when it has the same input.
 
     A fresh run reports its health to `scope` so the caller stores only a complete
     answer. Direct callers may omit `scope`."""
@@ -809,7 +808,7 @@ async def handle(
         )
         return
 
-    # Each leg receives its own overrides. Unpinned names share one batch,
+    # Each leg receives its overrides. Unpinned names share one batch,
     # then each part's pins overlay the shared results.
     per_variable_pre_resolved = await resolve_entities(
         parts, confirmed, resolver=resolver, deadline=params.deadline
@@ -878,8 +877,8 @@ async def handle(
             graph=graph,
             start_ms=start_ms,
             params=params,
-            # Built once every part's own source scope has exited, so the reads run
-            # through the request's own catalogue.
+            # Built once every part's source scope has exited, so the reads run
+            # through the request's catalogue.
             preview_reads=ComponentReads(
                 graph=graph,
                 sdmx=sdmx,

@@ -15,10 +15,10 @@ Two rules bound the creates. A submission has at most one first-delivery task: t
 names it `{operation_id}-{submission_count}` and counts `AlreadyExists` as success
 (`operations.task_client`), so a second create of the same submission, a late pool create or a
 retry racing the first, creates nothing new. The worker's scheduled retries of a failed attempt
-are the deliberate exception: each takes its own name, `{operation_id}-{submission_count}-retry{n}`.
+are the deliberate exception: each takes its name, `{operation_id}-{submission_count}-retry{n}`.
 A lost create is recovered within one recovery interval through a single claim: the claim admits
 one caller per interval across instances. A caller claims only when the claim can win
-(`retry_claimable`), judged on the row's own `read_at`. A claim the store cannot answer is logged
+(`retry_claimable`), judged on the row's `read_at`. A claim the store cannot answer is logged
 and leaves the row to the next caller, so a request that joins a recorded row never fails on the
 recovery.
 
@@ -46,7 +46,7 @@ _RECOVERY = timedelta(seconds=ENQUEUE_RECOVERY_SECONDS)
 def retry_claimable(operation: Operation) -> bool:
     """Whether `claim_dispatch_retry` can win `operation` as the store read it: a `pending` row
     with no recorded dispatch whose `updated_at` is more than `ENQUEUE_RECOVERY_SECONDS` before
-    the instant the store read it (`Operation.read_at`), the store's own claim rule on the same
+    the instant the store read it (`Operation.read_at`), the store's claim rule on the same
     clock. A younger row costs its caller no claim statement."""
     return (
         operation.state == "pending"

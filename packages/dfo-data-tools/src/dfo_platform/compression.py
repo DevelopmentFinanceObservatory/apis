@@ -1,15 +1,15 @@
 """Gzip buffered JSON and CSV responses for clients that accept gzip.
 
 A response is eligible when its whole body arrives in one ASGI message, its media type is
-JSON or CSV, it carries no `Content-Encoding`, and its body is at least `MINIMUM_SIZE` bytes.
-Whatever the client accepts, an eligible response leaves with one `Vary` line holding every
+JSON or CSV, it has no `Content-Encoding`, and its body is at least `MINIMUM_SIZE` bytes.
+Whatever the client accepts, an eligible response leaves with one `Vary` line listing every
 value the route set plus `Accept-Encoding`, so an outer layer that rewrites `Vary` from its
 first line keeps them all.
 
-A gzip body carries the route's strong `ETag` as a weak validator (`W/` prefix), because a
+A gzip body includes the route's strong `ETag` as a weak validator (`W/` prefix), because a
 strong one identifies the identity bytes alone (RFC 9110 section 8.8.3.3). The identity body
-keeps the strong form. A 304 carries the weak form when the request's `If-None-Match` named
-it, so a client holding the gzip body sees one validator on 200 and 304.
+keeps the strong form. A 304 includes the weak form when the request's `If-None-Match` named
+it, so a client with the gzip body sees one validator on 200 and 304.
 
 A streamed response (`more_body` set on its first body message) passes through untouched,
 so each chunk reaches the client as the route produces it. The response start of a JSON or
@@ -116,8 +116,8 @@ class EncodedJSON:
     it: identity bytes, their strong ETag, and the gzip bytes where the client accepts gzip and
     gzip saves bytes.
 
-    `encode_json` does the CPU work and holds no request, so a route can run it on a worker
-    thread and keep the event loop free; `respond` then answers on the loop with the headers
+    `encode_json` does the CPU work and has no request, so a route can run it on a worker
+    thread and keep the event loop free. `respond` then answers on the loop with the headers
     `BufferedGzipMiddleware` would set."""
 
     identity: bytes
@@ -173,7 +173,7 @@ class BufferedGzipMiddleware:
         held_start: Message | None = None
 
         async def send_encoded(message: Message) -> None:
-            # Hold a candidate's response start until the first body message shows whether
+            # Have a candidate's response start until the first body message shows whether
             # the response is buffered, since encoding rewrites the start's headers.
             nonlocal held_start
             if message["type"] == "http.response.start":

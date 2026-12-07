@@ -3,16 +3,15 @@
 A text is a sequence of word and separator tokens with their offsets in the text.
 Whitespace is no token. A word is a run of letters and digits, joined across single
 inner hyphens and apostrophes ("non-concessional", "d'Ivoire") and across a decimal point
-between two digits ("2.15"). Every other visible character is a separator token of its
-own: "HIV/AIDS" is the word "HIV", the separator "/" and the word "AIDS", and "$2.15" is
+between two digits ("2.15"). Every other visible character is itself a separator token: "HIV/AIDS" is the word "HIV", the separator "/" and the word "AIDS", and "$2.15" is
 the separator "$" and the word "2.15". A token's text writes a typographic apostrophe as a straight
 one (U+2019 as U+0027), so the two spellings of "d'Ivoire" are one word.
 
 A label matches a query span when their words are equal, casefolded, and each gap
 between two words agrees. A gap is the separators between two words. A query gap with
 no separator matches any label gap, so "population policy programme" reads the label
-"population policy, programme". A query gap holding separators matches only the label
-gap holding the same ones, so "health. Education" never reads the label "health
+"population policy, programme". A query gap containing separators matches only the label
+gap with the same ones, so "health. Education" never reads the label "health
 education". Separators before a label's first word and after its last match nothing.
 """
 
@@ -59,7 +58,7 @@ def word_tokens(text: str) -> tuple[Token, ...]:
 
 
 def singular(span: Sequence[Token]) -> tuple[Token, ...] | None:
-    """`span` less one trailing "s" on its last token, the one plural allowance the
+    """`span` less one trailing "s" on its last token, the one plural limit the
     matcher makes, or `None` when that token is a lone character or ends otherwise."""
     if not span:
         return None
@@ -75,14 +74,14 @@ def singular(span: Sequence[Token]) -> tuple[Token, ...] | None:
 @dataclass(frozen=True, slots=True)
 class _Key:
     """A token sequence's casefolded words and the separator texts of each gap between
-    two of them; edge separators are dropped."""
+    two of them. Edge separators are dropped."""
 
     words: tuple[str, ...]
     gaps: tuple[tuple[str, ...], ...]
 
 
 def _key(tokens: Sequence[Token]) -> _Key | None:
-    """The key of `tokens`, or `None` when they hold no word."""
+    """The key of `tokens`, or `None` when they have no word."""
     words: list[str] = []
     gaps: list[tuple[str, ...]] = []
     pending: list[str] = []
@@ -121,7 +120,7 @@ def text_matches(label: str, tokens: Sequence[Token]) -> bool:
 
 
 class TokenLookup[T]:
-    """Items found by the texts they carry, matched against query token sequences.
+    """Items found by the texts they include, matched against query token sequences.
 
     `entries` pairs each text with its item. `get` returns every item one of whose texts
     matches the query span, once each, in the order of their first matching entry.

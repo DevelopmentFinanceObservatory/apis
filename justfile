@@ -216,6 +216,36 @@ _spec-kit-dir:
         echo "{{justfile_directory()}}/../dfo-spec-kit"
     fi
 
+# Fail when DIR is a git checkout whose HEAD is not the dfo-spec-kit commit
+# pyproject.toml pins, the commit CI checks the identity vectors out at. A
+# directory that is not a git checkout passes, since it has no commit to
+# compare. DFO_SPEC_KIT_ALLOW_UNPINNED=1 skips the check, for a spec-kit
+# developer testing another commit on purpose. `check` and `count-vectors`
+# call this. `test` and `test-all` do not, so a targeted run against a
+# spec-kit branch stays usable.
+[private]
+_spec-kit-pin-check DIR:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    dir="{{DIR}}"
+    if [ "${DFO_SPEC_KIT_ALLOW_UNPINNED:-}" = "1" ] || [ ! -e "$dir/.git" ]; then
+        exit 0
+    fi
+    pin=$(sed -nE 's/^dfo-spec-kit = .*rev = "([0-9a-f]+)".*/\1/p' "{{justfile_directory()}}/pyproject.toml")
+    if [ -z "$pin" ]; then
+        echo "ERROR: could not read the dfo-spec-kit rev from pyproject.toml." >&2
+        exit 1
+    fi
+    head=$(git -C "$dir" rev-parse HEAD)
+    if [ "$head" != "$pin" ]; then
+        echo "ERROR: the dfo-spec-kit checkout at $dir is at $head," >&2
+        echo "but pyproject.toml pins $pin, the commit CI tests against." >&2
+        echo "Check out the pinned commit:" >&2
+        echo "  git -C $dir fetch origin && git -C $dir checkout $pin" >&2
+        echo "or set DFO_SPEC_KIT_ALLOW_UNPINNED=1 to test against $head on purpose." >&2
+        exit 1
+    fi
+
 # Run the tests affected by changes since the last run (offline, against
 # recorded fixtures). Extra args go to pytest and run exactly what they name.
 # Exports DFO_SPEC_KIT_DIR when a dfo-spec-kit checkout resolves (env var, or
@@ -289,6 +319,7 @@ count-vectors:
         echo "ERROR: no dfo-spec-kit checkout found; set DFO_SPEC_KIT_DIR." >&2
         exit 1
     fi
+    just _spec-kit-pin-check "$dir"
     DFO_SPEC_KIT_DIR="$dir" uv run {{SYNC_ARGS}} python -m tests.assembler.count_vectors
 
 # Run the whole suite in parallel without testmon's selection.
@@ -336,11 +367,33 @@ format:
 typecheck:
     uv run {{SYNC_ARGS}} ty check
 
-# Everything CI runs, in CI's order: lint, typecheck, then the full test
-# suite. Requires a dfo-spec-kit checkout (env var, or the sibling
-# ../dfo-spec-kit) and fails immediately if none resolves, so the identity
-# vector suite always runs, matching CI's DFO_SPEC_KIT_REQUIRED=1. Green here
-# means green there.
+# Builds the dfo-data-tools member at HEAD into fresh environments, as an
+# external consumer installs it, and checks which modules it carries
+# (scripts/smoke_package_install.sh, which ci.yml's package-install job runs).
+#
+# Smoke-check the standalone dfo-data-tools install
+smoke:
+    scripts/smoke_package_install.sh
+
+# Runs actionlint and zizmor at the versions ci.yml's workflow-lint job pins,
+# over .github. Needs Docker and uv. zizmor fails on low severity and above, and
+# informational template-expansion notes pass.
+#
+# Lint the GitHub workflows
+workflow-lint:
+    docker run --rm --volume "$PWD:/repo" --workdir /repo rhysd/actionlint:1.7.12@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667 -color
+    uvx zizmor==1.33.1 --offline --min-severity low .github
+
+# The checks ci.yml runs as parallel jobs, one after another: lint,
+# typecheck, workflow-lint, the full test suite, then the standalone
+# dfo-data-tools install. Requires a dfo-spec-kit checkout (env var, or the
+# sibling ../dfo-spec-kit) at the commit pyproject.toml pins, and fails
+# immediately if none resolves, so the identity vector suite always runs,
+# matching CI's DFO_SPEC_KIT_REQUIRED=1. CI also builds and runs the image
+# and checks the datasets and graph extras install alone, which `just check`
+# skips.
+#
+# Run the CI checks one after another
 check:
     #!/usr/bin/env bash
     set -euo pipefail
@@ -358,12 +411,15 @@ check:
         echo "resolves relative to the worktree's own directory, not the main checkout's." >&2
         exit 1
     fi
+    just _spec-kit-pin-check "$dir"
     just lint
     just typecheck
+    just workflow-lint
     # -n auto lives here rather than in [tool.pytest.ini_options] addopts so
     # it never applies to a targeted `just test`, where it would interleave
     # output and break pdb.
     DFO_SPEC_KIT_DIR="$dir" DFO_SPEC_KIT_REQUIRED=1 uv run {{SYNC_ARGS}} pytest -q -n auto
+    just smoke
 
 # ── Migrations ────────────────────────────────────────
 

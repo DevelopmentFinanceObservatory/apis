@@ -8,7 +8,7 @@ from __future__ import annotations
 import dataclasses
 import secrets
 import threading
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Generator, Mapping
 from contextlib import AbstractContextManager, contextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -83,7 +83,7 @@ class FakeFrameStore:
 
 
 class FakeRevisionStore:
-    """Dict-backed `RevisionStore` fake. Holding an id grants read, as in the live store, and
+    """Dict-backed `RevisionStore` fake. With an id grants read, as in the live store, and
     each draft keeps the write-token digest its create stored.
 
     An unknown component or composition id raises `DraftNotFound`. `begin_write`
@@ -100,9 +100,9 @@ class FakeRevisionStore:
         self._clock = clock
         self._revisions: dict[str, list[RevisionRecord]] = {}
         self._compositions: dict[str, list[CompositionAppend]] = {}
-        # Composition membership is set once, at a component's own creation,
+        # Composition membership is set once, at a component's creation,
         # and stays fixed after that. This is a plain id map, independent of
-        # `_compositions`, which carries no `component_id` of its own.
+        # `_compositions`, which has no `component_id` field.
         self._component_compositions: dict[str, str] = {}
         self._write_token_digests: dict[tuple[WriteSubjectKind, str], bytes | None] = {}
         self._create_request_digests: dict[str, bytes | None] = {}
@@ -207,7 +207,7 @@ class FakeRevisionStore:
         write_token_sha256: bytes | None,
         composition_write_token_sha256: bytes | None,
         create_request_sha256: bytes | None,
-    ) -> Iterator[_WriteContextImpl]:
+    ) -> Generator[_WriteContextImpl]:
         # Lock order is composition then component.
         if (
             composition_id is not None

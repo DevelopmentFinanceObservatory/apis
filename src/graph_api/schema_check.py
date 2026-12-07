@@ -1,27 +1,27 @@
 """Check candidate StatisticalVariable definitions against the deployment's schema.
 
-`SchemaLookup` holds the schema document's nodes as the check reads them and the build's
+`SchemaLookup` has the schema document's nodes as the check reads them and the build's
 record of them (`graph_api.schema_document.Schema`), built once per document. `plan_reads`
 decides, before any read, how many rows from the first the check takes and which ids outside
 the document they read: it adds rows while their distinct ids stay within
 `CHECK_MAX_READ_IDS`, and always takes the first. `check_rows` answers each node a row names
 from the document and reads every other named id once, in one `node_arcs_many` call, for its
 `typeOf` and `name`, with no probe budget. It reads no ancestry. The served reader,
-`origin_catalogue.graph.OriginGraphClient`, answers an id the origin catalogue's arc tables hold
-from those tables, a node they hold with no arc as absent, and reads every other id from the
+`origin_catalogue.graph.OriginGraphClient`, answers an id the origin catalogue's arc tables have
+from those tables, a node with zero arcs in those tables as absent, and reads every other id from the
 graph. There an id a batch answers empty is read again alone, so `None` is the graph's answer
 for that id read alone. A node with neither a type nor a name reads as absent, and a node with a
 name and no `typeOf` is untyped. A read error propagates, so no node is reported absent because
 a read failed.
 
 The ids read are the shape fields, constraint properties, observation properties and
-constraint values the document does not hold, less the cells no read can decide and the values
-under a document node that is no Property. A constraint value whose property is not a held
-Property gets no finding of its own, because the property's finding marks the cell, so a value
-under a property outside dcid syntax or outside the served origins is not read. One row names
+constraint values the document does not have, less the cells no read can decide and the values
+under a document node that is no Property. The property's finding also marks its constraint values when that property is absent or
+is not a Property. Skip reads for values whose property lies outside dcid syntax
+or the served origins. One row names
 at most `CHECK_MAX_ROW_NAMED_IDS` (41) such ids, fewer than `CHECK_MAX_READ_IDS`, so the first
 row always fits. A row's findings depend only on the row, the document, the build's record and
-the answers to the row's own ids, which are the same whichever rows share the read, so each
+the answers to the row's ids, which are the same whichever rows share the read, so each
 row gets the findings it gets checked alone.
 
 A check reads at most `CHECK_MAX_READ_IDS` (200) ids, each once, in one `node_arcs_many` call.
@@ -32,7 +32,7 @@ k ids therefore sends at most k + ceil(k / 50) POSTs with one backend, 204 for 2
 more with two, 205. A front-door refusal splits a POST of several ids into two halves, so a
 chunk of j ids costs at most 2j - 1 POSTs, and a check of k ids at most 3k - ceil(k / 50), 596
 for 200 ids, on either kind of deployment. A continuation page adds one POST. Each POST is tried
-up to 3 times on a 5xx answer or a transport error. Every read carries the check's deadline,
+up to 3 times on a 5xx answer or a transport error. Every read includes the check's deadline,
 `GRAPH_SCHEMA_CHECK_TIMEOUT_SECONDS` (30 s) from the request's start.
 
 No read can decide three kinds of cell, so each gets its finding with no read: a string outside
@@ -49,39 +49,39 @@ with no finding and the widest `rows_checked`. One row yields at most 79 finding
 taken whatever its size.
 
 Every row gets existence and kind checks. A row with no measured property gets `value_missing`.
-A population type must be typed `Class`, or be a UN System series: a UN-origin id the request's
-catalogue holds as the `populationType` of its UN variables (`Catalogue.un_series_members`) or
-names as a series the registry excludes (`Catalogue.un_excluded_series_name`). Every UN System
-StatVar names such a series as its population type, a node typed by its agency's series class
-(`undata/eclac/SERIES-INSUF_PENSION`, typed `undata/eclac/SERIES`) and no `Class`. Any other
+A population type must be a `Class` or a UN System SDMX `SERIES` node. The request's
+catalogue lists the UN node as a `populationType` (`Catalogue.un_series_members`) or an excluded
+node (`Catalogue.un_excluded_series_name`). Every UN System `StatVar` uses such a node as its
+population type. Its type is the agency's SDMX `SERIES` class, for example `undata/eclac/SERIES`
+for `undata/eclac/SERIES-INSUF_PENSION`. Any other
 population type gets `not_a_class`, a UN code-list member such as `undata/AGE-Y65T79` included.
 A constraint value, `stat_type`, `measurement_qualifier` and `measurement_denominator` must each
 name a resolved node, by `code_index.constraint_values.constraint_value_fault`, the test the
 code index export refuses a release on for a constraint value. Range and domain rules apply
-only to a property the document holds with `declared_by == "dfo"`, and both walk `subClassOf`
+only to a property the document has with `declared_by == "dfo"`, and both walk `subClassOf`
 chains over the document's nodes alone (`SchemaLookup.ancestry`).
 
 The range rule judges a constraint value, a resolved node, under a property with
 `rangeIncludes`. The value's types are its document node's `types`, or for a value the check
 read the types the read answered. A type is unknown when the graph answers a `typeOf` target it
 cannot resolve (the build's `unresolved_types` for a document node), when `_Unread.fault` names
-it, or when it is an id of the UN origin whether the document holds it or not, since the build
+it, or when it is an id of the UN origin whether the document has it or not, since the build
 lists base ranges' descendants on the mixer alone. The value is in range when a type the document
-holds has an ancestry that meets a `rangeIncludes` class, whatever its other types. It gets
+lists has an ancestry that meets a `rangeIncludes` class, whatever its other types. It gets
 `value_outside_range` when no type is in range, no type is unknown, every `rangeIncludes`
-class is in the build's `closed_ranges`, and the property holds no `rangeIncludes` target the
-graph cannot resolve (the build's `unresolved_ranges`): the document holds a closed range's
+class is in the build's `closed_ranges`, and the property has no `rangeIncludes` target the
+graph cannot resolve (the build's `unresolved_ranges`): the document has a closed range's
 whole descendant tree, so a type outside the document is no descendant of it. Otherwise it gets
 the warning `range_not_judged`. A property whose only `rangeIncludes` target is unresolved is
 ranged, so its values get `range_not_judged`.
 
 The domain rule judges the measured property and each constraint property against the row's
 population type. A property is outside its domain when the population type is a document node
-whose ancestry meets no `domainIncludes` class and is complete: no node on it carries a
+whose ancestry meets no `domainIncludes` class and is complete: no node on it includes a
 `subClassOf` target the graph cannot resolve (the build's `unresolved_parents`), and every
 parent it reaches is a document node or one the build read as absent. A population type outside
-the document, or one whose ancestry is incomplete, gets no domain finding, nor does a property
-holding a `domainIncludes` target the graph cannot resolve (the build's `unresolved_domains`),
+the document, or one whose ancestry is incomplete, does not get any domain finding, nor does a property
+with a `domainIncludes` target the graph cannot resolve (the build's `unresolved_domains`),
 and the rule is
 skipped when the row names no population type. A property with no `rangeIncludes` or no
 `domainIncludes` admits anything. A row's `dcid` outside dcid syntax gets `not_a_node`. A row
@@ -149,7 +149,7 @@ class _Node:
 class SchemaLookup:
     """The schema document's nodes as the check reads them, the ids the build read that the
     graph answered with no node and no unresolved target (`absent`), and the range classes
-    whose whole descendant tree the document holds (`closed_ranges`)."""
+    whose whole descendant tree the document has (`closed_ranges`)."""
 
     nodes: Mapping[str, _Node]
     absent: frozenset[str]
@@ -169,9 +169,9 @@ class SchemaLookup:
     ) -> SchemaLookup:
         """The lookup of `document` with the build's record (`graph_api.schema_document.Schema`):
         its nodes in `unresolved_types`, `unresolved_parents`, `unresolved_ranges` or
-        `unresolved_domains` held a `typeOf`, `subClassOf`, `rangeIncludes` or `domainIncludes`
+        `unresolved_domains` had a `typeOf`, `subClassOf`, `rangeIncludes` or `domainIncludes`
         target the graph cannot resolve, the graph answered the ids in `absent` with nothing,
-        and the document holds the whole descendant tree of each class in `closed_ranges`."""
+        and the document has the whole descendant tree of each class in `closed_ranges`."""
         nodes = {
             node.ref: _Node(
                 types=frozenset(node.types),
@@ -194,7 +194,7 @@ class SchemaLookup:
 
     def ancestry(self, dcid: str) -> tuple[set[str], bool]:
         """`dcid`, a document node, and every `subClassOf` ancestor of it among the document's
-        nodes, and whether that is every ancestor: no node reached carries an unresolved
+        nodes, and whether that is every ancestor: no node reached includes an unresolved
         parent, and every parent reached is a document node or in `absent`."""
         seen: set[str] = set()
         complete = True
@@ -342,7 +342,7 @@ def check_rows(
     generation: str | None,
     deadline: float,
 ) -> CheckedRows:
-    """Find the faults in candidate StatVar definitions, from the first row, stopping before
+    """Find the faults in candidate `StatVar` definitions, from the first row, stopping before
     the row whose findings would take the total past `CHECK_MAX_FINDINGS`, or the encoded
     response past `CHECK_MAX_BODY_BYTES`. The first row is always taken.
 
@@ -350,13 +350,12 @@ def check_rows(
         rows: the rows `plan_reads` took.
         reads: the ids `plan_reads` planned for `rows`.
         lookup: the schema document's lookup, which answers most ids with no read.
-        reader: the graph reads for nodes the document does not hold, called only when
+        reader: the graph reads for nodes the document does not have, called only when
             `reads` names an id.
-        code_index: the code index whose StatVar rows the rows' dcids are compared with.
-        catalogue: the request's origin catalogue, whose UN tables name the UN System series
-            a population type may be.
+        code_index: the code index whose `StatVar` rows the rows' dcids are compared with.
+        catalogue: the request's origin catalogue, whose UN tables contain population-type IDs of UN variables.
         un_served: whether the deployment serves the UN origin, as `plan_reads` was told.
-        generation: the generation the response carries, which counts toward its size.
+        generation: the generation the response includes, which counts towards its size.
         deadline: the absolute monotonic deadline passed to every read.
 
     Returns:
@@ -364,7 +363,7 @@ def check_rows(
         Within a row: `dcid`; the shape fields in the order `population_type`,
         `measured_property`, `stat_type`, `measurement_qualifier`, `measurement_denominator`;
         the constraint properties sorted, each property's finding before its value's; the
-        observation properties in row order; then `definition_differs` findings in the same
+        observation properties in row order. Then `definition_differs` findings in the same
         field order.
 
     Raises:
@@ -392,7 +391,7 @@ def check_rows(
 
 
 def _envelope_bytes(generation: str | None) -> int:
-    """The encoded response carrying `generation` and no finding, at its widest
+    """The encoded response with `generation` and no finding, at its widest
     `rows_checked`."""
     envelope = SchemaCheckResponse(generation=generation, rows_checked=CHECK_MAX_ROWS, findings=[])
     return len(envelope.model_dump_json().encode())
@@ -414,8 +413,8 @@ def _read_value(prop: str, value: ConstraintValue, unread: _Unread) -> str | Non
 
 
 def _is_un_series(dcid: str, catalogue: Catalogue) -> bool:
-    """Whether `dcid` is a UN System series, which UN variables name as their population type:
-    one the catalogue's UN tables hold members of, or one the registry excludes."""
+    """Whether `dcid` is a UN System population type with members in the UN tables or
+    an entry excluded by the registry."""
     return is_un_dcid(dcid) and (
         bool(catalogue.un_series_members(dcid))
         or catalogue.un_excluded_series_name(dcid) is not None
@@ -428,7 +427,7 @@ def _is_property(node: _Node | None) -> bool:
 
 def _ranged(node: _Node | None) -> bool:
     """Whether the range rule judges values under `node`: a DFO-declared Property whose
-    `rangeIncludes` holds a resolved class or a target the graph cannot resolve."""
+    `rangeIncludes` has a resolved class or a target the graph cannot resolve."""
     return (
         node is not None
         and node.dfo
@@ -438,11 +437,11 @@ def _ranged(node: _Node | None) -> bool:
 
 
 def _range_fault(value: _Node, prop: _Node, unread: _Unread) -> FindingCode | None:
-    """`None` when a type of `value` the document holds has an ancestry that meets `prop`'s
+    """`None` when a type of `value` the document has has an ancestry that meets `prop`'s
     range; `value_outside_range` when no type does, no type is unknown, every range class is
-    closed and none is unresolved; `range_not_judged` otherwise. A type is unknown when it is
-    an id of the UN origin, held by the document or not, since the build's descendant listings
-    of base ranges do not reach the UN origin; or when it is outside the document and
+    closed and none is unresolved. `range_not_judged` otherwise. A type is unknown when it is
+    an id of the UN origin, whether or not the document includes it, since the build's descendant listings
+    of base ranges do not reach the UN origin, or when it is outside the document and
     `_Unread.fault` names it."""
     lookup = unread.lookup
     unknown = value.unresolved_type
@@ -532,7 +531,7 @@ def _check_row(
             population = reached if complete else None
 
     def check_property(field: FindingField, prop: str, *, cell: bool) -> bool:
-        """Find the property's faults and return whether it is a held Property. `cell` is true
+        """Find the property's faults and return whether it is a stored Property. `cell` is true
         when `prop` is a constraint property, which the finding then names as its subject."""
 
         def find_property(code: FindingCode) -> None:
@@ -606,7 +605,7 @@ def _check_row(
 
 
 def _differences(index: int, row: SchemaCheckRow, served: StatVarRow) -> list[SchemaFinding]:
-    """One `definition_differs` warning per cell where the row departs from `served`, carrying
+    """One `definition_differs` warning per cell where the row departs from `served`, including
     what the row sent and what the code index serves."""
     differs = [
         _finding(index, field, sent, "definition_differs", served=getattr(served, field))

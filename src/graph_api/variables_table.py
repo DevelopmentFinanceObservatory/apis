@@ -1,13 +1,13 @@
-"""The Parquet body of `GET /api/graph/variables/table`: every StatVar Search serves,
-one row per StatVar in dcid order, the rows `GET /api/graph/variables` pages.
+"""The Parquet body of `GET /api/graph/variables/table`: every `StatVar` Search serves,
+one row per `StatVar` in dcid order, the rows `GET /api/graph/variables` pages.
 
 Columns, in order (`TABLE_SCHEMA`):
 
-- `stat_var`: the StatVar's dcid.
+- `stat_var`: the `StatVar`'s dcid.
 - `name`: its label, null where `GET /api/graph/variables` answers a null `label`.
 - `origins`, `datasets`, `sources`: the item's lists of the same names, in the same order.
 
-The schema's key-value metadata holds:
+The schema's key-value metadata includes:
 
 - `built_from`: a JSON object naming the build of each table the rows read, by
   `VariablesBuiltFrom`: `origin_catalogue`, `coverage_index` and `code_index` as
@@ -16,21 +16,21 @@ The schema's key-value metadata holds:
 - `gaps`: a JSON array of the unfiltered list's gap codes, those `GET /api/graph/variables`
   answers with no filter.
 - `origins_served`: a JSON array of the origin groups the deployment serves, in the order
-  `dfo`, `data_commons`, `un`. With the UN origin off it holds no `un`, and a client filtering
+  `dfo`, `data_commons`, `un`. With the UN origin off it has no `un`, and a client filtering
   the table to `un` answers as `origin=un` does, with no rows, incomplete, and the gap
   `origin_not_served`.
 - `sources_held` and `datasets_held`: JSON arrays, sorted, of every source dcid and Dataset ref
-  the JSON route's `source=` and `dataset=` filters accept. A source-index entry holding some
+  the JSON route's `source=` and `dataset=` filters accept. A source-index entry with some
   members of a declared code index dataset and not all is no Dataset ref and is absent. The
-  route refuses any other ref, so a client refuses it too. A held ref that no row names is
+  route refuses any other ref, so a client refuses it too. A known ref absent from all rows is
   a filter with no rows.
-- `complete`: `true`, since the table holds the whole unfiltered list.
+- `complete`: `true`, since the table has the whole unfiltered list.
 
 Every writer option is pinned, so one pyarrow version writes identical bytes for identical rows
 in every process, and the body's sha256 names it on every instance of one image. Columns are
 dictionary-encoded and snappy-compressed, since the TypeScript client reads Parquet with
 hyparquet, which decodes snappy but not zstd. On the dfo-dev build of 207,678 rows the snappy file is 5.1 MB
-and gzip takes it to 3.5 MB. An uncompressed file gzips to about 2.8 MB but holds about 40 MB
+and gzip takes it to 3.5 MB. An uncompressed file gzips to about 2.8 MB but expands to about 40 MB
 in memory per build.
 """
 
@@ -63,7 +63,7 @@ TABLE_SCHEMA: Final = pa.schema(
     ]
 )
 
-# One row group holds the whole table, so a reader decodes it in one pass and a table of up to
+# One row group has the whole table, so a reader decodes it in one pass and a table of up to
 # a million rows keeps one layout.
 _ROW_GROUP_ROWS: Final = 1 << 20
 _PAGE_BYTES: Final = 1 << 20

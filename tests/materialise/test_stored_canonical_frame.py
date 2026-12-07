@@ -29,6 +29,15 @@ from ._canonical_frame import frame_of_document, stored_canonical_frame_959f8bc
 _DATA, _FRAME_SHA256, _DOCUMENT = stored_canonical_frame_959f8bc()
 
 
+def _as_this_pyarrow_writes(data: bytes) -> bytes:
+    """`data` with the writer the Parquet footer names (`created_by`) as this pyarrow's. The
+    footer names the pyarrow version that wrote the file, so a writer upgrade changes those
+    bytes alone; a writer version of another length changes the footer's length and fails."""
+    stored = pq.read_metadata(pa.BufferReader(data)).created_by.encode()
+    current = f"parquet-cpp-arrow version {pa.__version__}".encode()
+    return data.replace(stored, current)
+
+
 def test_the_fixture_holds_the_959f8bc_unit_layout_and_every_unit_kind():
     """The stored `request` struct has no `recipe`, and the rows hold a ref, converted
     requests, composed units and an empty unit."""
@@ -66,11 +75,12 @@ def test_the_frame_readers_give_the_frame_its_release_stored(read):
 )
 def test_a_frame_without_recipes_is_written_as_its_release_stored_it(frame):
     """A frame whose units carry no conversion recipe, read back or built from the same rows,
-    is written in the layout 959f8bc stored, so either release stores the same object."""
+    is written in the layout 959f8bc stored, so either release stores the same object under
+    one pyarrow version."""
     sink = io.BytesIO()
     write_canonical_frame((frame(),), sink=sink)
 
-    assert sink.getvalue() == _DATA
+    assert sink.getvalue() == _as_this_pyarrow_writes(_DATA)
     assert frame_sha256(read_canonical_frame(sink.getvalue())) == _FRAME_SHA256
 
 

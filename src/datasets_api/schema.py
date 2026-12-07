@@ -388,7 +388,7 @@ def build_schema_document() -> dict[str, object]:
     """Returns each contract schema and the capabilities URL.
 
     A request schema is built in validation mode, where a defaulted field is optional. A
-    response schema is built in serialization mode, which describes the body the server emits:
+    response schema is built in serialisation mode, which describes the body the server emits:
     every field is required except one declared `exclude_if=is_none`, which the doors leave out
     of a body when it is `None`. Problem details stays in validation mode, since its
     optional members are left out of a body when `None`.

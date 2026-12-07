@@ -60,7 +60,7 @@ class RawTextInput(StrictModel):
     @field_validator("query")
     @classmethod
     def _encodes(cls, query: str) -> str:
-        """A query holding a lone surrogate does not encode as UTF-8, so it is refused here,
+        """A query containing a lone surrogate does not encode as UTF-8, so it is refused here,
         as pydantic refuses one in every length-bounded text field, and the text the engine
         sends to a model, stores and echoes encodes."""
         try:
@@ -74,8 +74,8 @@ class RawTextInput(StrictModel):
 # importing search.models does not require the optional engine package. A parity
 # test checks these static values against config.py.
 _PARSED_MAX_PARTS = 6
-# The parts a request holds when every part names a `source_code`, and the entries a
-# dataset_resubmit holds when it has no candidates entry and no parsed entry lacks one.
+# The parts allowed when every part names a `source_code`, and the entries allowed in a
+# dataset resubmission when it has no candidates entry and every parsed entry names one.
 _PARSED_MAX_CODE_PARTS = 32
 _PARSED_MAX_PART_ENTITIES = 16
 _PARSED_MAX_VARIABLE_TEXT_CHARS = 200
@@ -88,21 +88,21 @@ _PARSED_MAX_SOURCE_MENTION_CHARS = 120
 _PARSED_MAX_PART_SOURCES = 8
 _PARSED_MAX_SOURCE_CODE_CHARS = 64
 _PARSED_MAX_RAW_QUERY_CHARS = 2000
-# At least extract's MAX_OPERATIONS, the most one query can carry, so every part
+# At least extract's MAX_OPERATIONS, the most one query can include, so every part
 # the engine echoes posts back unrefused. A test pins the relation.
 _PARSED_MAX_PART_OPERATIONS = 8
-# One declared default per identity slot (BaseIdentity.slots holds at most 64), two flow
-# roles and the place scope: the most assumptions one part carries.
+# One declared default per identity slot (BaseIdentity.slots has at most 64), two flow
+# roles and the place scope: the most assumptions one part includes.
 _RESUBMIT_MAX_ASSUMPTIONS = 67
-# Four scope axes, each with one explicit entry and the carried entries of earlier parts:
+# Four scope axes, each with one explicit entry and the included entries of earlier parts:
 # a bound well past the four entries one part applies.
 _RESUBMIT_MAX_SCOPE_ENTRIES = 16
 # The member provenances of every component table of the declared composites, the most a
-# part's excluded_sources holds (`scope.composite.composite_exclusions`). A test pins the
+# part's `excluded_sources` lists (`scope.composite.composite_exclusions`). A test pins the
 # relation.
 _MAX_EXCLUDED_SOURCES = 32
-# The choices a conversation carries: one per axis, and on the sector axis one per concept
-# asked for, the same bound a resubmitted part's scope entries hold.
+# The choices a conversation includes: one per axis, and on the sector axis one per concept
+# asked for, the same bound on scope entries in a resubmitted part.
 _PARSED_MAX_CARRIED_ENTRIES = 16
 # A user's message, which can quote a pasted answer beside the question.
 _PARSED_MAX_USER_MESSAGE_CHARS = 4000
@@ -176,7 +176,7 @@ class Operation(StrictModel):
     def _phrase_is_one_line(cls, phrase: str) -> str:
         """A posted phrase reaches the bind prompt as one list line, so a newline, a
         Unicode line or paragraph separator, or another control character would let
-        caller text start a prompt line of its own, and a blank phrase renders as an
+        caller text start a new prompt line, and a blank phrase renders as an
         empty one. A no-break space passes."""
         if any(unicodedata.category(char) in _LINE_BREAKING_CATEGORIES for char in phrase):
             raise ValueError(
@@ -192,7 +192,7 @@ def asked_open_axes(
 ) -> frozenset[RoleAxis]:
     """The flow axes a part asks every member of: ``open_axes``, the roles its request
     leaves open, and each flow axis one of its ``operations`` runs over (origin or
-    destination). An operation over `place` asks no flow axis. Resolution leaves these axes
+    destination). An operation over `place` does not ask any flow axis. Resolution leaves these axes
     open, and the part states no open-role assumption on them."""
     return frozenset(open_axes) | {
         operation.over
@@ -442,7 +442,7 @@ class ParsedPart(StrictModel):
             "text, appended to `sources`"
         ),
     )
-    # A dataset dcid is a source; it shares the source text's length cap.
+    # A dataset dcid is a source. It shares the source text's length cap.
     provenance: str | None = Field(
         default=None,
         min_length=1,
@@ -515,7 +515,7 @@ class ParsedPart(StrictModel):
     @classmethod
     def _normalise_source_code(cls, code: object) -> object:
         """Strip and upper-case a posted code, so both spellings of one code key, echo and
-        resolve alike; a blank code is no code."""
+        resolve alike. A blank code is no code."""
         if not isinstance(code, str):
             return code
         return code.strip().upper() or None
@@ -523,8 +523,8 @@ class ParsedPart(StrictModel):
     @model_validator(mode="after")
     def _fold_deprecated_sources(self) -> ParsedPart:
         """Append `provenance` and `source_text` to `sources` as included mentions, each
-        unless `sources` already holds it, so a dump posted back folds to the same list.
-        The folded list holds at most `_PARSED_MAX_PART_SOURCES` mentions."""
+        unless `sources` already contains it, so a dump posted back folds to the same list.
+        The folded list has at most `_PARSED_MAX_PART_SOURCES` mentions."""
         for mention in self._deprecated_mentions().values():
             if mention not in self.sources:
                 self.sources.append(mention)
@@ -609,7 +609,7 @@ class ParsedInput(StrictModel):
     @field_validator("parts")
     @classmethod
     def _uncoded_parts_capped(cls, parts: list[ParsedPart]) -> list[ParsedPart]:
-        """Refuse more than `_PARSED_MAX_PARTS` parts unless every part names a series
+        """Refuse more than `_PARSED_MAX_PARTS` parts unless every part names a source
         code, which `max_length` caps at `_PARSED_MAX_CODE_PARTS`."""
         uncoded = next((i for i, part in enumerate(parts) if part.source_code is None), None)
         if len(parts) > _PARSED_MAX_PARTS and uncoded is not None:
@@ -701,11 +701,9 @@ class ResubmitIdentityPayload(StrictModel):
     )
 
 
-# ---------------------------------------------------------------------------
-# dataset_resubmit carries one ordered entry per response part through the shared
-# combiner. Every entry supplies variable_text for sentence composition; parsed
-# entries carry it inside ParsedPart.
-# ---------------------------------------------------------------------------
+# dataset_resubmit includes one ordered entry per response part through the shared
+# combiner. Every entry supplies variable_text for sentence composition. Parsed
+# entries include it inside ParsedPart.
 
 
 class WholeRequest(StrictModel):
@@ -739,7 +737,7 @@ MAX_PLACEHOLDER_WARNINGS = 32
 # offers none and its message stands.
 MAX_DIRECTION_READINGS = 6
 # An entity's identity within its part (`ParsedEntity.identity`), which a placeholder's
-# choice facts name; each must be one of its form's.
+# choice facts name. Each must be one of its form's.
 _EntityIdentity = Annotated[str, Field(min_length=1)]
 # The spec_ids an origin's equivalent sources answer: one per declared dataset publishing
 # its quantity, at most `MAX_EXCLUDED_DATASETS`, kept across two listings.
@@ -1207,7 +1205,7 @@ class ResubmitPlaceholderEntry(StrictModel):
 
     @model_validator(mode="after")
     def _check_choice_facts(self) -> ResubmitPlaceholderEntry:
-        """Each choice fact belongs to its own reason and names only `form`'s entities."""
+        """Each choice fact belongs to its reason and names only `form`'s entities."""
         if self.bound_roles and self.reason != "unit_not_resolved":
             raise ValueError("bound_roles is posted only for a unit_not_resolved part")
         if (self.direction_readings or self.untold_groups) and self.reason != "role_not_resolved":
@@ -1303,7 +1301,7 @@ class DatasetResubmitInput(StrictModel):
     def _uncoded_entries_capped(cls, entries: list[ResubmitEntry]) -> list[ResubmitEntry]:
         """Refuse more than `_PARSED_MAX_PARTS` entries when one is a candidates entry,
         which promotes up to `_RESUBMIT_MAX_CANDIDATES` identities, or a parsed entry whose
-        part names no series code. Identity entries promote at most one identity, and a
+        part names no source code. Identity entries promote at most one identity, and a
         placeholder calls no model: its form replays within a budget of `caps.max_parts`
         forms and `caps.max_entities` entities, past which it is restated as a stub. Both
         count as coded."""
@@ -1390,6 +1388,19 @@ class ResolveOptions(StrictModel):
             "part with no resolved spec (no_data, unsupported) carries the "
             "part-scoped skills_not_matchable warning, since it binds no graph nodes "
             "to match against."
+        ),
+    )
+    skip_cache: bool = Field(
+        default=False,
+        description=(
+            "when true (the default is false), the request neither reads nor writes the "
+            "answer caches: the response cache, its dataset_resubmit part memo, the LLM "
+            "memo and the extraction store, so it extracts, recalls and binds as a "
+            "first-time query does. The graph, SDMX, rate-table and options client caches "
+            "and the Studio router's verdict memo still serve it. Any vouched user: "
+            "caller (an API-key request to POST /api/search/resolve) may set it; "
+            "any other caller is refused request_invalid (400) with pointer "
+            "/response_options/skip_cache."
         ),
     )
 

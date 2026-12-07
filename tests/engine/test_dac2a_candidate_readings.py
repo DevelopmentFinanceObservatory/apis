@@ -752,7 +752,7 @@ def test_each_candidate_carries_its_own_withheld_reading_warning() -> None:
     grounded = {
         spec.spec_id: SimpleNamespace(
             decision=SimpleNamespace(
-                warning=_withheld_warning(spec.spec_id, Withheld(why="option_not_covered"))
+                warnings=(_withheld_warning(spec.spec_id, Withheld(why="option_not_covered")),)
             )
         )
         for spec in specs

@@ -1,6 +1,6 @@
 """Queries and reduces `StatVarRow` members by five-tuple and slot bindings.
 
-A `FamilyQuery` holds what one identity asks of the index: its five-tuple, its
+A `FamilyQuery` has what one identity asks of the index: its five-tuple, its
 slot bindings, the role keys it binds entities under, the dataset it names and the
 provenances it may answer from. `identity_family_query` reads it from an identity document and is
 the one reader of the named dataset. `index_family` matches all five scalar fields,
@@ -8,7 +8,7 @@ filters constraint properties, and keeps the rows `elect_dataset` elects: one ro
 (`statvar_members.elect_role_class`, the election graph enumeration runs) of the one
 dataset elected among those publishing the five-tuple. `antichain_minimal_rows` then
 applies the same antichain reduction used by graph enumeration. `listed_group` elects the
-graph walk's members of a family holding a listed row (`CodeIndex.listed_statvars`) from the
+graph walk's members of a family with a listed row (`CodeIndex.listed_statvars`) from the
 index alone."""
 
 from __future__ import annotations
@@ -51,7 +51,7 @@ if TYPE_CHECKING:
 # The facet axis that names an identity's dataset (`named_dataset`).
 _SOURCE_FACET = "provenance"
 
-# The type every exported row's StatVar carries.
+# The type every exported row's `StatVar` includes.
 _STATISTICAL_VARIABLE = "StatisticalVariable"
 
 # The role a row with no `observation_properties` declares.
@@ -60,10 +60,10 @@ _SUBJECT_ROLES = ("observationAbout",)
 # Per-index memos (`_per_index`) of `elected_pins` by `FamilyQuery` and of
 # `option_families`' rows and families by query less the slot and the slot. Each is a
 # `_LruMemo` keyed by a 32-byte digest (`family_query_digest`), so a key costs the same
-# whatever the query binds. The pins memo holds at most `_MEMO_SIZE` entries. The
-# slot-options memo holds at most `_SLOT_OPTIONS_REFS` references in all, counted as they
+# whatever the query binds. The pins memo has at most `_MEMO_SIZE` entries. The
+# slot-options memo has at most `_SLOT_OPTIONS_REFS` references in all, counted as they
 # are added: each entry's rows and bucket positions, and the rows of each family it elects.
-# On the dev release's code index one menu of `crsPurpose` over the largest five-tuple holds about
+# On the dev release's code index one menu of `crsPurpose` over the largest five-tuple has about
 # 50,000, so the bound keeps about 20 such menus, near 16 MiB, where the entry bound alone
 # kept 4,096 of them, about 0.8 MiB each.
 _elected_pins_cache: dict[int, _LruMemo[Mapping[str, str]]] = {}
@@ -72,12 +72,12 @@ _MEMO_SIZE = 4096
 _SLOT_OPTIONS_REFS = 1 << 20
 _memo_lock = threading.Lock()
 # Per-index memo of each five-tuple's role-class facts (`_five_tuple_facts`), at most one
-# entry per five-tuple the index carries, so it holds at most one copy of the index's rows.
-# A five-tuple it does not carry is never stored.
+# entry per five-tuple the index includes, so it has at most one copy of the index's rows.
+# A five-tuple it does not include is never stored.
 _five_tuple_facts_cache: dict[
     int, dict[Hashable, tuple[RoleClassFacts, Mapping[str, StatVarRow]]]
 ] = {}
-# Per-index memo of the roles each dataset declares in each family the index carries
+# Per-index memo of the roles each dataset declares in each family the index includes
 # (`_declared_roles`), at most one entry per family and dataset publishing it.
 _declared_roles_cache: dict[int, dict[Hashable, frozenset[tuple[str, ...]]]] = {}
 
@@ -142,14 +142,14 @@ class _FiveTupleRows:
 
 
 # Per-index cache of `_FiveTupleRows`, keyed by the `CodeIndex` instance's identity. A
-# weakref finalizer removes each entry before Python can reuse its id.
+# weakref finaliser removes each entry before Python can reuse its id.
 _five_tuple_rows_cache: dict[int, _FiveTupleRows] = {}
 
 
 class SourceNotInFamily(Exception):
-    """The bound source names a dataset that does not publish the query's five-tuple.
+    """The bound source identifies a dataset that does not publish the query's five-tuple.
 
-    `candidates` holds the provenances of the datasets that do, in serving order."""
+    `candidates` has the provenances of the datasets that do, in serving order."""
 
     def __init__(self, *, source: str, candidates: tuple[str, ...]) -> None:
         self.source = source
@@ -170,7 +170,7 @@ class ProvenanceScope(Protocol):
 
 @dataclass(frozen=True)
 class DatasetScope:
-    """A `ProvenanceScope` a `FamilyQuery` carries."""
+    """A `ProvenanceScope` a `FamilyQuery` includes."""
 
     allowed: frozenset[str]
     named: bool
@@ -205,13 +205,13 @@ class FamilyQuery:
 def named_dataset(index: CodeIndex, facets: Mapping[str, Mapping[str, object]]) -> str | None:
     """Returns the provenance of the dataset an identity's `facets` name, or `None`.
 
-    The provenance facet names a dataset when it binds one distinct ref, as a `value` or
-    as a `set` of one, that `index` holds rows of (`_held_datasets`). The spec kit hashes
+    The provenance facet identifies a dataset when it binds one distinct ref, as a `value` or
+    as a `set` of one, that `index` has rows of (`_held_datasets`). The spec kit hashes
     the two spellings to one `spec_id`, so both name the same dataset. A set of two or
     more distinct refs names no dataset: the family is then the one the unnamed election
     serves among those refs (`identity_family_query`, `eligible_datasets`). A ref only
     listed rows record (`CodeIndex.listed_statvars`), as IDS is, or one the index does not
-    hold at all, names no dataset either: the pin scopes the reads alone, and members
+    have at all, names no dataset either: the pin scopes the reads alone, and members
     resolve as for an identity that pins nothing. A member provenance's ref reads as its
     dataset's (`pinned_datasets`)."""
     refs = pinned_datasets(index, facets)
@@ -220,14 +220,14 @@ def named_dataset(index: CodeIndex, facets: Mapping[str, Mapping[str, object]]) 
 
 def pinned_datasets(index: CodeIndex, facets: Mapping[str, Mapping[str, object]]) -> frozenset[str]:
     """The datasets (`CodeIndex.dataset_of`) of the refs an identity's provenance facet binds
-    (`pinned_refs`). A pin of some of a dataset's members elects that dataset; the read's
+    (`pinned_refs`). A pin of some of a dataset's members elects that dataset. The read's
     scope admits only the members it names."""
     return frozenset(map(index.dataset_of, pinned_refs(facets)))
 
 
 def _held_datasets(index: CodeIndex) -> frozenset[str]:
     """Returns the provenances `index`'s rows (`CodeIndex.statvars`) record: the datasets
-    whose families it holds, declared (`CodeIndex.datasets`) or not."""
+    whose families it lists, declared (`CodeIndex.datasets`) or not."""
     return _five_tuple_rows(index).datasets
 
 
@@ -238,7 +238,7 @@ def identity_family_query(index: CodeIndex, identity: Mapping[str, object]) -> F
     expansion in `index` (`CodeIndex.expansion`), the role keys from the keys of `entities`,
     the open role keys from `open_roles`, and the dataset from
     `facets` (`named_dataset`). A provenance facet binding two or more refs scopes the
-    election to those of them `index` holds rows of (`_held_datasets`), as a named scope,
+    election to those of them `index` has rows of (`_held_datasets`), as a named scope,
     so the mint elects among the datasets a set pin names. A set naming none of them
     scopes nothing. The Datasets mint and Search both read an identity through this function, so they
     elect over the same inputs."""
@@ -299,13 +299,13 @@ def index_covers_slot_keys(
     index: CodeIndex, five_tuple: FiveTuple, slot_keys: AbstractSet[str]
 ) -> bool:
     """Returns whether `slot_keys` select a family of `five_tuple` (`CodeIndex.family_of`)
-    and hold every constraint property of one of its rows (`IndexFamily.covers`).
+    and have every constraint property of one of its rows (`IndexFamily.covers`).
 
     This is the key test `family_for_five_tuple` applies to each row, asked before any
     binding. `index_decides` asks it of a query, on the slot keys that decide its family.
     An identity that passes resolves from the index, and one whose values match no
     row resolves to nothing there. An identity that fails names a population the index rows
-    of its five-tuple do not describe, and the graph walk resolves it. Exported rows carry
+    of its five-tuple do not describe, and the graph walk resolves it. Exported rows include
     resolved denominators, so an unresolved-denominator five-tuple is never covered."""
     family = index.family_of(five_tuple, slot_keys)
     return family is not None and family.covers(slot_keys)
@@ -346,13 +346,13 @@ def query_family(index: CodeIndex, query: FamilyQuery) -> IndexFamily | None:
     an identity resolves its family here.
 
     A query naming a dataset takes the family of its five-tuple that dataset publishes when
-    that family carries every key the query binds and either has a row declaring only the
+    that family includes every key the query binds and either has a row declaring only the
     query's deciding keys (`_deciding_keys`, `IndexFamily.covers`), or no family of the
-    five-tuple has such a row and it carries every deciding key. The family then holds the
+    five-tuple has such a row and it includes every deciding key. The family then has the
     rows the query describes, whichever family the keys alone select, and a slot the query
-    leaves unbound that only another dataset's rows carry does not change it. `None`
+    leaves unbound that only another dataset's rows include does not change it. `None`
     otherwise: when the dataset publishes no family of the five-tuple, when the query binds
-    a property the family's rows do not carry, and when the keys describe rows of another
+    a property the family's rows do not include, and when the keys describe rows of another
     family and none of this one, as CRS slot keys do for a query naming DAC1. `publishers`
     then lists the datasets the keys select and the named one refuses, or, when the keys
     select no family, lists every dataset of the five-tuple and the query goes to the graph
@@ -388,7 +388,7 @@ def _family(
 
 def publishers(index: CodeIndex, query: FamilyQuery) -> tuple[str, ...]:
     """The datasets publishing `query`'s family (`query_family`), in serving order. When the
-    named dataset publishes no family holding the query's rows, the datasets of the family
+    named dataset publishes no family with the query's rows, the datasets of the family
     the slot keys select, so a named dataset outside it refuses (`_refuse_non_publisher`).
     Else every dataset publishing the five-tuple, for slot keys that select no family."""
     family = query_family(index, query)
@@ -402,7 +402,7 @@ def publishers(index: CodeIndex, query: FamilyQuery) -> tuple[str, ...]:
 def key_sets_cover[K](
     key_sets: Mapping[K, Iterable[AbstractSet[str]]], five_tuple: K, slot_keys: AbstractSet[str]
 ) -> bool:
-    """Returns whether `slot_keys` holds every key of at least one set under `five_tuple`.
+    """Returns whether `slot_keys` has every key of at least one set under `five_tuple`.
 
     `key_sets` maps each five-tuple to the constraint-property sets of its rows. This is the
     predicate behind `index_covers_slot_keys`. The code-index export applies it to rows it has
@@ -440,16 +440,16 @@ def dataset_declares_roles(
     there read with no role key bound, or a row it publishes there with the constraint map
     of one, its role twin, places every key (`statvar_members.role_class_covers`). With no
     key, a row places them when it declares the subject alone. `None` names the family's
-    rows no dataset publishes, which form a group of their own. False when the group holds
+    rows no dataset publishes, which form a separate group. False when the group has
     no row of `family`.
 
     The rows read with no key bound are those the shared election elects among the
     dataset's rows (`statvar_members.admitting_roles`), under the index's absent readings.
-    A role only rows outside that reading hold marks those series, not the dataset: DAC1's
+    A role found only in rows outside that reading marks those indicators, not the dataset: DAC1's
     provider totals stand beside two flows to the West Bank and Gaza Strip at other
     constraint values, so DAC1 declares no recipient there, and "aid to Kenya" is not one
-    of those flows. A total published beside its by-creditor twin is one series read two
-    ways, so a dataset holding such a pair declares the creditor."""
+    of those flows. A total published beside its by-creditor twin is one indicator read two
+    ways, so a dataset with such a pair declares the creditor."""
     return any(
         role_class_covers(roles, role_keys) for roles in _declared_roles(index, family, dataset)
     )
@@ -460,7 +460,7 @@ def _declared_roles(
 ) -> frozenset[tuple[str, ...]]:
     """The role tuples `dataset` declares in `family` (`statvar_members.admitting_roles`
     of the rows it publishes there, with no role key), memoised for a family `index`
-    carries."""
+    includes."""
     carried = index.families_by_five_tuple.get(family.five_tuple, ())
     position = next((at for at, found in enumerate(carried) if found is family), None)
     memo = _per_index(_declared_roles_cache, index, dict)
@@ -494,7 +494,7 @@ def family_declares_roles(
 ) -> bool:
     """Whether some dataset of `datasets` declares `role_keys` in `family`
     (`dataset_declares_roles`). A family no dataset publishes is read from the rows no
-    dataset publishes, whatever `datasets` holds, since it has no other row. Beside a
+    dataset publishes, whatever `datasets` has, since it has no other row. Beside a
     publisher those rows serve no query (`elect_dataset`) and declare nothing here."""
     groups = datasets if family.datasets else (None,)
     return any(dataset_declares_roles(index, family, dataset, role_keys) for dataset in groups)
@@ -537,26 +537,26 @@ def elect_dataset(
     elects it. Otherwise the candidates are the datasets publishing the query's family
     (`publishers`) that `eligible_among` keeps under `FamilyQuery.scope`. `opt_in` decides which
     shapes a question may answer from, so an identity on a five-tuple only `opt_in`
-    datasets publish still elects one. A caller that holds the candidates passes them in
+    datasets publish still elects one. A caller that has the candidates passes them in
     rank order as `among` (`family_among`), and the election runs among those alone.
 
     Each candidate's role class is elected among the rows it publishes
     (`elect_role_class`) under the query's role keys and its open ones, and the election
-    returns the keys it ran under: the open keys join where the candidate holds a series by
+    returns the keys it ran under: the open keys join where the candidate has an indicator by
     them. A candidate whose election ties serves only when every candidate's does, so an
     unnamed question refuses only where no publisher answers it. The family is read under
     the largest set of keys the remaining candidates ran under (`_serving_role_keys`), by
-    those whose own election ran under it: a table of provider totals does not serve "aid
-    from France to every recipient" beside one that holds each recipient.
+    candidates elected under those keys: a table of provider totals does not serve "aid
+    from France to every recipient" beside one that has each recipient.
 
     The open keys that joined are the only ones the election may depend on, so while they
-    differ from the open keys asked, every candidate is elected again with them alone. A
+    differ from the requested open keys, every candidate is elected again with them alone. A
     question and the same question asked with only the open keys of
     `DatasetFamily.role_keys` therefore elect the same dataset, rows, keys and tie.
 
     A serving candidate that does not declare the keys in the family it publishes
     (`dataset_declares_roles`) drops out when another does, since `elect_role_class` keeps
-    every row when none covers: a dataset only some of whose rows hold a recipient does not
+    every row when none covers: a dataset only some of whose rows have a recipient does not
     serve "aid to Kenya" beside one that declares it. Of the rest, a candidate whose family
     declares exactly the roles the keys place serves before one whose family declares
     more, and then the lowest rank serves. `DatasetFamily.role_keys` and
@@ -621,7 +621,7 @@ def _serving_role_keys(
     role_keys: frozenset[str], elected: Iterable[frozenset[str]]
 ) -> frozenset[str]:
     """The role keys a query's family is read under, given the keys each candidate
-    dataset's own election ran under (`statvar_members.RoleClassElection.role_keys`): the
+    dataset's election ran under (`statvar_members.RoleClassElection.role_keys`): the
     largest of them. When candidates ran under two or more different sets of that size, no
     open key outranks another, and the keys are the query's `role_keys` alone, as they are
     with no candidate."""
@@ -689,7 +689,7 @@ def _allowed_values(slots: Mapping[str, SlotBinding]) -> dict[str, frozenset[str
 
 
 def _satisfies(row: StatVarRow, allowed: Mapping[str, AbstractSet[str]]) -> bool:
-    """Whether `row` holds a value `allowed` allows for each of its properties, as
+    """Whether `row` has a value `allowed` allows for each of its properties, as
     `CodeIndex.filter` reads `Bound` and `BoundSet` bindings."""
     values = row.constraint_properties
     # A loop: `all` over a generator runs about 1.7 times slower per row here.
@@ -718,7 +718,7 @@ def _slot_open_rows(index: CodeIndex, query: FamilyQuery, prop: str) -> tuple[St
 
 def offers_slot(index: CodeIndex, query: FamilyQuery, prop: str) -> bool:
     """Returns whether a dataset that can serve `query` publishes a row of its five-tuple
-    that carries `prop`, so that a menu of `prop`'s values offers a value some election
+    that includes `prop`, so that a menu of `prop`'s values offers a value some election
     serves.
 
     The datasets that can serve are those of `eligible_datasets` (the named one alone for a
@@ -729,10 +729,10 @@ def offers_slot(index: CodeIndex, query: FamilyQuery, prop: str) -> bool:
     places the keys can serve when any has one. This is a wider test than
     `elect_dataset`'s, which elects per value, drops a tied candidate and reads coverage
     from the roles each dataset declares in its family. The datasets publishing one family
-    carry the same properties (`IndexFamily`), so the two tests differ only for slot keys
+    include the same properties (`IndexFamily`), so the two tests differ only for slot keys
     that select no family. When none publishes a matching row, every eligible dataset can. On a five-tuple one dataset publishes, this
-    holds exactly when that dataset's rows carry `prop`, and no row is read. A five-tuple
-    the index does not carry offers every slot (`datasets_carry`)."""
+    is true exactly when that dataset's rows include `prop`, and no row is read. A five-tuple
+    the index does not include offers every slot (`datasets_carry`)."""
     serving = eligible_datasets(index, query)
     if len(serving) > 1:
         rows = _slot_open_rows(index, query, prop)
@@ -766,8 +766,8 @@ def offers_slot(index: CodeIndex, query: FamilyQuery, prop: str) -> bool:
 def datasets_carry(
     index: CodeIndex, datasets: Iterable[str], five_tuple: FiveTuple, prop: str
 ) -> bool:
-    """Returns whether a row of `five_tuple` that one of `datasets` publishes carries `prop`.
-    A five-tuple the index does not carry carries every property, since the index states
+    """Returns whether a row of `five_tuple` that one of `datasets` publishes includes `prop`.
+    A five-tuple the index does not include includes every property, since the index states
     nothing about its rows."""
     if five_tuple not in index.datasets_by_five_tuple:
         return True
@@ -778,7 +778,7 @@ def carried_properties(
     index: CodeIndex, datasets: Iterable[str], five_tuple: FiveTuple
 ) -> frozenset[str]:
     """Returns the constraint properties the rows of `five_tuple` that `datasets` publish
-    carry, none for a five-tuple the index does not carry."""
+    include, none for a five-tuple the index does not include."""
     carried = _five_tuple_rows(index).carried
     return frozenset().union(
         *(carried.get((dataset, five_tuple), frozenset()) for dataset in datasets)
@@ -792,7 +792,7 @@ def option_families(
     each of `values` (`bind_slot_value`), or `None` when the index does not decide those
     queries (`index_decides`).
 
-    The rows are read once per query and `prop` and bucketed by their value of `prop`; each
+    The rows are read once per query and `prop` and bucketed by their value of `prop`. Each
     value elects over the buckets of its expansion (`CodeIndex.expansion`). Both the buckets and each value's
     family are memoised per index, query less `prop`'s binding, and `prop`, since every
     option menu of one answer reads them.
@@ -832,7 +832,7 @@ def _slot_options(
     memo: _LruMemo[_SlotOptions], index: CodeIndex, query: FamilyQuery, prop: str
 ) -> tuple[bytes, _SlotOptions]:
     """The `_SlotOptions` of `query` and `prop` in `memo`, beside their key there. A new
-    entry weighs its rows and bucket positions; `option_families` adds its families."""
+    entry weighs its rows and bucket positions. `option_families` adds its families."""
     others = replace(query, slots={key: bound for key, bound in query.slots.items() if key != prop})
     key = hashlib.sha256(family_query_digest(others) + prop.encode()).digest()
     options = memo.get(key)
@@ -855,8 +855,8 @@ def _slot_options(
 def eligible_datasets(index: CodeIndex, query: FamilyQuery) -> tuple[str, ...]:
     """Returns the datasets `elect_dataset` elects among, in rank order: the named one,
     else the publishers of the query's family (`publishers`) that `eligible_among` keeps
-    under the query's scope. Search's shape candidacy and its pre-bind readers hold a
-    shape's own tables and apply the same filter to them (`eligible_among`), so they and
+    under the query's scope. Search's shape candidacy and its pre-bind readers have a
+    shape's tables and apply the same filter to them (`eligible_among`), so they and
     every door's election keep one rule."""
     if query.source is not None:
         return (query.source,)
@@ -869,13 +869,13 @@ def eligible_among(
     """Returns the datasets of `datasets` a question under `scope` elects among, in the
     order given.
 
-    With no scope: those that are not `opt_in`, or the `opt_in` ones when `datasets` holds
-    no other. Under a scope, the pool is `datasets` in `scope.allowed`, which holds dataset
+    With no scope: those that are not `opt_in`, or the `opt_in` ones when `datasets` has
+    no other. Under a scope, the pool is `datasets` in `scope.allowed`, which contains dataset
     ids (`CodeIndex.dataset_of`): its datasets that are not `opt_in`, else the whole pool
-    when the scope names a source or when `datasets` holds no dataset that is not `opt_in`,
+    when the scope names a source or when `datasets` has no dataset that is not `opt_in`,
     else none. So excluding a table never opens an
     opt-in table on a family another table publishes, and an opt-in-only family stays
-    answerable under an exclusion that leaves it a publisher. A caller that holds a
+    answerable under an exclusion that leaves it a publisher. A caller that has a
     family's datasets filters them here without selecting the family again."""
     if scope is None:
         default = tuple(dataset for dataset in datasets if not is_opt_in(index, dataset))
@@ -898,8 +898,8 @@ def is_opt_in(index: CodeIndex, dataset: str) -> bool:
 def _places_exactly(
     facts: RoleClassFacts, rows: Sequence[StatVarRow], role_keys: frozenset[str]
 ) -> bool:
-    """Whether every row of `rows` declares exactly the roles `role_keys` place: a donor-only
-    row for a donor key, where a donor-and-recipient row declares one role more."""
+    """Whether every row of `rows` declares exactly the roles `role_keys` place: a provider-only
+    row for a provider key, where a provider-and-recipient row declares one role more."""
     for role_class in _classes(facts, rows):
         roles = role_class.roles
         placed = (
@@ -925,7 +925,7 @@ def _elect(
     role_keys: frozenset[str],
     open_role_keys: frozenset[str] = frozenset(),
 ) -> RoleClassElection:
-    """Runs `elect_role_class` over `rows`, whose facts `facts` holds, under the index's
+    """Runs `elect_role_class` over `rows`, using the corresponding `facts`, under the index's
     declared absent readings."""
     return elect_role_class_of(
         facts,
@@ -968,8 +968,8 @@ def _five_tuple_facts(
     index: CodeIndex, five_tuple: FiveTuple
 ) -> tuple[RoleClassFacts, Mapping[str, StatVarRow]]:
     """The role-class facts of `five_tuple`'s rows in `index`, built once per index and
-    five-tuple the index carries, beside those rows by dcid. A five-tuple the index does
-    not carry reads empty facts, built each time and never stored, so a client posting
+    five-tuple the index includes, beside those rows by dcid. A five-tuple the index does
+    not include reads empty facts, built each time and never stored, so a client posting
     arbitrary five-tuples cannot grow the memo."""
     rows = _five_tuple_rows(index).rows.get(five_tuple)
     if rows is None:
@@ -991,7 +991,7 @@ def family_for_five_tuple(index: CodeIndex, query: FamilyQuery) -> DatasetFamily
     Rows are those of the family the query's slot keys select (`query_family`), satisfy
     every binding, and declare only keys in `query.slots`. `elect_dataset` then keeps the rows of the elected dataset. Rows
     keep index order, as `CodeIndex.filter` does. No match returns a family with no
-    provenance and no rows, including when the index carries no such five-tuple.
+    provenance and no rows, including when the index has no such five-tuple.
 
     Raises `SourceNotInFamily` as `elect_dataset` does."""
     return elect_dataset(index, _matching_rows(index, query), query)
@@ -1018,9 +1018,9 @@ def family_among(
 
     `datasets` publish one family of the query's five-tuple and come in rank order. The
     rows are the ones a query naming one of them reads (`query_family`): that family's,
-    whichever family the slot keys alone select. So the dataset elected is one whose own
-    rows match the query, and none is elected when no dataset of `datasets` holds a
-    matching row, whatever another dataset of the five-tuple holds. Search elects a part's
+    whichever family the slot keys alone select. So the elected dataset's
+    rows match the query, and none is elected when no dataset of `datasets` has a
+    matching row, regardless of what another dataset of the five-tuple contains. Search elects a part's
     dataset here among the tables the part may answer from."""
     if not datasets or not index_decides(index, query):
         return None
@@ -1032,7 +1032,7 @@ def index_family(index: CodeIndex, query: FamilyQuery) -> DatasetFamily | None:
     """Returns the family the index resolves for `query`, or `None` when the index does
     not decide its membership.
 
-    The index decides membership when `index_decides` holds; the family is then
+    The index decides membership when `index_decides` is true. The family is then
     `family_for_five_tuple`'s. The Datasets mint and Search both resolve a family through
     this function.
 
@@ -1065,11 +1065,11 @@ def elected_pins(index: CodeIndex, query: FamilyQuery) -> dict[str, str]:
     (`CodeIndex.dataset_pins`), the one `family_for_five_tuple` elects.
 
     When no dataset elects a family, as for slot keys no index row is covered by, the pins
-    are those every eligible dataset holds with one value (`eligible_datasets`). A named
-    dataset that does not publish the five-tuple pins nothing; electing its family refuses.
+    are those every eligible dataset has with one value (`eligible_datasets`). A named
+    dataset that does not publish the five-tuple pins nothing. Electing its family refuses.
 
-    A pin is implied by the election: every row of the elected dataset holds it, so no
-    sentence or family label states it. A pin observed today may stop holding in a later
+    A pin is implied by the election: every row of the elected dataset has it, so no
+    sentence or family label states it. An observed pin may cease to apply in a later
     export, so what decides whether a slot enters the identity reads the declared invariants
     instead (`elected_invariants`). The result is memoised per index and query, since every
     door and several steps of one answer read it."""
@@ -1091,7 +1091,7 @@ def elected_invariants(index: CodeIndex, query: FamilyQuery) -> dict[str, str]:
     graph walk (`index_decides`). The loader's guarantee covers index rows alone,
     so where the graph walk decides membership nothing is implied.
 
-    An invariant holds on every row the dataset publishes in every export, so an identity
+    An invariant applies on every row the dataset publishes in every export, so an identity
     that names the dataset implies it: the canonical identity binds it
     (`invariant_bindings`), no declared default binds it, and Search withholds it from the
     bind menu. An identity that names no dataset may elect another in a later export, so
@@ -1111,14 +1111,14 @@ def invariant_bindings(index: CodeIndex, query: FamilyQuery) -> dict[str, str]:
     mapped to the value it binds, in property order.
 
     An invariant of a dataset (`DatasetDeclaration.invariants`) is a value every row the
-    dataset publishes carries in every export. An identity that names the dataset
+    dataset publishes includes in every export. An identity that names the dataset
     (`elected_invariants`) reads only that dataset's rows, so binding the invariant changes
-    no member, and the bound slot states what the data holds: a reader of the identity's
+    no member, and the bound slot states what the data has: a reader of the identity's
     slots sees the value without consulting the declaration. So each invariant slot `query`
     declares unbound is bound to the invariant's value. A slot bound to that value stays as
     it is, and one bound to another value or a set stays as posted, so its family is
     narrower or empty. An identity that names no dataset may elect another publisher in a
-    later export, whose rows need not hold the value, so it keeps the bindings it was posted
+    later export, whose rows need not have the value, so it keeps the bindings it was posted
     with.
 
     The rule reads the declaration alone and runs no election. It is idempotent, and every
@@ -1135,8 +1135,8 @@ def invariant_bindings(index: CodeIndex, query: FamilyQuery) -> dict[str, str]:
 def canonical_identity(index: CodeIndex, identity: Mapping[str, object]) -> Mapping[str, object]:
     """Returns the canonical form of a described identity document: each slot
     `invariant_bindings` names bound to its value, as Search spells a value binding, and
-    each slot bound `exact` to an invariant's own value spelt as that value binding. Every
-    row of the dataset holds exactly that code, so the two spellings select the same rows;
+    each slot bound `exact` to an invariant's value spelt as that value binding. Every
+    row of the dataset has exactly that code, so the two spellings select the same rows;
     the family query cannot tell `exact` from a value with no descendants, so the document
     is read here. Returns `identity` itself when nothing changes, as for a pinned arm
     (`shape.kind` `stat_var`), which binds no slot, and for a composite
@@ -1186,7 +1186,7 @@ def _memoised[V](
 
 def prepare_member_views(index: CodeIndex) -> None:
     """Builds `index`'s per-index views the member queries read: each five-tuple's rows
-    and carried properties (`_five_tuple_rows`) and role-class facts
+    and included properties (`_five_tuple_rows`) and role-class facts
     (`_five_tuple_facts`). The first query reading a view builds it otherwise, which on the
     dev release's code index costs that query about 60 ms."""
     for five_tuple in _five_tuple_rows(index).rows:
@@ -1206,8 +1206,8 @@ def _per_index[M](cache: dict[int, M], index: CodeIndex, new: Callable[[], M]) -
 def family_query_digest(query: FamilyQuery) -> bytes:
     """Returns the memo key of `query`: the sha256 digest of its canonical JSON.
 
-    A binding set can hold thousands of refs, so the query itself as a key would cost
-    memory a memo's budget does not count. The digest is 32 bytes whatever the query holds.
+    A binding set can contain thousands of refs, so the query itself as a key would cost
+    memory a memo's budget does not count. The digest is 32 bytes regardless of query size.
     The JSON spells every field with its name and sorts the slots and role keys, so two
     queries share a key only when they are equal. Two different queries sharing a digest
     would need a sha256 collision, which is out of scope: finding one takes about 2**128
@@ -1231,9 +1231,9 @@ def family_query_digest(query: FamilyQuery) -> bytes:
 
 
 def shared_pins(index: CodeIndex, datasets: Iterable[str], five_tuple: FiveTuple) -> dict[str, str]:
-    """Returns the pins every dataset of `datasets` holds alike on `five_tuple`: each
+    """Returns the pins every dataset of `datasets` has alike on `five_tuple`: each
     property every one's `CodeIndex.dataset_pins` maps to the same value. An empty
-    `datasets` gives no pins."""
+    `datasets` does not give any pins."""
     return _held_alike([index.dataset_pins.get((dataset, five_tuple), {}) for dataset in datasets])
 
 
@@ -1256,7 +1256,7 @@ def absent_member_reads_zero(index: CodeIndex, dataset: str | None) -> bool:
     `DatasetDeclaration.absent_observation`. No dataset, and a provenance no dataset
     declares, read unknown. The mint's sum and Search's `Slot.summable` both read absence
     through this function. A dataset declaring `members_report_overlapping_accounts` reads
-    zero only in the years its member holds (`absent_reads_zero_in`), so a sum over it reads
+    zero only in the years its member has (`absent_reads_zero_in`), so a sum over it reads
     a missing member year by year."""
     return dataset is not None and index.absent_observation(dataset) == "zero"
 
@@ -1296,12 +1296,12 @@ def absent_reads_zero_in(
     *,
     held_years: Callable[[str], AbstractSet[int]] | None,
 ) -> bool:
-    """Returns whether an observation `dataset` carries no row for adds zero to a sum, on a
-    series member provenance `provenance` files, in `year`.
+    """Returns whether an observation `dataset` has no row for adds zero to a sum, on a
+    indicator member provenance `provenance` files, in `year`.
 
     A dataset that reads absence as unknown (`absent_member_reads_zero`) reads unknown in
     every year. One declaring `members_report_overlapping_accounts` reads zero only where
-    `year` is one of `held_years(provenance)`, the years any series of that member holds an
+    `year` is one of `held_years(provenance)`, the years any indicator of that member has an
     observation (`series_coverage.index.CoverageIndex.provenance_years`), and unknown for
     any other year, a `year` of `None`, which is not known, no `provenance` and no
     `held_years`: a member that filed nothing in a year has no account there to read a zero
@@ -1326,19 +1326,19 @@ def absence_reads_zero_over(
     years: Iterable[int] | None,
     held_years: Callable[[str], AbstractSet[int]] | None,
 ) -> bool:
-    """Returns whether every observation `dataset` carries no row for adds zero to a sum over
-    the years `years`, whichever of `members` files the series: the reading a sum applies year
-    by year (`absent_reads_zero_in`), held over the whole window.
+    """Returns whether every observation `dataset` has no row for adds zero to a sum over
+    the years `years`, whichever of `members` files the indicator: the reading a sum applies year
+    by year (`absent_reads_zero_in`), evaluated over the whole window.
 
     A dataset declaring `members_report_overlapping_accounts` reads zero over the window only
-    when each of `members` holds an observation in every one of `years` (`held_years`, the
+    when each of `members` has an observation in every one of `years` (`held_years`, the
     `series_coverage.index.CoverageIndex.provenance_years` of each member), and unknown for no
     `members`, no `years` and no `held_years`. Any other dataset reads as
     `absent_member_reads_zero` does. Search's `Slot.summable` reads absence through this
     function, so it marks a sum summable only where the Datasets collapse of the same frame
     reads every missing row as zero (`datasets_api.groupby.ReporterCheck`). Under a dataset
     that reports overlapping accounts, empty `members` reads not summable, since the sum needs
-    at least one filer and each filer must hold every year."""
+    at least one filer and each filer must have every year."""
     if not absent_member_reads_zero(index, dataset):
         return False
     if not reports_overlapping_accounts(index, dataset):
@@ -1352,10 +1352,10 @@ def absence_reads_zero_over(
 
 def listed_group(index: CodeIndex, query: FamilyQuery, *, member_cap: int) -> MemberGroup | None:
     """Returns the group the graph walk resolves for `query`, elected from the index alone,
-    when that group holds a listed row (`CodeIndex.listed_statvars`), else `None`, which
+    when that group has a listed row (`CodeIndex.listed_statvars`), else `None`, which
     leaves the query to the walk.
 
-    The export reads every StatVar of each five-tuple a listed row has and refuses unless
+    The export reads every `StatVar` of each five-tuple a listed row has and refuses unless
     each is an index row or a listed row (`_verify_listed_five_tuples` in
     `code_index/export.py`), so those rows are the walk's candidates.
     `statvar_members.group_of_arcs` runs the walk's admission and election over them, so
@@ -1367,7 +1367,7 @@ def listed_group(index: CodeIndex, query: FamilyQuery, *, member_cap: int) -> Me
     if not listed:
         return None
     keys = query.slots.keys()
-    # The walk (`statvar_members`) rejects a StatVar declaring a property the query has no
+    # The walk (`statvar_members`) rejects a `StatVar` declaring a property the query has no
     # slot for; dropping those here saves building their arcs (about 12,000 CRS rows).
     candidates = [
         row
@@ -1389,7 +1389,7 @@ def listed_group(index: CodeIndex, query: FamilyQuery, *, member_cap: int) -> Me
 
 
 def _row_arcs(row: StatVarRow) -> dict[str, tuple[str, ...]]:
-    """The out-arcs a forward read of `row`'s StatVar returns, by graph property."""
+    """The out-arcs a forward read of `row`'s `StatVar` returns, by graph property."""
     return {
         "typeOf": (_STATISTICAL_VARIABLE,),
         "populationType": _arc(row.population_type),

@@ -28,7 +28,7 @@ from search.scope.basis import SERVED_DIFFERS_RULE
 from search.scope.compile import Compiled, Refusal, compile
 from search.scope.composite import composite_components
 from search.scope.edits import applies_in_pass, apply_binding
-from search.scope.provider import elect_latest_window
+from search.scope.provider import elect_latest_window, unserved_provider_cause
 from search.scope.rules import AxisRule
 from search.scope.state import AxisRecord
 from search.scope.tables import AxisTable, CompileFacts, Conflict, ScopeFacts
@@ -53,18 +53,24 @@ def build_part_scope(
     declares for its part (`AxisTable.conflicts`). What compiles is
     `entries`, the entries posted for the part (a dataset_resubmit's `scope_entries`, a
     same-shape merge's members' entries), and the entry each binder applied
-    (`AxisRecord.entry`) while its axis's table holds the option the record settled
+    (`AxisRecord.entry`) while its axis's table has the option the record settled
     (`AxisTable.held`), or the explicit entry on a partial option the record settled, which
-    compile applies over the option's own window (`_compiles_over_window`). An entry posted with no concept on an axis whose table was asked for
+    compile applies over the option's window (`_compiles_over_window`). An entry posted with no concept on an axis whose table was asked for
     one takes the table's concept, so the entry the scope echoes attaches only to parts of
     that concept. `read` are the entries a fresh search read for the part
-    (`ScopeState.attached`): none of them compiles of its own, so the choices state only
-    what the answer serves, and each no record applied is reported in `dropped_entries`
-    (a stated entry as `stated_choice_not_applied`, a carried one as
-    `carried_choice_not_applied`) with the cause `_not_served` gives. With
+    (`ScopeState.attached`), the stated entries a same-shape merge's members left out, or
+    those a dataset_resubmit's posted question record holds (`AskedQuestion.stated_scope`):
+    none of them compiles alone, so the choices state only what the answer serves, and
+    each that compiles in none of them once compile has run is reported in
+    `dropped_entries` (a stated entry as `stated_choice_not_applied`, a included one as
+    `carried_choice_not_applied`) with the cause `_not_served` gives, unless the compiled
+    choice on its axis has its option available, as a default can settle it (`_dropped`). With
     `refuse` false an entry compile refuses is dropped and reported the same way with the
     refusal's cause, and the rest compile without it, so the result is always a
-    `PartScope`. An explicit entry is judged on `base` with the other explicit entries'
+    `PartScope`. A provider entry the request's words state is reported, on every one of
+    these paths, with the cause `provider.unserved_provider_cause` gives over the scope's
+    served identity and provider choice, and not at all where the part serves it
+    (`_dropped`). An explicit entry is judged on `base` with the other explicit entries'
     edits applied (`_requested_tables`), so a request switching several axes compiles as
     the same switches one after the other. An option a binder settled over the identity
     it resolved that sets its source (the inclusive or bilateral provider scope, the OECD
@@ -72,7 +78,7 @@ def build_part_scope(
     scope's base is the identity the answer serves.
     A composite asking for the latest year compiles to the one year its tables both cover
     (`provider.elect_latest_window`), while the base keeps the `latest` window. The scope's
-    id is the base identity's spec_id. The server keeps no ledger, so the scope's is []."""
+    id is the base identity's spec_id. The server does not keep any ledger, so the scope's is []."""
     rules = scope_rules.AXIS_RULES if rules is None else rules
     conflicts = scope_rules.CONFLICTS if conflicts is None else conflicts
     tables = _tables(base, records, facts, rules)
@@ -89,15 +95,7 @@ def build_part_scope(
     ]
     posted = [_with_concept(entry, tables) for entry in entries]
     compiling = [*posted, *(entry for entry in applied if entry not in posted)]
-    refused = [
-        DroppedEntry(
-            entry=entry,
-            code=_NOT_APPLIED[entry.provenance],
-            cause=_not_served(entry, tables, applied),
-        )
-        for n, entry in enumerate(read)
-        if entry not in applied and entry not in read[:n]
-    ]
+    popped: list[tuple[Entry, str]] = []
     while isinstance(
         compiled := compile(
             base,
@@ -108,13 +106,21 @@ def build_part_scope(
     ):
         if refuse:
             return compiled
-        entry = compiling.pop(compiled.entry)
-        refused.append(
-            DroppedEntry(entry=entry, code=_NOT_APPLIED[entry.provenance], cause=compiled.cause)
-        )
+        popped.append((compiling.pop(compiled.entry), compiled.cause))
     served = elect_latest_window(compiled.identity, facts)
     if served is not compiled.identity:
         compiled = dataclasses.replace(compiled, identity=served, spec_id=identity_spec_id(served))
+    left = [entry for entry, _ in popped]
+    unread = [
+        (entry, _not_served(entry, tables, compiling))
+        for n, entry in enumerate(read)
+        if entry not in compiling and entry not in left and entry not in read[:n]
+    ]
+    refused = [
+        dropped
+        for entry, cause in (*unread, *popped)
+        if (dropped := _dropped(entry, cause, compiled, facts)) is not None
+    ]
     return _part_scope(
         base,
         compiled,
@@ -170,7 +176,7 @@ def _requested_tables(
     with the edits of the explicit entries on the other axes applied, so each requested
     option is judged on the identity the other requested edits produce, and several edits
     in one request compile as they do one after the other. An entry edits `base` where its
-    axis's table offers its option, `base` does not hold it, it is not unavailable, and it
+    axis's table offers its option, `base` does not contain it, it is not unavailable, and it
     conflicts with no other explicit entry's option (`conflicts`), so compile's conflict
     rule decides such a pair on the tables of `base`. An axis whose rule reads no table off
     the edited identity keeps the table of `base`."""
@@ -207,16 +213,16 @@ def _with_recorded_composites(
     records: Mapping[ScopeAxis, AxisRecord],
     tables: Mapping[ScopeAxis, AxisTable],
 ) -> tuple[BaseIdentity, dict[ScopeAxis, AxisRecord]]:
-    """`base` with the source each option a binder settled over it and `base` does not
-    hold yet sets (`edits.applies_in_pass`): the inclusive or bilateral provider scope
+    """`base` with the source set by each option the binder settled that has yet
+    to be applied (`edits.applies_in_pass`): the inclusive or bilateral provider scope
     (`provider.settle_provider`), or the OECD headline per year
-    (`phase_election._record_basis`), with the records it then holds. The base keeps its
-    own window: an option's window is applied when the scope compiles
+    (`phase_election._record_basis`), with the records it then contains. The base keeps its
+    window: an option's window is applied when the scope compiles
     (`provider.elect_latest_window`). A partial option an explicit entry asked for is left
-    to compile, which applies it over its own window (`_compiles_over_window`), so the base
+    to compile, which applies it over its window (`_compiles_over_window`), so the base
     keeps the years the part asked for. Any other option the part cannot serve
     (`OptionAvailability.status` not `available`) is not applied. Its axis keeps the option
-    the base holds, settled by default, under that option's own rule (`AxisTable.rule_of`),
+    selected by `base`, settled by default, under that option's rule (`AxisTable.rule_of`),
     or `SERVED_DIFFERS_RULE` on the measure basis, since the served basis is then not the
     convention's. The scope's base is then the identity whose options the answer serves, so
     a resubmit of it keeps them."""
@@ -269,12 +275,13 @@ def _with_concept(entry: Entry, tables: Mapping[ScopeAxis, AxisTable]) -> Entry:
 
 
 def _not_served(
-    entry: Entry, tables: Mapping[ScopeAxis, AxisTable], applied: Sequence[Entry]
+    entry: Entry, tables: Mapping[ScopeAxis, AxisTable], compiling: Sequence[Entry]
 ) -> str:
-    """Why the binders did not serve `entry`: another entry they applied settles its axis
-    (`entry_on_axis`), the axis is absent, the option is unknown or unavailable (its
-    reason when it is partial or unavailable), or `not_served` when it is available."""
-    if any(other.axis == entry.axis for other in applied):
+    """Why the binders did not serve `entry`, judged after compile: an entry that compiles,
+    posted or applied by a binder, settles its axis (`entry_on_axis`), the axis is absent,
+    the option is unknown or unavailable (its reason when it is partial or unavailable), or
+    `not_served` when it is available."""
+    if any(other.axis == entry.axis for other in compiling):
         return "entry_on_axis"
     table = tables.get(entry.axis)
     if table is None:
@@ -285,6 +292,44 @@ def _not_served(
     if option.availability.status != "available":
         return option.availability.code or f"option_{option.availability.status}"
     return "not_served"
+
+
+def _dropped(
+    entry: Entry, cause: str, compiled: Compiled, facts: ScopeFacts
+) -> DroppedEntry | None:
+    """The `dropped_entries` row of `entry`, which the scope `compiled` leaves out for
+    `cause`, None where the scope serves it. An entry whose option the compiled choice on
+    its axis holds, available, is served, whatever provenance settled the choice
+    (`_held_by_choice`). A provider entry the
+    request's words state (explicit, with a text origin) is reported with the cause
+    `provider.unserved_provider_cause` gives over the served identity and the provider
+    option the scope holds, and has no row where the part serves it. Any other entry keeps
+    `cause`."""
+    if _held_by_choice(entry, compiled):
+        return None
+    if entry.axis == "provider" and entry.provenance == "explicit" and entry.origin.kind == "text":
+        active = next((c.active for c in compiled.choices if c.axis == entry.axis), None)
+        judged = unserved_provider_cause(
+            entry, compiled.identity, active=active, cause=cause, facts=facts
+        )
+        if judged is None:
+            return None
+        cause = judged.cause
+    return DroppedEntry(entry=entry, code=_NOT_APPLIED[entry.provenance], cause=cause)
+
+
+def _held_by_choice(entry: Entry, compiled: Compiled) -> bool:
+    """Whether the choice `compiled` settles on `entry`'s axis holds `entry`'s option and
+    lists it available, as a binder's default or a merge's default compile can settle it."""
+    return any(
+        choice.axis == entry.axis
+        and choice.active == entry.option_id
+        and any(
+            option.option_id == entry.option_id and option.availability.status == "available"
+            for option in choice.options
+        )
+        for choice in compiled.choices
+    )
 
 
 _NOT_APPLIED: Mapping[

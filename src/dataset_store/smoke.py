@@ -1,6 +1,6 @@
 """Check the runtime role's Postgres login with `SELECT 1`.
 
-The deployed image omits `scripts/`, so this command lives in the package.
+The deployed image omits `scripts/`, so this command is in the package.
 Run it with `python -m dataset_store.smoke`.
 """
 

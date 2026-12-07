@@ -1,7 +1,7 @@
 """Create V4 signed GET URLs through IAM `signBlob`.
 
 Cloud Run uses IAM-managed service-account credentials. ADC is discovered once
-per process and refreshed only when its token is missing or expired; its
+per process and refreshed only when its token is missing or expired. Its
 access token and account email make `google-cloud-storage` use IAM signing.
 The account needs `roles/iam.serviceAccountTokenCreator` on itself.
 
@@ -10,10 +10,10 @@ This store caps URLs at one hour, below V4's seven-day maximum.
 With `STORAGE_EMULATOR_HOST` set, which `google-cloud-storage` also reads to send every call
 to a GCS emulator, and `DFO_LOCAL_STACK=1`, which only the local stack's `local.env` sets,
 `sign_get_url` returns the object's unsigned media link, with the response-type and disposition
-overrides in its query, and needs no credentials. `STORAGE_EMULATOR_HOST` set without
+overrides in its query, and does not need any credentials. `STORAGE_EMULATOR_HOST` set without
 `DFO_LOCAL_STACK=1` refuses with `StorageEmulatorRefused` when a `LiveArtifactStore` is built,
 at start-up, and on every signing (`emulator_host`). The link is
-on `STORAGE_EMULATOR_LINK_BASE` when that is set, as the local stack sets it to the API's own
+on `STORAGE_EMULATOR_LINK_BASE` when that is set, as the local stack sets it to the API's
 origin, which serves the emulator's media path, and on the emulator otherwise. The emulator
 checks no signature and ignores the overrides.
 """
@@ -42,7 +42,7 @@ SIGNED_URL_TTL_CEILING = timedelta(hours=1)
 # GCS truncates expiry to whole seconds. Shorter TTLs produce expired URLs.
 SIGNED_URL_TTL_FLOOR = timedelta(seconds=1)
 
-# Signed URL reuse window. A cached URL can be this much older than the response carrying
+# Signed URL reuse window. A cached URL can be this much older than the response including
 # it, so a caller signs for longer than this to hand out a URL with time left.
 SIGNED_URL_REUSE_WINDOW = timedelta(minutes=1)
 
@@ -72,7 +72,7 @@ def emulator_host() -> str | None:
 
 
 class _ServiceAccountCredentials(Protocol):
-    """The ADC surface IAM signing reads. Cloud Run's compute-engine credentials carry the
+    """The ADC surface IAM signing reads. Cloud Run's compute-engine credentials include the
     service-account email that `google.auth.credentials.Credentials` does not declare."""
 
     service_account_email: str
@@ -189,7 +189,7 @@ def _emulator_media_url(
     base: str, *, bucket: str, object_name: str, response_type: str, response_disposition: str
 ) -> str:
     """The media download URL for `object_name` in `bucket` under `base`, with the response
-    overrides a signed URL carries."""
+    overrides a signed URL includes."""
     overrides = urlencode(
         {
             "response-content-type": response_type,

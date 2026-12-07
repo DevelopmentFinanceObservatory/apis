@@ -1,13 +1,13 @@
-"""Derive download links, filenames and `Content-Disposition` from artifact media types.
+"""Derive download links, filenames and `Content-Disposition` from artefact media types.
 
-A manifest names each artifact by its stable download link (`artifact_download_path`), which
+A manifest identifies each artefact by its stable download link (`artifact_download_path`), which
 the files door resolves at the click to a short-lived signed URL.
 
-A Datasets artifact is named from its sources, the date its version was first prepared and a
+A Datasets artefact is named from its sources, the date its version was first prepared and a
 short version tag, through `materialise.bundle_naming`. `artifact_file_name` names every media
 type a version links, the stored frame1 included, since the files door serves a link to any of
 them. `LISTABLE_MEDIA_TYPES` is the subset a snapshot manifest lists, every type but frame1.
-`STATISTICS_FILE_KIND` and `FRAME_FILE_KIND` name the two Parquet files every version holds
+`STATISTICS_FILE_KIND` and `FRAME_FILE_KIND` name the two Parquet files every version has
 apart from a requested Parquet file.
 """
 
@@ -43,7 +43,7 @@ FRAME_FILE_KIND = "frame"
 
 
 def artifact_download_path(*, subject_id: str, content_version: str, artifact_digest: str) -> str:
-    """The stable download link of one artifact of a version,
+    """The stable download link of one artefact of a version,
     `/api/datasets/{subject_id}/{content_version}/files/{artifact_digest}`.
 
     It is root-relative, as the operation poll link and its `Location` header are, so it
@@ -62,7 +62,7 @@ def artifact_file_name(
     kind: str | None,
     shape: str | None = None,
 ) -> str:
-    """The download name of one artifact of a Datasets version.
+    """The download name of one artefact of a Datasets version.
 
     A bundle zip is `dfo_<sources-slug>_<YYYY-MM-DD>_<format>_<cv6>.zip`, its format read from
     `rendering["format"]`. A bare file is `dfo_<sources-slug>_<YYYY-MM-DD>_<cv6>.<ext>`, and a

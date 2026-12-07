@@ -1,6 +1,6 @@
 """Graph access used by the Search eval checks.
 
-``LiveGraphClient`` implements this protocol. Calls raise on network or API errors; the
+``LiveGraphClient`` implements this protocol. Calls raise on network or API errors. The
 calling checks record those failures as ``infra_error`` results.
 """
 
@@ -19,7 +19,7 @@ class GraphClient(Protocol):
     def observation_facets_batch(
         self, stat_vars: list[str], entities: list[str], needs_dates: bool = False
     ) -> dict[str, dict[str, list[Facet]]]:
-        """Return each StatVar's facets at each entity, with every observation date when
+        """Return each `StatVar`'s facets at each entity, with every observation date when
         ``needs_dates`` is set, and raise on errors. A pair without facets is absent or
         empty.
 

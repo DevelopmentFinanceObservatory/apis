@@ -1,31 +1,31 @@
 """How complete the rows of a computed version are.
 
-A dataset version records which of its rows reach a period their source's import holds only
+A dataset version records which of its rows reach a period their source's import has only
 part of, and which its catalogue could not judge (`ManifestFacts.incomplete_after`,
 `datasets_api.manifest.incomplete_after`, `manifest_models.IncompleteAfter`), keyed by the rows'
-own `provenance` and `stat_var` cells. A computed (`ops_`) version keeps or replaces those
-cells, so `derived_incomplete_after` gives it a record of its own, keyed the same way, which
+`provenance` and `stat_var` cells. A computed (`ops_`) version keeps or replaces those
+cells, so `derived_incomplete_after` gives it a separate record, keyed the same way, which
 the publish door stores with its lineage (`dataset_store.snapshot.FrameLineage`):
 
-- an output cell an input's entries name takes those entries' states;
-- an output cell an input's rows carry, which no entry names, is unmarked;
+- an output cell an input's entries name takes those entries' states.
+- an output cell an input's rows include, which no entry names, is unmarked;
 - any other output cell, which the computation made, takes the earliest partial period among
   the inputs' entries, since a figure computed from a partial input is partial unless its key
-  shows otherwise; with no partial input it is unknown when an input holds an unknown cell,
+  shows otherwise; with no partial input it is unknown when an input has an unknown cell,
   and unmarked otherwise. It is projected as well from the earliest projected period among
   the inputs' entries, since a figure computed from a projection is one.
 
 An entry states its status, source and period. A computed version's entries state no
 `reported_share`, since a computation's values need not add up as its inputs' do.
 
-A dataset input's rows carry each provenance its trace selects with each variable its
+A dataset input's rows include each provenance its trace selects with each variable its
 definition resolved. A computed version's record lists every cell of its rows, its unmarked
 cells as `unmarked` entries, so a computation over it knows its cells. A row with no
-`provenance` cell is kept when an input carries its variable under any provenance; it takes
+`provenance` cell is kept when an input includes its variable under any provenance. It takes
 the states of those cells when they agree, and is unknown when some are partial and others
 are not.
 
-The record is unknown as a whole, `None`, with no inputs, an input the store does not hold,
+The record is unknown as a whole, `None`, with no inputs, an input the store does not have,
 or an input whose record is unknown (recorded before versions stored one).
 
 The record goes with the newest catalogue build among the input judgements it read
@@ -62,9 +62,9 @@ _UNKNOWN: State = ("unknown", None, None)
 def derived_incomplete_after(
     inputs: Sequence[InputVersion], *, reader: SnapshotReader, cells: Collection[Cell]
 ) -> JudgedIncompleteAfter | None:
-    """The `incomplete_after` record of a computed version over `inputs` whose rows hold the
+    """The `incomplete_after` record of a computed version over `inputs` whose rows have the
     distinct `cells` (`description_record.PublishedFrameFacts.cells`), read through `reader` in
-    one batch: one entry per output `provenance` cell and state, holding the variables of its
+    one batch: one entry per output `provenance` cell and state, with the variables of its
     cells, every cell listed, with the newest build among the input judgements read, `None`
     when one names none. `None` when unknown as a whole."""
     if not inputs:
@@ -182,9 +182,9 @@ def _cells(entry: Mapping[str, object]) -> list[Cell]:
 
 
 def _dataset_cells(version: StoredVersion) -> set[Cell]:
-    """The cells a dataset version's rows carry: each provenance its rows carry
+    """The cells a dataset version's rows include: each provenance its rows include
     (`provenance_refs_of`) with each variable its definition resolved. A computed version's
-    record names its own (`_cells`)."""
+    record identifies those cells (`_cells`)."""
     facts = version.facts
     if not isinstance(facts, ManifestFacts):
         return set()

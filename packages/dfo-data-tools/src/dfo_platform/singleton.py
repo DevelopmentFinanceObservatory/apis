@@ -8,7 +8,7 @@ leaves the singleton empty. `begin_release` returns the last instance for teardo
 from __future__ import annotations
 
 import threading
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Generator
 from contextlib import contextmanager
 
 
@@ -72,7 +72,7 @@ class RefCountedSingleton[T]:
             self._refcount = 0
 
     @contextmanager
-    def isolated(self) -> Iterator[None]:
+    def isolated(self) -> Generator[None]:
         """Test-only isolation scope. Swaps out the instance and refcount inside the block, then
         restores both on exit without running teardown.
         """
@@ -86,7 +86,7 @@ class RefCountedSingleton[T]:
                 self._instance, self._refcount = snapshot
 
     @contextmanager
-    def poisoned_for_test(self, instance: T) -> Iterator[None]:
+    def poisoned_for_test(self, instance: T) -> Generator[None]:
         """Test-only: substitute an instance inside the block and restore the prior value on exit.
         The refcount is unchanged.
         """

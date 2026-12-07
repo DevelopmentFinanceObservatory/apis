@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import time
 
-# The whole surface's own shutdown drain budget, in seconds.
+# The whole surface's shutdown drain budget, in seconds.
 SHUTDOWN_BUDGET_SECONDS = 5.0
 
 

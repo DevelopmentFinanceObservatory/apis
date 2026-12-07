@@ -1,6 +1,6 @@
 """Builds provenance sources, citations, and warnings for minted components.
 
-Data components cite bound-series sources. `source_card` cites all frame sources.
+Data components cite bound-observation group sources. `source_card` cites all frame sources.
 `execution_ref` names the replay key of a derived frame's recipe, and is `None` for a dataset
 frame and a note narration. A component with a description, and a note narration, keep lineage
 alone (`lineage_only`)."""
@@ -41,7 +41,7 @@ _UNATTRIBUTED_SOURCE_ID = "src_unattributed"
 _UNATTRIBUTED_SOURCE_NAME = "Unattributed source"
 _DERIVED_SPEC_PREFIX = "ops_"  # a derived frame's spec id, its recipe's roots cited on it
 # The envelope requires a non-empty `licence`. This states that the graph
-# declares no licence for the source; it names no licence of its own.
+# declares no licence for the source. It names no licence belonging to it.
 _LICENCE_NOT_STATED = "Not stated"
 
 # Maps materialiser warning codes to the envelope vocabulary.
@@ -57,7 +57,7 @@ _WARNING_KIND_BY_CODE: Mapping[str, str] = {
     "processing_level_undeclared": "provisional",
     # The frame covers less than the requested scope.
     "coverage_below_scope": "coverage_gap",
-    # Filtering left no observations.
+    # Filtering did not leave any observations.
     "empty_result": "coverage_gap",
     # The conversion uses a projected exchange rate or price deflator.
     "deflator_projected": "estimated",
@@ -65,20 +65,23 @@ _WARNING_KIND_BY_CODE: Mapping[str, str] = {
     "currency_unmapped_omitted": "coverage_gap",
     # Rows in years the deflator table lacks were left out of a constant-price conversion.
     "deflator_missing_omitted": "coverage_gap",
-    # The groupby sums multiple StatVars into one family total.
+    # The groupby sums multiple statistical variables into one family total.
     "stat_vars_summed": "comparability_break",
     # The total adds accounts several reporting organisations file, which can count a flow
     # between two of them twice.
     "reporters_summed": "comparability_break",
-    # The frame sets figures of several reporting organisations whose accounts overlap side by
+    # The frame sets numbers of several reporting organisations whose accounts overlap side by
     # side, so adding them can count a flow between two of them twice.
     "reporters_combined": "comparability_break",
-    # Every facet for a series sits under a provenance the origin registry does not admit.
+    # Every facet for an observation group sits under a provenance the origin registry does not admit.
     "withheld_by_registry": "coverage_gap",
     # The origin catalogue that admitted the frame's sources is past its staleness limit.
     "origin_catalogue_stale": "provisional",
     # The UN System Data Commons refused reads for some requested places.
     "un_system_unavailable": "coverage_gap",
+    # An official-finance measure's provider side reads its official providers, leaving out the rows
+    # of the private providers that report to the same table.
+    "official_donors_read": "coverage_gap",
 }
 
 
@@ -123,7 +126,7 @@ def _build_sources_for_refs(
     `ref` is the raw ref, the provenance dcid a renderer looks the source up by. It is left
     out for the unattributed source and for a raw ref over `_REF_MAX`, since a truncated
     dcid would name another node.
-    `source` and `data_commons` carry the citation entry's members of the
+    `source` and `data_commons` include the citation entry's members of the
     same names as `{id, name}`, and are left out where the entry has none, as
     on a dataset version minted before the origin catalogue.
     """
@@ -169,7 +172,7 @@ def _build_sources_for_refs(
 def _build_sources(
     *, bound_series: Sequence[BoundSeries], resolved_frame: ResolvedFrame
 ) -> tuple[tuple[dict[str, object], ...], dict[str | None, str]]:
-    """`sources[]` for the raw refs a data component's own bound series
+    """`sources[]` for the raw refs a data component's bound observation group
     reference, deduplicated in first-seen order."""
     raw_refs = list(dict.fromkeys(one.source_ref for one in bound_series))
     return _build_sources_for_refs(raw_refs=raw_refs, resolved_frame=resolved_frame)
@@ -194,7 +197,7 @@ def _build_citation(
     *, sources: Sequence[Mapping[str, object]], retrieved: datetime.date, processed: bool
 ) -> str:
     """The envelope's citation: `description.citation.citation_line` over the sources' names,
-    held to `_CITATION_MAX` characters."""
+    limited to `_CITATION_MAX` characters."""
     names = [cast(str, one["name"]) for one in sources]
     return citation_line(retrieved=retrieved, sources=names, processed=processed)[:_CITATION_MAX]
 
@@ -205,8 +208,8 @@ class _RefField:
     card, and the noun, one and many, that counts them when no name fits. A field `with_years`
     is `{count, entities}`, each entity a `{ref, years}` (`datasets_api.manifest_models.
     CountedEntityYearsModel`); any other is `{count, refs}` (`CountedRefsModel`). A field of
-    `provenance` refs holds provenances, which a card names as a source citation does
-    (`warned_provenance_refs`), not entities, members or series."""
+    `provenance` refs list provenances, which a card names as source citations do
+    (`warned_provenance_refs`), not entities, members or observation group."""
 
     key: str
     lead: str
@@ -231,16 +234,16 @@ _REF_FIELDS = (
 
 
 def warned_refs(*, manifest: Mapping[str, object]) -> list[str]:
-    """The `dcid:` refs the counted fields of `manifest`'s warnings carry, other than
-    provenances, in warning and field order: the entities, group members and series a card
+    """The `dcid:` refs the counted fields of `manifest`'s warnings include, other than
+    provenances, in warning and field order: the entities, group members and observation group a card
     names by label (`_translate_warnings`)."""
     return _warned(manifest, provenance=False)
 
 
 def warned_provenance_refs(*, manifest: Mapping[str, object]) -> list[str]:
-    """The `dcid:` refs of the provenances the counted fields of `manifest`'s warnings carry,
-    in warning and field order. A card names each by the name of its source citation, which the
-    graph's own `name` for a base provenance does not give."""
+    """The `dcid:` refs of the provenances the counted fields of `manifest`'s warnings include,
+    in warning and field order. A card identifies each by the name of its source citation, which the
+    graph's `name` for a base provenance does not give."""
     return _warned(manifest, provenance=True)
 
 
@@ -260,7 +263,7 @@ def _counted(warning: Mapping[str, object], field: _RefField) -> Mapping[str, ob
 
 
 def _named_items(counted: Mapping[str, object], field: _RefField) -> list[tuple[str, str]]:
-    """Each ref `counted` carries, with the text that follows its name on a card: its years
+    """Each ref `counted` includes, with the text that follows its name on a card: its years
     in brackets for a field `with_years`, `" (1990-2001, 2004)"`, else nothing."""
     if not field.with_years:
         return [(ref, "") for ref in cast("Sequence[str]", counted.get("refs", ()))]
@@ -276,9 +279,9 @@ def _translate_warnings(
 ) -> list[dict[str, object]]:
     """Maps manifest warnings to the envelope's closed `{kind, detail}` vocabulary.
 
-    A warning's `detail` is its message, then, for each counted field it carries, the field's
-    lead words and its refs' `labels`, the bare dcid where `labels` holds none, each followed
-    by its years where the field holds them (`_named_refs`). The fields share the room the
+    A warning's `detail` is its message, then, for each counted field it includes, the field's
+    lead words and its refs' `labels`, the bare dcid where `labels` has none, each followed
+    by its years where the field has them (`_named_refs`). The fields share the room the
     message leaves within `_WARNING_DETAIL_MAX` equally, and a field's unused share passes to
     the next. Drops `severity` and raises `AssertionError` for an unmapped code."""
     translated: list[dict[str, object]] = []
@@ -315,7 +318,7 @@ def _named_refs(field: _RefField, names: Sequence[str], *, count: int, budget: i
     once in brackets, since provenances of one Dataset share its name:
     `" Withheld sources: 8 sources (A, B and others)."`, `" Withheld sources: 8 sources."` when
     no name fits. "and others" closes the names when a withheld ref goes unnamed: one the
-    field counts but does not carry, or one whose name the budget leaves out."""
+    field counts but does not include, or one whose name the budget leaves out."""
     lead = field.lead
     counted = f"{count} {field.one if count == 1 else field.many}"
     if field.provenance:
@@ -336,20 +339,20 @@ def _named_refs(field: _RefField, names: Sequence[str], *, count: int, budget: i
 
 @dataclass(frozen=True)
 class LeftOut:
-    """The series a rolling component leaves out, one per display label, and the period they
-    hold no value at."""
+    """The observation group a rolling component leaves out, one per display label, and the period they
+    have no value at."""
 
     period: str
     series: tuple[NamedSeries, ...]
 
     @property
     def names(self) -> tuple[str, ...]:
-        """The display labels of the series, in their order."""
+        """The display labels of the observation group, in their order."""
         return tuple(one.label for one in self.series)
 
 
 def _left_out_warning(*, period: str, names: Sequence[str]) -> dict[str, object]:
-    """The `coverage_gap` warning naming the series a rolling component leaves out at
+    """The `coverage_gap` warning naming the observation group a rolling component leaves out at
     `period`: the count, the period, then the names in order, joined by `", "`.
 
     When every name would take the detail past `_WARNING_DETAIL_MAX`, the names that do not
@@ -368,8 +371,8 @@ def _left_out_warning(*, period: str, names: Sequence[str]) -> dict[str, object]
 def _with_left_out_warning(
     *, provenance: Mapping[str, object], period: str, names: Sequence[str]
 ) -> dict[str, object]:
-    """`provenance` with the left-out series warning first in `warnings`, ahead of the
-    frame manifest's own in their order, and the list held to `_WARNINGS_MAX` entries."""
+    """`provenance` with the left-out observation group warning first in `warnings`, ahead of the
+    frame manifest's in their order, and the list limited to `_WARNINGS_MAX` entries."""
     warnings = cast("Sequence[Mapping[str, object]]", provenance["warnings"])
     return {
         **provenance,
@@ -381,7 +384,7 @@ def _with_left_out_warning(
 class ChangeLeftOut:
     """The change a stat card's intent asks for and the card leaves out.
 
-    `reason` is `basis_unobserved` when a basis period holds no observed value, and
+    `reason` is `basis_unobserved` when a basis period has no observed value, and
     `change_undefined` when the change's value is not finite or a `percent_change` starts from a
     value at or below zero. `basis` is the change's `[from, to]` periods, and `periods` the one
     or two of them the reason concerns: the unobserved ones, or both."""
@@ -410,8 +413,8 @@ def with_change_left_out_warning(
     *, provenance: Mapping[str, object], change: ChangeLeftOut
 ) -> dict[str, object]:
     """`provenance` with the left-out change warning first in `warnings`, ahead of the frame
-    manifest's own in their order, and the list held to `_WARNINGS_MAX` entries. A rolling
-    card's left-out series warning goes ahead of it (`_with_left_out_warning`)."""
+    manifest's in their order, and the list limited to `_WARNINGS_MAX` entries. A rolling
+    card's left-out observation group warning goes ahead of it (`_with_left_out_warning`)."""
     warnings = cast("Sequence[Mapping[str, object]]", provenance["warnings"])
     return {
         **provenance,
@@ -430,9 +433,9 @@ def _data_through(manifest: Mapping[str, object]) -> str | None:
 def drawn_rows(
     *, series: Sequence[ResolvedSeries], periods: Mapping[str, Collection[str]]
 ) -> list[Mapping[str, object]] | None:
-    """The frame rows a card draws: each resolved series' rows in the periods `periods` gives
-    for that series' id, none for a series it does not name. `None` for a card that binds no
-    series, which draws on the whole frame."""
+    """The frame rows a card draws: each resolved observation group's rows in the periods `periods` gives
+    for that observation group's id, none for an observation group it does not name. `None` for a card that binds no
+    observation group, which draws on the whole frame."""
     if not series:
         return None
     return [
@@ -468,11 +471,11 @@ def drawn_partial_entries(
     *, resolved_frame: ResolvedFrame, rows: Sequence[Mapping[str, object]] | None
 ) -> list[Mapping[str, object]] | None:
     """The `partial` entries of the frame's version record (`recorded_incomplete_after`) that a
-    row the card draws, of `rows` or else the whole frame's, reaches: a row whose own
+    row the card draws, from `rows` or else the whole frame, reaches: a row whose
     `provenance` and `stat_var` cells the entry names, and whose period reaches the entry's
     `partial_period` (`materialise.partial_period.reaches`). A row with no `provenance` cell is
     named by an entry with none. `unmarked` and `unknown` entries are never drawn partial.
-    `[]` when the card draws none; `None` when the version stores no record. Nothing is read
+    `[]` when the card draws none. `None` when the version stores no record. Nothing is read
     beyond the frame's manifest."""
     entries = recorded_incomplete_after(resolved_frame.manifest)
     if entries is None:
@@ -504,7 +507,7 @@ def _partial_period(
     *, resolved_frame: ResolvedFrame, rows: Sequence[Mapping[str, object]] | None
 ) -> bool:
     """Whether a row the card draws reaches a partial period its version recorded for the row's
-    own cells (`drawn_partial_entries`), so the card holds only part of that source's data
+    cells (`drawn_partial_entries`), so the card has only part of that source's data
     there. A version that recorded nothing reads as complete."""
     return bool(drawn_partial_entries(resolved_frame=resolved_frame, rows=rows))
 
@@ -536,8 +539,8 @@ def _build_provenance(
     drawn: Sequence[Mapping[str, object]] | None,
 ) -> dict[str, object]:
     """The provenance of a card drawn from `resolved_frame`, citing `sources`. The citation
-    routes through the DFO as the steps known to have made the card's figures decide
-    (`description.citation.figures_processed`): the version's, then the card's own
+    routes through the DFO as the steps known to have made the card's numbers decide
+    (`description.citation.figures_processed`): the version's, then the card's
     `card_steps`. `freshness.partial_period` judges the rows the card draws, `drawn`
     (`drawn_rows`), or the whole frame's for `None`."""
     manifest = resolved_frame.manifest

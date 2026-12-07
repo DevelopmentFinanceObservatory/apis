@@ -32,7 +32,7 @@ from series_coverage.schema import (
 
 
 class CoverageArtifactError(Exception):
-    """Raised when coverage rows fail a `checked_index` check: mask popcounts, unique series
+    """Raised when coverage rows fail a `checked_index` check: mask popcounts, unique observation group
     keys, complete facet metadata, or entities matching their variable's role names."""
 
 
@@ -44,12 +44,14 @@ def checked_index(
     horizon: YearHorizon,
     build_year: int | None,
     label: str,
+    withheld: Mapping[tuple[str, str], frozenset[str]] | None = None,
 ) -> CoverageIndex:
     """The `CoverageIndex` over `table`, once every row's mask popcount equals its `n_obs`,
     every facet has metadata, every facet's `observation_period` is one the mask counts
     (`MASK_PERIODS`, `P1Y`) and every row's entities match its variable's role names.
     `table`'s `donor` and `recipient` columns are dictionary-encoded. `label` names the source
-    in errors.
+    in errors. `withheld` is the providers whose rows the caller left out of `table`
+    (`CoverageIndex.withheld_donors`).
 
     Raises `CoverageArtifactError` for a failed check or a table `CoverageIndex` refuses.
     """
@@ -59,7 +61,12 @@ def checked_index(
     _check_role_slots(table, role_names, label=label)
     try:
         return CoverageIndex(
-            table, role_names, facet_metadata, horizon=horizon, build_year=build_year
+            table,
+            role_names,
+            facet_metadata,
+            horizon=horizon,
+            build_year=build_year,
+            withheld=withheld,
         )
     except ValueError as exc:
         raise CoverageArtifactError(f"{label}: {exc}") from exc
@@ -98,8 +105,8 @@ def _check_observation_periods(facet_metadata: Mapping[str, FacetMetadata], *, l
 
 
 def _variables_by_absent_entity(table: pa.Table, column: str) -> tuple[set[str], set[str]]:
-    """The variables with at least one row holding `ABSENT_ENTITY` in `column`, and those
-    with at least one row holding another value, tested once per dictionary entry."""
+    """The variables with at least one row with `ABSENT_ENTITY` in `column`, and those
+    with at least one row with another value, tested once per dictionary entry."""
     absent_rows = pa.chunked_array(
         [
             pc.take(
@@ -120,7 +127,7 @@ def _variables_by_absent_entity(table: pa.Table, column: str) -> tuple[set[str],
 
 def _check_role_slots(table: pa.Table, role_names: Mapping[str, RoleNames], *, label: str) -> None:
     """Requires every row's entities to match its variable's `RoleNames`: every row of a
-    variable with no donor role holds an empty `donor`, and no row of any other variable
+    variable with no provider role has an empty `donor`, and no row of any other variable
     does, and the same for `recipient`."""
     if table.num_rows == 0:
         return

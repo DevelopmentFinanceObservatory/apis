@@ -4,7 +4,7 @@
 the packaged publisher short names (`description.vocabulary.build_vocabulary`). The labels of the
 places, organisations, variables and sources a card draws come from its frame, which the frame
 store labelled when it loaded it (`assembler.mint.card_description`), so building the
-vocabulary reads no graph and serves under no catalogue, so it carries no graph generation or
+vocabulary reads no graph and serves under no catalogue, so it has no graph generation or
 catalogue build. A card's description revises its revision with the graph generation and
 catalogue build the frame store read the card's frame under
 (`assembler.mint.card_description`).

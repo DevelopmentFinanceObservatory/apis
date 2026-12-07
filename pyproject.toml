@@ -7,8 +7,8 @@ requires-python = ">=3.12"
 dependencies = [
     # >=2.13 required for pydantic discriminator metadata with union-aliased fields
     # under `from __future__ import annotations` (pydantic PR #12785).
-    "pydantic>=2.13",
-    "pydantic-settings>=2.10",
+    "pydantic>=2.14.4",
+    "pydantic-settings>=2.16.3",
     # datasets_api/manifest_models.py's `TraceModel` declares `extra_items` (PEP 728).
     "typing-extensions>=4.13",
     # search/models.py imports WarningSeverity from dfo_platform's pure core.
@@ -17,7 +17,7 @@ dependencies = [
     # LiveGraphClient, EntityResolver, Admission) moves its no-expiry LRU to
     # cachetools.TLRUCache, whose ttu derives an entry's lifetime from the
     # captured GenerationStamp.
-    "cachetools>=7.2",
+    "cachetools>=8.0.3",
 ]
 
 [project.scripts]
@@ -30,7 +30,7 @@ eval = [
     # Langfuse sink and the results page. `langfuse` is the extra the sink needs.
     "dfo-evals[langfuse]",
     # search.eval runs the corpus as a Pydantic Evals dataset.
-    "pydantic-evals>=2.66",
+    "pydantic-evals>=2.77.0",
     "httpx",
     # search.eval.cases parses corpus/*.yaml and corpus/families/*.yaml;
     # scripts/eval_corpus.py checks them.
@@ -38,7 +38,7 @@ eval = [
     "jsonschema",
     # search.eval.apis_auth mints Cloud Run ID tokens for a deployed apis service.
     # Impersonated ID token credentials post through google-auth's requests transport.
-    "google-auth[requests]>=2.34",
+    "google-auth[requests]>=2.63.1",
 ]
 # Shared ASGI stack for every door that mounts onto dfo_platform's app.
 # engine, datasets, and graph all pull this in rather than pinning fastapi
@@ -47,7 +47,7 @@ eval = [
 # request (tests/platform/test_route_table_race.py). The upper bound holds the private
 # `fastapi._compat` API that src/datasets_api/doors/publish.py's publish route imports
 # (`ModelField`, `get_missing_field_error`); raise it after checking that route on the new minor.
-api = ["fastapi>=0.139.2,<0.140", "starlette", "uvicorn[standard]"]
+api = ["fastapi>=0.165.0,<0.166", "starlette", "uvicorn[standard]"]
 # dc_sdmx's and materialise's own dependency (httpx, pyarrow), with none of
 # engine's other dependencies -- sdmx-live.yml syncs with this extra and
 # `coverage` (no `api`/`engine`) so that dc_sdmx's and materialise.graph's own
@@ -61,18 +61,20 @@ sdmx = ["dfo-data-tools[sdmx]"]
 # and sdmx-live.yml syncs this extra.
 coverage = ["dfo-data-tools[coverage]"]
 engine = [
-    "google-genai>=2.6.0",
-    "httpx>=0.28.1",
+    # `httpx`: search.engine.clients.llm hands google-genai its own httpx.AsyncClient, and
+    # google-genai 3 installs only httpx2 unless this extra is named.
+    "google-genai[httpx]>=3.6.1",
+    "httpx>=0.29.0",
     # binders/jev_client.py's System One client. Pinned exactly: the SDK's 0.6.0 and 0.7.0
     # releases broke its API. `zstd` brings backports-zstd, without which the SDK sends
     # request bodies uncompressed below Python 3.14.
-    "typesafe-sdk[zstd]==0.7.5",
+    "typesafe-sdk[zstd]==0.7.6",
     # search.engine.resolve_trace sends one trace per resolve. Capped at the major
     # verified here, as dfo-ai caps it. Brings opentelemetry-sdk, whose TracerProvider
     # keeps the client's spans off the global provider.
     "langfuse>=5.2,<6.0",
     "search[api]",
-    "pydantic>=2.13",
+    "pydantic>=2.14.4",
     # `resolve` pulls in entity_resolution's resolvekit dependency -- the
     # engine builds the shared resolver alongside its other clients.
     # `coverage` is the series_coverage package's own extra (numpy,
@@ -101,27 +103,27 @@ datasets = [
     "dfo-data-tools[formats,coverage,sdmx,graph-release,resolve]",
     # dataset_store's Postgres persistence layer: Cloud SQL Python Connector (PSC
     # addressing, TLS, IAM/password auth) + pg8000, its pure-Python sync
-    # driver -- plain parameterized SQL, no ORM. >=1.15 is the floor for
-    # IPTypes.PSC support.
-    "cloud-sql-python-connector[pg8000]>=1.15",
-    "pg8000>=1.31",
+    # driver -- plain parameterized SQL, no ORM. IPTypes.PSC needs
+    # >=1.15.
+    "cloud-sql-python-connector[pg8000]>=1.24.1",
+    "pg8000>=1.31.6",
     # artifact_store's write-and-sign interface: blob upload with
     # if_generation_match, and V4 signed URLs via the IAM signBlob API.
-    "google-cloud-storage>=2.18",
+    "google-cloud-storage>=3.17.2",
     # datasets_api.operations.task_client.LiveTaskClient enqueues an
     # over-budget mint/definition request onto the async worker's own
     # Cloud Tasks queue.
-    "google-cloud-tasks>=2.16",
+    "google-cloud-tasks>=2.26.0",
     # datasets_api.operations.oidc.LiveOidcVerifier verifies the worker
     # run route's own bearer OIDC token (audience + email + issuer).
     # google-auth already ships transitively via google-cloud-storage;
     # pinned here directly since this surface now imports it by name.
-    "google-auth>=2.34",
+    "google-auth>=2.63.1",
     # datasets_api.maintenance checks a list-frame-references upload by its
     # CRC32C. google-crc32c already ships transitively via
     # google-cloud-storage; pinned here directly since this surface now
     # imports it by name.
-    "google-crc32c>=1.5",
+    "google-crc32c>=1.9.0",
     # datasets_api.analysis runs recipe trees through the analysis engine.
     "dfo-analysis-engine",
 ]
@@ -141,11 +143,11 @@ graph = [
 
 [dependency-groups]
 lint = [
-    "ruff>=0.15",
-    "pre-commit>=4.6",
+    "ruff>=0.17.6",
+    "pre-commit>=4.7.0",
 ]
 typecheck = [
-    "ty>=0.0.60",
+    "ty>=0.0.112",
     # ty resolves pyarrow.compute results against these stubs; without them
     # a compute call's return type is Unknown.
     "pyarrow-stubs>=20",
@@ -153,14 +155,14 @@ typecheck = [
     "dfo-analysis-engine",
 ]
 test = [
-    "pytest>=8",
+    "pytest>=9.2.0",
     # tests/materialise/test_bundle.py round-trips a Frictionless Data Package.
-    "frictionless>=5.19.0",
+    "frictionless>=5.21.0",
     "pytest-xdist>=3.8.0",
     "pytest-split>=0.10.0",
     # A bare `just test` selects the tests affected by a change; CI never
     # passes --testmon, so it stays inactive there.
-    "pytest-testmon>=2.2.0",
+    "pytest-testmon>=2.4.1",
     # tests/contract/test_client_contract.py reads the recorded client scenarios.
     "dfo-spec-kit-client-contract",
     # packages/dfo-analysis-engine/tests import the package.
@@ -176,6 +178,24 @@ build-backend = "uv_build"
 # development) installs all three groups; each CI job passes
 # `--no-default-groups --group <name>` for the one it runs.
 default-groups = ["lint", "typecheck", "test"]
+# Release-age gate: resolution ignores any PyPI file uploaded in the last seven
+# days, so a compromised release has a week to be found and yanked before a
+# relock can pick it up. uv.lock records the span (`exclude-newer-span =
+# "P7D"`) and holds a placeholder `exclude-newer` timestamp. uv computes the
+# cutoff from the current time only when it resolves. Locked versions stay put
+# until a resolution moves them (`uv lock --upgrade`, `--upgrade-package`, a
+# new dependency), and `uv lock --check` and `uv sync --frozen` stay stable as
+# time passes. Git sources such as dfo-spec-kit are not subject to the gate.
+# A relative span needs uv 0.9.17 and the `false` exemption below needs 0.10.0,
+# hence `required-version`.
+#
+# A security fix younger than seven days stays blocked, Dependabot's included.
+# To take it, add the narrowest exemption for that one package and relock:
+#   exclude-newer-package = { <package> = false }
+#   uv lock --upgrade-package <package>
+# and remove the entry once the release is older than the gate.
+exclude-newer = "7 days"
+required-version = ">=0.10.0"
 
 [tool.uv.build-backend]
 module-name = ["search", "dfo_apis", "dataset_store", "spec_registry", "datasets_api", "artifact_store", "graph_api", "presentation_store", "presentation_api", "skills_api"]
@@ -393,8 +413,8 @@ dfo-analysis-engine = { workspace = true }
 # definition, options and snapshot routes.
 # Follow-up: move all ten to a real spec-kit tag once one is cut, so a future
 # force-push or GC on spec-kit's dev can't silently break this lock.
-dfo-spec-kit = { git = "https://github.com/DevelopmentFinanceObservatory/spec-kit.git", rev = "536168b82328b623111ab0975000dbc7997dc924", subdirectory = "python/spec-kit" }
-dfo-spec-kit-client-contract = { git = "https://github.com/DevelopmentFinanceObservatory/spec-kit.git", rev = "536168b82328b623111ab0975000dbc7997dc924", subdirectory = "python/client-contract" }
+dfo-spec-kit = { git = "https://github.com/DevelopmentFinanceObservatory/spec-kit.git", rev = "f59404e144331a1944c41072e78bd7b22bb8aa84", subdirectory = "python/spec-kit" }
+dfo-spec-kit-client-contract = { git = "https://github.com/DevelopmentFinanceObservatory/spec-kit.git", rev = "f59404e144331a1944c41072e78bd7b22bb8aa84", subdirectory = "python/client-contract" }
 # Pinned to a release tag; the evals repository protects v* tags from moving.
 dfo-evals = { git = "https://github.com/DevelopmentFinanceObservatory/evals.git", tag = "v0.1.0" }
 

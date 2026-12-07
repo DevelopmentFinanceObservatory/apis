@@ -23,7 +23,7 @@ from .labels import (
 )
 
 # A public-sector debtor's debt is public, so "public or publicly guaranteed" says nothing
-# beside one. The graph says which debtor types are public-sector: `IDSDebtorTypePS` and the
+# beside one. The graph identifies which debtor types are public-sector: `IDSDebtorTypePS` and the
 # values whose `specializationOf` chain reaches it (`CodeIndex.value_ancestors`).
 _DEBTOR_TYPE = "idsDebtorType"
 _PUBLIC_SECTOR_DEBTOR = "IDSDebtorTypePS"
@@ -55,13 +55,13 @@ def _is_adjectival(slot: Slot) -> bool:
 
 @dataclass(frozen=True, slots=True)
 class HowValue:
-    """One how value a heading states, or a silent slot holding its place.
+    """One how value a heading states, or a silent slot with its place.
 
     ``text`` is the value's phrase, empty for a slot that states nothing and keeps its
     wire-visible token. ``connective`` is the text before a value that follows the noun
-    (" for ", " as ", or " " when the phrase opens with its own preposition), empty on a
+    (" for ", " as ", or " " when the phrase opens with its preposition), empty on a
     modifier before the noun and on a silent value. ``slot`` backs the value. A value an
-    open axis alone settles has none and carries its ``property``. ``named_by_noun``
+    open axis alone settles has none and includes its ``property``. ``named_by_noun``
     marks a silent value the measure noun says instead, so the noun's token states its
     slot (`SentenceToken.states`).
     """
@@ -89,7 +89,7 @@ def how_values(
 
     Bound adjectival slots go before the noun in slot order. Other bound slots and
     unbound placeholders follow it. ``used_sv_name`` folds bound how slots to silent
-    values because the StatVar name already names their constraints.
+    values because the `StatVar` name already names their constraints.
     ``keep_how_properties`` preserves sibling differences and bypasses boolean
     suppression. A slot whose property is in ``named_axes`` is silent in its place,
     since the measure noun is named after its value (`MeasureNoun.named_axes`).
@@ -103,14 +103,14 @@ def how_values(
     Process declared slots and ``open_axis_facts`` together. An open fact with one
     agreed value states that humanised value, unless ``used_sv_name`` folds it as it
     folds a bound slot. Varying or valueless facts stay silent. A slot-backed silence
-    keeps a silent value with its slot; fact-only silence has none. Post-noun values
+    keeps a silent value with its slot. Fact-only silence has none. Post-noun values
     sort bound values before fact-derived values, then by declaration order and property
     dcid. Modifiers retain slot order.
 
     Boolean members are omitted, except kept booleans. Adjectival folds disappear if any
     member is omitted. Post-noun values keep and join surviving members. Each property's
     connective is declared once (`how_connective`). A silent value the noun says instead
-    (a named or settled axis, a StatVar name's fold, or every member already in the
+    (a named or settled axis, a `StatVar` name's fold, or every member already in the
     graph name) is marked `HowValue.named_by_noun`. A value of a role-class property
     reads as that role's entities in ``wording`` ("owed to bilateral creditors",
     `role_class_text`). A value label ending in its property's name in brackets
