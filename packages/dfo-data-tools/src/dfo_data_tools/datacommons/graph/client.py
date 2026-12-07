@@ -160,8 +160,6 @@ _DEFAULT_SINGLE_ARC_BATCH_CHUNK_SIZE = 500
 _DEFAULT_NODE_ARC_BATCH_CHUNK_SIZE = 12
 _DEFAULT_ENTITIES_WITH_DATA_VARIABLE_CHUNK_SIZE = 200
 
-_ttu_from_stamp_key = ttu_from_stamp_key
-
 _DEFAULT_OBSERVATION_PROPERTIES_FLIGHT_TIMEOUT_S: Final[float] = 60.0
 """`GraphClient`'s default deadline for a shared `node_observation_properties_batch` read, from
 when it starts. Search, the only reader of observation properties, passes its own value. The
@@ -464,6 +462,14 @@ class _CacheCounters:
     misses: int = 0
 
 
+def stamped_cache(size: int, timer: Callable[[], float]) -> cachetools.TLRUCache | None:
+    """A cache of `size` entries keyed by generation stamp, each entry living as long as its
+    stamp's lifetime (`ttu_from_stamp_key`) on `timer`, or `None` when `size` is 0."""
+    if size <= 0:
+        return None
+    return cachetools.TLRUCache(maxsize=size, ttu=ttu_from_stamp_key, timer=timer)
+
+
 class _ChunkDeadlineExpired(Exception):
     """Internal signal when a chunk's semaphore wait reaches or outlasts its deadline.
     `node_observation_properties_batch` converts it to `TimeoutError`, and `node_arcs_batch`
@@ -617,50 +623,28 @@ class GraphClient:
         self._cap_error_cls = cap_error_cls
 
         self._cache_lock = threading.Lock()
-        self._label_cache: cachetools.TLRUCache[tuple[str, str], str | None] | None = (
-            cachetools.TLRUCache(
-                maxsize=label_cache_size, ttu=_ttu_from_stamp_key, timer=self._timer
-            )
-            if label_cache_size > 0
-            else None
+        self._label_cache: cachetools.TLRUCache[tuple[str, str], str | None] | None = stamped_cache(
+            label_cache_size, self._timer
         )
         self._label_counters = _CacheCounters()
         # `node_arc_targets_many` answers, sized as the label cache, since they name nodes.
         self._arc_targets_cache: (
             cachetools.TLRUCache[tuple[str, str, tuple[str, ...]], dict[str, tuple[ArcTarget, ...]]]
             | None
-        ) = (
-            cachetools.TLRUCache(
-                maxsize=label_cache_size, ttu=_ttu_from_stamp_key, timer=self._timer
-            )
-            if label_cache_size > 0
-            else None
-        )
+        ) = stamped_cache(label_cache_size, self._timer)
         self._arc_targets_counters = _CacheCounters()
         self._type_cache: cachetools.TLRUCache[tuple[str, str], tuple[str, ...] | None] | None = (
-            cachetools.TLRUCache(
-                maxsize=type_cache_size, ttu=_ttu_from_stamp_key, timer=self._timer
-            )
-            if type_cache_size > 0
-            else None
+            stamped_cache(type_cache_size, self._timer)
         )
         self._type_counters = _CacheCounters()
-        self._arcs_cache: cachetools.TLRUCache[tuple[str, str], dict | None] | None = (
-            cachetools.TLRUCache(
-                maxsize=arcs_cache_size, ttu=_ttu_from_stamp_key, timer=self._timer
-            )
-            if arcs_cache_size > 0
-            else None
+        self._arcs_cache: cachetools.TLRUCache[tuple[str, str], dict | None] | None = stamped_cache(
+            arcs_cache_size, self._timer
         )
         self._arcs_counters = _CacheCounters()
         self._obs_cache: (
             cachetools.TLRUCache[tuple[str, str, str, bool, tuple[str, ...] | None], list[Facet]]
             | None
-        ) = (
-            cachetools.TLRUCache(maxsize=obs_cache_size, ttu=_ttu_from_stamp_key, timer=self._timer)
-            if obs_cache_size > 0
-            else None
-        )
+        ) = stamped_cache(obs_cache_size, self._timer)
         self._obs_counters = _CacheCounters()
         # Keep single-flight coalescing active at cache size 0 with a one-entry store.
         self._observation_properties_flight: SingleFlightCache[str, tuple[str, ...]] = (
