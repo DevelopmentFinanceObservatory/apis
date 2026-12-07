@@ -3,7 +3,12 @@
 import pytest
 
 import dfo_data_tools.datacommons.graph.client as client_module
-from dfo_data_tools.datacommons.graph.client import ArcSubject, GraphClient, GraphTransport
+from dfo_data_tools.datacommons.graph.client import (
+    ArcSubject,
+    ArcWalks,
+    GraphClient,
+    GraphTransport,
+)
 
 
 def _subject_dcids(client: GraphClient, dcids: list[str], **kwargs) -> dict:
@@ -452,8 +457,8 @@ def test_plain_subject_reads_hand_no_entry_to_any_fold(monkeypatch) -> None:
     """`node_subjects` and `node_subjects_many` walk with no fold, so the walk keeps only
     dcids; the arc variants walk the same pages with one."""
     folds: list[tuple[str, object]] = []
-    walk = GraphClient._walk_subjects
-    walk_many = GraphClient._walk_subjects_many
+    walk = ArcWalks._walk_subjects
+    walk_many = ArcWalks._walk_subjects_many
 
     def spy(self, *args, fold, **kwargs):
         folds.append(("single", fold))
@@ -467,8 +472,8 @@ def test_plain_subject_reads_hand_no_entry_to_any_fold(monkeypatch) -> None:
         return {"data": {"Property": {"arcs": {"typeOf": {"nodes": _TWO_NAMES}}}}}
 
     monkeypatch.setattr(GraphTransport, "post", fake_post)
-    monkeypatch.setattr(GraphClient, "_walk_subjects", spy)
-    monkeypatch.setattr(GraphClient, "_walk_subjects_many", spy_many)
+    monkeypatch.setattr(ArcWalks, "_walk_subjects", spy)
+    monkeypatch.setattr(ArcWalks, "_walk_subjects_many", spy_many)
     client = GraphClient(base_url="http://fake/core/api")
 
     plain = client.node_subjects("Property", property="typeOf", max_results=10)

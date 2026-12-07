@@ -348,7 +348,7 @@ def test_child_places_batch_multi_page_response_stitched_per_parent(monkeypatch)
 
 
 def test_child_places_batch_page_budget_exhausted_raises(monkeypatch) -> None:
-    monkeypatch.setattr(graph_module, "_NODE_ARCS_MANY_MAX_PAGES", 2)
+    monkeypatch.setattr(graph_module, "_ARC_SPEC_MAX_PAGES", 2)
     responses = [
         {"data": {"africa": {"arcs": {"containedInPlace+": {"nodes": []}}}}, "nextToken": "tok1"},
         {"data": {"africa": {"arcs": {"containedInPlace+": {"nodes": []}}}}, "nextToken": "tok2"},
@@ -507,7 +507,7 @@ def test_child_places_batch_non_earth_pair_bypasses_earth_countries_cache(monkey
     client.child_places_batch(["Earth"], "State")
 
     assert call_count[0] == 2
-    assert client._earth_countries_cache is None
+    assert client._walks._earth_countries_cache is None
 
 
 def test_child_places_batch_dedups_a_child_declared_by_two_provenances(monkeypatch) -> None:
