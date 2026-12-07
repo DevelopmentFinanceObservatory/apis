@@ -7,11 +7,11 @@ member in its own chunk; the default never splits these fixtures.
 
 from __future__ import annotations
 
-import dfo_data_tools.materialise.run.generation as generation_module
 from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
 from dfo_data_tools.materialise.output.profile import OutputProfile
 from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
+from dfo_data_tools.materialise.run import group_generation
 from dfo_data_tools.materialise.run.pipeline import materialise_group
 from dfo_data_tools.materialise.run.request import MaterialisationResult
 from tests.data_tools.materialise._group_support import (
@@ -81,7 +81,7 @@ def _run(monkeypatch, *, target_rows: int | None) -> tuple[MaterialisationResult
     """Runs `materialise_group` with a fresh mock fetch and optional chunk-size override, and
     labels its output profile from the same graph (`MeasuredProfile.labelled`)."""
     if target_rows is not None:
-        monkeypatch.setattr(generation_module, "_FRAME_CHUNK_TARGET_ROWS", target_rows)
+        monkeypatch.setattr(group_generation, "_FRAME_CHUNK_TARGET_ROWS", target_rows)
     graph = FakeGraphReader(
         facets={(bare, entity): [_SHARED_FACET] for bare, _, entity, _ in _MEMBERS}
     )

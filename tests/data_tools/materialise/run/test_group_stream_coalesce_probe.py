@@ -11,10 +11,10 @@ import threading
 
 import httpx
 
-import dfo_data_tools.materialise.run.generation as generation_module
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
+from dfo_data_tools.materialise.run import group_generation
 from dfo_data_tools.materialise.run.pipeline import materialise_group
 from tests.data_tools.materialise._group_support import (
     _BOUND_FACETS,
@@ -124,7 +124,7 @@ def _run(
     *, sdmx: SdmxClient, member_concurrency: int, target_rows: int | None, monkeypatch
 ) -> tuple[str, tuple]:
     if target_rows is not None:
-        monkeypatch.setattr(generation_module, "_FRAME_CHUNK_TARGET_ROWS", target_rows)
+        monkeypatch.setattr(group_generation, "_FRAME_CHUNK_TARGET_ROWS", target_rows)
     result = materialise_group(
         _requests_in_shuffled_order(),
         sdmx=sdmx,

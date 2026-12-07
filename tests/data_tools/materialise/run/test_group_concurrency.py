@@ -15,8 +15,11 @@ from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.datacommons.sdmx.errors import SdmxResponseError
 from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
-from dfo_data_tools.materialise.run import generation
-from dfo_data_tools.materialise.run.generation import _DISPATCH_LOOK_AHEAD_POOLS, _GroupRowStreamer
+from dfo_data_tools.materialise.run import generation, group_generation
+from dfo_data_tools.materialise.run.group_generation import (
+    _DISPATCH_LOOK_AHEAD_POOLS,
+    _GroupRowStreamer,
+)
 from dfo_data_tools.materialise.run.pipeline import materialise_group
 from dfo_data_tools.materialise.vocabulary.errors import OverCeilingError
 from tests.data_tools.materialise._group_support import (
@@ -535,8 +538,8 @@ class _StagedChunks:
             return done, pending
 
         monkeypatch.setattr(_GroupRowStreamer, "_generate_one_chunk", generate)
-        monkeypatch.setattr(generation, "submit_with_context", submit)
-        monkeypatch.setattr(generation, "wait", wait)
+        monkeypatch.setattr(group_generation, "submit_with_context", submit)
+        monkeypatch.setattr(group_generation, "wait", wait)
 
     def release(self, *chunks: int) -> None:
         for chunk in chunks:

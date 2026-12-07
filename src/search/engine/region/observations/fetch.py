@@ -68,13 +68,13 @@ from dfo_data_tools.materialise.rates.recipes import (
 from dfo_data_tools.materialise.reads.graph import (
     GraphReader,
 )
-from dfo_data_tools.materialise.run.generation import (
-    SpanRead,
-)
 from dfo_data_tools.materialise.run.pipeline import (
     finish_materialise_preview,
     materialise_preview,
     prepare_materialise_preview,
+)
+from dfo_data_tools.materialise.run.preview_generation import (
+    SpanRead,
 )
 from dfo_data_tools.materialise.run.request import (
     MaterialisationRequest,
@@ -574,7 +574,7 @@ class _Dispatch:
     rows in, and `elected_year` the year the member elected under `latest`, None when it
     elected none. `span`, set for a plan `read_in_years` narrowed, reads the span of the
     years it serves (`_span_read`). The read elects under `years`, the window the plan
-    elected under, and keeps its rows in the span alone (`dfo_data_tools.materialise.run.generation.SpanRead`)."""
+    elected under, and keeps its rows in the span alone (`dfo_data_tools.materialise.run.preview_generation.SpanRead`)."""
 
     stat_var: str
     bound: _RoleTuple
@@ -653,7 +653,7 @@ def _dispatches(
 def _span_read(dispatch: _Dispatch, *, served: TimeWindow, selected: frozenset[str]) -> SpanRead:
     """How `dispatch` reads `served`, the span of the years its narrowed plan serves inside
     `dispatch.years`, the window the plan elected under, reading as few rows outside the span
-    as the read's decisions allow (`dfo_data_tools.materialise.run.generation.SpanRead`).
+    as the read's decisions allow (`dfo_data_tools.materialise.run.preview_generation.SpanRead`).
 
     Rows before the span never change one inside it. The member's selected facets
     (`selected`) keep every row, and a facet continuing them keeps its rows after the last
@@ -871,7 +871,7 @@ def _at_latest_periods(
     """`reads` under a `latest` window, reduced to the read's one period across every read
     (`dfo_data_tools.materialise.vocabulary.window.latest_period` over their points' dates), as a mint of the answer's
     Spec keeps every member's rows at that period alone
-    (`dfo_data_tools.materialise.run.generation._GroupRowStreamer`). The reads arrive finalised at one period
+    (`dfo_data_tools.materialise.run.group_generation._GroupRowStreamer`). The reads arrive finalised at one period
     (`_collect_pair_results`), the one in the elected year when a read contains it. Keep
     points at that period and return the resulting reads and the keys dropped for having
     no point there."""
@@ -1277,7 +1277,7 @@ def _collect_pair_results(
 
     Under `latest` every read is prepared first, then every read is finalised at the read's
     one period, as a mint of the answer's Spec serves it
-    (`dfo_data_tools.materialise.run.generation._GroupRowStreamer`): the newest period returned in any member's
+    (`dfo_data_tools.materialise.run.group_generation._GroupRowStreamer`): the newest period returned in any member's
     elected year (`PreparedPreview.elected_period`) or, if none match, the newest overall
     (`PreparedPreview.latest_period`).
     The second case, for a read that elected, means coverage states a year SDMX has no

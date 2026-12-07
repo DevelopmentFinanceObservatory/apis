@@ -220,7 +220,7 @@ class _StoredPreview:
 
         `native_unit_ref` is the traced unit selection's ref when the version requests a unit
         and converts no member (`trace.conversion` absent), so the request named the native currency of each group. A definition's members share one unit selection
-        (`dfo_data_tools.materialise.run.generation._plan_group_members`), so the request is natively satisfied
+        (`dfo_data_tools.materialise.run.group_generation._plan_group_members`), so the request is natively satisfied
         for every member or for none."""
         assert manifest.definition is not None  # A `spec_` id identifies a definition.
         identity = manifest.definition.identity

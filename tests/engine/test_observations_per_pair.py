@@ -13,7 +13,7 @@ import search.engine.region.observations.fetch as region_fetch
 from dfo_data_tools.materialise.facets.candidates import merge_facets
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from dfo_data_tools.materialise.reads.graph import Facet as MaterialiseFacet
-from dfo_data_tools.materialise.run.generation import (
+from dfo_data_tools.materialise.run.preview_generation import (
     SpanRead,
 )
 from dfo_data_tools.materialise.run.request import (

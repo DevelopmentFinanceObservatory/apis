@@ -21,8 +21,8 @@ import search.engine.retrieval.read_plan as read_plan
 import search.engine.retrieval.role_resolve as role_resolve
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
-from dfo_data_tools.materialise.run.generation import _select_member_facets
 from dfo_data_tools.materialise.run.request import MaterialisationRequest
+from dfo_data_tools.materialise.run.served_rows import _select_member_facets
 from dfo_data_tools.materialise.vocabulary.window import RequestedWindow
 from search.engine.clients.graph import Facet
 from search.engine.extract import DateRequest

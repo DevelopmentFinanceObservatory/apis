@@ -28,7 +28,7 @@ from dfo_data_tools.materialise.rates.recipes import (
     RecipeNotDeclaredError,
 )
 from dfo_data_tools.materialise.reads.graph import Facet
-from dfo_data_tools.materialise.run.generation import _generate_group
+from dfo_data_tools.materialise.run.group_generation import _generate_group
 from dfo_data_tools.materialise.run.pipeline import (
     materialise_group,
     materialise_preview,

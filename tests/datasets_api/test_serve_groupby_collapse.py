@@ -22,7 +22,6 @@ from pydantic import MISSING
 
 import datasets_api.current as current_module
 import datasets_api.serve as serve_module
-import dfo_data_tools.materialise.run.generation as generation_module
 from artifact_store import LiveArtifactInventory
 from datasets_api.description_record import served_record
 from datasets_api.description_store import read_description
@@ -40,6 +39,7 @@ from dfo_data_tools.indexes.code_index.model.types import (
 from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import Catalogue
 from dfo_data_tools.indexes.origin_catalogue.tables.origins import DFO
 from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
+from dfo_data_tools.materialise.run import group_generation
 from spec_registry.identity import recompute_identity
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
     FakeCatalogue,
@@ -460,7 +460,7 @@ def test_a_multi_chunk_group_mint_streams_the_canonical_frame_of_its_single_chun
     spec_id, sidecar = _spec_id_and_sidecar()
     frame_digests: list[str] = []
     for target_rows in (100_000, 1):
-        monkeypatch.setattr(generation_module, "_FRAME_CHUNK_TARGET_ROWS", target_rows)
+        monkeypatch.setattr(group_generation, "_FRAME_CHUNK_TARGET_ROWS", target_rows)
         version_store = FakeVersionRecordDatasetStore()
         client = _client(
             graph=_graph(),
@@ -1005,7 +1005,7 @@ def test_a_sum_over_two_member_provenances_of_one_dataset_folds_to_one_total(
 ):
     """The members' rows carry different provenances of one dataset, which agree
     (`render._reshape_groupby_collapse`), so the sum is one row for the recipient."""
-    monkeypatch.setattr(generation_module, "_FRAME_CHUNK_TARGET_ROWS", target_rows)
+    monkeypatch.setattr(group_generation, "_FRAME_CHUNK_TARGET_ROWS", target_rows)
     spec_id, sidecar = _ledger_spec()
 
     collapsed = _mint(

@@ -19,6 +19,7 @@ from dfo_data_tools.materialise.facets.candidates import CoverageAdmission, Face
 from dfo_data_tools.materialise.facets.selection import FacetSelection
 from dfo_data_tools.materialise.reads.graph import Facet, GraphReadError
 from dfo_data_tools.materialise.run import generation as generation_module
+from dfo_data_tools.materialise.run import served_rows
 from dfo_data_tools.materialise.run.pipeline import materialise_group
 from dfo_data_tools.materialise.run.request import MaterialisationRequest
 from dfo_data_tools.materialise.vocabulary.errors import MembersNotHeldError, OverCeilingError
@@ -191,7 +192,7 @@ def test_generate_chunk_survivor_ceiling_overshoot_bounded_to_one_batch():
             sdmx=sdmx,
             graph=FakeGraphReader(),
             ceiling=ceiling,
-            raw_budget=generation_module._RawRowBudget(ceiling),
+            raw_budget=served_rows._RawRowBudget(ceiling),
         )
 
     message = str(excinfo.value)
