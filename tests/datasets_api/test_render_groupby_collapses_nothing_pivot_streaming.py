@@ -21,7 +21,7 @@ from dfo_data_tools.materialise.output.reshape import (
     Table,
 )
 from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
-from dfo_data_tools.materialise.run.pipeline import ConcatenatedFrameChunks
+from dfo_data_tools.materialise.run.request import ConcatenatedFrameChunks
 
 from ._artifact_doubles import FakeArtifactStore
 from ._frame_chunks import frame_chunks_of

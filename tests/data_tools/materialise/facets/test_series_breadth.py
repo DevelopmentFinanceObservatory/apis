@@ -31,7 +31,7 @@ from dfo_data_tools.materialise.facets.facets import (
 from dfo_data_tools.materialise.facets.group_facets import group_breadth, select_group_facets
 from dfo_data_tools.materialise.reads.graph import Facet
 from dfo_data_tools.materialise.run.generation import _select_member_facets
-from dfo_data_tools.materialise.run.pipeline import MaterialisationRequest
+from dfo_data_tools.materialise.run.request import MaterialisationRequest
 from dfo_data_tools.materialise.vocabulary.window import RequestedWindow
 from tests.data_tools.materialise._scope_availability import NO_SCOPE_READ
 from tests.data_tools.materialise.conftest import FakeGraphReader

@@ -40,10 +40,12 @@ from dfo_data_tools.materialise.frames.observation_rows import (
 )
 from dfo_data_tools.materialise.run.generation import request_batch_key
 from dfo_data_tools.materialise.run.pipeline import (
-    MaterialisationRequest,
     materialise_group,
     materialise_preview,
     materialise_spec,
+)
+from dfo_data_tools.materialise.run.request import (
+    MaterialisationRequest,
 )
 from dfo_data_tools.materialise.vocabulary.errors import MaterialisationUsageError
 from dfo_data_tools.materialise.vocabulary.window import RequestedWindow

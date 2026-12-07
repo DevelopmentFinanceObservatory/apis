@@ -12,7 +12,8 @@ from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
 from dfo_data_tools.materialise.output.profile import OutputProfile
 from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
-from dfo_data_tools.materialise.run.pipeline import MaterialisationResult, materialise_group
+from dfo_data_tools.materialise.run.pipeline import materialise_group
+from dfo_data_tools.materialise.run.request import MaterialisationResult
 from tests.data_tools.materialise._group_support import (
     _BARE_A,
     _BARE_B,

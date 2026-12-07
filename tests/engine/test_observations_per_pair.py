@@ -16,7 +16,7 @@ from dfo_data_tools.materialise.reads.graph import Facet as MaterialiseFacet
 from dfo_data_tools.materialise.run.generation import (
     SpanRead,
 )
-from dfo_data_tools.materialise.run.pipeline import (
+from dfo_data_tools.materialise.run.request import (
     MaterialisationRequest,
 )
 from dfo_data_tools.materialise.vocabulary.window import RequestedWindow

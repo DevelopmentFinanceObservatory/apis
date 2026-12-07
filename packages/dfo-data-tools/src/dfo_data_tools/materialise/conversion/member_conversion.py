@@ -74,7 +74,7 @@ from dfo_data_tools.materialise.vocabulary.errors import MaterialisationUsageErr
 if TYPE_CHECKING:
     # `pipeline.py` imports this module through `generation.py`. A runtime
     # import would cycle. Future annotations allow a type-checking import.
-    from dfo_data_tools.materialise.run.pipeline import MaterialisationRequest
+    from dfo_data_tools.materialise.run.request import MaterialisationRequest
 
 _UNIT_COLUMN = "unit"
 

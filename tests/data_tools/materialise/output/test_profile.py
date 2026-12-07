@@ -40,10 +40,12 @@ from dfo_data_tools.materialise.reads.enrichment import (
 )
 from dfo_data_tools.materialise.reads.graph import Facet
 from dfo_data_tools.materialise.run.pipeline import (
+    materialise_group,
+)
+from dfo_data_tools.materialise.run.request import (
     ConcatenatedFrameChunks,
     MaterialisationRequest,
     MaterialisationResult,
-    materialise_group,
 )
 from dfo_data_tools.materialise.vocabulary.window import RequestedWindow
 from tests.data_tools.materialise.conftest import FakeGraphReader

@@ -23,7 +23,8 @@ from datasets_api.shape import StatVarShape
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from dfo_data_tools.materialise.reads.graph import Facet
-from dfo_data_tools.materialise.run.pipeline import MaterialisationRequest, materialise_preview
+from dfo_data_tools.materialise.run.pipeline import materialise_preview
+from dfo_data_tools.materialise.run.request import MaterialisationRequest
 from dfo_data_tools.materialise.vocabulary.window import RequestedWindow
 from search.engine.extract import DateRequest
 from search.engine.quantity_read import QuantityOutput

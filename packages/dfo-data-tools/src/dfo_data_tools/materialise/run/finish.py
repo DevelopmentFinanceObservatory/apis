@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import time
 from collections.abc import Collection, Iterable, Mapping, Sequence
-from typing import TYPE_CHECKING, Protocol
+from typing import Protocol
 
 from dfo_frame_grammar import FRAME_GRAMMAR_VERSION, frame_sha256
 
@@ -35,6 +35,7 @@ from dfo_data_tools.materialise.run.generation import (
     _PreviewOutcome,
     bare_stat_var_ref,
 )
+from dfo_data_tools.materialise.run.request import MaterialisationRequest, MaterialisationResult
 from dfo_data_tools.materialise.vocabulary.codes import (
     MATERIALISE_CODE_CATALOGUE,
     CountedEntityYears,
@@ -51,10 +52,6 @@ from dfo_data_tools.materialise.vocabulary.window import (
     coverage_below_scope,
     unserved_entities,
 )
-
-if TYPE_CHECKING:
-    from dfo_data_tools.materialise.run import pipeline
-    from dfo_data_tools.materialise.run.pipeline import MaterialisationRequest
 
 # Each conversion trace entry caps its members' merged examples at the per-member limit, 10.
 _MAX_TRACE_EXAMPLES = 10
@@ -214,7 +211,7 @@ def _finish_member(
     parties: Mapping[str, PartyRow],
     dependencies: Dependencies,
     graph_revision: str | None,
-) -> pipeline.MaterialisationResult:
+) -> MaterialisationResult:
     """After generation returns, builds the version, warnings, per-observation group statistics, output
     profile, and trace. The output profile is measured, its role columns' graph fields left to
     the caller (`profile.MeasuredProfile.labelled`), so finishing reads no graph.
@@ -266,9 +263,6 @@ def _finish_member(
         coverage_gaps=tuple(gap.as_trace_entry() for gap in outcome.coverage_gaps),
         stated_units=outcome.stated_units,
     )
-
-    # `pipeline` imports this module during initialisation, so it loads here, when a result is built.
-    from dfo_data_tools.materialise.run.pipeline import MaterialisationResult
 
     return MaterialisationResult(
         frame_chunks=lambda: iter((outcome.frame,)),
@@ -341,7 +335,7 @@ def _finish_group(
     dependencies: Dependencies,
     graph_revision: str | None,
     zero_absent_members: Collection[str] = frozenset(),
-) -> pipeline.MaterialisationResult:
+) -> MaterialisationResult:
     """Runs after generation returns. Mints from `outcome.frame_sha256`, computed
     during the group's single fetch, so hashing rereads no rows. The group's single fetch builds
     per-observation group statistics. The output profile consumes chunks one at a time and is measured,
@@ -392,9 +386,6 @@ def _finish_group(
         multi_valued_candidates=requests[0].multi_valued_candidates,
         stated_units=outcome.stated_units,
     )
-
-    # `pipeline` imports this module during initialisation, so it loads here, when a result is built.
-    from dfo_data_tools.materialise.run.pipeline import MaterialisationResult
 
     return MaterialisationResult(
         frame_chunks=outcome.frame_chunks,

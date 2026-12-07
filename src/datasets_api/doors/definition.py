@@ -191,7 +191,7 @@ from dfo_data_tools.materialise.rates.recipes import (
     RecipeNotDeclaredError,
 )
 from dfo_data_tools.materialise.reads.graph import GraphDeadlineExceededError, GraphReadError
-from dfo_data_tools.materialise.run.pipeline import (
+from dfo_data_tools.materialise.run.request import (
     MaterialisationRequest,
 )
 from dfo_data_tools.materialise.vocabulary.errors import (

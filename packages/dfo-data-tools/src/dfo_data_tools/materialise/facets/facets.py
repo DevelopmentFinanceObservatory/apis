@@ -96,7 +96,7 @@ from dfo_data_tools.platform.wire.problem import Alternative
 if TYPE_CHECKING:
     # Keep `CoverageIndex` annotation-only. Importing its module adds NumPy to the pure install.
     from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
-    from dfo_data_tools.materialise.run.pipeline import MaterialisationRequest
+    from dfo_data_tools.materialise.run.request import MaterialisationRequest
 
 logger = logging.getLogger(__name__)
 

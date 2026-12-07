@@ -21,12 +21,14 @@ from dfo_data_tools.materialise.facets.facets import FacetBinding
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from dfo_data_tools.materialise.reads.graph import Facet
 from dfo_data_tools.materialise.run.pipeline import (
-    MaterialisationRequest,
-    MaterialisationResult,
-    PreviewResult,
     materialise_group,
     materialise_preview,
     materialise_spec,
+)
+from dfo_data_tools.materialise.run.request import (
+    MaterialisationRequest,
+    MaterialisationResult,
+    PreviewResult,
 )
 from dfo_data_tools.materialise.vocabulary.ceiling import DEFAULT_SYNC_CEILING_ROWS
 from dfo_data_tools.materialise.vocabulary.window import RequestedWindow

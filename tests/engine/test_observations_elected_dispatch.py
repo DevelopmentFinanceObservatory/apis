@@ -17,7 +17,7 @@ from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmx
 from dfo_data_tools.materialise.facets.facets import FacetSelection
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from dfo_data_tools.materialise.rates.recipe_bodies import RECIPE_BODIES
-from dfo_data_tools.materialise.run.pipeline import MaterialisationRequest
+from dfo_data_tools.materialise.run.request import MaterialisationRequest
 from search.engine.concurrency import scoped_concurrency
 from search.engine.region.codes import OBSERVATIONS_NO_MATCHING_SOURCE
 from search.engine.region.observations.dispatch import PreviewRead, PreviewReader

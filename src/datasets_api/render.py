@@ -1552,7 +1552,7 @@ def _reshape_select_pivot_enrich(
         raise
     warnings.extend(more_warnings)
     # `reshape.Table` satisfies `formats.Table` structurally (the same
-    # `.columns`/`.rows` shape `Frame`/`dfo_data_tools.materialise.run.pipeline.ConcatenatedFrameChunks`
+    # `.columns`/`.rows` shape `Frame`/`dfo_data_tools.materialise.run.request.ConcatenatedFrameChunks`
     # both do) but not per strict Protocol variance, since `formats.Table`
     # declares its members as plain (writable) attributes rather than
     # read-only properties, hence the `cast(Table, ...)` below.

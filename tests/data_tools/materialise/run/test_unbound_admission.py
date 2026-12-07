@@ -13,10 +13,12 @@ from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.materialise.facets.facets import probe_collection_facets
 from dfo_data_tools.materialise.reads.graph import Facet
 from dfo_data_tools.materialise.run.pipeline import (
-    MaterialisationRequest,
     materialise_group,
     materialise_preview,
     materialise_spec,
+)
+from dfo_data_tools.materialise.run.request import (
+    MaterialisationRequest,
 )
 from dfo_data_tools.materialise.vocabulary.window import RequestedWindow
 from tests.data_tools.materialise._group_support import (

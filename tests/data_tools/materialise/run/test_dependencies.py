@@ -53,7 +53,8 @@ from dfo_data_tools.materialise.run.dependencies import (
     serves_several_latest_periods,
     unstamped_donor_membership,
 )
-from dfo_data_tools.materialise.run.pipeline import MaterialisationRequest, materialise_group
+from dfo_data_tools.materialise.run.pipeline import materialise_group
+from dfo_data_tools.materialise.run.request import MaterialisationRequest
 from dfo_data_tools.materialise.vocabulary.window import (
     LatestYear,
     RequestedWindow,

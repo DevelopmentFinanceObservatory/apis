@@ -166,7 +166,7 @@ from dfo_data_tools.materialise.run.finish import (
     writes_coverage_below_scope,
 )
 from dfo_data_tools.materialise.run.generation import absent_zero_members, dispatched_provenances
-from dfo_data_tools.materialise.run.pipeline import MaterialisationRequest
+from dfo_data_tools.materialise.run.request import MaterialisationRequest
 from dfo_data_tools.materialise.vocabulary.codes import MATERIALISE_CODE_CATALOGUE, MemberFields
 from dfo_data_tools.materialise.vocabulary.continued_series import continued_series_of_trace
 from dfo_data_tools.materialise.vocabulary.errors import (

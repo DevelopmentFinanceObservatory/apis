@@ -26,12 +26,14 @@ from dfo_data_tools.materialise.run.generation import (
     elected_latest_year,
 )
 from dfo_data_tools.materialise.run.pipeline import (
-    MaterialisationRequest,
-    MaterialisationResult,
-    PreviewResult,
     materialise_group,
     materialise_preview,
     materialise_spec,
+)
+from dfo_data_tools.materialise.run.request import (
+    MaterialisationRequest,
+    MaterialisationResult,
+    PreviewResult,
 )
 from dfo_data_tools.materialise.vocabulary.ceiling import DEFAULT_SYNC_CEILING_ROWS
 from dfo_data_tools.materialise.vocabulary.errors import MaterialisationUsageError, OverCeilingError

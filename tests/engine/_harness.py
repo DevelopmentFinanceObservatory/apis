@@ -28,7 +28,7 @@ from dfo_data_tools.materialise.facets.facets import FacetSelection, probe_facet
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from dfo_data_tools.materialise.reads.graph import Facet as MaterialiseFacet
 from dfo_data_tools.materialise.reads.graph import GraphReader, SubjectPage
-from dfo_data_tools.materialise.run.pipeline import PreviewResult
+from dfo_data_tools.materialise.run.request import PreviewResult
 from dfo_data_tools.materialise.vocabulary.window import Coverage as MaterialisePreviewCoverage
 from dfo_data_tools.platform.generation.stamp import GenerationStamp
 from search.engine import config

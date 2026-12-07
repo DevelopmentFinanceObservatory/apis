@@ -34,7 +34,8 @@ from dfo_data_tools.indexes.series_coverage.index import CoverageIndex, served_u
 from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
 from dfo_data_tools.materialise.facets.held_runs import HeldRun
 from dfo_data_tools.materialise.reads.graph import Facet
-from dfo_data_tools.materialise.run.pipeline import MaterialisationRequest, materialise_spec
+from dfo_data_tools.materialise.run.pipeline import materialise_spec
+from dfo_data_tools.materialise.run.request import MaterialisationRequest
 from dfo_data_tools.materialise.vocabulary.window import RequestedWindow
 from search.engine.extract import DateRequest
 from search.engine.region.composite_answer import (

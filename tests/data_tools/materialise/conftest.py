@@ -17,7 +17,7 @@ from tests.fixtures.provenance import arc_targets
 
 if TYPE_CHECKING:
     from dfo_data_tools.materialise.frames.frame_build import Frame
-    from dfo_data_tools.materialise.run.pipeline import MaterialisationResult
+    from dfo_data_tools.materialise.run.request import MaterialisationResult
 
 FIXTURES_DIR = Path(__file__).parent / "fixtures"
 

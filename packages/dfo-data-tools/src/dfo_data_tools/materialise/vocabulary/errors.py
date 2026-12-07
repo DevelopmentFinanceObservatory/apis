@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING
 from dfo_data_tools.platform.wire.problem import Alternative, ProblemIssue, Refusal
 
 if TYPE_CHECKING:
-    from dfo_data_tools.materialise.run.pipeline import MaterialisationRequest
+    from dfo_data_tools.materialise.run.request import MaterialisationRequest
 
 MaterialisationIssue = ProblemIssue
 """Shared pydantic type for one aggregated refusal issue. Fields use attribute access."""

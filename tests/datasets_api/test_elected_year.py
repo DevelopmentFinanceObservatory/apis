@@ -43,7 +43,7 @@ from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
 from dfo_data_tools.materialise.reads.graph import Facet
-from dfo_data_tools.materialise.run.pipeline import MaterialisationRequest, MaterialisationResult
+from dfo_data_tools.materialise.run.request import MaterialisationRequest, MaterialisationResult
 from dfo_data_tools.materialise.vocabulary.window import LatestYear, ReadSeries, RequestedWindow
 from dfo_data_tools.platform.telemetry.timings import PhaseTimings, collecting
 from spec_registry import LiveSpecRegistry

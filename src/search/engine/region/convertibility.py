@@ -48,7 +48,8 @@ from dfo_data_tools.materialise.run.finish import (
     currency_unmapped_omitted_warning,
     deflator_missing_omitted_warning,
 )
-from dfo_data_tools.materialise.run.pipeline import MaterialisationRequest, decide_group_unit
+from dfo_data_tools.materialise.run.pipeline import decide_group_unit
+from dfo_data_tools.materialise.run.request import MaterialisationRequest
 from dfo_data_tools.materialise.vocabulary.errors import (
     DefaultFacetUndefinedError,
     FacetNotAvailableError,
