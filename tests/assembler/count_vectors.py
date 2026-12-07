@@ -36,9 +36,8 @@ from assembler.testing import build_resolved_frame, with_null_cells
 from dfo_platform.codes import bound_registry_endpoint
 from materialise.continued_series import ContinuedSeries, continuation_leads
 from presentation_api.doors.components import classify_components_exception
-
-from ._catalogue import resolved_catalogue_dir
-from ._pipeline_support import computed_record
+from tests.assembler._catalogue import resolved_catalogue_dir
+from tests.assembler._pipeline_support import computed_record
 
 VECTORS_PATH = Path(__file__).resolve().parents[1] / "fixtures" / "chart_count_vectors.json"
 REGENERATE_COMMAND = "just count-vectors"

@@ -9,8 +9,7 @@ from assembler.errors import BindingInvalid, FrameUnavailable
 from assembler.mint.validate import component_registry
 from assembler.pipeline import get_component, write_component
 from assembler.testing import malaria_ethiopia_resolved_frame
-
-from ._pipeline_support import _malaria_intent, _stat_card_intent
+from tests.assembler._pipeline_support import _malaria_intent, _stat_card_intent
 
 # -- composition ---------------------------------------------------------------
 

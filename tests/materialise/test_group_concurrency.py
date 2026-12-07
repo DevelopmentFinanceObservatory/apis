@@ -18,8 +18,7 @@ from materialise.generation import _DISPATCH_LOOK_AHEAD_POOLS, _GroupRowStreamer
 from series_coverage.index import CoverageIndex
 from series_coverage.schema import FacetMetadata, RoleNames
 from tests.engine._fake_coverage import build_coverage_index
-
-from ._group_support import (
+from tests.materialise._group_support import (
     _BARE_A,
     _BARE_B,
     _BARE_C,
@@ -35,7 +34,7 @@ from ._group_support import (
     _csv_row,
     _request,
 )
-from .conftest import FakeGraphReader
+from tests.materialise.conftest import FakeGraphReader
 
 
 def _coverage_for(entries: list[tuple[str, str, str]]) -> CoverageIndex:

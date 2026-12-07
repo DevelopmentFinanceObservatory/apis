@@ -14,8 +14,7 @@ from materialise.errors import MaterialisationUsageError
 from materialise.facets import FacetBinding
 from materialise.generation import _generate_group
 from materialise.graph import Facet
-
-from ._group_support import (
+from tests.materialise._group_support import (
     _BARE_A,
     _BARE_B,
     _BARE_C,
@@ -32,7 +31,7 @@ from ._group_support import (
     _request,
     _sdmx_client_for,
 )
-from .conftest import FakeGraphReader, only_chunk
+from tests.materialise.conftest import FakeGraphReader, only_chunk
 
 # ---------------------------------------------------------------------------
 # N=1 byte-identity

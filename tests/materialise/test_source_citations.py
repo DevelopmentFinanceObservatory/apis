@@ -26,9 +26,8 @@ from materialise.provenance_doc import (
 )
 from origin_catalogue import BASE, DFO, UN_SYSTEM, DatasetRef, SourceRef
 from origin_catalogue.catalogue import Licence, SourceDocumentation
+from tests.materialise.conftest import FakeGraphReader
 from tests.origin_catalogue.fake_catalogue import provenance_row, restrictive_catalogue
-
-from .conftest import FakeGraphReader
 
 # A catalogue listing no provenance, so every name is read from the graph.
 _UNLISTED = restrictive_catalogue()
@@ -602,7 +601,7 @@ class TestDeclaredDataset:
     def test_a_dataset_takes_its_members_shared_licence_when_its_node_states_none(
         self, node_licence, licence_type
     ):
-        from ._ledger import LEDGER, NORTH, SOUTH, bound_ledger_index
+        from tests.materialise._ledger import LEDGER, NORTH, SOUTH, bound_ledger_index
 
         rows = [
             replace(provenance_row(member, DFO, source="dc/s/Ledger"), licence=_WDI_LICENCE)

@@ -22,8 +22,7 @@ from statvar_members.enumerate import (
     group_of_arcs,
 )
 from statvar_members.types import UNRESOLVED_NODE, FiveTuple
-
-from .conftest import (
+from tests.statvar_members.conftest import (
     _KENYA_LIFE_EXPECTANCY_ARCS,
     FakeMemberArcReader,
     FakeSubjectPage,

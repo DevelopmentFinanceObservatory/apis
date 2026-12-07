@@ -21,8 +21,7 @@ from assembler.fakes import FakeReleaseRegistry, FakeRevisionStore
 from assembler.pipeline import write_component
 from assembler.ports import FrameRef
 from assembler.testing import build_resolved_frame, malaria_ethiopia_rows
-
-from ._pipeline_support import _malaria_intent, _stored_resolved_frame
+from tests.assembler._pipeline_support import _malaria_intent, _stored_resolved_frame
 
 
 def _release_excluding(release, member):

@@ -26,8 +26,7 @@ from materialise.recipes import (
 )
 from materialise.window import RequestedWindow
 from tests.engine._fake_coverage import build_coverage_index
-
-from .conftest import FakeGraphReader
+from tests.materialise.conftest import FakeGraphReader
 
 _SDMX_BASE_URL = "https://datacommons.one.org/core/api"
 _STAT_VAR = "dcid:Amount_FinancialFlow_DevelopmentAssistance_Nominal"

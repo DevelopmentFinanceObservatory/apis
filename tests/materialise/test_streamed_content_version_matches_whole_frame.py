@@ -8,8 +8,7 @@ from __future__ import annotations
 
 import materialise.generation as generation_module
 from materialise import materialise_group
-
-from ._group_support import (
+from tests.materialise._group_support import (
     _BARE_A,
     _BARE_B,
     _BARE_C,
@@ -25,7 +24,7 @@ from ._group_support import (
     _request,
     _sdmx_client_for,
 )
-from .conftest import FakeGraphReader
+from tests.materialise.conftest import FakeGraphReader
 
 _STAT_VAR_D = "dcid:Stat_D"
 _BARE_D = "Stat_D"

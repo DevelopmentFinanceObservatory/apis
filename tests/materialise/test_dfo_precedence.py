@@ -35,10 +35,9 @@ from materialise.graph import Facet
 from materialise.group_facets import select_group_facets
 from materialise.window import RequestedWindow
 from origin_catalogue import BASE, DFO, Catalogue
+from tests.materialise._scope_availability import NO_SCOPE_READ
+from tests.materialise.conftest import FakeGraphReader, only_chunk
 from tests.origin_catalogue.fake_catalogue import provenance_row, restrictive_catalogue
-
-from ._scope_availability import NO_SCOPE_READ
-from .conftest import FakeGraphReader, only_chunk
 
 _VARIABLE = "Count_Person"
 _OTHER = "Count_Household"

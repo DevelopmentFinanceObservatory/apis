@@ -32,9 +32,7 @@ from dataset_store import DatasetStore
 from datasets_api.maintenance import run_remint_card_descriptions
 from description.facts import DescriptionRecord, LateField
 from presentation_store.store import LivePresentationStore
-from tests.presentation_store.conftest import FakePresentationStore
-
-from .test_accept_card_descriptions import (
+from tests.assembler.test_accept_card_descriptions import (
     _computed_frame,
     _described,
     _frame,
@@ -46,6 +44,7 @@ from .test_accept_card_descriptions import (
     _vocabulary_source,
     _write,
 )
+from tests.presentation_store.conftest import FakePresentationStore
 
 _OTHER = FrameRef(spec_id="spec_" + "7" * 32, content_version="cv_" + "8" * 32)
 _STALE_TITLE = "Malaria grants"

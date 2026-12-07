@@ -22,9 +22,8 @@ from materialise.window import RequestedWindow
 from series_coverage.index import CoverageIndex
 from series_coverage.schema import FacetMetadata, RoleNames
 from tests.engine._fake_coverage import build_coverage_index
-
-from ._table_support import table_from_cells
-from .conftest import FakeGraphReader
+from tests.materialise._table_support import table_from_cells
+from tests.materialise.conftest import FakeGraphReader
 
 _BOUND_FACETS = {
     "provenance": FacetBinding(state="bound", ref="OECD_DAC2A"),

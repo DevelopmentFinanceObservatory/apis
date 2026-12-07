@@ -50,15 +50,22 @@ from origin_catalogue.origins import BASE, DFO, UN_SYSTEM
 from series_coverage.schema import FacetMetadata, RoleNames
 from tests.code_index.support import INDEX_FIXTURE
 from tests.engine._fake_coverage import build_coverage_index
+from tests.materialise._ledger import (
+    LEDGER,
+    NORTH,
+    PLAIN,
+    SOLO,
+    SOLO_MEMBER,
+    SOUTH,
+    bound_ledger_index,
+)
+from tests.materialise.conftest import FakeGraphReader
 from tests.origin_catalogue.fake_catalogue import (
     FakeCatalogue,
     dev_provenance_nodes,
     documenting,
     provenance_row,
 )
-
-from ._ledger import LEDGER, NORTH, PLAIN, SOLO, SOLO_MEMBER, SOUTH, bound_ledger_index
-from .conftest import FakeGraphReader
 
 
 def _parse_index():

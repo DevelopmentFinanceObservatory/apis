@@ -40,16 +40,15 @@ from materialise.recipes import (
 from materialise.series_conversion import SeriesConversion, series_key
 from materialise.window import RequestedWindow
 from tests.engine._fake_coverage import build_coverage_index
-
-from ._rate_table_support import (
+from tests.materialise._rate_table_support import (
     RATE_CSV_HEADER,
     RateTableServer,
     query_params,
     rate_row,
     recipe_table_bodies,
 )
-from ._table_support import table_from_cells
-from .conftest import FakeGraphReader
+from tests.materialise._table_support import table_from_cells
+from tests.materialise.conftest import FakeGraphReader
 
 # Subject-only precomputed candidates bypass this required coverage index.
 _UNUSED_COVERAGE = build_coverage_index([], role_names={})

@@ -22,9 +22,12 @@ from assembler.testing import (
     malaria_ethiopia_frame_ref,
     malaria_ethiopia_rows,
 )
-
-from ._catalogue import with_line_chart_cap
-from ._pipeline_support import _malaria_intent, _multi_recipient_frame, _stored_resolved_frame
+from tests.assembler._catalogue import with_line_chart_cap
+from tests.assembler._pipeline_support import (
+    _malaria_intent,
+    _multi_recipient_frame,
+    _stored_resolved_frame,
+)
 
 _TARGET = FrameRef(
     spec_id=malaria_ethiopia_frame_ref().spec_id,

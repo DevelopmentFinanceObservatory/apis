@@ -8,8 +8,7 @@ from statvar_members import dominates_constraint_keys
 from statvar_members.cache import MemberEnumerator
 from statvar_members.enumerate import enumerate_members
 from statvar_members.types import EMPTY_READINGS, FiveTuple
-
-from .conftest import FakeMemberArcReader, kenya_reader
+from tests.statvar_members.conftest import FakeMemberArcReader, kenya_reader
 
 _FIVE_TUPLE = FiveTuple(measured_property="amount")
 _SLOTS = {"purpose": ("unbound",), "modality": ("unbound",)}

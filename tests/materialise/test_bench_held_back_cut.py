@@ -34,9 +34,7 @@ from materialise.window import RequestedWindow
 from origin_catalogue import bound_catalogue
 from series_coverage.schema import FacetMetadata, RoleNames
 from tests.engine._fake_coverage import build_coverage_index
-from tests.origin_catalogue.fake_catalogue import documenting
-
-from .test_conversion_finish import (
+from tests.materialise.test_conversion_finish import (
     _BARE_STAT_VAR,
     _MEMBER_PROVENANCE,
     _ROLE_HEADER,
@@ -47,6 +45,7 @@ from .test_conversion_finish import (
     _role_row,
     _router_sdmx,
 )
+from tests.origin_catalogue.fake_catalogue import documenting
 
 pytestmark = pytest.mark.skipif(
     os.environ.get("DFO_BENCH_HELD_BACK") != "1", reason="a timing bench; DFO_BENCH_HELD_BACK=1"

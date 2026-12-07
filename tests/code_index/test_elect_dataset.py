@@ -47,9 +47,7 @@ from code_index.types import (
 )
 from spec_registry import recompute_identity
 from statvar_members import FiveTuple, SlotBinding
-from tests.code_index.support import INDEX_FIXTURE, load_index
-
-from .aid_identity import (
+from tests.code_index.aid_identity import (
     AID_TYPE,
     CRS_MEMBER_COUNT,
     CRS_MEMBERS_WITHOUT_MODALITY,
@@ -60,6 +58,7 @@ from .aid_identity import (
     education_aid_identity,
     imputed_education_aid_identity,
 )
+from tests.code_index.support import INDEX_FIXTURE, load_index
 
 _PLAIN = "provenance/Plain"
 _LINES = "provenance/Lines"

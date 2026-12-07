@@ -17,8 +17,7 @@ from materialise import materialise_group
 from series_coverage.index import CoverageIndex
 from series_coverage.schema import FacetMetadata, RoleNames
 from tests.engine._fake_coverage import build_coverage_index
-
-from ._group_support import (
+from tests.materialise._group_support import (
     _BOUND_FACETS,
     _CSV_HEADER,
     _ENTITY,
@@ -27,7 +26,7 @@ from ._group_support import (
     _SHARED_FACET,
     _request,
 )
-from .conftest import FakeGraphReader
+from tests.materialise.conftest import FakeGraphReader
 
 # B is the only member bound to `_OTHER_ENTITY`, so it forms its own chunk.
 _MEMBERS = (

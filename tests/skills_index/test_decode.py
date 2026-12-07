@@ -21,8 +21,7 @@ from skills_index.config import (
     UNDECODABLE_CONTENT_ARC,
 )
 from skills_index.decode import DecodedTextGraph, decode_mcf_text
-
-from .conftest import FakeSkillsGraph, skill_markdown, skill_node, stored
+from tests.skills_index.conftest import FakeSkillsGraph, skill_markdown, skill_node, stored
 
 # A body as the pipelines store it: front matter and paragraphs joined by the
 # two characters `\n`, and quotes spelled as the six characters `\u0022`.

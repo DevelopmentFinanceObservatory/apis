@@ -15,8 +15,7 @@ import pytest
 
 from assembler.errors import DraftNotFound, WriteRefused
 from assembler.pipeline import get_component, write_component
-
-from ._pipeline_support import _malaria_intent, _stat_card_intent
+from tests.assembler._pipeline_support import _malaria_intent, _stat_card_intent
 
 _TOKEN_PREFIXES = ("cmw_", "cpw_")
 

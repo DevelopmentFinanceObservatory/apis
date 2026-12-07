@@ -15,9 +15,8 @@ from materialise.rate_tables import (
     load_table,
 )
 from tests.graph_release.support import release_with
-
-from ._rate_table_support import RateTableServer, query_params, rate_csv, rate_row
-from .conftest import FakeGraphReader
+from tests.materialise._rate_table_support import RateTableServer, query_params, rate_csv, rate_row
+from tests.materialise.conftest import FakeGraphReader
 
 _STAT_VAR = "ExchangeRate_CurrencyUnit_ConversionRecipeDAC"
 _DEFLATOR_VAR = "Deflator_EconomicProduction_ConversionRecipeDAC"

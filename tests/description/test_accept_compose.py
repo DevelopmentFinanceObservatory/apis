@@ -62,8 +62,7 @@ from description.facts import (
 )
 from description.steps import ComposedUnit, LeftOut, SimpleUnit, Step, Unit, VersionRef
 from description.vocabulary import SourceDocumentFacts, Vocabulary, build_vocabulary
-
-from ._kit import validate_description
+from tests.description._kit import validate_description
 
 _SPEC_ID = "spec_91d7345eec81a029629938b3d0ffd775"
 _CV = "cv_b785befb9f87471de96eb31cd7c56f5c"

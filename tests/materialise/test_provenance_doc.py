@@ -47,9 +47,8 @@ from materialise.provenance_doc import (
 )
 from origin_catalogue import BASE, UN_SYSTEM, DatasetRef, SourceRef
 from origin_catalogue.card_facts import DOCUMENT_PROPERTIES, LICENCE_PROPERTIES
+from tests.materialise.conftest import FakeGraphReader
 from tests.origin_catalogue.fake_catalogue import provenance_row, restrictive_catalogue
-
-from .conftest import FakeGraphReader
 
 _GRAPH_API_FIXTURES_DIR = Path(__file__).parent.parent / "graph_api" / "fixtures"
 

@@ -10,8 +10,7 @@ from materialise.ceiling import DEFAULT_SYNC_CEILING_ROWS
 from materialise.facets import FacetBinding
 from materialise.generation import _generate_group
 from materialise.graph import Facet
-
-from ._group_support import (
+from tests.materialise._group_support import (
     _BARE_A,
     _BARE_B,
     _CSV_HEADER,
@@ -23,7 +22,7 @@ from ._group_support import (
     _request,
     _sdmx_client_for,
 )
-from .conftest import FakeGraphReader, only_chunk
+from tests.materialise.conftest import FakeGraphReader, only_chunk
 
 _SHARED_FACET = Facet(
     facet_id="facetShared",

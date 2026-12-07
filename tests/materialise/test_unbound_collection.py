@@ -35,9 +35,7 @@ from materialise.generation import _plan_collection_chunks
 from materialise.pipeline import ConcatenatedFrameChunks
 from materialise.window import RequestedWindow
 from origin_catalogue.origins import DFO
-from tests.origin_catalogue.fake_catalogue import FakeCatalogue, provenance_row
-
-from ._group_support import (
+from tests.materialise._group_support import (
     _BARE_A,
     _BARE_B,
     _BARE_C,
@@ -48,8 +46,9 @@ from ._group_support import (
     _csv_row,
     _request,
 )
-from ._scope_availability import ScopeAvailability
-from .conftest import FakeGraphReader
+from tests.materialise._scope_availability import ScopeAvailability
+from tests.materialise.conftest import FakeGraphReader
+from tests.origin_catalogue.fake_catalogue import FakeCatalogue, provenance_row
 
 _ABOUT = "observationAbout"
 _KEN = "country/KEN"

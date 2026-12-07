@@ -12,8 +12,7 @@ import pytest
 
 from statvar_members import MemberGroup, MemberRoleDisagreement, enumerate_members
 from statvar_members.types import FiveTuple
-
-from .conftest import FakeMemberArcReader, FlakyMemberArcReader
+from tests.statvar_members.conftest import FakeMemberArcReader, FlakyMemberArcReader
 
 _RECIPIENT = ("financingRecipient",)
 _PROVIDER = ("financingProvider",)

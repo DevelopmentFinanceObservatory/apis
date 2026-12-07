@@ -19,8 +19,7 @@ from dc_sdmx.errors import (
     SdmxUnexpectedResponseShapeError,
     SdmxUnsupportedFilterError,
 )
-
-from .conftest import read_fixture_bytes, read_fixture_text
+from tests.dc_sdmx.conftest import read_fixture_bytes, read_fixture_text
 
 _BASE_URL = "https://datacommons.one.org/core/api"
 

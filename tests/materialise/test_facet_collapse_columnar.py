@@ -23,9 +23,8 @@ from materialise.facet_collapse import (
     keep_mask,
 )
 from tests._json_fields import json_fields
-
-from . import _row_oracle
-from ._table_support import table_from_observations
+from tests.materialise import _row_oracle
+from tests.materialise._table_support import table_from_observations
 
 _STAT_VAR = "dcid:Count_Person_Female"
 _ROLES = ("observationAbout",)

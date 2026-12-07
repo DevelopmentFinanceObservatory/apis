@@ -9,8 +9,7 @@ from materialise import columnar
 from materialise.window import RequestedWindow
 from search.models import TimeWindow
 from search.models import in_window as search_in_window
-
-from ._table_support import table_from_observations
+from tests.materialise._table_support import table_from_observations
 
 _ROLES = ("recipient",)
 

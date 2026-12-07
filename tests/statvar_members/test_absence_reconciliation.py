@@ -6,8 +6,7 @@ import pytest
 
 from statvar_members.enumerate import _REPROBE_BUDGET, SlotBinding, enumerate_members
 from statvar_members.types import UNRESOLVED_NODE, FiveTuple
-
-from .conftest import FakeMemberArcReader, FlakyMemberArcReader
+from tests.statvar_members.conftest import FakeMemberArcReader, FlakyMemberArcReader
 
 _UNRESOLVED_DENOMINATOR_ASK = FiveTuple(measured_property="amount", denominator_unresolved=True)
 _NO_DENOMINATOR_ASK = FiveTuple(measured_property="amount")
