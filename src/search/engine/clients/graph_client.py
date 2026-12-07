@@ -33,14 +33,18 @@ from dfo_data_tools.indexes.binding.catalogue import current_catalogue
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.views.labels import normalize_label
 from dfo_data_tools.indexes.origin_catalogue.serving.graph import (
+    OriginGraphClient,
+)
+from dfo_data_tools.indexes.origin_catalogue.serving.graph_options import (
     ARCS_CACHE_SIZE,
     LABEL_TYPE_CACHE_SIZE,
     OBS_CACHE_SIZE,
     OBS_PROPERTIES_CACHE_SIZE,
     UN_BASE_URL,
-    OriginGraphClient,
-    UnAvailabilityClient,
     build_graph_client,
+)
+from dfo_data_tools.indexes.origin_catalogue.serving.graph_reads import (
+    UnAvailabilityClient,
     parse_indicator_candidates,
 )
 from dfo_data_tools.platform.generation.protocol import (
@@ -106,7 +110,7 @@ def _log_un_leg(done: Future[tuple[DetectedSV, ...] | None], started: float) -> 
 
 
 def _parse_detect_candidates(body: dict) -> list[DetectedSV]:
-    """`dfo_data_tools.indexes.origin_catalogue.serving.graph.parse_indicator_candidates` as `DetectedSV`s, a malformed body
+    """`dfo_data_tools.indexes.origin_catalogue.serving.graph_reads.parse_indicator_candidates` as `DetectedSV`s, a malformed body
     raised as `GraphInfraError`."""
     try:
         return [

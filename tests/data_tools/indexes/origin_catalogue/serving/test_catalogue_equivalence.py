@@ -21,7 +21,7 @@ from typing import Any
 import pytest
 
 from dfo_data_tools.indexes.origin_catalogue.serving.artifact import load_catalogue
-from dfo_data_tools.indexes.origin_catalogue.serving.graph import (
+from dfo_data_tools.indexes.origin_catalogue.serving.graph_reads import (
     _table_arcs,
     _table_label,
     _table_type,

@@ -22,6 +22,8 @@ from datasets_api.recipe_store import LiveRecipeStore, RecipeReader
 from datasets_api.reference_store import LiveArtifactReferenceWriter
 from dfo_data_tools.indexes.origin_catalogue.serving.graph import (
     OriginGraphClient,
+)
+from dfo_data_tools.indexes.origin_catalogue.serving.graph_options import (
     build_graph_client,
 )
 from presentation_api.config import (

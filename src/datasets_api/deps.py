@@ -73,7 +73,7 @@ from dfo_data_tools.datacommons.sdmx.client import DATA_HEDGE_AFTER_SECONDS, Sdm
 from dfo_data_tools.indexes.binding.release import current_release
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.shared import get_index
-from dfo_data_tools.indexes.origin_catalogue.serving.graph import build_graph_client
+from dfo_data_tools.indexes.origin_catalogue.serving.graph_options import build_graph_client
 from dfo_data_tools.indexes.origin_catalogue.serving.service import CatalogueService
 from dfo_data_tools.indexes.series_coverage.shared import ServedCoverage
 from dfo_data_tools.materialise.facets.facets import VariableBreadthReader

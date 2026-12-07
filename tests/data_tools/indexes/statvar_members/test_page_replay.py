@@ -31,7 +31,8 @@ from dfo_data_tools.datacommons.graph.errors import GraphReadError
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
 from dfo_data_tools.indexes.binding.release import bound_release, current_release
 from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import CatalogueSnapshot
-from dfo_data_tools.indexes.origin_catalogue.serving.graph import OriginGraphClient, UnGeneration
+from dfo_data_tools.indexes.origin_catalogue.serving.graph import OriginGraphClient
+from dfo_data_tools.indexes.origin_catalogue.serving.graph_reads import UnGeneration
 from dfo_data_tools.indexes.origin_catalogue.tables.arc_tables import WalkPage, WalkPages
 from dfo_data_tools.indexes.origin_catalogue.tables.schema import WalkRequest
 from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator

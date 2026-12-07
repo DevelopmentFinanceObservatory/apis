@@ -21,6 +21,8 @@ from datasets_api.shape import resolve_shape
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.indexes.origin_catalogue.serving.graph import (
     OriginGraphClient,
+)
+from dfo_data_tools.indexes.origin_catalogue.serving.graph_options import (
     build_graph_client,
 )
 from spec_registry import LiveSpecRegistry

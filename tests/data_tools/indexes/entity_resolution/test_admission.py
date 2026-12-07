@@ -20,7 +20,8 @@ from dfo_data_tools.indexes.entity_resolution.admission import (
     Admission,
     _ttu,
 )
-from dfo_data_tools.indexes.origin_catalogue.serving.graph import OriginGraphClient, UnGeneration
+from dfo_data_tools.indexes.origin_catalogue.serving.graph import OriginGraphClient
+from dfo_data_tools.indexes.origin_catalogue.serving.graph_reads import UnGeneration
 from dfo_data_tools.platform.generation.config import (
     GRAPH_CACHE_MAX_AGE_SECONDS,
     GRAPH_CACHE_UNKNOWN_GENERATION_MAX_AGE_SECONDS,

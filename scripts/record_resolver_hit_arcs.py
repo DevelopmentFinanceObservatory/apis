@@ -41,7 +41,7 @@ sys.path.insert(0, str(_REPO_ROOT))
 from dfo_data_tools.datacommons.graph.client import GraphClient  # noqa: E402
 from dfo_data_tools.indexes.origin_catalogue.serving.artifact import load_catalogue  # noqa: E402
 from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import CatalogueSnapshot  # noqa: E402
-from dfo_data_tools.indexes.origin_catalogue.serving.graph import (  # noqa: E402
+from dfo_data_tools.indexes.origin_catalogue.serving.graph_options import (  # noqa: E402
     DUPLICATE_LONE_NODE_READS_ENV,
     duplicate_lone_node_reads_from_env,
 )

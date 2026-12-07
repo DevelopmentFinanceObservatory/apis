@@ -29,7 +29,7 @@ from pathlib import Path
 
 from dfo_data_tools.datacommons.graph.client import NODE_PATH, GraphClient
 from dfo_data_tools.description.words.world_bank import WORLD_BANK_NAMESPACE
-from dfo_data_tools.indexes.origin_catalogue.serving.graph import (
+from dfo_data_tools.indexes.origin_catalogue.serving.graph_options import (
     DUPLICATE_LONE_NODE_READS_ENV,
     duplicate_lone_node_reads_from_env,
 )

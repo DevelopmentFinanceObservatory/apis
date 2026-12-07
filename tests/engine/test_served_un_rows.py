@@ -17,6 +17,8 @@ import search.engine.clients.graph_client as graph_client_module
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.indexes.origin_catalogue.serving.graph import (
     OriginGraphClient,
+)
+from dfo_data_tools.indexes.origin_catalogue.serving.graph_options import (
     build_graph_client,
 )
 from dfo_data_tools.materialise.reads.graph import GraphReader

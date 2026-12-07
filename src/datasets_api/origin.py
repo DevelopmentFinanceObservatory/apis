@@ -64,7 +64,7 @@ from dfo_data_tools.datacommons.graph.errors import GraphCapExceededError, Graph
 from dfo_data_tools.datacommons.sdmx.client import Among, ContainedIn
 from dfo_data_tools.indexes.binding.catalogue import UnBlockedPlaces, current_catalogue
 from dfo_data_tools.indexes.code_index.views.donor_classes import provenance_exclusions
-from dfo_data_tools.indexes.origin_catalogue.serving.graph import is_un_dcid
+from dfo_data_tools.indexes.origin_catalogue.serving.graph_reads import is_un_dcid
 from dfo_data_tools.materialise.facets.facets import binds_no_place
 from dfo_data_tools.materialise.reads.default_presence import (
     read_default_presence,

@@ -40,7 +40,7 @@ from dfo_data_tools.indexes.entity_resolution.pack.membership import (
 from dfo_data_tools.indexes.entity_resolution.resolver import EntityResolver
 from dfo_data_tools.indexes.entity_resolution.shared import acquire_shared, shared_memberships
 from dfo_data_tools.indexes.entity_resolution.types import GraphLookup
-from dfo_data_tools.indexes.origin_catalogue.serving.graph import held_facets
+from dfo_data_tools.indexes.origin_catalogue.serving.graph_reads import held_facets
 from dfo_data_tools.platform.generation.fake import FakeGeneration
 from dfo_data_tools.platform.generation.stamp import GenerationStamp
 from search.engine.clients.graph import (
@@ -843,7 +843,7 @@ class FakeGraph:
         key = f"{stat_var}|{entity}"
         raw = self._obs.get(key, [])
         # The deployment's client admits facets under the bound catalogue's unit hold
-        # (`dfo_data_tools.indexes.origin_catalogue.serving.graph.admit_facets`); the fixture applies the hold alone.
+        # (`dfo_data_tools.indexes.origin_catalogue.serving.graph_reads.admit_facets`); the fixture applies the hold alone.
         facets = [
             Facet(
                 earliest_date=f.get("earliestDate"),

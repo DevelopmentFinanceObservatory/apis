@@ -96,7 +96,7 @@ cache keeps it past a change of the flag. A 200 body goes out `public, max-age=3
 browser or CDN can serve it for up to 5 minutes after the flag is switched off. The body sits in
 a single-flight cache of one entry on an executor of one worker, under the one key
 `UN_TERMS_KEY` and the cache's generation stamp, the UN deployment's
-(`dfo_data_tools.indexes.origin_catalogue.serving.graph.UnGeneration`, the bound catalogue's build and the UTC date). The UN
+(`dfo_data_tools.indexes.origin_catalogue.serving.graph_reads.UnGeneration`, the bound catalogue's build and the UTC date). The UN
 deployment serves no generation token, so a UN change shows on the next UTC day or catalogue
 build, and the body's `generation` is `null`. `warm_un_terms` builds the body in the Graph
 lifespan. A miss builds under the flight deadline. Before any body is served, a request waits
@@ -139,7 +139,7 @@ Class one more per level below its narrower classes. Its flights run on an execu
 worker busy answers retryable 503 at once. Their reads run on a pool of
 `NODE_VIEW_FLIGHT_WORKERS * READS_AT_ONCE` workers, apart from the DCP-read executor. A dcid past
 `DCID_MAX_LENGTH` answers 400 `request_invalid` before any read. A UN id
-(`dfo_data_tools.indexes.origin_catalogue.serving.graph.is_un_dcid`) is read from the UN deployment's client once the route
+(`dfo_data_tools.indexes.origin_catalogue.serving.graph_reads.is_un_dcid`) is read from the UN deployment's client once the route
 has checked that the bound catalogue serves the UN origin; with the origin off, or on a surface
 with no UN reader, it answers 404 `not_found`, not retryable, with
 `cause: {"code": "origin_not_served"}`, and reads nothing. Any other id is read from the mixer's
@@ -156,7 +156,7 @@ the Graph code `node_not_held` at the top level.
 `NodeViews` has two caches per deployment. The view caches have at most
 `NODE_VIEW_CACHE_SIZE` entries and `NODE_VIEW_CACHE_BYTES` of encoded bodies each: the mixer's
 keyed by `NodeViewKey` under the mixer's generation, so a generation change clears it, and the
-UN deployment's under `dfo_data_tools.indexes.origin_catalogue.serving.graph.UnGeneration`, whose body `generation` is `null`.
+UN deployment's under `dfo_data_tools.indexes.origin_catalogue.serving.graph_reads.UnGeneration`, whose body `generation` is `null`.
 Beside each, a miss cache of `NODE_VIEW_MISS_CACHE_SIZE` dcids keeps the deployment's
 refusals (`NodeViewMiss`), so a made-up dcid evicts no view and is answered again with no
 read: the mixer's for its generation, the UN deployment's for `UN_NODE_VIEW_MISS_TTL_SECONDS`.
@@ -199,7 +199,7 @@ from dfo_data_tools.indexes.binding.release import served_content_key
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import Catalogue, CatalogueSnapshot
-from dfo_data_tools.indexes.origin_catalogue.serving.graph import is_un_dcid
+from dfo_data_tools.indexes.origin_catalogue.serving.graph_reads import is_un_dcid
 from dfo_data_tools.materialise.reads.graph import GraphDeadlineExceededError, GraphReadError
 from dfo_data_tools.platform.generation.protocol import GenerationProvider
 from dfo_data_tools.platform.generation.stamp import UNKNOWN_KEY, GenerationStamp

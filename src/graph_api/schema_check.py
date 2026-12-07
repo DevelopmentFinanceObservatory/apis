@@ -37,7 +37,7 @@ up to 3 times on a 5xx answer or a transport error. Every read includes the chec
 
 No read can decide three kinds of cell, so each gets its finding with no read: a string outside
 dcid syntax, a number or a boolean gets `not_a_node`, and an id of the UN origin on a
-deployment that does not serve it (`dfo_data_tools.indexes.origin_catalogue.serving.graph.is_un_dcid`) gets
+deployment that does not serve it (`dfo_data_tools.indexes.origin_catalogue.serving.graph_reads.is_un_dcid`) gets
 `origin_not_served`. Every other id outside the document is read, whatever the range of its
 property.
 
@@ -104,7 +104,7 @@ from dfo_data_tools.indexes.code_index.views.constraint_values import (
     constraint_value_fault,
 )
 from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import Catalogue
-from dfo_data_tools.indexes.origin_catalogue.serving.graph import is_un_dcid
+from dfo_data_tools.indexes.origin_catalogue.serving.graph_reads import is_un_dcid
 from graph_api.dataset_usage import SHAPE_FIELDS
 from graph_api.reader import GraphNodeReader
 from graph_api.routing import DcidConvertor
@@ -257,7 +257,7 @@ def plan_reads(
         rows: the candidate definitions, at least one.
         lookup: the schema document's lookup.
         un_served: whether the deployment serves the UN origin, whose ids
-            `dfo_data_tools.indexes.origin_catalogue.serving.graph.is_un_dcid` names.
+            `dfo_data_tools.indexes.origin_catalogue.serving.graph_reads.is_un_dcid` names.
     """
     unread = _Unread(lookup, un_served)
     ids: set[str] = set()

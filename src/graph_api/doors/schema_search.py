@@ -19,7 +19,7 @@ The legs run at once, each until `SCHEMA_SEARCH_LEG_SECONDS` from the request's 
   where the bound catalogue serves the UN origin. Each keeps its first `INDICATOR_CANDIDATES`
   candidates in the resolver's order that score at least `SCHEMA_SEARCH_SCORE_FLOOR` and are
   typed `StatisticalVariable` or name no type
-  (`dfo_data_tools.indexes.origin_catalogue.serving.graph.parse_indicator_candidates`), skipping a candidate that fails the
+  (`dfo_data_tools.indexes.origin_catalogue.serving.graph_reads.parse_indicator_candidates`), skipping a candidate that fails the
   parser's checks, and each fails independently.
 
 Hits come dcid first, then names, then every indicator leg's merged by descending score, ties
@@ -71,7 +71,7 @@ from dfo_data_tools.datacommons.graph.client import ArcTarget, display_name
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
 from dfo_data_tools.indexes.binding.release import served_content_key
 from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import Catalogue
-from dfo_data_tools.indexes.origin_catalogue.serving.graph import (
+from dfo_data_tools.indexes.origin_catalogue.serving.graph_reads import (
     IndicatorCandidate,
     is_un_dcid,
     parse_indicator_candidates,

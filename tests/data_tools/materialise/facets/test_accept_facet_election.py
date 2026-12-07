@@ -31,7 +31,7 @@ from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import (
     Catalogue,
     CatalogueSnapshot,
 )
-from dfo_data_tools.indexes.origin_catalogue.serving.graph import admit_facets
+from dfo_data_tools.indexes.origin_catalogue.serving.graph_reads import admit_facets
 from dfo_data_tools.indexes.origin_catalogue.tables.origins import (
     BASE,
     DFO,

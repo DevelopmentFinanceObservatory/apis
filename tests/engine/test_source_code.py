@@ -29,7 +29,7 @@ from dfo_data_tools.indexes.code_index.model.types import (
 )
 from dfo_data_tools.indexes.code_index.views.ratio_twins import ratio_twins
 from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import ProvenanceRow, SourceRef
-from dfo_data_tools.indexes.origin_catalogue.serving.graph import admit_facets
+from dfo_data_tools.indexes.origin_catalogue.serving.graph_reads import admit_facets
 from dfo_data_tools.indexes.origin_catalogue.tables.families import FamilyKey
 from dfo_data_tools.indexes.origin_catalogue.tables.origins import DFO
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
@@ -2462,7 +2462,7 @@ def _weo_index() -> CodeIndex:
 
 class _AdmittingGraph(FakeGraph):
     """A `FakeGraph` whose facet reads admit only the facets the bound catalogue admits
-    (`dfo_data_tools.indexes.origin_catalogue.serving.graph.admit_facets`), as the deployment's graph client does, so a
+    (`dfo_data_tools.indexes.origin_catalogue.serving.graph_reads.admit_facets`), as the deployment's graph client does, so a
     read under `scoped_reads` sees only its scope's provenances."""
 
     def observation_facets(

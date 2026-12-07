@@ -27,7 +27,7 @@ from dfo_data_tools.indexes.entity_resolution.admission import Admission
 from dfo_data_tools.indexes.entity_resolution.resolver import EntityResolver
 from dfo_data_tools.indexes.origin_catalogue.serving.artifact import load_catalogue
 from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import Catalogue, CatalogueSnapshot
-from dfo_data_tools.indexes.origin_catalogue.serving.graph import _table_arcs
+from dfo_data_tools.indexes.origin_catalogue.serving.graph_reads import _table_arcs
 from dfo_data_tools.indexes.origin_catalogue.tables.arc_tables import ArcTablesBuilder
 from dfo_data_tools.indexes.origin_catalogue.tables.families import (
     FamilyKey,
