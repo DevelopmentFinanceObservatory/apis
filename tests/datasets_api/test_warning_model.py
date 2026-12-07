@@ -15,8 +15,7 @@ from datasets_api.manifest import (
 )
 from datasets_api.manifest_models import WarningModel
 from dfo_data_tools.assembler.mint.provenance import warned_provenance_refs, warned_refs
-
-from ._version_facts import facts_from_body, golden_cases
+from tests.datasets_api._version_facts import facts_from_body, golden_cases
 
 
 def _summed(*, label: str | None) -> dict[str, object]:

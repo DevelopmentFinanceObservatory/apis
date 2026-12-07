@@ -42,11 +42,10 @@ from dfo_data_tools.indexes.code_index.model.types import (
 )
 from dfo_data_tools.materialise.frames.frame_build import ParquetFrameChunks
 from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
-
-from ._artifact_doubles import FakeArtifactStore
-from ._frame_chunks import frame_chunks_of
-from ._graph_doubles import FakeMintGraphReader
-from ._render_inputs import PREPARED_AT, SITE
+from tests.datasets_api._artifact_doubles import FakeArtifactStore
+from tests.datasets_api._frame_chunks import frame_chunks_of
+from tests.datasets_api._graph_doubles import FakeMintGraphReader
+from tests.datasets_api._render_inputs import PREPARED_AT, SITE
 
 _STAMP = IndexStamp(
     graph_endpoint="https://example.test/core/api",

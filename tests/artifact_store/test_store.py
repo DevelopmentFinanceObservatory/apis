@@ -22,8 +22,7 @@ from artifact_store.store import (
     LiveArtifactStore,
     Tier,
 )
-
-from .conftest import FakeGCSClient, RecordingArtifactInventory
+from tests.artifact_store.conftest import FakeGCSClient, RecordingArtifactInventory
 
 _BUCKETS = {
     Tier.working: "dev-fin-observatory-datasets-working",

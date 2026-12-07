@@ -32,10 +32,9 @@ from dfo_data_tools.materialise.frames.content_version import mint_version, stre
 from dfo_data_tools.materialise.output.formats import canonical_frame_rows
 from dfo_data_tools.materialise.output.groupby_codes import GroupedTable, rows_table
 from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
-
-from ._artifact_doubles import FakeArtifactStore
-from ._graph_doubles import FakeMintGraphReader
-from ._render_inputs import PREPARED_AT, SITE
+from tests.datasets_api._artifact_doubles import FakeArtifactStore
+from tests.datasets_api._graph_doubles import FakeMintGraphReader
+from tests.datasets_api._render_inputs import PREPARED_AT, SITE
 
 
 def _purpose(code: str, parent: str | None) -> CodeRow:

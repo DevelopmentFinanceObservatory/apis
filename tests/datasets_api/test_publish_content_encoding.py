@@ -72,10 +72,9 @@ from dfo_data_tools.materialise.output.formats import (
 from dfo_data_tools.platform.web.app import Surface, create_app
 from dfo_data_tools.platform.web.doors import endpoint_exemplars
 from tests.artifact_store.conftest import FakeGCSClient
-
-from ._deps_doubles import fake_deps_cell, settings_with
-from ._snapshot_doubles import make_client_for_door
-from ._version_record_store import FakeVersionRecordDatasetStore
+from tests.datasets_api._deps_doubles import fake_deps_cell, settings_with
+from tests.datasets_api._snapshot_doubles import make_client_for_door
+from tests.datasets_api._version_record_store import FakeVersionRecordDatasetStore
 
 # The admission checks run before the request scope binds a release, so the tests bind none of their own.
 pytestmark = pytest.mark.usefixtures("release_from_request_scope")

@@ -49,12 +49,11 @@ from dfo_data_tools.platform.telemetry.timings import PhaseTimings, collecting
 from spec_registry import LiveSpecRegistry
 from spec_registry.identity import recompute_identity
 from spec_registry.reader import LiveSpecReader, StoredDefinition
+from tests.datasets_api._graph_doubles import FakeMintGraphReader
+from tests.datasets_api._version_record_store import FakeVersionRecordDatasetStore
+from tests.datasets_api.conftest import FakeDatasetStore
+from tests.datasets_api.test_snapshot_lifecycle import _InventoryRecordingArtifactStore
 from tests.engine._fake_coverage import FakeCoverageService, build_coverage_index
-
-from ._graph_doubles import FakeMintGraphReader
-from ._version_record_store import FakeVersionRecordDatasetStore
-from .conftest import FakeDatasetStore
-from .test_snapshot_lifecycle import _InventoryRecordingArtifactStore
 
 _AID = "GrossOdaDisbursements"
 _LOANS = "GrossOdaLoans"

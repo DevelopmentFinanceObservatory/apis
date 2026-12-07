@@ -37,15 +37,14 @@ from tests.data_tools.materialise._rate_table_support import (
     conversion_arcs,
     recipe_table_bodies,
 )
+from tests.datasets_api._app_factories import make_client
+from tests.datasets_api._artifact_doubles import FakeArtifactStore
+from tests.datasets_api._graph_doubles import FakeMintGraphReader
+from tests.datasets_api._identity_builders import described_identity, pinned_identity, register_body
+from tests.datasets_api._snapshot_doubles import FakeSnapshotReader
+from tests.datasets_api.conftest import FakeDatasetStore, wire_definition_for
+from tests.datasets_api.test_pin_door import FakeArtifactReferenceWriter
 from tests.engine._fake_coverage import FakeCoverageService, build_coverage_index
-
-from ._app_factories import make_client
-from ._artifact_doubles import FakeArtifactStore
-from ._graph_doubles import FakeMintGraphReader
-from ._identity_builders import described_identity, pinned_identity, register_body
-from ._snapshot_doubles import FakeSnapshotReader
-from .conftest import FakeDatasetStore, wire_definition_for
-from .test_pin_door import FakeArtifactReferenceWriter
 
 _BASE_URL = "https://datacommons.one.org/core/api"
 _RECIPIENT = "country/KEN"
@@ -236,8 +235,7 @@ def _client(
     if version_store is not None:
         from artifact_store import LiveArtifactInventory
         from datasets_api.version_store import LiveVersionRecordWriter
-
-        from .test_snapshot_lifecycle import _InventoryRecordingArtifactStore
+        from tests.datasets_api.test_snapshot_lifecycle import _InventoryRecordingArtifactStore
 
         if version_writer is None:
             version_writer = LiveVersionRecordWriter(store=version_store)

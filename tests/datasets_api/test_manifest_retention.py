@@ -28,11 +28,16 @@ from datasets_api.version_store import LiveHeadStore, LiveVersionRecordWriter
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from spec_registry import LiveSpecRegistry
 from spec_registry.reader import LiveSpecReader
-
-from ._app_factories import make_client, offline_allowances
-from ._artifact_doubles import FakeArtifactStore
-from ._frame_doubles import _BASE_URL, _body, _coverage_service, _graph, _sdmx_transport
-from ._snapshot_doubles import (
+from tests.datasets_api._app_factories import make_client, offline_allowances
+from tests.datasets_api._artifact_doubles import FakeArtifactStore
+from tests.datasets_api._frame_doubles import (
+    _BASE_URL,
+    _body,
+    _coverage_service,
+    _graph,
+    _sdmx_transport,
+)
+from tests.datasets_api._snapshot_doubles import (
     _NOW,
     FakeSnapshotReader,
     FakeSpecReader,
@@ -41,17 +46,17 @@ from ._snapshot_doubles import (
     _store_and_locate,
     _version,
 )
-from ._version_record_store import FakeVersionRecordDatasetStore
-from .conftest import FakeDatasetStore
-from .test_meta_doors import (
+from tests.datasets_api._version_record_store import FakeVersionRecordDatasetStore
+from tests.datasets_api.conftest import FakeDatasetStore
+from tests.datasets_api.test_meta_doors import (
     _PARQUET_BUNDLE,
     _SITE_SETTINGS,
     _FixedOperationStore,
     _operation,
     _stored_rendering,
 )
-from .test_pin_door import _PRINCIPAL, FakeArtifactReferenceWriter
-from .test_snapshot_lifecycle import _InventoryRecordingArtifactStore
+from tests.datasets_api.test_pin_door import _PRINCIPAL, FakeArtifactReferenceWriter
+from tests.datasets_api.test_snapshot_lifecycle import _InventoryRecordingArtifactStore
 
 _FRAME = {"format": "frame"}
 _PARQUET = "application/vnd.apache.parquet"

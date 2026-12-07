@@ -42,12 +42,11 @@ from dfo_data_tools.materialise.reads import provenance_doc
 from dfo_data_tools.materialise.reads.enrichment import _PROPERTIES as _LABEL_PROPERTIES
 from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
 from dfo_data_tools.materialise.reads.provenance_doc import SourceDocumentNotFound
-
-from . import test_serve_groupby_collapse as groupby_fixture
-from ._graph_doubles import FakeMintGraphReader
-from .test_definition_door import _client as definition_door_client
-from .test_download_links import _RenewingArtifactStore
-from .test_remint_returns_persisted_version import (
+from tests.datasets_api import test_serve_groupby_collapse as groupby_fixture
+from tests.datasets_api._graph_doubles import FakeMintGraphReader
+from tests.datasets_api.test_definition_door import _client as definition_door_client
+from tests.datasets_api.test_download_links import _RenewingArtifactStore
+from tests.datasets_api.test_remint_returns_persisted_version import (
     _FIRST_ATTRIBUTION,
     _PIN_PRINCIPAL,
     _PROVENANCE_REF,
@@ -58,7 +57,7 @@ from .test_remint_returns_persisted_version import (
     _graph,
     _snapshot,
 )
-from .test_snapshot_lifecycle import _InventoryRecordingArtifactStore
+from tests.datasets_api.test_snapshot_lifecycle import _InventoryRecordingArtifactStore
 
 
 class _FlakyGraph(FakeMintGraphReader):

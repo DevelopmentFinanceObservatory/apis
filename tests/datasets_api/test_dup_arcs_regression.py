@@ -15,8 +15,7 @@ from tests.data_tools.materialise._dup_arcs_fixtures import (
     MORTALITY_INFANT_VALUES,
     doubled_wire_arcs,
 )
-
-from ._graph_doubles import FakeMintGraphReader
+from tests.datasets_api._graph_doubles import FakeMintGraphReader
 
 _HEALTH_SPENDING_DCID = (
     "Amount_EconomicActivity_ExpenditureActivity_HealthcareExpenditure_AsFractionOf_Count_Person"

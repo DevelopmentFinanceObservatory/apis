@@ -60,14 +60,13 @@ from dfo_data_tools.indexes.binding.release import bound_release, current_releas
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.materialise.output import formats
 from dfo_data_tools.release.serving.service import Release
+from tests.datasets_api._deps_doubles import fake_deps
+from tests.datasets_api._operation_store import CutInOperationStore, cut_in_task_client, cutting_in
+from tests.datasets_api._release_doubles import IndexServingRelease
+from tests.datasets_api._version_record_store import FakeVersionRecordDatasetStore
+from tests.datasets_api.test_analysis_summed_roots import _aggregate, _post, _rig
+from tests.datasets_api.test_render_ahead import _captured_deps
 from tests.engine._fake_coverage import build_coverage_index
-
-from ._deps_doubles import fake_deps
-from ._operation_store import CutInOperationStore, cut_in_task_client, cutting_in
-from ._release_doubles import IndexServingRelease
-from ._version_record_store import FakeVersionRecordDatasetStore
-from .test_analysis_summed_roots import _aggregate, _post, _rig
-from .test_render_ahead import _captured_deps
 
 
 def _deferred_rig(

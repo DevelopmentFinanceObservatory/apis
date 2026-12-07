@@ -46,12 +46,11 @@ from dfo_data_tools.materialise.output.formats import FRAME1_MEDIA_TYPE
 from dfo_data_tools.platform.wire.caller import Caller, address_key
 from spec_registry import LiveSpecRegistry
 from spec_registry.errors import SpecRegistryStoreError
-
-from ._app_factories import make_client, offline_allowances
-from ._artifact_doubles import FakeArtifactStore
-from ._deps_doubles import fake_deps_cell, settings_with
-from ._executor_doubles import BrokenSubmitExecutor
-from ._snapshot_doubles import (
+from tests.datasets_api._app_factories import make_client, offline_allowances
+from tests.datasets_api._artifact_doubles import FakeArtifactStore
+from tests.datasets_api._deps_doubles import fake_deps_cell, settings_with
+from tests.datasets_api._executor_doubles import BrokenSubmitExecutor
+from tests.datasets_api._snapshot_doubles import (
     FakeSnapshotReader,
     FakeSpecReader,
     StoreBackedSnapshotReader,
@@ -59,8 +58,8 @@ from ._snapshot_doubles import (
     _version,
     make_client_for_door,
 )
-from ._version_record_store import FakeVersionRecordDatasetStore
-from .conftest import FakeDatasetStore
+from tests.datasets_api._version_record_store import FakeVersionRecordDatasetStore
+from tests.datasets_api.conftest import FakeDatasetStore
 
 _NOW = datetime(2026, 6, 1, tzinfo=UTC)
 _PRINCIPAL = "first-party-key"
@@ -278,7 +277,7 @@ def test_a_digest_never_linked_to_this_version_refuses_artifact_not_found():
 
 
 def test_a_digest_only_in_the_working_tier_and_expired_refuses_artifact_expired():
-    from ._artifact_doubles import FakeArtifactStore
+    from tests.datasets_api._artifact_doubles import FakeArtifactStore
 
     long_ago = _NOW - WORKING_TIER_RETENTION - WORKING_TIER_RETENTION
     store = FakeArtifactStore()
@@ -304,7 +303,7 @@ def test_a_digest_only_in_the_working_tier_and_expired_refuses_artifact_expired(
 
 def test_a_revocation_landing_during_the_copy_window_is_caught_at_reference_write_time():
     """A revocation injected during `copy` is caught by the write-time check, leaving no reference."""
-    from ._artifact_doubles import FakeArtifactStore
+    from tests.datasets_api._artifact_doubles import FakeArtifactStore
 
     reference_writer = FakeArtifactReferenceWriter()
 
@@ -338,7 +337,7 @@ def test_a_revocation_landing_during_the_copy_window_is_caught_at_reference_writ
 
 
 def test_pinning_a_working_tier_artifact_copies_it_and_records_a_reference():
-    from ._artifact_doubles import FakeArtifactStore
+    from tests.datasets_api._artifact_doubles import FakeArtifactStore
 
     store = FakeArtifactStore()
     location = _store_and_locate(store, b"pin-me")
@@ -370,7 +369,7 @@ def test_pinning_a_working_tier_artifact_copies_it_and_records_a_reference():
 
 
 def test_pinning_an_already_pinned_artifact_does_not_re_copy():
-    from ._artifact_doubles import FakeArtifactStore
+    from tests.datasets_api._artifact_doubles import FakeArtifactStore
 
     class _CountingArtifactStore(FakeArtifactStore):
         def __init__(self) -> None:
@@ -835,7 +834,7 @@ def test_pin_door_wire_refuses_an_exhausted_budget_503_retryable_after_the_reset
 
 
 def test_repeat_pin_by_the_same_principal_reports_the_original_pinned_at():
-    from ._artifact_doubles import FakeArtifactStore
+    from tests.datasets_api._artifact_doubles import FakeArtifactStore
 
     store = FakeArtifactStore()
     location = _store_and_locate(store, b"pin-me-twice")
@@ -881,8 +880,7 @@ def test_reference_write_failure_after_the_copy_logs_the_marker_and_an_identical
     and records the reference.
     """
     from datasets_api.app import classify_datasets_exception
-
-    from ._artifact_doubles import FakeArtifactStore
+    from tests.datasets_api._artifact_doubles import FakeArtifactStore
 
     store = FakeArtifactStore()
     location = _store_and_locate(store, b"pin-me-flaky")

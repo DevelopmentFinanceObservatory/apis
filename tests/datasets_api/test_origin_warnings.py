@@ -75,8 +75,7 @@ from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
 )
 from tests.data_tools.materialise._scope_availability import ScopeAvailability
 from tests.data_tools.materialise.conftest import FakeGraphReader
-
-from ._prewrite import prewrite
+from tests.datasets_api._prewrite import prewrite
 
 _KEN, _NGA, _UGA = "country/KEN", "country/NGA", "country/UGA"
 _UN_VARIABLE = "undata/who/MORT_U5_RATE"

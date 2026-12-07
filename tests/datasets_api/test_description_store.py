@@ -33,13 +33,12 @@ from dfo_data_tools.description.records.facts import (
 )
 from dfo_data_tools.description.text.compose import describe_version
 from tests.data_tools.description.text.test_accept_compose import _words
+from tests.datasets_api._version_record_store import FakeVersionRecordDatasetStore
 from tests.datasets_api.test_description_record import (
     STAMPED_BINDINGS,
     _mint,
     family_raw_bound,
 )
-
-from ._version_record_store import FakeVersionRecordDatasetStore
 
 _OPS_ID = "ops_3c9e1f7a2b8d4e6f"
 _OCV = "ocv_8d2a6f1c9e3b7a5d"

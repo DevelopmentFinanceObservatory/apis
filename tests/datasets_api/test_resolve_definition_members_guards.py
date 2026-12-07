@@ -37,8 +37,7 @@ from dfo_data_tools.indexes.statvar_members.member_groups import (
 from dfo_data_tools.indexes.statvar_members.types import UNRESOLVED_NODE
 from dfo_data_tools.materialise.reads import graph as materialise_graph
 from dfo_data_tools.materialise.vocabulary.errors import OverCeilingError
-
-from ._graph_doubles import FakeMintGraphReader
+from tests.datasets_api._graph_doubles import FakeMintGraphReader
 
 _SPEC_ID = "spec_test"
 _MEASURED_PROPERTY = "amount"

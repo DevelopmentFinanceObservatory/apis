@@ -22,11 +22,10 @@ from dfo_data_tools.assembler.core.ports import FrameRef
 from dfo_data_tools.assembler.mint.provenance import _partial_period
 from dfo_data_tools.assembler.testing.frames import build_resolved_frame
 from tests.data_tools.materialise._ledger import LEDGER
-
-from ._description_doubles import datasets_client, publish
-from ._version_record_store import FakeVersionRecordDatasetStore
-from .test_definition_door_currency import _RenderableArtifactStore
-from .test_publish_continuations import _FIRST, _ROOT, _SECOND, _SOURCE, _rows
+from tests.datasets_api._description_doubles import datasets_client, publish
+from tests.datasets_api._version_record_store import FakeVersionRecordDatasetStore
+from tests.datasets_api.test_definition_door_currency import _RenderableArtifactStore
+from tests.datasets_api.test_publish_continuations import _FIRST, _ROOT, _SECOND, _SOURCE, _rows
 
 _PARTIAL = "dcid:Amount_Partial"
 _COMPLETE = "dcid:Amount_Complete"

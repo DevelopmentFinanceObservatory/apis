@@ -37,15 +37,14 @@ from dfo_data_tools.indexes.code_index.model.types import (
     StatVarRow,
 )
 from dfo_data_tools.materialise.output import groupby_codes
-
-from . import test_composite_download as download
-from .test_family_sum_matches_summable import (
+from tests.datasets_api import test_composite_download as download
+from tests.datasets_api.test_family_sum_matches_summable import (
     _SECTOR_INDEX_ROWS,
     _SECTOR_MEMBERS,
     _STRAY,
     _index_with,
 )
-from .test_groupby_codes_differential import Outcome, both
+from tests.datasets_api.test_groupby_codes_differential import Outcome, both
 
 _ROLES = ("financingProvider", "financingRecipient")
 _PARENT = "200"

@@ -18,8 +18,7 @@ from dataset_store import DEFAULT_TRANSACTION_BOUNDS
 from dataset_store.clock import utc_now
 from datasets_api.version_store import _ROLE_COLUMNS_SQL
 from datasets_api.versions import MaterialisationRecord, Trigger
-
-from ._operation_store import (
+from tests.datasets_api._operation_store import (
     _OPERATION_SCHEMA,
     _lease_end,
     _to_sqlite_paramstyle,

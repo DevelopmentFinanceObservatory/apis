@@ -501,14 +501,10 @@ ban-relative-imports = "all"
 [tool.ruff.lint.per-file-ignores]
 # Relative imports not yet converted; each area's reorganisation removes its row.
 "src/search/**" = ["TID252"]
-"tests/artifact_store/**" = ["TID252"]
-"tests/dataset_store/**" = ["TID252"]
-"tests/datasets_api/**" = ["TID252"]
 "tests/graph_api/**" = ["TID252"]
 "tests/presentation_api/**" = ["TID252"]
 "tests/presentation_store/**" = ["TID252"]
 "tests/skills_api/**" = ["TID252"]
-"tests/spec_registry/**" = ["TID252"]
 "!src/search/**" = ["SLF001"]
 # These reach a partner object's private state by design: the LLM client's memo and model,
 # the response cache's waiters, and the models' private attributes set at construction.

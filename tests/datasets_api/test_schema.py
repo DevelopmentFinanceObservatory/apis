@@ -11,9 +11,8 @@ from datasets_api.schema import MintRequest as PublishedMintRequest
 from datasets_api.schema import build_schema_document
 from dfo_data_tools.platform.wire.named import MAX_VALUE_CHARS
 from spec_registry import LiveSpecRegistry
-
-from ._app_factories import make_client
-from .conftest import FakeDatasetStore
+from tests.datasets_api._app_factories import make_client
+from tests.datasets_api.conftest import FakeDatasetStore
 
 _STATVAR_INPUT = {"kind": "statvar_set", "statvars": ["dcid:X"]}
 

@@ -23,23 +23,27 @@ from dfo_data_tools.indexes.statvar_members.digest import member_digest
 from dfo_data_tools.indexes.statvar_members.member_groups import MemberGroup
 from search.engine.retrieval.bound_values import StatedMembers, WalkedMembers, stated_members
 from search.models import BaseIdentity
+from tests.datasets_api._graph_doubles import FakeMintGraphReader
+from tests.datasets_api._member_bounds import mint_bounds
+from tests.datasets_api.test_definition_door import (
+    _SCOPE,
+    _STAT_VAR_REF,
+    _client,
+    _coverage_service,
+)
+from tests.datasets_api.test_definition_door import _graph as _pinned_graph
+from tests.datasets_api.test_resolve_definition_members_index import (
+    _empty_code_index,
+    _gender_family_identity,
+    _person_family_graph,
+    _person_family_index,
+)
 from tests.engine.test_crs_family_member_digest import _EXTRA_SV, _RECALLED_SV
 from tests.engine.test_crs_family_member_digest import _run as _search_resolve
 from tests.engine.test_resubmit_alternative_measure_axis_gap import (
     _five_slot_crs_resubmit,
     _measure_axis_set_resubmit,
     _resubmit_over_rows,
-)
-
-from ._graph_doubles import FakeMintGraphReader
-from ._member_bounds import mint_bounds
-from .test_definition_door import _SCOPE, _STAT_VAR_REF, _client, _coverage_service
-from .test_definition_door import _graph as _pinned_graph
-from .test_resolve_definition_members_index import (
-    _empty_code_index,
-    _gender_family_identity,
-    _person_family_graph,
-    _person_family_index,
 )
 
 _PROVIDER = "country/FRA"

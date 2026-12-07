@@ -32,11 +32,10 @@ from dfo_data_tools.materialise.run.request import MaterialisationResult
 from dfo_data_tools.materialise.vocabulary.trace import ManifestTrace
 from dfo_data_tools.materialise.vocabulary.window import Coverage
 from spec_registry.reader import StoredDefinition
-
-from ._artifact_doubles import FakeArtifactStore
-from ._deps_doubles import fake_deps_cell
-from ._graph_doubles import FakeMintGraphReader
-from ._snapshot_doubles import (
+from tests.datasets_api._artifact_doubles import FakeArtifactStore
+from tests.datasets_api._deps_doubles import fake_deps_cell
+from tests.datasets_api._graph_doubles import FakeMintGraphReader
+from tests.datasets_api._snapshot_doubles import (
     _NOW,
     FakeSnapshotReader,
     FakeSpecReader,
@@ -45,7 +44,7 @@ from ._snapshot_doubles import (
     make_client_for_door,
     version_body,
 )
-from ._version_facts import facts_from_body
+from tests.datasets_api._version_facts import facts_from_body
 
 _PREPARED_AT = datetime(2026, 10, 4, 12, 0, tzinfo=UTC)
 

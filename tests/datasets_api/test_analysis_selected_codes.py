@@ -16,12 +16,11 @@ from datasets_api import analysis_roots
 from datasets_api.config import DatasetsBuildSettings
 from dfo_analysis_engine.verbs import filter as engine_filter
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
-
-from ._deps_doubles import settings_with
-from ._description_doubles import read_record
-from .test_analysis_summed_roots import _aggregate, _post, _two_axis_code_index
-from .test_analysis_summed_roots import _rig as _rig_unselected
-from .test_serve_groupby_collapse import _CSV_BODY, _MEMBER_A, _MEMBER_B
+from tests.datasets_api._deps_doubles import settings_with
+from tests.datasets_api._description_doubles import read_record
+from tests.datasets_api.test_analysis_summed_roots import _aggregate, _post, _two_axis_code_index
+from tests.datasets_api.test_analysis_summed_roots import _rig as _rig_unselected
+from tests.datasets_api.test_serve_groupby_collapse import _CSV_BODY, _MEMBER_A, _MEMBER_B
 
 
 def _rig(*, selects: bool = True, **kwargs: Any):

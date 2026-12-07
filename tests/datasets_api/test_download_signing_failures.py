@@ -13,12 +13,11 @@ from datasets_api.codes_snapshot import SnapshotSigningFailed
 from datasets_api.doors.files import build_files_door, classify_files_exception, resolve_link
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from spec_registry import LiveSpecRegistry
-
-from ._app_factories import make_client
-from ._artifact_doubles import FakeArtifactStore
-from ._deps_doubles import fake_deps, fake_deps_cell
-from ._graph_doubles import FakeMintGraphReader
-from ._snapshot_doubles import (
+from tests.datasets_api._app_factories import make_client
+from tests.datasets_api._artifact_doubles import FakeArtifactStore
+from tests.datasets_api._deps_doubles import fake_deps, fake_deps_cell
+from tests.datasets_api._graph_doubles import FakeMintGraphReader
+from tests.datasets_api._snapshot_doubles import (
     _NOW,
     FakeSnapshotReader,
     FakeSpecReader,
@@ -27,8 +26,8 @@ from ._snapshot_doubles import (
     _version,
     make_client_for_door,
 )
-from .conftest import FakeDatasetStore
-from .test_pin_door import FakeArtifactReferenceWriter
+from tests.datasets_api.conftest import FakeDatasetStore
+from tests.datasets_api.test_pin_door import FakeArtifactReferenceWriter
 
 
 def test_signing_a_missing_artifact_propagates_unclassified():

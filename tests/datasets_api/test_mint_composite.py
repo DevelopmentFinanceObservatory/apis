@@ -65,14 +65,13 @@ from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
     fake_catalogue_service,
 )
 from tests.data_tools.materialise.run import test_composite as composite_test
+from tests.datasets_api._artifact_doubles import FakeArtifactStore
+from tests.datasets_api._deps_doubles import settings_with
+from tests.datasets_api._graph_doubles import FakeMintGraphReader
+from tests.datasets_api._member_bounds import mint_bounds
+from tests.datasets_api._version_record_store import FakeVersionRecordDatasetStore
+from tests.datasets_api.test_definition_door import _client
 from tests.engine._fake_coverage import FakeCoverageService, build_coverage_index
-
-from ._artifact_doubles import FakeArtifactStore
-from ._deps_doubles import settings_with
-from ._graph_doubles import FakeMintGraphReader
-from ._member_bounds import mint_bounds
-from ._version_record_store import FakeVersionRecordDatasetStore
-from .test_definition_door import _client
 
 _STACKED = DECLARED_COMPOSITES[CRS_INCLUSIVE]
 _PROVIDER = "country/FRA"

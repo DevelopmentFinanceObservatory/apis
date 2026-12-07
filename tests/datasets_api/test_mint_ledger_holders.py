@@ -45,13 +45,12 @@ from dfo_data_tools.materialise.frames.frame_build import ParquetFrameChunks
 from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
 from dfo_data_tools.materialise.run.request import ConcatenatedFrameChunks, MaterialisationResult
 from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
-
-from . import _analysis_doubles as analysis_doubles
-from . import test_analysis_summed_roots as summed_fixture
-from . import test_serve_groupby_collapse as groupby_fixture
-from ._app_factories import RunningClient
-from ._deps_doubles import settings_with
-from ._description_doubles import (
+from tests.datasets_api import _analysis_doubles as analysis_doubles
+from tests.datasets_api import test_analysis_summed_roots as summed_fixture
+from tests.datasets_api import test_serve_groupby_collapse as groupby_fixture
+from tests.datasets_api._app_factories import RunningClient
+from tests.datasets_api._deps_doubles import settings_with
+from tests.datasets_api._description_doubles import (
     OCV,
     OPS_ID,
     datasets_client,
@@ -59,18 +58,22 @@ from ._description_doubles import (
     publish_body,
     store_as_frame1_era,
 )
-from ._frame_doubles import FRAME1_PAST_DECODE_CAP, link_frame1_only, record_frame1_size
-from ._graph_doubles import FakeMintGraphReader
-from ._held_io import refuse_held_transactions
-from ._version_record_store import FakeVersionRecordDatasetStore
-from .test_analysis import _ELSEWHERE, _computed_apart, _computed_under, _hashless
-from .test_analysis_door import _PROBE as _VERIFY
-from .test_analysis_door import _PROBE_PRINCIPAL as _VERIFY_PRINCIPAL
-from .test_analysis_door import _client as analysis_door_client
-from .test_analysis_door import _RenamingSource
-from .test_definition_door import _client as definition_door_client
-from .test_description_record_writers import _summing_steps
-from .test_remint_returns_persisted_version import (
+from tests.datasets_api._frame_doubles import (
+    FRAME1_PAST_DECODE_CAP,
+    link_frame1_only,
+    record_frame1_size,
+)
+from tests.datasets_api._graph_doubles import FakeMintGraphReader
+from tests.datasets_api._held_io import refuse_held_transactions
+from tests.datasets_api._version_record_store import FakeVersionRecordDatasetStore
+from tests.datasets_api.test_analysis import _ELSEWHERE, _computed_apart, _computed_under, _hashless
+from tests.datasets_api.test_analysis_door import _PROBE as _VERIFY
+from tests.datasets_api.test_analysis_door import _PROBE_PRINCIPAL as _VERIFY_PRINCIPAL
+from tests.datasets_api.test_analysis_door import _client as analysis_door_client
+from tests.datasets_api.test_analysis_door import _RenamingSource
+from tests.datasets_api.test_definition_door import _client as definition_door_client
+from tests.datasets_api.test_description_record_writers import _summing_steps
+from tests.datasets_api.test_remint_returns_persisted_version import (
     _FACET,
     _RECIPIENT,
     _arcs,
@@ -79,7 +82,10 @@ from .test_remint_returns_persisted_version import (
     _mint_body,
     _RaceObservingWriter,
 )
-from .test_snapshot_lifecycle import _deferred_batch, _InventoryRecordingArtifactStore
+from tests.datasets_api.test_snapshot_lifecycle import (
+    _deferred_batch,
+    _InventoryRecordingArtifactStore,
+)
 
 _SERVE = Path(serve.__file__)
 

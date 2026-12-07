@@ -41,9 +41,8 @@ from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.materialise.frames.frame_build import build_frame
 from tests.artifact_store.conftest import FakeGCSClient
-
-from ._render_inputs import ENRICHMENT, PREPARED_AT, SITE
-from ._version_record_store import FakeVersionRecordDatasetStore
+from tests.datasets_api._render_inputs import ENRICHMENT, PREPARED_AT, SITE
+from tests.datasets_api._version_record_store import FakeVersionRecordDatasetStore
 
 AID = "spec_" + "a" * 32
 POPULATION = "spec_" + "b" * 32

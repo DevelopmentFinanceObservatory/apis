@@ -71,24 +71,23 @@ from dfo_data_tools.materialise.vocabulary.trace import ResolvedStatVar
 from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
 from presentation_api.newest_frames import DatasetsNewestFrames, NewestPending
 from spec_registry.identity import recompute_identity
-
-from . import test_definition_door as definition_tests
-from . import test_serve_party_totals as party_totals
-from ._analysis_doubles import FakeRootSource
-from ._deps_doubles import settings_with
-from ._description_doubles import _FakeHeadStore, read_record
-from ._frame_doubles import (
+from tests.datasets_api import test_definition_door as definition_tests
+from tests.datasets_api import test_serve_party_totals as party_totals
+from tests.datasets_api._analysis_doubles import FakeRootSource
+from tests.datasets_api._deps_doubles import settings_with
+from tests.datasets_api._description_doubles import _FakeHeadStore, read_record
+from tests.datasets_api._frame_doubles import (
     FRAME1_PAST_DECODE_CAP,
     link_frame1_only,
     record_frame1_size,
     spy_on_requests,
 )
-from ._graph_doubles import FakeMintGraphReader
-from ._version_record_store import FakeVersionRecordDatasetStore
-from .test_definition_door import _client
-from .test_definition_door_groupby_collapse import _hierarchical_code_index
-from .test_meta_doors import _operation
-from .test_serve_groupby_collapse import (
+from tests.datasets_api._graph_doubles import FakeMintGraphReader
+from tests.datasets_api._version_record_store import FakeVersionRecordDatasetStore
+from tests.datasets_api.test_definition_door import _client
+from tests.datasets_api.test_definition_door_groupby_collapse import _hierarchical_code_index
+from tests.datasets_api.test_meta_doors import _operation
+from tests.datasets_api.test_serve_groupby_collapse import (
     _ALL_WITH_PARTIAL,
     _CSV_BODY,
     _IDENTITY,
@@ -106,7 +105,7 @@ from .test_serve_groupby_collapse import (
     _spec_id_and_sidecar,
     _spec_id_and_sidecar_sole_member,
 )
-from .test_snapshot_lifecycle import _InventoryRecordingArtifactStore
+from tests.datasets_api.test_snapshot_lifecycle import _InventoryRecordingArtifactStore
 
 _BARE = {"format": "parquet", "bundle": False, "layout": "frame"}
 _SUMMED = {"by": ["time_period"], "op": "sum"}

@@ -32,25 +32,24 @@ from dfo_data_tools.materialise.vocabulary.trace import UNKNOWN_FAMILY
 from spec_registry import LiveSpecRegistry
 from spec_registry.reader import LiveSpecReader
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import FakeCatalogue
-
-from ._app_factories import make_client
-from ._artifact_doubles import FakeArtifactStore
-from ._operation_store import (
+from tests.datasets_api._app_factories import make_client
+from tests.datasets_api._artifact_doubles import FakeArtifactStore
+from tests.datasets_api._operation_store import (
     CutInOperationStore,
     FakeOperationDatasetStore,
     losing_the_first_create,
 )
-from ._snapshot_doubles import FakeSnapshotReader
-from ._version_record_store import TEST_BASIS
-from .conftest import FakeDatasetStore
-from .test_mint_statvar_set import (
+from tests.datasets_api._snapshot_doubles import FakeSnapshotReader
+from tests.datasets_api._version_record_store import TEST_BASIS
+from tests.datasets_api.conftest import FakeDatasetStore
+from tests.datasets_api.test_mint_statvar_set import (
     _CSV_BODY,
     _HAPPY_PATH_BODY,
     _STAT_VAR_REF,
     _coverage_service,
     _graph,
 )
-from .test_pin_door import FakeArtifactReferenceWriter
+from tests.datasets_api.test_pin_door import FakeArtifactReferenceWriter
 
 _BASE_URL = "https://datacommons.one.org/core/api"
 _SETTINGS = DatasetsBuildSettings()

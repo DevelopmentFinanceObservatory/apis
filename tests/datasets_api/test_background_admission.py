@@ -31,27 +31,33 @@ from datasets_api.version_store import LiveHeadStore
 from dfo_data_tools.indexes.binding.release import bound_release
 from dfo_data_tools.indexes.series_coverage.index import Estimate
 from dfo_data_tools.release.serving.service import Release
-
-from ._deps_doubles import BUILD_CHARGE, closable_ledgers, ledger_of, settings_with
-from ._operation_store import FakeOperationDatasetStore
-from ._version_record_store import FakeVersionRecordDatasetStore
-from .test_definition_door import _client as _head_client
-from .test_materialise_semaphore import _ServedRelease
-from .test_mint_concurrency import (
+from tests.datasets_api._deps_doubles import (
+    BUILD_CHARGE,
+    closable_ledgers,
+    ledger_of,
+    settings_with,
+)
+from tests.datasets_api._operation_store import FakeOperationDatasetStore
+from tests.datasets_api._version_record_store import FakeVersionRecordDatasetStore
+from tests.datasets_api.test_definition_door import _client as _head_client
+from tests.datasets_api.test_materialise_semaphore import _ServedRelease
+from tests.datasets_api.test_mint_concurrency import (
     _BODY,
     _client,
     _coverage_service,
     _default_graph,
     _sdmx_transport,
 )
-from .test_mint_statvar_set import _HAPPY_PATH_BODY
-from .test_operation_submit_door import _client as _operations_client
-from .test_operation_submit_door import _force_mint_over_budget
-from .test_serve_groupby_collapse import _CSV_BODY as _GROUPBY_CSV_BODY
-from .test_serve_groupby_collapse import _code_index as _groupby_code_index
-from .test_serve_groupby_collapse import _coverage_service as _groupby_coverage_service
-from .test_serve_groupby_collapse import _graph as _groupby_graph
-from .test_serve_groupby_collapse import _spec_id_and_sidecar
+from tests.datasets_api.test_mint_statvar_set import _HAPPY_PATH_BODY
+from tests.datasets_api.test_operation_submit_door import _client as _operations_client
+from tests.datasets_api.test_operation_submit_door import _force_mint_over_budget
+from tests.datasets_api.test_serve_groupby_collapse import _CSV_BODY as _GROUPBY_CSV_BODY
+from tests.datasets_api.test_serve_groupby_collapse import _code_index as _groupby_code_index
+from tests.datasets_api.test_serve_groupby_collapse import (
+    _coverage_service as _groupby_coverage_service,
+)
+from tests.datasets_api.test_serve_groupby_collapse import _graph as _groupby_graph
+from tests.datasets_api.test_serve_groupby_collapse import _spec_id_and_sidecar
 
 _BACKGROUND = {BACKGROUND_HEADER: "background"}
 

@@ -13,9 +13,14 @@ import pytest
 
 from dfo_data_tools.materialise.reads.graph import Facet
 from dfo_data_tools.materialise.vocabulary import window as window_module
-
-from .test_definition_door import _CSV_HEADER, _RECIPIENT, _SCOPE, _STAT_VAR, _STAT_VAR_REF
-from .test_definition_door_currency import (
+from tests.datasets_api.test_definition_door import (
+    _CSV_HEADER,
+    _RECIPIENT,
+    _SCOPE,
+    _STAT_VAR,
+    _STAT_VAR_REF,
+)
+from tests.datasets_api.test_definition_door_currency import (
     _PAST_INTERVAL,
     _client,
     _counting_transport,

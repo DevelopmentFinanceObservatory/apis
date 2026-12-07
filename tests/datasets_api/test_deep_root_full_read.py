@@ -20,15 +20,14 @@ from dfo_data_tools.indexes.statvar_members.digest import member_digest
 from dfo_data_tools.materialise.reads.graph import Facet
 from dfo_data_tools.materialise.vocabulary.trace import MULTI_VALUED_SHOWN
 from spec_registry.identity import recompute_identity
-
-from ._graph_doubles import FirstPageWithholdingGraphReader
-from ._identity_builders import described_identity, register_body
-from ._version_record_store import FakeVersionRecordDatasetStore
-from .conftest import wire_definition_for
-from .test_definition_door import _client as _base_client
-from .test_definition_door import _coverage_service
-from .test_definition_door_currency import _FakeHeadStore
-from .test_worker_e2e import api_and_worker
+from tests.datasets_api._graph_doubles import FirstPageWithholdingGraphReader
+from tests.datasets_api._identity_builders import described_identity, register_body
+from tests.datasets_api._version_record_store import FakeVersionRecordDatasetStore
+from tests.datasets_api.conftest import wire_definition_for
+from tests.datasets_api.test_definition_door import _client as _base_client
+from tests.datasets_api.test_definition_door import _coverage_service
+from tests.datasets_api.test_definition_door_currency import _FakeHeadStore
+from tests.datasets_api.test_worker_e2e import api_and_worker
 
 _RECIPIENT = "country/KEN"
 _ROOT = "Count_Person"

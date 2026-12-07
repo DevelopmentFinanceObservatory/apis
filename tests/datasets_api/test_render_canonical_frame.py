@@ -22,10 +22,9 @@ from tests.data_tools.materialise._canonical_frame import (
     frame_of_document,
     stored_canonical_frame_959f8bc,
 )
-
-from ._artifact_doubles import FakeArtifactStore
-from ._graph_doubles import FakeMintGraphReader
-from ._render_inputs import PREPARED_AT, SITE
+from tests.datasets_api._artifact_doubles import FakeArtifactStore
+from tests.datasets_api._graph_doubles import FakeMintGraphReader
+from tests.datasets_api._render_inputs import PREPARED_AT, SITE
 
 _ROWS = 9_000
 """More rows than one 8,192-row render slice, so the fresh chunks and the stored frame split

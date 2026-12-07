@@ -34,18 +34,17 @@ from dfo_data_tools.materialise.reads.graph import Facet
 from spec_registry import LiveSpecRegistry
 from spec_registry.reader import LiveSpecReader
 from tests.artifact_store.conftest import FakeGCSClient
-from tests.engine._fake_coverage import FakeCoverageService, build_coverage_index
-
-from ._app_factories import make_app
-from ._graph_doubles import FakeMintGraphReader
-from ._version_record_store import (
+from tests.datasets_api._app_factories import make_app
+from tests.datasets_api._graph_doubles import FakeMintGraphReader
+from tests.datasets_api._version_record_store import (
     _VERSION_RECORD_SCHEMA,
     _decode_row,
     _sqlite_param,
     _to_sqlite_paramstyle,
 )
-from .conftest import FakeDatasetStore
-from .test_pin_door import FakeArtifactReferenceWriter
+from tests.datasets_api.conftest import FakeDatasetStore
+from tests.datasets_api.test_pin_door import FakeArtifactReferenceWriter
+from tests.engine._fake_coverage import FakeCoverageService, build_coverage_index
 
 _BASE_URL = "https://datacommons.one.org/core/api"
 _RECIPIENT = "country/KEN"

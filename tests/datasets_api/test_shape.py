@@ -6,8 +6,7 @@ import pytest
 
 from datasets_api.codes_materialise import MemberNotResolvable
 from datasets_api.shape import resolve_shape
-
-from ._graph_doubles import FakeMintGraphReader
+from tests.datasets_api._graph_doubles import FakeMintGraphReader
 
 # A StatVar declaring two roles via `observationProperties`, plus one bound
 # constraint slot.

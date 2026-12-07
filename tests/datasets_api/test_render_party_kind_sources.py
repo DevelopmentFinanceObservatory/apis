@@ -21,9 +21,8 @@ from dfo_data_tools.indexes.code_index.model.declarations import CRS, DAC2A, DAC
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import IndexStamp, PartyRow, RoleAxis
 from dfo_data_tools.materialise.frames.content_version import mint_version
-
-from ._artifact_doubles import FakeArtifactStore
-from ._render_inputs import ENRICHMENT, PREPARED_AT, SITE
+from tests.datasets_api._artifact_doubles import FakeArtifactStore
+from tests.datasets_api._render_inputs import ENRICHMENT, PREPARED_AT, SITE
 
 _TRUST_FUNDS = "IMFConcessionalTrustFunds"
 _DAC_TOTAL = "DACCountriesTotal"

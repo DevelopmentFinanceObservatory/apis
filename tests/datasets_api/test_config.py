@@ -54,13 +54,12 @@ from dfo_data_tools.release.serving.service import Release
 from presentation_api.app import presentation_surface
 from spec_registry import LiveSpecRegistry
 from spec_registry.reader import LiveSpecReader
-
-from ._app_factories import make_app, offline_allowances, offline_recipe_stores
-from ._artifact_doubles import FakeArtifactStore
-from ._deps_doubles import settings_with
-from ._snapshot_doubles import FakeSnapshotReader
-from .conftest import FakeDatasetStore
-from .test_pin_door import FakeArtifactReferenceWriter
+from tests.datasets_api._app_factories import make_app, offline_allowances, offline_recipe_stores
+from tests.datasets_api._artifact_doubles import FakeArtifactStore
+from tests.datasets_api._deps_doubles import settings_with
+from tests.datasets_api._snapshot_doubles import FakeSnapshotReader
+from tests.datasets_api.conftest import FakeDatasetStore
+from tests.datasets_api.test_pin_door import FakeArtifactReferenceWriter
 
 
 def test_sync_budget_rows_env_override(monkeypatch: pytest.MonkeyPatch) -> None:

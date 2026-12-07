@@ -9,9 +9,8 @@ import datasets_api.serve as serve_module
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from tests.data_tools.indexes.code_index.aid_identity import CRS_PROVENANCE
 from tests.data_tools.indexes.code_index.support import INDEX_FIXTURE, load_index
-
-from .test_mint_spec_id import _STATVAR_SET_BODY, _spec_id_body
-from .test_mint_spec_id import _client as _spec_client
+from tests.datasets_api.test_mint_spec_id import _STATVAR_SET_BODY, _spec_id_body
+from tests.datasets_api.test_mint_spec_id import _client as _spec_client
 
 
 def test_definition_door_shares_one_rate_cache_across_two_materialisations(monkeypatch):
@@ -24,7 +23,7 @@ def test_definition_door_shares_one_rate_cache_across_two_materialisations(monke
 
     monkeypatch.setattr(serve_module, "materialise_group", spy)
 
-    from ._artifact_doubles import FakeArtifactStore
+    from tests.datasets_api._artifact_doubles import FakeArtifactStore
 
     client = _spec_client(artifact_store=FakeArtifactStore())
 
@@ -54,7 +53,7 @@ def test_the_definition_door_reads_absence_as_its_code_index_declares(monkeypatc
 
     monkeypatch.setattr(serve_module, "materialise_group", spy)
 
-    from ._artifact_doubles import FakeArtifactStore
+    from tests.datasets_api._artifact_doubles import FakeArtifactStore
 
     client = _spec_client(artifact_store=FakeArtifactStore(), code_index=load_index(INDEX_FIXTURE))
 

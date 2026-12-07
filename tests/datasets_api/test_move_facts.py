@@ -45,23 +45,22 @@ from dfo_data_tools.materialise.output import formats, groupby_codes
 from dfo_data_tools.materialise.output.reshape import RollupNotSummableError
 from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
 from dfo_data_tools.materialise.reads.graph import Facet, GraphReader
-from tests.engine._fake_coverage import FakeCoverageService, build_coverage_index
-
-from . import test_analysis_summed_roots as summed_roots
-from . import test_exports
-from . import test_serve_groupby_collapse as groupby_collapse
-from ._artifact_doubles import FakeArtifactStore
-from ._description_doubles import _FakeHeadStore
-from ._frame_chunks import frame_chunks_of
-from ._graph_doubles import FakeMintGraphReader
-from ._render_inputs import PREPARED_AT, SITE
-from ._snapshot_doubles import _location
-from ._version_record_store import FakeVersionRecordDatasetStore
-from .test_exports import _DATASETS, _Dataset, _Rig
-from .test_manifest_schema_conformance import (
+from tests.datasets_api import test_analysis_summed_roots as summed_roots
+from tests.datasets_api import test_exports
+from tests.datasets_api import test_serve_groupby_collapse as groupby_collapse
+from tests.datasets_api._artifact_doubles import FakeArtifactStore
+from tests.datasets_api._description_doubles import _FakeHeadStore
+from tests.datasets_api._frame_chunks import frame_chunks_of
+from tests.datasets_api._graph_doubles import FakeMintGraphReader
+from tests.datasets_api._render_inputs import PREPARED_AT, SITE
+from tests.datasets_api._snapshot_doubles import _location
+from tests.datasets_api._version_record_store import FakeVersionRecordDatasetStore
+from tests.datasets_api.test_exports import _DATASETS, _Dataset, _Rig
+from tests.datasets_api.test_manifest_schema_conformance import (
     _fully_populated_citation,
     _fully_populated_coverage,
 )
+from tests.engine._fake_coverage import FakeCoverageService, build_coverage_index
 
 _STAMP = IndexStamp(
     graph_endpoint="https://example.test/core/api",

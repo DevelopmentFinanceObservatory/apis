@@ -47,14 +47,13 @@ from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
     documenting,
     provenance_row,
 )
+from tests.datasets_api._frame_doubles import _canonical_frame_row, _version_artifact_rows
+from tests.datasets_api._graph_doubles import FakeMintGraphReader
+from tests.datasets_api._release_doubles import IndexServingRelease
+from tests.datasets_api._version_record_store import FakeVersionRecordDatasetStore
+from tests.datasets_api.test_definition_door import _client
+from tests.datasets_api.test_snapshot_lifecycle import _InventoryRecordingArtifactStore
 from tests.engine._fake_coverage import FakeCoverageService, build_coverage_index
-
-from ._frame_doubles import _canonical_frame_row, _version_artifact_rows
-from ._graph_doubles import FakeMintGraphReader
-from ._release_doubles import IndexServingRelease
-from ._version_record_store import FakeVersionRecordDatasetStore
-from .test_definition_door import _client
-from .test_snapshot_lifecycle import _InventoryRecordingArtifactStore
 
 _MEMBER_A = "FamilyMemberA"
 _MEMBER_B = "FamilyMemberB"

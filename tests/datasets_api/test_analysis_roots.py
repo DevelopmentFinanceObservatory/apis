@@ -79,19 +79,22 @@ from dfo_data_tools.materialise.frames.content_version import mint_version
 from dfo_data_tools.materialise.output.profile import ColumnProfile, OutputProfile
 from dfo_data_tools.materialise.output.reshape import SUM_FOLD_VERSION
 from tests.data_tools.materialise._ledger import LEDGER, NORTH, SOUTH, ledger_index
-
-from ._artifact_doubles import FakeArtifactStore
-from ._deps_doubles import Unwired, closable_ledgers, settings_with
-from ._frame_doubles import FRAME1_PAST_DECODE_CAP, link_frame1_only, spy_on_requests
-from ._render_inputs import ENRICHMENT, PREPARED_AT, SITE
-from ._version_record_store import FakeVersionRecordDatasetStore
-from .test_definition_door import _client
-from .test_definition_door_groupby_collapse import (
+from tests.datasets_api._artifact_doubles import FakeArtifactStore
+from tests.datasets_api._deps_doubles import Unwired, closable_ledgers, settings_with
+from tests.datasets_api._frame_doubles import (
+    FRAME1_PAST_DECODE_CAP,
+    link_frame1_only,
+    spy_on_requests,
+)
+from tests.datasets_api._render_inputs import ENRICHMENT, PREPARED_AT, SITE
+from tests.datasets_api._version_record_store import FakeVersionRecordDatasetStore
+from tests.datasets_api.test_definition_door import _client
+from tests.datasets_api.test_definition_door_groupby_collapse import (
     _hierarchical_code_index,
     _RenderableArtifactStore,
 )
-from .test_meta_doors import _operation
-from .test_refresh_door import (
+from tests.datasets_api.test_meta_doors import _operation
+from tests.datasets_api.test_refresh_door import (
     _GROUPBY,
     _MEMBER_A_ROW,
     _MEMBER_B_ROW,
@@ -100,7 +103,7 @@ from .test_refresh_door import (
     _move_to,
     _one_contributor_rig,
 )
-from .test_serve_groupby_collapse import (
+from tests.datasets_api.test_serve_groupby_collapse import (
     _coverage_service,
     _graph,
     _mint,

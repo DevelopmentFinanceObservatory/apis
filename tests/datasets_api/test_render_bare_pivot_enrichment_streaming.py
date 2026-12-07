@@ -12,8 +12,7 @@ from datasets_api.render import _RenderReads, _reshape, _stream_bare_pivot
 from dfo_data_tools.indexes.code_index.model.types import PartyRow
 from dfo_data_tools.materialise.output.reshape import Table
 from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
-
-from ._graph_doubles import FakeMintGraphReader
+from tests.datasets_api._graph_doubles import FakeMintGraphReader
 
 _GRAPH = FakeMintGraphReader(arcs={"country/KEN": {"countryAlpha3Code": ("KEN",)}})
 _COLUMNS = ("stat_var", "recipient", "time_period", "value")

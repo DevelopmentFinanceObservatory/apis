@@ -27,16 +27,15 @@ from spec_registry import LiveSpecRegistry
 from spec_registry.identity import recompute_identity
 from spec_registry.reader import LiveSpecReader
 from tests.data_tools.materialise._scope_availability import ScopeAvailability
+from tests.datasets_api._app_factories import make_client
+from tests.datasets_api._artifact_doubles import FakeArtifactStore
+from tests.datasets_api._graph_doubles import FakeMintGraphReader
+from tests.datasets_api._snapshot_doubles import FakeSnapshotReader
+from tests.datasets_api.conftest import FakeDatasetStore
+from tests.datasets_api.test_pin_door import FakeArtifactReferenceWriter
+from tests.datasets_api.test_version_record_writer import RecordingVersionRecordWriter
+from tests.datasets_api.test_worker_e2e import api_and_worker
 from tests.engine._fake_coverage import FakeCoverageService, build_coverage_index
-
-from ._app_factories import make_client
-from ._artifact_doubles import FakeArtifactStore
-from ._graph_doubles import FakeMintGraphReader
-from ._snapshot_doubles import FakeSnapshotReader
-from .conftest import FakeDatasetStore
-from .test_pin_door import FakeArtifactReferenceWriter
-from .test_version_record_writer import RecordingVersionRecordWriter
-from .test_worker_e2e import api_and_worker
 
 _BASE_URL = "https://datacommons.one.org/core/api"
 _KEN, _TGO, _UGA = "country/KEN", "country/TGO", "country/UGA"
