@@ -1330,6 +1330,206 @@ class HeldBackCut:
         return masks
 
 
+class FilerReads:
+    """The filer reads of a `CoverageIndex`: which member provenances file its rows, read
+    over the row store (`CoverageRows`) and the facet metadata, with the per-facet
+    provenance arrays built once per index."""
+
+    def __init__(self, rows: CoverageRows, facet_metadata: Mapping[str, FacetMetadata]) -> None:
+        self._rows = rows
+        self._facet_metadata = facet_metadata
+
+    def provenance_years(self, provenance: str) -> frozenset[int]:
+        """See `CoverageIndex.provenance_years`."""
+        return self._provenance_years.get(provenance, frozenset())
+
+    @cached_property
+    def _provenance_years(self) -> Mapping[str, frozenset[int]]:
+        """Each facet provenance's years, the OR of the year masks of every
+        `(variable, facet_id)` pair (`_pair_year_masks`) whose facet metadata names it, built
+        once per index. A facet's provenance is its `FacetMetadata.provenance_id`, a
+        declared dataset's member provenance and not the dataset, and a facet with no metadata
+        or no provenance adds to none."""
+        pairs = self._rows.pair_years
+        facet_provenances: dict[str, int] = {}
+        facet_provenance = np.full(len(self._rows.facet_ids), -1, dtype=np.int64)
+        for code, facet_id in enumerate(cast("list[str]", self._rows.facet_ids.to_pylist())):
+            metadata = self._facet_metadata.get(facet_id)
+            if metadata is not None and metadata.provenance_id is not None:
+                facet_provenance[code] = facet_provenances.setdefault(
+                    metadata.provenance_id, len(facet_provenances)
+                )
+        row_provenance = facet_provenance[pairs.facet_codes]
+        named = row_provenance >= 0
+        order = np.argsort(row_provenance[named], kind="stable")
+        provenance_codes = row_provenance[named][order]
+        if provenance_codes.size == 0:
+            return MappingProxyType({})
+        masks = pairs.masks[named][order]
+        starts = np.flatnonzero(np.r_[True, provenance_codes[1:] != provenance_codes[:-1]])
+        held = np.bitwise_or.reduceat(masks, starts, axis=0)
+        names = list(facet_provenances)
+        return MappingProxyType(
+            {
+                names[int(provenance_codes[start])]: _years_of(words.tolist(), self._rows.horizon)
+                for start, words in zip(starts.tolist(), held, strict=True)
+            }
+        )
+
+    def series_provenances(self, *, variables: Collection[str], bound: BoundRoles) -> pa.Table:
+        """See `CoverageIndex.series_provenances`."""
+        rows = self._rows.table.take(self._rows.positions(variables, bound)).combine_chunks()
+        facet_codes = _codes(rows[FACET_COLUMN]) if rows.num_rows else np.zeros(0, np.int64)
+        return (
+            pa.table(
+                {
+                    VARIABLE_COLUMN: pc.cast(rows[VARIABLE_COLUMN], pa.string()),
+                    DONOR_COLUMN: pc.cast(rows[DONOR_COLUMN], pa.string()),
+                    RECIPIENT_COLUMN: pc.cast(rows[RECIPIENT_COLUMN], pa.string()),
+                    _PROVENANCE_COLUMN: self._facet_provenance_ids.take(facet_codes),
+                }
+            )
+            .group_by(
+                [VARIABLE_COLUMN, DONOR_COLUMN, RECIPIENT_COLUMN, _PROVENANCE_COLUMN],
+                use_threads=False,
+            )
+            .aggregate([])
+        )
+
+    def series_filers(
+        self,
+        *,
+        variables: Mapping[str, int],
+        provenances: Collection[str],
+        bound: BoundRoles,
+        open_roles: Collection[Role],
+        observed: pa.Table | None,
+    ) -> SeriesFilers:
+        """See `CoverageIndex.series_filers`."""
+        filers = sorted(provenances)
+        unattributed = len(filers)
+        names = pa.array([*filers, None], pa.string())
+        queries = observed if observed is not None else _OBSERVED_SERIES.empty_table()
+        positions = self._rows.positions(variables, bound)
+        filer = self._facet_filers(tuple(filers))[_codes(self._rows.table[FACET_COLUMN])[positions]]
+        positions, filer = positions[filer >= 0], filer[filer >= 0]
+        if positions.size == 0:
+            return SeriesFilers(
+                counts=_SERIES_FILER_COUNTS.empty_table(), observed=_OBSERVED_FILERS.empty_table()
+            )
+        # One slot past the codes reads -1, the group of a query variable the index lacks.
+        group_of = np.full(len(self._rows.variable_codes) + 1, -1, dtype=np.int64)
+        for variable, group in variables.items():
+            if (code := self._rows.variable_codes.get(variable)) is not None:
+                group_of[code] = group
+        variable_codes = self._rows.variable_code_column[positions].astype(np.int64)
+        query_variables = _found_codes(queries[VARIABLE_COLUMN], self._rows.table[VARIABLE_COLUMN])
+        columns = [group_of[variable_codes]]
+        query_columns = [group_of[query_variables]]
+        dictionaries: list[pa.Array] = []
+        for role, column in _ROLE_COLUMNS.items():
+            dictionaries.append(
+                cast("pa.DictionaryArray", self._rows.table[column].chunk(0)).dictionary
+            )
+            if role in open_roles:
+                columns.append(np.zeros(positions.size, dtype=np.int64))
+                query_columns.append(np.zeros(queries.num_rows, dtype=np.int64))
+            else:
+                columns.append(_codes(self._rows.table[column])[positions].astype(np.int64))
+                query_columns.append(_found_codes(queries[column], self._rows.table[column]))
+        valid = np.logical_and.reduce([code >= 0 for code in query_columns]) & (
+            query_variables >= 0
+        )
+        rows = positions.size
+        del positions
+        # Each column is dropped once its keyed copy has it, since a million coverage rows
+        # cost 8 MB a column.
+        keyed: list[np.ndarray] = []
+        while columns:
+            keyed.append(np.concatenate([columns.pop(0), query_columns.pop(0)[valid]]))
+        dense, key_rows = _dense_keys(
+            keyed, (max(variables.values(), default=0) + 1, *(len(d) for d in dictionaries))
+        )
+        del keyed
+        query_keys = np.full(queries.num_rows, -1, dtype=np.int64)
+        query_keys[valid] = dense[rows:]
+        found = _filer_counts(
+            dense[:rows],
+            variable_codes,
+            filer,
+            widths=(key_rows.shape[0], len(self._rows.variable_codes), unattributed + 1),
+            query_keys=query_keys,
+            query_variables=np.where(valid, query_variables, 0),
+        )
+        roles: dict[str, pa.Array] = {}
+        for position, (role, column) in enumerate(_ROLE_COLUMNS.items(), start=1):
+            roles[column] = (
+                pa.nulls(found.keys.size, pa.string())
+                if role in open_roles
+                else pc.cast(
+                    dictionaries[position - 1].take(key_rows[found.keys, position]), pa.string()
+                )
+            )
+        return SeriesFilers(
+            counts=pa.table(
+                {
+                    "group": pa.array(key_rows[found.keys, 0], pa.int64()),
+                    DONOR_COLUMN: roles[DONOR_COLUMN],
+                    RECIPIENT_COLUMN: roles[RECIPIENT_COLUMN],
+                    _PROVENANCE_COLUMN: names.take(found.filers),
+                    "series": pa.array(found.series, pa.int64()),
+                    "key_series": pa.array(found.key_series, pa.int64()),
+                },
+                schema=_SERIES_FILER_COUNTS,
+            ),
+            observed=pa.table(
+                {
+                    "observed": pa.array(found.observed, pa.int64()),
+                    _PROVENANCE_COLUMN: names.take(found.observed_filers),
+                },
+                schema=_OBSERVED_FILERS,
+            ),
+        )
+
+    def filers(self, *, variables: Collection[str], bound: BoundRoles) -> frozenset[str | None]:
+        """See `CoverageIndex.filers`."""
+        positions = self._rows.positions(variables, bound)
+        filed = np.zeros(len(self._rows.facet_ids), dtype=np.bool_)
+        filed[_codes(self._rows.table[FACET_COLUMN])[positions]] = True
+        named = self._named_provenances
+        codes = np.unique(self._facet_filers(named)[filed]).tolist()
+        return frozenset(named[code] if code < len(named) else None for code in codes)
+
+    @cached_property
+    def _named_provenances(self) -> tuple[str, ...]:
+        """The distinct provenances the facets name (`_facet_provenance_ids`), sorted."""
+        return tuple(
+            sorted(cast("list[str]", pc.unique(self._facet_provenance_ids.drop_null()).to_pylist()))
+        )
+
+    def _facet_filers(self, filers: tuple[str, ...]) -> np.ndarray:
+        """Each facet's filer code by facet code: its provenance's position in `filers`,
+        `len(filers)` for a facet naming no provenance, -1 for one naming another."""
+        found = pc.index_in(self._facet_provenance_ids, value_set=pa.array(filers, pa.string()))
+        unnamed = pc.is_null(self._facet_provenance_ids).to_numpy(zero_copy_only=False)
+        codes = cast("pa.Int32Array", pc.fill_null(found, pa.scalar(-1, pa.int32()))).to_numpy(
+            zero_copy_only=False
+        )
+        return np.where(unnamed, len(filers), codes).astype(np.int64)
+
+    @cached_property
+    def _facet_provenance_ids(self) -> pa.Array:
+        """Each facet's `FacetMetadata.provenance_id` by facet code, null for a facet with no
+        metadata."""
+        return pa.array(
+            [
+                metadata.provenance_id if (metadata := self._facet_metadata.get(facet)) else None
+                for facet in cast("list[str]", self._rows.facet_ids.to_pylist())
+            ],
+            pa.string(),
+        )
+
+
 class CoverageIndex:
     def __init__(
         self,
@@ -1369,6 +1569,7 @@ class CoverageIndex:
             facet_metadata=self._facet_metadata,
         )
         self._admission = ScopeAdmission(self._facet_metadata)
+        self._filers = FilerReads(self._rows, self._facet_metadata)
         self._cut = HeldBackCut(
             facet_ids=self._rows.facet_ids, facet_metadata=self._facet_metadata, horizon=horizon
         )
@@ -2436,44 +2637,11 @@ class CoverageIndex:
 
     def provenance_years(self, provenance: str) -> frozenset[int]:
         """The years any observation group of member provenance `provenance` has an observation in,
-        over the whole horizon (`_provenance_years`). Empty for a provenance no facet of the
+        over the whole horizon (`FilerReads._provenance_years`). Empty for a provenance no facet of the
         index names. A dataset declaring `members_report_overlapping_accounts` reads an
         absent observation as zero only in these years of the row's member
         (`dfo_data_tools.indexes.code_index.views.members.absent_reads_zero_in`)."""
-        return self._provenance_years.get(provenance, frozenset())
-
-    @cached_property
-    def _provenance_years(self) -> Mapping[str, frozenset[int]]:
-        """Each facet provenance's years, the OR of the year masks of every
-        `(variable, facet_id)` pair (`_pair_year_masks`) whose facet metadata names it, built
-        once per index. A facet's provenance is its `FacetMetadata.provenance_id`, a
-        declared dataset's member provenance and not the dataset, and a facet with no metadata
-        or no provenance adds to none."""
-        pairs = self._rows.pair_years
-        facet_provenances: dict[str, int] = {}
-        facet_provenance = np.full(len(self._rows.facet_ids), -1, dtype=np.int64)
-        for code, facet_id in enumerate(cast("list[str]", self._rows.facet_ids.to_pylist())):
-            metadata = self._facet_metadata.get(facet_id)
-            if metadata is not None and metadata.provenance_id is not None:
-                facet_provenance[code] = facet_provenances.setdefault(
-                    metadata.provenance_id, len(facet_provenances)
-                )
-        row_provenance = facet_provenance[pairs.facet_codes]
-        named = row_provenance >= 0
-        order = np.argsort(row_provenance[named], kind="stable")
-        provenance_codes = row_provenance[named][order]
-        if provenance_codes.size == 0:
-            return MappingProxyType({})
-        masks = pairs.masks[named][order]
-        starts = np.flatnonzero(np.r_[True, provenance_codes[1:] != provenance_codes[:-1]])
-        held = np.bitwise_or.reduceat(masks, starts, axis=0)
-        names = list(facet_provenances)
-        return MappingProxyType(
-            {
-                names[int(provenance_codes[start])]: _years_of(words.tolist(), self._horizon)
-                for start, words in zip(starts.tolist(), held, strict=True)
-            }
-        )
+        return self._filers.provenance_years(provenance)
 
     def series_provenances(
         self, *, variables: Collection[str], bound: BoundRoles = _NO_BINDING
@@ -2489,23 +2657,7 @@ class CoverageIndex:
         (`dfo_data_tools.indexes.code_index.exchange.export.check_member_series`). The rows read are the variables' rows at
         `bound`'s role values (`CoverageRows.positions`), and a variable the index does not cover
         adds none."""
-        rows = self._rows.table.take(self._rows.positions(variables, bound)).combine_chunks()
-        facet_codes = _codes(rows[FACET_COLUMN]) if rows.num_rows else np.zeros(0, np.int64)
-        return (
-            pa.table(
-                {
-                    VARIABLE_COLUMN: pc.cast(rows[VARIABLE_COLUMN], pa.string()),
-                    DONOR_COLUMN: pc.cast(rows[DONOR_COLUMN], pa.string()),
-                    RECIPIENT_COLUMN: pc.cast(rows[RECIPIENT_COLUMN], pa.string()),
-                    _PROVENANCE_COLUMN: self._facet_provenance_ids.take(facet_codes),
-                }
-            )
-            .group_by(
-                [VARIABLE_COLUMN, DONOR_COLUMN, RECIPIENT_COLUMN, _PROVENANCE_COLUMN],
-                use_threads=False,
-            )
-            .aggregate([])
-        )
+        return self._filers.series_provenances(variables=variables, bound=bound)
 
     def series_filers(
         self,
@@ -2539,89 +2691,12 @@ class CoverageIndex:
         row per row of `observed` and distinct filer of that observation group under `bound`:
         `observed`, the row's position, and `provenance`. It grows with `observed` and the
         filers, and no coverage row is taken into a table for either result."""
-        filers = sorted(provenances)
-        unattributed = len(filers)
-        names = pa.array([*filers, None], pa.string())
-        queries = observed if observed is not None else _OBSERVED_SERIES.empty_table()
-        positions = self._rows.positions(variables, bound)
-        filer = self._facet_filers(tuple(filers))[_codes(self._rows.table[FACET_COLUMN])[positions]]
-        positions, filer = positions[filer >= 0], filer[filer >= 0]
-        if positions.size == 0:
-            return SeriesFilers(
-                counts=_SERIES_FILER_COUNTS.empty_table(), observed=_OBSERVED_FILERS.empty_table()
-            )
-        # One slot past the codes reads -1, the group of a query variable the index lacks.
-        group_of = np.full(len(self._rows.variable_codes) + 1, -1, dtype=np.int64)
-        for variable, group in variables.items():
-            if (code := self._rows.variable_codes.get(variable)) is not None:
-                group_of[code] = group
-        variable_codes = self._rows.variable_code_column[positions].astype(np.int64)
-        query_variables = _found_codes(queries[VARIABLE_COLUMN], self._rows.table[VARIABLE_COLUMN])
-        columns = [group_of[variable_codes]]
-        query_columns = [group_of[query_variables]]
-        dictionaries: list[pa.Array] = []
-        for role, column in _ROLE_COLUMNS.items():
-            dictionaries.append(
-                cast("pa.DictionaryArray", self._rows.table[column].chunk(0)).dictionary
-            )
-            if role in open_roles:
-                columns.append(np.zeros(positions.size, dtype=np.int64))
-                query_columns.append(np.zeros(queries.num_rows, dtype=np.int64))
-            else:
-                columns.append(_codes(self._rows.table[column])[positions].astype(np.int64))
-                query_columns.append(_found_codes(queries[column], self._rows.table[column]))
-        valid = np.logical_and.reduce([code >= 0 for code in query_columns]) & (
-            query_variables >= 0
-        )
-        rows = positions.size
-        del positions
-        # Each column is dropped once its keyed copy has it, since a million coverage rows
-        # cost 8 MB a column.
-        keyed: list[np.ndarray] = []
-        while columns:
-            keyed.append(np.concatenate([columns.pop(0), query_columns.pop(0)[valid]]))
-        dense, key_rows = _dense_keys(
-            keyed, (max(variables.values(), default=0) + 1, *(len(d) for d in dictionaries))
-        )
-        del keyed
-        query_keys = np.full(queries.num_rows, -1, dtype=np.int64)
-        query_keys[valid] = dense[rows:]
-        found = _filer_counts(
-            dense[:rows],
-            variable_codes,
-            filer,
-            widths=(key_rows.shape[0], len(self._rows.variable_codes), unattributed + 1),
-            query_keys=query_keys,
-            query_variables=np.where(valid, query_variables, 0),
-        )
-        roles: dict[str, pa.Array] = {}
-        for position, (role, column) in enumerate(_ROLE_COLUMNS.items(), start=1):
-            roles[column] = (
-                pa.nulls(found.keys.size, pa.string())
-                if role in open_roles
-                else pc.cast(
-                    dictionaries[position - 1].take(key_rows[found.keys, position]), pa.string()
-                )
-            )
-        return SeriesFilers(
-            counts=pa.table(
-                {
-                    "group": pa.array(key_rows[found.keys, 0], pa.int64()),
-                    DONOR_COLUMN: roles[DONOR_COLUMN],
-                    RECIPIENT_COLUMN: roles[RECIPIENT_COLUMN],
-                    _PROVENANCE_COLUMN: names.take(found.filers),
-                    "series": pa.array(found.series, pa.int64()),
-                    "key_series": pa.array(found.key_series, pa.int64()),
-                },
-                schema=_SERIES_FILER_COUNTS,
-            ),
-            observed=pa.table(
-                {
-                    "observed": pa.array(found.observed, pa.int64()),
-                    _PROVENANCE_COLUMN: names.take(found.observed_filers),
-                },
-                schema=_OBSERVED_FILERS,
-            ),
+        return self._filers.series_filers(
+            variables=variables,
+            provenances=provenances,
+            bound=bound,
+            open_roles=open_roles,
+            observed=observed,
         )
 
     def filers(
@@ -2632,43 +2707,9 @@ class CoverageIndex:
         null for a facet naming no provenance (no metadata, or a null `provenance_id`).
 
         Every facet is read, whatever the request's source scope, as `series_provenances`
-        reads them. The rows are read as facet codes (`_facet_filers`), and none is taken
+        reads them. The rows are read as facet codes (`FilerReads._facet_filers`), and none is taken
         into a table. Empty when no row of `variables` lies under `bound`."""
-        positions = self._rows.positions(variables, bound)
-        filed = np.zeros(len(self._rows.facet_ids), dtype=np.bool_)
-        filed[_codes(self._rows.table[FACET_COLUMN])[positions]] = True
-        named = self._named_provenances
-        codes = np.unique(self._facet_filers(named)[filed]).tolist()
-        return frozenset(named[code] if code < len(named) else None for code in codes)
-
-    @cached_property
-    def _named_provenances(self) -> tuple[str, ...]:
-        """The distinct provenances the facets name (`_facet_provenance_ids`), sorted."""
-        return tuple(
-            sorted(cast("list[str]", pc.unique(self._facet_provenance_ids.drop_null()).to_pylist()))
-        )
-
-    def _facet_filers(self, filers: tuple[str, ...]) -> np.ndarray:
-        """Each facet's filer code by facet code: its provenance's position in `filers`,
-        `len(filers)` for a facet naming no provenance, -1 for one naming another."""
-        found = pc.index_in(self._facet_provenance_ids, value_set=pa.array(filers, pa.string()))
-        unnamed = pc.is_null(self._facet_provenance_ids).to_numpy(zero_copy_only=False)
-        codes = cast("pa.Int32Array", pc.fill_null(found, pa.scalar(-1, pa.int32()))).to_numpy(
-            zero_copy_only=False
-        )
-        return np.where(unnamed, len(filers), codes).astype(np.int64)
-
-    @cached_property
-    def _facet_provenance_ids(self) -> pa.Array:
-        """Each facet's `FacetMetadata.provenance_id` by facet code, null for a facet with no
-        metadata."""
-        return pa.array(
-            [
-                metadata.provenance_id if (metadata := self._facet_metadata.get(facet)) else None
-                for facet in cast("list[str]", self._rows.facet_ids.to_pylist())
-            ],
-            pa.string(),
-        )
+        return self._filers.filers(variables=variables, bound=bound)
 
     def covers(self, variable: str) -> bool:
         """Whether the index has any row of `variable`."""
