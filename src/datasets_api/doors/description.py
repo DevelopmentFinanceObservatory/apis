@@ -30,7 +30,7 @@ warning rows in one transaction (`RecipeReader.read_recipe_with_warnings`) and o
 records of the inputs it was computed from, code-index lookups for codes, one batched label read for the places,
 organisations, variables and unindexed properties the version's record names and those each
 input's title names (`EnrichmentLookup.lookup`), and the source citations with their documents
-(`materialise.provenance_doc.read_source_citations`) of the sources the version credits, or for
+(`dfo_data_tools.materialise.reads.provenance_doc.read_source_citations`) of the sources the version credits, or for
 a computed version the sources its inputs' records credit, which give each source's current
 name, publisher and latest download date and read nothing for a source the origin catalogue
 lists.
@@ -108,12 +108,12 @@ from dfo_data_tools.indexes.binding.catalogue import current_catalogue, current_
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.shared import get_measure_index
 from dfo_data_tools.indexes.code_index.views.members import overlapping_reporters
+from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
+from dfo_data_tools.materialise.reads.graph import GraphReader
+from dfo_data_tools.materialise.reads.provenance_doc import read_source_citations
 from dfo_data_tools.platform.web.doors import DoorContribution, route_registry_endpoints
 from dfo_data_tools.platform.web.static_response import dynamic_public_json
 from dfo_data_tools.platform.wire.problem import Refusal
-from materialise.enrichment import EnrichmentLookup
-from materialise.graph import GraphReader
-from materialise.provenance_doc import read_source_citations
 from spec_registry import IdentityQuarantined
 
 logger = logging.getLogger(__name__)

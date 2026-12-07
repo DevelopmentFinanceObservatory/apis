@@ -10,14 +10,14 @@ version, and operation is keyed on the served definition's `spec_id`, the one
 `kinds.spec_id.resolve_served_definition` returns.
 
 A head whose run was keyed on an import (`imported_data`, the release's import key that
-`materialise.dependencies.run_imported_data` records) rebuilds once the bound graph release
+`dfo_data_tools.materialise.run.dependencies.run_imported_data` records) rebuilds once the bound graph release
 includes another key, inside the recheck window or past it. Otherwise a head is current for
 `head_recheck_interval` after it was confirmed, with no read. Past that window, a head whose
 `materialised_at` is older than its maximum age rebuilds: `head_max_age`, or
 `head_imported_data_max_age_seconds` for a head keyed on the bound release's import.
 Otherwise one graph read of the `lastDataRefreshDate` of every source and conversion source the head's
 dependency fingerprint names builds the fingerprint a run would record now
-(`materialise.dependencies.refreshed_dependencies`), and `dependency_changes` compares it with
+(`dfo_data_tools.materialise.run.dependencies.refreshed_dependencies`), and `dependency_changes` compares it with
 the head's source by source: a match confirms and serves the head, a difference rebuilds. A
 head with no fingerprint rebuilds once. The fingerprint of a `latest` head also has the year
 the coverage index elected for each member, and the check elects again from the call's
@@ -231,11 +231,21 @@ from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.series_coverage.index import CoverageIndex, Estimate
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot, ServedCoverage
 from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
-from dfo_data_tools.platform.wire.problem import Refusal
-from materialise.bundle import ReproducingCall
-from materialise.codes import MaterialisationWarning
-from materialise.continued_series import continued_series_of_trace
-from materialise.dependencies import (
+from dfo_data_tools.materialise.download.bundle import ReproducingCall
+from dfo_data_tools.materialise.facets.facets import VariableBreadthReader, bound_variable_breadth
+from dfo_data_tools.materialise.frames.statistics import SeriesFigures
+from dfo_data_tools.materialise.output.formats import (
+    Frame,
+    frame_entity_columns,
+)
+from dfo_data_tools.materialise.output.profile import MeasuredProfile, OutputProfile
+from dfo_data_tools.materialise.output.projection import totals_axes
+from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
+from dfo_data_tools.materialise.reads.enrichment import (
+    EnrichmentLookup,
+)
+from dfo_data_tools.materialise.reads.graph import GraphReader
+from dfo_data_tools.materialise.run.dependencies import (
     decode_dependencies,
     dependency_changes,
     refreshed_dependencies,
@@ -243,31 +253,26 @@ from materialise.dependencies import (
     serves_several_latest_periods,
     unstamped_donor_membership,
 )
-from materialise.enrichment import (
-    EnrichmentLookup,
-)
-from materialise.errors import (
-    DefaultFacetUndefinedError,
-    FacetNotAvailableError,
-)
-from materialise.facets import VariableBreadthReader, bound_variable_breadth
-from materialise.formats import (
-    Frame,
-    frame_entity_columns,
-)
-from materialise.graph import GraphReader
-from materialise.pipeline import (
+from dfo_data_tools.materialise.run.pipeline import (
     MaterialisationRequest,
     definition_family,
 )
-from materialise.profile import MeasuredProfile, OutputProfile
-from materialise.progress import (
+from dfo_data_tools.materialise.vocabulary.codes import MaterialisationWarning
+from dfo_data_tools.materialise.vocabulary.continued_series import continued_series_of_trace
+from dfo_data_tools.materialise.vocabulary.errors import (
+    DefaultFacetUndefinedError,
+    FacetNotAvailableError,
+)
+from dfo_data_tools.materialise.vocabulary.progress import (
     RowProgress,
 )
-from materialise.projection import totals_axes
-from materialise.rate_tables import RateTableCache
-from materialise.statistics import SeriesFigures
-from materialise.trace import StatedFamily, family_stated_at, stated_five_tuples, with_family
+from dfo_data_tools.materialise.vocabulary.trace import (
+    StatedFamily,
+    family_stated_at,
+    stated_five_tuples,
+    with_family,
+)
+from dfo_data_tools.platform.wire.problem import Refusal
 from spec_registry import SpecRegistry
 from spec_registry.reader import SpecReader, StoredDefinition
 
@@ -2059,7 +2064,7 @@ def _serves_mixed_latest_years(head: SubjectHead) -> bool:
 
 def _donor_membership_moved(head: SubjectHead) -> bool:
     """Whether `head`'s run read DAC2a or the CRS under a provider membership other than the one
-    deployed now (`materialise.dependencies.unstamped_donor_membership`): it read private
+    deployed now (`dfo_data_tools.materialise.run.dependencies.unstamped_donor_membership`): it read private
     providers' rows where an ODA provider side now lists official providers alone. Such a head does not
     serve on any head path, and its next mint rebuilds."""
     return unstamped_donor_membership(head.dependencies)

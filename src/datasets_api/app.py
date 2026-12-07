@@ -102,6 +102,8 @@ from dfo_data_tools.indexes.origin_catalogue.serving.service import (
     get_catalogue_service,
 )
 from dfo_data_tools.indexes.series_coverage.shared import ServedCoverage, get_coverage_service
+from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
+from dfo_data_tools.materialise.reads.graph import GraphReader
 from dfo_data_tools.platform.web.app import Surface
 from dfo_data_tools.platform.web.doors import (
     DoorContribution,
@@ -111,8 +113,6 @@ from dfo_data_tools.platform.web.doors import (
     flatten,
 )
 from graph_release.service import ReleaseService, get_release_service
-from materialise.graph import GraphReader
-from materialise.rate_tables import RateTableCache
 from spec_registry import SpecRegistry
 from spec_registry.errors import SpecRegistryStoreError
 from spec_registry.reader import SpecReader

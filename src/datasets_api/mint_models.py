@@ -529,7 +529,7 @@ class MintOptions(BaseModel):
     collapse-set computation, not an error (see
     `datasets_api.groupby.collapse_axes`); an unsafe collapse refuses
     `rollup_not_summable` too, naming the axis and precondition
-    (`materialise.reshape.groupby_sum`,
+    (`dfo_data_tools.materialise.output.reshape.groupby_sum`,
     `datasets_api.groupby.refuse_stat_var_collision`,
     `datasets_api.groupby.refuse_decode_gaps`). A `columns` entry naming a
     recognised-but-disabled enrichment field refuses `capability_unavailable`.
@@ -540,7 +540,7 @@ class MintOptions(BaseModel):
     names no decoded column keeps all of them, `status` is accepted and left
     out, `<role>_label` is written by default (a list naming it keeps
     `<role>`), and the written order follows the long layout
-    (`materialise.projection`) whatever order the list names.
+    (`dfo_data_tools.materialise.output.projection`) whatever order the list names.
 
     `layout: "frame"` writes a bare parquet file in the frame layout instead
     of the long layout: the frame's grammar columns as reshaped, with

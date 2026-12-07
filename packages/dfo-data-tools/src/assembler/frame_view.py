@@ -22,17 +22,17 @@ from assembler.errors import BindingInvalid
 from assembler.limits import LABEL_MAX, PER_DIMENSION_LISTING_CAP
 from assembler.ports import Continuation, DimensionView, StructuralView
 from assembler.series_id import Coordinates
-from dfo_data_tools.platform.vocabulary.columns import (
-    PROVENANCE_COLUMN,
-    REPORTING_ORGANISATION_COLUMN,
-)
-from materialise.bundle_columns import MEASUREMENT_METHOD_COLUMN
-from materialise.continued_series import (
+from dfo_data_tools.materialise.download.bundle_columns import MEASUREMENT_METHOD_COLUMN
+from dfo_data_tools.materialise.output.unit_cells import shared_unit_key, unit_key_text
+from dfo_data_tools.materialise.vocabulary.continued_series import (
     continuation_leads,
     continued_series_of_entries,
     continued_series_of_trace,
 )
-from materialise.unit_cells import shared_unit_key, unit_key_text
+from dfo_data_tools.platform.vocabulary.columns import (
+    PROVENANCE_COLUMN,
+    REPORTING_ORGANISATION_COLUMN,
+)
 
 __all__ = [
     "compute_structural_view",
@@ -64,9 +64,9 @@ def facet_dimension_names() -> frozenset[str]:
 def frame_continuation(*, manifest: Mapping[str, object]) -> Continuation | None:
     """Return a frame's continuation, or `None` if no observation group continues.
 
-    `materialise.finish` writes a dataset version's continuation to `trace.continuations`,
+    `dfo_data_tools.materialise.run.finish` writes a dataset version's continuation to `trace.continuations`,
     scoped to the selections its `trace.facets` name
-    (`materialise.continued_series.continued_series_of_trace`). A computed version's manifest
+    (`dfo_data_tools.materialise.vocabulary.continued_series.continued_series_of_trace`). A computed version's manifest
     has the continuations it inherited from the versions it was computed from, stored when
     it was published (`continuations`, `datasets_api.lineage_continuations`). Later description
     records do not affect what the frame loads."""
@@ -97,7 +97,7 @@ def series_keys(
     `hashable_cell`.
 
     A row that `continuation` admits takes the key of the row whose observation group it continues
-    (`materialise.continued_series.continuation_leads`): the first row, in frame order, with
+    (`dfo_data_tools.materialise.vocabulary.continued_series.continuation_leads`): the first row, in frame order, with
     the same cells on every other dimension under the method it continues. So an observation group and the
     estimates continuing it are one observation group, as the manifest and a description count them. A
     continuing row with no such row keys a separate observation group. With no continuation, or a frame
@@ -218,7 +218,7 @@ def hashable_cell(value: object) -> object:
     """Makes frame cells hashable and gives structured units their display form.
 
     `None` and strings pass through. A converted or composed unit renders as
-    `materialise.unit_cells.unit_key_text` gives it. `compute_structural_view`
+    `dfo_data_tools.materialise.output.unit_cells.unit_key_text` gives it. `compute_structural_view`
     refuses a frame in which a string cell spells a structured cell's key.
     This form is for grouping and display only. Binding preserves the raw
     unit object in the resolved payload."""

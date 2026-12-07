@@ -294,9 +294,9 @@ def test_the_aid_block_counts_the_rows_of_every_declared_dataset(tmp_path):
 
 def test_the_aid_block_counts_a_declared_dataset_s_member_rows_under_its_id(tmp_path):
     """`dataset/Ledger` holds its rows under two member provenances
-    (`tests.materialise._ledger`), and its declaration is keyed by its id: the member rows
+    (`tests.data_tools.materialise._ledger`), and its declaration is keyed by its id: the member rows
     are its aid rows, and a party that totals others in the dataset alone counts in none."""
-    from tests.materialise._ledger import LEDGER, NORTH, SOUTH, bound_ledger_index
+    from tests.data_tools.materialise._ledger import LEDGER, NORTH, SOUTH, bound_ledger_index
 
     north, south = "facet-north", "facet-south"
     table, horizon = coverage_table(

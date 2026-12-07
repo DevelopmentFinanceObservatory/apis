@@ -57,7 +57,7 @@ ATTRIBUTE_COLUMNS = ("scalingFactor", "facetId")
 
 # The member provenance a row of a declared dataset was reported under, which the read
 # writes once it reads the row's `provenance` as its dataset
-# (`materialise.columnar.dataset_cells`). The wire never includes it, so a parsed row has
+# (`dfo_data_tools.materialise.frames.columnar.dataset_cells`). The wire never includes it, so a parsed row has
 # null here, as a plain table's row does after the read.
 REPORTING_ORGANISATION_COLUMN = "reporting_organisation"
 
@@ -84,7 +84,7 @@ def observed_value(cell: str | None) -> float | None:
     absent, empty or unparseable cell, which has none. NaN and the infinities parse, so
     they are observations. Every reader of a value takes this rule: a row parsed here
     (`SdmxObservation.value_as_float`), a column of cells
-    (`materialise.columnar.observed_values`) and a parsed point (`is_observed`)."""
+    (`dfo_data_tools.materialise.frames.columnar.observed_values`) and a parsed point (`is_observed`)."""
     if not cell:
         return None
     try:

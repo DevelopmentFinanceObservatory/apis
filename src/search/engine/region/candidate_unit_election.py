@@ -15,12 +15,7 @@ from dataclasses import dataclass
 
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
-from materialise.errors import (
-    DefaultFacetUndefinedError,
-    FacetNotAvailableError,
-    MaterialisationError,
-)
-from materialise.facets import (
+from dfo_data_tools.materialise.facets.facets import (
     BreadthUnread,
     CoverageAdmission,
     ElectedDataset,
@@ -29,9 +24,14 @@ from materialise.facets import (
     PendingBreadth,
     PlaceAdmission,
 )
-from materialise.facets import UnitRequest as MaterialiseUnitRequest
-from materialise.graph import Facet, GraphReader
-from materialise.window import RequestedWindow
+from dfo_data_tools.materialise.facets.facets import UnitRequest as MaterialiseUnitRequest
+from dfo_data_tools.materialise.reads.graph import Facet, GraphReader
+from dfo_data_tools.materialise.vocabulary.errors import (
+    DefaultFacetUndefinedError,
+    FacetNotAvailableError,
+    MaterialisationError,
+)
+from dfo_data_tools.materialise.vocabulary.window import RequestedWindow
 from search.engine.region.convertibility import decide_spec_unit, unit_request_for_materialise
 from search.engine.region.phase_shared import UNIT_CONVERSION_REFUSALS
 from search.engine.retrieval.elected_dataset import NO_DATASETS, ElectedDatasets

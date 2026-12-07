@@ -10,8 +10,8 @@ answer does not depend on which door's classifier runs first.
 from __future__ import annotations
 
 from datasets_api.doors.conversion_errors import classify_conversion_exception
+from dfo_data_tools.materialise.vocabulary.errors import MixedGrainError
 from dfo_data_tools.platform.wire.problem import ProblemSpec, classify_refusal
-from materialise.errors import MixedGrainError
 
 
 def classify_datasets_refusal(exc: BaseException) -> ProblemSpec | None:

@@ -11,13 +11,15 @@ import pathlib
 
 from datasets_api.codes import DATASETS_CODE_CATALOGUE, SHARED_PLATFORM_CODES
 from datasets_api.warnings import DATASETS_WARNING_CATALOGUE
-from materialise.bundle import BUNDLE_CODE_CATALOGUE
-from materialise.codes import MATERIALISE_CODE_CATALOGUE
-from materialise.reshape import RESHAPE_CODE_CATALOGUE
+from dfo_data_tools.materialise.download.bundle import BUNDLE_CODE_CATALOGUE
+from dfo_data_tools.materialise.output.reshape import RESHAPE_CODE_CATALOGUE
+from dfo_data_tools.materialise.vocabulary.codes import MATERIALISE_CODE_CATALOGUE
 
 _REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]
 _DATASETS_SRC = _REPO_ROOT / "src" / "datasets_api"
-_MATERIALISE_SRC = _REPO_ROOT / "packages" / "dfo-data-tools" / "src" / "materialise"
+_MATERIALISE_SRC = (
+    _REPO_ROOT / "packages" / "dfo-data-tools" / "src" / "dfo_data_tools" / "materialise"
+)
 
 # The union contains this surface's refusals, shared platform codes, warnings, and
 # materialise codes that can appear in its manifests.
@@ -49,12 +51,12 @@ _KNOWN_PASSTHROUGHS: frozenset[tuple[str, str | None, str]] = frozenset(
             "exc.code",
         ),
         (
-            "packages/dfo-data-tools/src/materialise/recipes.py",
+            "packages/dfo-data-tools/src/dfo_data_tools/materialise/rates/recipes.py",
             "cause_from_recipe_error",
             "exc.cause",
         ),
         (
-            "packages/dfo-data-tools/src/materialise/group_facets.py",
+            "packages/dfo-data-tools/src/dfo_data_tools/materialise/facets/group_facets.py",
             "_as_issue",
             "exc.code",
         ),
@@ -70,7 +72,11 @@ _KNOWN_PASSTHROUGHS: frozenset[tuple[str, str | None, str]] = frozenset(
         # The door's exemplars, one per `RefusalCode`.
         ("src/datasets_api/doors/analysis.py", "build_analysis_door", "code"),
         # A codes-table entry's `code` is a data cell, not an error code.
-        ("packages/dfo-data-tools/src/materialise/bundle_columns.py", "bundle_codes", "code"),
+        (
+            "packages/dfo-data-tools/src/dfo_data_tools/materialise/download/bundle_columns.py",
+            "bundle_codes",
+            "code",
+        ),
     }
 )
 
@@ -196,6 +202,6 @@ def test_sweep_found_a_plausible_number_of_mint_sites():
 def test_every_minted_code_is_registered():
     unregistered = _MINTED_CODES - _SERVED_DATASETS_CODES
     assert not unregistered, (
-        f"code(s) minted under src/datasets_api or packages/dfo-data-tools/src/materialise "
+        f"code(s) minted under src/datasets_api or packages/dfo-data-tools/src/dfo_data_tools/materialise "
         f"but absent from this surface's own served-code union: {sorted(unregistered)}"
     )

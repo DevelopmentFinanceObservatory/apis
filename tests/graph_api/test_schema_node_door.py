@@ -20,12 +20,12 @@ from dfo_data_tools.datacommons.graph.errors import (
     GraphReadError,
 )
 from dfo_data_tools.indexes.origin_catalogue.serving.graph import UnGeneration
+from dfo_data_tools.materialise.reads.graph import GraphDeadlineExceededError
 from dfo_data_tools.platform.generation.fake import FakeGeneration
 from graph_api import app as graph_app
 from graph_api import node_view
 from graph_api.deps import DcpExecutorSaturated
 from graph_api.doors import schema as schema_door
-from materialise.graph import GraphDeadlineExceededError
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import FakeCatalogue
 
 from .conftest import make_client

@@ -49,6 +49,7 @@ from dfo_data_tools.indexes.origin_catalogue.serving.service import CatalogueSer
 from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
 from dfo_data_tools.indexes.series_coverage.shared import get_coverage_service
 from dfo_data_tools.indexes.statvar_members.cache import shared_enumerator
+from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from dfo_data_tools.platform.publication.uri import write_uri_bytes
 from dfo_data_tools.platform.runtime.heap import FREEZE_HEAP_ENV, freeze_heap, unfreeze_heap
 from dfo_data_tools.platform.web.app import Surface, create_app
@@ -72,7 +73,6 @@ from graph_release.service import (
     get_release_service,
 )
 from graph_release.views import ViewBuild, ViewRefused
-from materialise.rate_tables import RateTableCache
 from presentation_api.app import presentation_surface
 from search.engine.app import search_documents, search_surface
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import FakeCatalogue

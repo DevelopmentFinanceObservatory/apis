@@ -5,8 +5,8 @@ from __future__ import annotations
 import httpx
 
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
-from materialise.facets import FacetSelection
-from materialise.rate_tables import RateTableCache
+from dfo_data_tools.materialise.facets.facets import FacetSelection
+from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from search.engine.region.codes import DEFLATOR_PROJECTED
 from search.engine.region.observations.dispatch import _attach_observations
 from search.models import (
@@ -21,6 +21,13 @@ from search.models import (
     Warning,
 )
 from tests.conftest import minimal_spec
+from tests.data_tools.materialise._rate_table_support import (
+    CONVERTIBLE_STAT_VAR_ARCS,
+    RateTableServer,
+    conversion_arcs,
+    recipe_table_bodies,
+)
+from tests.data_tools.materialise.conftest import FakeGraphReader
 from tests.engine._fake_coverage import empty_coverage_snapshot
 from tests.engine._harness import (
     MATERIALISE_BASE_URL,
@@ -31,13 +38,6 @@ from tests.engine._harness import (
     build_observations_planned,
 )
 from tests.fixtures import FakeGraph
-from tests.materialise._rate_table_support import (
-    CONVERTIBLE_STAT_VAR_ARCS,
-    RateTableServer,
-    conversion_arcs,
-    recipe_table_bodies,
-)
-from tests.materialise.conftest import FakeGraphReader
 
 # Fabricated conversions isolate warning handling from conversion arithmetic.
 

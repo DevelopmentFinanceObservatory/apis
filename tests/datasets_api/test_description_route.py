@@ -53,9 +53,9 @@ from dfo_data_tools.datacommons.graph.errors import (
     GraphDeadlineExceededError,
 )
 from dfo_data_tools.indexes.origin_catalogue.serving.service import CatalogueService
+from dfo_data_tools.materialise.frames.statistics import EntityFigure, RoleFigure
 from dfo_data_tools.platform.generation.fake import FakeGeneration
 from dfo_data_tools.platform.web.static_response import encode_json_body
-from materialise.statistics import EntityFigure, RoleFigure
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
     FakeCatalogue,
     fake_catalogue_service,

@@ -36,11 +36,11 @@ from dfo_data_tools.indexes.code_index.model.types import PartyRow
 from dfo_data_tools.indexes.entity_resolution.types import Entity, Resolved
 from dfo_data_tools.indexes.series_coverage.schema import RoleNames
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
+from dfo_data_tools.materialise.reads import place_scope
+from dfo_data_tools.materialise.reads.graph import Facet as MaterialiseFacet
+from dfo_data_tools.materialise.reads.graph import SubjectPage
 from dfo_data_tools.platform.generation.provider import UNKNOWN_GENERATION
 from dfo_data_tools.platform.telemetry.trace import reset_trace_id, set_trace_id
-from materialise import place_scope
-from materialise.graph import Facet as MaterialiseFacet
-from materialise.graph import SubjectPage
 from search.engine.bind import SlotBindingDraft
 from search.engine.core import resolve_async
 from search.engine.degraded_reads import recording_degraded_reads
@@ -94,6 +94,8 @@ from search.models import (
     ResolveRequest,
     ResolveResponse,
 )
+from tests.data_tools.materialise._scope_availability import ScopeAvailability
+from tests.data_tools.materialise.conftest import FakeGraphReader
 from tests.engine import test_first_answer_place_scenarios as scenarios
 from tests.engine._binders import MenuRecordingBinder, elected_reply
 from tests.engine._builders import place_sets, settled_place_roles
@@ -112,8 +114,6 @@ from tests.engine._virtual_clock import VirtualRequests
 from tests.engine.test_dataset_resubmit import _identity_entry_from_spec
 from tests.fixtures import PINNED_DATE, FakeGraph, FakeLLM, make_resolver
 from tests.graph_release.support import serving_index
-from tests.materialise._scope_availability import ScopeAvailability
-from tests.materialise.conftest import FakeGraphReader
 
 _GHA = "country/GHA"
 _NOR = "country/NOR"

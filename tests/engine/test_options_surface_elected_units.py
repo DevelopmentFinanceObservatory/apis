@@ -10,7 +10,7 @@ import time
 
 import pytest
 
-from materialise.graph import SubjectPage
+from dfo_data_tools.materialise.reads.graph import SubjectPage
 from search.engine.errors import EngineInputError
 from search.engine.options.resolve import resolve_options_target
 from search.engine.options.surface import build_options_response

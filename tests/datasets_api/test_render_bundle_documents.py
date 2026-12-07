@@ -35,10 +35,10 @@ from dfo_data_tools.indexes.code_index.model.types import (
     IndexStamp,
     StatVarRow,
 )
+from dfo_data_tools.materialise.download.bundle import ReproducingCall
+from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
+from dfo_data_tools.materialise.vocabulary.errors import MaterialisationUsageError
 from dfo_data_tools.platform.runtime.config import PublicSiteSettings
-from materialise.bundle import ReproducingCall
-from materialise.enrichment import EnrichmentLookup
-from materialise.errors import MaterialisationUsageError
 
 from ._artifact_doubles import FakeArtifactStore
 from ._frame_chunks import frame_of_rows
@@ -369,7 +369,9 @@ def test_a_crs_bundle_prints_the_site_link_only_for_a_replayable_identity(
 
 
 def test_a_failed_label_read_labels_each_code_with_itself_and_still_validates(tmp_path, caplog):
-    with caplog.at_level(logging.WARNING, logger="materialise.bundle_columns"):
+    with caplog.at_level(
+        logging.WARNING, logger="dfo_data_tools.materialise.download.bundle_columns"
+    ):
         files = _render_crs(graph=_FailingGraph(arcs={}))
     _validate(tmp_path, files)
 

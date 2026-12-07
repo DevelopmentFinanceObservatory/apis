@@ -44,8 +44,8 @@ from dfo_data_tools.indexes.series_coverage.index import ABSENT_ENTITY
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
 from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
 from dfo_data_tools.indexes.statvar_members.digest import member_digest
-from materialise.errors import UpstreamVersionChangedError
-from materialise.rate_tables import RateTableInvalidError
+from dfo_data_tools.materialise.rates.rate_tables import RateTableInvalidError
+from dfo_data_tools.materialise.vocabulary.errors import UpstreamVersionChangedError
 from search.engine import degraded_reads as degraded_reads_module
 from search.engine import exclusion_read
 from search.engine.bind import ShapeRating, SlotBindingDraft, _UniversalBindOutput

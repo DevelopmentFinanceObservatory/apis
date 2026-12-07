@@ -59,8 +59,8 @@ from dfo_data_tools.datacommons.sdmx.slots import (
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.origin_catalogue.tables.origins import DFO, UN_ID_PREFIX
+from dfo_data_tools.materialise.reads.place_scope import AWAITED_RESERVE
 from dfo_data_tools.platform.vocabulary.roles import axis_for_role
-from materialise.place_scope import AWAITED_RESERVE
 from search.engine.clients.graph import Facet
 from search.engine.errors import GraphInfraError, RoleNotDeclaredError, RoleSignatureError
 
@@ -285,7 +285,7 @@ def official_role_series(
     """`series`, a `role_series` result, less each facet of a provider its variable excludes on
     the facet's dataset, since the variable counts official finance alone there
     (`CodeIndex.official_exclusions`), as a mint's ingestion drops its rows
-    (`materialise.observation_rows.official_rows`). A role tuple left with no facet goes."""
+    (`dfo_data_tools.materialise.frames.observation_rows.official_rows`). A role tuple left with no facet goes."""
     index = get_index()
     exclusions = index.official_exclusions
     kept: dict[str, dict[tuple[tuple[str, str], ...], list[Facet]]] = {}
@@ -372,7 +372,7 @@ class EngineSdmxClient(Protocol):
 
     def source_key(self) -> str:
         """Return the backend the client reads, which the default place scope's memo keys on
-        beside the graph stamp (`materialise.place_scope`)."""
+        beside the graph stamp (`dfo_data_tools.materialise.reads.place_scope`)."""
         ...
 
     def subject_observations(

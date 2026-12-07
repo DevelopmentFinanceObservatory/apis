@@ -10,9 +10,9 @@ import functools
 from collections.abc import Callable, Sequence
 from typing import cast
 
-from materialise.facets import nominal_currency
-from materialise.graph import GraphReader
-from materialise.rate_tables import RateTableCache
+from dfo_data_tools.materialise.facets.facets import nominal_currency
+from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
+from dfo_data_tools.materialise.reads.graph import GraphReader
 from search.engine.bind import SlotBindingDraft
 from search.engine.binders.election import mentioned_drafts
 from search.engine.clients.graph import Facet

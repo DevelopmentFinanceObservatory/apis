@@ -17,10 +17,14 @@ import pytest
 
 from dfo_data_tools.datacommons.sdmx.errors import SdmxCapExceededError
 from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.materialise.reads import place_scope
+from dfo_data_tools.materialise.reads.place_scope import (
+    NO_DEFAULT_SCOPE,
+    DefaultPlaceScope,
+    DefaultPresence,
+)
 from dfo_data_tools.platform.generation.fake import FakeGeneration
 from dfo_data_tools.platform.generation.stamp import GenerationStamp
-from materialise import place_scope
-from materialise.place_scope import NO_DEFAULT_SCOPE, DefaultPlaceScope, DefaultPresence
 from search.engine.departures import warning_key
 from search.engine.errors import DefaultScopeIndexSourcedError, GraphReadFailure
 from search.engine.place import (

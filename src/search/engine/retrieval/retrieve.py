@@ -31,8 +31,8 @@ from search.models import Coverage, Headline, NoDataReason
 
 if TYPE_CHECKING:
     from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
+    from dfo_data_tools.materialise.reads.place_scope import DefaultPlaceScope
     from dfo_data_tools.platform.vocabulary.declared_roles import RoleAxis
-    from materialise.place_scope import DefaultPlaceScope
     from search.engine.clients.sdmx import RoleFacetCandidate
     from search.engine.extract import DateRequest
     from search.engine.place import ConsultedPresence

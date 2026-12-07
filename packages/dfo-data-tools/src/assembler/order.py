@@ -25,7 +25,7 @@ from assembler.bind import BoundSeries
 from assembler.errors import BindingInvalid
 from assembler.limits import PER_DIMENSION_LISTING_CAP
 from assembler.resolve import ResolvedSeries
-from materialise.unit_cells import units_by_identity
+from dfo_data_tools.materialise.output.unit_cells import units_by_identity
 
 __all__ = ["order_period", "order_series", "ranking_period", "units_differ", "value_order"]
 

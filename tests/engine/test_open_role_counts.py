@@ -1,5 +1,5 @@
 """An open role's members split into countable parties and residual members
-(`materialise.enrichment.party_split`), and every surface that counts the role states the same
+(`dfo_data_tools.materialise.reads.enrichment.party_split`), and every surface that counts the role states the same
 split: the role axis fact, the `role_scope_defaulted` warning, coverage's open-role dimension,
 a composite's scope and the heading. DAC2a's recipients of IDA hold 81 countries and 10
 regional "unallocated" lines beside the totals over them, so the frame holds 91 members, of

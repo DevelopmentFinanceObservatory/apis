@@ -73,8 +73,8 @@ from tests.data_tools.indexes.series_coverage.test_served_variables import (
     _ledger_catalogue,
     _ledger_code_index,
 )
+from tests.data_tools.materialise._ledger import LEDGER
 from tests.datasets_api._release_doubles import bound_index
-from tests.materialise._ledger import LEDGER
 from tests.search_catalogue.support import origin_snapshot
 
 from .conftest import FakeGraphNodeReader, make_resolver
@@ -613,11 +613,11 @@ class _Config:
 session.pytest_configure(_Config())
 from graph_api.doors import variables
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
-from origin_catalogue.catalogue import UnTables
+from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import UnTables
 from tests.graph_api.test_variables_door import _StaticCoverage
-from tests.origin_catalogue.support import sample_un_mirror
+from tests.data_tools.indexes.origin_catalogue.support import sample_un_mirror
 from tests.search_catalogue.support import origin_snapshot
-from tests.series_coverage.support import build_test_index
+from tests.data_tools.indexes.series_coverage.support import build_test_index
 
 try:
     with tempfile.TemporaryDirectory() as base:

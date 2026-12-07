@@ -9,8 +9,8 @@ import pytest
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import IndexStamp, PartyRow, RoleAxis
 from dfo_data_tools.indexes.origin_catalogue.tables.origins import BASE
-from materialise.graph import GraphReadError
-from materialise.series_conversion import SeriesConversion
+from dfo_data_tools.materialise.conversion.series_conversion import SeriesConversion
+from dfo_data_tools.materialise.reads.graph import GraphReadError
 from search.observations import (
     PreviewMode,
     SeriesRead,

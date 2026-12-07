@@ -26,7 +26,7 @@ import pytest
 
 from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
 from dfo_data_tools.indexes.series_coverage.schema import RoleNames
-from materialise.recipe_bodies import RECIPE_BODIES
+from dfo_data_tools.materialise.rates.recipe_bodies import RECIPE_BODIES
 from search.engine.clients.graph import Facet
 from search.engine.extract import DateRequest
 from search.engine.retrieval.download import download_facts

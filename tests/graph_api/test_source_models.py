@@ -6,13 +6,13 @@ from typing import get_args
 
 from dfo_provenance_docs import ChangeKind, DocumentErrorReason
 
+from dfo_data_tools.materialise.reads.provenance_doc import _DOCUMENT_MEMBERS, CONFLICTING_VALUES
 from graph_api.source_models import (
     ChangeKindWire,
     DocumentErrorReasonWire,
     DocumentMember,
     SourceDocumentation,
 )
-from materialise.provenance_doc import _DOCUMENT_MEMBERS, CONFLICTING_VALUES
 
 
 def test_document_error_reasons_are_the_grammar_s_plus_conflicting_values():

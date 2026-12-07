@@ -12,19 +12,19 @@ from unittest.mock import patch
 
 import pytest
 
-from materialise import place_scope
-from materialise.facets import (
+from dfo_data_tools.materialise.facets.facets import (
     ElectedDataset,
     FacetBinding,
     FacetSelection,
     UnitRequest,
     probe_facets,
 )
-from materialise.graph import SubjectPage
-from materialise.group_facets import group_breadth, select_group_facets
-from materialise.pipeline import MaterialisationRequest
-from materialise.rate_tables import RateTableCache
-from materialise.recipes import CONVERSION_NODE_PROPERTIES
+from dfo_data_tools.materialise.facets.group_facets import group_breadth, select_group_facets
+from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
+from dfo_data_tools.materialise.rates.recipes import CONVERSION_NODE_PROPERTIES
+from dfo_data_tools.materialise.reads import place_scope
+from dfo_data_tools.materialise.reads.graph import SubjectPage
+from dfo_data_tools.materialise.run.pipeline import MaterialisationRequest
 from search.engine.degraded_reads import recording_degraded_reads
 from search.engine.errors import EngineInfraError, EngineInputError
 from search.engine.quantity_read import QuantityOutput
@@ -78,7 +78,7 @@ _RECIPE = "ConversionRecipeDAC"
 _QUERY = "convertibility test variable in Kenya"
 # Every direct decide_spec_unit() call in this file declares
 # ("observationAbout",), subject-only, so `coverage` is never read on that
-# path (materialise.facets.probe_facets' role-bearing branch alone reads
+# path (dfo_data_tools.materialise.facets.facets.probe_facets' role-bearing branch alone reads
 # it) -- an empty index, never consulted, satisfies the required argument.
 _SUBJECT_ONLY_COVERAGE = build_coverage_index([], role_names={})
 
@@ -1038,7 +1038,7 @@ def test_decide_spec_unit_null_method_ref_elects_the_facet_without_a_method():
 
 def test_decide_spec_unit_set_second_member_refusal_raises_after_first_converts():
     """A second Set member's `RecipeNotDeclaredError` propagates after the first converts."""
-    from materialise.recipes import RecipeNotDeclaredError
+    from dfo_data_tools.materialise.rates.recipes import RecipeNotDeclaredError
 
     obs = {
         f"{_SV}|{_ENTITY}": [

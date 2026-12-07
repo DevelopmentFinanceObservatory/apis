@@ -20,11 +20,11 @@ from dfo_data_tools.indexes.binding.catalogue import note_un_blocked_places, rec
 from dfo_data_tools.indexes.binding.read_identity import ReadIdentity
 from dfo_data_tools.indexes.binding.release import bound_release
 from dfo_data_tools.indexes.series_coverage.shared import get_coverage_service
+from dfo_data_tools.materialise.facets.facets import bound_variable_breadth
+from dfo_data_tools.materialise.reads.graph import Facet as MaterialiseFacet
+from dfo_data_tools.materialise.reads.graph import GraphReadError
 from dfo_data_tools.platform.generation.fake import FakeGeneration
 from dfo_data_tools.platform.generation.stamp import GenerationStamp
-from materialise.facets import bound_variable_breadth
-from materialise.graph import Facet as MaterialiseFacet
-from materialise.graph import GraphReadError
 from search.engine import config
 from search.engine.degraded_reads import fail_open_reads, note_degraded_read
 from search.engine.options import surface
@@ -48,6 +48,7 @@ from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
     FakeCatalogue,
     fake_catalogue_service,
 )
+from tests.data_tools.materialise.conftest import FakeGraphReader
 from tests.engine._fake_coverage import empty_coverage_snapshot
 from tests.engine._fake_sdmx import FakeSdmxClient
 from tests.engine._options_fixtures import (
@@ -60,7 +61,6 @@ from tests.engine._options_fixtures import (
 from tests.engine._search_app import search_app
 from tests.fixtures import FakeGraph, FakeLLM, make_resolver
 from tests.graph_release.support import SECOND_VIEW_RELEASES, open_view_release
-from tests.materialise.conftest import FakeGraphReader
 
 _READ = ReadIdentity(source="fake", generation="gen-a", catalogue="build-a", walk_current=True)
 """The read identity every key here is built under, unless a test varies it."""

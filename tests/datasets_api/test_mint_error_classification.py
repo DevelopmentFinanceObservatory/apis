@@ -41,7 +41,15 @@ from dfo_data_tools.datacommons.sdmx.errors import (
     SdmxUnsupportedFilterError,
 )
 from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
-from materialise.errors import (
+from dfo_data_tools.materialise.facets.group_facets import _as_issue
+from dfo_data_tools.materialise.output.formats import ExcelLimitError, ParquetSizeBoundError
+from dfo_data_tools.materialise.output.reshape import (
+    ColumnNotDroppableError,
+    PivotNotHomogeneousError,
+    PivotNotUniqueError,
+)
+from dfo_data_tools.materialise.reads.graph import Facet, GraphDeadlineExceededError, GraphReadError
+from dfo_data_tools.materialise.vocabulary.errors import (
     DatasetDisagreementError,
     DefaultFacetUndefinedError,
     DestinationUnclassifiedError,
@@ -49,24 +57,16 @@ from materialise.errors import (
     MembersNotHeldError,
     UpstreamResponseError,
 )
-from materialise.formats import ExcelLimitError, ParquetSizeBoundError
-from materialise.graph import Facet, GraphDeadlineExceededError, GraphReadError
-from materialise.group_facets import _as_issue
-from materialise.reshape import (
-    ColumnNotDroppableError,
-    PivotNotHomogeneousError,
-    PivotNotUniqueError,
-)
 from spec_registry import LiveSpecRegistry
 from spec_registry.identity import recompute_identity
 from spec_registry.reader import LiveSpecReader
-from tests.engine._fake_coverage import FakeCoverageService, build_coverage_index
-from tests.materialise._rate_table_support import (
+from tests.data_tools.materialise._rate_table_support import (
     CONVERTIBLE_STAT_VAR_ARCS,
     RateTableServer,
     conversion_arcs,
     recipe_table_bodies,
 )
+from tests.engine._fake_coverage import FakeCoverageService, build_coverage_index
 
 from ._app_factories import make_client
 from ._artifact_doubles import FakeArtifactStore

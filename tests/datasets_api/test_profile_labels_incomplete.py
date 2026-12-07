@@ -25,7 +25,7 @@ from dfo_data_tools.datacommons.graph.errors import (
     GraphDeadlineExceededError,
     GraphReadError,
 )
-from materialise.profile import MeasuredProfile
+from dfo_data_tools.materialise.output.profile import MeasuredProfile
 
 from . import test_serve_groupby_collapse as groupby_fixture
 from ._graph_doubles import FakeMintGraphReader

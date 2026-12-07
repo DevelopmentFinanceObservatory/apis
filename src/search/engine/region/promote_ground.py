@@ -7,19 +7,19 @@ from typing import cast
 
 from dfo_data_tools.indexes.binding.catalogue import unit_lifted_reads
 from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
-from materialise.errors import (
-    DefaultFacetUndefinedError,
-    FacetBindingUnsupportedError,
-    FacetNotAvailableError,
-)
-from materialise.facets import role_bearing_facet_candidates_of
-from materialise.recipes import (
+from dfo_data_tools.materialise.facets.facets import role_bearing_facet_candidates_of
+from dfo_data_tools.materialise.rates.recipes import (
     NonCurrencyUnitError,
     RateCoverageGapError,
     RecipeNotDeclaredError,
     RoleAxisConflictError,
     RoleAxisNotDeclaredError,
     cause_from_recipe_error,
+)
+from dfo_data_tools.materialise.vocabulary.errors import (
+    DefaultFacetUndefinedError,
+    FacetBindingUnsupportedError,
+    FacetNotAvailableError,
 )
 from search.engine.clients.graph import Facet
 from search.engine.departures import window_gap_fact

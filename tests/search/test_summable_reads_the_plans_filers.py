@@ -16,7 +16,7 @@ import pytest
 
 from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
-from materialise.reshape import RollupNotSummableError
+from dfo_data_tools.materialise.output.reshape import RollupNotSummableError
 from search.engine.retrieval.bound_values import apply_slot_summability
 from tests.datasets_api.test_render_groupby_declaration import (
     _LEDGER_IDENTITY,

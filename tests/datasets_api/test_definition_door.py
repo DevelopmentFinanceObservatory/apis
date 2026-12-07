@@ -26,18 +26,18 @@ from dfo_data_tools.indexes.series_coverage.schema import (
     RoleNames,
 )
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
+from dfo_data_tools.materialise.reads.graph import Facet
 from dfo_data_tools.platform.generation.fake import FakeGeneration
-from materialise.graph import Facet
 from spec_registry import LiveSpecRegistry
 from spec_registry.identity import recompute_identity
 from spec_registry.reader import LiveSpecReader
-from tests.engine._fake_coverage import FakeCoverageService, build_coverage_index
-from tests.materialise._rate_table_support import (
+from tests.data_tools.materialise._rate_table_support import (
     CONVERTIBLE_STAT_VAR_ARCS,
     RateTableServer,
     conversion_arcs,
     recipe_table_bodies,
 )
+from tests.engine._fake_coverage import FakeCoverageService, build_coverage_index
 
 from ._app_factories import make_client
 from ._artifact_doubles import FakeArtifactStore

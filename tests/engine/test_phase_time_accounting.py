@@ -11,10 +11,10 @@ import pytest
 from search.engine import envelope
 from search.engine.conjoin import NESTED_SHAPE_STEPS
 from search.engine.region import phase_timing, pipeline
+from tests.data_tools.materialise.conftest import FakeGraphReader
 from tests.engine._fake_sdmx import FakeSdmxClient
 from tests.engine.test_candidates_unit_election_e2e import _run
 from tests.fixtures import FakeGraph
-from tests.materialise.conftest import FakeGraphReader
 
 # Every public call on a fake client takes this long on the fake clock.
 _CALL_MS = 5

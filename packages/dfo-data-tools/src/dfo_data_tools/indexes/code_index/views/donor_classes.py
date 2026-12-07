@@ -11,7 +11,7 @@ provider side. Three builds apply it, and every reader reads their output:
   dropped by provenance (`graph_release.coverage.withheld_rows`), reading the exclusions by
   provenance (`provenance_exclusions`) in place of the code index.
 - observation ingestion drops an excluded provider's observations from every read
-  (`materialise.observation_rows.stream_observation_batches`), and Search's preview drops its
+  (`dfo_data_tools.materialise.frames.observation_rows.stream_observation_batches`), and Search's preview drops its
   role series (`search.engine.clients.sdmx.official_role_series`).
 
 The coverage view and the mint's ingestion decide each row through `excluded_rows`.

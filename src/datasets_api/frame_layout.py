@@ -41,7 +41,7 @@ from dfo_frame_grammar.grammar import (
 )
 
 from dfo_analysis_engine.place_type import UNTYPED, enrichment_role
-from materialise.formats import RESERVED_FRAME_COLUMNS
+from dfo_data_tools.materialise.output.formats import RESERVED_FRAME_COLUMNS
 
 __all__ = ["frame_from_frame_layout", "frame_from_frame_layout_table", "frame_layout_units"]
 

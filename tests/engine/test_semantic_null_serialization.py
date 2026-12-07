@@ -12,7 +12,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
-from materialise.graph import GraphReader
+from dfo_data_tools.materialise.reads.graph import GraphReader
 from search.engine.events import EntityOptionsEvent, SlotOptionsEvent, serialize_sse
 from search.models import (
     EntityOptions,

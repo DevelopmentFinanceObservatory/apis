@@ -100,6 +100,7 @@ from dfo_data_tools.indexes.entity_resolution.pack.membership import (
 from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import Catalogue
 from dfo_data_tools.indexes.origin_catalogue.tables.registry import load_registry
 from dfo_data_tools.indexes.series_coverage.served_variables import split_dataset
+from dfo_data_tools.materialise.reads.graph import GraphDeadlineExceededError, GraphReadError
 from dfo_data_tools.platform.web.doors import DoorContribution, path_registry_endpoints
 from dfo_data_tools.platform.web.examples import openapi_example
 from dfo_data_tools.platform.web.static_response import gapped_public_json
@@ -129,7 +130,6 @@ from graph_api.kinds import code_system_of
 from graph_api.node_models import BuiltFromTable
 from graph_api.openapi_examples import AS_OF, MEMBERS_DCID, MEMBERS_PROJECTION, MEMBERS_RELATION
 from graph_api.reader import GraphNodeReader
-from materialise.graph import GraphDeadlineExceededError, GraphReadError
 
 logger = logging.getLogger(__name__)
 

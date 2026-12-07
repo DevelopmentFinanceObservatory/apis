@@ -6,7 +6,7 @@ door passes its code index's absent-observation rule.
 from __future__ import annotations
 
 import datasets_api.serve as serve_module
-from materialise.rate_tables import RateTableCache
+from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from tests.data_tools.indexes.code_index.aid_identity import CRS_PROVENANCE
 from tests.data_tools.indexes.code_index.support import INDEX_FIXTURE, load_index
 

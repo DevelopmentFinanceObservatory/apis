@@ -21,10 +21,10 @@ from dfo_data_tools.indexes.binding.catalogue import unit_held_reads
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.model.types import NationalCurrency, UnitPin
 from dfo_data_tools.indexes.code_index.views.members import FamilyQuery
+from dfo_data_tools.materialise.facets.facets import nominal_currency
 from dfo_data_tools.platform.runtime.executor import submit_with_context
 from dfo_data_tools.platform.telemetry.trace import get_trace_id
 from dfo_data_tools.platform.vocabulary.declared_roles import RoleAxis, axis_for_role
-from materialise.facets import nominal_currency
 from search.engine.bind import (
     SlotBindingDraft,
     grounded_drafts,

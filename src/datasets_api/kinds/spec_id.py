@@ -83,10 +83,10 @@ from dfo_data_tools.indexes.code_index.views.members import canonical_identity
 from dfo_data_tools.indexes.series_coverage.schema import YearHorizon
 from dfo_data_tools.indexes.series_coverage.shared import ServedCoverage
 from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
+from dfo_data_tools.materialise.reads.graph import GraphReader
+from dfo_data_tools.materialise.run.pipeline import MaterialisationRequest
+from dfo_data_tools.materialise.vocabulary.errors import FacetNotAvailableError
 from dfo_data_tools.platform.wire.problem import Refusal
-from materialise.errors import FacetNotAvailableError
-from materialise.graph import GraphReader
-from materialise.pipeline import MaterialisationRequest
 from search.models import TimeWindow
 from search.role_kinds import RoleKindRefused, check_role_kinds, graph_types
 from search.scope_window import WindowTooLong, role_read_years

@@ -13,10 +13,10 @@ import pytest
 
 import search.engine.region.observations.fetch as region_fetch
 from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
-from materialise.convert import ConversionRecord, merged_record
-from materialise.facets import FacetSelection
-from materialise.frame_build import Frame
-from materialise.graph import Facet
+from dfo_data_tools.materialise.conversion.convert import ConversionRecord, merged_record
+from dfo_data_tools.materialise.facets.facets import FacetSelection
+from dfo_data_tools.materialise.frames.frame_build import Frame
+from dfo_data_tools.materialise.reads.graph import Facet
 from search.engine.extract import DateRequest
 from search.engine.region.codes import OBSERVATIONS_PROBE_FAILED
 from search.engine.region.observations.fetch import _build_observations
@@ -25,6 +25,7 @@ from search.engine.retrieval.read_plan import PairPlan, PlanSeries, plan_pairs, 
 from search.engine.retrieval.retrieve import Materialised
 from search.engine.retrieval.role_scope import discover_role_scope
 from search.models import IdentityUnitRequest, TimeWindow
+from tests.data_tools.materialise.conftest import FakeGraphReader
 from tests.engine._fake_coverage import FakeCoverageService, build_coverage_index
 from tests.engine._harness import (
     ObsFacetFixture,
@@ -33,7 +34,6 @@ from tests.engine._harness import (
     stub_preview_result,
 )
 from tests.fixtures import FakeGraph
-from tests.materialise.conftest import FakeGraphReader
 
 _SV = "Count_Person"
 _KEN = "country/KEN"

@@ -1,5 +1,5 @@
 """Tests that `render_and_store` writes long output in the published layout
-(`materialise.projection`) while groupby collapse frames keep their grammar columns and
+(`dfo_data_tools.materialise.output.projection`) while groupby collapse frames keep their grammar columns and
 content versions: names beside every code, the split unit, and failed or missing names left
 empty with a warning. Every name read of one render shares one deadline and stops after the
 first failure. A frame-layout request skips the long layout and reads no names."""
@@ -40,8 +40,8 @@ from dfo_data_tools.indexes.code_index.model.types import (
     StatVarRow,
     WholeMarker,
 )
-from materialise.enrichment import EnrichmentLookup
-from materialise.frame_build import ParquetFrameChunks
+from dfo_data_tools.materialise.frames.frame_build import ParquetFrameChunks
+from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
 
 from ._artifact_doubles import FakeArtifactStore
 from ._frame_chunks import frame_chunks_of

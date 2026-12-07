@@ -56,7 +56,7 @@ def test_committed_eval_build_loads_under_the_service_budget(tmp_path: Path) -> 
 
 
 def test_committed_eval_build_documents_every_listed_provenance(tmp_path: Path) -> None:
-    """`materialise.provenance_doc._catalogued_documentation` gives a listed provenance no
+    """`dfo_data_tools.materialise.reads.provenance_doc._catalogued_documentation` gives a listed provenance no
     document when its entry's `source_documentation.provenances` omits it. Every non-UN row
     belongs to an entry that lists it."""
     tables = load_catalogue(stage_fixture(_EVAL_FIXTURE_DIR, tmp_path)).tables

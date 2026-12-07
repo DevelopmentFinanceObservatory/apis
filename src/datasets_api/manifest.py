@@ -12,7 +12,7 @@ A version stores its `OutputProfile` and leaves out artefacts and deployment-spe
 (`stored_output_profile`). A version without a profile returns `output_options=None`. A profile
 whose label read failed (`ManifestFacts.labels_incomplete`) counts every ref as missing each
 graph field, so its options offer those fields as `partial` with nothing covered. A converted
-definition also stores one conversion record per observation group (`materialise.series_conversion`), off the
+definition also stores one conversion record per observation group (`dfo_data_tools.materialise.conversion.series_conversion`), off the
 wire and outside the content-version preimage, and `stored_series_conversions` reads them. A
 definition also stores whether the mint's default place scope was plural
 (`ManifestFacts.default_scope_plural`), which decides the stored version's preview mode. Definition
@@ -22,7 +22,7 @@ around it, counted from the coverage index its run elected over (`year_coverage`
 with the version.
 
 Each serve call reads the name, url, licence, source, Data Commons and documentation of every
-dispatched provenance ref once (`materialise.provenance_doc.read_source_citations`), and every
+dispatched provenance ref once (`dfo_data_tools.materialise.reads.provenance_doc.read_source_citations`), and every
 manifest's citation is built from it. Every manifest includes the `prepared_at` its caller passes,
 the instant of the version's first mint, which a re-mint reads back from the stored record.
 
@@ -130,32 +130,41 @@ from dfo_data_tools.indexes.source_facts.held_back import (
 )
 from dfo_data_tools.indexes.source_facts.member_folds import dataset_name
 from dfo_data_tools.indexes.source_facts.partial_period import reaches, start_of
-from dfo_data_tools.platform.vocabulary.roles import FlowFamily, axis_for_role, role_wording
-from materialise.bundle import BUNDLE_CODE_CATALOGUE
-from materialise.cadence import cadence_label
-from materialise.codes import MaterialisationWarning
-from materialise.generation import bare_stat_var_ref
-from materialise.graph import GraphReader
-from materialise.held_runs import HeldRun
-from materialise.pipeline import MaterialisationRequest
-from materialise.profile import OutputProfile
-from materialise.provenance_doc import (
+from dfo_data_tools.materialise.conversion.series_conversion import (
+    SeriesConversion,
+    SeriesKey,
+    decode_series_conversion_entries,
+    encode_series_conversions,
+)
+from dfo_data_tools.materialise.download.bundle import BUNDLE_CODE_CATALOGUE
+from dfo_data_tools.materialise.facets.held_runs import HeldRun
+from dfo_data_tools.materialise.frames.reported_share import (
+    ReportedShareFigure,
+    YearTotals,
+    reported_share,
+)
+from dfo_data_tools.materialise.frames.statistics import SeriesFigures
+from dfo_data_tools.materialise.output.profile import OutputProfile
+from dfo_data_tools.materialise.reads.cadence import cadence_label
+from dfo_data_tools.materialise.reads.graph import GraphReader
+from dfo_data_tools.materialise.reads.provenance_doc import (
     CoverageFacts,
     ProvenanceDoc,
     SourceCitation,
     coverage_facts_from_index,
     read_source_citations,
 )
-from materialise.reported_share import ReportedShareFigure, YearTotals, reported_share
-from materialise.series_conversion import (
-    SeriesConversion,
-    SeriesKey,
-    decode_series_conversion_entries,
-    encode_series_conversions,
+from dfo_data_tools.materialise.run.generation import bare_stat_var_ref
+from dfo_data_tools.materialise.run.pipeline import MaterialisationRequest
+from dfo_data_tools.materialise.vocabulary.codes import MaterialisationWarning
+from dfo_data_tools.materialise.vocabulary.trace import ManifestTrace
+from dfo_data_tools.materialise.vocabulary.window import (
+    Coverage,
+    LatestYear,
+    ReadSeries,
+    RequestedWindow,
 )
-from materialise.statistics import SeriesFigures
-from materialise.trace import ManifestTrace
-from materialise.window import Coverage, LatestYear, ReadSeries, RequestedWindow
+from dfo_data_tools.platform.vocabulary.roles import FlowFamily, axis_for_role, role_wording
 from spec_registry.reader import StoredDefinition
 
 if TYPE_CHECKING:
@@ -166,7 +175,7 @@ logger = logging.getLogger(__name__)
 
 class StatisticsFacts(Protocol):
     """What a manifest reads of a version's observation-group statistics: their count and the numbers
-    folded from them, not the file's bytes (`materialise.statistics.SeriesStatisticsFile`)."""
+    folded from them, not the file's bytes (`dfo_data_tools.materialise.frames.statistics.SeriesStatisticsFile`)."""
 
     @property
     def series_count(self) -> int: ...
@@ -195,7 +204,7 @@ class LatestServedFacts(Protocol):
 
 class MintFacts(Protocol):
     """What a manifest, a version record and a judged record read of a materialisation: the
-    members of `materialise.pipeline.MaterialisationResult` other than its frame and its statistics
+    members of `dfo_data_tools.materialise.run.pipeline.MaterialisationResult` other than its frame and its statistics
     file's bytes. A `MaterialisationResult` is one, and so is `serve.BuiltVersion`, which a
     mint retains once its frame is stored and freed."""
 
@@ -246,7 +255,7 @@ _PROCESSING_LEVEL_UNDECLARED_TITLE, _PROCESSING_LEVEL_UNDECLARED_DETAIL = BUNDLE
 
 def warning_model(warning: Mapping[str, object]) -> WarningModel:
     """Converts a complete `{code, severity, message}` warning mapping, with any structured
-    fields it includes (`materialise.codes.MaterialisationWarning`), without reformatting it."""
+    fields it includes (`dfo_data_tools.materialise.vocabulary.codes.MaterialisationWarning`), without reformatting it."""
     return WarningModel.model_validate(warning)
 
 
@@ -616,7 +625,7 @@ def held_back_coverage(
     """The `held_back` runs of the frame `result` has (`manifest_models.HeldBack`): every run
     of partial and projected years the mint's read found in the sources beyond their served
     actual years, whatever the requests' window (`MaterialisationResult.held_runs`), by the
-    rules Search states them by (`materialise.held_runs`). A run is `served` when the window's
+    rules Search states them by (`dfo_data_tools.materialise.facets.held_runs`). A run is `served` when the window's
     `include` names its kind and the window has a year of it.
 
     A partial run states the share of its first year its source has reported against the year
@@ -1025,7 +1034,7 @@ def _missing_year(found: MissingYear | None) -> MissingYearCoverage | None:
 def cited_documentation(doc: ProvenanceDoc) -> CitedDocumentation:
     """The wire snapshot of a source's documentation. `attribution` is the document's
     `citation` (`licenseAttribution`) and `update_cadence` the display label of its
-    `sourceReleaseFrequency` token (`materialise.cadence.cadence_label`)."""
+    `sourceReleaseFrequency` token (`dfo_data_tools.materialise.reads.cadence.cadence_label`)."""
     return CitedDocumentation(
         publisher=doc.publisher,
         description=doc.description,
@@ -1426,7 +1435,7 @@ def manifest_facts(
     `CitationModel.stored_json` gives it.
 
     `series_conversions`, when non-empty, stores one entry per converted observation group
-    (`materialise.series_conversion.encode_series_conversions`), and an unconverted version
+    (`dfo_data_tools.materialise.conversion.series_conversion.encode_series_conversions`), and an unconverted version
     stores `None`. `default_scope`, the places of the mint's default place scope
     (`MaterialisationResult.default_scope`), stores whether it has more than one place, so
     the worldwide total alone and a bound place store `False`. `None` stores `None`.

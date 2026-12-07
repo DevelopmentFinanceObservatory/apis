@@ -1,7 +1,7 @@
 """Shared graph-ref and provenance helpers for region grounding.
 
 Provenance comes from facet `provenanceId`. Every provenance is named by
-`provenance_labels`, which is `materialise.provenance_doc.provenance_names`: the
+`provenance_labels`, which is `dfo_data_tools.materialise.reads.provenance_doc.provenance_names`: the
 bound origin catalogue's name for a listed one, with no graph read, else its
 parent Dataset's name or the provenance's name. A listed provenance also takes its source and
 Data Commons from the catalogue, and an unlisted one includes neither. Admission
@@ -19,9 +19,9 @@ from collections.abc import Callable, Mapping, Sequence
 from dfo_data_tools.datacommons.graph.presence import presence_checked
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
 from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.materialise.reads.provenance_doc import ProvenanceNameReader, provenance_names
 from dfo_data_tools.platform.vocabulary.roles import FlowFamily
 from dfo_data_tools.platform.wire.named import named_capped
-from materialise.provenance_doc import ProvenanceNameReader, provenance_names
 from search.engine.degraded_reads import note_degraded_read
 from search.engine.errors import EngineInputError
 from search.engine.ground import _ref_from_label
@@ -64,7 +64,7 @@ def _where_slot_refs(
 def provenance_labels(
     dcids: Sequence[str], graph: ProvenanceNameReader, *, deadline: float | None
 ) -> dict[str, str]:
-    """The name of each provenance of `dcids` (`materialise.provenance_doc.provenance_names`),
+    """The name of each provenance of `dcids` (`dfo_data_tools.materialise.reads.provenance_doc.provenance_names`),
     its graph read bounded by `deadline`. A failed read keeps the catalogue's names and notes
     the lost read (`degraded_reads.note_degraded_read`), so no cache stores the answer. An id
     nothing names is absent."""

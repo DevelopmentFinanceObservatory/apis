@@ -62,10 +62,10 @@ from datasets_api.versions import (
     WrittenVersion,
 )
 from dfo_data_tools.indexes.code_index.model.shared import get_index
-from materialise.enrichment import EnrichmentLookup
-from materialise.formats import FRAME1_MEDIA_TYPE
-from materialise.frame_build import build_frame
-from materialise.profile import compute_output_profile
+from dfo_data_tools.materialise.frames.frame_build import build_frame
+from dfo_data_tools.materialise.output.formats import FRAME1_MEDIA_TYPE
+from dfo_data_tools.materialise.output.profile import compute_output_profile
+from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
 from spec_registry import IdentityQuarantined
 
 from ._artifact_doubles import FakeArtifactStore

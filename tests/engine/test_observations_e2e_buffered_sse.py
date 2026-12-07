@@ -11,7 +11,7 @@ from unittest.mock import patch
 
 from fastapi.testclient import TestClient
 
-from materialise.graph import Facet as MaterialiseFacet
+from dfo_data_tools.materialise.reads.graph import Facet as MaterialiseFacet
 from search.engine.core import resolve_async, resolve_events
 from search.engine.region import materialise_step as region_materialise_step
 from search.engine.region import phase_answer as region_phase_answer
@@ -25,6 +25,7 @@ from search.models import (
     ResolveRequest,
     ResubmitIdentityEntry,
 )
+from tests.data_tools.materialise.conftest import FakeGraphReader
 from tests.engine._axis_doubles import TOTAL_POPULATION_INDIA_FAMILY, axis_confirming_reader
 from tests.engine._fake_sdmx import FakeSdmxClient
 from tests.engine._harness import (
@@ -36,7 +37,6 @@ from tests.engine._harness import (
 )
 from tests.engine._search_app import search_app
 from tests.fixtures import FakeGraph, FakeLLM, make_resolver
-from tests.materialise.conftest import FakeGraphReader
 
 _IND_OBS = {
     "Count_Person|country/IND": [

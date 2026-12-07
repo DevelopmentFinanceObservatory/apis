@@ -48,7 +48,7 @@ sum. When the sum refuses
 statistical variables names them (`ResolvedRoot.stat_vars_summed`). The first read that folds a refused sum
 records it on the version's records (`VersionLister.record_sum_refused`), keyed by the root's
 mint options, the code index and render format it was folded under, the version of the fold
-(`materialise.reshape.SUM_FOLD_VERSION`) and the measurement-method classification the fold
+(`dfo_data_tools.materialise.output.reshape.SUM_FOLD_VERSION`) and the measurement-method classification the fold
 reads (`dfo_data_tools.indexes.source_facts.method_status.method_status_classes_digest`), and the first read that
 counts the statistical variables of a version whose trace counts no observations from its stored frame
 records them (`VersionLister.record_frame_stat_vars`). Every later read, in every mode, takes
@@ -243,9 +243,9 @@ from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import CompositeDeclaration, summable_axes
 from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import Catalogue
 from dfo_data_tools.indexes.source_facts.method_status import method_status_classes_digest
+from dfo_data_tools.materialise.output.profile import OutputProfile
+from dfo_data_tools.materialise.output.reshape import SUM_FOLD_VERSION, RollupNotSummableError
 from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
-from materialise.profile import OutputProfile
-from materialise.reshape import SUM_FOLD_VERSION, RollupNotSummableError
 from spec_registry.reader import StoredDefinition
 
 logger = logging.getLogger(__name__)
@@ -472,7 +472,7 @@ def summed_count(
 
 def _trace_composite(index: CodeIndex, trace: Mapping[str, Any]) -> CompositeDeclaration | None:
     """The declared composite a version's `trace` names as its one provenance selection
-    (`materialise.composite`), else `None`."""
+    (`dfo_data_tools.materialise.run.composite`), else `None`."""
     refs = {
         facet.get("ref")
         for facet in trace.get("facets") or ()

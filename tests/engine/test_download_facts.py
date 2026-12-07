@@ -16,8 +16,12 @@ from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import CardFacts,
 from dfo_data_tools.indexes.origin_catalogue.tables.origins import BASE
 from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
-from materialise.facets import FacetSelection, UnitRequest, bound_variable_breadth
-from materialise.recipe_bodies import RECIPE_BODIES
+from dfo_data_tools.materialise.facets.facets import (
+    FacetSelection,
+    UnitRequest,
+    bound_variable_breadth,
+)
+from dfo_data_tools.materialise.rates.recipe_bodies import RECIPE_BODIES
 from search.engine.app import _note_breadth_fallback
 from search.engine.clients.graph import Facet
 from search.engine.degraded_reads import recording_degraded_reads

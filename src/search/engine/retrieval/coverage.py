@@ -4,7 +4,7 @@ Coverage counts and dates what the plan's preview serves, over the whole populat
 the part a preview delivers (`read_plan`):
 
 - A pair plan (`PairPlan`) dispatches the elected facets of each observation group.
-  Materialise collapses duplicate grain keys (`materialise.facet_collapse`). Coverage
+  Materialise collapses duplicate grain keys (`dfo_data_tools.materialise.frames.facet_collapse`). Coverage
   counts distinct dates when available and uses facet lifetime counts if the dates are
   incomplete (`read_plan.series_points`). Under `latest`, count one point per group with
   data at its served period (`PairPlan.served`). A range counts dated points within its
@@ -44,7 +44,7 @@ from dfo_data_tools.indexes.series_coverage.schema import (
     RECIPIENT_COLUMN,
     VARIABLE_COLUMN,
 )
-from materialise.enrichment import party_split
+from dfo_data_tools.materialise.reads.enrichment import party_split
 from search.engine.clients.graph import Facet
 from search.engine.retrieval.elected_dataset import provenance_axis
 from search.engine.retrieval.read_plan import (
@@ -325,7 +325,7 @@ def plan_election(coverage_index: CoverageIndex) -> Election:
     """The election a role-bearing plan is built with (`read_plan.plan_role_read`): the one
     year a `latest` read of every member serves (`CoverageIndex.elected_family_year`), over
     the rows available before any reduction (`held_rows`) less those a conversion leaves
-    out, as a mint of the answer's Spec elects it (`materialise.generation
+    out, as a mint of the answer's Spec elects it (`dfo_data_tools.materialise.run.generation
     .family_latest_year`). Every member maps to that year, and a member with no row in it
     serves nothing. With no year elected the mapping is empty and the read serves the newest
     period across its members. The plan runs it once (`PairPlan.elected_years`,

@@ -123,7 +123,7 @@ characters.
 
 `load()` reads a version's stored frame (`datasets_api.render.servable_frame_location`): its
 canonical frame, Parquet, built into the parsed frame1 document the assembler reads
-(`materialise.formats.canonical_frame_document`), or for a version with only a frame1
+(`dfo_data_tools.materialise.output.formats.canonical_frame_document`), or for a version with only a frame1
 document, that document. Distinct cells of the built document are shared objects, so a
 250,000-row frame costs far less resident memory than a parsed frame1 document. A canonical
 frame of more rows than `PUBLISH_MAX_ROWS` (250,000) refuses `missing_rendering`. A dataset
@@ -273,6 +273,21 @@ from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
 from dfo_data_tools.indexes.code_index.model.types import MeasureIndex
 from dfo_data_tools.indexes.code_index.views.labels import family_label
+from dfo_data_tools.materialise.output.formats import (
+    FRAME1_MEDIA_TYPE,
+    STORED_FRAME_DECODE_ERRORS,
+    canonical_frame_document,
+    read_canonical_frame_table,
+    read_frame1,
+)
+from dfo_data_tools.materialise.output.unit_cells import composed_unit_sides
+from dfo_data_tools.materialise.reads.graph import GraphReader, GraphReadError
+from dfo_data_tools.materialise.reads.provenance_doc import (
+    SourceCitation,
+    provenance_names,
+    read_source_citations,
+    unnamed_provenances,
+)
 from dfo_data_tools.platform.generation.stamp import GenerationStamp
 from dfo_data_tools.platform.runtime.executor import submit_with_context
 from dfo_data_tools.platform.telemetry.timings import phase
@@ -281,21 +296,6 @@ from dfo_data_tools.platform.vocabulary.columns import (
     REPORTING_ORGANISATION_COLUMN,
 )
 from dfo_data_tools.platform.wire.caller import Caller
-from materialise.formats import (
-    FRAME1_MEDIA_TYPE,
-    STORED_FRAME_DECODE_ERRORS,
-    canonical_frame_document,
-    read_canonical_frame_table,
-    read_frame1,
-)
-from materialise.graph import GraphReader, GraphReadError
-from materialise.provenance_doc import (
-    SourceCitation,
-    provenance_names,
-    read_source_citations,
-    unnamed_provenances,
-)
-from materialise.unit_cells import composed_unit_sides
 from spec_registry.errors import (
     IdentityQuarantined,
     SpecRegistryStoreError,
@@ -572,7 +572,7 @@ def _io_failure(
     )
 
 
-# The errors Datasets refuses the same bytes by (`materialise.formats.STORED_FRAME_DECODE_ERRORS`).
+# The errors Datasets refuses the same bytes by (`dfo_data_tools.materialise.output.formats.STORED_FRAME_DECODE_ERRORS`).
 _MALFORMED_CONTENT = STORED_FRAME_DECODE_ERRORS
 
 # How long a client waits before it retries a frame this instance had no memory to decode.
@@ -640,7 +640,7 @@ def _decode_frame(
     document from it through `canonical_frame_document`, so their cells are shared alike: a
     canonical frame refused past `max_rows` on its Parquet footer (`frame_refusal`) before any
     row is decoded, then read by `read_canonical_frame_table`, the check Datasets reads one by,
-    and a frame1 document through `materialise.formats.read_frame1`, the one reader Datasets
+    and a frame1 document through `dfo_data_tools.materialise.output.formats.read_frame1`, the one reader Datasets
     reads it by, which checks every cell. A frame1 document is not row-bounded: it predates
     canonical frames, and `datasets_api.maintenance.run_backfill_frame1` gives such a version a
     canonical frame when this load reads that frame. `_decoding` refuses what does not
@@ -2443,7 +2443,7 @@ class LiveFrameStore:
         card's description labels, and say whether every read of `refs` succeeded, as
         `_resolve_labels` describes, and which refs of `described` the reads of them left
         unread (`_read_described`), all of them when a read of `refs` failed. A ref whose bare
-        dcid is in `provenances` is named by `materialise.provenance_doc.provenance_names`,
+        dcid is in `provenances` is named by `dfo_data_tools.materialise.reads.provenance_doc.provenance_names`,
         timed as the call's `provenance_names` phase, and a family ref by its stored
         definition. Every other graph ref of `refs` is labelled by one `node_arcs_many` of
         `name`. `described` uses separate label reads (`_read_described`), which stop

@@ -78,7 +78,7 @@ class TestCapabilitiesShape:
         assert capabilities_body["facet_axes"] == sorted(get_args(FacetAxis))
 
     def test_recipe_classes_lists_the_conversion_recipe_members(self, capabilities_body):
-        # Sourced from materialise.recipe_bodies.RECIPE_CLASSES, the sorted
+        # Sourced from dfo_data_tools.materialise.rates.recipe_bodies.RECIPE_CLASSES, the sorted
         # keys of the deployed recipe bodies.
         assert capabilities_body["recipe_classes"] == [
             "ConversionRecipeDAC",

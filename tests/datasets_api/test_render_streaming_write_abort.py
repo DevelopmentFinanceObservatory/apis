@@ -19,7 +19,7 @@ from datasets_api.mint_models import MintOptions
 from datasets_api.render import (
     render_and_store,
 )
-from materialise.enrichment import EnrichmentLookup
+from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
 
 from ..artifact_store.conftest import FakeGCSClient, RecordingArtifactInventory
 from ._frame_chunks import frame_of_rows

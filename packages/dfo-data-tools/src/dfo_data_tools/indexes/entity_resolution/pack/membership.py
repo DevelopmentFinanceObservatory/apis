@@ -20,7 +20,7 @@ from resolvekit's UN M49 containment, which has no dates, so a region refuses `a
 policy file composes a region from several resolvekit containers where M49 and the continent a
 reader means differ (North America), and names the region projections resolvekit leaves
 incomplete, whose answers include a `membership_incomplete` gap. Raw graph containment answers a
-different question (places with data) and stays with `materialise.place_scope`.
+different question (places with data) and stays with `dfo_data_tools.materialise.reads.place_scope`.
 
 The builders read resolvekit's stores, which are thread-affine: run them on the thread that
 opened the resolver they read. The objects they return are immutable snapshots that any thread

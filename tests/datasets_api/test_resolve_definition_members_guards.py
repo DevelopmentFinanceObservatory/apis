@@ -35,8 +35,8 @@ from dfo_data_tools.indexes.statvar_members.enumerate import (
     MemberReadDeadline,
 )
 from dfo_data_tools.indexes.statvar_members.types import UNRESOLVED_NODE
-from materialise import graph as materialise_graph
-from materialise.errors import OverCeilingError
+from dfo_data_tools.materialise.reads import graph as materialise_graph
+from dfo_data_tools.materialise.vocabulary.errors import OverCeilingError
 
 from ._graph_doubles import FakeMintGraphReader
 

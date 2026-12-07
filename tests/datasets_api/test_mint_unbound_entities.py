@@ -10,8 +10,8 @@ from collections.abc import Callable, Collection
 import httpx
 import pytest
 
-import materialise.facets as facets
-import materialise.place_scope as place_scope
+import dfo_data_tools.materialise.facets.facets as facets
+import dfo_data_tools.materialise.reads.place_scope as place_scope
 from datasets_api import kinds
 from datasets_api.adapter import build_identity_document
 from datasets_api.mint_models import Scope
@@ -19,13 +19,13 @@ from datasets_api.shape import resolve_shape
 from dfo_data_tools.datacommons.graph.errors import GraphReadError
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
-from materialise.graph import Facet
-from materialise.place_scope import DefaultPlaceScope, read_default_presence
+from dfo_data_tools.materialise.reads.graph import Facet
+from dfo_data_tools.materialise.reads.place_scope import DefaultPlaceScope, read_default_presence
 from spec_registry import LiveSpecRegistry
 from spec_registry.identity import recompute_identity
 from spec_registry.reader import LiveSpecReader
+from tests.data_tools.materialise._scope_availability import ScopeAvailability
 from tests.engine._fake_coverage import FakeCoverageService, build_coverage_index
-from tests.materialise._scope_availability import ScopeAvailability
 
 from ._app_factories import make_client
 from ._artifact_doubles import FakeArtifactStore

@@ -30,8 +30,8 @@ from assembler.order import value_order
 from assembler.ports import ResolvedFrame
 from assembler.resolve import ResolvedSeries
 from assembler.select import has_arrayed_dimension
+from dfo_data_tools.materialise.output.unit_cells import composed_unit_words
 from dfo_data_tools.platform.vocabulary.columns import column_title
-from materialise.unit_cells import composed_unit_words
 
 _TITLE_MAX = 200
 _TEXT_MAX = 2000

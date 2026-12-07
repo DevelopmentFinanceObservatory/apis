@@ -5,7 +5,7 @@ derive them.
 A card describes one entry of `GET /api/graph/sources`: a Dataset, or a
 provenance with no parent Dataset (an orphan), which stands for itself. The
 catalogue job computes each entry's `CardFacts` at build time, and
-`materialise.provenance_doc` computes the same members of the documentation
+`dfo_data_tools.materialise.reads.provenance_doc` computes the same members of the documentation
 page with the same functions, so a card agrees with its page for one graph.
 
 A Dataset's children are the admitted provenances that name it anywhere in

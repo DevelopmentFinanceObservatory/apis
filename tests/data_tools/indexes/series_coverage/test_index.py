@@ -941,7 +941,7 @@ def test_a_declared_dataset_holds_back_each_member_from_its_earliest_member_mark
     under South, which marks none. A mint's rows carry the dataset's id and are cut at its
     earliest member mark (`dfo_data_tools.indexes.source_facts.member_folds.partial_mark`), so the index holds back
     South's 2025 too, and both variables hold what the mint serves."""
-    from tests.materialise._ledger import NORTH, SOUTH, bound_ledger_index
+    from tests.data_tools.materialise._ledger import NORTH, SOUTH, bound_ledger_index
 
     north, south = "ledger-north", "ledger-south"
     idx = _election_index(

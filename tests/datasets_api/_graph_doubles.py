@@ -8,11 +8,11 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
 from dfo_data_tools.indexes.statvar_members.enumerate import CANDIDATE_CAP
+from dfo_data_tools.materialise.reads.graph import Facet, FacetDefaultPolicy
 from dfo_data_tools.platform.generation.fake import FakeGeneration
 from dfo_data_tools.platform.generation.stamp import GenerationStamp
-from materialise.graph import Facet, FacetDefaultPolicy
+from tests.data_tools.materialise.conftest import as_read
 from tests.fixtures.provenance import arc_targets
-from tests.materialise.conftest import as_read
 
 
 @dataclass(frozen=True)
@@ -24,7 +24,7 @@ class _FakeSubjectPage:
 
 
 # Each fake graph has a generation token of its own, so no fake shares another's memoised
-# default scopes (`materialise.place_scope`).
+# default scopes (`dfo_data_tools.materialise.reads.place_scope`).
 _FAKE_GENERATIONS = itertools.count()
 
 _PLACE_NODE: Mapping[str, tuple[str, ...]] = {"typeOf": ("Place",)}

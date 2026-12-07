@@ -8,12 +8,12 @@ from datasets_api.config import DatasetsBuildSettings
 from datasets_api.serve import DescribedVersion, ServeDeps, build_version, describe_version
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.indexes.code_index.model.shared import get_index
-from materialise.ceiling import DEFAULT_SYNC_CEILING_ROWS
-from materialise.enrichment import EnrichmentLookup
-from materialise.facets import CollectionFacetProbe
-from materialise.graph import GraphReader
-from materialise.pipeline import MaterialisationRequest
-from materialise.rate_tables import RateTableCache
+from dfo_data_tools.materialise.facets.facets import CollectionFacetProbe
+from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
+from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
+from dfo_data_tools.materialise.reads.graph import GraphReader
+from dfo_data_tools.materialise.run.pipeline import MaterialisationRequest
+from dfo_data_tools.materialise.vocabulary.ceiling import DEFAULT_SYNC_CEILING_ROWS
 from spec_registry.reader import StoredDefinition
 
 from ._artifact_doubles import FakeArtifactStore

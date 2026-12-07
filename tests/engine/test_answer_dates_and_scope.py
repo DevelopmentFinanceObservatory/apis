@@ -57,6 +57,7 @@ from search.models import (
 )
 from search.render.plan import render_sentence
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import listing
+from tests.data_tools.materialise.conftest import FakeGraphReader
 from tests.engine._fake_coverage import (
     FIXTURE_PROVENANCE,
     FakeCoverageService,
@@ -92,7 +93,6 @@ from tests.engine.test_cited_sources import (
     _spy_plans,
 )
 from tests.fixtures import FakeGraph
-from tests.materialise.conftest import FakeGraphReader
 
 _CLAND = "country/CCC"
 _GRAPH_METHODS = frozenset(

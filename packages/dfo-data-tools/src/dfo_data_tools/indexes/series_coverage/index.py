@@ -609,7 +609,7 @@ class KeptFacets:
 
     `groups` counts their collapse groups, the distinct `(provenance, method, unit)` of
     their metadata, the grain at which materialise collapses facets
-    (`materialise.facet_collapse`) and a per-observation group read elects one group per member.
+    (`dfo_data_tools.materialise.frames.facet_collapse`) and a per-observation group read elects one group per member.
     """
 
     facet_ids: frozenset[str]
@@ -1443,7 +1443,7 @@ class CoverageIndex:
         Applying that rule after role bindings preserves a named request's
         bound pairs.  Every provenance the scoped catalogue admits is kept,
         whichever origin it comes from, and the facet election chooses between
-        DFO and base (`materialise.facets.dfo_precedence`).
+        DFO and base (`dfo_data_tools.materialise.facets.facets.dfo_precedence`).
 
         an observation group's admission judges each of its provenances alone
         (`Catalogue.admits_in_scope`), so a row survives exactly when its facet has a
@@ -1761,7 +1761,7 @@ class CoverageIndex:
         first_year: int | None = None,
         last_year: int | None = None,
     ) -> dict[str, int]:
-        """How many observation groups for `variable` each facet has under `bound` with data inside `[first_year, last_year]`: one observation group per provider-recipient pair. Materialisation ranks a role-bearing member's facets by this count before their years and observations (`materialise.facets.rank_candidates`)."""
+        """How many observation groups for `variable` each facet has under `bound` with data inside `[first_year, last_year]`: one observation group per provider-recipient pair. Materialisation ranks a role-bearing member's facets by this count before their years and observations (`dfo_data_tools.materialise.facets.facets.rank_candidates`)."""
         rows = self._filtered(
             variables=[variable], bound=bound, first_year=first_year, last_year=last_year
         )
@@ -1779,7 +1779,7 @@ class CoverageIndex:
         first_year: int | None = None,
         last_year: int | None = None,
     ) -> int:
-        """How many observation groups for `variable` under `bound` have data in any facet in `facet_ids` inside `[first_year, last_year]`. Materialisation uses this count to rank a joined candidate (`materialise.facets.union_count`). `series_counts` gives the count for a single facet."""
+        """How many observation groups for `variable` under `bound` have data in any facet in `facet_ids` inside `[first_year, last_year]`. Materialisation uses this count to rank a joined candidate (`dfo_data_tools.materialise.facets.facets.union_count`). `series_counts` gives the count for a single facet."""
         wanted = frozenset(facet_ids)
         rows = self._filtered(
             variables=[variable], bound=bound, first_year=first_year, last_year=last_year
@@ -1805,7 +1805,7 @@ class CoverageIndex:
         `last_year` and `first_series_end` `filter_candidates` states for the same rows with
         no window, read from the row columns in one grouped pass that builds no year counts.
         A bulk election ranks and continues a facet across up to 1.6M rows by these, the
-        values a mint reads (`materialise.facets.coverage_probe`)."""
+        values a mint reads (`dfo_data_tools.materialise.facets.facets.coverage_probe`)."""
         rows = self._member_rows(variables=variables, bound=bound)
         if rows.num_rows == 0:
             return {}
@@ -2018,7 +2018,7 @@ class CoverageIndex:
 
         An observation group has key `(variable, recipient, donor)`. Each group
         contributes one observation per year after facets sharing provenance, method
-        and unit are collapsed (`materialise.facet_collapse`). The wire format keeps
+        and unit are collapsed (`dfo_data_tools.materialise.frames.facet_collapse`). The wire format keeps
         `observations` and `series` separate as `"N observations across M series"`.
         `role_counts` omits roles absent from all active rows. `_held_cut` filters
         partial periods and projected facets unless enabled in `include`.
@@ -2233,7 +2233,7 @@ class CoverageIndex:
         variables contribute distinct groups. Return None if no group has a year up
         to `build_year`. A group without a row in the elected year serves nothing.
 
-        Datasets group mints and staleness checks (`materialise.generation.family_latest_year`),
+        Datasets group mints and staleness checks (`dfo_data_tools.materialise.run.generation.family_latest_year`),
         Search answers (`retrieval.coverage.plan_election`) and sources rows (`family_latest`)
         use this election.
         """
@@ -2640,7 +2640,7 @@ class CoverageIndex:
         An observation group has key `(variable, recipient, donor)`. It
         contributes one point per year in which a selected facet has data.
         Materialisation collapses facets sharing provenance, method and unit
-        to one row per date (`materialise.facet_collapse`), so the group mask
+        to one row per date (`dfo_data_tools.materialise.frames.facet_collapse`), so the group mask
         combines the facet masks with OR.
 
         For a `latest` read, `latest` maps variables to their elected years
@@ -2844,8 +2844,8 @@ class CoverageIndex:
 
     def variables_with_rows(self, *, variables: Sequence[str], bound: BoundRoles) -> frozenset[str]:
         """The `variables` with a coverage row under `bound` in any year. A mint's facet
-        probe (`materialise.facets.coverage_probe`) does not find any candidate for any other, so its
-        fetch never names them (`materialise.generation._plan_collection_chunks`)."""
+        probe (`dfo_data_tools.materialise.facets.facets.coverage_probe`) does not find any candidate for any other, so its
+        fetch never names them (`dfo_data_tools.materialise.run.generation._plan_collection_chunks`)."""
         rows = self._member_rows(variables=variables, bound=bound)
         return frozenset(cast("list[str]", pc.unique(rows[VARIABLE_COLUMN]).to_pylist()))
 
@@ -2869,8 +2869,8 @@ class CoverageIndex:
         `[first_year, last_year]` window.
 
         `requests` ignores the window, as the fetch does: the facet probe
-        (`materialise.facets.role_bearing_facets`) reads
-        coverage across all years, and `materialise.generation._generate_chunk`
+        (`dfo_data_tools.materialise.facets.facets.role_bearing_facets`) reads
+        coverage across all years, and `dfo_data_tools.materialise.run.generation._generate_chunk`
         names every `StatVar` of a chunk in which any member has a dispatch
         facet. So `variables` are grouped by their `RoleNames` in the order
         given, and each group with a coverage row under `bound` in any year

@@ -30,7 +30,7 @@ itself, since this door builds no `ShapeDraft` to hand that function.
   and its refusals (`population_empty`, `scope_too_broad`,
   `role_signature_incompatible`), which propagate uncaught from here.
   `options_population` reads its `graph` parameter as a
-  `materialise.graph.GraphReader` (`node_subjects`/`node_arcs_many`) -- NOT
+  `dfo_data_tools.materialise.reads.graph.GraphReader` (`node_subjects`/`node_arcs_many`) -- NOT
   Search's `EngineGraphClient`, which does not implement that
   Protocol (see `MemberArcReader`'s module docstring) -- so this module
   calls it with `materialise_graph`, the same materialise-package client
@@ -96,10 +96,10 @@ from dfo_data_tools.indexes.code_index.model.scope_conventions import RolePopula
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.views.flow_family import flow_family
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
+from dfo_data_tools.materialise.reads.graph import GraphReader
 from dfo_data_tools.platform.vocabulary.declared_roles import RoleAxis, roles_by_axis
 from dfo_data_tools.platform.wire.named import cut, named_capped
 from dfo_data_tools.platform.wire.problem import Alternative
-from materialise.graph import GraphReader
 from search.engine.clients.graph import EngineGraphClient
 from search.engine.errors import EngineInputError
 from search.engine.identity_edit import (

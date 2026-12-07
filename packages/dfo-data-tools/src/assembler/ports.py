@@ -15,8 +15,8 @@ from typing import Literal, NamedTuple, Protocol, get_args
 from assembler.catalogue import CatalogueRelease
 from description.facts import DescriptionRecord
 from description.vocabulary import SourceDocumentFacts, Vocabulary
+from dfo_data_tools.materialise.vocabulary.continued_series import ContinuedSeries
 from dfo_data_tools.platform.wire.caller import Caller
-from materialise.continued_series import ContinuedSeries
 
 __all__ = [
     "FRAME_UNAVAILABLE_OUTCOME",
@@ -121,7 +121,7 @@ class RollingAnchor:
 class Continuation:
     """How a frame's observation group continue past their last period with the same source's
     estimates: each entry names the continuing method and the method and source of the observation group
-    it continues (`materialise.continued_series.ContinuedSeries`). A row an entry admits
+    it continues (`dfo_data_tools.materialise.vocabulary.continued_series.ContinuedSeries`). A row an entry admits
     extends the observation group that has the same cells under the method it continues."""
 
     series: tuple[ContinuedSeries, ...]

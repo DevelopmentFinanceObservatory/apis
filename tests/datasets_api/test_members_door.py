@@ -13,7 +13,7 @@ import pytest
 
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import IndexStamp, StatVarRow
-from materialise.graph import Facet
+from dfo_data_tools.materialise.reads.graph import Facet
 from spec_registry.identity import recompute_identity
 
 from ._graph_doubles import FakeMintGraphReader

@@ -19,20 +19,7 @@ from typing import TYPE_CHECKING, Protocol
 from dfo_data_tools.datacommons.sdmx.client import EntityFilter
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
-from materialise.errors import DefaultFacetUndefinedError, FacetNotAvailableError
-from materialise.facets import (
-    FacetBinding,
-    FacetSelection,
-    MemberProbe,
-    UnitRequest,
-    nominal_currency,
-)
-from materialise.finish import (
-    currency_unmapped_omitted_warning,
-    deflator_missing_omitted_warning,
-)
-from materialise.graph import GraphReader
-from materialise.member_conversion import (
+from dfo_data_tools.materialise.conversion.member_conversion import (
     MemberConversionDecision,
     ServedBlock,
     conversion_graph_reader,
@@ -40,15 +27,31 @@ from materialise.member_conversion import (
     require_decision_coverage,
     served_block,
 )
-from materialise.pipeline import MaterialisationRequest, decide_group_unit
-from materialise.rate_tables import RateTableCache
-from materialise.recipes import (
+from dfo_data_tools.materialise.facets.facets import (
+    FacetBinding,
+    FacetSelection,
+    MemberProbe,
+    UnitRequest,
+    nominal_currency,
+)
+from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
+from dfo_data_tools.materialise.rates.recipes import (
     NonCurrencyUnitError,
     RateCoverageGapError,
     RecipeNotDeclaredError,
     currency_unmapped_error,
     deflator_missing_error,
     resolve_entity_currencies,
+)
+from dfo_data_tools.materialise.reads.graph import GraphReader
+from dfo_data_tools.materialise.run.finish import (
+    currency_unmapped_omitted_warning,
+    deflator_missing_omitted_warning,
+)
+from dfo_data_tools.materialise.run.pipeline import MaterialisationRequest, decide_group_unit
+from dfo_data_tools.materialise.vocabulary.errors import (
+    DefaultFacetUndefinedError,
+    FacetNotAvailableError,
 )
 from search.engine.clients.graph import Facet
 from search.engine.degraded_reads import note_lost_read, note_unsettled_scope
@@ -312,7 +315,7 @@ def decide_spec_unit(
 ) -> Mapping[str, tuple[Mapping[str, FacetSelection], ...]]:
     """Decide unit conversion for the members of one Spec under every bound-facet
     combination. As in a mint, run one shared election per combination across
-    every member (`materialise.pipeline.decide_group_unit`, the election
+    every member (`dfo_data_tools.materialise.run.pipeline.decide_group_unit`, the election
     `generation._plan_group_members` runs), then each served member's conversion under it.
 
     `datasets` has the elected dataset of each member of an index-resolved family. Each
@@ -338,7 +341,7 @@ def decide_spec_unit(
     out contains none of that combination's, and one no combination serves is absent, so
     `elected_unit_refs` admits none of its facets: the requested currency decides which
     members serve, native data first among the groups serving the most members
-    (`materialise.group_facets.elect_group`). Skip ``FacetNotAvailableError`` and
+    (`dfo_data_tools.materialise.facets.group_facets.elect_group`). Skip ``FacetNotAvailableError`` and
     ``DefaultFacetUndefinedError`` combinations, but try all combinations. Raise the first
     other error in encounter order, even after a prior success. If all combinations are
     skipped, re-raise the last skip. Empty ``members`` is a no-op.
@@ -678,7 +681,7 @@ class UnitCoverage:
         self, *, catalogue: ConversionCatalogue | None, spec_id: str | None = None
     ) -> Warning | None:
         """The `currency_unmapped_omitted` warning counting `omitted_entities`, the one a read
-        of the same rows includes (`materialise.finish.currency_unmapped_omitted_warning`),
+        of the same rows includes (`dfo_data_tools.materialise.run.finish.currency_unmapped_omitted_warning`),
         with the entities it includes as `params` (`_omitted_params`) named from `catalogue`,
         or None when no entity was omitted."""
         if not self.omitted_entities:
@@ -870,7 +873,7 @@ def unit_coverage(
     (`_served_keys`). Each `StatVar`'s facet keys are decided before any row is expanded, so
     a natively satisfied or ref-form unit expands none unless survival decides the
     outcome. Members whose conversion decisions are equal
-    (`materialise.member_conversion.coverage_decision`) read the same tables through the
+    (`dfo_data_tools.materialise.conversion.member_conversion.coverage_decision`) read the same tables through the
     same recipe, so their distinct terms are pooled and checked once through
     `require_decision_coverage`, the lookup a read's conversion runs, and a refusal is
     attributed to the group's first `StatVar`. A role-shaped target omits the rows of
@@ -893,7 +896,7 @@ def unit_coverage(
     A bulk plan and a pair plan under `latest` omit first, as a read does. The read
     leaves out the rows of every entity no currency names among the rows it fetched, and
     only then converts them and, under `latest`, takes each `StatVar`'s latest period
-    (`materialise.generation._servable_rows`), so an omitted group cannot set it. Their
+    (`dfo_data_tools.materialise.run.generation._servable_rows`), so an omitted group cannot set it. Their
     omissions are therefore found over the rows the read fetches (`_plan_omissions`), the
     plan drops them (`ReadPlan.omitting`, which moves a `latest` period to the newest one a
     remaining observation group or pair reaches), and the check runs over that plan (`_omit_then_check`),

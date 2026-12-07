@@ -17,8 +17,8 @@ from dfo_data_tools.indexes.binding.release import bound_release
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
-from materialise.facets import unit_currency_code
-from materialise.rate_tables import RateTableCache
+from dfo_data_tools.materialise.facets.facets import unit_currency_code
+from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from search.engine.bind import SlotBindingDraft
 from search.engine.region import resolve_spec_resubmit
 from search.engine.region.option_coverage import (
@@ -57,6 +57,13 @@ from search.models import (
     SpecDefinition,
     TimeWindow,
 )
+from tests.data_tools.materialise._rate_table_support import (
+    CONVERTIBLE_STAT_VAR_ARCS,
+    RateTableServer,
+    conversion_arcs,
+    recipe_table_bodies,
+)
+from tests.data_tools.materialise.conftest import FakeGraphReader
 from tests.engine._axis_doubles import axis_confirming_reader
 from tests.engine._base_identity import (
     destination_entity,
@@ -84,13 +91,6 @@ from tests.engine.test_resubmit_alternative_measure_round_trip import _arcs_for_
 from tests.fixtures import FakeGraph, _load_json
 from tests.fixtures.provenance import index_provenance
 from tests.graph_release.support import origin_release
-from tests.materialise._rate_table_support import (
-    CONVERTIBLE_STAT_VAR_ARCS,
-    RateTableServer,
-    conversion_arcs,
-    recipe_table_bodies,
-)
-from tests.materialise.conftest import FakeGraphReader
 
 _DEU = "country/DEU"
 _FRA = "country/FRA"
@@ -1186,7 +1186,7 @@ _TWO_DONORS_DIFFERENT_LAST_YEARS = [
                     (_PROJECT_EDUCATION, "crs_more", _DEU, _GTM, [2020]),
                 ],
                 # Two annual facets of one import (an unstated coverage facet is a cadence
-                # of its own, `materialise.facets.cadences_by_member`).
+                # of its own, `dfo_data_tools.materialise.facets.facets.cadences_by_member`).
                 "facet_metadata": {
                     "crs": FacetMetadata(provenance_id=_CRS_PROVENANCE, observation_period="P1Y"),
                     "crs_more": FacetMetadata(

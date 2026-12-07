@@ -43,8 +43,8 @@ from search.models import ResubmitIdentityPayload
 if TYPE_CHECKING:
     # These imports stay type-only to avoid the options/population/validation cycle.
     from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
-    from materialise.graph import GraphReader
-    from materialise.rate_tables import RateTableCache
+    from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
+    from dfo_data_tools.materialise.reads.graph import GraphReader
     from search.engine.options.population_memo import OptionsPopulationMemo
     from search.engine.region.place_options import PlaceOptionsPool
     from search.models import BaseIdentity

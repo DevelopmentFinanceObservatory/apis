@@ -69,8 +69,8 @@ from dfo_analysis_engine.frame_ref import FrameRef
 from dfo_analysis_engine.op_spec import ParameterInvalid
 from dfo_analysis_engine.recipe import derived_nodes, pair
 from dfo_analysis_engine.refusal import AnalysisRefused, RefusalCode
-from materialise.errors import OverCeilingError
-from materialise.frame_build import build_frame
+from dfo_data_tools.materialise.frames.frame_build import build_frame
+from dfo_data_tools.materialise.vocabulary.errors import OverCeilingError
 
 from ._analysis_doubles import (
     AID,

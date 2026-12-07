@@ -36,9 +36,9 @@ from pydantic import BaseModel
 
 from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
 from search.engine.region.related_read import RELATED_THREAD_PREFIX
+from tests.data_tools.materialise.conftest import FakeGraphReader
 from tests.engine._fake_sdmx import FakeSdmxClient
 from tests.fixtures import FakeGraph
-from tests.materialise.conftest import FakeGraphReader
 
 _RECORD_ENV = "SEARCH_RECORD_REQUESTS"
 _REQUESTS_DIR = Path(__file__).parent.parent / "fixtures" / "requests"

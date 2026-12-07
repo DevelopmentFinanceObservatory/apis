@@ -4,7 +4,7 @@ on:
   pull_request:
     branches: [dev, main]
     paths:
-      - "packages/dfo-data-tools/src/materialise/**"
+      - "packages/dfo-data-tools/src/dfo_data_tools/materialise/**"
       - "scripts/bundle_round_trip.R"
       - "scripts/generate_sample_bundle.py"
       - ".github/workflows/bundle-round-trip.yml"

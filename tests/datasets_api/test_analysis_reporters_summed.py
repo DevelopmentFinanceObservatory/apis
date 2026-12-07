@@ -5,7 +5,7 @@ warning row stored beside its recipe, on the derived manifest of its frame, and 
 reading that frame as a root.
 
 The roots are rows of `dataset/Ledger`, whose series `provenance/LedgerNorth` and
-`provenance/LedgerSouth` file (`tests.materialise._ledger`).
+`provenance/LedgerSouth` file (`tests.data_tools.materialise._ledger`).
 """
 
 from __future__ import annotations
@@ -59,8 +59,8 @@ from datasets_api.warnings import reporters_combined_message, reporters_summed_m
 from description.facts import CaveatFact
 from dfo_analysis_engine.engine.columnar import REPORTER_SEPARATOR
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from tests.data_tools.materialise._ledger import LEDGER, NORTH, PLAIN, SOUTH, ledger_index
 from tests.description._kit import validate_description
-from tests.materialise._ledger import LEDGER, NORTH, PLAIN, SOUTH, ledger_index
 
 from ._analysis_doubles import (
     AID,

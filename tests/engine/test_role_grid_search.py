@@ -134,7 +134,7 @@ from tests.fixtures import FakeGraph, make_resolver
 from tests.graph_release.support import serving_index
 
 if TYPE_CHECKING:
-    from materialise.graph import GraphReader
+    from dfo_data_tools.materialise.reads.graph import GraphReader
     from search.engine.clients.graph import EngineGraphClient
 
 _SAMPLED_SLOTS = 2

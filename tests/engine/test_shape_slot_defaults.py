@@ -7,7 +7,7 @@ import asyncio
 import logging
 
 from dfo_data_tools.indexes.code_index.model.shared import get_index
-from materialise.graph import GraphReader
+from dfo_data_tools.materialise.reads.graph import GraphReader
 from search.engine.bind import (
     DraftBindingEvidence,
     DraftBindingKind,

@@ -29,9 +29,9 @@ from dfo_data_tools.indexes.origin_catalogue.serving.graph import (
     UN_BASE_URL,
 )
 from dfo_data_tools.indexes.series_coverage.shared import get_coverage_service
+from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from dfo_data_tools.platform.generation.fake import FakeGeneration
 from graph_release.service import get_release_service
-from materialise.rate_tables import RateTableCache
 from tests.data_tools.indexes.code_index.conftest import FIXTURE_PATH
 from tests.data_tools.indexes.code_index.support import load_index
 from tests.graph_release.support import serving_index

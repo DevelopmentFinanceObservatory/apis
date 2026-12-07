@@ -35,7 +35,7 @@
     "graph_release": {
       "level": "INFO"
     },
-    "materialise.facet_collapse": {
+    "dfo_data_tools.materialise.frames.facet_collapse": {
       "level": "INFO"
     },
     "dfo_data_tools.indexes.origin_catalogue": {

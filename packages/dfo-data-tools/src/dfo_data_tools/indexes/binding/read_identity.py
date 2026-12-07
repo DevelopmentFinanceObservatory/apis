@@ -27,7 +27,7 @@ if TYPE_CHECKING:
 
 class StampedReader(Protocol):
     """A reader that names its backends and the generation stamp its reads belong to, as
-    `materialise.graph.GraphReader` does."""
+    `dfo_data_tools.materialise.reads.graph.GraphReader` does."""
 
     def source_key(self) -> str: ...
 

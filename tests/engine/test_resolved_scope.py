@@ -22,6 +22,10 @@ from search.models import (
     IdentityBindingValue,
     ResubmitIdentityPayload,
 )
+from tests.data_tools.materialise._rate_table_support import (
+    CONVERTIBLE_STAT_VAR_ARCS,
+    conversion_arcs,
+)
 from tests.engine._base_identity import make_identity
 from tests.engine._binders import elected_reply
 from tests.engine._builders import shape_five_tuple
@@ -30,7 +34,6 @@ from tests.engine._fake_sdmx import FakeSdmxClient
 from tests.engine._harness import materialise_double_from_obs, walk_options
 from tests.engine._quantity import NO_QUANTITY, NO_RATING
 from tests.fixtures import FakeGraph, make_resolver
-from tests.materialise._rate_table_support import CONVERTIBLE_STAT_VAR_ARCS, conversion_arcs
 
 _SV = "TEST/ResolvedScope_Population"
 _DETECT_QUERY = "test resolved scope population"

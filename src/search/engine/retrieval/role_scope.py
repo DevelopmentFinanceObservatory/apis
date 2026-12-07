@@ -22,10 +22,10 @@ from typing import TYPE_CHECKING
 
 from dfo_data_tools.indexes.code_index.model.shared import dataset_of
 from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY
+from dfo_data_tools.materialise.facets.facets import MemberProbe, coverage_probe
+from dfo_data_tools.materialise.vocabulary.errors import DatasetDisagreementError
 from dfo_data_tools.platform.vocabulary.declared_roles import RoleAxis, axis_for_role
 from dfo_data_tools.platform.vocabulary.roles import GENERIC_ROLE_WORDING
-from materialise.errors import DatasetDisagreementError
-from materialise.facets import MemberProbe, coverage_probe
 from search.engine.clients.graph import Facet
 from search.engine.clients.sdmx import RoleFacetCandidate, RoleFacetIndex
 from search.engine.retrieval.coverage import (
@@ -435,7 +435,7 @@ def lifetime_role_facets(
     coverage_index: CoverageIndex, *, variables: Sequence[str], bound: BoundRoles
 ) -> dict[str, list[Facet]]:
     """Every facet each of `variables` has at the `bound` roles over every year, as a
-    mint's coverage probe reads them (`materialise.facets.coverage_probe`): no window
+    mint's coverage probe reads them (`dfo_data_tools.materialise.facets.facets.coverage_probe`): no window
     narrows them. A variable with no facets is absent."""
     facet_metadata = coverage_index.facet_metadata
     return {
@@ -497,7 +497,7 @@ def facet_from_coverage(facet: FacetCoverage, meta: FacetMetadata | None) -> Fac
 
     ``obs_count`` is the candidate's observations and ``dates`` its years with data, one
     entry per year whatever the year's count, as a mint's coverage probe includes them
-    (`materialise.facets.coverage_probe`). A candidate summed across every role tuple of a
+    (`dfo_data_tools.materialise.facets.facets.coverage_probe`). A candidate summed across every role tuple of a
     family therefore has at most one date per horizon year. An election ranks it by
     ``obs_count`` and a window check reads the years. Facet metadata, the observation period
     included, is copied from the release's coverage view when present. The years are coverage's,
@@ -594,7 +594,7 @@ def member_probes(
     coverage_index: CoverageIndex, *, variables: Sequence[str], bound: BoundRoles
 ) -> dict[str, MemberProbe]:
     """Each variable's election input for a per-pair plan: the coverage probe a mint of the
-    answer reads under the same bound roles (`materialise.facets.coverage_probe`), its
+    answer reads under the same bound roles (`dfo_data_tools.materialise.facets.facets.coverage_probe`), its
     candidates across every role tuple and year and each facet's observation-group count."""
     return {
         variable: coverage_probe(stat_var=variable, bound=bound, coverage=coverage_index)

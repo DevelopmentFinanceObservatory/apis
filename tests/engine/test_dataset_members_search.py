@@ -37,8 +37,8 @@ from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import (
 )
 from dfo_data_tools.indexes.origin_catalogue.tables.origins import BASE, DFO
 from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
-from materialise.errors import DatasetDisagreementError
-from materialise.facets import ElectedDataset
+from dfo_data_tools.materialise.facets.facets import ElectedDataset
+from dfo_data_tools.materialise.vocabulary.errors import DatasetDisagreementError
 from search.engine import spec_build
 from search.engine.clients.graph import Facet
 from search.engine.errors import EngineInputError

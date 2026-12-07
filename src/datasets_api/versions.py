@@ -25,9 +25,9 @@ from artifact_store.inventory import InventoryEntry
 from dataset_store.snapshot import StoredVersion, VersionFacts, VersionState
 from description.facts import Basis, DescriptionRecord
 from description.stored import FieldPath
+from dfo_data_tools.materialise.reads.enrichment import PARTY_FIELDS, is_party_role
+from dfo_data_tools.materialise.vocabulary.trace import RecordedFamily, StatedFamily
 from dfo_data_tools.platform.vocabulary import roles
-from materialise.enrichment import PARTY_FIELDS, is_party_role
-from materialise.trace import RecordedFamily, StatedFamily
 from spec_registry.reader import StoredDefinition
 
 logger = logging.getLogger(__name__)
@@ -694,7 +694,7 @@ class VersionLister(Protocol):
         """Return the `{axis, precondition}` of the `rollup_not_summable` a read of the version
         with the mint options whose RFC 8785 JSON hashes to `options_sha256` met under
         `rendered_under` (`rendering_stamp`), the fold `fold_version`
-        (`materialise.reshape.SUM_FOLD_VERSION`) and the measurement-method classification
+        (`dfo_data_tools.materialise.output.reshape.SUM_FOLD_VERSION`) and the measurement-method classification
         `method_status` (`dfo_data_tools.indexes.source_facts.method_status.method_status_classes_digest`), or `None`
         when none is recorded."""
         ...
@@ -730,7 +730,7 @@ class VersionLister(Protocol):
 class MaterialisationRecord:
     """One materialisation run, stored as a `datasets.materialisation` row.
 
-    `dependencies` is the run's fingerprint (`materialise.dependencies.Dependencies.as_json`).
+    `dependencies` is the run's fingerprint (`dfo_data_tools.materialise.run.dependencies.Dependencies.as_json`).
     `selection` has the run's `trace.facets` under `facets`, and `conversion` its
     `trace.conversion` entries under `entries`, which name
     the rate and deflator table row digests, or `None` for an unconverted run.

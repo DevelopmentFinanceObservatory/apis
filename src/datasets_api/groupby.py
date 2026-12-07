@@ -42,11 +42,11 @@ from dfo_data_tools.indexes.code_index.model.types import (
     summable_axes,
 )
 from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY
+from dfo_data_tools.materialise.frames.columnar import grouped_in_row_order
+from dfo_data_tools.materialise.output.profile import OutputProfile
+from dfo_data_tools.materialise.output.reshape import RollupNotSummableError, Table, TableLike
 from dfo_data_tools.platform.vocabulary.columns import PROVENANCE_COLUMN
 from dfo_data_tools.platform.vocabulary.declared_roles import KNOWN_ROLE_NAMES
-from materialise.columnar import grouped_in_row_order
-from materialise.profile import OutputProfile
-from materialise.reshape import RollupNotSummableError, Table, TableLike
 
 if TYPE_CHECKING:
     from datasets_api.mint_models import GroupbyOptions
@@ -60,7 +60,7 @@ _STAT_VAR_REF_PREFIX = "dcid:"
 that module's docstring for why the prefix has to be stripped before a
 table ref matches `index.statvars`."""
 
-# Mirrors the fixed frame columns in `materialise.reshape`. Keep them local
+# Mirrors the fixed frame columns in `dfo_data_tools.materialise.output.reshape`. Keep them local
 # to avoid importing the grammar package. `value` stays valid in `by` as the
 # summed column, which appears on every frame.
 _ALWAYS_PRESENT_COLUMNS: frozenset[str] = frozenset(
@@ -1571,7 +1571,7 @@ def refuse_provenance_disagreement(*, provenance_refs: Sequence[str]) -> None:
     `provenance_disagreement`) when the frame spans multiple datasets.
 
     `provenance_refs` are dataset ids. The rows of a declared dataset's member provenances
-    include the dataset's id (`materialise.columnar.dataset_cells`), so the members of one
+    include the dataset's id (`dfo_data_tools.materialise.frames.columnar.dataset_cells`), so the members of one
     dataset agree. Each dataset declares whether absent observations count as zero or stay
     unknown. Mixed datasets can disagree, so refuse before selecting a rule. A materialised
     group includes one dataset, so this guards other callers.

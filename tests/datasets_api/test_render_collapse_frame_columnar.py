@@ -1,5 +1,5 @@
 """A streamed groupby collapse builds its grammar frame from the fold's Arrow table
-(`render.collapse_frame`) and hashes it per column (`materialise.content_version.
+(`render.collapse_frame`) and hashes it per column (`dfo_data_tools.materialise.frames.content_version.
 stream_frame_sha256`). Each render here checks, at every collapse, that the Arrow build equals
 the row build (`Frame.build`) it replaced, cell for cell and byte for byte, on the fold output
 and on its empty slice, and that the hash is the grammar's `frame_sha256`. The pinned digests
@@ -28,10 +28,10 @@ from dfo_data_tools.indexes.code_index.model.types import (
     RoleAxis,
     StatVarRow,
 )
-from materialise.content_version import mint_version, stream_frame_sha256
-from materialise.enrichment import EnrichmentLookup
-from materialise.formats import canonical_frame_rows
-from materialise.groupby_codes import GroupedTable, rows_table
+from dfo_data_tools.materialise.frames.content_version import mint_version, stream_frame_sha256
+from dfo_data_tools.materialise.output.formats import canonical_frame_rows
+from dfo_data_tools.materialise.output.groupby_codes import GroupedTable, rows_table
+from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
 
 from ._artifact_doubles import FakeArtifactStore
 from ._graph_doubles import FakeMintGraphReader

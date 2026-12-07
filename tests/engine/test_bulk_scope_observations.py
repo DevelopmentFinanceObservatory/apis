@@ -16,8 +16,8 @@ import search.engine.region.observations.fetch as region_fetch
 from dfo_data_tools.datacommons.graph.errors import GraphReadError
 from dfo_data_tools.datacommons.sdmx.errors import SdmxCapExceededError
 from dfo_data_tools.datacommons.sdmx.results import SdmxObservation
-from materialise.facets import FacetSelection, UnitRequest
-from materialise.rate_tables import RateTableCache
+from dfo_data_tools.materialise.facets.facets import FacetSelection, UnitRequest
+from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from search.engine.clients.graph import Facet
 from search.engine.clients.sdmx import LiveSdmxClient
 from search.engine.config import settings
@@ -44,6 +44,13 @@ from search.observations import (
     OBSERVATIONS_WINDOWED_SCOPE_UNSUPPORTED,
     observation_settings,
 )
+from tests.data_tools.materialise._rate_table_support import (
+    CONVERTIBLE_STAT_VAR_ARCS,
+    RateTableServer,
+    conversion_arcs,
+    recipe_table_bodies,
+)
+from tests.data_tools.materialise.conftest import FakeGraphReader
 from tests.engine._binders import elected_reply
 from tests.engine._fake_coverage import empty_coverage_snapshot
 from tests.engine._fake_sdmx import FakeSdmxClient
@@ -58,13 +65,6 @@ from tests.engine._harness import (
 )
 from tests.engine._quantity import NO_QUANTITY, NO_RATING
 from tests.fixtures import FakeGraph, make_resolver
-from tests.materialise._rate_table_support import (
-    CONVERTIBLE_STAT_VAR_ARCS,
-    RateTableServer,
-    conversion_arcs,
-    recipe_table_bodies,
-)
-from tests.materialise.conftest import FakeGraphReader
 
 _SV = "TEST/BulkObs_Population"
 _COUNTRIES = [f"country/BLK{i}" for i in range(1, 6)]  # 5-country default scope

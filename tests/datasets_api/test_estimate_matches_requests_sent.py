@@ -16,20 +16,20 @@ from datasets_api.admission import sync_estimate
 from datasets_api.config import DatasetsBuildSettings
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
-from materialise.facets import CoverageAdmission, FacetBinding
-from materialise.generation import (
+from dfo_data_tools.materialise.facets.facets import CoverageAdmission, FacetBinding
+from dfo_data_tools.materialise.run.generation import (
     _MemberFetchPlan,
     _order_group_by_dcid,
     dispatch_lanes,
     stat_var_chunk_positions,
 )
-from materialise.pipeline import (
+from dfo_data_tools.materialise.run.pipeline import (
     MaterialisationRequest,
     materialise_group,
 )
-from materialise.window import RequestedWindow
+from dfo_data_tools.materialise.vocabulary.window import RequestedWindow
+from tests.data_tools.materialise.conftest import FakeGraphReader
 from tests.engine._fake_coverage import build_coverage_index
-from tests.materialise.conftest import FakeGraphReader
 
 from .test_serve_bounds import (
     _BASE_URL,

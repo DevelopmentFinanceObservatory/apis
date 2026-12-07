@@ -25,7 +25,7 @@ from assembler.limits import FACT_SUMMARY_SERIES_CAP, FACT_SUMMARY_TOKEN_CAP
 from assembler.order import order_period, units_differ
 from assembler.rolling import PeriodFields, period_fields
 from assembler.select import has_arrayed_dimension
-from materialise.unit_cells import units_by_identity
+from dfo_data_tools.materialise.output.unit_cells import units_by_identity
 
 logger = logging.getLogger(__name__)
 

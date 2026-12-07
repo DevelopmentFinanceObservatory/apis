@@ -43,8 +43,12 @@ from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
 from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
 from dfo_data_tools.indexes.statvar_members.digest import MemberFamily
-from materialise.reshape import RollupNotSummableError, Table
-from materialise.trace import RecordedFamily, StatedFamily, recorded_family_json
+from dfo_data_tools.materialise.output.reshape import RollupNotSummableError, Table
+from dfo_data_tools.materialise.vocabulary.trace import (
+    RecordedFamily,
+    StatedFamily,
+    recorded_family_json,
+)
 from spec_registry import recompute_identity
 from spec_registry.reader import StoredDefinition
 from tests.data_tools.indexes.code_index.aid_identity import (
@@ -60,8 +64,8 @@ from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
     documenting,
     fake_catalogue_service,
 )
+from tests.data_tools.materialise.run import test_composite as composite_test
 from tests.engine._fake_coverage import FakeCoverageService, build_coverage_index
-from tests.materialise import test_composite as composite_test
 
 from ._artifact_doubles import FakeArtifactStore
 from ._deps_doubles import settings_with

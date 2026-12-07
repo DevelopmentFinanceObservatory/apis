@@ -23,8 +23,8 @@ from dfo_data_tools.indexes.code_index.views.labels import (
 )
 from dfo_data_tools.indexes.origin_catalogue.tables.origins import ORIGINS
 from dfo_data_tools.indexes.unit_words.price_basis import price_basis_option_label
+from dfo_data_tools.materialise.reads.enrichment import party_split
 from dfo_data_tools.platform.vocabulary.roles import role_key_axis
-from materialise.enrichment import party_split
 from search.engine import multilaterals
 from search.engine.bind import SlotBindingDraft, slot_label
 from search.engine.config import settings

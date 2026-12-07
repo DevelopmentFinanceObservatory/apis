@@ -78,6 +78,16 @@ from dfo_data_tools.indexes.skills_index.shared import (
     acquire_shared_index,
     release_shared_index,
 )
+from dfo_data_tools.materialise.facets.facets import VariableBreadthReader, bound_variable_breadth
+from dfo_data_tools.materialise.facets.shared_profiles import (
+    ProfileSource,
+    acquire_shared_profiles,
+    release_shared_profiles,
+)
+from dfo_data_tools.materialise.rates.rate_tables import RateTableCache, RateTableInvalidError
+from dfo_data_tools.materialise.reads import place_scope
+from dfo_data_tools.materialise.reads.graph import GraphReader
+from dfo_data_tools.materialise.vocabulary.errors import UpstreamVersionChangedError
 from dfo_data_tools.platform.generation.protocol import GenerationProvider
 from dfo_data_tools.platform.generation.shared import acquire_shared as acquire_shared_generation
 from dfo_data_tools.platform.generation.shared import release_shared as release_shared_generation
@@ -100,16 +110,6 @@ from graph_release.service import (
     ReleaseService,
     get_release_service,
     release_release_service,
-)
-from materialise import place_scope
-from materialise.errors import UpstreamVersionChangedError
-from materialise.facets import VariableBreadthReader, bound_variable_breadth
-from materialise.graph import GraphReader
-from materialise.rate_tables import RateTableCache, RateTableInvalidError
-from materialise.shared_profiles import (
-    ProfileSource,
-    acquire_shared_profiles,
-    release_shared_profiles,
 )
 from search.catalogue.response import (
     CatalogueResponse,
@@ -1193,7 +1193,7 @@ async def _open_search_deps(
 def _note_breadth_fallback() -> None:
     """Note a tie the whole-variable breadth would have decided, left to the unit's name
     because the breadth was not read, so the resolution's region is marked degraded and its
-    answer is not cached (`materialise.facets.bound_variable_breadth`'s `on_fallback`)."""
+    answer is not cached (`dfo_data_tools.materialise.facets.facets.bound_variable_breadth`'s `on_fallback`)."""
     note_degraded_read("whole-variable breadth")
 
 

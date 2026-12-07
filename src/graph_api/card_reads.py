@@ -10,7 +10,7 @@ availability is `availability.NOT_SERVED`.
 Two caches on `GraphDeps.card_reads` supply the rest, each keyed by graph generation, with one
 read in flight per key, and each running its reads on the DCP-read executor:
 
-- each place's national currency (`materialise.national_currency.read_national_currencies`),
+- each place's national currency (`dfo_data_tools.materialise.facets.national_currency.read_national_currencies`),
   read once per generation.
 - each unit's, method's and place's `name` and `typeOf`, cached per dcid and shared by every
   variable, and per bound release's content key too, as the release answers a DFO variable's
@@ -59,6 +59,10 @@ from dfo_data_tools.indexes.binding.release import served_content_key
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.entity_resolution.pack.membership import MembershipPolicy
 from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import Catalogue
+from dfo_data_tools.materialise.facets.facet_profile import FacetProfile, ProfileOutcome
+from dfo_data_tools.materialise.facets.national_currency import read_national_currencies
+from dfo_data_tools.materialise.reads.graph import GraphReadError
+from dfo_data_tools.materialise.vocabulary.errors import UpstreamResponseError
 from dfo_data_tools.platform.generation.protocol import GenerationProvider
 from dfo_data_tools.platform.runtime.executor import submit_with_context
 from dfo_data_tools.platform.single_flight_cache import SingleFlightCache
@@ -77,10 +81,6 @@ from graph_api.availability import (
 from graph_api.deps import DcpExecutorSaturated, DcpExecutorShutDown
 from graph_api.kinds import Kind, classify
 from graph_api.reader import GraphNodeReader
-from materialise.errors import UpstreamResponseError
-from materialise.facet_profile import FacetProfile, ProfileOutcome
-from materialise.graph import GraphReadError
-from materialise.national_currency import read_national_currencies
 
 if TYPE_CHECKING:
     from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot

@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import pytest
 
-from materialise.recipe_bodies import RECIPE_BODIES
+from dfo_data_tools.materialise.rates.recipe_bodies import RECIPE_BODIES
 from search.engine.errors import GraphInfraError
 from search.engine.unit.base_year import (
     BASE_YEAR_PROPERTY,

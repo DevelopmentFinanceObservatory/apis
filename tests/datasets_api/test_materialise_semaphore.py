@@ -49,11 +49,11 @@ from dfo_data_tools.indexes.series_coverage.schema import (
     FacetMetadata,
     RoleNames,
 )
+from dfo_data_tools.materialise.reads.graph import Facet
+from dfo_data_tools.materialise.vocabulary.trace import RecordedFamily
 from dfo_data_tools.platform.web.app import create_app
 from graph_release.service import Release, ReleaseService, ReleaseViews
 from graph_release.views import ViewBuild
-from materialise.graph import Facet
-from materialise.trace import RecordedFamily
 from spec_registry import LiveSpecRegistry
 from spec_registry.reader import LiveSpecReader
 from tests.engine._fake_coverage import FakeCoverageService, build_coverage_index

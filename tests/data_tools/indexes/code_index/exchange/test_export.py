@@ -103,13 +103,13 @@ from dfo_data_tools.indexes.code_index.model.types import (
     WholeMarker,
     WholeTotalSet,
 )
-from dfo_data_tools.platform.vocabulary.roles import RoleAxis
-from materialise.graph import (
+from dfo_data_tools.materialise.reads.graph import (
     UNRESOLVED_NODE,
     GraphNotAdvancingError,
     GraphReadError,
     SubjectPage,
 )
+from dfo_data_tools.platform.vocabulary.roles import RoleAxis
 from tests.data_tools.indexes.code_index.support import (
     INDEX_FIXTURE,
     load_index,

@@ -29,8 +29,8 @@ from datasets_api.operations.lease import LEASE_SECONDS
 from datasets_api.operations.task_client import DISPATCH_DEADLINE_SECONDS, FakeTaskClient
 from dfo_data_tools.indexes.series_coverage.index import Estimate
 from dfo_data_tools.indexes.statvar_members.digest import MemberFamily
+from dfo_data_tools.materialise.vocabulary.trace import UNKNOWN_FAMILY, RecordedFamily, StatedFamily
 from dfo_data_tools.platform.wire.problem import Alternative, ProblemIssue, ProblemSpec
-from materialise.trace import UNKNOWN_FAMILY, RecordedFamily, StatedFamily
 
 from ._operation_store import FakeOperationDatasetStore, _to_sqlite_paramstyle
 from ._version_record_store import TEST_BASIS

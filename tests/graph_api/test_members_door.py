@@ -46,6 +46,7 @@ from dfo_data_tools.indexes.origin_catalogue.tables.origins import (
     DFO,
 )
 from dfo_data_tools.indexes.series_coverage.shared import get_coverage_service
+from dfo_data_tools.materialise.reads.graph import GraphReadError
 from dfo_data_tools.platform.generation.provider import UNKNOWN_GENERATION
 from dfo_data_tools.platform.web.app import Surface, create_app
 from dfo_data_tools.platform.web.doors import combine_classifiers, flatten
@@ -58,13 +59,20 @@ from graph_api.doors.node import NODE_MEMBERSHIP_SLOT, build_node_door
 from graph_api.doors.schema import new_schema_cache
 from graph_api.doors.sources import new_provenance_doc_cache
 from graph_api.version import GRAPH_CAPABILITY_VERSION
-from materialise.graph import GraphReadError
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
     FakeCatalogue,
     restrictive_catalogue,
 )
+from tests.data_tools.materialise._ledger import (
+    LEDGER,
+    MEMBERS,
+    NORTH,
+    SOLO,
+    SOLO_MEMBER,
+    SOUTH,
+    ledger_index,
+)
 from tests.datasets_api._release_doubles import bound_index
-from tests.materialise._ledger import LEDGER, MEMBERS, NORTH, SOLO, SOLO_MEMBER, SOUTH, ledger_index
 
 from .conftest import FakeGraphNodeReader, make_client, make_resolver
 
@@ -761,7 +769,7 @@ _LEDGER_SOURCE = SourceRef(ref="dc/s/LedgerPublisher", label="Ledger publisher")
 
 
 def _ledger_index() -> CodeIndex:
-    """The Ledger index (`tests.materialise._ledger`) with variables under each dataset."""
+    """The Ledger index (`tests.data_tools.materialise._ledger`) with variables under each dataset."""
     index = ledger_index()
     base = get_index().statvars[0]
     return CodeIndex(

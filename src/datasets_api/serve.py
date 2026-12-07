@@ -181,9 +181,34 @@ from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import CompositeDeclaration, PartyRow
 from dfo_data_tools.indexes.code_index.views.members import absent_reads_zero_in
 from dfo_data_tools.indexes.series_coverage.index import CoverageIndex, Estimate
-from materialise.ceiling import check_ceiling
-from materialise.codes import MaterialisationWarning
-from materialise.composite import (
+from dfo_data_tools.materialise.conversion.series_conversion import SeriesConversion, SeriesKey
+from dfo_data_tools.materialise.facets.facets import (
+    CollectionFacetProbe,
+)
+from dfo_data_tools.materialise.facets.held_runs import HeldRun
+from dfo_data_tools.materialise.frames.reported_share import YearTotals
+from dfo_data_tools.materialise.frames.statistics import (
+    SeriesFigures,
+    SeriesStatisticsFile,
+    SeriesStatisticsSink,
+    compute_series_statistics_table,
+)
+from dfo_data_tools.materialise.output.formats import Frame
+from dfo_data_tools.materialise.output.profile import (
+    MeasuredProfile,
+    OutputProfile,
+    measure_output_profile_from_chunks,
+)
+from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
+from dfo_data_tools.materialise.reads.enrichment import (
+    EnrichmentLookup,
+)
+from dfo_data_tools.materialise.reads.graph import GraphReader
+from dfo_data_tools.materialise.reads.provenance_doc import (
+    SourceCitation,
+    read_source_citations,
+)
+from dfo_data_tools.materialise.run.composite import (
     ComponentResult,
     ComponentYears,
     compose_components,
@@ -191,50 +216,25 @@ from materialise.composite import (
     rows_in_years,
     stacked_years,
 )
-from materialise.continued_series import ContinuedSeries
-from materialise.dependencies import Dependencies
-from materialise.enrichment import (
-    EnrichmentLookup,
-)
-from materialise.errors import (
-    DefaultFacetUndefinedError,
-    DestinationUnclassifiedError,
-    MaterialisationUsageError,
-)
-from materialise.facets import (
-    CollectionFacetProbe,
-)
-from materialise.formats import Frame
-from materialise.graph import GraphReader
-from materialise.held_runs import HeldRun
-from materialise.pipeline import (
+from dfo_data_tools.materialise.run.dependencies import Dependencies
+from dfo_data_tools.materialise.run.pipeline import (
     MaterialisationRequest,
     MaterialisationResult,
     materialise_group,
 )
-from materialise.profile import (
-    MeasuredProfile,
-    OutputProfile,
-    measure_output_profile_from_chunks,
+from dfo_data_tools.materialise.vocabulary.ceiling import check_ceiling
+from dfo_data_tools.materialise.vocabulary.codes import MaterialisationWarning
+from dfo_data_tools.materialise.vocabulary.continued_series import ContinuedSeries
+from dfo_data_tools.materialise.vocabulary.errors import (
+    DefaultFacetUndefinedError,
+    DestinationUnclassifiedError,
+    MaterialisationUsageError,
 )
-from materialise.progress import (
+from dfo_data_tools.materialise.vocabulary.progress import (
     RowProgress,
 )
-from materialise.provenance_doc import (
-    SourceCitation,
-    read_source_citations,
-)
-from materialise.rate_tables import RateTableCache
-from materialise.reported_share import YearTotals
-from materialise.series_conversion import SeriesConversion, SeriesKey
-from materialise.statistics import (
-    SeriesFigures,
-    SeriesStatisticsFile,
-    SeriesStatisticsSink,
-    compute_series_statistics_table,
-)
-from materialise.trace import ManifestTrace, StatedFamily
-from materialise.window import Coverage, LatestYear, ReadSeries
+from dfo_data_tools.materialise.vocabulary.trace import ManifestTrace, StatedFamily
+from dfo_data_tools.materialise.vocabulary.window import Coverage, LatestYear, ReadSeries
 from spec_registry.reader import StoredDefinition
 
 if TYPE_CHECKING:
@@ -854,13 +854,13 @@ def _materialise_components(
     """A composite's result and its component runs: each component's requests materialised
     under the component identity's pinned provenances (`adapter.pinned_provenance_scope`), in
     declaration order, sharing `ceiling`, then composed into one frame
-    (`materialise.composite.compose_components`), whose rows, zero rows included, must fit
-    `ceiling` (`materialise.ceiling.check_ceiling`). Each run gets the rows the runs before
+    (`dfo_data_tools.materialise.run.composite.compose_components`), whose rows, zero rows included, must fit
+    `ceiling` (`dfo_data_tools.materialise.vocabulary.ceiling.check_ceiling`). Each run gets the rows the runs before
     it may keep: a stacked composite keeps rows only in years every component's table covers
-    in `coverage_index` (`materialise.composite.read_table_years`), each read before any run
+    in `coverage_index` (`dfo_data_tools.materialise.run.composite.read_table_years`), each read before any run
     under its pinned provenances, as its rows are, so a run is charged its rows in those
     years. The composite's years are then settled from the rows the runs read
-    (`materialise.composite.stacked_years`), and the composed frame's rows checked against
+    (`dfo_data_tools.materialise.run.composite.stacked_years`), and the composed frame's rows checked against
     `ceiling`. Composing reads no graph: its output profile is measured, and the describe stage
     reads its labels (`_labelled`). A run's origin findings are read only for a version not on
     record (`_component_findings`). A component no request names, a spliced one whose periods the window does not reach, is

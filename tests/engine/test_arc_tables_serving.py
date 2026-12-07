@@ -43,8 +43,8 @@ from dfo_data_tools.indexes.origin_catalogue.tables.un_mirror import (
     UnVariable,
 )
 from dfo_data_tools.indexes.statvar_members.enumerate import MultiValuedConstraint
+from dfo_data_tools.materialise.reads.place_scope import DefaultPlaceScope, DefaultPresence
 from graph_release.service import Release, ReleaseService
-from materialise.place_scope import DefaultPlaceScope, DefaultPresence
 from scripts.stage_origin_catalogue_fixture import stage_fixture
 from search.engine.bind import PopulationKind, SlotBindingDraft, population_kind
 from search.engine.clients.graph import EngineGraphClient

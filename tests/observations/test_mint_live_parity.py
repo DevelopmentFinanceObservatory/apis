@@ -45,8 +45,8 @@ from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import Catalogue
 from dfo_data_tools.indexes.origin_catalogue.tables.arc_tables import WireArcs
 from dfo_data_tools.indexes.origin_catalogue.tables.origins import BASE
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
-from materialise.graph import Facet
-from materialise.rate_tables import RateTableCache
+from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
+from dfo_data_tools.materialise.reads.graph import Facet
 from search.engine.clients.graph import Facet as EngineFacet
 from search.engine.quantity_read import QuantityOutput
 from search.engine.region.pipeline import resolve_variable
@@ -60,6 +60,12 @@ from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
     provenance_row,
 )
 from tests.data_tools.indexes.origin_catalogue.support import listing_base_variables
+from tests.data_tools.materialise._rate_table_support import (
+    RateTableServer,
+    conversion_arcs,
+    recipe_table_bodies,
+)
+from tests.data_tools.materialise._scope_availability import ScopeAvailability
 from tests.datasets_api._app_factories import make_client
 from tests.datasets_api._graph_doubles import FakeMintGraphReader
 from tests.datasets_api._version_record_store import FakeVersionRecordDatasetStore
@@ -72,12 +78,6 @@ from tests.engine._fake_sdmx import FakeSdmxClient
 from tests.engine._harness import door_roles_for_test_query
 from tests.engine._quantity import NO_QUANTITY
 from tests.fixtures import FakeGraph, make_resolver
-from tests.materialise._rate_table_support import (
-    RateTableServer,
-    conversion_arcs,
-    recipe_table_bodies,
-)
-from tests.materialise._scope_availability import ScopeAvailability
 
 _SDMX_CSV = "application/vnd.sdmx.data+csv;version=2.0.0"
 _SDMX_BASE_URL = "https://example.org/core/api"

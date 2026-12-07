@@ -9,7 +9,7 @@ door could not serve.
 `license` stays for clients that read it. `gaps` names the block's paths as `license.*`.
 
 The graph fills `details`, `licence` and `scope_and_units.years_covered` from
-Dataset and Provenance properties (`materialise.provenance_doc`), except
+Dataset and Provenance properties (`dfo_data_tools.materialise.reads.provenance_doc`), except
 `details.source` and `details.data_commons`, which come from the origin
 catalogue's provenance table.
 `details.citation` is the `licenseAttribution` text.
@@ -40,9 +40,9 @@ from typing import Literal
 
 from pydantic import ConfigDict, Field, computed_field
 
+from dfo_data_tools.materialise.reads.provenance_doc import DocumentMember
 from dfo_data_tools.platform.wire.response_model import ResponseModel, optional_in_schema
 from graph_api.origin_models import DataCommonsRef, SourceNodeRef
-from materialise.provenance_doc import DocumentMember
 
 # `dfo_provenance_docs.DocumentErrorReason` values, plus `conflicting_values`
 # for a node with two distinct values of one document property.

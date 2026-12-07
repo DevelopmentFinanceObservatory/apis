@@ -37,21 +37,25 @@ import pyarrow as pa
 
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.datacommons.sdmx.results import VALUE_COLUMN
-from materialise.columnar import observed_values
-from materialise.convert import ConversionRecord
-from materialise.facets import FacetBinding, FacetSelection, UnitRequest
-from materialise.graph import GraphReader
-from materialise.member_conversion import (
+from dfo_data_tools.materialise.conversion.convert import ConversionRecord
+from dfo_data_tools.materialise.conversion.member_conversion import (
     apply_member_conversion,
     conversion_graph_reader,
     omit_unmapped_rows,
     plan_member_conversion,
 )
-from materialise.pipeline import MaterialisationRequest
-from materialise.rate_tables import RateTableCache
-from materialise.recipes import NonCurrencyUnitError, RateCoverageGapError, RecipeNotDeclaredError
-from materialise.series_conversion import SeriesConversion
-from materialise.window import RequestedWindow
+from dfo_data_tools.materialise.conversion.series_conversion import SeriesConversion
+from dfo_data_tools.materialise.facets.facets import FacetBinding, FacetSelection, UnitRequest
+from dfo_data_tools.materialise.frames.columnar import observed_values
+from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
+from dfo_data_tools.materialise.rates.recipes import (
+    NonCurrencyUnitError,
+    RateCoverageGapError,
+    RecipeNotDeclaredError,
+)
+from dfo_data_tools.materialise.reads.graph import GraphReader
+from dfo_data_tools.materialise.run.pipeline import MaterialisationRequest
+from dfo_data_tools.materialise.vocabulary.window import RequestedWindow
 from search.engine.clients.sdmx import RoleTuple
 from search.engine.region.codes import (
     CURRENCY_UNMAPPED_OMITTED,
@@ -111,7 +115,7 @@ def combination_converts(selections: Mapping[str, FacetSelection]) -> bool:
     points by arithmetic: its unit selection names a unit other than the native currency the
     request named (`NATIVE_CURRENCY_SELECTION_REASON`). Under a native selection, or none on
     the unit axis, the member is natively satisfied
-    (`materialise.member_conversion.MemberConversionPlan.natively_satisfied`)."""
+    (`dfo_data_tools.materialise.conversion.member_conversion.MemberConversionPlan.natively_satisfied`)."""
     unit = selections.get("unit")
     return unit is not None and unit.selection_reason != NATIVE_CURRENCY_SELECTION_REASON
 

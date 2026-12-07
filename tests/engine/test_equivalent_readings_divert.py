@@ -11,7 +11,7 @@ from collections.abc import Callable
 
 import pytest
 
-from materialise import place_scope
+from dfo_data_tools.materialise.reads import place_scope
 from search.engine.binders import Binder
 from search.engine.config import SearchSettings
 from search.engine.conjoin import assemble_region

@@ -19,14 +19,14 @@ from dfo_data_tools.datacommons.sdmx.errors import (
     SdmxHttpError,
     SdmxTransportError,
 )
-from dfo_data_tools.platform.generation.provider import UNKNOWN_GENERATION
-from dfo_data_tools.platform.generation.stamp import GenerationStamp
-from materialise import place_scope
-from materialise.place_scope import (
+from dfo_data_tools.materialise.reads import place_scope
+from dfo_data_tools.materialise.reads.place_scope import (
     DefaultPlaceScope,
     PlaceScopeDeadlineError,
     PlaceScopeReadError,
 )
+from dfo_data_tools.platform.generation.provider import UNKNOWN_GENERATION
+from dfo_data_tools.platform.generation.stamp import GenerationStamp
 from search.engine.app import classify_search_exception
 from search.engine.clients.graph_client import LiveGraphClient
 from search.engine.degraded_reads import recording_degraded_reads

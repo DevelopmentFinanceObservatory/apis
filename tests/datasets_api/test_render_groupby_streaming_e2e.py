@@ -18,10 +18,14 @@ from dfo_data_tools.indexes.code_index.model.types import (
     IndexStamp,
     StatVarRow,
 )
-from materialise import groupby_codes
-from materialise.enrichment import EnrichmentLookup
-from materialise.errors import OverCeilingError
-from materialise.frame_build import ParquetFrameChunks, ParquetFrameSink, build_frame
+from dfo_data_tools.materialise.frames.frame_build import (
+    ParquetFrameChunks,
+    ParquetFrameSink,
+    build_frame,
+)
+from dfo_data_tools.materialise.output import groupby_codes
+from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
+from dfo_data_tools.materialise.vocabulary.errors import OverCeilingError
 
 from ._artifact_doubles import FakeArtifactStore
 from ._frame_chunks import frame_chunks_of, frame_of_rows

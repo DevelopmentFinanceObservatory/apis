@@ -21,9 +21,9 @@ import search.engine.retrieval.read_plan as read_plan
 import search.engine.retrieval.role_resolve as role_resolve
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
-from materialise.generation import _select_member_facets
-from materialise.pipeline import MaterialisationRequest
-from materialise.window import RequestedWindow
+from dfo_data_tools.materialise.run.generation import _select_member_facets
+from dfo_data_tools.materialise.run.pipeline import MaterialisationRequest
+from dfo_data_tools.materialise.vocabulary.window import RequestedWindow
 from search.engine.clients.graph import Facet
 from search.engine.extract import DateRequest
 from search.engine.retrieval.coverage import (
@@ -40,6 +40,7 @@ from search.engine.retrieval.role_resolve import _role_plan
 from search.engine.retrieval.role_scope import discover_role_scope
 from search.models import BreadthDim, CoverageBreadth, CoverageExact, Spec, TimeWindow
 from search.render.plan import render_sentence
+from tests.data_tools.materialise.conftest import FakeGraphReader
 from tests.engine import test_role_bearing_pipeline_e2e as role_bearing
 from tests.engine._fake_coverage import FakeCoverageService, build_coverage_index, patch_coverage
 from tests.engine._fake_sdmx import FakeSdmxClient
@@ -52,7 +53,6 @@ from tests.engine._harness import (
 )
 from tests.engine.test_facet_election_agreement import _role_materialise_sdmx
 from tests.engine.test_population_headline import _yearly
-from tests.materialise.conftest import FakeGraphReader
 
 _KEN, _NOR, _UGA = "country/KEN", "country/NOR", "country/UGA"
 _BASE = "dc/base/WorldBankIDS"
@@ -115,7 +115,7 @@ def _resolve(
         rows,
         role_names={role_bearing._SV_DCID: RoleNames(donor=None, recipient="debtor")},
         # Every DFO import states `P1Y`; a coverage facet stating no period is a cadence of
-        # its own (`materialise.facets.cadences_by_member`).
+        # its own (`dfo_data_tools.materialise.facets.facets.cadences_by_member`).
         facet_metadata={
             facet_id: FacetMetadata(
                 provenance_id=_BASE, measurement_method=method, observation_period="P1Y"

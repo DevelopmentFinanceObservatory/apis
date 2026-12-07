@@ -75,7 +75,7 @@ body has validated, and the door builds none of its rows past the ceiling. Cover
 because analysis-mcp computes the rows.
 Frame grammar rejects empty strings and lone surrogates.
 A frame in which a unit ref spells the key text of a converted or composed unit
-(`materialise.unit_cells.shared_unit_key`) is refused `request_invalid` at `/rows`
+(`dfo_data_tools.materialise.output.unit_cells.shared_unit_key`) is refused `request_invalid` at `/rows`
 and not stored, since Presentation refuses to open one.
 
 `steps` are the frame's step records (`publish_models`), which the door checks for shape,
@@ -287,16 +287,16 @@ from datasets_api.versions import (
     VersionRecordWriter,
 )
 from description.steps import Step
+from dfo_data_tools.materialise.frames.frame_build import build_frame
+from dfo_data_tools.materialise.output.formats import FRAME1_MEDIA_TYPE
+from dfo_data_tools.materialise.output.unit_cells import shared_unit_key
+from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
+from dfo_data_tools.materialise.vocabulary.errors import OverCeilingError
 from dfo_data_tools.platform.runtime.config import PublicSiteSettings
 from dfo_data_tools.platform.telemetry.trace import get_trace_id
 from dfo_data_tools.platform.web.doors import DoorContribution, route_registry_endpoints
 from dfo_data_tools.platform.wire.problem import ProblemSpec, Refusal
 from dfo_data_tools.platform.wire.validation import BodyParams, validation_problem
-from materialise.enrichment import EnrichmentLookup
-from materialise.errors import OverCeilingError
-from materialise.formats import FRAME1_MEDIA_TYPE
-from materialise.frame_build import build_frame
-from materialise.unit_cells import shared_unit_key
 
 logger = logging.getLogger(__name__)
 
@@ -739,7 +739,7 @@ def store_published_frame(
     Raises:
         OverCeilingError: `rows`, `frame` has more than `ceiling` rows.
         PublishFrameInvalid: `invalid_unit` at `/rows`, a unit ref in `frame` spells the key
-            text of a converted or composed unit (`materialise.unit_cells.shared_unit_key`).
+            text of a converted or composed unit (`dfo_data_tools.materialise.output.unit_cells.shared_unit_key`).
     """
     if frame.num_rows > ceiling:
         raise _rows_over_ceiling(frame.num_rows, ceiling=ceiling)

@@ -24,6 +24,7 @@ from search.models import (
 )
 from tests.data_tools.indexes.code_index.aid_identity import education_aid_identity
 from tests.data_tools.indexes.statvar_members.conftest import FakeMemberArcReader, kenya_reader
+from tests.data_tools.materialise.conftest import FakeGraphReader
 from tests.engine._index_slots import unbound_index_slots
 from tests.engine.test_options_population import (
     _IDS_BY_CREDITOR,
@@ -34,7 +35,6 @@ from tests.engine.test_options_population import (
     _use_index,
 )
 from tests.fixtures import FakeGraph
-from tests.materialise.conftest import FakeGraphReader
 
 # ---------------------------------------------------------------------------
 # Two declared roles on one flow axis must raise a typed refusal.

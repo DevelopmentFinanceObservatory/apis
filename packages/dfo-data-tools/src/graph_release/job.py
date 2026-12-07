@@ -82,6 +82,7 @@ from dfo_data_tools.indexes.origin_catalogue.serving.graph import (
     DUPLICATE_LONE_NODE_READS_ENV,
     duplicate_lone_node_reads_from_env,
 )
+from dfo_data_tools.materialise.vocabulary.errors import UpstreamResponseError
 from dfo_data_tools.platform.generation.serving_revision import (
     CloudRunAdmin,
     ServingRevision,
@@ -142,7 +143,6 @@ from graph_release.gate import (
 from graph_release.platform import PlatformRefusal, build_platform_parts, stage_platform_parts
 from graph_release.publish import PublishStatus, prune_releases, publish_release
 from graph_release.reads import Snapshot, read_ingested_imports, read_inputs, snapshot_at
-from materialise.errors import UpstreamResponseError
 
 logger = logging.getLogger(__name__)
 

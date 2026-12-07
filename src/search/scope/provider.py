@@ -88,8 +88,8 @@ from dfo_data_tools.indexes.code_index.views.members import (
     index_family,
 )
 from dfo_data_tools.indexes.series_coverage.index import elected_year
+from dfo_data_tools.materialise.run.composite import spans
 from dfo_data_tools.platform.vocabulary.roles import RoleAxis, role_key_axis
-from materialise.composite import spans
 from search.catalogue.counts import COUNTRY_PREFIX
 from search.engine.spec_id import identity_spec_id
 from search.models import (

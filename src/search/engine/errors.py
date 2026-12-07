@@ -17,6 +17,11 @@ from fastapi.exceptions import RequestValidationError
 
 import dfo_data_tools.datacommons.graph.errors
 from dfo_data_tools.datacommons.sdmx.errors import SdmxClientError
+from dfo_data_tools.materialise.rates.rate_tables import RateTableInvalidError
+from dfo_data_tools.materialise.vocabulary.errors import (
+    UpstreamResponseError,
+    UpstreamVersionChangedError,
+)
 from dfo_data_tools.platform.web import refusal
 from dfo_data_tools.platform.wire.problem import Alternative, Cause, ProblemSpec
 from dfo_data_tools.platform.wire.validation import (
@@ -24,8 +29,6 @@ from dfo_data_tools.platform.wire.validation import (
     pointer_for_error,
     validation_problem,
 )
-from materialise.errors import UpstreamResponseError, UpstreamVersionChangedError
-from materialise.rate_tables import RateTableInvalidError
 
 
 class EngineInputError(Exception):

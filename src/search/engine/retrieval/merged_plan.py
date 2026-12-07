@@ -38,7 +38,7 @@ where the members' plans do not decide it:
 - a standard plan leaving rows out for a conversion, whose group was elected over the
   groups it then left out (`PairPlan.omitting`), which the plan does not record;
 - a standard merge at one place whose election ties on a variable's whole breadth
-  (`materialise.facets.PendingBreadth`), which only a graph read settles;
+  (`dfo_data_tools.materialise.facets.facets.PendingBreadth`), which only a graph read settles;
 - bulk plans at different entities or year lists, sharing a `StatVar`, or leaving rows out for
   a conversion, which a bulk plan elects before it leaves them out (`BulkPlan.omitting`).
 """
@@ -50,7 +50,7 @@ from collections.abc import Sequence
 from dataclasses import replace
 from typing import TYPE_CHECKING, NoReturn
 
-from materialise.facets import bound_variable_breadth
+from dfo_data_tools.materialise.facets.facets import bound_variable_breadth
 from search.engine.retrieval.facet_election import RoleBulkCandidate
 from search.engine.retrieval.read_plan import (
     BulkPlan,
@@ -69,7 +69,7 @@ from search.observations import observation_settings
 
 if TYPE_CHECKING:
     from dfo_data_tools.indexes.series_coverage.index import BoundRoles, CoverageIndex
-    from materialise.facets import MemberProbe
+    from dfo_data_tools.materialise.facets.facets import MemberProbe
     from search.engine.retrieval.facet_policy import DeclaredPolicies
 
 

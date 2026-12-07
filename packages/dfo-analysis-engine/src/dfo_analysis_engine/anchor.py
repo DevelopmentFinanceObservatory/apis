@@ -285,7 +285,7 @@ def _narrowed(population: RootPopulation, admitted: Input) -> pa.Table:
 
 def coordinate_text(cell: str | UnitCell | None) -> str | None:
     """One cell of an observation group key as text, in the form `apis`' assembler
-    groups it under (`materialise.unit_cells.unit_key_text`): a converted unit as
+    groups it under (`dfo_data_tools.materialise.output.unit_cells.unit_key_text`): a converted unit as
     `currency/prices[/base_year][/deflation_basis]`, a composed unit as the RFC 8785
     text of its JSON object, and any other cell as itself."""
     if isinstance(cell, UnitRequest):

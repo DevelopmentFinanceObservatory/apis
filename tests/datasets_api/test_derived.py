@@ -46,11 +46,14 @@ from datasets_api.retention import WORKING_TIER_RETENTION
 from datasets_api.version_store import LiveVersionLister
 from dfo_data_tools.indexes.code_index.model.composites import DECLARED_COMPOSITES
 from dfo_data_tools.indexes.code_index.model.declarations import DAC2A_BILATERAL
-from materialise.enrichment import EnrichmentLookup
-from materialise.formats import canonical_frame_document, read_canonical_frame_table
-from materialise.frame_build import build_frame
+from dfo_data_tools.materialise.frames.frame_build import build_frame
+from dfo_data_tools.materialise.output.formats import (
+    canonical_frame_document,
+    read_canonical_frame_table,
+)
+from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
 from spec_registry import LiveSpecRegistry
-from tests.materialise._ledger import LEDGER, MEMBERS, SOLO, ledger_index
+from tests.data_tools.materialise._ledger import LEDGER, MEMBERS, SOLO, ledger_index
 
 from ._analysis_doubles import (
     AID,

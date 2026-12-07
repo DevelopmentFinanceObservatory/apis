@@ -8,7 +8,7 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Mapping
 
-from materialise.graph import GraphReader
+from dfo_data_tools.materialise.reads.graph import GraphReader
 from search.engine.bind import SlotBindingDraft
 from search.engine.events import PlaceOptionsEvent
 from search.engine.extract import DateRequest

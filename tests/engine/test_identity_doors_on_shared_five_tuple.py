@@ -24,8 +24,8 @@ from dfo_data_tools.indexes.code_index.model.types import (
     StatVarRow,
 )
 from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
-from materialise.errors import FacetNotAvailableError
-from materialise.facets import ElectedDataset
+from dfo_data_tools.materialise.facets.facets import ElectedDataset
+from dfo_data_tools.materialise.vocabulary.errors import FacetNotAvailableError
 from search.engine.clients.graph import EngineGraphClient
 from search.engine.errors import EngineInputError
 from search.engine.options import population as population_module

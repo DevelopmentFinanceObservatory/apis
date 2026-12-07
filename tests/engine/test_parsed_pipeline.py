@@ -14,8 +14,8 @@ import pytest
 
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.indexes.entity_resolution.types import Resolution
-from materialise.rate_tables import RateTableCache
-from materialise.recipes import RecipeNotDeclaredError
+from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
+from dfo_data_tools.materialise.rates.recipes import RecipeNotDeclaredError
 from search.engine.config import settings
 from search.engine.core import resolve_async, resolve_events
 from search.engine.entry.parsed import (
@@ -35,6 +35,12 @@ from search.models import (
     ParsedPart,
     ResolveRequest,
 )
+from tests.data_tools.materialise._rate_table_support import (
+    CONVERTIBLE_STAT_VAR_ARCS,
+    RateTableServer,
+    conversion_arcs,
+    recipe_table_bodies,
+)
 from tests.engine._binders import elected_reply
 from tests.engine._fake_sdmx import FakeSdmxClient
 from tests.engine._harness import (
@@ -48,12 +54,6 @@ from tests.engine._harness import (
 )
 from tests.engine._quantity import NO_QUANTITY
 from tests.fixtures import FakeGraph, FakeLLM, _load_json, make_resolver
-from tests.materialise._rate_table_support import (
-    CONVERTIBLE_STAT_VAR_ARCS,
-    RateTableServer,
-    conversion_arcs,
-    recipe_table_bodies,
-)
 
 _FERTILITY_SV = "FertilityRate_Person_Female"
 _FERTILITY_KEN_KEY = f"{_FERTILITY_SV}|country/KEN"

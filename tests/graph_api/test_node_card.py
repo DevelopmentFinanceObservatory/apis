@@ -24,6 +24,15 @@ from dfo_data_tools.indexes.binding.release import (
 from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import Catalogue
 from dfo_data_tools.indexes.origin_catalogue.tables.origins import DFO
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
+from dfo_data_tools.materialise.facets.facet_profile import FacetProfile, read_facet_profiles
+from dfo_data_tools.materialise.reads import place_scope
+from dfo_data_tools.materialise.reads.graph import Facet, GraphReadError, SubjectPage
+from dfo_data_tools.materialise.reads.place_scope import (
+    DEFAULT_SCOPE_CHILD_TYPE,
+    DEFAULT_SCOPE_PARENT,
+)
+from dfo_data_tools.materialise.run.pipeline import MaterialisationRequest, materialise_spec
+from dfo_data_tools.materialise.vocabulary.window import RequestedWindow
 from dfo_data_tools.platform.generation.provider import UNKNOWN_GENERATION
 from graph_api.availability import AVAILABILITY_GAP, COUNTRIES_ONLY_GAP
 from graph_api.card_reads import (
@@ -35,19 +44,13 @@ from graph_api.card_reads import (
 )
 from graph_api.doors import members as members_door
 from graph_api.doors import node as node_door
-from materialise import place_scope
-from materialise.facet_profile import FacetProfile, read_facet_profiles
-from materialise.graph import Facet, GraphReadError, SubjectPage
-from materialise.pipeline import MaterialisationRequest, materialise_spec
-from materialise.place_scope import DEFAULT_SCOPE_CHILD_TYPE, DEFAULT_SCOPE_PARENT
-from materialise.window import RequestedWindow
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
     provenance_row,
     restrictive_catalogue,
 )
+from tests.data_tools.materialise.conftest import FakeGraphReader
 from tests.engine._fake_coverage import FakeCoverageService, build_coverage_index
 from tests.graph_release.support import KEYED_ALIKE_CHANGES, release_keyed_alike
-from tests.materialise.conftest import FakeGraphReader
 
 from .conftest import FakeGraphNodeReader, make_client, wait_until
 
