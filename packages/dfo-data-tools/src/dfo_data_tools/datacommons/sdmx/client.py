@@ -514,7 +514,8 @@ def slot_lease(
 
 
 class _ConcurrentChunkRead:
-    """Shared worker/slot lifecycle for the two concurrent chunked reads."""
+    """Shared worker/slot lifecycle and coordinator loop (`run`) for the two concurrent chunked
+    reads."""
 
     def __init__(
         self,
@@ -527,6 +528,7 @@ class _ConcurrentChunkRead:
         self._requests = requests
         self._semaphore = semaphore
         self.guard = guard
+        self._max_workers = max_workers
         self.pool = ThreadPoolExecutor(max_workers=max_workers, thread_name_prefix="sdmx-chunk")
         self._futures: set[Future[Any]] = set()
         self._finished = False
@@ -598,6 +600,81 @@ class _ConcurrentChunkRead:
                     if self.guard.failures:
                         self._failure_settled.wait()
                         raise self.guard.failures[min(self.guard.failures)] from None
+
+    def run[T](
+        self,
+        chunks: Sequence[tuple[str, ...]],
+        *,
+        fetch: Callable[[tuple[str, ...], _TotalSlotLease], T],
+        land: Callable[[T, int], int],
+    ) -> None:
+        """Read `chunks` on the pool and land each result in plan order.
+
+        `fetch(chunk, slot)` reads one chunk on a worker with the slot the loop acquired for
+        it. `land(result, bytes_so_far)` merges the result and applies the read's caps, in the
+        read's own order, and returns the bytes landed so far. The loop acquires each slot before it submits the chunk, pops
+        results in plan order, reports the earliest genuine failure when a worker was stopped
+        by a sibling's, and adds the bytes already landed to a worker's byte-cap error. The
+        caller wraps the call in `finish`.
+        """
+        guard = self.guard
+        bytes_so_far = 0
+        pending: list[Future[T]] = []
+        for i in range(min(self._max_workers, len(chunks))):
+            # The coordinator acquires each slot before submit. `wake_when`
+            # lets a completed sibling pre-empt a contended acquire.
+            if not acquire_total_slot(
+                self._semaphore, guard, wake_when=lambda: any(f.done() for f in pending)
+            ):
+                # Pop a completed sibling after a wake or abort.
+                break
+            future = self.submit(
+                lambda slot, chunk=chunks[i]: fetch(chunk, slot),
+                plan_index=i,
+                wake_when=lambda: any(f.done() for f in pending),
+            )
+            if future is None:
+                break
+            pending.append(future)
+        next_chunk = len(pending)
+        for _chunk in chunks:
+            # Pop in plan order so completion timing cannot reorder output.
+            future = pending.pop(0)
+            try:
+                result = self.result(future)
+            except SdmxCapExceededError as exc:
+                # Add bytes from earlier chunks to this worker's byte-cap count.
+                raise _rescale_worker_byte_cap_error(exc, bytes_so_far=bytes_so_far) from exc
+            except _ReadStoppedError:
+                # This worker stopped after a sibling failed. Report the earliest
+                # genuine failure recorded by chunk-plan index.
+                with guard._failures_lock:
+                    idx = min(guard.failures) if guard.failures else None
+                if idx is not None:
+                    exc = guard.failures[idx]
+                    if isinstance(exc, SdmxCapExceededError) and exc.cap_kind == "bytes":
+                        exc = _rescale_worker_byte_cap_error(exc, bytes_so_far=bytes_so_far)
+                    raise exc from None
+                raise
+            # Check each landed chunk before submitting another to bound over-read.
+            bytes_so_far = land(result, bytes_so_far)
+            if next_chunk < len(chunks):
+                if not acquire_total_slot(
+                    self._semaphore,
+                    guard,
+                    wake_when=lambda: any(f.done() for f in pending),
+                ):
+                    # Pop the completed sibling before submitting another chunk.
+                    continue
+                future = self.submit(
+                    lambda slot, chunk=chunks[next_chunk]: fetch(chunk, slot),
+                    plan_index=next_chunk,
+                    wake_when=lambda: any(f.done() for f in pending),
+                )
+                if future is None:
+                    continue
+                pending.append(future)
+                next_chunk += 1
 
     def finish(self, *, aborted: bool) -> None:
         if aborted:
@@ -890,108 +967,53 @@ class SdmxClient:
         union: list[str] = []
         all_rows: list[SdmxObservation] = []
         rows_so_far = 0
-        bytes_so_far = 0
-        try:
-            pending: list[Future[_BufferedChunk]] = []
-            for i in range(min(max_workers, len(chunks))):
-                # The coordinator acquires each slot before submit. `wake_when`
-                # lets a completed sibling pre-empt a contended acquire.
-                if not acquire_total_slot(
-                    self._total_semaphore, guard, wake_when=lambda: any(f.done() for f in pending)
-                ):
-                    # Pop a completed sibling after a wake or abort.
-                    break
-                future = controller.submit(
-                    lambda slot, chunk=chunks[i]: self._fetch_chunk_buffered(
-                        chunk,
-                        entities=entities,
-                        facet_ids=facet_ids,
-                        time_period=time_period,
-                        guard=guard,
-                        max_bytes=max_bytes,
-                        slot=slot,
-                    ),
-                    plan_index=i,
-                    wake_when=lambda: any(f.done() for f in pending),
+
+        def fetch(chunk: tuple[str, ...], slot: _TotalSlotLease) -> _BufferedChunk:
+            return self._fetch_chunk_buffered(
+                chunk,
+                entities=entities,
+                facet_ids=facet_ids,
+                time_period=time_period,
+                guard=guard,
+                max_bytes=max_bytes,
+                slot=slot,
+            )
+
+        def land(chunk: _BufferedChunk, bytes_so_far: int) -> int:
+            nonlocal rows_so_far
+            for role in chunk.roles:
+                if role not in seen:
+                    seen.add(role)
+                    union.append(role)
+            bytes_so_far += chunk.bytes_read
+            if max_bytes is not None and bytes_so_far > max_bytes:
+                raise SdmxCapExceededError(
+                    f"SDMX /data read exceeded the byte cap of {max_bytes} "
+                    f"(observed {bytes_so_far} bytes before aborting)",
+                    cap_kind="bytes",
+                    cap=max_bytes,
+                    observed=bytes_so_far,
                 )
-                if future is None:
-                    break
-                pending.append(future)
-            next_chunk = len(pending)
-            for _chunk in chunks:
-                # Pop in plan order so completion timing cannot reorder output.
-                future = pending.pop(0)
-                try:
-                    chunk = controller.result(future)
-                except SdmxCapExceededError as exc:
-                    # Add bytes from earlier chunks to this worker's byte-cap count.
-                    raise _rescale_worker_byte_cap_error(exc, bytes_so_far=bytes_so_far) from exc
-                except _ReadStoppedError:
-                    # This worker stopped after a sibling failed. Report the earliest
-                    # genuine failure recorded by chunk-plan index.
-                    with guard._failures_lock:
-                        idx = min(guard.failures) if guard.failures else None
-                    if idx is not None:
-                        exc = guard.failures[idx]
-                        if isinstance(exc, SdmxCapExceededError) and exc.cap_kind == "bytes":
-                            exc = _rescale_worker_byte_cap_error(exc, bytes_so_far=bytes_so_far)
-                        raise exc from None
-                    raise
-                for role in chunk.roles:
-                    if role not in seen:
-                        seen.add(role)
-                        union.append(role)
-                # Check each landed chunk before submitting another to bound over-read.
-                bytes_so_far += chunk.bytes_read
-                if max_bytes is not None and bytes_so_far > max_bytes:
-                    raise SdmxCapExceededError(
-                        f"SDMX /data read exceeded the byte cap of {max_bytes} "
-                        f"(observed {bytes_so_far} bytes before aborting)",
-                        cap_kind="bytes",
-                        cap=max_bytes,
-                        observed=bytes_so_far,
-                    )
-                if max_rows is None:
-                    all_rows.extend(chunk.rows)
-                else:
-                    remaining = max_rows - rows_so_far
-                    for local_count, row in enumerate(chunk.rows, start=1):
-                        if local_count > remaining:
-                            observed = rows_so_far + local_count
-                            raise SdmxCapExceededError(
-                                f"SDMX /data read exceeded the row cap of {max_rows} "
-                                f"(observed {observed} rows before aborting)",
-                                cap_kind="rows",
-                                cap=max_rows,
-                                observed=observed,
-                            )
-                        all_rows.append(row)
-                rows_so_far += len(chunk.rows)
-                if next_chunk < len(chunks):
-                    if not acquire_total_slot(
-                        self._total_semaphore,
-                        guard,
-                        wake_when=lambda: any(f.done() for f in pending),
-                    ):
-                        # Pop the completed sibling before submitting another chunk.
-                        continue
-                    future = controller.submit(
-                        lambda slot, chunk=chunks[next_chunk]: self._fetch_chunk_buffered(
-                            chunk,
-                            entities=entities,
-                            facet_ids=facet_ids,
-                            time_period=time_period,
-                            guard=guard,
-                            max_bytes=max_bytes,
-                            slot=slot,
-                        ),
-                        plan_index=next_chunk,
-                        wake_when=lambda: any(f.done() for f in pending),
-                    )
-                    if future is None:
-                        continue
-                    pending.append(future)
-                    next_chunk += 1
+            if max_rows is None:
+                all_rows.extend(chunk.rows)
+            else:
+                remaining = max_rows - rows_so_far
+                for local_count, row in enumerate(chunk.rows, start=1):
+                    if local_count > remaining:
+                        observed = rows_so_far + local_count
+                        raise SdmxCapExceededError(
+                            f"SDMX /data read exceeded the row cap of {max_rows} "
+                            f"(observed {observed} rows before aborting)",
+                            cap_kind="rows",
+                            cap=max_rows,
+                            observed=observed,
+                        )
+                    all_rows.append(row)
+            rows_so_far += len(chunk.rows)
+            return bytes_so_far
+
+        try:
+            controller.run(chunks, fetch=fetch, land=land)
         except BaseException:
             # Abort open responses and cancel queued futures without joining workers
             # stalled before headers. Those workers retain their leases until they settle.
@@ -1803,114 +1825,55 @@ class SdmxClient:
         )
         seen: dict[str, set[str]] = {}
         union: dict[str, list[str]] = {}
-        bytes_so_far = 0
-        try:
-            pending: list[Future[tuple[Mapping[str, tuple[str, ...]], dict, int]]] = []
-            for i in range(min(max_workers, len(chunks))):
-                # See `_buffered_chunked_data`'s matching comment: one slot
-                # per chunk, acquired in chunk-plan order before the worker
-                # is scheduled. `wake_when` notices a sibling already done
-                # while this acquire waits on a contended semaphore.
-                if not acquire_total_slot(
-                    self._total_semaphore, guard, wake_when=lambda: any(f.done() for f in pending)
-                ):
-                    # Pop a completed sibling after a wake or abort.
-                    break
-                future = controller.submit(
-                    lambda slot, chunk=chunks[i]: self._fetch_availability_chunk(
-                        variables=chunk,
-                        component=component,
-                        filters=filters,
-                        time_period=time_period,
-                        guard=guard,
-                        max_bytes=max_bytes,
-                        slot=slot,
-                    ),
-                    plan_index=i,
-                    wake_when=lambda: any(f.done() for f in pending),
+
+        def fetch(
+            chunk: tuple[str, ...], slot: _TotalSlotLease
+        ) -> tuple[Mapping[str, tuple[str, ...]], dict, int]:
+            return self._fetch_availability_chunk(
+                variables=chunk,
+                component=component,
+                filters=filters,
+                time_period=time_period,
+                guard=guard,
+                max_bytes=max_bytes,
+                slot=slot,
+            )
+
+        def land(landed: tuple[Mapping[str, tuple[str, ...]], dict, int], bytes_so_far: int) -> int:
+            chunk_components, _raw, bytes_read = landed
+            # Checked per landed chunk, in the order bytes then values,
+            # before merging (see the docstring above): the incremental
+            # check bounds the overread to `chunk_concurrency - 1`.
+            bytes_so_far += bytes_read
+            if max_bytes is not None and bytes_so_far > max_bytes:
+                raise SdmxCapExceededError(
+                    f"SDMX /availability read exceeded the byte cap of {max_bytes} "
+                    f"(observed {bytes_so_far} bytes before aborting)",
+                    cap_kind="bytes",
+                    cap=max_bytes,
+                    observed=bytes_so_far,
                 )
-                if future is None:
-                    break
-                pending.append(future)
-            next_chunk = len(pending)
-            for _chunk in chunks:
-                # Waits on the next chunk in submission (== chunk-plan)
-                # order regardless of which worker's future resolves first:
-                # the union merges in plan order, which is what keeps the
-                # merged output deterministic under the completion-driven
-                # failure contract (which chunk's failure surfaces is
-                # race-determined. The merge remains in plan order.)
-                future = pending.pop(0)
-                try:
-                    chunk_components, _raw, bytes_read = controller.result(future)
-                except SdmxCapExceededError as exc:
-                    # Add bytes from earlier chunks to this worker's byte-cap count.
-                    raise _rescale_worker_byte_cap_error(exc, bytes_so_far=bytes_so_far) from exc
-                except _ReadStoppedError:
-                    # This worker stopped after a sibling failed. Report the earliest
-                    # genuine failure recorded by chunk-plan index.
-                    with guard._failures_lock:
-                        idx = min(guard.failures) if guard.failures else None
-                    if idx is not None:
-                        exc = guard.failures[idx]
-                        if isinstance(exc, SdmxCapExceededError) and exc.cap_kind == "bytes":
-                            exc = _rescale_worker_byte_cap_error(exc, bytes_so_far=bytes_so_far)
-                        raise exc from None
-                    raise
-                # Checked per landed chunk, in the order bytes then values,
-                # before merging (see the docstring above): the incremental
-                # check bounds the overread to `chunk_concurrency - 1`.
-                bytes_so_far += bytes_read
-                if max_bytes is not None and bytes_so_far > max_bytes:
+            for comp_id, values in chunk_components.items():
+                comp_seen = seen.setdefault(comp_id, set())
+                comp_union = union.setdefault(comp_id, [])
+                for value in values:
+                    if value not in comp_seen:
+                        comp_seen.add(value)
+                        comp_union.append(value)
+            if max_values is not None:
+                value_count = len(union.get(component, ()))
+                if value_count > max_values:
                     raise SdmxCapExceededError(
-                        f"SDMX /availability read exceeded the byte cap of {max_bytes} "
-                        f"(observed {bytes_so_far} bytes before aborting)",
-                        cap_kind="bytes",
-                        cap=max_bytes,
-                        observed=bytes_so_far,
+                        f"SDMX /availability read exceeded the value cap of "
+                        f"{max_values} (observed {value_count} values)",
+                        cap_kind="values",
+                        cap=max_values,
+                        observed=value_count,
                     )
-                for comp_id, values in chunk_components.items():
-                    comp_seen = seen.setdefault(comp_id, set())
-                    comp_union = union.setdefault(comp_id, [])
-                    for value in values:
-                        if value not in comp_seen:
-                            comp_seen.add(value)
-                            comp_union.append(value)
-                if max_values is not None:
-                    value_count = len(union.get(component, ()))
-                    if value_count > max_values:
-                        raise SdmxCapExceededError(
-                            f"SDMX /availability read exceeded the value cap of "
-                            f"{max_values} (observed {value_count} values)",
-                            cap_kind="values",
-                            cap=max_values,
-                            observed=value_count,
-                        )
-                if next_chunk < len(chunks):
-                    if not acquire_total_slot(
-                        self._total_semaphore,
-                        guard,
-                        wake_when=lambda: any(f.done() for f in pending),
-                    ):
-                        # Pop the completed sibling before submitting another chunk.
-                        continue
-                    future = controller.submit(
-                        lambda slot, chunk=chunks[next_chunk]: self._fetch_availability_chunk(
-                            variables=chunk,
-                            component=component,
-                            filters=filters,
-                            time_period=time_period,
-                            guard=guard,
-                            max_bytes=max_bytes,
-                            slot=slot,
-                        ),
-                        plan_index=next_chunk,
-                        wake_when=lambda: any(f.done() for f in pending),
-                    )
-                    if future is None:
-                        continue
-                    pending.append(future)
-                    next_chunk += 1
+            return bytes_so_far
+
+        try:
+            controller.run(chunks, fetch=fetch, land=land)
         except BaseException:
             # Abort open responses and cancel queued futures without joining workers
             # stalled before headers. Those workers retain their leases until they settle.
