@@ -24,7 +24,8 @@ from dataclasses import asdict, dataclass, field, replace
 from typing import TYPE_CHECKING, Protocol, cast
 
 from dfo_data_tools.indexes.code_index.model.composites import composite_ref, refuse_composite_refs
-from dfo_data_tools.indexes.code_index.model.query import CodeIndex, IndexFamily, row_five_tuple
+from dfo_data_tools.indexes.code_index.model.five_tuples import IndexFamily, row_five_tuple
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.statvar_members.enumerate import (
     MemberGroup,
     RoleClass,

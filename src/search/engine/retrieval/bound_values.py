@@ -50,7 +50,7 @@ from dfo_data_tools.datacommons.graph.errors import GraphDeadlineExceededError, 
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue, current_source_scope
 from dfo_data_tools.indexes.binding.release import served_content_key
 from dfo_data_tools.indexes.code_index.model.composites import PopulationUnavailable, table_identity
-from dfo_data_tools.indexes.code_index.model.query import IndexFamily, row_five_tuple
+from dfo_data_tools.indexes.code_index.model.five_tuples import IndexFamily, row_five_tuple
 from dfo_data_tools.indexes.code_index.model.scope_conventions import (
     BASIS_MEASURES,
     NETTING_BASIS_SLOT,

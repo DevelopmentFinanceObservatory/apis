@@ -18,7 +18,8 @@ import json
 import pytest
 
 from dfo_data_tools.indexes.code_index.exchange.loader import parse_index
-from dfo_data_tools.indexes.code_index.model.query import CodeIndex, row_five_tuple
+from dfo_data_tools.indexes.code_index.model.five_tuples import row_five_tuple
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import (
     BroadReading,
     DatasetDeclaration,

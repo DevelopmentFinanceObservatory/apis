@@ -7,9 +7,11 @@ from __future__ import annotations
 
 import pytest
 
+from dfo_data_tools.indexes.code_index.model.five_tuples import (
+    CrossSystemParent,
+)
 from dfo_data_tools.indexes.code_index.model.query import (
     CodeIndex,
-    CrossSystemParent,
 )
 from dfo_data_tools.indexes.code_index.model.types import (
     Bound,

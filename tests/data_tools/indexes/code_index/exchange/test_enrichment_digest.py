@@ -11,7 +11,7 @@ from typing import Any
 import pytest
 
 from dfo_data_tools.indexes.code_index.exchange.loader import parse_index
-from dfo_data_tools.indexes.code_index.model import query
+from dfo_data_tools.indexes.code_index.model import five_tuples, query
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from tests.data_tools.indexes.code_index.conftest import FIXTURE_PATH
 
@@ -130,7 +130,7 @@ def test_the_digest_moves_when_a_kind_a_class_a_marker_a_window_or_a_publication
 def test_the_digest_moves_when_the_party_reading_version_moves(monkeypatch: pytest.MonkeyPatch):
     """A change to how a row is read re-renders every party file though no row changed."""
     baseline = _index(_ROWS).enrichment_digest
-    monkeypatch.setattr(query, "PARTY_READING_VERSION", query.PARTY_READING_VERSION + 1)
+    monkeypatch.setattr(five_tuples, "PARTY_READING_VERSION", five_tuples.PARTY_READING_VERSION + 1)
 
     assert _index(_ROWS).enrichment_digest != baseline
 
@@ -153,7 +153,7 @@ def test_the_digest_moves_when_a_composites_reading_moves(
     reads = dict(query.declared_composite_reads())
     ref, read = next((ref, read) for ref, read in reads.items() if read.marker_table)
     monkeypatch.setattr(
-        query, "declared_composite_reads", lambda: {**reads, ref: replace(read, **changed)}
+        five_tuples, "declared_composite_reads", lambda: {**reads, ref: replace(read, **changed)}
     )
 
     assert _index(_ROWS).enrichment_digest != baseline

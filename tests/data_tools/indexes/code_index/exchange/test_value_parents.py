@@ -8,7 +8,7 @@ import json
 import pytest
 
 from dfo_data_tools.indexes.code_index.exchange.loader import parse_index
-from dfo_data_tools.indexes.code_index.model.query import CyclicParent, DuplicateDcid
+from dfo_data_tools.indexes.code_index.model.five_tuples import CyclicParent, DuplicateDcid
 from tests.data_tools.indexes.code_index.conftest import FIXTURE_PATH
 from tests.data_tools.indexes.code_index.support import INDEX_FIXTURE, load_index
 
