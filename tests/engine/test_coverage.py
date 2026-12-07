@@ -5,6 +5,7 @@ from __future__ import annotations
 import pytest
 
 from dfo_data_tools.datacommons.graph.client import _parse_ordered_facets
+from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, RoleNames
 from search.engine.clients.graph import Facet
 from search.engine.clients.sdmx import RoleFacetCandidate
 from search.engine.extract import DateRequest
@@ -26,7 +27,6 @@ from search.engine.retrieval.read_plan import (
     role_election,
 )
 from search.models import BreadthDim, CoverageBare, CoverageBreadth, CoverageExact, TimeWindow
-from series_coverage.schema import ABSENT_ENTITY, RoleNames
 from tests.engine._fake_coverage import build_coverage_index
 from tests.engine._harness import dimensions_of
 from tests.engine._role_candidates import role_candidate

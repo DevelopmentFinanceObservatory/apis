@@ -96,7 +96,7 @@ if TYPE_CHECKING:
     from dfo_data_tools.datacommons.graph.client import Facet
     from dfo_data_tools.indexes.code_index.model.types import StatVarRow
     from dfo_data_tools.indexes.code_index.views.ratio_twins import RatioTwins
-    from series_coverage.index import CoverageIndex
+    from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
 
 logger = logging.getLogger(__name__)
 

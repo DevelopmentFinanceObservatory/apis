@@ -5,9 +5,9 @@ refresh one skill's listing. Catalogue wording matches `registries/codes.json` d
 
 from __future__ import annotations
 
+from dfo_data_tools.indexes.skills_index.types import SKILL_ISSUE_SEVERITY, SkillIssueSeverity
 from dfo_data_tools.platform.wire.codes import PLATFORM_CODE_CATALOGUE
 from dfo_data_tools.platform.wire.diagnostics import WarningSeverity
-from skills_index.types import SKILL_ISSUE_SEVERITY, SkillIssueSeverity
 
 SKILLS_CODE_CATALOGUE: dict[str, tuple[str, str]] = {
     "skill_not_found": (

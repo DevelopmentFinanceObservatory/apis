@@ -101,6 +101,7 @@ from dfo_data_tools.indexes.origin_catalogue.serving.service import (
     CatalogueService,
     get_catalogue_service,
 )
+from dfo_data_tools.indexes.series_coverage.shared import ServedCoverage, get_coverage_service
 from dfo_data_tools.platform.web.app import Surface
 from dfo_data_tools.platform.web.doors import (
     DoorContribution,
@@ -112,7 +113,6 @@ from dfo_data_tools.platform.web.doors import (
 from graph_release.service import ReleaseService, get_release_service
 from materialise.graph import GraphReader
 from materialise.rate_tables import RateTableCache
-from series_coverage.shared import ServedCoverage, get_coverage_service
 from spec_registry import SpecRegistry
 from spec_registry.errors import SpecRegistryStoreError
 from spec_registry.reader import SpecReader
@@ -221,7 +221,7 @@ def datasets_surface(
     A given `code_index` serves every request. Left out, each request reads `get_index()`,
     which can change between requests. The index is read here, under the served release as a
     request reads it, so a release without one fails construction. `coverage` defaults to the
-    bound release's coverage (`series_coverage.shared.ReleaseCoverage`).
+    bound release's coverage (`dfo_data_tools.indexes.series_coverage.shared.ReleaseCoverage`).
     `rate_cache` defaults to a separate cache. Pass Search's when composing both.
 
     `pin_allowed_principals` and `publish_allowed_principals` set separate allowlists,

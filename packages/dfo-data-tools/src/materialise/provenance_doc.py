@@ -168,7 +168,7 @@ from materialise.cadence import known_cadence_label
 from materialise.graph import SubjectPage
 
 if TYPE_CHECKING:
-    from series_coverage.index import CoverageIndex
+    from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
 
 logger = logging.getLogger(__name__)
 

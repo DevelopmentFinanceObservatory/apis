@@ -13,9 +13,9 @@ import httpx
 
 import materialise.generation as generation_module
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
+from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
+from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
 from materialise.pipeline import materialise_group
-from series_coverage.index import CoverageIndex
-from series_coverage.schema import FacetMetadata, RoleNames
 from tests.engine._fake_coverage import build_coverage_index
 from tests.materialise._group_support import (
     _BOUND_FACETS,

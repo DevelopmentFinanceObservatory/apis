@@ -8,6 +8,8 @@ from dataclasses import replace
 
 import pytest
 
+from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
+from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 from search.engine.bind import SlotBindingDraft
 from search.engine.clients.graph import Facet
 from search.engine.conjoin import _build_part
@@ -29,8 +31,6 @@ from search.models import (
     SpecObservations,
     TimeWindow,
 )
-from series_coverage.schema import FacetMetadata, RoleNames
-from series_coverage.shared import CoverageSnapshot
 from tests.engine._binders import elected_reply
 from tests.engine._fake_coverage import (
     FakeCoverageService,

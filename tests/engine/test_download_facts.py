@@ -14,6 +14,8 @@ import pytest
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
 from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import CardFacts, DatasetRef
 from dfo_data_tools.indexes.origin_catalogue.tables.origins import BASE
+from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
+from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
 from materialise.facets import FacetSelection, UnitRequest, bound_variable_breadth
 from materialise.recipe_bodies import RECIPE_BODIES
 from search.engine.app import _note_breadth_fallback
@@ -55,8 +57,6 @@ from search.models import (
     TimeWindow,
     YearsWithData,
 )
-from series_coverage.index import CoverageIndex
-from series_coverage.schema import FacetMetadata, RoleNames
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
     provenance_row,
     restrictive_catalogue,

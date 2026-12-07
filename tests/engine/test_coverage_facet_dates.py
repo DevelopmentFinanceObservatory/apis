@@ -8,6 +8,9 @@ from typing import cast
 
 import pytest
 
+from dfo_data_tools.indexes.series_coverage.coverage_types import FacetCoverage
+from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
+from dfo_data_tools.indexes.series_coverage.schema import RoleNames
 from search.engine.extract import DateRequest
 from search.engine.retrieval.read_plan import BulkPlan, PairPlan
 from search.engine.retrieval.retrieve import Materialised, materialise
@@ -15,9 +18,6 @@ from search.engine.retrieval.role_scope import facet_from_coverage
 from search.engine.shape import ShapeDraft
 from search.models import TimeWindow
 from search.observations import observation_settings
-from series_coverage.coverage_types import FacetCoverage
-from series_coverage.index import CoverageIndex
-from series_coverage.schema import RoleNames
 from tests.engine._fake_coverage import FakeCoverageService, build_coverage_index
 from tests.engine._fake_sdmx import FakeSdmxClient
 from tests.fixtures import FakeGraph

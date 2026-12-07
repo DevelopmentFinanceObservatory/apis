@@ -14,14 +14,14 @@ from dfo_data_tools.indexes.code_index.views.donor_classes import (
     exclusions_by_provenance,
     provenance_exclusions,
 )
+from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
+from dfo_data_tools.indexes.series_coverage.schema import CoverageManifest, FacetMetadata, RoleNames
+from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 from graph_release.coverage import withheld_rows
 from search.engine import app as search_app
 from search.engine import core as search_core
-from series_coverage.index import CoverageIndex
-from series_coverage.schema import CoverageManifest, FacetMetadata, RoleNames
-from series_coverage.shared import CoverageSnapshot
+from tests.data_tools.indexes.series_coverage.support import coverage_table
 from tests.fixtures.provenance import index_provenance
-from tests.series_coverage.support import coverage_table
 
 # (variable, facet_id, donor, recipient, years)
 CoverageRow = tuple[str, str, str, str, Sequence[int]]

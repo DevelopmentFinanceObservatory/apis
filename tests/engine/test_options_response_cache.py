@@ -19,6 +19,7 @@ import dfo_data_tools.indexes.origin_catalogue.serving.service as catalogue_serv
 from dfo_data_tools.indexes.binding.catalogue import note_un_blocked_places, record_un_read_failure
 from dfo_data_tools.indexes.binding.read_identity import ReadIdentity
 from dfo_data_tools.indexes.binding.release import bound_release
+from dfo_data_tools.indexes.series_coverage.shared import get_coverage_service
 from dfo_data_tools.platform.generation.fake import FakeGeneration
 from dfo_data_tools.platform.generation.stamp import GenerationStamp
 from materialise.facets import bound_variable_breadth
@@ -43,7 +44,6 @@ from search.models import (
     OptionsSet,
     Warning,
 )
-from series_coverage.shared import get_coverage_service
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
     FakeCatalogue,
     fake_catalogue_service,

@@ -22,6 +22,8 @@ import httpx
 from dfo_frame_grammar import Frame
 
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
+from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
+from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 from dfo_data_tools.platform.generation.stamp import GenerationStamp
 from materialise.facets import FacetSelection, probe_facets
 from materialise.graph import Facet as MaterialiseFacet
@@ -89,8 +91,6 @@ from search.models import (
     Warning,
 )
 from search.observations import observation_settings
-from series_coverage.index import CoverageIndex
-from series_coverage.shared import CoverageSnapshot
 from tests.datasets_api._graph_doubles import FakeMintGraphReader
 from tests.engine._fake_coverage import empty_coverage_snapshot
 from tests.engine._fake_sdmx import FakeSdmxClient

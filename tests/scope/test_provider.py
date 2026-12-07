@@ -34,6 +34,7 @@ from dfo_data_tools.indexes.code_index.model.scope_conventions import (
     PUBLISHED_PROVIDER_SCOPES,
 )
 from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
+from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
 from search.engine import departures
 from search.engine.asked import excluded_datasets_of
 from search.engine.assemble import ScopeNotServedError, with_scope_choices
@@ -98,7 +99,6 @@ from search.scope.provider import (
 from search.scope.rules import AXIS_RULES
 from search.scope.state import AxisRecord, ScopeState
 from search.scope.tables import AxisTable, PartFacts, ScopeFacts
-from series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import listing
 from tests.engine._fake_coverage import (
     FakeCoverageService,

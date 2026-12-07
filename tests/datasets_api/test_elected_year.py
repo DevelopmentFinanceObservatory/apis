@@ -37,6 +37,8 @@ from datasets_api.version_store import LiveHeadStore, LiveVersionRecordWriter
 from datasets_api.versions import Trigger, VersionRecord
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
+from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
 from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
 from dfo_data_tools.platform.telemetry.timings import PhaseTimings, collecting
 from materialise.enrichment import EnrichmentLookup
@@ -44,8 +46,6 @@ from materialise.graph import Facet
 from materialise.pipeline import MaterialisationRequest, MaterialisationResult
 from materialise.rate_tables import RateTableCache
 from materialise.window import LatestYear, ReadSeries, RequestedWindow
-from series_coverage.index import CoverageIndex
-from series_coverage.schema import FacetMetadata, RoleNames
 from spec_registry import LiveSpecRegistry
 from spec_registry.identity import recompute_identity
 from spec_registry.reader import LiveSpecReader, StoredDefinition

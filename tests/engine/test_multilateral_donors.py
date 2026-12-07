@@ -24,6 +24,7 @@ from dfo_data_tools.indexes.code_index.model.multilaterals import (
     party_facts,
 )
 from dfo_data_tools.indexes.code_index.model.types import PartyRow
+from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
 from search.models import (
     DatasetResubmitInput,
     DefinitePart,
@@ -36,7 +37,6 @@ from search.models import (
     ResubmitIdentityEntry,
     Spec,
 )
-from series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
 from tests.engine._fake_coverage import patch_coverage
 from tests.engine._fake_sdmx import FakeSdmxClient
 from tests.engine._harness import offline_resolve

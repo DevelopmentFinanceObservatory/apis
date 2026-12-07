@@ -21,6 +21,8 @@ from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
 from dfo_data_tools.indexes.binding.release import bound_release, bound_release_or_none
 from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import Catalogue
 from dfo_data_tools.indexes.origin_catalogue.tables.origins import BASE, DFO
+from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
+from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot, get_coverage_service
 from dfo_data_tools.platform.generation.fake import FakeGeneration
 from graph_release.service import ReleaseService
 from materialise import (
@@ -40,8 +42,6 @@ from materialise.pipeline import (
     materialise_spec,
 )
 from materialise.window import RequestedWindow
-from series_coverage.schema import FacetMetadata, RoleNames
-from series_coverage.shared import CoverageSnapshot, get_coverage_service
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
     provenance_row,
     restrictive_catalogue,

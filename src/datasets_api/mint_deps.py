@@ -27,12 +27,12 @@ from datasets_api.versions import (
 )
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.series_coverage.shared import ServedCoverage
 from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
 from materialise.enrichment import EnrichmentLookup
 from materialise.facets import VariableBreadthReader
 from materialise.graph import GraphReader
 from materialise.rate_tables import RateTableCache
-from series_coverage.shared import ServedCoverage
 from spec_registry import SpecRegistry
 from spec_registry.reader import SpecReader
 

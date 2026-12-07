@@ -23,6 +23,9 @@ from dfo_data_tools.indexes.code_index.views.members import (
     index_decides,
     option_families,
 )
+from dfo_data_tools.indexes.series_coverage.coverage_types import BoundRoles, Role, SeriesSelection
+from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
+from dfo_data_tools.indexes.series_coverage.schema import RoleNames
 from dfo_data_tools.indexes.statvar_members.enumerate import covers_role_keys
 from materialise.enrichment import read_party_kinds
 from materialise.facets import (
@@ -118,9 +121,6 @@ from search.models import (
     Warning,
 )
 from search.observations import facet_value_label
-from series_coverage.coverage_types import BoundRoles, Role, SeriesSelection
-from series_coverage.index import CoverageIndex
-from series_coverage.schema import RoleNames
 
 logger = logging.getLogger(__name__)
 
@@ -297,7 +297,7 @@ class RoleServedFilter:
     omits stays open. No graph or SDMX request is made.
 
     A member's count is exact when its observations fall in one facet collapse group
-    (`series_coverage.index.KeptFacets.groups`). A pair read elects one facet group per
+    (`dfo_data_tools.indexes.series_coverage.index.KeptFacets.groups`). A pair read elects one facet group per
     member across role tuples, and may serve fewer observations when several groups exist.
     `bulk_read`, for an
     answer read in bulk (`read_plan.BulkPlan`), includes each member's facet ids, so a

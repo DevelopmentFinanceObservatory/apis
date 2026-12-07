@@ -58,11 +58,11 @@ from search.models import (
 from search.observations import CURRENCY_DCID_PREFIX, currency_unit_ref, series_facet_map
 
 if TYPE_CHECKING:
+    from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
     from search.engine.retrieval.member_facts import MemberFacts
     from search.engine.retrieval.read_plan import ReadPlan
     from search.engine.retrieval.retrieve import Materialised
     from search.engine.unit.refs import UnitPrices
-    from series_coverage.index import CoverageIndex
 
 
 _SUBJECT_ROLE: Final = "observationAbout"

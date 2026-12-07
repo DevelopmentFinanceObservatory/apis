@@ -10,7 +10,7 @@ import logging
 import pytest
 from pydantic import ValidationError
 
-from entity_resolution.types import Entity, Group
+from dfo_data_tools.indexes.entity_resolution.types import Entity, Group
 from search.engine.quantity_read import QuantityOutput
 from search.engine.region import resolve_spec_resubmit, resolve_variable
 from search.engine.region.resubmit_request import confirmed_named_sets, resubmit_named_groups

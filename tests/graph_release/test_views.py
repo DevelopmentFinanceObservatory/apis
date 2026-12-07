@@ -27,6 +27,7 @@ from dfo_data_tools.indexes.code_index.exchange.loader import (
 )
 from dfo_data_tools.indexes.origin_catalogue.tables.arc_tables import ArcTablesBuilder
 from dfo_data_tools.indexes.origin_catalogue.tables.families import summarise_table
+from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
 from graph_release.dfo import build_dfo_parts, dfo_inputs
 from graph_release.format import DFO, LoadedRelease, PartRef, open_release
 from graph_release.origin import release_origin
@@ -44,8 +45,8 @@ from graph_release.views import (
     view_build,
 )
 from presentation_api.app import presentation_surface
-from series_coverage.index import CoverageIndex
 from tests.data_tools.indexes.code_index.support import INDEX_FIXTURE, load_index, load_measure_axes
+from tests.data_tools.indexes.series_coverage.support import slice_index
 from tests.graph_release.recorded import (
     SLICE_BASE_PARTIES,
     SLICE_DECLARATIONS,
@@ -63,7 +64,6 @@ from tests.graph_release.support import (
     sample_tables,
     serving_release,
 )
-from tests.series_coverage.support import slice_index
 
 _READ_AT = "2026-10-19T00:00:00Z"
 """`build_test_release`'s `read_timestamp`, as `release_exported_at` writes it."""

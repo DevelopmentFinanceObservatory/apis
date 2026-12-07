@@ -32,6 +32,7 @@ from typing import NamedTuple, Protocol
 from dfo_data_tools.datacommons.graph.client import display_name
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex, row_five_tuple
 from dfo_data_tools.indexes.code_index.model.types import StatVarRow
+from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata
 from dfo_data_tools.indexes.statvar_members.types import FiveTuple
 from graph_api.schema_models import (
     DatasetUsage,
@@ -42,7 +43,6 @@ from graph_api.schema_models import (
     SchemaValueCount,
     ShapeField,
 )
-from series_coverage.schema import FacetMetadata
 
 EXAMPLES_PER_PATTERN = 3
 """How many StatVar dcids a pattern lists as examples."""
@@ -56,7 +56,7 @@ hold, as `GraphNodeReader.node_arcs_many` answers them."""
 
 
 class ProvenanceCoverage(Protocol):
-    """The two coverage-index reads the build uses, as `series_coverage.index.CoverageIndex` serves
+    """The two coverage-index reads the build uses, as `dfo_data_tools.indexes.series_coverage.index.CoverageIndex` serves
     them."""
 
     @property

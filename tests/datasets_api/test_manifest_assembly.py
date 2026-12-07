@@ -69,6 +69,7 @@ from dfo_data_tools.indexes.origin_catalogue.tables.origins import (
     BASE,
 )
 from dfo_data_tools.indexes.origin_catalogue.tables.registry import parse_registry
+from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
 from dfo_data_tools.platform.vocabulary.roles import FlowFamily, role_wording
 from materialise.dependencies import Dependencies
 from materialise.enrichment import (
@@ -85,7 +86,6 @@ from materialise.series_conversion import SeriesConversion, SeriesKey
 from materialise.statistics import SeriesStatisticsSink, compute_series_statistics_table
 from materialise.trace import ManifestTrace
 from materialise.window import Coverage
-from series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
 from spec_registry import LiveSpecRegistry
 from spec_registry.reader import LiveSpecReader, StoredDefinition
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import restrictive_catalogue

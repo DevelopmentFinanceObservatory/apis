@@ -10,10 +10,10 @@ import pytest
 
 from dfo_data_tools.indexes.code_index.model.types import PartyRow
 from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import BaseVariable, UnTables
+from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
+from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
 from search.catalogue.artifact import AidCounts, PlaceCounts, YearRange
 from search.catalogue.counts import catalogue_counts
-from series_coverage.index import CoverageIndex
-from series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
 from tests.data_tools.indexes.origin_catalogue.support import (
     CRS,
     EUROSTAT_GDP,
@@ -24,8 +24,7 @@ from tests.data_tools.indexes.origin_catalogue.support import (
     WDI,
     sample_un_mirror,
 )
-from tests.search_catalogue.support import origin_snapshot
-from tests.series_coverage.support import (
+from tests.data_tools.indexes.series_coverage.support import (
     FACET_ACTUALS,
     FACET_METADATA,
     V1,
@@ -35,6 +34,7 @@ from tests.series_coverage.support import (
     build_test_index,
     coverage_table,
 )
+from tests.search_catalogue.support import origin_snapshot
 
 AID_TABLE = "provenance/AidTable"
 

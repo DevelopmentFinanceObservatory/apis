@@ -12,6 +12,8 @@ from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
 from dfo_data_tools.indexes.code_index.model.types import PartyRow
 from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import Catalogue
 from dfo_data_tools.indexes.origin_catalogue.tables.origins import BASE, DFO, DataCommons
+from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
+from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
 from graph_api.availability import (
     COUNTRIES_ONLY_GAP,
     FacetFilter,
@@ -21,8 +23,6 @@ from graph_api.availability import (
 )
 from materialise.facet_profile import FacetProfile, read_facet_profiles
 from materialise.graph import Facet
-from series_coverage.index import CoverageIndex
-from series_coverage.schema import FacetMetadata, RoleNames
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
     provenance_row,
     restrictive_catalogue,

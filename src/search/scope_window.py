@@ -24,7 +24,7 @@ from materialise.window import RequestedWindow, election_window
 from search.models import TimeWindow
 
 if TYPE_CHECKING:
-    from series_coverage.schema import YearHorizon
+    from dfo_data_tools.indexes.series_coverage.schema import YearHorizon
 
 
 class ScopeWindowSettings(BaseSettings):

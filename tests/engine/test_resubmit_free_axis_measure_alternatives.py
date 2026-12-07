@@ -11,6 +11,7 @@ from __future__ import annotations
 from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
 from dfo_data_tools.indexes.code_index.model.types import label_for_pairs
 from dfo_data_tools.indexes.code_index.views.labels import compose_measure_label
+from dfo_data_tools.indexes.series_coverage.schema import RoleNames
 from search.engine.region import resolve_spec_resubmit
 from search.engine.retrieval.bound_values import MeasurePartition, measure_family_partitions
 from search.engine.shape import ShapeDraft, identity_shape_for
@@ -23,7 +24,6 @@ from search.models import (
     SlotKey,
     SlotValue,
 )
-from series_coverage.schema import RoleNames
 from tests.engine._base_identity import destination_entity, make_identity
 from tests.engine._fake_coverage import FakeCoverageService, patch_coverage
 from tests.engine._harness import walk_options

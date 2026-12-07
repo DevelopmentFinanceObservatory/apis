@@ -6,6 +6,8 @@ import httpx
 import pytest
 
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
+from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
+from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
 from materialise.errors import MaterialisationError
 from materialise.facets import (
     DEPLOYMENT_FACET_POLICY,
@@ -15,8 +17,6 @@ from materialise.facets import (
 from materialise.graph import Facet, FacetDefaultPolicy
 from materialise.pipeline import MaterialisationRequest, materialise_spec
 from materialise.window import RequestedWindow
-from series_coverage.index import CoverageIndex
-from series_coverage.schema import FacetMetadata, RoleNames
 from tests.engine._fake_coverage import build_coverage_index
 from tests.materialise.conftest import FakeGraphReader, only_chunk
 

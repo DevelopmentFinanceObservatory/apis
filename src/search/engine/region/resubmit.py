@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING
 
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue, recording_un_blocked_places
 from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 from materialise import place_scope
 from materialise.member_conversion import request_conversion_reader
 from search.engine.clients.graph import EngineGraphClient
@@ -29,7 +30,6 @@ from search.engine.spec_id import identity_spec_id
 from search.models import BaseIdentity, ResubmitIdentityPayload
 from search.scope.composite import CompositeMint, served_components
 from search.scope.tables import ScopeFacts
-from series_coverage.shared import CoverageSnapshot
 
 if TYPE_CHECKING:
     from dfo_data_tools.indexes.code_index.model.scope_conventions import RolePopulation

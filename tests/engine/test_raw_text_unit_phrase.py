@@ -12,7 +12,7 @@ from unittest.mock import patch
 
 import pytest
 
-from entity_resolution.admission import Admission
+from dfo_data_tools.indexes.entity_resolution.admission import Admission
 from search.engine.concurrency import scoped_concurrency
 from search.engine.entry import raw_text
 from search.engine.extract import (

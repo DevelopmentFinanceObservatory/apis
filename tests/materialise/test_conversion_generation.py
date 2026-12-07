@@ -9,6 +9,8 @@ import pytest
 from dfo_frame_grammar.grammar import UnitRequest as FrameUnitRequest
 
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
+from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
+from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
 from materialise.ceiling import DEFAULT_SYNC_CEILING_ROWS
 from materialise.convert import merged_record
 from materialise.errors import MaterialisationUsageError, OverCeilingError
@@ -33,8 +35,6 @@ from materialise.recipes import (
 from materialise.reshape import RollupNotSummableError, classify_columns, groupby_sum
 from materialise.series_conversion import SeriesConversion
 from materialise.window import RequestedWindow
-from series_coverage.index import CoverageIndex
-from series_coverage.schema import FacetMetadata, RoleNames
 from tests.engine._fake_coverage import build_coverage_index
 from tests.materialise._rate_table_support import RateTableServer, recipe_table_bodies
 from tests.materialise.conftest import FakeGraphReader, only_chunk

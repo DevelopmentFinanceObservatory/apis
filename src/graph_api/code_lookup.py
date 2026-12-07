@@ -6,12 +6,12 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex, fold_text
-from entity_resolution.types import CodeHit, Entity
+from dfo_data_tools.indexes.entity_resolution.types import CodeHit, Entity
 
 
 @dataclass(frozen=True, slots=True)
 class CodeIndexCodes:
-    """The `code` kind's lookup (`entity_resolution.types.CodeLookup`) over the code index.
+    """The `code` kind's lookup (`dfo_data_tools.indexes.entity_resolution.types.CodeLookup`) over the code index.
 
     A code matches when its label or a synonym equals the text under `dfo_data_tools.indexes.code_index.model.query.fold_text`.
     the hit includes the first of its texts that does, the label before any synonym. A code's

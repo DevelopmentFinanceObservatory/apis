@@ -18,11 +18,19 @@ from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.model.types import ANY_DATASET
 from dfo_data_tools.indexes.code_index.views.members import pinned_refs
+from dfo_data_tools.indexes.entity_resolution.pack.membership import (
+    Membership,
+    MembershipPolicy,
+    UnknownMembership,
+)
+from dfo_data_tools.indexes.entity_resolution.pack.regions import replacing_group_id
+from dfo_data_tools.indexes.entity_resolution.shared import (
+    shared_membership_policy,
+    shared_memberships,
+)
+from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 from dfo_data_tools.platform.runtime.executor import submit_with_context
 from dfo_data_tools.platform.vocabulary.roles import role_key_axis
-from entity_resolution.membership import Membership, MembershipPolicy, UnknownMembership
-from entity_resolution.regions import replacing_group_id
-from entity_resolution.shared import shared_membership_policy, shared_memberships
 from materialise.facets import facet_axis_value
 from search.engine.axis import classify_axis
 from search.engine.clients.graph import EngineGraphClient, SubjectsCoverage
@@ -94,7 +102,6 @@ from search.models import (
 from search.scope.provider import without_uncounted_inclusive
 from search.scope.region import without_residuals
 from search.scope.tables import PartFacts, ScopeFacts
-from series_coverage.shared import CoverageSnapshot
 
 logger = logging.getLogger(__name__)
 

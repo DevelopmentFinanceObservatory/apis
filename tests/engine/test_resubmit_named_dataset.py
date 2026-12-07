@@ -17,6 +17,7 @@ from dfo_data_tools.indexes.code_index.views.members import (
     canonical_identity,
     elected_pins,
 )
+from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
 from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
 from dfo_data_tools.indexes.statvar_members.digest import member_digest
 from materialise.errors import FacetNotAvailableError
@@ -35,7 +36,6 @@ from search.models import (
 )
 from search.render.plan import render_sentence_plan
 from search.render.tokens import sentence_from_plan
-from series_coverage.schema import FacetMetadata, RoleNames
 from spec_registry.identity import recompute_identity
 from tests.data_tools.indexes.code_index.aid_identity import (
     AID_TYPE,

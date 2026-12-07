@@ -11,6 +11,8 @@ import functools
 import pytest
 
 from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
+from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 from materialise import place_scope
 from materialise.graph import GraphReadError, SubjectPage
 from materialise.place_scope import DefaultPlaceScope, DefaultPresence, scope_of_places
@@ -35,8 +37,6 @@ from search.engine.shape import ShapeDraft, SlotKeyDraft, is_role_bearing
 from search.engine.spec_build import NamedGroup
 from search.models import CoverageBare, EntityGroup, EntityRoleKey, TimeWindow
 from search.scope.state import ScopeState
-from series_coverage.schema import FacetMetadata, RoleNames
-from series_coverage.shared import CoverageSnapshot
 from tests.engine import _answer_invariants_world as fixture_world
 from tests.engine._builders import bound_place, subject_place_roles
 from tests.engine._fake_coverage import (

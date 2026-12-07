@@ -29,8 +29,8 @@ from datasets_api.operations.task_client import ENQUEUE_TIMEOUT_SECONDS
 from datasets_api.operations.worker import RUN_DEADLINE_SECONDS, run_operation
 from datasets_api.versions import NullVersionRecordWriter
 from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.series_coverage.index import Estimate
 from materialise.trace import UNKNOWN_FAMILY
-from series_coverage.index import Estimate
 
 from ._operation_store import FakeOperationDatasetStore
 from ._version_record_store import TEST_BASIS

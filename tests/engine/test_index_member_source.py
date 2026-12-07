@@ -18,6 +18,7 @@ from dfo_data_tools.indexes.code_index.exchange.loader import content_hash, pars
 from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
 from dfo_data_tools.indexes.code_index.model.types import StatVarRow
 from dfo_data_tools.indexes.code_index.views.members import FamilyQuery
+from dfo_data_tools.indexes.series_coverage.schema import RoleNames
 from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
 from search.engine.bind import SlotBindingDraft
 from search.engine.options.population import options_population
@@ -44,7 +45,6 @@ from search.engine.retrieval.standard import (
 from search.engine.shape import ShapeDraft, SlotKeyDraft
 from search.engine.spec_id import mint_identity
 from search.models import BaseIdentity, IdentityShapeSchema
-from series_coverage.schema import RoleNames
 from tests.data_tools.indexes.code_index.aid_identity import (
     AID_TYPE,
     CRS_MEMBER_COUNT,

@@ -22,7 +22,8 @@ import pytest
 
 from dfo_data_tools.indexes.code_index.model.scope_conventions import REGION_READINGS
 from dfo_data_tools.indexes.code_index.model.shared import get_index
-from entity_resolution.shared import shared_membership_policy
+from dfo_data_tools.indexes.entity_resolution.shared import shared_membership_policy
+from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
 from search.engine.departures import spec_departure_facts
 from search.engine.entry import dataset_resubmit
 from search.engine.region import phase_election, scope_decision
@@ -39,7 +40,6 @@ from search.models import (
     ResubmitIdentityEntry,
     Spec,
 )
-from series_coverage.schema import FacetMetadata, RoleNames
 from tests.data_tools.indexes.code_index.aid_identity import CRS_PROVENANCE
 from tests.engine._fake_coverage import patch_coverage
 from tests.engine._fake_sdmx import FakeSdmxClient

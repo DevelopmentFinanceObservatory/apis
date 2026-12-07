@@ -16,6 +16,7 @@ from dfo_data_tools.indexes.binding.catalogue import (
     note_un_blocked_places,
     un_unavailability_record,
 )
+from dfo_data_tools.indexes.series_coverage.schema import RoleNames
 from materialise.facets import ElectedDataset, bound_variable_breadth
 from materialise.graph import Facet as MaterialiseFacet
 from materialise.graph import GraphReadError, SubjectPage
@@ -45,7 +46,6 @@ from search.models import (
     OptionsFor,
     OptionsRequest,
 )
-from series_coverage.schema import RoleNames
 from tests.engine._fake_coverage import (
     CoverageRow,
     FakeCoverageService,

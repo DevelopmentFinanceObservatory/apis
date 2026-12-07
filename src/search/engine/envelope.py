@@ -8,6 +8,7 @@ from __future__ import annotations
 import time
 from collections.abc import Iterator
 
+from dfo_data_tools.indexes.skills_index.types import SkillsIndex
 from dfo_data_tools.platform.telemetry.trace import get_trace_id
 from search.engine.events import (
     DoneEvent,
@@ -33,7 +34,6 @@ from search.models import (
     Warning,
 )
 from search.render.envelope import compose_envelope_sentence
-from skills_index.types import SkillsIndex
 
 
 def now_ms() -> int:

@@ -43,6 +43,15 @@ from dfo_data_tools.indexes.binding.catalogue import (
 from dfo_data_tools.indexes.code_index.model.shared import dataset_of
 from dfo_data_tools.indexes.origin_catalogue.serving.graph import is_un_dcid
 from dfo_data_tools.indexes.origin_catalogue.tables.origins import BASE, DFO
+from dfo_data_tools.indexes.series_coverage.coverage_types import BoundRoles, FacetCoverage, Role
+from dfo_data_tools.indexes.series_coverage.facets import FacetCandidate as _CoverageFacetCandidate
+from dfo_data_tools.indexes.series_coverage.facets import (
+    facet_candidates as _coverage_facet_candidates,
+)
+from dfo_data_tools.indexes.series_coverage.facets import (
+    rank_candidates as _coverage_rank_candidates,
+)
+from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
 from dfo_data_tools.indexes.source_facts.member_folds import (
     dataset_policies,
     is_projection,
@@ -81,17 +90,11 @@ from materialise.place_scope import (
 )
 from materialise.recipes import NonCurrencyUnitError
 from materialise.window import RequestedWindow
-from series_coverage.coverage_types import BoundRoles, FacetCoverage, Role
-from series_coverage.facets import FacetCandidate as _CoverageFacetCandidate
-from series_coverage.facets import facet_candidates as _coverage_facet_candidates
-from series_coverage.facets import rank_candidates as _coverage_rank_candidates
-from series_coverage.schema import FacetMetadata, RoleNames
 
 if TYPE_CHECKING:
-    from materialise.pipeline import MaterialisationRequest
-
     # Keep `CoverageIndex` annotation-only. Importing its module adds NumPy to the pure install.
-    from series_coverage.index import CoverageIndex
+    from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
+    from materialise.pipeline import MaterialisationRequest
 
 logger = logging.getLogger(__name__)
 

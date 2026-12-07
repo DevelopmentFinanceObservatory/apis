@@ -21,8 +21,9 @@ from dfo_data_tools.indexes.binding.catalogue import (
     unit_lifted_reads,
 )
 from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.entity_resolution.shared import shared_membership_policy
+from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 from dfo_data_tools.platform.runtime.build import build_commit
-from entity_resolution.shared import shared_membership_policy
 from materialise.enrichment import read_party_kinds
 from materialise.errors import DefaultFacetUndefinedError, FacetNotAvailableError
 from materialise.facets import currency_native_matches
@@ -94,13 +95,12 @@ from search.models import (
     TimeWindow,
     Warning,
 )
-from series_coverage.shared import CoverageSnapshot
 
 from .resolve import ResolvedOptionsTarget
 
 if TYPE_CHECKING:
-    from series_coverage.index import BoundRoles
-    from series_coverage.index import Role as CoverageRole
+    from dfo_data_tools.indexes.series_coverage.index import BoundRoles
+    from dfo_data_tools.indexes.series_coverage.index import Role as CoverageRole
 
 logger = logging.getLogger(__name__)
 
@@ -727,7 +727,7 @@ def _observation_about_options_set(
 
 # origin/destination: one coverage group-by on the axis's role
 
-# The fixed flow-axis -> series_coverage.index.Role pairing this module's
+# The fixed flow-axis -> dfo_data_tools.indexes.series_coverage.index.Role pairing this module's
 # coverage lookup keys its `bound`/`axis` arguments by -- must agree with
 # retrieval.role_scope's _COVERAGE_ROLE_FOR_AXIS and retrieval
 # .role_resolve.graph_confirm_resolve's identical mapping (series_coverage

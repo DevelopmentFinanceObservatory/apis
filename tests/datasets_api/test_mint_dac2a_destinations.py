@@ -31,8 +31,8 @@ from dfo_data_tools.indexes.code_index.model.scope_conventions import (
     destination_side,
 )
 from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
 from materialise.errors import DestinationUnclassifiedError, FacetNotAvailableError
-from series_coverage.schema import FacetMetadata, RoleNames
 from spec_registry import recompute_identity
 from spec_registry.reader import LiveSpecReader
 from tests.data_tools.indexes.code_index.support import INDEX_FIXTURE

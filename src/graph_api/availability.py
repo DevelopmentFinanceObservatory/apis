@@ -52,9 +52,9 @@ from materialise.facets import unit_currency_code
 
 if TYPE_CHECKING:
     # Keep coverage annotation-only. Importing its modules adds NumPy to the graph install.
-    from series_coverage.index import CoverageIndex
-    from series_coverage.schema import RoleNames
-    from series_coverage.summary import PartyCounts, VariableSummary
+    from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
+    from dfo_data_tools.indexes.series_coverage.schema import RoleNames
+    from dfo_data_tools.indexes.series_coverage.summary import PartyCounts, VariableSummary
 
 AVAILABILITY_GAP = "stat_var.availability"
 """The gap of a card whose availability could not be read. It is transient."""

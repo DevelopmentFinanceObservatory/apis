@@ -387,7 +387,7 @@ def _role_answer(
     """Resolve a creditor's flows to Aland over `date_request`, by default an open window
     from 2000, per pair or in bulk, over coverage `rows` of `(facet, years)` described by
     `metadata`."""
-    from series_coverage.schema import RoleNames
+    from dfo_data_tools.indexes.series_coverage.schema import RoleNames
     from tests.engine import test_role_bearing_pipeline_e2e as role_bearing
     from tests.engine._fake_coverage import FakeCoverageService, patch_coverage
 
@@ -422,7 +422,7 @@ def test_a_role_answer_states_the_years_it_holds_back(monkeypatch, search_settin
     IDS-shaped annual series reported to 2025 and projected 2026 to 2030 states the projections
     held back, and a CRS series to 2025 states 2025 held back as partly reported. Only the
     mint, which reads the rows, states the share reported, so Search states none."""
-    from series_coverage.schema import FacetMetadata
+    from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata
 
     projected = _role_answer(
         monkeypatch,
@@ -471,7 +471,7 @@ def test_a_role_answer_states_every_year_its_series_hold(
     """A creditor's flows to Aland asked for 2010 to 2012. The answer serves those three
     years and states the years its series hold outside them too, with any years between
     them that none holds, on the wire as in the model."""
-    from series_coverage.schema import FacetMetadata
+    from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata
 
     spec = _role_answer(
         monkeypatch,
@@ -514,9 +514,9 @@ def test_a_resubmitted_role_identity_states_the_years_the_parsed_answer_states(
 ):
     """The identity of a parsed answer reading 2010 to 2012, resubmitted as it stands with no
     parse, states the same years with data, its gap included."""
+    from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
     from search.engine.region import resolve_spec_resubmit
     from search.models import ResubmitIdentityPayload
-    from series_coverage.schema import FacetMetadata, RoleNames
     from tests.engine import test_role_bearing_pipeline_e2e as role_bearing
     from tests.engine._fake_coverage import FakeCoverageService, patch_coverage
     from tests.engine._harness import walk_options
@@ -567,7 +567,7 @@ def test_a_resubmitted_role_identity_states_the_years_the_parsed_answer_states(
 def test_a_named_partial_year_counts_its_headline_on_that_year(monkeypatch, search_settings, bulk):
     """ "Aid from France to Kenya in 2025" over a CRS series to 2025. The answer opts in to
     2025, and its headline counts 2025, the year it serves."""
-    from series_coverage.schema import FacetMetadata
+    from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata
 
     spec = _role_answer(
         monkeypatch,
@@ -628,7 +628,7 @@ def test_an_answer_reads_its_runs_once(monkeypatch, facets, text):
 def test_a_role_answer_reads_its_runs_once(monkeypatch, search_settings, bulk):
     """A role-bearing answer, whose runs read each member's coverage probe, reads them once
     per pair and in bulk."""
-    from series_coverage.schema import FacetMetadata
+    from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata
 
     calls = _counting_runs(monkeypatch)
     spec = _role_answer(

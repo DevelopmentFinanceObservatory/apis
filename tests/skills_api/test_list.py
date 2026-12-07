@@ -5,12 +5,12 @@ from __future__ import annotations
 import pytest
 from fastapi.testclient import TestClient
 
+from dfo_data_tools.indexes.skills_index.build import build_index
+from dfo_data_tools.indexes.skills_index.types import SkillIssue
 from dfo_data_tools.platform.web.app import create_app
 from dfo_data_tools.platform.wire.problem import ProblemDetails
 from skills_api.app import skills_surface
-from skills_index.build import build_index
-from skills_index.types import SkillIssue
-from tests.skills_index.conftest import FakeSkillsGraph, skill_node, stored
+from tests.data_tools.indexes.skills_index.conftest import FakeSkillsGraph, skill_node, stored
 
 from .conftest import (
     ODA_CONCEPTS_DESCRIPTION,

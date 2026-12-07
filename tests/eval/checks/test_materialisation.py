@@ -10,13 +10,13 @@ import pytest
 
 from dfo_data_tools.datacommons.graph.client import Facet
 from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.series_coverage.coverage_types import SeriesSelection
+from dfo_data_tools.indexes.series_coverage.loader import CoverageArtifactError
+from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY
 from search.eval.checks import CHECKS, MODAL_ONLY_CHECKS, Result, ScoreContext, Verdict, WireSchema
 from search.eval.checks.materialisation import _clipped
 from search.eval.gate import Observation, Outcome, judge
 from search.models import TimeWindow
-from series_coverage.coverage_types import SeriesSelection
-from series_coverage.loader import CoverageArtifactError
-from series_coverage.schema import ABSENT_ENTITY
 from tests.conftest import base_response, minimal_spec
 from tests.eval.checks.conftest import (
     make_case,
@@ -778,10 +778,14 @@ def _ids_coverage(
     2024, or the `rows` given, each facet of `methods` under its measurement method and
     stating the observation period P1Y, every facet from `provenance` and every StatVar
     naming its donor and recipient roles `roles`."""
-    from series_coverage.index import CoverageIndex
-    from series_coverage.schema import CoverageManifest, FacetMetadata, RoleNames
-    from series_coverage.shared import CoverageSnapshot
-    from tests.series_coverage.support import coverage_table
+    from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
+    from dfo_data_tools.indexes.series_coverage.schema import (
+        CoverageManifest,
+        FacetMetadata,
+        RoleNames,
+    )
+    from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
+    from tests.data_tools.indexes.series_coverage.support import coverage_table
 
     table, horizon = coverage_table(list(rows))
     index = CoverageIndex(

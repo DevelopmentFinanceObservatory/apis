@@ -9,9 +9,9 @@ from typing import cast
 import pytest
 
 from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.entity_resolution.admission import Admission
+from dfo_data_tools.indexes.entity_resolution.resolver import EntityResolver
 from dfo_data_tools.indexes.origin_catalogue.tables.origins import BASE, UN_SYSTEM
-from entity_resolution.admission import Admission
-from entity_resolution.resolver import EntityResolver
 from search.engine.clients.graph import EngineGraphClient
 from search.engine.clients.sdmx import EngineSdmxClient
 from search.engine.config import settings

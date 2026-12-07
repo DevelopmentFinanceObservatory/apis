@@ -29,6 +29,8 @@ import pytest
 import search.scope_window as scope_window_module
 from dfo_data_tools.indexes.code_index.model.declarations import DAC2A_BILATERAL
 from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.series_coverage.index import ABSENT_ENTITY
+from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
 from search.engine.bind import SlotBindingDraft
 from search.engine.binders import BindRequest, BindResult, GeminiBinder
 from search.engine.departures import OPERATIONS_NOT_RUN
@@ -80,8 +82,6 @@ from search.models import (
 )
 from search.scope.basis import BASIS_RULE, identity_basis_record
 from search.scope_window import ScopeWindowSettings
-from series_coverage.index import ABSENT_ENTITY
-from series_coverage.schema import FacetMetadata, RoleNames
 from tests.data_tools.indexes.code_index.aid_identity import CRS_PROVENANCE, IMPUTED_PROVENANCE
 from tests.engine._alternate_replay import bound_slots
 from tests.engine._binders import FixedBinder, ReplyBinder, elected_reply

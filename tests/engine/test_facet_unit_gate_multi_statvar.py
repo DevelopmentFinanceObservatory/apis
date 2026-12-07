@@ -14,6 +14,8 @@ import httpx
 import pytest
 
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
+from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
+from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 from materialise.facets import FacetSelection, UnitRequest
 from materialise.graph import SubjectPage
 from materialise.rate_tables import RateTableCache
@@ -34,8 +36,6 @@ from search.engine.region.state import EngineOptions
 from search.engine.stated_words_read import StatedWordsOutput
 from search.models import IdentityUnitRequest
 from search.observations import OBSERVATIONS_CONVERTED_SCOPE_UNSUPPORTED
-from series_coverage.schema import FacetMetadata, RoleNames
-from series_coverage.shared import CoverageSnapshot
 from tests.engine._binders import elected_reply
 from tests.engine._conjoin_fixtures import member_departure_texts, member_departures
 from tests.engine._fake_coverage import (

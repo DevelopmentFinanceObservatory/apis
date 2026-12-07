@@ -33,16 +33,19 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
+from dfo_data_tools.indexes.entity_resolution.shared import SharedResolver
 from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import (
     Catalogue,
     CatalogueSnapshot,
     UnTables,
     entry_ref,
 )
+from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
+from dfo_data_tools.indexes.series_coverage.schema import CoverageManifest
+from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 from dfo_data_tools.platform.generation.provider import UNKNOWN_GENERATION
 from dfo_data_tools.platform.web.app import Surface, create_app
 from dfo_data_tools.platform.web.doors import combine_classifiers, flatten
-from entity_resolution.shared import SharedResolver
 from graph_api.codes import GRAPH_CODE_CATALOGUE
 from graph_api.deps import GRAPH_DEPS_SLOT, DcpReadExecutor, GraphDeps, new_check_executor
 from graph_api.doors import members, variables
@@ -51,9 +54,6 @@ from graph_api.doors.sources import new_provenance_doc_cache
 from graph_api.doors.variables import VariablesPage, build_variables_door, warm_variables
 from graph_api.version import GRAPH_CAPABILITY_VERSION
 from search.catalogue.counts import catalogue_counts
-from series_coverage.index import CoverageIndex
-from series_coverage.schema import CoverageManifest
-from series_coverage.shared import CoverageSnapshot
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import FakeCatalogue
 from tests.data_tools.indexes.origin_catalogue.support import (
     CRS,
@@ -68,11 +68,14 @@ from tests.data_tools.indexes.origin_catalogue.support import (
     WDI_DATASET,
     sample_un_mirror,
 )
+from tests.data_tools.indexes.series_coverage.support import V1, V2, V3, V5, build_test_index
+from tests.data_tools.indexes.series_coverage.test_served_variables import (
+    _ledger_catalogue,
+    _ledger_code_index,
+)
 from tests.datasets_api._release_doubles import bound_index
 from tests.materialise._ledger import LEDGER
 from tests.search_catalogue.support import origin_snapshot
-from tests.series_coverage.support import V1, V2, V3, V5, build_test_index
-from tests.series_coverage.test_served_variables import _ledger_catalogue, _ledger_code_index
 
 from .conftest import FakeGraphNodeReader, make_resolver
 

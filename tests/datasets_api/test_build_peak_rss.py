@@ -46,8 +46,8 @@ from datasets_api.config import DatasetsBuildSettings
 from datasets_api.ledger import rss_bytes
 from datasets_api.operation_store import NullOperationStore
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
+from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
 from materialise.ceiling import DEFAULT_SYNC_CEILING_ROWS
-from series_coverage.schema import FacetMetadata, RoleNames
 from spec_registry import LiveSpecRegistry
 from spec_registry.reader import LiveSpecReader
 from tests.engine._fake_coverage import FakeCoverageService, build_coverage_index

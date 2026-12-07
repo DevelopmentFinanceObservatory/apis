@@ -102,11 +102,12 @@ from contextlib import aclosing
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
 from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.entity_resolution.admission import Admission
+from dfo_data_tools.indexes.entity_resolution.resolver import EntityResolver
+from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 from dfo_data_tools.platform.runtime.build import build_commit
 from dfo_data_tools.platform.telemetry.trace import get_trace_id
 from dfo_data_tools.platform.wire.named import cut
-from entity_resolution.admission import Admission
-from entity_resolution.resolver import EntityResolver
 from materialise.graph import GraphReader
 from materialise.member_conversion import request_conversion_reader
 from materialise.rate_tables import RateTableCache
@@ -208,7 +209,6 @@ from search.scope.region import region_groups
 from search.scope.state import AxisRecord, ScopeState
 from search.scope.tables import PartFacts, ScopeFacts
 from search.scope.whole import WholeRefusal, derive_whole, whole_error
-from series_coverage.shared import CoverageSnapshot
 
 logger = logging.getLogger(__name__)
 

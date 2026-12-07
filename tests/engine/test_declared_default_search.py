@@ -13,12 +13,12 @@ import pytest
 from fastapi.testclient import TestClient
 
 from dfo_data_tools.datacommons.graph.client import FacetDefaultPolicy
+from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata
 from materialise.facets import FACET_AXES
 from promptlab.graphcache import GraphCache
 from search.engine.clients.graph_client import LiveGraphClient
 from search.engine.errors import GraphInfraError
 from search.engine.region.pipeline import resolve_variable
-from series_coverage.schema import FacetMetadata
 from tests.datasets_api._graph_doubles import FakeMintGraphReader
 from tests.engine import test_measure_election_inapplicable_slots as measure_election
 from tests.engine._fake_coverage import FakeCoverageService, patch_coverage

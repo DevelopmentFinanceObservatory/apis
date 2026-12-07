@@ -63,8 +63,8 @@ from search.models import (
 )
 
 if TYPE_CHECKING:
+    from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
     from search.engine.retrieval.member_facts import MemberFacts
-    from series_coverage.shared import CoverageSnapshot
 
 logger = logging.getLogger(__name__)
 

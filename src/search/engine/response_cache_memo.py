@@ -27,10 +27,10 @@ import cachetools
 import search.engine.config as config  # module-attribute access for runtime-resolved values
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import MeasureIndex
+from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
 from dfo_data_tools.platform.generation.stamp import ttu_from_stamp_key
 from search.engine.heap_weight import heap_bytes
 from search.engine.region.result import RegionResult
-from series_coverage.index import CoverageIndex
 
 # Objects a region refers to that the process references independently of it: classes, modules and
 # functions, and the process-wide code, measure and coverage indexes. A region reaches the

@@ -35,13 +35,13 @@ from dfo_data_tools.indexes.code_index.model.types import (
     CodeSystemDeclaration,
     WholeMarker,
 )
+from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
 from materialise.formats import (
     EXCEL_MAX_ROWS,
     FRAME1_MEDIA_TYPE,
     read_canonical_frame,
     write_frame1,
 )
-from series_coverage.schema import FacetMetadata, RoleNames
 from spec_registry import IdentityQuarantined
 from spec_registry.identity import recompute_identity
 from tests.engine._fake_coverage import FakeCoverageService, build_coverage_index

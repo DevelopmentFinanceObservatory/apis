@@ -26,11 +26,12 @@ from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measur
 from dfo_data_tools.indexes.code_index.model.types import BroadReading, summable_axes
 from dfo_data_tools.indexes.code_index.tokens import word_tokens
 from dfo_data_tools.indexes.code_index.views.members import FamilyQuery
+from dfo_data_tools.indexes.entity_resolution.admission import Admission
+from dfo_data_tools.indexes.entity_resolution.resolver import EntityResolver
+from dfo_data_tools.indexes.entity_resolution.types import Resolution
 from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import Catalogue
+from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 from dfo_data_tools.platform.wire.problem import Cause
-from entity_resolution.admission import Admission
-from entity_resolution.resolver import EntityResolver
-from entity_resolution.types import Resolution
 from materialise.facets import FacetSelection
 from materialise.graph import GraphReader
 from materialise.rate_tables import RateTableCache
@@ -164,10 +165,10 @@ from search.models import (
     Warning,
 )
 from search.scope.state import ScopeState
-from series_coverage.shared import CoverageSnapshot
 
 if TYPE_CHECKING:
     # Deferred to break the runtime cycle through `resubmit_promote` and this module.
+    from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
     from search.engine.exclusion_read import LeftOut
     from search.engine.options.population_memo import OptionsPopulationMemo
     from search.engine.region.alternate_guard import AlternateJudge
@@ -189,7 +190,6 @@ if TYPE_CHECKING:
     # `requirements` imports this module.
     from search.engine.region.requirements import Judgement
     from search.scope.composite import CompositeMint
-    from series_coverage.index import CoverageIndex
 
 __all__ = [
     "EngineOptions",

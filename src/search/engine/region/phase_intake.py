@@ -21,9 +21,9 @@ from dfo_data_tools.indexes.code_index.model.scope_conventions import (
 )
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.model.types import PartyClass
+from dfo_data_tools.indexes.entity_resolution.pack.membership import MembershipPolicy
+from dfo_data_tools.indexes.entity_resolution.types import Ambiguous, Entity, Group, Resolved
 from dfo_data_tools.platform.telemetry.timings import PhaseTimings, collecting
-from entity_resolution.membership import MembershipPolicy
-from entity_resolution.types import Ambiguous, Entity, Group, Resolved
 from search.engine.clients.graph import DetectedSV, force_full_facets, with_entry_basis_siblings
 from search.engine.config import settings
 from search.engine.degraded_reads import carry, note_degraded_read, recording_degraded_reads
@@ -146,7 +146,7 @@ async def _phase_resolve_places(state: ResolveState) -> None:
     id or the region's node. Every
     other resolved name is a set of its node alone. The node of a group or region includes the
     graph's label for it, read in one batch, and a group with no node the registry's label
-    (`entity_resolution.types.Group.label`, the registry's `Membership.label`), the label a
+    (`dfo_data_tools.indexes.entity_resolution.types.Group.label`, the registry's `Membership.label`), the label a
     resubmit confirms it under (`resubmit_request.confirmed_named_sets`,
     `resubmit_named_groups`). A set takes the members reading when the door
     asks for the name's members (`ResolveState.member_entities`) or the resolver read the name

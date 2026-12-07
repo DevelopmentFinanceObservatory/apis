@@ -1306,7 +1306,7 @@ def absent_reads_zero_in(
     A dataset that reads absence as unknown (`absent_member_reads_zero`) reads unknown in
     every year. One declaring `members_report_overlapping_accounts` reads zero only where
     `year` is one of `held_years(provenance)`, the years any indicator of that member has an
-    observation (`series_coverage.index.CoverageIndex.provenance_years`), and unknown for
+    observation (`dfo_data_tools.indexes.series_coverage.index.CoverageIndex.provenance_years`), and unknown for
     any other year, a `year` of `None`, which is not known, no `provenance` and no
     `held_years`: a member that filed nothing in a year has no account there to read a zero
     from. Any other dataset reads zero in every year."""
@@ -1336,7 +1336,7 @@ def absence_reads_zero_over(
 
     A dataset declaring `members_report_overlapping_accounts` reads zero over the window only
     when each of `members` has an observation in every one of `years` (`held_years`, the
-    `series_coverage.index.CoverageIndex.provenance_years` of each member), and unknown for no
+    `dfo_data_tools.indexes.series_coverage.index.CoverageIndex.provenance_years` of each member), and unknown for no
     `members`, no `years` and no `held_years`. Any other dataset reads as
     `absent_member_reads_zero` does. Search's `Slot.summable` reads absence through this
     function, so it marks a sum summable only where the Datasets collapse of the same frame

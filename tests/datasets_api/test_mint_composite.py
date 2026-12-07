@@ -40,11 +40,11 @@ from dfo_data_tools.indexes.code_index.model.composites import (
 )
 from dfo_data_tools.indexes.code_index.model.declarations import CRS_INCLUSIVE, DAC2A_INCLUSIVE
 from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
 from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
 from dfo_data_tools.indexes.statvar_members.digest import MemberFamily
 from materialise.reshape import RollupNotSummableError, Table
 from materialise.trace import RecordedFamily, StatedFamily, recorded_family_json
-from series_coverage.schema import FacetMetadata, RoleNames
 from spec_registry import recompute_identity
 from spec_registry.reader import StoredDefinition
 from tests.data_tools.indexes.code_index.aid_identity import (

@@ -15,6 +15,8 @@ from types import MappingProxyType
 import httpx
 import pytest
 
+from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
+from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
 from materialise import member_conversion
 from materialise.facets import FacetBinding, FacetSelection, UnitRequest
 from materialise.member_conversion import (
@@ -47,8 +49,6 @@ from search.engine.retrieval.retrieve import Materialised
 from search.engine.retrieval.role_resolve import _role_plan
 from search.engine.unit.conversion_catalogue import ConversionCatalogue
 from search.models import CoverageBare, CoverageExact, TimeWindow
-from series_coverage.index import CoverageIndex
-from series_coverage.schema import FacetMetadata, RoleNames
 from tests.engine._fake_coverage import build_coverage_index
 from tests.engine._harness import lead_selected
 from tests.materialise._rate_table_support import (

@@ -30,6 +30,7 @@ from search.engine.shape import ShapeDraft, is_role_bearing, role_names_by_axis
 from search.models import Coverage, Headline, NoDataReason
 
 if TYPE_CHECKING:
+    from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
     from dfo_data_tools.platform.vocabulary.declared_roles import RoleAxis
     from materialise.place_scope import DefaultPlaceScope
     from search.engine.clients.sdmx import RoleFacetCandidate
@@ -40,7 +41,6 @@ if TYPE_CHECKING:
     from search.engine.retrieval.read_plan import PlanYears, ReadPlan, WindowGap
     from search.engine.retrieval.role_scope import DiscoveredScope
     from search.models import IdentityFacetBinding
-    from series_coverage.shared import CoverageSnapshot
 
 logger = logging.getLogger(__name__)
 

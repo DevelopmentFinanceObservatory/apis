@@ -21,6 +21,7 @@ from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
 from dfo_data_tools.indexes.code_index.model.shared import dataset_of
+from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY
 from dfo_data_tools.platform.vocabulary.declared_roles import RoleAxis, axis_for_role
 from dfo_data_tools.platform.vocabulary.roles import GENERIC_ROLE_WORDING
 from materialise.errors import DatasetDisagreementError
@@ -61,17 +62,21 @@ from search.engine.retrieval.read_plan import (
 )
 from search.models import CoverageBare, EntityRoleKey
 from search.scope_window import WindowTooLong
-from series_coverage.schema import ABSENT_ENTITY
 
 if TYPE_CHECKING:
+    from dfo_data_tools.indexes.series_coverage.index import (
+        BoundRoles,
+        CoverageIndex,
+        FacetCoverage,
+        PairRows,
+    )
+    from dfo_data_tools.indexes.series_coverage.index import Role as CoverageRole
+    from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata
+    from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
     from search.engine.clients.sdmx import RoleTuple
     from search.engine.extract import DateRequest
     from search.engine.retrieval.member_facts import MemberFacts
     from search.engine.retrieval.retrieve import Materialised, NoDataDraft, UnsupportedDraft
-    from series_coverage.index import BoundRoles, CoverageIndex, FacetCoverage, PairRows
-    from series_coverage.index import Role as CoverageRole
-    from series_coverage.schema import FacetMetadata
-    from series_coverage.shared import CoverageSnapshot
 
 logger = logging.getLogger(__name__)
 

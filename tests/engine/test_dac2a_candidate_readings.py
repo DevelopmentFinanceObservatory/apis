@@ -20,6 +20,7 @@ import pytest
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue, scoped_reads
 from dfo_data_tools.indexes.code_index.model.composites import destination_population
 from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata
 from search.engine.events import ResponseEvent
 from search.engine.region import (
     RegionResult,
@@ -48,7 +49,6 @@ from search.models import (
     Warning,
 )
 from search.scope.provider import Withheld
-from series_coverage.schema import FacetMetadata
 from tests.engine._builders import raise_answer_warnings, slow_related_reads
 from tests.engine._fake_coverage import FakeCoverageService, build_coverage_index, patch_coverage
 from tests.engine._harness import offline_events, offline_resolve

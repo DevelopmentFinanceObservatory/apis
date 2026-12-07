@@ -27,6 +27,7 @@ from dfo_data_tools.datacommons.graph.errors import (
 )
 from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import Catalogue
 from dfo_data_tools.indexes.origin_catalogue.tables.families import FamilyKey
+from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
 from dfo_data_tools.platform.runtime.executor import submit_with_context
 from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline, request_deadline
 from dfo_data_tools.platform.single_flight_cache import WaitTimeout
@@ -62,7 +63,6 @@ from search.engine.retrieval.read_plan import PairPlan
 from search.engine.unit import refs
 from search.models import EntityRoleKey, Spec, Warning, omitted_observations
 from search.scope.state import ScopeState
-from series_coverage.index import CoverageIndex
 from tests.engine import _fail_open_deadline
 from tests.engine._fail_open_deadline import FAIL_OPEN_REQUESTS, assert_fail_open_deadline
 

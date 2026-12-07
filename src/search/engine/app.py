@@ -55,10 +55,28 @@ from dfo_data_tools.indexes.binding.read_identity import reader_identity
 from dfo_data_tools.indexes.binding.release import bound_release, bound_served_release
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.shared import get_index, per_index_read
+from dfo_data_tools.indexes.entity_resolution.admission import (
+    Admission,
+)
+from dfo_data_tools.indexes.entity_resolution.resolver import (
+    EntityResolver,
+)
+from dfo_data_tools.indexes.entity_resolution.shared import (
+    SharedResolver,
+    acquire_shared,
+    follow_swaps,
+    release_shared,
+)
 from dfo_data_tools.indexes.origin_catalogue.serving.service import (
     CatalogueService,
     get_catalogue_service,
     release_catalogue_service,
+)
+from dfo_data_tools.indexes.series_coverage.shared import get_coverage_service
+from dfo_data_tools.indexes.skills_index.shared import (
+    SharedSkillsIndex,
+    acquire_shared_index,
+    release_shared_index,
 )
 from dfo_data_tools.platform.generation.protocol import GenerationProvider
 from dfo_data_tools.platform.generation.shared import acquire_shared as acquire_shared_generation
@@ -77,18 +95,6 @@ from dfo_data_tools.platform.wire.caller import USER_KEY_PREFIX, current_deliver
 from dfo_data_tools.platform.wire.health import HealthResponse, health_response
 from dfo_data_tools.platform.wire.named import cut
 from dfo_data_tools.platform.wire.problem import Envelope, ProblemSpec, log_problem
-from entity_resolution.admission import (
-    Admission,
-)
-from entity_resolution.resolver import (
-    EntityResolver,
-)
-from entity_resolution.shared import (
-    SharedResolver,
-    acquire_shared,
-    follow_swaps,
-    release_shared,
-)
 from graph_release.service import (
     Release,
     ReleaseService,
@@ -194,8 +200,6 @@ from search.models import (
     StatedScopeResponse,
     TextOrigin,
 )
-from series_coverage.shared import get_coverage_service
-from skills_index.shared import SharedSkillsIndex, acquire_shared_index, release_shared_index
 
 logger = logging.getLogger(__name__)
 

@@ -26,12 +26,12 @@ from fastapi.testclient import TestClient
 import graph_release.service as service_module
 from datasets_api.app import datasets_surface
 from dfo_data_tools.indexes.binding.release import current_release
+from dfo_data_tools.indexes.series_coverage.shared import get_coverage_service
 from dfo_data_tools.platform.web.app import Surface, create_app
 from graph_api.app import graph_surface
 from graph_release.service import ReleaseService
 from presentation_api.app import presentation_surface
 from search.engine.app import search_surface
-from series_coverage.shared import get_coverage_service
 from tests.datasets_api._artifact_doubles import FakeArtifactStore
 from tests.graph_release.support import build_view_release
 

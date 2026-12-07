@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING
 from dfo_spec_kit.identity import IdentityError
 
 from dfo_data_tools.indexes.binding.catalogue import UnitEmptied
+from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 from search.engine.clients.graph import EngineGraphClient
 from search.engine.clients.sdmx import EngineSdmxClient
 from search.engine.config import settings
@@ -38,7 +39,6 @@ from search.engine.region.result import RegionResult, with_departure_facts
 from search.engine.retrieval.bound_values import ResubmitWalk, RoleClassWalks
 from search.engine.spec_id import identity_spec_id
 from search.models import ResubmitIdentityPayload
-from series_coverage.shared import CoverageSnapshot
 
 if TYPE_CHECKING:
     # These imports stay type-only to avoid the options/population/validation cycle.

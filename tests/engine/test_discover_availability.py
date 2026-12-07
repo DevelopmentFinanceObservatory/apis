@@ -5,14 +5,14 @@ from __future__ import annotations
 import pytest
 
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
+from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
+from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
 from dfo_data_tools.platform.telemetry.timings import PhaseTimings, collecting
 from search.engine.errors import GraphInfraError
 from search.engine.reading_coverage import ObservedYears
 from search.engine.retrieval.derive import derive_shapes
 from search.engine.retrieval.facts import read_slot_taxonomy
 from search.engine.retrieval.member_facts import ArcsMemberFacts
-from series_coverage.index import CoverageIndex
-from series_coverage.schema import FacetMetadata, RoleNames
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import FakeCatalogue
 from tests.engine._discover_fixtures import (
     _TEST_SV_NAMESPACE,

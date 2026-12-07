@@ -89,14 +89,7 @@ from dfo_data_tools.indexes.binding.catalogue import current_catalogue
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex, code_order
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.model.types import CodeRow
-from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import Catalogue
-from dfo_data_tools.indexes.origin_catalogue.tables.registry import load_registry
-from dfo_data_tools.platform.web.doors import DoorContribution, path_registry_endpoints
-from dfo_data_tools.platform.web.examples import openapi_example
-from dfo_data_tools.platform.web.static_response import gapped_public_json
-from dfo_data_tools.platform.wire.problem import ProblemSpec
-from dfo_data_tools.platform.wire.response_model import ResponseModel
-from entity_resolution.membership import (
+from dfo_data_tools.indexes.entity_resolution.pack.membership import (
     DEFAULT_PROJECTION,
     Membership,
     MembershipKind,
@@ -104,6 +97,14 @@ from entity_resolution.membership import (
     NotRecorded,
     Projection,
 )
+from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import Catalogue
+from dfo_data_tools.indexes.origin_catalogue.tables.registry import load_registry
+from dfo_data_tools.indexes.series_coverage.served_variables import split_dataset
+from dfo_data_tools.platform.web.doors import DoorContribution, path_registry_endpoints
+from dfo_data_tools.platform.web.examples import openapi_example
+from dfo_data_tools.platform.web.static_response import gapped_public_json
+from dfo_data_tools.platform.wire.problem import ProblemSpec
+from dfo_data_tools.platform.wire.response_model import ResponseModel
 from graph_api import cursor, routing
 from graph_api.availability import NO_METHOD, FacetFilter, FacetItem
 from graph_api.card_reads import read_facets, read_profiles
@@ -129,7 +130,6 @@ from graph_api.node_models import BuiltFromTable
 from graph_api.openapi_examples import AS_OF, MEMBERS_DCID, MEMBERS_PROJECTION, MEMBERS_RELATION
 from graph_api.reader import GraphNodeReader
 from materialise.graph import GraphDeadlineExceededError, GraphReadError
-from series_coverage.served_variables import split_dataset
 
 logger = logging.getLogger(__name__)
 

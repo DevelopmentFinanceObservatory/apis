@@ -162,7 +162,7 @@ def test_stray_artifact_sweep_passes_on_a_clean_cache(tmp_path):
 
 def test_warm_script_composes_over_entity_resolutions_own_geo_module_list():
     """The bake script must compose the geo modules the runtime resolver loads --
-    `entity_resolution.shared.GEO_MODULE_IDS` -- not a hand-duplicated list, so the two can
+    `dfo_data_tools.indexes.entity_resolution.shared.GEO_MODULE_IDS` -- not a hand-duplicated list, so the two can
     never drift apart.
     """
     warm = _warm_module()

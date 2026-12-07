@@ -11,7 +11,7 @@ from unittest.mock import patch
 
 import pytest
 
-from entity_resolution.admission import Admission
+from dfo_data_tools.indexes.entity_resolution.admission import Admission
 from search.engine.binders import GeminiBinder
 from search.engine.concurrency import (
     MissingConcurrencyScope,

@@ -70,6 +70,15 @@ from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
 from dfo_data_tools.indexes.binding.release import bound_served_release
 from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.entity_resolution.resolver import (
+    EntityResolver,
+)
+from dfo_data_tools.indexes.entity_resolution.shared import (
+    SharedResolver,
+    acquire_shared,
+    follow_swaps,
+    release_shared,
+)
 from dfo_data_tools.indexes.origin_catalogue.serving.graph import (
     ARCS_CACHE_SIZE,
     LABEL_TYPE_CACHE_SIZE,
@@ -80,6 +89,7 @@ from dfo_data_tools.indexes.origin_catalogue.serving.graph import (
     build_graph_client,
 )
 from dfo_data_tools.indexes.origin_catalogue.serving.service import get_catalogue_service
+from dfo_data_tools.indexes.series_coverage.shared import ServedCoverage, get_coverage_service
 from dfo_data_tools.platform.generation.protocol import (
     GenerationProvider,
 )
@@ -94,15 +104,6 @@ from dfo_data_tools.platform.generation.shared import release_shared as release_
 from dfo_data_tools.platform.web.app import Surface
 from dfo_data_tools.platform.web.doors import DoorContribution, classify_by_door, flatten
 from dfo_data_tools.platform.wire.problem import BACKPRESSURE_HEADERS, ProblemSpec
-from entity_resolution.resolver import (
-    EntityResolver,
-)
-from entity_resolution.shared import (
-    SharedResolver,
-    acquire_shared,
-    follow_swaps,
-    release_shared,
-)
 from graph_api.card_reads import CardReadCaches
 from graph_api.code_lookup import CodeIndexCodes
 from graph_api.codes import GRAPH_CODE_CATALOGUE
@@ -171,7 +172,6 @@ from materialise.shared_profiles import (
     acquire_shared_profiles,
     release_shared_profiles,
 )
-from series_coverage.shared import ServedCoverage, get_coverage_service
 
 logger = logging.getLogger(__name__)
 
@@ -248,7 +248,7 @@ def graph_surface(
     `node_pool_size` sets the bounded DCP executor's worker count. `None` uses
     `GRAPH_NODE_POOL_SIZE`. `coverage`
     feeds the sources door's currency and granularity, and defaults to the bound release's
-    coverage (`series_coverage.shared.ReleaseCoverage`). `profile_graph` and `availability`
+    coverage (`dfo_data_tools.indexes.series_coverage.shared.ReleaseCoverage`). `profile_graph` and `availability`
     populate a separate facet profile cache on a dedicated executor, for an
     injected graph. A live surface ignores them and acquires the process's shared cache, and
     an injected graph runs without a profile cache unless both are given. An injected

@@ -69,12 +69,13 @@ from dfo_data_tools.indexes.code_index.views.members import (
     invariant_bindings,
     option_families,
 )
+from dfo_data_tools.indexes.entity_resolution.admission import Admission
+from dfo_data_tools.indexes.entity_resolution.resolver import EntityResolver
+from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
 from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
 from dfo_data_tools.indexes.statvar_members.digest import member_digest
 from dfo_data_tools.indexes.statvar_members.types import FiveTuple
 from dfo_data_tools.platform.vocabulary.roles import RoleAxis
-from entity_resolution.admission import Admission
-from entity_resolution.resolver import EntityResolver
 from materialise.facets import ElectedDataset
 from search.engine.bind import (
     SlotBindingDraft,
@@ -210,7 +211,6 @@ from search.models import (
 )
 from search.models.entity import EntityRoleDirectional
 from search.models.spec import Spec
-from series_coverage.schema import FacetMetadata, RoleNames
 from tests.data_tools.indexes.statvar_members.conftest import FakeMemberArcReader
 from tests.datasets_api._graph_doubles import FakeMintGraphReader
 from tests.datasets_api._member_bounds import mint_bounds

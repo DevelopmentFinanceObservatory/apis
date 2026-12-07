@@ -27,6 +27,7 @@ from dfo_data_tools.indexes.code_index.model.composites import (
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.scope_conventions import RolePopulation
 from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot, get_coverage_service
 from dfo_data_tools.platform.vocabulary.roles import role_key_axis
 from dfo_data_tools.platform.wire.named import cut
 from dfo_data_tools.platform.wire.problem import Alternative, Cause
@@ -40,7 +41,6 @@ from search.models import (
     RoleAxis,
     ScopeReasonCode,
 )
-from series_coverage.shared import CoverageSnapshot, get_coverage_service
 
 _MULTILATERAL_DESTINATION: ScopeReasonCode = "multilateral_destination"
 """The cause a composite posted with a destination off its population's side refuses

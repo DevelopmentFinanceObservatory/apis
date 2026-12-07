@@ -4,10 +4,10 @@ from __future__ import annotations
 
 import pytest
 
+from dfo_data_tools.indexes.skills_index.manifest import skill_file
+from dfo_data_tools.indexes.skills_index.types import SkillIssue
 from dfo_data_tools.platform.wire.problem import ProblemDetails
 from skills_api.routing import SKILL_ID_MAX_LENGTH
-from skills_index.manifest import skill_file
-from skills_index.types import SkillIssue
 
 from .conftest import (
     ODA_CONCEPTS_DESCRIPTION,

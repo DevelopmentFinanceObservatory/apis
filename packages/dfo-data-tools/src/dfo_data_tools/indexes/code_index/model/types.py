@@ -351,7 +351,7 @@ class StatedWord:
 
     `word` is one lowercase word and `measured_property` the measured-property dcid of
     the rows that state it, one the table has a row for. `where` maps a flow axis to the
-    entity kind (`entity_resolution.types.Entity.kind`, such as "country") the row's
+    entity kind (`dfo_data_tools.indexes.entity_resolution.types.Entity.kind`, such as "country") the row's
     party on that axis must have; empty, every row with the measured property states the
     word.
     """

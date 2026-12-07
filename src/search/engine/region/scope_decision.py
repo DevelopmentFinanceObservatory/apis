@@ -18,6 +18,7 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 
 from dfo_data_tools.indexes.code_index.model.composites import CompositeNotServable, composite_ref
 from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 from search.engine.degraded_reads import LOST_READ_ERRORS, note_degraded_read
 from search.engine.departures import datasets_served
 from search.engine.region.codes import (
@@ -61,7 +62,6 @@ from search.scope.provider import (
 )
 from search.scope.state import AxisRecord, ScopeState
 from search.scope.tables import PartFacts, ScopeFacts
-from series_coverage.shared import CoverageSnapshot
 
 logger = logging.getLogger(__name__)
 

@@ -34,6 +34,9 @@ import pytest
 
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.indexes.origin_catalogue.tables.origins import BASE, DFO
+from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
+from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
+from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 from dfo_data_tools.indexes.statvar_members.cache import shared_enumerator
 from dfo_data_tools.platform.runtime import executor as platform_executor
 from materialise.graph import Facet as MaterialiseFacet
@@ -62,9 +65,6 @@ from search.engine.region.state import EngineOptions
 from search.engine.source_scope import SourceScope
 from search.models import BaseIdentity, ResubmitIdentityPayload, Spec, TimeWindow
 from search.models.response import CandidatesPart, DefinitePart, NoDataPart, Part
-from series_coverage.index import CoverageIndex
-from series_coverage.schema import FacetMetadata, RoleNames
-from series_coverage.shared import CoverageSnapshot
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import FakeCatalogue, provenance_row
 from tests.engine._binders import elected_reply
 from tests.engine._facet_option_builds import wrap_facet_option_builds

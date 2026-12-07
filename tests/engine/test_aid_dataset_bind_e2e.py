@@ -32,16 +32,18 @@ from dfo_data_tools.indexes.code_index.model.query import CodeIndex, row_five_tu
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.model.types import DatasetDeclaration
 from dfo_data_tools.indexes.code_index.views.members import canonical_identity, elected_pins
+from dfo_data_tools.indexes.entity_resolution.group_wordings import EntityResolutionError
+from dfo_data_tools.indexes.entity_resolution.resolver import EntityResolver
 from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import (
     Catalogue,
     ProvenanceRow,
     SourceRef,
 )
 from dfo_data_tools.indexes.origin_catalogue.tables.origins import DFO
+from dfo_data_tools.indexes.series_coverage.index import ABSENT_ENTITY
+from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
 from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
 from dfo_data_tools.indexes.statvar_members.digest import member_digest
-from entity_resolution.group_wordings import EntityResolutionError
-from entity_resolution.resolver import EntityResolver
 from materialise.errors import UpstreamVersionChangedError
 from materialise.rate_tables import RateTableInvalidError
 from search.engine import degraded_reads as degraded_reads_module
@@ -82,8 +84,6 @@ from search.models import (
     Spec,
 )
 from search.models.response import Part
-from series_coverage.index import ABSENT_ENTITY
-from series_coverage.schema import FacetMetadata, RoleNames
 from tests.data_tools.indexes.code_index.aid_identity import (
     AID_TYPE,
     CRS_MEMBER_COUNT,
@@ -2172,7 +2172,10 @@ def test_a_raw_text_part_its_source_words_leave_no_source_calls_no_resolver(
         async def _resolver_down(self, texts, **kwargs):
             raise EntityResolutionError("resolver down")
 
-        monkeypatch.setattr("entity_resolution.resolver.EntityResolver.resolve", _resolver_down)
+        monkeypatch.setattr(
+            "dfo_data_tools.indexes.entity_resolution.resolver.EntityResolver.resolve",
+            _resolver_down,
+        )
     llm = _ScriptedLLM("aid")
 
     response = _resolve_scripted(
