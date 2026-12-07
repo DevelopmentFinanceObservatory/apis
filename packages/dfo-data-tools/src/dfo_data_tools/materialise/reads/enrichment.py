@@ -16,7 +16,7 @@ from collections.abc import Callable, Collection, Iterable, Mapping
 
 import cachetools
 
-from dfo_data_tools.datacommons.graph.client import label_or_self_name
+from dfo_data_tools.datacommons.graph.wire.arcs import label_or_self_name
 from dfo_data_tools.indexes.binding.release import served_content_key
 from dfo_data_tools.indexes.code_index.model.types import (
     ANY_AXIS,

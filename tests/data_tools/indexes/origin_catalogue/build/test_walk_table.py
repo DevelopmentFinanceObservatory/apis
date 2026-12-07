@@ -9,8 +9,8 @@ from typing import Any
 
 import pytest
 
-from dfo_data_tools.datacommons.graph.client import SubjectPage
 from dfo_data_tools.datacommons.graph.errors import GraphReadError
+from dfo_data_tools.datacommons.graph.wire.records import SubjectPage
 from dfo_data_tools.indexes.origin_catalogue.build.job import (
     FittedBuild,
     fit_walk_to_budget,

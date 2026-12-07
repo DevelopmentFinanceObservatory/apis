@@ -8,7 +8,7 @@ from typing import Literal
 
 import pytest
 
-from dfo_data_tools.datacommons.graph.client import Facet
+from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.series_coverage.coverage_types import SeriesSelection
 from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY

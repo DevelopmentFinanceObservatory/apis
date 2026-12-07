@@ -34,7 +34,8 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 
-from dfo_data_tools.datacommons.graph.client import UNRESOLVED_NODE, display_name
+from dfo_data_tools.datacommons.graph.wire.arcs import display_name
+from dfo_data_tools.datacommons.graph.wire.records import UNRESOLVED_NODE
 from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import (
     CardFacts,
     Licence,

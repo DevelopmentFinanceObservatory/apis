@@ -5,7 +5,6 @@ import pytest
 
 import dfo_data_tools.datacommons.graph.client as graph_module
 from dfo_data_tools.datacommons.graph.client import (
-    UNRESOLVED_NODE,
     GraphClient,
     GraphTransport,
 )
@@ -13,6 +12,9 @@ from dfo_data_tools.datacommons.graph.errors import (
     GraphNotAdvancingError,
     GraphOmittedDcidsError,
     GraphReadError,
+)
+from dfo_data_tools.datacommons.graph.wire.records import (
+    UNRESOLVED_NODE,
 )
 from dfo_data_tools.indexes.entity_resolution.types import GraphLookup
 from dfo_data_tools.materialise.reads.place_scope import DefaultScopeUnknownError, earth_countries

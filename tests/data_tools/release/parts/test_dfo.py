@@ -22,8 +22,12 @@ import pytest
 from dfo_data_tools.datacommons.graph.client import (
     GraphClient,
     GraphTransport,
-    SubjectPage,
+)
+from dfo_data_tools.datacommons.graph.wire.arcs import (
     parse_arcs,
+)
+from dfo_data_tools.datacommons.graph.wire.records import (
+    SubjectPage,
 )
 from dfo_data_tools.indexes.code_index.exchange.export import (
     DATASET_MEMBER_CLAIMED_TWICE,

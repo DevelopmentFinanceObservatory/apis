@@ -13,7 +13,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from dfo_data_tools.datacommons.graph.client import (
+from dfo_data_tools.datacommons.graph.wire.records import (
     ArcSubject,
     ArcSubjectPage,
     ArcTarget,

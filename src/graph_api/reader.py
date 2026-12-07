@@ -17,7 +17,7 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from typing import Protocol
 
-from dfo_data_tools.datacommons.graph.client import (
+from dfo_data_tools.datacommons.graph.wire.records import (
     ArcSubject,
     ArcSubjectPage,
     ArcTarget,

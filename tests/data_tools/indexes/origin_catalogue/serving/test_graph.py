@@ -17,17 +17,23 @@ import httpx
 import pytest
 
 from dfo_data_tools.datacommons.graph.client import (
-    ArcSubject,
-    ArcSubjectPage,
-    FacetDefaultPolicy,
     GraphClient,
-    SubjectPage,
-    parse_arcs,
 )
 from dfo_data_tools.datacommons.graph.errors import (
     GraphCapExceededError,
     GraphDeadlineExceededError,
     GraphReadError,
+)
+from dfo_data_tools.datacommons.graph.wire.arcs import (
+    parse_arcs,
+)
+from dfo_data_tools.datacommons.graph.wire.facets import (
+    FacetDefaultPolicy,
+)
+from dfo_data_tools.datacommons.graph.wire.records import (
+    ArcSubject,
+    ArcSubjectPage,
+    SubjectPage,
 )
 from dfo_data_tools.indexes.binding.catalogue import (
     CatalogueNotBound,

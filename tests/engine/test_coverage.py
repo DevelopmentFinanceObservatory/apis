@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from dfo_data_tools.datacommons.graph.client import _parse_ordered_facets
+from dfo_data_tools.datacommons.graph.wire.facets import _parse_ordered_facets
 from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, RoleNames
 from search.engine.clients.graph import Facet
 from search.engine.clients.sdmx import RoleFacetCandidate

@@ -7,7 +7,7 @@ from __future__ import annotations
 import pytest
 
 import dfo_data_tools.datacommons.graph.client
-from dfo_data_tools.datacommons.graph.client import UNRESOLVED_NODE
+from dfo_data_tools.datacommons.graph.wire.records import UNRESOLVED_NODE
 from dfo_data_tools.platform.vocabulary.declared_roles import roles_by_axis
 from search.engine.clients.graph_client import LiveGraphClient
 from search.engine.region import detect_set_ref

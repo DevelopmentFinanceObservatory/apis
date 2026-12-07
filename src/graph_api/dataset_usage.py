@@ -29,7 +29,7 @@ from collections.abc import Set as AbstractSet
 from dataclasses import replace
 from typing import NamedTuple, Protocol
 
-from dfo_data_tools.datacommons.graph.client import display_name
+from dfo_data_tools.datacommons.graph.wire.arcs import display_name
 from dfo_data_tools.indexes.code_index.model.five_tuples import row_five_tuple
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import StatVarRow

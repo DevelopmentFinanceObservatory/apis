@@ -10,7 +10,8 @@ from __future__ import annotations
 
 import httpx
 
-from dfo_data_tools.datacommons.graph.client import GraphClient, _parse_ordered_facets
+from dfo_data_tools.datacommons.graph.client import GraphClient
+from dfo_data_tools.datacommons.graph.wire.facets import _parse_ordered_facets
 
 _STAT_VAR = "Amount_SyntheticFlow_Test"
 _ENTITY = "country/ZZZ"

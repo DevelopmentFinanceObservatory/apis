@@ -49,8 +49,8 @@ from cachetools import TLRUCache
 from resolvekit import ResolutionContext, ResolutionStatus
 from resolvekit.core.model.result import CandidateSummary
 
-from dfo_data_tools.datacommons.graph.client import label_or_self_name
 from dfo_data_tools.datacommons.graph.errors import GraphDeadlineExceededError
+from dfo_data_tools.datacommons.graph.wire.arcs import label_or_self_name
 from dfo_data_tools.indexes.entity_resolution.gate import filter_listed_candidates
 from dfo_data_tools.indexes.entity_resolution.graph import (
     listing_key,

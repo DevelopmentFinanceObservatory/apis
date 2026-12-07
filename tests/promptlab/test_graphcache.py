@@ -12,7 +12,7 @@ from unittest.mock import patch
 
 import pytest
 
-from dfo_data_tools.datacommons.graph.client import ArcTarget
+from dfo_data_tools.datacommons.graph.wire.records import ArcTarget
 from promptlab.graphcache import CacheMiss, GraphCache, StaleCaptureError, _key
 from search.engine.clients.graph import (
     DetectedSV,

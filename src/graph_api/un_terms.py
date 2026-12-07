@@ -46,8 +46,8 @@ import time
 from collections.abc import Collection, Iterator
 from typing import Final, Protocol
 
-from dfo_data_tools.datacommons.graph.client import ArcSubject
 from dfo_data_tools.datacommons.graph.errors import GraphNotAdvancingError, GraphReadError
+from dfo_data_tools.datacommons.graph.wire.records import ArcSubject
 from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import Catalogue
 from dfo_data_tools.indexes.origin_catalogue.tables.node_reads import (
     MAX_PAGES,

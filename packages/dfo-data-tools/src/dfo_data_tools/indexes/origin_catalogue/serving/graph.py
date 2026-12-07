@@ -71,21 +71,27 @@ from concurrent.futures import Future, ThreadPoolExecutor
 from typing import Self
 
 from dfo_data_tools.datacommons.graph.client import (
-    DEFAULT_FACET_ARCS,
-    ArcSubject,
-    ArcSubjectPage,
-    ArcTarget,
-    Facet,
-    FacetDefaultPolicy,
     GraphClient,
-    SubjectPage,
-    SubjectsCoverageFlag,
-    declared_facet_policies,
-    declared_facet_policy,
-    parse_arcs,
 )
 from dfo_data_tools.datacommons.graph.errors import (
     GraphReadError,
+)
+from dfo_data_tools.datacommons.graph.wire.arcs import (
+    parse_arcs,
+)
+from dfo_data_tools.datacommons.graph.wire.facets import (
+    DEFAULT_FACET_ARCS,
+    Facet,
+    FacetDefaultPolicy,
+    declared_facet_policies,
+    declared_facet_policy,
+)
+from dfo_data_tools.datacommons.graph.wire.records import (
+    ArcSubject,
+    ArcSubjectPage,
+    ArcTarget,
+    SubjectPage,
+    SubjectsCoverageFlag,
 )
 from dfo_data_tools.indexes.binding.catalogue import (
     current_catalogue,

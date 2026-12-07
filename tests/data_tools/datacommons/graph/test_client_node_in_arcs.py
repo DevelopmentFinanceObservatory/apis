@@ -3,13 +3,15 @@
 import pytest
 
 from dfo_data_tools.datacommons.graph.client import (
-    ArcTarget,
     GraphClient,
     GraphTransport,
+)
+from dfo_data_tools.datacommons.graph.errors import GraphReadError
+from dfo_data_tools.datacommons.graph.wire.records import (
+    ArcTarget,
     InArcs,
     InArcSubject,
 )
-from dfo_data_tools.datacommons.graph.errors import GraphReadError
 
 _PROPS = ["subClassOf", "rangeIncludes"]
 

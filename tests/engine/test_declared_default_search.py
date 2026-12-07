@@ -12,7 +12,7 @@ from unittest.mock import patch
 import pytest
 from fastapi.testclient import TestClient
 
-from dfo_data_tools.datacommons.graph.client import FacetDefaultPolicy
+from dfo_data_tools.datacommons.graph.wire.facets import FacetDefaultPolicy
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata
 from dfo_data_tools.materialise.facets.candidates import FACET_AXES
 from promptlab.graphcache import GraphCache

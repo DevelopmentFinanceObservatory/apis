@@ -24,7 +24,7 @@ from typing import Final
 
 import pyarrow as pa
 
-from dfo_data_tools.datacommons.graph.client import SubjectPage
+from dfo_data_tools.datacommons.graph.wire.records import SubjectPage
 from dfo_data_tools.indexes.origin_catalogue.build.arc_reads import (
     DfoArcs,
     dfo_edges_sql,

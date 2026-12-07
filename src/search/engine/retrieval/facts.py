@@ -13,7 +13,7 @@ import functools
 from collections.abc import Callable, Mapping, Sequence
 from typing import TYPE_CHECKING, NamedTuple
 
-from dfo_data_tools.datacommons.graph.client import label_or_self_name
+from dfo_data_tools.datacommons.graph.wire.arcs import label_or_self_name
 from dfo_data_tools.indexes.origin_catalogue.tables.frozen_arcs import FrozenArcs
 from dfo_data_tools.platform.vocabulary.declared_roles import declared_roles, roles_by_axis
 from search.engine.errors import RoleSignatureError

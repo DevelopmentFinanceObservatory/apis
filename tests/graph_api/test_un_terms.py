@@ -11,8 +11,8 @@ from datetime import date
 
 import pytest
 
-from dfo_data_tools.datacommons.graph.client import ArcSubject
 from dfo_data_tools.datacommons.graph.errors import GraphReadError
+from dfo_data_tools.datacommons.graph.wire.records import ArcSubject
 from dfo_data_tools.indexes.origin_catalogue.serving.graph_reads import UnGeneration
 from dfo_data_tools.platform.web.static_response import FrozenJSON
 from graph_api import un_terms as un_terms_module

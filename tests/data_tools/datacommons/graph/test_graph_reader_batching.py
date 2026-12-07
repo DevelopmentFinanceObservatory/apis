@@ -10,6 +10,7 @@ import pytest
 import dfo_data_tools.datacommons.graph.client as graph_module
 from dfo_data_tools.datacommons.graph.client import GraphClient
 from dfo_data_tools.datacommons.graph.errors import GraphReadError
+from dfo_data_tools.datacommons.graph.wire import records
 
 
 def _reader(transport: httpx.BaseTransport) -> GraphClient:
@@ -198,11 +199,7 @@ def test_empty_dcids_returns_empty_dict_no_call():
             ],
             ["country/KEN"],
             ("measurementDenominator",),
-            {
-                "country/KEN": {
-                    "measurementDenominator": ("Count_Person", graph_module.UNRESOLVED_NODE)
-                }
-            },
+            {"country/KEN": {"measurementDenominator": ("Count_Person", records.UNRESOLVED_NODE)}},
             id="initial-batch",
         ),
         pytest.param(
@@ -221,7 +218,7 @@ def test_empty_dcids_returns_empty_dict_no_call():
             ("typeOf",),
             {
                 "country/KEN": {"typeOf": ("Country",)},
-                "country/ZZZ": {"typeOf": (graph_module.UNRESOLVED_NODE,)},
+                "country/ZZZ": {"typeOf": (records.UNRESOLVED_NODE,)},
             },
             id="individual-probe",
         ),
@@ -260,7 +257,7 @@ def test_group_retry_marks_a_valueless_entry_unresolved():
     result = reader.node_arcs_many(["country/KEN", "country/ZZZ"], properties=("typeOf",))
 
     assert len(requests) == 2
-    assert result["country/ZZZ"] == {"typeOf": (graph_module.UNRESOLVED_NODE,)}
+    assert result["country/ZZZ"] == {"typeOf": (records.UNRESOLVED_NODE,)}
 
 
 def test_false_empty_group_retry_pages_independently_of_the_initial_batch():

@@ -12,8 +12,8 @@ import httpx
 import pyarrow as pa
 import pytest
 
-from dfo_data_tools.datacommons.graph.client import Facet
 from dfo_data_tools.datacommons.graph.errors import GraphDeadlineExceededError
+from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.datacommons.sdmx.client import (
     SdmxClient,
 )

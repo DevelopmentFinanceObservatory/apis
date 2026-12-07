@@ -18,11 +18,15 @@ from typing import TYPE_CHECKING, Any, TypeVar
 
 from pydantic import BaseModel
 
-from dfo_data_tools.datacommons.graph.client import (
-    ArcTarget,
-    FacetDefaultPolicy,
+from dfo_data_tools.datacommons.graph.wire.arcs import (
     _dedup_wire_arcs,
     display_name,
+)
+from dfo_data_tools.datacommons.graph.wire.facets import (
+    FacetDefaultPolicy,
+)
+from dfo_data_tools.datacommons.graph.wire.records import (
+    ArcTarget,
 )
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue, current_catalogue
 from search.engine.clients.graph import Detection, DetectLegs, SubjectsPage, admit_legs

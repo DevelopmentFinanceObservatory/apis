@@ -10,13 +10,13 @@ from dataclasses import dataclass, field, replace
 
 import pytest
 
-from dfo_data_tools.datacommons.graph.client import (
-    SubjectPage,
-)
 from dfo_data_tools.datacommons.graph.errors import (
     GraphCapExceededError,
     GraphDeadlineExceededError,
     GraphReadError,
+)
+from dfo_data_tools.datacommons.graph.wire.records import (
+    SubjectPage,
 )
 from dfo_data_tools.indexes.origin_catalogue.build.enumerate import (
     OBSERVATION_PATH,

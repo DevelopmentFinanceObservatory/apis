@@ -83,16 +83,18 @@ from dataclasses import dataclass, field
 from functools import partial
 from typing import Final, Literal
 
-from dfo_data_tools.datacommons.graph.client import (
+from dfo_data_tools.datacommons.graph.errors import (
+    GraphReadError,
+)
+from dfo_data_tools.datacommons.graph.wire.arcs import (
+    display_name,
+)
+from dfo_data_tools.datacommons.graph.wire.records import (
     UNRESOLVED_NODE,
     ArcSubject,
     ArcSubjectPage,
     ArcTarget,
     SubjectsCoverageFlag,
-    display_name,
-)
-from dfo_data_tools.datacommons.graph.errors import (
-    GraphReadError,
 )
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import Catalogue
