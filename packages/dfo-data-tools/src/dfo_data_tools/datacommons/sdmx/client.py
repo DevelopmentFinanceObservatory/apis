@@ -359,6 +359,52 @@ def _on_chunk_future_done(future: Future[Any], *, plan_index: int, guard: _Deadl
         guard.abort()
 
 
+class ActiveRequests:
+    """The requests a client has admitted, and the `httpx.Client` close that waits for them.
+
+    `close` rejects new work and calls `close_client` once every active request has settled.
+    """
+
+    def __init__(self, close_client: Callable[[], None]) -> None:
+        self._close_client = close_client
+        self._lifecycle_lock = threading.Lock()
+        self._close_started = False
+        self._client_closed = False
+        self._active_requests = 0
+
+    def close(self) -> None:
+        """Reject new work and close once active requests have settled."""
+        with self._lifecycle_lock:
+            self._close_started = True
+            close_now = self._active_requests == 0 and not self._client_closed
+            if close_now:
+                self._client_closed = True
+        if close_now:
+            self._close_client()
+
+    def begin(self) -> None:
+        with self._lifecycle_lock:
+            if self._close_started:
+                raise RuntimeError("SdmxClient is closed")
+            self._active_requests += 1
+
+    def retain(self) -> None:
+        """Extend an operation already admitted before close() started."""
+        with self._lifecycle_lock:
+            self._active_requests += 1
+
+    def end(self) -> None:
+        with self._lifecycle_lock:
+            self._active_requests -= 1
+            close_now = (
+                self._close_started and self._active_requests == 0 and not self._client_closed
+            )
+            if close_now:
+                self._client_closed = True
+        if close_now:
+            self._close_client()
+
+
 class _TotalSlot:
     """One acquired total-concurrency slot, shared by the read that acquired it and each send
     that read launches on its thread. Each holder takes a lease, and the slot is freed when
@@ -472,12 +518,14 @@ class _ConcurrentChunkRead:
 
     def __init__(
         self,
-        client: SdmxClient,
+        requests: ActiveRequests,
+        semaphore: threading.BoundedSemaphore,
         guard: _DeadlineGuard,
         *,
         max_workers: int,
     ) -> None:
-        self._client = client
+        self._requests = requests
+        self._semaphore = semaphore
         self.guard = guard
         self.pool = ThreadPoolExecutor(max_workers=max_workers, thread_name_prefix="sdmx-chunk")
         self._futures: set[Future[Any]] = set()
@@ -486,7 +534,7 @@ class _ConcurrentChunkRead:
         self._failure_settled = threading.Event()
         self._lock = threading.Lock()
         # Keep the client open until workers stalled before response headers settle.
-        self._client._retain_request()
+        self._requests.retain()
 
     def submit(
         self,
@@ -498,7 +546,7 @@ class _ConcurrentChunkRead:
         """Submit an already-slot-backed worker while the read is active. The worker receives
         the slot's lease, so a send it launches can have the slot past the worker until the
         send settles or loses a decided race (`SdmxClient._hedged_send`)."""
-        lease = _TotalSlot(self._client._total_semaphore).lease()
+        lease = _TotalSlot(self._semaphore).lease()
         with self.guard._admission_lock:
             if self.guard.stopped.is_set() or (wake_when is not None and wake_when()):
                 lease.release()
@@ -507,7 +555,10 @@ class _ConcurrentChunkRead:
             with self._lock:
                 self._futures.add(future)
             # Close admission before the released permit can wake another coordinator.
-            self._client._watch_chunk_future(future, plan_index=plan_index, guard=self.guard)
+            # Record any genuine failure so it aborts the read immediately.
+            future.add_done_callback(
+                lambda done: _on_chunk_future_done(done, plan_index=plan_index, guard=self.guard)
+            )
             future.add_done_callback(lambda done: self._settle(done, lease))
             return future
 
@@ -527,7 +578,7 @@ class _ConcurrentChunkRead:
                 self._lifecycle_ended = True
         if should_end:
             self.guard.cancel()
-            self._client._end_request()
+            self._requests.end()
 
     def result(self, future: Future[Any]) -> Any:
         """Wait for the plan-head result without hiding another chunk's failure.
@@ -561,7 +612,7 @@ class _ConcurrentChunkRead:
                 self._lifecycle_ended = True
         if should_end:
             self.guard.cancel()
-            self._client._end_request()
+            self._requests.end()
 
 
 def _rows_before_deadline(
@@ -718,10 +769,7 @@ class SdmxClient:
         self._hedge_lock = threading.Lock()
         self._undecided_races = 0
         self._running_losers = 0
-        self._lifecycle_lock = threading.Lock()
-        self._close_started = False
-        self._client_closed = False
-        self._active_requests = 0
+        self._requests = ActiveRequests(self._client.close)
 
     @property
     def url_budget_bytes(self) -> int:
@@ -734,35 +782,7 @@ class SdmxClient:
 
     def close(self) -> None:
         """Reject new work and close once active requests have settled."""
-        with self._lifecycle_lock:
-            self._close_started = True
-            close_now = self._active_requests == 0 and not self._client_closed
-            if close_now:
-                self._client_closed = True
-        if close_now:
-            self._client.close()
-
-    def _begin_request(self) -> None:
-        with self._lifecycle_lock:
-            if self._close_started:
-                raise RuntimeError("SdmxClient is closed")
-            self._active_requests += 1
-
-    def _retain_request(self) -> None:
-        """Extend an operation already admitted before close() started."""
-        with self._lifecycle_lock:
-            self._active_requests += 1
-
-    def _end_request(self) -> None:
-        with self._lifecycle_lock:
-            self._active_requests -= 1
-            close_now = (
-                self._close_started and self._active_requests == 0 and not self._client_closed
-            )
-            if close_now:
-                self._client_closed = True
-        if close_now:
-            self._client.close()
+        self._requests.close()
 
     def __enter__(self) -> Self:
         return self
@@ -812,7 +832,7 @@ class SdmxClient:
         `SdmxResponseError` with the upstream HTTP status. A non-2xx body
         over `max_bytes` raises `SdmxCapExceededError` before HTTP mapping.
         """
-        self._begin_request()
+        self._requests.begin()
         try:
             chunks = plan_variable_chunks(
                 variables=variables,
@@ -843,7 +863,7 @@ class SdmxClient:
                 deadline=deadline,
             )
         finally:
-            self._end_request()
+            self._requests.end()
 
     def _buffered_chunked_data(
         self,
@@ -878,7 +898,9 @@ class SdmxClient:
         """
         guard = _DeadlineGuard(bounded_deadline(deadline))
         max_workers = max(1, min(self._chunk_concurrency, len(chunks)))
-        controller = _ConcurrentChunkRead(self, guard, max_workers=max_workers)
+        controller = _ConcurrentChunkRead(
+            self._requests, self._total_semaphore, guard, max_workers=max_workers
+        )
         seen: set[str] = set()
         union: list[str] = []
         all_rows: list[SdmxObservation] = []
@@ -993,14 +1015,6 @@ class SdmxClient:
         controller.finish(aborted=False)
         return SdmxDataResult(roles=tuple(union), rows=tuple(all_rows))
 
-    def _watch_chunk_future(
-        self, future: Future[Any], *, plan_index: int, guard: _DeadlineGuard
-    ) -> None:
-        """Watch a submitted chunk so any genuine failure aborts the read immediately."""
-        future.add_done_callback(
-            lambda done: _on_chunk_future_done(done, plan_index=plan_index, guard=guard)
-        )
-
     def _fetch_chunk_buffered(
         self,
         chunk: tuple[str, ...],
@@ -1078,7 +1092,7 @@ class SdmxClient:
         `SdmxResponseError` with the upstream status.
         """
         if not _operation_active:
-            self._begin_request()
+            self._requests.begin()
         caller_roles = None if roles is None else tuple(roles)
         guard: _DeadlineGuard | None = None
         try:
@@ -1142,7 +1156,7 @@ class SdmxClient:
             if guard is not None:
                 guard.cancel()
             if not _operation_active:
-                self._end_request()
+                self._requests.end()
 
     @contextmanager
     def stream_data_batches(
@@ -1170,7 +1184,7 @@ class SdmxClient:
         byte and row caps trip within that window, `max_bytes` fires first.
         The row-based `stream_data()` checks rows before requesting more bytes.
         """
-        self._begin_request()
+        self._requests.begin()
         caller_roles = None if roles is None else tuple(roles)
         guard: _DeadlineGuard | None = None
         try:
@@ -1241,7 +1255,7 @@ class SdmxClient:
         finally:
             if guard is not None:
                 guard.cancel()
-            self._end_request()
+            self._requests.end()
 
     @contextmanager
     def _open_chunk_rows(
@@ -1778,13 +1792,13 @@ class SdmxClient:
                 except BaseException as exc:
                     future.set_exception(exc)
             finally:
-                self._end_request()
+                self._requests.end()
 
-        self._retain_request()
+        self._requests.retain()
         try:
             threading.Thread(target=run, name="sdmx-send", daemon=True).start()
         except BaseException:
-            self._end_request()
+            self._requests.end()
             raise
         return future
 
@@ -1834,7 +1848,7 @@ class SdmxClient:
                 "availability() filters must not include 'variableMeasured'; "
                 "pass it via the variables parameter instead"
             )
-        self._begin_request()
+        self._requests.begin()
         try:
             chunks = plan_availability_chunks(
                 variables=variables,
@@ -1882,7 +1896,7 @@ class SdmxClient:
                 guard=guard,
             )
         finally:
-            self._end_request()
+            self._requests.end()
 
     def availability_values(
         self,
@@ -2015,7 +2029,9 @@ class SdmxClient:
         if guard is None:
             guard = _DeadlineGuard(None)
         max_workers = max(1, min(self._chunk_concurrency, len(chunks)))
-        controller = _ConcurrentChunkRead(self, guard, max_workers=max_workers)
+        controller = _ConcurrentChunkRead(
+            self._requests, self._total_semaphore, guard, max_workers=max_workers
+        )
         seen: dict[str, set[str]] = {}
         union: dict[str, list[str]] = {}
         bytes_so_far = 0
