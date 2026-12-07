@@ -49,7 +49,7 @@ import pyarrow as pa
 import pyarrow.compute as pc
 from dfo_frame_grammar import array_kernel, scalar_kernel
 
-from dc_sdmx.results import VALUE_COLUMN
+from dfo_data_tools.datacommons.sdmx.results import VALUE_COLUMN
 from materialise.columnar import leading_years, observed_values
 from materialise.errors import MaterialisationUsageError, UpstreamResponseError
 from materialise.rate_tables import RateTable

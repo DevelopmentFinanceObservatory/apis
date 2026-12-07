@@ -17,7 +17,7 @@ from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
-from dc_sdmx import ContainedIn, EntityFilter, SdmxObservation
+from dfo_data_tools.datacommons.sdmx import ContainedIn, EntityFilter, SdmxObservation
 from search.engine.clients.graph import Facet
 from search.engine.clients.sdmx import (
     RoleTimePeriod,

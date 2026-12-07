@@ -11,7 +11,7 @@ from collections.abc import Callable, Sequence
 import httpx
 import pytest
 
-import dc_graph
+import dfo_data_tools.datacommons.graph as dc_graph
 from entity_resolution.types import GraphLookup
 from graph_api.reader import GraphNodeReader
 from materialise.graph import GraphReader, SubjectPage

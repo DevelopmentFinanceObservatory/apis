@@ -17,7 +17,7 @@ import pytest
 
 import datasets_api.render as render_module
 from datasets_api.config import DatasetsBuildSettings
-from dc_sdmx import SdmxClient
+from dfo_data_tools.datacommons.sdmx import SdmxClient
 from materialise.graph import Facet
 from materialise.reshape import PivotPlan, ReshapePlan, Table, apply_reshapes
 from series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames

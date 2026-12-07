@@ -14,7 +14,7 @@ import dataclasses
 import pyarrow as pa
 import pytest
 
-from dc_sdmx.results import observation_schema
+from dfo_data_tools.datacommons.sdmx.results import observation_schema
 from materialise import member_folds
 from materialise.columnar import dataset_cells, held_back_mask
 from materialise.continued_series import ContinuedSeries

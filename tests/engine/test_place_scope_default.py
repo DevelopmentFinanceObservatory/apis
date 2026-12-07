@@ -15,7 +15,7 @@ from typing import Any
 
 import pytest
 
-import dc_graph
+import dfo_data_tools.datacommons.graph as dc_graph
 import search.engine.region.candidate_collapse as candidate_collapse
 from code_index.shared import get_index
 from datasets_api.adapter import resolve_definition_members

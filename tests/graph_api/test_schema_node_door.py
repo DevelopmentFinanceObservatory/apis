@@ -10,7 +10,7 @@ from collections.abc import Sequence
 import httpx
 import pytest
 
-from dc_graph import (
+from dfo_data_tools.datacommons.graph import (
     ArcTarget,
     GraphCapExceededError,
     GraphClient,

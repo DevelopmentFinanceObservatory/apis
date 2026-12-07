@@ -100,7 +100,7 @@ from collections.abc import AsyncGenerator, Callable
 from contextlib import aclosing
 
 from code_index.shared import get_index
-from dc_sdmx import SdmxClient as MaterialiseSdmxClient
+from dfo_data_tools.datacommons.sdmx import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.platform.runtime.build import build_commit
 from dfo_data_tools.platform.telemetry.trace import get_trace_id
 from dfo_data_tools.platform.wire.named import cut

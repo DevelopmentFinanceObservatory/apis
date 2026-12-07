@@ -16,7 +16,7 @@ from typing import Any, cast
 import pytest
 
 from code_index.shared import get_index
-from dc_sdmx import SdmxCapExceededError
+from dfo_data_tools.datacommons.sdmx import SdmxCapExceededError
 from dfo_data_tools.platform.generation import FakeGeneration, GenerationStamp
 from materialise import place_scope
 from materialise.place_scope import NO_DEFAULT_SCOPE, DefaultPlaceScope, DefaultPresence

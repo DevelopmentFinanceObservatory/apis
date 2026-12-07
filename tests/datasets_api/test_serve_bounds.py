@@ -15,7 +15,7 @@ import pytest
 import datasets_api.doors.definition as definition_module
 import datasets_api.doors.mint as mint_module
 from datasets_api.config import DatasetsBuildSettings
-from dc_sdmx import SdmxCapExceededError, SdmxClient
+from dfo_data_tools.datacommons.sdmx import SdmxCapExceededError, SdmxClient
 from materialise import MaterialisationRequest, materialise_spec
 from materialise.errors import OverCeilingError
 from materialise.facets import FacetBinding
@@ -204,7 +204,7 @@ def test_single_member_far_over_raw_guard_refuses_over_ceiling_without_reading_t
     stat_var = "dcid:BoundsTestFarOverCeiling"
     ceiling = 5
     raw_guard = 20 * ceiling
-    from dc_sdmx.client import _STREAM_BATCH_BLOCK_SIZE
+    from dfo_data_tools.datacommons.sdmx.client import _STREAM_BATCH_BLOCK_SIZE
 
     one_row = _csv_row(stat_var=stat_var, year="2000")
     num_rows = -(-10 * _STREAM_BATCH_BLOCK_SIZE // len(one_row))
@@ -253,8 +253,8 @@ def test_counted_early_refusal_wire_shape_matches_the_raw_guard_refusal(
     guard. The 80-block body exceeds pyarrow's read-ahead window and lets the test verify an
     early stop. Coverage supplies the facet, so SDMX handles one fetch.
     """
-    from dc_sdmx.client import _STREAM_BATCH_BLOCK_SIZE
-    from tests.dc_sdmx.conftest import StreamingTransport
+    from dfo_data_tools.datacommons.sdmx.client import _STREAM_BATCH_BLOCK_SIZE
+    from tests.data_tools.datacommons.sdmx.conftest import StreamingTransport
 
     stat_var = "dcid:BoundsTestCountedEarlyRefusal"
     ceiling = 5

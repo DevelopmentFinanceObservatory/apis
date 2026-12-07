@@ -11,7 +11,7 @@ from typing import Any
 
 import pytest
 
-from dc_graph import NAME_ARC, GraphReadError
+from dfo_data_tools.datacommons.graph import NAME_ARC, GraphReadError
 from origin_catalogue.arc_reads import (
     EMPTY_RESOLVER_INDEX,
     SUBJECT_ROLE_PROPERTY,
@@ -31,8 +31,8 @@ from origin_catalogue.families import family_tables
 from origin_catalogue.graph import _table_arcs, arcs_mirrored
 from origin_catalogue.node_reads import iter_node_arcs, iter_node_labels
 from origin_catalogue.un_mirror import EMPTY_UN_MIRROR, UnArc, wire_arcs
+from tests.data_tools.datacommons.graph.lone_name_mixer import lone_name_client
 from tests.data_tools.platform.publication.support import FakeBigQuery
-from tests.dc_graph.lone_name_mixer import lone_name_client
 from tests.origin_catalogue.fake_catalogue import restrictive_catalogue
 from tests.origin_catalogue.support import build_labelled
 from tests.origin_catalogue.test_job import SPANNER_EDGES, FakeGraph, spanner_rows

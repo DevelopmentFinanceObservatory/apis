@@ -87,7 +87,7 @@ from pydantic import ConfigDict, Field, TypeAdapter, ValidationError
 from code_index.query import CodeIndex, code_order
 from code_index.shared import get_index
 from code_index.types import CodeRow
-from dc_graph import display_name
+from dfo_data_tools.datacommons.graph import display_name
 from dfo_data_tools.platform import ProblemSpec
 from dfo_data_tools.platform.web.doors import DoorContribution, path_registry_endpoints
 from dfo_data_tools.platform.web.examples import openapi_example

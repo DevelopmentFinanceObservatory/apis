@@ -23,7 +23,7 @@ from concurrent.futures import ThreadPoolExecutor
 from typing import Final
 
 import search.engine.config as config  # module-attribute access for runtime-resolved values
-from dc_sdmx import EntityFilter, SdmxObservation
+from dfo_data_tools.datacommons.sdmx import EntityFilter, SdmxObservation
 from dfo_data_tools.platform.generation import UNKNOWN_GENERATION, GenerationProvider
 from dfo_data_tools.platform.single_flight_cache import SingleFlightCache
 from search.engine.clients.graph import Facet
@@ -35,7 +35,7 @@ from search.engine.clients.sdmx import (
 )
 from search.engine.errors import GraphInfraError
 
-# Matches the deadline wording in dc_sdmx.client. A waiter whose deadline
+# Matches the deadline wording in dfo_data_tools.datacommons.sdmx.client. A waiter whose deadline
 # expires before the fetch raises the same TimeoutError as an uncached read.
 _WAITER_DEADLINE_EXCEEDED_DETAIL = "the SDMX read exceeded its absolute caller deadline"
 

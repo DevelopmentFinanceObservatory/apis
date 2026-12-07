@@ -10,7 +10,7 @@ from typing import Any
 import pytest
 
 import scripts.survey_unresolved_arcs as m
-from dc_graph import NODE_PATH
+from dfo_data_tools.datacommons.graph import NODE_PATH
 from scripts.survey_unresolved_arcs import (
     classify_arc,
     format_report,

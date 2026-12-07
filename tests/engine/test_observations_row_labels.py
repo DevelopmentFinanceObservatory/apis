@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import statvar_members
-from dc_sdmx import SdmxObservation
+from dfo_data_tools.datacommons.sdmx import SdmxObservation
 from search.engine.clients.graph import Facet
 from search.engine.retrieval.member_facts import ArcsMemberFacts
 from tests.engine._fake_coverage import empty_coverage_snapshot

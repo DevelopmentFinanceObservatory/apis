@@ -28,8 +28,8 @@ from datasets_api.description_store import DESCRIPTION_RECORD_INVALID_MARKER
 from datasets_api.ledger import Reservation, held_reservation
 from datasets_api.version_descriptions import MintDescriber, PublishDescriber
 from datasets_api.versions import DESCRIPTION_BUILD_FAILED_MARKER
-from dc_graph import GraphCapExceededError, GraphDeadlineExceededError
 from description.facts import SCHEMA_VERSION, ComposedVariable
+from dfo_data_tools.datacommons.graph import GraphCapExceededError, GraphDeadlineExceededError
 from materialise import EnrichmentLookup
 
 from ._description_doubles import (

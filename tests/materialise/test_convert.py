@@ -15,7 +15,7 @@ from typing import cast
 import pyarrow as pa
 import pytest
 
-from dc_sdmx.results import VALUE_COLUMN
+from dfo_data_tools.datacommons.sdmx.results import VALUE_COLUMN
 from materialise import convert as convert_module
 from materialise.columnar import observed_values
 from materialise.convert import (

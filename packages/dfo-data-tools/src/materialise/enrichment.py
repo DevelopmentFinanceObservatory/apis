@@ -18,7 +18,7 @@ from dataclasses import dataclass
 import cachetools
 
 from code_index.types import ANY_AXIS, AnyAxis, PartyKind, PartyRow, WholeMarker
-from dc_graph import label_or_self_name
+from dfo_data_tools.datacommons.graph import label_or_self_name
 from dfo_data_tools.platform.generation.stamp import ttu_from_stamp_key
 from dfo_data_tools.platform.vocabulary.roles import RoleAxis, role_key_axis
 from graph_release.context import served_content_key

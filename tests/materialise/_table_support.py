@@ -6,7 +6,7 @@ from collections.abc import Iterable, Mapping, Sequence
 
 import pyarrow as pa
 
-from dc_sdmx.results import (
+from dfo_data_tools.datacommons.sdmx.results import (
     ATTRIBUTE_COLUMNS,
     DIMENSION_COLUMNS,
     REPORTING_ORGANISATION_COLUMN,

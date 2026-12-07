@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from dc_graph.client import _parse_ordered_facets
+from dfo_data_tools.datacommons.graph.client import _parse_ordered_facets
 from search.engine.clients.graph import Facet
 from search.engine.clients.sdmx import RoleFacetCandidate
 from search.engine.extract import DateRequest

@@ -56,11 +56,11 @@ from datasets_api.versions import (
     VersionRecord,
     log_description_build_failure,
 )
-from dc_graph import GraphCapExceededError, GraphReadError
 from description.compose import version_title
 from description.facts import DescriptionRecord
 from description.steps import Step
 from description.vocabulary import build_vocabulary
+from dfo_data_tools.datacommons.graph import GraphCapExceededError, GraphReadError
 from materialise import EnrichmentLookup
 from materialise.statistics import SeriesFigures
 

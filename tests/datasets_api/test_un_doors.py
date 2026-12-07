@@ -18,7 +18,7 @@ from datasets_api import kinds
 from datasets_api.adapter import build_identity_document
 from datasets_api.mint_models import Scope
 from datasets_api.shape import resolve_shape
-from dc_sdmx import SdmxClient
+from dfo_data_tools.datacommons.sdmx import SdmxClient
 from origin_catalogue.graph import OriginGraphClient, build_graph_client
 from spec_registry import LiveSpecRegistry
 from spec_registry.identity import recompute_identity

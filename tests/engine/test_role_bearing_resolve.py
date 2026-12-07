@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 
 from code_index import CodeIndex, IndexStamp, StatVarRow
-from dc_graph.client import _declared_role_refresh_deadline
+from dfo_data_tools.datacommons.graph.client import _declared_role_refresh_deadline
 from search.engine.bind import SlotBindingDraft
 from search.engine.clients.graph import Facet
 from search.engine.extract import DateRequest

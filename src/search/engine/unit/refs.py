@@ -20,7 +20,7 @@ from typing import Final, Literal, NamedTuple
 
 from dfo_spec_kit.units import Money, UnpricedMoney, parse_unit
 
-import dc_graph
+import dfo_data_tools.datacommons.graph as dc_graph
 from code_index.labels import PRICES_BY_QUALIFIER, PricesKind
 from search.engine.clients.graph import EngineGraphClient
 from search.engine.degraded_reads import note_degraded_read

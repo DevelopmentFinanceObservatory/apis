@@ -5,7 +5,7 @@ Depends on `dfo_platform`'s pure core, not `search`, `dfo_apis`, or FastAPI.
 
 from __future__ import annotations
 
-from dc_graph import Facet, FacetDefaultPolicy, GraphReadError
+from dfo_data_tools.datacommons.graph import Facet, FacetDefaultPolicy, GraphReadError
 from materialise.codes import MATERIALISE_CODE_CATALOGUE, MaterialisationWarning
 from materialise.enrichment import EnrichmentLookup
 from materialise.errors import (

@@ -15,7 +15,7 @@ from typing import Any, cast
 
 import pytest
 
-import dc_graph
+import dfo_data_tools.datacommons.graph as dc_graph
 from code_index.shared import get_index
 from datasets_api.adapter import composite_components
 from materialise.held_runs import HeldRun

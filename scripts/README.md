@@ -249,7 +249,7 @@ uv run --env-file .env python scripts/record_per_n_units.py
 
 ## `record_rate_tables.py`
 
-Records one whole rate or deflator table for `materialise.rate_tables`, in the wire shapes `dc_sdmx.client.SdmxClient` parses: the `/availability` body listing the StatVar's `observationAbout` entities, the `/data` SDMX-CSV body for all of them, and the table provenance's `lastDataRefreshDate`.
+Records one whole rate or deflator table for `materialise.rate_tables`, in the wire shapes `dfo_data_tools.datacommons.sdmx.client.SdmxClient` parses: the `/availability` body listing the StatVar's `observationAbout` entities, the `/data` SDMX-CSV body for all of them, and the table provenance's `lastDataRefreshDate`.
 
 ```bash
 uv run --env-file .env python scripts/record_rate_tables.py \

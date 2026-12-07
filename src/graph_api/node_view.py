@@ -83,7 +83,7 @@ from concurrent.futures import Executor, Future
 from dataclasses import dataclass, field
 from typing import Final, Protocol
 
-from dc_graph import (
+from dfo_data_tools.datacommons.graph import (
     UNRESOLVED_NODE,
     ArcTarget,
     GraphCapExceededError,

@@ -9,8 +9,8 @@ from pathlib import Path
 import pytest
 from dfo_frame_grammar import Frame, FrameError, canonical_frame_bytes
 
-from dc_sdmx import SdmxDataResult, SdmxObservation
-from dc_sdmx.results import parse_data_csv
+from dfo_data_tools.datacommons.sdmx import SdmxDataResult, SdmxObservation
+from dfo_data_tools.datacommons.sdmx.results import parse_data_csv
 from materialise import columnar
 from materialise.content_version import mint_version
 from materialise.errors import MaterialisationUsageError, UpstreamResponseError
@@ -22,7 +22,9 @@ from materialise.frame_build import (
 )
 from tests.materialise._table_support import table_from_observations
 
-_DC_SDMX_FIXTURES_DIR = Path(__file__).parent.parent / "dc_sdmx" / "fixtures"
+_DC_SDMX_FIXTURES_DIR = (
+    Path(__file__).parent.parent / "data_tools" / "datacommons" / "sdmx" / "fixtures"
+)
 
 _STAT_VAR = "dcid:MalariaGrantDisbursements"
 _ROLE_KEYS = ("recipient",)

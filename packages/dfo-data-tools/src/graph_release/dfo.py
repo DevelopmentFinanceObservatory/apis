@@ -63,7 +63,7 @@ from code_index.export import (
     resolve_dataset_members,
 )
 from code_index.loader import parse_index
-from dc_graph.visible_arcs import mixer_target, visible_mask
+from dfo_data_tools.datacommons.graph.visible_arcs import mixer_target, visible_mask
 from graph_release.coverage import coverage_rows, role_map
 from graph_release.declarations import Declarations, Withheld
 from graph_release.entities import ENTITY_TYPES, EntityRefused, entities_json, entity_records
@@ -81,7 +81,7 @@ from series_coverage.schema import (
 )
 
 if TYPE_CHECKING:
-    from dc_graph import SubjectPage
+    from dfo_data_tools.datacommons.graph import SubjectPage
     from dfo_data_tools.platform.vocabulary.roles import RoleAxis
 
 GRAPH_ENDPOINT: Final[str] = "graph_release"
@@ -824,7 +824,7 @@ def _parties(inputs: DfoInputs, datasets: set[str]) -> dict[str, PartyPublicatio
 
 class ReleaseGraphReader:
     """`code_index.export.ExportReader` over the `edges` and `nodes` parts, answering as the
-    mixer's `/v2/node` reads do after `dc_graph.visible_arcs.visible_mask`.
+    mixer's `/v2/node` reads do after `dfo_data_tools.datacommons.graph.visible_arcs.visible_mask`.
 
     A node counts as present when it has an edge or its `Node` row includes a name, value or types. A
     target answers as `visible_arcs.mixer_target` names it. A node whose `typeOf` or `name` has
@@ -917,7 +917,7 @@ class ReleaseGraphReader:
         max_results: int,
         deadline: float | None = None,
     ) -> SubjectPage:
-        from dc_graph import SubjectPage
+        from dfo_data_tools.datacommons.graph import SubjectPage
 
         subjects = np.unique(self._subjects(property, dcid))
         for key, value in sorted((filters or {}).items()):

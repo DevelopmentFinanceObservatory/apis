@@ -33,7 +33,7 @@ from datasets_api.render import (
 from datasets_api.store_errors import DatasetsStoreUnavailable
 from datasets_api.version_store import LiveVersionRecordWriter, rendering_key
 from datasets_api.versions import SubjectHead
-from dc_graph import GraphReadError
+from dfo_data_tools.datacommons.graph import GraphReadError
 from materialise.formats import FRAME1_MEDIA_TYPE
 from materialise.graph import Facet
 from materialise.recipe_bodies import RECIPE_BODIES

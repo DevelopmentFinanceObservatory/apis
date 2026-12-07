@@ -49,7 +49,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import asdict, dataclass, field
 from typing import Final, Protocol
 
-from dc_graph import (
+from dfo_data_tools.datacommons.graph import (
     GraphCapExceededError,
     GraphDeadlineExceededError,
     GraphReadError,

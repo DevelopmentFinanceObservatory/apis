@@ -15,8 +15,8 @@ import logging
 
 from fastapi.exceptions import RequestValidationError
 
-import dc_graph
-from dc_sdmx import SdmxClientError
+import dfo_data_tools.datacommons.graph as dc_graph
+from dfo_data_tools.datacommons.sdmx import SdmxClientError
 from dfo_data_tools.platform import Alternative, Cause, ProblemSpec
 from dfo_data_tools.platform.web import refusal
 from dfo_data_tools.platform.wire.validation import (

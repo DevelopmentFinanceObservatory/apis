@@ -11,7 +11,7 @@ import json
 import httpx
 import pytest
 
-from dc_sdmx import SdmxClient as MaterialiseSdmxClient
+from dfo_data_tools.datacommons.sdmx import SdmxClient as MaterialiseSdmxClient
 from materialise.rate_tables import RateTableCache
 from search.engine.conjoin import BINDING_FOLDED, assemble_region, combine_regions
 from search.engine.entry.parsed import _entity_roles_for_part

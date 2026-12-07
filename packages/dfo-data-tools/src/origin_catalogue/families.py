@@ -30,7 +30,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Final, NamedTuple
 
-from dc_graph import label_or_self_name
+from dfo_data_tools.datacommons.graph import label_or_self_name
 from origin_catalogue.un_mirror import UnArc, UnMirror, import_added
 
 _PROVISIONAL_TYPES: Final[tuple[str, ...]] = ("ProvisionalNode",)

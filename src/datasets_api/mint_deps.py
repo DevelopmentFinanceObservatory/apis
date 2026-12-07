@@ -26,7 +26,7 @@ from datasets_api.versions import (
     VersionLister,
     VersionRecordWriter,
 )
-from dc_sdmx import SdmxClient
+from dfo_data_tools.datacommons.sdmx import SdmxClient
 from materialise import EnrichmentLookup
 from materialise.facets import VariableBreadthReader
 from materialise.graph import GraphReader

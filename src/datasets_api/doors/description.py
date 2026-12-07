@@ -102,11 +102,11 @@ from datasets_api.schema import (
     DescriptionValuesPage,
 )
 from datasets_api.timings import door_call, run_with_timings
-from dc_graph import GraphCapExceededError, GraphReadError
 from description.blocks import Words, input_evidence
 from description.compose import describe_version, version_title
 from description.facts import DescriptionRecord, DimensionValue
 from description.vocabulary import SourceDocumentFacts, Vocabulary, build_vocabulary
+from dfo_data_tools.datacommons.graph import GraphCapExceededError, GraphReadError
 from dfo_data_tools.platform.web.doors import DoorContribution, route_registry_endpoints
 from dfo_data_tools.platform.web.static_response import dynamic_public_json
 from dfo_data_tools.platform.wire.problem import Refusal

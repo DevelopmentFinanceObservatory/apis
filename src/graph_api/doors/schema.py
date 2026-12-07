@@ -195,7 +195,7 @@ from fastapi import APIRouter, Body, Path, Request, Response
 
 from code_index import CodeIndex
 from code_index.shared import get_index
-from dc_graph import GraphCapExceededError, GraphNotAdvancingError
+from dfo_data_tools.datacommons.graph import GraphCapExceededError, GraphNotAdvancingError
 from dfo_data_tools.platform import ProblemSpec
 from dfo_data_tools.platform.generation import GenerationProvider, GenerationStamp
 from dfo_data_tools.platform.generation.stamp import UNKNOWN_KEY

@@ -22,7 +22,7 @@ from dataset_store.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
 from datasets_api.config import DatasetsBuildSettings
 from datasets_api.version_store import LiveVersionRecordWriter
 from datasets_api.versions import HeadFence, SubjectHead
-from dc_sdmx import SdmxClient
+from dfo_data_tools.datacommons.sdmx import SdmxClient
 from materialise.trace import UNKNOWN_FAMILY, RecordedFamily
 from origin_catalogue.context import current_source_scope
 from series_coverage.schema import ABSENT_ENTITY, CoverageManifest, FacetMetadata, RoleNames

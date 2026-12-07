@@ -36,8 +36,8 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-# materialise's and dc_sdmx's own direct dependencies: dc_sdmx.client talks
-# SDMX over HTTP (httpx); dc_sdmx.results and several materialise modules
+# materialise's and dc_sdmx's own direct dependencies: dfo_data_tools.datacommons.sdmx.client talks
+# SDMX over HTTP (httpx); dfo_data_tools.datacommons.sdmx.results and several materialise modules
 # (columnar, generation, formats, ...) hold observation rows as pyarrow
 # tables/RecordBatches. Named for the wire protocol both packages read,
 # not either module -- one extra, since nothing imports dc_sdmx without
@@ -107,8 +107,6 @@ build-backend = "uv_build"
 module-name = [
     "dfo_data_tools",
     "materialise",
-    "dc_sdmx",
-    "dc_graph",
     "statvar_members",
     "assembler",
     "entity_resolution",

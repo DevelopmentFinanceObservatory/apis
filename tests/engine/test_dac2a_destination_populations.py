@@ -17,11 +17,11 @@ from typing import Any
 
 import pytest
 
-import dc_graph
+import dfo_data_tools.datacommons.graph as dc_graph
 from code_index.composites import CompositeNotServable, destination_population
 from code_index.declarations import DAC2A_INCLUSIVE
 from code_index.shared import get_index
-from dc_sdmx import SdmxClient as MaterialiseSdmxClient
+from dfo_data_tools.datacommons.sdmx import SdmxClient as MaterialiseSdmxClient
 from origin_catalogue import DFO
 from search.engine.clients.graph import Facet
 from search.engine.errors import EngineInputError

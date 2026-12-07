@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from dc_sdmx import SdmxObservation
+from dfo_data_tools.datacommons.sdmx import SdmxObservation
 from materialise import columnar
 from materialise.window import (
     Coverage,

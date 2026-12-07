@@ -101,7 +101,7 @@ from datasets_api.principals import Principals
 from datasets_api.recipe_store import LiveRecipeStore
 from datasets_api.reference_store import LiveArtifactReferenceWriter
 from datasets_api.version_store import LiveHeadStore, LiveVersionLister, LiveVersionRecordWriter
-from dc_sdmx import SdmxClient
+from dfo_data_tools.datacommons.sdmx import SdmxClient
 from dfo_data_tools.platform.web.app import create_app
 from graph_release.context import URI_ENV_VAR, bound_served_release
 from graph_release.service import get_release_service, reset_release_service

@@ -77,7 +77,7 @@ from typing import Any, Final, Protocol, Self, TypedDict, Unpack
 
 import httpx
 
-from dc_graph import (
+from dfo_data_tools.datacommons.graph import (
     DEFAULT_FACET_ARCS,
     UNRESOLVED_NODE,
     ArcSubject,

@@ -54,7 +54,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from code_index.query import CodeIndex
-from dc_graph import display_name
+from dfo_data_tools.datacommons.graph import display_name
 from dfo_data_tools.platform.generation import GenerationProvider
 from dfo_data_tools.platform.runtime.executor import submit_with_context
 from dfo_data_tools.platform.single_flight_cache import SingleFlightCache

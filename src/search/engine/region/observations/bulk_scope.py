@@ -19,8 +19,8 @@ from functools import partial
 from typing import TYPE_CHECKING
 
 from code_index.shared import get_index
-from dc_graph import GraphCapExceededError
-from dc_sdmx import SdmxCapExceededError, SdmxObservation
+from dfo_data_tools.datacommons.graph import GraphCapExceededError
+from dfo_data_tools.datacommons.sdmx import SdmxCapExceededError, SdmxObservation
 from materialise.place_scope import is_worldwide
 from materialise.window import latest_period
 from origin_catalogue.origins import UN_ID_PREFIX

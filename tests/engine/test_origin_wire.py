@@ -14,7 +14,7 @@ from typing import get_args
 import httpx
 import pytest
 
-from dc_graph import ArcTarget, GraphDeadlineExceededError, GraphReadError
+from dfo_data_tools.datacommons.graph import ArcTarget, GraphDeadlineExceededError, GraphReadError
 from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
 from dfo_data_tools.platform.single_flight_cache import WaitTimeout
 from materialise.provenance_doc import read_source_citations

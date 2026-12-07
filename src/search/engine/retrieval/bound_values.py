@@ -91,7 +91,7 @@ from code_index.types import (
     label_for_pairs,
     summable_axes,
 )
-from dc_graph import GraphDeadlineExceededError, GraphReadError, parse_arcs
+from dfo_data_tools.datacommons.graph import GraphDeadlineExceededError, GraphReadError, parse_arcs
 from dfo_data_tools.platform.runtime.lru_memo import LruMemo
 from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
 from dfo_data_tools.platform.vocabulary.declared_roles import (

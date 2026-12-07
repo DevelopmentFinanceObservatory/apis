@@ -48,8 +48,8 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Final, Protocol, TypedDict
 
-from dc_graph import GraphClient, SubjectPage
-from dc_graph.errors import GraphCapExceededError, GraphReadError
+from dfo_data_tools.datacommons.graph import GraphClient, SubjectPage
+from dfo_data_tools.datacommons.graph.errors import GraphCapExceededError, GraphReadError
 from graph_release import declarations as declarations_module
 from graph_release import dfo as dfo_module
 from graph_release import format as format_module

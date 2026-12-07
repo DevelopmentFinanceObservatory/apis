@@ -88,7 +88,7 @@ from pydantic import Field
 from pydantic_settings import SettingsConfigDict
 
 from code_index.shared import get_index
-from dc_graph import GraphReadError
+from dfo_data_tools.datacommons.graph import GraphReadError
 from dfo_data_tools.platform.publication.jobs import (
     AliasOnlySettings,
     Lease,

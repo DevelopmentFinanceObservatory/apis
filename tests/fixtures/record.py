@@ -18,8 +18,8 @@ from typing import TYPE_CHECKING, Any, TypeVar
 
 from pydantic import BaseModel
 
-from dc_graph import ArcTarget, FacetDefaultPolicy, display_name
-from dc_graph.client import _dedup_wire_arcs
+from dfo_data_tools.datacommons.graph import ArcTarget, FacetDefaultPolicy, display_name
+from dfo_data_tools.datacommons.graph.client import _dedup_wire_arcs
 from origin_catalogue import bound_catalogue, current_catalogue
 from search.engine.clients.graph import Detection, DetectLegs, SubjectsPage, admit_legs
 from search.engine.config import settings

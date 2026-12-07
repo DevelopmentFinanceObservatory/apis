@@ -89,7 +89,7 @@ from datasets_api.principals import PublishNotPermitted, RefreshNotPermitted
 from datasets_api.query_options import QueryOptionsInvalid
 from datasets_api.recipe_store import RecipeDiverges, RecipeFrameNotStored, ReplayKeyHeld
 from datasets_api.store_errors import DatasetsStoreUnavailable
-from dc_sdmx import (
+from dfo_data_tools.datacommons.sdmx import (
     SdmxCapExceededError,
     SdmxContainmentFilterError,
     SdmxHttpError,

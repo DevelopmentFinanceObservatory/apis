@@ -27,10 +27,10 @@ from typing import Final, Self
 import cachetools
 import pydantic
 
-import dc_graph
+import dfo_data_tools.datacommons.graph as dc_graph
 from code_index.labels import normalize_label
 from code_index.shared import get_index
-from dc_sdmx import SdmxClient
+from dfo_data_tools.datacommons.sdmx import SdmxClient
 from dfo_data_tools.platform.generation import (
     UNKNOWN_GENERATION,
     GenerationProvider,

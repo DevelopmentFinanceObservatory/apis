@@ -16,8 +16,8 @@ from datasets_api import kinds
 from datasets_api.adapter import build_identity_document
 from datasets_api.mint_models import Scope
 from datasets_api.shape import resolve_shape
-from dc_graph import GraphReadError
-from dc_sdmx import SdmxClient
+from dfo_data_tools.datacommons.graph import GraphReadError
+from dfo_data_tools.datacommons.sdmx import SdmxClient
 from materialise.graph import Facet
 from materialise.place_scope import DefaultPlaceScope, read_default_presence
 from series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames

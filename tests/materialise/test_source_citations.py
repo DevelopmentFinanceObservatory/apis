@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from dc_graph import GraphCapExceededError, GraphDeadlineExceededError
+from dfo_data_tools.datacommons.graph import GraphCapExceededError, GraphDeadlineExceededError
 from materialise import provenance_doc
 from materialise.graph import GraphReadError, parse_arcs
 from materialise.provenance_doc import (

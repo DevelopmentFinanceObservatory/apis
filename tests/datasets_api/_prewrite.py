@@ -7,7 +7,7 @@ from collections.abc import Sequence
 from code_index.shared import get_index
 from datasets_api.config import DatasetsBuildSettings
 from datasets_api.serve import DescribedVersion, ServeDeps, build_version, describe_version
-from dc_sdmx import SdmxClient
+from dfo_data_tools.datacommons.sdmx import SdmxClient
 from materialise import CollectionFacetProbe, EnrichmentLookup, MaterialisationRequest
 from materialise.ceiling import DEFAULT_SYNC_CEILING_ROWS
 from materialise.graph import GraphReader

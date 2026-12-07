@@ -13,7 +13,7 @@ import threading
 import httpx
 import pytest
 
-from dc_sdmx import SdmxClient
+from dfo_data_tools.datacommons.sdmx import SdmxClient
 from graph_release.context import current_release
 from materialise import (
     MaterialisationRequest,

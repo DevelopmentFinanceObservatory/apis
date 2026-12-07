@@ -17,7 +17,12 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from typing import Protocol
 
-from dc_graph import ArcSubject, ArcSubjectPage, ArcTarget, SubjectsCoverageFlag
+from dfo_data_tools.datacommons.graph import (
+    ArcSubject,
+    ArcSubjectPage,
+    ArcTarget,
+    SubjectsCoverageFlag,
+)
 from materialise.graph import SubjectPage
 
 type NodeArcsByDcid = dict[str, dict[str, tuple[str, ...]] | None]

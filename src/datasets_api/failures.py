@@ -23,7 +23,7 @@ from artifact_store import (
     ArtifactSigningError,
     ArtifactWriteError,
 )
-from dc_sdmx import (
+from dfo_data_tools.datacommons.sdmx import (
     SdmxCapExceededError,
     SdmxContainmentFilterError,
     SdmxHttpError,

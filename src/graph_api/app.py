@@ -67,7 +67,7 @@ from contextlib import asynccontextmanager, contextmanager
 from fastapi import FastAPI
 
 from code_index.shared import get_index
-from dc_sdmx import SdmxClient
+from dfo_data_tools.datacommons.sdmx import SdmxClient
 from dfo_data_tools.platform import ProblemSpec
 from dfo_data_tools.platform.generation import (
     UNKNOWN_GENERATION,

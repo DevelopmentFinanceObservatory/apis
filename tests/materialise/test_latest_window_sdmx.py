@@ -14,7 +14,7 @@ import pyarrow as pa
 import pytest
 
 import materialise.generation as generation_module
-from dc_sdmx import SdmxClient
+from dfo_data_tools.datacommons.sdmx import SdmxClient
 from materialise import (
     MaterialisationRequest,
     MaterialisationResult,

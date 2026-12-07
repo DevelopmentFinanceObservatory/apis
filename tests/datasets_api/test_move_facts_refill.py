@@ -71,7 +71,7 @@ from datasets_api.schema import OperationResource
 from datasets_api.shutdown import ShutdownBudget
 from datasets_api.version_store import LiveVersionLister, enriched_rendering_key
 from datasets_api.versions import NO_PARTY_ROLE, ArtifactRecord
-from dc_graph import GraphCapExceededError
+from dfo_data_tools.datacommons.graph import GraphCapExceededError
 from graph_release.context import bound_release, current_release
 from graph_release.service import Release
 from materialise import formats

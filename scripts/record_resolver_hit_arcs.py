@@ -38,7 +38,7 @@ from typing import Final
 _REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(_REPO_ROOT))
 
-from dc_graph import GraphClient  # noqa: E402
+from dfo_data_tools.datacommons.graph import GraphClient  # noqa: E402
 from origin_catalogue import CatalogueSnapshot  # noqa: E402
 from origin_catalogue.artifact import load_catalogue  # noqa: E402
 from origin_catalogue.graph import (  # noqa: E402

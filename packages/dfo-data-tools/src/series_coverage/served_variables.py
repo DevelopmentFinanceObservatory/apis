@@ -68,7 +68,7 @@ from typing import Final, Literal, cast
 import pyarrow as pa
 
 from code_index.query import CodeIndex
-from dc_graph import display_name
+from dfo_data_tools.datacommons.graph import display_name
 from origin_catalogue.catalogue import CatalogueSnapshot, ProvenanceRow, entry_ref
 from origin_catalogue.origins import BASE, DFO, UN_ID_PREFIX, UN_SYSTEM, OriginId
 from series_coverage.index import CoverageIndex

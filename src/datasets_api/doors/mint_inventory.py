@@ -34,7 +34,7 @@ from datasets_api.kinds.spec_id import EntityKindRefused, WindowOverCap
 from datasets_api.operation_store import OperationBacklogFull
 from datasets_api.query_options import QueryOptionsInvalid
 from datasets_api.store_errors import DatasetsStoreUnavailable
-from dc_sdmx import (
+from dfo_data_tools.datacommons.sdmx import (
     SdmxCapExceededError,
     SdmxContainmentFilterError,
     SdmxHttpError,

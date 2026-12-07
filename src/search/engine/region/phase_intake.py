@@ -9,7 +9,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import replace
 from typing import Final, cast
 
-import dc_graph
+import dfo_data_tools.datacommons.graph as dc_graph
 from code_index.scope_conventions import bilateral_side_total, lists_bilateral_destinations
 from code_index.shared import get_index
 from code_index.types import PartyClass

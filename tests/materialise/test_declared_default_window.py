@@ -15,7 +15,7 @@ from urllib.parse import unquote
 import httpx
 import pytest
 
-from dc_sdmx import SdmxClient
+from dfo_data_tools.datacommons.sdmx import SdmxClient
 from materialise import MaterialisationRequest, materialise_preview
 from materialise.facets import FacetBinding, UnitRequest, declared_default_policies, select_facet
 from materialise.generation import _select_member_facets

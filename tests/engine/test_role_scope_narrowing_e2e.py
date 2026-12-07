@@ -6,7 +6,7 @@ import asyncio
 
 import httpx
 
-from dc_sdmx import SdmxClient as MaterialiseSdmxClient
+from dfo_data_tools.datacommons.sdmx import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.platform.vocabulary.declared_roles import axis_for_role
 from materialise.rate_tables import RateTableCache
 from search.engine.clients.graph import Facet
