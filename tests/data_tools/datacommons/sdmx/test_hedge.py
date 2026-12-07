@@ -136,7 +136,7 @@ def test_a_stalled_request_is_answered_by_its_duplicate_and_the_loser_frees_its_
     # Each stalled first request gave its total slot back when its race was decided and runs
     # on in a loser place.
     assert _total_slots_free(client, len(hedged))
-    assert client._running_losers == len(hedged)
+    assert client._sender._running_losers == len(hedged)
 
     # The losers' responses are closed unread once they arrive.
     transport.release.set()
@@ -371,7 +371,7 @@ def test_a_duplicate_whose_thread_fails_to_start_leaves_the_read_waiting_on_its_
 
     assert transport.requests["V0"] == 1
     assert timings.count_snapshot().get("sdmx_hedges", 0) == 0
-    assert (client._undecided_races, client._running_losers) == (0, 0)
+    assert (client._sender._undecided_races, client._sender._running_losers) == (0, 0)
     assert transport.stalled_streams[0].closed.wait(timeout=5)
 
 
@@ -537,7 +537,7 @@ def test_a_request_answered_after_the_hedge_interval_sends_no_duplicate(monkeypa
     """A primary that answers between the hedge interval and the hedge decision wins alone."""
     transport = _StalledFirstRequest()
     client = SdmxClient(base_url=_BASE_URL, transport=transport, hedge_after=_HEDGE_AFTER)
-    real_hedge_timeout = client._hedge_timeout
+    real_hedge_timeout = client._sender._hedge_timeout
 
     def hedge_timeout_after_the_primary_answers(guard):
         transport.release.set()
@@ -545,7 +545,7 @@ def test_a_request_answered_after_the_hedge_interval_sends_no_duplicate(monkeypa
         time.sleep(_HEDGE_AFTER)
         return real_hedge_timeout(guard)
 
-    monkeypatch.setattr(client, "_hedge_timeout", hedge_timeout_after_the_primary_answers)
+    monkeypatch.setattr(client._sender, "_hedge_timeout", hedge_timeout_after_the_primary_answers)
 
     assert _value(client, "V0") == "1"
     assert transport.requests["V0"] == 1
@@ -581,7 +581,7 @@ def test_a_wait_on_an_unhedged_request_ends_when_a_sibling_chunk_fails():
         total_concurrency=len(variables),
         hedge_after=_HEDGE_AFTER,
     )
-    client._undecided_races = _HEDGE_SLOTS
+    client._sender._undecided_races = _HEDGE_SLOTS
 
     started = time.monotonic()
     with pytest.raises(SdmxHttpError) as excinfo:
@@ -710,7 +710,7 @@ def test_a_losing_response_is_closed_unread_while_the_winners_body_is_still_read
         transport.release.set()
         _wait_until(lambda: "V0" in transport.streams)
         assert transport.streams["V0"].closed.wait(timeout=1)
-        _wait_until(lambda: client._running_losers == 0)
+        _wait_until(lambda: client._sender._running_losers == 0)
         assert not read.done()
         winner_stream.gate.set()
         assert read.result(timeout=5) == "2"
@@ -744,10 +744,10 @@ def test_a_duplicate_that_wins_after_its_request_ended_holds_no_loser_place_whil
     with ThreadPoolExecutor(max_workers=1) as pool:
         read = pool.submit(_value, client, "V0")
         assert winner_stream.reading.wait(timeout=5)
-        assert client._running_losers == 0
+        assert client._sender._running_losers == 0
         winner_stream.gate.set()
         assert read.result(timeout=5) == "2"
-    assert client._running_losers == 0
+    assert client._sender._running_losers == 0
 
 
 class _RaisingCloseStream(httpx.SyncByteStream):
