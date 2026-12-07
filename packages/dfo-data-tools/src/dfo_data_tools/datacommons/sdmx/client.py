@@ -405,6 +405,68 @@ class _TotalSlotLease:
         self._slot._release(self)
 
 
+def acquire_total_slot(
+    semaphore: threading.BoundedSemaphore,
+    guard: _DeadlineGuard | None,
+    *,
+    wake_when: Callable[[], bool] | None = None,
+) -> bool:
+    """Acquire the slot every GET uses. Expiry raises `TimeoutError`.
+
+    Without a guard, wait until a slot is free. With a guard, poll for
+    slots and recheck expiry and abort between waits. `wake_when` lets a
+    coordinator pop a completed sibling while a slot is contended. Return
+    `True` with a slot acquired. Return `False` on abort or wake.
+    Recheck conditions after acquisition and release the slot if they
+    changed during the wait.
+    """
+    if guard is None:
+        semaphore.acquire()
+        return True
+    while True:
+        guard.check()  # raises TimeoutError once the deadline itself lands
+        if guard.stopped.is_set():
+            # Return `False` so the coordinator can report the sibling failure.
+            return False
+        if wake_when is not None and wake_when():
+            return False
+        if semaphore.acquire(timeout=min(_SLOT_POLL_INTERVAL, guard.remaining())):
+            # Recheck expiry and abort after acquisition, releasing the slot on either.
+            try:
+                guard.check()
+            except BaseException:
+                semaphore.release()
+                raise
+            if guard.stopped.is_set():
+                semaphore.release()
+                return False
+            if wake_when is not None and wake_when():
+                semaphore.release()
+                return False
+            return True
+
+
+@contextmanager
+def slot_lease(
+    semaphore: threading.BoundedSemaphore,
+    guard: _DeadlineGuard | None,
+    slot: _TotalSlotLease | None,
+) -> Generator[_TotalSlotLease]:
+    """`slot`, a coordinator's lease released when its worker settles, or else a lease on a
+    slot acquired here (`acquire_total_slot`) and released on exit. A read stopped while
+    waiting for the slot raises `_ReadStoppedError`."""
+    if slot is not None:
+        yield slot
+        return
+    if not acquire_total_slot(semaphore, guard):
+        raise _ReadStoppedError()
+    lease = _TotalSlot(semaphore).lease()
+    try:
+        yield lease
+    finally:
+        lease.release()
+
+
 class _ConcurrentChunkRead:
     """Shared worker/slot lifecycle for the two concurrent chunked reads."""
 
@@ -827,8 +889,8 @@ class SdmxClient:
             for i in range(min(max_workers, len(chunks))):
                 # The coordinator acquires each slot before submit. `wake_when`
                 # lets a completed sibling pre-empt a contended acquire.
-                if not self._acquire_total_slot(
-                    guard, wake_when=lambda: any(f.done() for f in pending)
+                if not acquire_total_slot(
+                    self._total_semaphore, guard, wake_when=lambda: any(f.done() for f in pending)
                 ):
                     # Pop a completed sibling after a wake or abort.
                     break
@@ -899,8 +961,10 @@ class SdmxClient:
                         all_rows.append(row)
                 rows_so_far += len(chunk.rows)
                 if next_chunk < len(chunks):
-                    if not self._acquire_total_slot(
-                        guard, wake_when=lambda: any(f.done() for f in pending)
+                    if not acquire_total_slot(
+                        self._total_semaphore,
+                        guard,
+                        wake_when=lambda: any(f.done() for f in pending),
                     ):
                         # Pop the completed sibling before submitting another chunk.
                         continue
@@ -1416,64 +1480,6 @@ class SdmxClient:
             rows_so_far += chunk_row_count
             bytes_so_far += reader.bytes_read
 
-    def _acquire_total_slot(
-        self,
-        guard: _DeadlineGuard | None,
-        *,
-        wake_when: Callable[[], bool] | None = None,
-    ) -> bool:
-        """Acquire the slot every GET uses. Expiry raises `TimeoutError`.
-
-        Without a guard, wait until a slot is free. With a guard, poll for
-        slots and recheck expiry and abort between waits. `wake_when` lets a
-        coordinator pop a completed sibling while a slot is contended. Return
-        `True` with a slot acquired. Return `False` on abort or wake.
-        Recheck conditions after acquisition and release the slot if they
-        changed during the wait.
-        """
-        if guard is None:
-            self._total_semaphore.acquire()
-            return True
-        while True:
-            guard.check()  # raises TimeoutError once the deadline itself lands
-            if guard.stopped.is_set():
-                # Return `False` so the coordinator can report the sibling failure.
-                return False
-            if wake_when is not None and wake_when():
-                return False
-            if self._total_semaphore.acquire(timeout=min(_SLOT_POLL_INTERVAL, guard.remaining())):
-                # Recheck expiry and abort after acquisition, releasing the slot on either.
-                try:
-                    guard.check()
-                except BaseException:
-                    self._total_semaphore.release()
-                    raise
-                if guard.stopped.is_set():
-                    self._total_semaphore.release()
-                    return False
-                if wake_when is not None and wake_when():
-                    self._total_semaphore.release()
-                    return False
-                return True
-
-    @contextmanager
-    def _slot_lease(
-        self, guard: _DeadlineGuard | None, slot: _TotalSlotLease | None
-    ) -> Generator[_TotalSlotLease]:
-        """`slot`, a coordinator's lease released when its worker settles, or else a lease on a
-        slot acquired here (`_acquire_total_slot`) and released on exit. A read stopped while
-        waiting for the slot raises `_ReadStoppedError`."""
-        if slot is not None:
-            yield slot
-            return
-        if not self._acquire_total_slot(guard):
-            raise _ReadStoppedError()
-        lease = _TotalSlot(self._total_semaphore).lease()
-        try:
-            yield lease
-        finally:
-            lease.release()
-
     @contextmanager
     def _open_data_response(
         self,
@@ -1503,7 +1509,7 @@ class SdmxClient:
             params["c[facetId]"] = _or_list("facetId", facet_ids)
         if time_period is not None:
             params["c[TIME_PERIOD]"] = _time_period_param(time_period)
-        with self._slot_lease(guard, slot) as lease:
+        with slot_lease(self._total_semaphore, guard, slot) as lease:
             try:
                 if guard is not None:
                     guard.preflight()
@@ -1930,7 +1936,7 @@ class SdmxClient:
             params["c[TIME_PERIOD]"] = _availability_time_period_param(time_period)
         path = f"{_AVAILABILITY_PATH_PREFIX}/{component}"
 
-        with self._slot_lease(guard, slot):
+        with slot_lease(self._total_semaphore, guard, slot):
             try:
                 if guard is not None:
                     guard.open_window()
@@ -2020,8 +2026,8 @@ class SdmxClient:
                 # per chunk, acquired in chunk-plan order before the worker
                 # is scheduled. `wake_when` notices a sibling already done
                 # while this acquire waits on a contended semaphore.
-                if not self._acquire_total_slot(
-                    guard, wake_when=lambda: any(f.done() for f in pending)
+                if not acquire_total_slot(
+                    self._total_semaphore, guard, wake_when=lambda: any(f.done() for f in pending)
                 ):
                     # Pop a completed sibling after a wake or abort.
                     break
@@ -2096,8 +2102,10 @@ class SdmxClient:
                             observed=value_count,
                         )
                 if next_chunk < len(chunks):
-                    if not self._acquire_total_slot(
-                        guard, wake_when=lambda: any(f.done() for f in pending)
+                    if not acquire_total_slot(
+                        self._total_semaphore,
+                        guard,
+                        wake_when=lambda: any(f.done() for f in pending),
                     ):
                         # Pop the completed sibling before submitting another chunk.
                         continue
