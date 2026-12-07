@@ -153,7 +153,7 @@ def test_node_labels_batch_index_override_applies_to_cached_labels_too(monkeypat
         lambda: _FakeCodeIndex({"CRSTypeOfFinance110": "standard grant"}),
     )
     client = LiveGraphClient(base="http://fake")
-    client._client._ours._label_cache[(UNKNOWN_KEY, "CRSTypeOfFinance110")] = (
+    client._client._ours._nodes._label_cache[(UNKNOWN_KEY, "CRSTypeOfFinance110")] = (
         "standard grant (CRS Finance)"
     )
 

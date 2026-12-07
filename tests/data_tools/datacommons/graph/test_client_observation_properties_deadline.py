@@ -77,7 +77,7 @@ def _client(
     client = GraphClient(base_url="http://fake/core/api", **kwargs)
     # Keep the process-wide total bound wide open so only the per-call
     # scheduler (and its deadline check) is under test.
-    client._node_arc_semaphore = threading.BoundedSemaphore(100)
+    client._nodes._node_arc_semaphore = threading.BoundedSemaphore(100)
     return client
 
 
@@ -153,7 +153,7 @@ def test_a_deadline_already_elapsed_issues_no_post_at_all(monkeypatch) -> None:
     monkeypatch.setattr(GraphTransport, "post", fake_post)
 
     with pytest.raises(TimeoutError):
-        client._fetch_observation_property_chunks(dcids, deadline=100.0)
+        client._nodes._fetch_observation_property_chunks(dcids, deadline=100.0)
 
     assert posted_chunks == []
 
@@ -226,7 +226,7 @@ def test_chunk_that_clears_the_semaphore_after_the_deadline_is_never_posted(monk
     # the semaphore to the client under test.
     semaphore.acquire()
     about_to_block.clear()
-    client._node_arc_semaphore = semaphore
+    client._nodes._node_arc_semaphore = semaphore
 
     posted_chunks: list[list[str]] = []
     lock = threading.Lock()
@@ -323,7 +323,7 @@ def test_call_returns_without_waiting_for_a_still_running_chunk(monkeypatch) -> 
         node_arc_call_concurrency=2,
         observation_properties_flight_timeout_s=0.1,
     )
-    client._node_arc_semaphore = threading.BoundedSemaphore(100)
+    client._nodes._node_arc_semaphore = threading.BoundedSemaphore(100)
 
     release_worker = threading.Event()
     post_started = threading.Event()
@@ -389,7 +389,7 @@ def test_single_chunk_past_deadline_raises_without_posting(monkeypatch) -> None:
     monkeypatch.setattr(GraphTransport, "post", fake_post)
 
     with pytest.raises(TimeoutError):
-        client._fetch_observation_property_chunks(dcids, deadline=100.0)
+        client._nodes._fetch_observation_property_chunks(dcids, deadline=100.0)
 
     assert posted_chunks == []
 
@@ -406,7 +406,7 @@ def test_single_chunk_returns_at_the_deadline_not_after_full_contention(monkeypa
     )
     semaphore = threading.BoundedSemaphore(1)
     semaphore.acquire()  # simulate another request's traffic already holding the one slot
-    client._node_arc_semaphore = semaphore
+    client._nodes._node_arc_semaphore = semaphore
 
     hold_seconds = 2.0
 
@@ -467,7 +467,7 @@ def test_single_chunk_that_clears_the_semaphore_after_the_deadline_raises_timeou
     semaphore = _AnnouncingSemaphoreForSingleChunk(1, about_to_block)
     semaphore.acquire()
     about_to_block.clear()
-    client._node_arc_semaphore = semaphore
+    client._nodes._node_arc_semaphore = semaphore
 
     posted_chunks: list[list[str]] = []
     lock = threading.Lock()
@@ -525,7 +525,7 @@ def test_exceptional_path_returns_promptly_without_waiting_for_slow_siblings(mon
     client = GraphClient(
         base_url="http://fake/core/api", node_arc_call_concurrency=4, node_arc_batch_chunk_size=1
     )
-    client._node_arc_semaphore = threading.BoundedSemaphore(100)
+    client._nodes._node_arc_semaphore = threading.BoundedSemaphore(100)
 
     release_siblings = threading.Event()
     failing_chunk_started = threading.Event()

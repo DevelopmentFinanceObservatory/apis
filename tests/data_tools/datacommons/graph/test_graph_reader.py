@@ -20,6 +20,7 @@ from dfo_data_tools.datacommons.graph.client import (
     Facet,
     GraphClient,
     GraphOmittedDcidsError,
+    NodeArcReads,
     SubjectPage,
     _arc_spec,
     parse_arc_targets,
@@ -1186,7 +1187,7 @@ def test_probes_of_simultaneous_reads_share_one_pool_of_16():
     transport, probes, widest, _ = _absent_handler(hold=0.05)
     readers = [_reader(transport), _reader(transport)]
     threads_seen: set[str] = set()
-    original = GraphClient._post_node_arcs
+    original = NodeArcReads._post_node_arcs
 
     def recording(self, dcids, **kwargs):
         if len(dcids) == 1:
@@ -1197,7 +1198,7 @@ def test_probes_of_simultaneous_reads_share_one_pool_of_16():
     results: list[dict] = []
     with contextlib.ExitStack() as stack:
         stack.enter_context(pytest.MonkeyPatch.context()).setattr(
-            GraphClient, "_post_node_arcs", recording
+            NodeArcReads, "_post_node_arcs", recording
         )
         callers = [
             threading.Thread(

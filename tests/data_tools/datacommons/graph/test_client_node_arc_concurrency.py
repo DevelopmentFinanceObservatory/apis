@@ -49,7 +49,7 @@ def test_node_arcs_batch_per_call_concurrency_bounded_and_saturated(monkeypatch)
     monkeypatch.setattr(GraphTransport, "post", fake_post)
     client = GraphClient(base_url="http://fake/core/api", node_arc_call_concurrency=cap)
     # Keep the process-wide total bound wide open so only the per-call cap binds.
-    client._node_arc_semaphore = threading.BoundedSemaphore(100)
+    client._nodes._node_arc_semaphore = threading.BoundedSemaphore(100)
 
     result = client.node_arcs_batch(dcids)
 
@@ -78,7 +78,7 @@ def test_node_arcs_batch_total_concurrency_is_process_wide_bounded(monkeypatch) 
 
     monkeypatch.setattr(GraphTransport, "post", fake_post)
     client = GraphClient(base_url="http://fake/core/api", node_arc_call_concurrency=8)
-    client._node_arc_semaphore = threading.BoundedSemaphore(total_cap)
+    client._nodes._node_arc_semaphore = threading.BoundedSemaphore(total_cap)
 
     results: list[dict] = [None, None, None]  # type: ignore[list-item]
 
@@ -119,7 +119,7 @@ def test_one_chunk_calls_serialize_at_total_concurrency_1(monkeypatch) -> None:
 
     monkeypatch.setattr(GraphTransport, "post", fake_post)
     client = GraphClient(base_url="http://fake/core/api")
-    client._node_arc_semaphore = threading.BoundedSemaphore(1)
+    client._nodes._node_arc_semaphore = threading.BoundedSemaphore(1)
 
     results: list[dict] = [None, None]  # type: ignore[list-item]
 
@@ -172,7 +172,7 @@ def test_one_chunk_halving_retry_holds_a_slot_at_total_concurrency_1(monkeypatch
 
     monkeypatch.setattr(GraphTransport, "post", fake_post)
     client = GraphClient(base_url="http://fake/core/api")
-    client._node_arc_semaphore = threading.BoundedSemaphore(1)
+    client._nodes._node_arc_semaphore = threading.BoundedSemaphore(1)
 
     results: dict[str, dict] = {}
 
@@ -213,8 +213,8 @@ def test_labels_and_types_batch_take_no_node_arc_slot(monkeypatch) -> None:
 
     monkeypatch.setattr(GraphTransport, "post", fake_post)
     client = GraphClient(base_url="http://fake/core/api")
-    client._node_arc_semaphore = threading.BoundedSemaphore(1)
-    held = client._node_arc_semaphore.acquire()
+    client._nodes._node_arc_semaphore = threading.BoundedSemaphore(1)
+    held = client._nodes._node_arc_semaphore.acquire()
     assert held
 
     results: dict[str, dict] = {}
@@ -278,7 +278,7 @@ def test_multi_chunk_call_completes_at_total_concurrency_1(monkeypatch) -> None:
 
     monkeypatch.setattr(GraphTransport, "post", fake_post)
     client = GraphClient(base_url="http://fake/core/api")
-    client._node_arc_semaphore = threading.BoundedSemaphore(1)
+    client._nodes._node_arc_semaphore = threading.BoundedSemaphore(1)
 
     result_holder: dict[str, dict] = {}
 

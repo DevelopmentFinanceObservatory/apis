@@ -118,7 +118,7 @@ def test_a_semaphore_wait_stops_at_the_request_deadline(semaphore_attr, read) ->
     without waiting for the slot to free."""
     transport = _RecordingTransport()
     client = _client(transport)
-    semaphore = getattr(client, semaphore_attr)
+    semaphore = getattr(client._nodes, semaphore_attr)
     while semaphore.acquire(blocking=False):
         pass
     outcome: list[BaseException | None] = []
