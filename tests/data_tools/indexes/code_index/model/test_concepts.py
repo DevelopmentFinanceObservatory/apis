@@ -12,7 +12,8 @@ from collections.abc import Callable
 import pytest
 
 from dfo_data_tools.indexes.code_index.exchange.loader import parse_index
-from dfo_data_tools.indexes.code_index.model.declarations import CODE_SYSTEMS, CONCEPTS, QUANTITIES
+from dfo_data_tools.indexes.code_index.model.declarations import CODE_SYSTEMS, QUANTITIES
+from dfo_data_tools.indexes.code_index.model.declared_words import CONCEPTS
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import (
     Concept,

@@ -59,13 +59,10 @@ from dfo_data_tools.indexes.code_index.exchange.loader import (
 )
 from dfo_data_tools.indexes.code_index.model.composites import provenance_datasets
 from dfo_data_tools.indexes.code_index.model.declarations import (
-    BROAD_READINGS,
     CODE_SYSTEMS,
-    CONCEPTS,
     CRS_INCLUSIVE,
     DAC2A_BILATERAL,
     DATASETS,
-    MEASURE_VALUE_TEXT,
     PARTY_KIND_OVERRIDES,
     PARTY_TYPE_KINDS,
     PRIVATE_PROVIDERS,
@@ -76,10 +73,15 @@ from dfo_data_tools.indexes.code_index.model.declarations import (
     CodeSystemConfig,
     DeclaredParent,
     KindOverride,
-    MeasureValueText,
     TotalGroup,
     WholePopulationTotal,
     WholeWindow,
+)
+from dfo_data_tools.indexes.code_index.model.declared_words import (
+    BROAD_READINGS,
+    CONCEPTS,
+    MEASURE_VALUE_TEXT,
+    MeasureValueText,
 )
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.shared import get_index

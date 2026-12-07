@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import pytest
 
-from dfo_data_tools.indexes.code_index.model.declarations import (
+from dfo_data_tools.indexes.code_index.model.declared_words import (
     MEASURE_NOUNS,
     MEASURE_PARTITION_LABELS,
 )
