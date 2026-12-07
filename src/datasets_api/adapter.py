@@ -1,4 +1,4 @@
-"""Adapters for registering identities and materialising resolved StatVar shapes.
+"""Adapters for registering identities and materialising resolved `StatVar` shapes.
 
 `build_identity_document` and `to_materialisation_request` handle one shape.
 Described identities call them per member. `resolve_definition_members`
@@ -61,7 +61,8 @@ from datasets_api.mint_models import (
     FacetRefBinding,
     FacetUnitRequestBinding,
     Scope,
-    UnitRequestBindingBase,
+    UnitConstantPricesRequestBinding,
+    UnitCurrentPricesRequestBinding,
     WindowAll,
     WindowLatest,
     WindowRange,
@@ -105,7 +106,7 @@ from statvar_members import (
     member_family_of,
 )
 
-# Identity documents store bare dcids. Shapes carry the `dcid:` prefix.
+# Identity documents store bare dcids. Shapes include the `dcid:` prefix.
 _STAT_VAR_PREFIX = "dcid:"
 
 logger = logging.getLogger(__name__)
@@ -113,7 +114,7 @@ logger = logging.getLogger(__name__)
 # Maximum candidate ids named in a `MemberNotResolvable` refusal.
 _MAX_NAMED_INCONSISTENT_CANDIDATES = 10
 
-# The subject role is valid only when it is the StatVar's sole declared role.
+# The subject role is valid only when it is the `StatVar`'s sole declared role.
 _OBSERVATION_ABOUT_ROLE = "observationAbout"
 
 # The identity facet axis that names a dataset, and its wire pointer.
@@ -136,9 +137,9 @@ _MEMBER_CARDINALITY_OVER_CAP_REMEDY = (
     "definition.identity field."
 )
 
-# A walk refuses `candidate_window` when the whole filtered reverse set holds more subjects than
+# A walk refuses `candidate_window` when the whole filtered reverse set has more subjects than
 # the walk reads. The member total is unmeasured. `statvar_set.statvars` requires the `dcid:`
-# prefix and names one StatVar, which it mints as a pinned spec.
+# prefix and names one `StatVar`, which it mints as a pinned spec.
 _CANDIDATE_WINDOW_REMEDY = (
     "Add another slot binding to the identity's own `slots` list to narrow the set the walk "
     "reads; a narrower identity hashes to a different spec_id. Alternatively "
@@ -289,7 +290,7 @@ def _undeclared_role_refusal(
     `observationAbout` is handled before this call.
 
     Return `RoleIncompatible` for a graph property and `InvalidRoleRef` for
-    another node type or a missing graph. The returned error carries
+    another node type or a missing graph. The returned error includes
     `declared_roles`. Ambiguous aliases preserve the graph-based error type
     and name both roles on the axis.
     """
@@ -354,14 +355,14 @@ def facets_to_identity(
 def _facet_to_identity(
     binding: FacetRefBinding | FacetUnitRequestBinding | FacetNationalCurrencyBinding,
 ) -> dict[str, object]:
-    if isinstance(binding, UnitRequestBindingBase):
+    if isinstance(binding, UnitConstantPricesRequestBinding | UnitCurrentPricesRequestBinding):
         return _unit_request_to_identity(binding)
     if isinstance(binding, FacetNationalCurrencyBinding):
         return {"state": "value", "national_currency": {"role": binding.national_currency.role}}
     return {"state": "value", "ref": binding.ref}
 
 
-def _unit_request_to_identity(binding: UnitRequestBindingBase) -> dict[str, object]:
+def _unit_request_to_identity(binding: FacetUnitRequestBinding) -> dict[str, object]:
     """Build the identity request.
 
     Preserve ISO or role currency and omit an unset base year.
@@ -381,7 +382,7 @@ def to_materialisation_request(
 ) -> MaterialisationRequest:
     """Convert an identity document and resolved shape to a materialisation request.
 
-    StatVar, declared roles, and the elected dataset come from `shape`. Entity, facet,
+    `StatVar`, declared roles, and the elected dataset come from `shape`. Entity, facet,
     and window bindings come from the identity. Entity keys retain their hashed spelling
     in storage and map to declared graph roles for SDMX filters. Reproducibility
     checks reject unsupported roles before this call. `index_sourced` is
@@ -389,7 +390,7 @@ def to_materialisation_request(
 
     A facet uses one form, `ref` or a unit-axis `request`, and the provenance facet may
     also bind a set (`refs`). Each provenance ref binds its dataset's id
-    (`CodeIndex.dataset_of`), the value a member's facet carries on the axis, and the read's
+    (`CodeIndex.dataset_of`), the value a member's facet continues the axis, and the read's
     scope admits only the members the pin names. A set of one distinct dataset binds it as
     `ref` does. A set of several leaves provenance unbound for selection: the read is
     scoped to its refs (`pinned_provenance_scope`), and selection elects among them.
@@ -398,7 +399,7 @@ def to_materialisation_request(
     Validation covers facet-binding shape only.
 
     A shape resolved for a component of a composite (`StatVarShape.component`) reads that
-    component's identity in place of `identity`, and the request names the component. A role
+    component's identity in place of `identity`, and the request identifies the component. A role
     the component binds to a population (`ComponentIdentity.populations`) is sent as
     `dc_sdmx.Among` its members, so readers of rows read the members and readers of the names
     a caller asked for read the role as open.
@@ -458,7 +459,7 @@ def to_materialisation_request(
                 ),
             )
         elif has_ref:
-            # A null ref binds the facets that declare no value on the axis; the identity
+            # A null ref binds the facets that declare no value on the axis. The identity
             # core admits it on measurementMethod and unit only.
             facet_bindings[axis] = FacetBinding(
                 state="bound", ref=cast("str | None", binding["ref"])
@@ -522,7 +523,7 @@ def pinned_provenance_scope(
     """Bind the request's catalogue narrowed to `identity`'s pinned provenances
     (`provenance_pin`, `origin_catalogue.scoped_reads`) for every read of a mint of it, so
     a pinned source is admitted before DFO precedence and a base pin serves at a place
-    where a DFO table also holds data. A declared dataset's id binds its member provenances,
+    where a DFO table also has data. A declared dataset's id binds its member provenances,
     so the pin admits each member, and a member's id admits that member alone. Binds
     nothing for an identity that pins no provenance.
 
@@ -562,12 +563,12 @@ def _off_side_refusal(
     """The 422 `facet_not_available` for a composite whose component reads one side's
     destinations (`code_index.types.ComponentRecipe.destinations`) and whose identity binds
     destinations off that side (`CompositeNotServable.key`, `refs`), the client's fault: the
-    composite holds no rows there. `None` for every other derivation refusal.
+    composite has no rows there. `None` for every other derivation refusal.
 
     Each such destination is one issue with the fix. The total spanning both sides names the
     population's total (`RolePopulation.total`) on the destination role. Any other, a
-    multilateral agency or the DAC's total of them, names the component's own table on the
-    provenance axis, which holds the donor's core contributions to it. The refusal points at
+    multilateral agency or the DAC's total of them, names the component's table on the
+    provenance axis, which contains the provider's core contributions to it. The refusal points at
     the destination role when every such destination is the spanning total, whose fix is
     there, and at the provenance facet otherwise."""
     key = exc.key
@@ -661,7 +662,7 @@ def definition_read_scope(
 
 def admitted_family(identity: Mapping[str, object], shape: StatVarShape) -> MemberFamily | None:
     """Return the population `identity` admits, as the trace states it. A pinned identity
-    admits its one StatVar. A described identity admits the family member resolution stated on `shape`."""
+    admits its one `StatVar`. A described identity admits the family member resolution stated on `shape`."""
     if cast("Mapping[str, object]", identity.get("shape", {})).get("kind") == "stat_var":
         return member_family_of(frozenset((shape.stat_var.removeprefix(_STAT_VAR_PREFIX),)))
     return shape.family
@@ -682,8 +683,8 @@ def family_basis(deps: BasisDeps) -> str:
     """The inputs a definition's member family is resolved from, as one comparable text: the
     code index's content hash (`IndexStamp.content_hash`), which decides an index-sourced family
     (`code_index.members.identity_family_query`); the bound graph release's id, which a member
-    walk keys its cached group on (`statvar_members.cache`); the bound origin catalogue's build
-    id, which decides whether the walk reads the release's own graph
+    walk keys its cached group on (`statvar_members.cache`). The bound origin catalogue's build
+    id, which decides whether the walk reads the release's graph
     (`ReleaseOrigin.holds_family`); and `deps.materialiser_build`, the image that resolves it. `-`
     stands for a release or catalogue that is not bound. All four are fixed for a request's
     lifetime. A family resolved under one basis describes a head while the serving basis
@@ -822,9 +823,9 @@ def _resolve_index_members(
     `code_index.members.elect_dataset`: the dataset the query names, else the one elected
     among the five-tuple's publishers, and its rows of the role class the shared election
     reads for the query's role keys (`statvar_members.elect_role_class`). Return its
-    antichain-minimal rows as shapes. Each shape carries the elected dataset, every dataset
+    antichain-minimal rows as shapes. Each shape includes the elected dataset, every dataset
     the index records its row under, and the dcids of every family row. Raise
-    `SpecNotExportable` when none match, `FacetNotAvailableError` when the query names a
+    `SpecNotExportable` when none match, `FacetNotAvailableError` when the query identifies a
     dataset that does not publish its five-tuple, `RoleSignatureIncompatible` when that
     election ties (`DatasetFamily.tied`), naming the roles of the antichain-minimal rows
     among those that place the role keys, or `MemberNotResolvable` for `observationAbout`.
@@ -860,7 +861,7 @@ def _resolve_index_members(
     if elected.tied:
         raise RoleSignatureIncompatible(spec_id=spec_id, roles_by_stat_var=roles_by_dcid)
     family_dcids = frozenset(row.dcid for row in family)
-    # The index holds every row of the family, so the whole of it is stated.
+    # The index has every row of the family, so the whole of it is stated.
     stated = member_family_of(family_dcids)
     shapes = tuple(
         StatVarShape(
@@ -895,7 +896,7 @@ def resolve_definition_members(
 ) -> ResolvedMembers:
     """Resolve the members denoted by an identity's shape against the graph or code index.
 
-    `ResolvedMembers.shapes` holds the antichain-minimal members and
+    `ResolvedMembers.shapes` has the antichain-minimal members and
     `ResolvedMembers.family` every member before that reduction: the pinned dcid,
     every matching index row of the elected dataset, or every confirmed walked candidate.
 
@@ -909,24 +910,24 @@ def resolve_definition_members(
     wherever it is read. Membership is a function of the identity, the graph and the code
     index.
 
-    `role_keys` replaces the role keys of the identity's own `entities` in the
+    `role_keys` replaces the role keys of the identity's `entities` in the
     role-class election, for a caller whose scope binds other entities, and
-    `open_role_keys` replaces its own `open_roles`. `None` elects under the
-    identity's own.
+    `open_role_keys` replaces its `open_roles`. A `None` override uses the corresponding
+    roles from the identity.
 
     A pinned arm resolves to one `StatVarShape`. A described arm widens
     hierarchical `value` and `set` slots to the self-inclusive subtree via
     `CodeIndex.expansion`. Leaves, flat systems, codes of a system whose parent row is
     the total of its children, and unknown codes pass through unchanged. The graph walk builds all shapes in one read.
 
-    A family holding a row the index lists outside its code systems, as IDS families do,
+    A family with a row the index lists outside its code systems, as IDS families do,
     resolves in memory to the members the graph walk would elect, with no graph read
     (`code_index.members.listed_group`).
 
-    If the identity's slot keys hold every constraint property of at least one
+    If the identity's slot keys have every constraint property of at least one
     index row of the five-tuple (`index_decides`), resolve the elected
     dataset's minimal rows in memory. `facets.provenance` names the dataset when it
-    binds one distinct ref the index holds rows of
+    binds one distinct ref the index has rows of
     (`code_index.members.named_dataset`). A pin on a provenance only listed rows record,
     as on IDS, scopes the reads alone (`pinned_provenance_scope`) and resolves the
     unpinned members. An identity whose keys cover a row and whose values match none
@@ -947,26 +948,26 @@ def resolve_definition_members(
 
     Invalid candidate arcs raise `MemberNotResolvable` for `spec_id`.
     Inconsistent forward and reverse arcs raise it with up to 10 candidate
-    ids and `truncated=True` when more exist, unless the group holds a
+    ids and `truncated=True` when more exist, unless the group has a
     confirmed root (`MemberGroup.root_confirmed`) that dominates every one of
     them (`MemberGroup.undismissed_candidates` is empty). A candidate that may
     duplicate the root still refuses, since its roles are unverified. The refusal is
     retryable when a later walk can settle a candidate it names
     (`MemberGroup.undismissed_rereadable`). A possible duplicate whose trusted read (complete,
-    single-dcid, or a batch read with no probe budget) carries no definition arc or finds no
+    single-dcid, or a batch read with no probe budget) has no definition arc or does not find any
     node, and which no read showed a definition arc, is settled out under the root
     (`MemberGroup.stub_candidates`), and each shape names it (`StatVarShape.stub_candidates`)
-    for the trace. A candidate the root dominates whose constraint arc carries two or more
+    for the trace. A candidate the root dominates whose constraint arc includes two or more
     values is set aside likewise (`MemberGroup.multi_valued_candidates`), and each shape names
     it (`StatVarShape.multi_valued_candidates`) only when it states the family, from a walk
     that read every candidate.
     Both paths elect one role class (`statvar_members.elect_role_class`): the
     members whose declared roles cover the role keys `entities` is bound under,
     least-constrained first, then those declaring the fewest roles, so a member
-    lacking a role its sibling carries answers as the aggregate over that role.
+    lacking a role its sibling includes answers as the aggregate over that role.
     `RoleSignatureIncompatible` reports a tie that election cannot break, between
     members whose role sets do not contain one another or whose fewest-role members
-    hold constraint keys the others lack, and takes precedence under a confirmed
+    include constraint keys the others lack, and takes precedence under a confirmed
     root, where an unverified candidate cannot remove a member.
 
     An unresolved denominator (`{"unresolved": true}`) matches a target with
@@ -982,7 +983,7 @@ def resolve_definition_members(
     (`StatVarShape.component`), with the union of their families. It raises
     `CompositeWindowUnsupported` for a `latest` window, and `CompositeUnservable` where a
     component resolves off the code index, from another table than its recipe names, or to a
-    member another component holds.
+    member of another component.
     """
     validate_identity_core(identity)
     components = composite_components(identity, code_index=code_index)

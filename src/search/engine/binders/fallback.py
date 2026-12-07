@@ -1,18 +1,18 @@
 """The Jev binder with the Gemini binder behind it.
 
 `FallbackBinder` serves each quantity read and bind call from its primary, the Jev binder,
-and from its fallback, the Gemini binder, when the Jev path gave no answer: a
+and from its fallback, the Gemini binder, when the Jev path did not give any answer: a
 `jev.JevFailure` (a timeout or overrun ceiling, a 429, a 5xx, a 402, an open breaker, a
 request too large to send, any other Jev error), or any other exception, which is a defect
 and is logged as one. Every call it serves from the fallback is noted in the enclosing
-`recording_fallbacks` record, so the request that holds it can decline to cache
+`recording_fallbacks` record, so the request that has it can decline to cache
 an answer its configured binder did not give. A successful fallback is a normal answer and
 marks nothing degraded.
 
 A part whose Jev call fell back sends its later calls straight to the fallback, so a slow
 Jev costs each part one Jev ceiling (`Settings.jev_ceiling_s`), not one per call. Those
 later calls log ``fallback=inherited`` on their ``binder_part`` line, so only a call whose
-Jev request failed carries a ``jev_error``.
+Jev request failed includes a ``jev_error``.
 
 A Jev request fails before its answer is assembled, so the house policies have not run when
 the fallback starts. A bind call whose Jev path raised after they ran raises
@@ -20,7 +20,7 @@ the fallback starts. A bind call whose Jev path raised after they ran raises
 serves it, and the part refuses.
 
 A part may send its Jev quantity read early (`FallbackBinder.start_quantity`), before
-recall, from what extraction fixed. The part's own quantity read takes that answer when it
+recall, from what extraction fixed. The part's quantity read takes that answer when it
 asks an equal request (`QuantityRequest` equality) and sends its request otherwise, so the
 early read never changes what a part reads. An early read of the part's request that failed
 is the part's failed Jev call, so the part falls back on it without a second Jev request
@@ -38,7 +38,7 @@ import asyncio
 import dataclasses
 import logging
 import time
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Generator, Mapping, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
@@ -79,7 +79,7 @@ _RECORD: ContextVar[Fallbacks | None] = ContextVar("search_binder_fallbacks", de
 
 
 @contextmanager
-def recording_fallbacks() -> Iterator[Fallbacks]:
+def recording_fallbacks() -> Generator[Fallbacks]:
     """Collect, for the body of the `with` block and the tasks it starts, the reason of
     each call a `FallbackBinder` serves from its fallback."""
     record = Fallbacks()
@@ -117,8 +117,8 @@ def _log_early(
 ) -> None:
     """Log the ``early_quantity`` line: what became of the early read of `request`'s part,
     with the tokens of `call`, the Jev request when it answered. ``served`` answered the
-    part's own read, ``differs`` met a different request, ``failed`` raised `error` and the
-    part sent its own, and ``unused`` met no read, or one an earlier fallback of the part
+    part's read, ``differs`` met a different request, ``failed`` raised `error` and the
+    part sent a read, and ``unused`` met no read, or one an earlier fallback of the part
     sent to the fallback."""
     logger.info(
         "early_quantity part=%s pool=%s outcome=%s error=%s jev_input_tokens=%s "
@@ -142,7 +142,7 @@ async def _settle(early: _EarlyQuantity, outcome: _EarlyOutcome) -> dict | None:
         task.cancel()
         # The callback reads a failure that lands after a cancellation of this caller
         # interrupts the wait. `asyncio.wait` propagates that cancellation and never
-        # raises the task's own.
+        # raises the task's exception.
         task.add_done_callback(_drop_result)
         await asyncio.wait({task})
     if task.cancelled():
@@ -163,11 +163,11 @@ def _drop_result(task: asyncio.Task[tuple[QuantityOutput, JevCall]]) -> None:
 
 class FallbackBinder:
     """`primary` (Jev) for every call, and `fallback` (Gemini) for a call the Jev path did
-    not answer. Its name and model are the primary's, which the response cache key carries.
+    not answer. Its name and model are the primary's, which the response cache key includes.
     It serves one request, whose parts its calls name (`QuantityRequest.part`,
     `BindRequest.part`).
 
-    A `JevFailure` falls back under its own cause. Any other exception from the Jev path is
+    A `JevFailure` falls back under its cause. Any other exception from the Jev path is
     a defect. It is logged at ERROR with its traceback and falls back under ``error``, so
     the part still answers. Every later call of a part that fell back goes to the fallback
     under the same cause without a Jev request. A bind call whose Jev path raised after the
@@ -193,7 +193,7 @@ class FallbackBinder:
         return self.primary.reads_query_text
 
     def start_quantity(self, request: QuantityRequest) -> None:
-        """Send `request`'s Jev quantity read now, ahead of its part's own
+        """Send `request`'s Jev quantity read now, ahead of its part's
         (`read_quantity`), which takes its answer when it asks an equal request. A part with
         no index, one whose Jev call fell back, or one with an early read not yet taken
         sends none."""
@@ -337,7 +337,7 @@ class FallbackBinder:
                 return result, call.usage
         result, usage = await self.fallback.bind(request, llm=llm)
         if failure is not None and not inherited:
-            # A Jev time books only when a request carried it. A defect that raised
+            # A Jev time books only when a request included it. A defect that raised
             # outside a request records none.
             result = dataclasses.replace(result, jev_ms=failure.call.ms if sent else None)
         log_binder_part(
@@ -356,8 +356,7 @@ class FallbackBinder:
         """The fallback's rating when the fallback answered the bind call
         (`BindResult.binder`) or no bind decision stands, else the primary's
         (`JevBinder.restated`). That covers a bind no model answered
-        (`code_pinned.CODE_PINNED_BINDER`). A primary request logs a ``binder_part`` line of
-        its own. A failed one falls back on nothing: it raises `LLMInfraError`, so each word
+        (`code_pinned.CODE_PINNED_BINDER`). A primary request logs a `binder_part` line for that request. A failed one falls back on nothing: it raises `LLMInfraError`, so each word
         it was asked counts as stated and the read is noted as lost, since the bind's
         rating described the shape before any value was bound."""
         decision = request.decision
@@ -388,7 +387,7 @@ class FallbackBinder:
 
     def _earlier_failure(self, part: int | None) -> JevFailure | None:
         """The failure an earlier call of `part` fell back on, recorded for this call as one
-        that sent no request, or None when no call of `part` fell back."""
+        that did not send any request, or None when no call of `part` fell back."""
         earlier = None if part is None else self._failures.get(part)
         if earlier is None:
             return None

@@ -1,30 +1,30 @@
 """Admission of new pinned copies against the daily pin budgets.
 
 Every new pinned copy a caller asks for spends here, over a claim (`allowance.CopyClaim`, whose
-module holds the state table): `copy_to_pinned` for the pin door's named artifact and each frame
+module has the state table): `copy_to_pinned` for the pin door's named artefact and each frame
 and derived root a share's create, replace or snapshot conversion pins
-(`presentation_store.LiveFrameStore.pin`), each under a claim of its own, and `PreparingCopy` for
+(`presentation_store.LiveFrameStore.pin`), each under a separate claim, and `PreparingCopy` for
 an export's file (`exports`), under the claim keyed by its export id. The serving-frame copies a
 pin makes (`doors.pin`) and the canonical frames `maintenance` renders again copy without it and spend
 nothing. A copy spends one unit of the day's pin budget (`AllowanceKind.pin_budget`,
 `DATASETS_PIN_DAILY_MAX`) and, for an open caller, one unit of the open callers' budget
 (`AllowanceKind.open_pin_budget`, `DATASETS_PIN_OPEN_DAILY_MAX`) and one of the caller's `pin`
-allowance (`DATASETS_PIN_DAILY_ALLOWANCE`), all together onto its claim before the copy, so a
+limit (`DATASETS_PIN_DAILY_ALLOWANCE`), all together onto its claim before the copy, so a
 refusal by one spends none of the others. A spent budget refuses `PinBudgetExhausted` or
 `OpenPinBudgetExhausted`, 503 with `retryable: true` and `Retry-After` naming the reset at the
-next UTC midnight, and a spent allowance `AllowanceExhausted`, 429. A unit on a claim, held or
-behind a copy whose outcome is unknown, can come back, so its limit refuses `PinUnitHeld`, 503
+next UTC midnight, and a spent limit `AllowanceExhausted`, 429. A unit reserved by a `held`
+claim or a `copying` claim with an unknown outcome can come back, so its limit refuses `PinUnitHeld`, 503
 with `retryable: true` and a `Retry-After` of `allowance.RUNNING_CLAIM_RETRY_SECONDS` while the
 claim's lease runs, else `allowance.SWEEP_INTERVAL_SECONDS`.
 
 The units pay for the copy that stands, and one mechanism settles every copy. The claim is
-`copying` before the copy, and the copy's own result settles it: a new object is `landed`, and a
+`copying` before the copy, and the copy's result settles it: a new object is `landed`, and a
 deduplicated copy, made by a concurrent pin whose units pay for it, or working bytes gone refund.
 A copy that fails otherwise reads the pinned object with the short read a work permit allows:
 absent refunds, present keeps the units, and a read that fails leaves the claim `copying` for
 `sweep_copy_claims` to settle with the long read. A copy that stands keeps its units through any
 later failure of the write that asked for it, since the pinned bytes stay. A caller that skips
-the copy for an artifact already pinned spends nothing.
+the copy for an artefact already pinned spends nothing.
 
 A pin knows its digest and source before it spends, so `copy_to_pinned` spends and writes its
 claim already `copying` in one transaction (`begin_pin_copy`) and deletes it as it settles, also
@@ -40,19 +40,19 @@ first. `hold_claim` and `begin_copy` refuse past the lease, so a render that out
 nothing, and `begin_copy` writes the copy lease, the store's `copy_lands_within` plus one round
 trip under the store's configured bounds, from the time it reads once the row is locked. The copy
 starts only while the whole of `copy_lands_within` is left on that lease once the write has
-returned, so the transaction's own time sits outside the copy's budget. Settling the copy writes a fresh claim lease on either outcome, so the owner
+returned, so the transaction's time sits outside the copy's budget. Settling the copy writes a fresh claim lease on either outcome, so the owner
 keeps the claim through its reference, shape and record writes. A retry takes over a `copying`
 claim and settles it by the pinned object before any render, refusing `CopyClaimUnsettled` if it
 cannot. A stale claim with no copy begun refunds as it is taken over, so the next caller spends
 for itself. A stale unit answers `PinUnitHeld` until then or until `sweep_copy_claims`, the
 five-minute backstop, settles it.
 
-Counted from the spend, a crash holds an export's unit for at most the claim's lease plus the
+Counted from the spend, a crash can delay returning an export's unit for at most the claim's lease plus the
 copy lease plus the sweep interval, and a pin's, whose spend writes its copy lease, for the copy
 lease plus the sweep interval. Under the default values (a 120-second definition timeout,
 `CopyBounds()` and the five-minute schedule) that is 150 + 100 + 300 = 550 seconds for an export
 and 100 + 300 = 400 for a pin. A refund lands on the UTC day that spent the unit, so after midnight it changes
-nothing a caller can see, since that day's limits no longer apply.
+nothing a caller can see, since that day's limits stop applying.
 
 Four causes can land a copy after its units came back, each at most one free object per digest:
 a prepare paused between its lease check and the copy, which `cpu_idle` makes ordinary, a copy
@@ -168,7 +168,7 @@ class OpenPinBudgetExhausted(Refusal):
 
 
 class PinUnitHeld(Refusal):
-    """A claim, of a running copy or a dead one, holds the last unit of a pin limit, and may give
+    """A claim, of a running copy or a dead one, has the last unit of a pin limit, and may give
     it back. Maps to retryable `service_unavailable`, 503, with `Retry-After` of
     `retry_after`."""
 
@@ -210,8 +210,8 @@ def _pin_spends(caller: Caller | None) -> list[Spend]:
 
 
 def _spend_refusal(exhausted: AllowanceExhausted) -> Refusal:
-    """The refusal of the spend `exhausted` stopped: `PinUnitHeld` when a claim holds the
-    unit, else the copy's own for the day that spent it."""
+    """The refusal of the spend `exhausted` stopped: `PinUnitHeld` when a claim has the
+    unit, else the copy's for the day that spent it."""
     if exhausted.held_for is not None:
         return PinUnitHeld(retry_after=exhausted.held_for)
     budget = _BUDGET_REFUSALS.get(exhausted.kind)
@@ -220,7 +220,7 @@ def _spend_refusal(exhausted: AllowanceExhausted) -> Refusal:
 
 def _landed(artifacts: ArtifactStore, digest: str) -> bool | None:
     """Whether the pinned object of `digest` exists, `None` when the read fails. The read is
-    `ExistsRead.short`, since its caller holds a ledger reservation."""
+    `ExistsRead.short`, since its caller has a ledger reservation."""
     try:
         return artifacts.exists(digest, tier=Tier.pinned)
     except Exception:
@@ -229,8 +229,8 @@ def _landed(artifacts: ArtifactStore, digest: str) -> bool | None:
 
 
 class PreparingCopy:
-    """One pinned copy over `claim`, an export's or a pin's own, as a block that settles the claim
-    as it ends. `lease` is the claim's own, which a settled copy writes again. See the module
+    """One pinned copy over the export's or pin's `claim`, as a block that settles the claim
+    as it ends. `lease` belongs to the claim, which a settled copy writes again. See the module
     docstring."""
 
     def __init__(
@@ -252,7 +252,7 @@ class PreparingCopy:
 
     def _settle(self, *, landed: bool) -> None:
         """Move the claim out of `copying`. A write that fails leaves it there for a retry or
-        the sweep, so the prepare's own outcome stands."""
+        the sweep, so the prepare's outcome stands."""
         try:
             settled = self._allowances.settle_copy(
                 self._claim, landed=landed, expires_at=self._clock() + self._lease
@@ -305,10 +305,10 @@ class PreparingCopy:
     def copy(
         self, artifact_digest: str, *, source: tuple[str, str] | None = None
     ) -> StoredArtifact:
-        """Copy `artifact_digest` to the pinned tier on the held units, moving the claim to
+        """Copy `artifact_digest` to the pinned tier using the reserved units, moving the claim to
         `copying` first and settling it by what the copy shows. A claim that paid for another
         digest reopens and spends for this one. `source` is the working copy's bucket and object
-        name when the caller holds them, else the copy reads them first.
+        name when the caller has them, else the copy reads them first.
 
         Raises:
             ArtifactNotFoundError: The working bytes are gone.
@@ -356,7 +356,7 @@ class PreparingCopy:
         exc: BaseException | None,
         traceback: TracebackType | None,
     ) -> None:
-        # The caller's own outcome stands, so a write that fails is logged and the sweep
+        # The caller's outcome stands, so a write that fails is logged and the sweep
         # settles the claim.
         state = self._claim.state
         try:
@@ -432,9 +432,9 @@ def copy_to_pinned(
     clock: Clock,
 ) -> StoredArtifact:
     """Copy `artifact_digest` from its working copy at `source`, a bucket and object name, to the
-    pinned tier, spending the units one new pinned copy takes onto a claim of its own (see the
+    pinned tier, spending the units one new pinned copy takes onto a separate claim (see the
     module docstring), and return the pinned copy. `caller` names an open caller, and `None` a
-    caller holding the pin grant or a service write, which spends the pin budget alone.
+    caller with the pin grant or a service write, which spends the pin budget alone.
     `allowances=None` copies without spending, for an operator's run.
 
     The spend writes the claim already `copying`, and the settle deletes it, so a new copy takes
@@ -443,8 +443,8 @@ def copy_to_pinned(
     Raises:
         PinBudgetExhausted: The day's pin budget is spent. Nothing is copied.
         OpenPinBudgetExhausted: The open callers' budget is spent. Nothing is copied.
-        AllowanceExhausted: The caller's `pin` allowance is spent. Nothing is copied.
-        PinUnitHeld: A claim holds the last unit. Nothing is copied.
+        AllowanceExhausted: The caller's `pin` limit is spent. Nothing is copied.
+        PinUnitHeld: A claim has the last unit. Nothing is copied.
         CopyClaimUnsettled: Too little lease was left to copy. Nothing is copied.
         DatasetsStoreUnavailable: The units could not be spent. Nothing is copied.
         ArtifactNotFoundError: The working bytes are gone. The units are given back.
@@ -516,7 +516,7 @@ def _settle_stale_claim(
 ) -> bool:
     """Move one stale claim on, and return whether it moved. A `copying` claim is judged by the
     pinned object, and a `landed` one stays through its UTC day so that a retry finds its paid
-    copy: from the next day a retry has units of its own, which the pinned bytes give back."""
+    copy: from the next day a retry accounts for separate units, which the pinned bytes give back."""
     if claim.state == ClaimState.copying and artifacts.exists(
         cast(str, claim.digest), tier=Tier.pinned, read=ExistsRead.long
     ):

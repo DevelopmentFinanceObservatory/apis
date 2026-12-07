@@ -53,9 +53,9 @@ AGGREGATIONS = ("sum", "mean", "max", "min")
 CANCELLATION = (1e16, 1.0, 1.0, 1.0)
 CANCELLATION_TO_ONE = (1e16, 1.0, -1e16)
 # `2**53 + 1` is exactly halfway between two doubles and rounds to even,
-# down to `2**53`; the `1e-30` makes the exact sum round up instead. Python's
+# down to `2**53`. The `1e-30` makes the exact sum round up instead. Python's
 # compensated `sum()` (3.12+) loses the `1e-30` in its correction term and
-# returns `2**53`; only a correctly-rounded sum returns `2**53 + 2`.
+# returns `2**53`. Only a correctly-rounded sum returns `2**53 + 2`.
 TIE_BREAK = (9007199254740992.0, 1e-30, 1.0)
 NEAR_MAX = 1.5e308
 
@@ -198,7 +198,7 @@ def grid(
 
 
 def rows_frame(role_keys: Sequence[str], rows: Sequence[Mapping[str, object]]) -> Spec:
-    """A hand-built frame; every row defaults to `SV_A` and `USD`."""
+    """A hand-built frame. Every row defaults to `SV_A` and `USD`."""
     return frame_spec(role_keys, [{"stat_var": SV_A, "unit": USD, **row} for row in rows])
 
 
@@ -268,7 +268,7 @@ def _random_pin(rng: random.Random, spec: Spec) -> str | None:
 
 
 def _random_binding(rng: random.Random, spec: Spec) -> dict[str, str]:
-    """An entity binding over the frame's own role columns: usually one
+    """An entity binding over the frame's role columns: usually one
     present value, sometimes empty, a value it lacks, or a disallowed column."""
     roles = spec["role_keys"]
     roll = rng.random()
@@ -284,7 +284,7 @@ def _random_binding(rng: random.Random, spec: Spec) -> dict[str, str]:
 
 
 def _cancelling_frame(series: Sequence[Sequence[float]]) -> Spec:
-    """One donor per entry of `series`, its values in period order, so a
+    """One provider per entry of `series`, its values in period order, so a
     group's canonical row order is the order a naive sum would add them in."""
     return rows_frame(
         ["donor"],
@@ -1194,7 +1194,7 @@ VERB_GENERATORS: dict[str, Callable[[random.Random], list[Case]]] = {
 
 
 def generate_cases() -> list[Case]:
-    """Every case, verb by verb, each verb drawing from its own `SEED`-derived
+    """Every case, verb by verb, each verb drawing from its `SEED`-derived
     stream so that adding a case to one verb leaves the others unchanged."""
     cases: list[Case] = []
     for offset, generator in enumerate(VERB_GENERATORS.values()):

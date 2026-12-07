@@ -31,7 +31,7 @@ import datasets_api.render as render
 import presentation_api.newest_frames as newest_frames
 from assembler.ports import FrameRef
 from dataset_store.snapshot import SnapshotRevoked, StoredArtifactLocation
-from datasets_api import pricing
+from datasets_api import pricing, recipe_store
 from datasets_api.admission import bounded_materialise_slot
 from datasets_api.analysis import DatasetRoot, LocatedRoot, ResolvedRoot, RootExpired, SpecRoot
 from datasets_api.analysis_roots import CarriedReads
@@ -304,6 +304,54 @@ def test_a_rolling_step_over_a_two_sided_verb_stores_its_slots_and_replays_on_la
     ]
     assert replayed.status_code == 200, replayed.text
     assert replayed.json()["ref"] == first.json()["ref"]
+
+
+def test_a_rolling_rank_whose_anchor_only_roots_come_reversed_answers_the_first_runs_frame(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Anchor roots the tree does not read name a set, so a run listing them in the other
+    order stores the same recipe and answers the first run's frame, and a row a runner
+    stored with them numbered in that other order names the same recipe too."""
+    stores = Stores()
+    latest = {"anchor": "latest", "offset": 0}
+    tree = step(
+        "rank",
+        dataset(AID, AID_V1),
+        rank_by=["destination"],
+        window_start=latest,
+        window_end=latest,
+        rolling={
+            "population": [
+                {"spec_id": AID, "bindings": {}},
+                {"spec_id": POPULATION, "bindings": {}},
+            ]
+        },
+    )
+    named = [dataset(AID, AID_V2), dataset(POPULATION, POPULATION_V1)]
+    with _client(stores, source(stores), monkeypatch) as client:
+        first = client.post(_PATH, json={"tree": tree, "anchor_roots": named})
+        reversed_ = client.post(_PATH, json={"tree": tree, "anchor_roots": named[::-1]})
+
+    assert first.status_code == 200, first.text
+    assert reversed_.status_code == 200, reversed_.text
+    assert reversed_.json()["ref"] == first.json()["ref"]
+    member = first.json()["ref"]["members"][0]
+    recipe = stores.recipe_store.read_recipe(
+        spec_id=member["spec"]["spec_id"], content_version=member["content_version"]
+    )
+    assert recipe is not None
+    body = recipe.body
+    read, *anchor_only = body["roots"]
+    assert len(anchor_only) == 2
+    swap = {0: 0, 1: 2, 2: 1}
+    anchors = [{**node, "root": swap[node["root"]]} for node in body["tree"]["anchor_roots"]]
+    numbered_otherwise = {
+        **body,
+        "tree": {**body["tree"], "anchor_roots": sorted(anchors, key=lambda node: node["root"])},
+        "roots": [read, *anchor_only[::-1]],
+    }
+    assert recipe_store.recipe_hashes(numbered_otherwise) != recipe_store.recipe_hashes(body)
+    assert recipe_store._runner_form(numbered_otherwise) == recipe_store._runner_form(body)
 
 
 def test_the_anchor_route_refuses_roots_past_the_root_row_bound(

@@ -2,19 +2,20 @@ from __future__ import annotations
 
 from typing import Annotated, Literal
 
-from pydantic import Field
+from pydantic import AfterValidator, Field, model_validator
 
 from dfo_platform import WarningSeverity
 
 from .base import StrictModel
 from .entity import EntityGroup
 from .identity import IdentityString
-from .vocab import MeasureAskedKind, RoleAxis, UndirectedRule, WindowAskedKind
+from .scope import Entry
+from .vocab import SCOPE_AXES, MeasureAskedKind, RoleAxis, UndirectedRule, WindowAskedKind
 
 # The datasets the code index declares, the most a request excludes. A test pins the
 # relation.
 MAX_EXCLUDED_DATASETS = 32
-# The measure axes the code index declares, the most measure values an answer holds. A test
+# The measure axes the code index declares, the most measure values an answer includes. A test
 # pins the relation.
 MAX_MEASURE_AXES = 6
 # The exclusions a part's question asks, each organisation one names and each one's
@@ -38,7 +39,7 @@ MAX_NOTED_WORD_CHARS = 100
 # Spec and one per set it names, and the longest label or words it records. An entry over a bound is left out.
 MAX_ASKED_NAMES = 8
 MAX_ASKED_NAME_CHARS = 200
-# The totals a side read whole binds, a union of totals at most ("all donors" binds two).
+# The totals a side read whole binds, a union of totals at most (`"all donors"` binds two).
 MAX_SIDE_ENTITIES = 8
 # The whole populations a part's texts name, and the parties each names.
 MAX_ASKED_POPULATIONS = 8
@@ -48,13 +49,17 @@ MAX_POPULATION_PARTIES = 32
 MAX_UNDIRECTED_PLACES = 64
 MAX_DECLARING_DATASETS = 32
 # The sets a part's question named whose members a role binds beside other places, and the
-# members each holds, as many as a role binds.
+# maximum members in each set, as many as a role binds.
 MAX_ASKED_SETS = 8
 MAX_SET_MEMBERS = 1024
 
+# The scope entries the question stated that its answer left out, one per scope axis: a part's
+# words state at most one option on an axis (`stated_scope.read_stated_scope`).
+MAX_STATED_SCOPE = len(SCOPE_AXES)
+
 # The warning codes about how the question was read that no identity re-read raises, which
-# a part's `asked` carries so a rebuilt part states them again (`PartAsked.warnings`): the
-# part's own, and the response's query_qualifier_dropped for a phrase the question asked
+# a part's `asked` includes so a rebuilt part states them again (`PartAsked.warnings`): the
+# warnings attached to that part, and the response's query_qualifier_dropped for a phrase the question asked
 # that no part applied.
 type ReadingWarningCode = Literal[
     "retrieval_score_weak", "slot_defaulted", "query_qualifier_dropped"
@@ -192,6 +197,78 @@ class AskedSide(StrictModel):
     )
 
 
+# What an `entity_words` label names of the set the question named: the set itself (by its
+# graph node or, for a group with no node, its registry id), the OECD's reading of a graph
+# region (its DAC group), or the total a dataset publishes for the set or that reading.
+type AskedReadingKind = Literal["node", "oecd", "total"]
+# A dcid or registry id a reading names: an identity string with at least one character
+# that is not whitespace.
+type AskedReadingRef = Annotated[str, Field(max_length=1024, pattern=r"\S")]
+
+
+class AskedReading(StrictModel):
+    """The reading of a set the question named that a group label names ("DAC countries"
+    names the DAC's published total), whatever the answer binds."""
+
+    reading: AskedReadingKind = Field(
+        description=(
+            "'node', the set itself; 'oecd', the OECD's reading of a graph region, its DAC "
+            "group; 'total', the total a dataset publishes for the set or that reading"
+        )
+    )
+    ref: AskedReadingRef = Field(
+        description=(
+            "the set the question named: its graph node, else its registry id, else its total"
+        )
+    )
+    total: AskedReadingRef | None = Field(
+        default=None,
+        description=(
+            "the total a dataset publishes for the reading (DACAfrica for Africa). None where "
+            "the code index declares none"
+        ),
+    )
+    group_id: AskedReadingRef | None = Field(
+        default=None,
+        description=(
+            "the reading's group in the membership registry (groups/OECD.DAC). None for a "
+            "graph place or region read as itself"
+        ),
+    )
+
+    @model_validator(mode="after")
+    def _built_as_its_kind_is(self) -> AskedReading:
+        """A reading has what the writer builds for its kind (`place_roles._label_reading`):
+        a 'total' reading names the set's published total, and an 'oecd' reading, the OECD's
+        reading of a region, has both that total and its registry group."""
+        if self.reading in ("total", "oecd") and self.total is None:
+            raise ValueError(f"a {self.reading} reading carries its total")
+        if self.reading == "oecd" and self.group_id is None:
+            raise ValueError("an oecd reading carries its group_id")
+        return self
+
+
+def _stated_entry(entry: Entry) -> Entry:
+    """`entry`, an entry the question's words stated: explicit, read from text."""
+    if entry.provenance != "explicit":
+        raise ValueError("a stated scope entry is explicit")
+    if entry.origin.kind != "text":
+        raise ValueError("a stated scope entry has a text origin")
+    return entry
+
+
+# A scope entry the question's words stated (`Entry`): explicit, with a text origin.
+type StatedEntry = Annotated[Entry, AfterValidator(_stated_entry)]
+
+
+def _one_per_axis(entries: list[Entry]) -> list[Entry]:
+    """`entries`, the stated entries of one part, at most one on each scope axis."""
+    axes = [entry.axis for entry in entries]
+    if len(set(axes)) != len(axes):
+        raise ValueError("a part's words state at most one scope entry on each axis")
+    return entries
+
+
 class AskedSet(StrictModel):
     """A set the question named ("Africa") whose every member a role of the answer binds
     beside other places, so a member without values counts against the set."""
@@ -278,6 +355,30 @@ class AskedQuestion(StrictModel):
             "the question's words for each group the answer names, keyed by the group's label "
             "(EntityGroup.label), which its departures quote ('official donors' for "
             "'official donors (DAC)'). A group absent here is quoted by its label"
+        ),
+    )
+    entity_readings: dict[AskedName, AskedReading] | None = Field(
+        default=None,
+        min_length=1,
+        max_length=MAX_ASKED_NAMES,
+        description=(
+            "the reading each entity_words label names of the set the question named, keyed by "
+            "that label ('DAC countries' names the total DACCountriesTotal of the DAC). A "
+            "rebuilt part states back the readings its posted record holds; no fresh answer "
+            "states any. Its keys are entity_words keys; a label naming a whole population, "
+            "whose parties whole_named lists, has none. None where the record holds none"
+        ),
+    )
+    stated_scope: Annotated[list[StatedEntry], AfterValidator(_one_per_axis)] | None = Field(
+        default=None,
+        min_length=1,
+        max_length=MAX_STATED_SCOPE,
+        description=(
+            "the scope entries the question's words stated that the answer left out "
+            "(PartScope.dropped_entries with stated_choice_not_applied), each explicit with "
+            "a text origin, at most one per scope axis. A rebuilt part carries back what its "
+            "posted record holds; no fresh answer states any. None where the record holds "
+            "none"
         ),
     )
     named_sides: list[RoleAxis] = Field(

@@ -21,10 +21,7 @@ def test_current_execution_identity_reads_the_frame_grammar_version_live() -> No
 
 
 def test_current_execution_identity_echoes_the_modules_own_version_constants() -> None:
-    """Asserts shape (a dotted version string) and agreement with the module's
-    own constants, not a hardcoded literal -- so this test never needs
-    editing the next time `ENGINE_VERSION`/`REDUCTION_POLICY_VERSION` moves.
-    """
+    """Check the dotted version and its agreement with the module constants."""
     identity = current_execution_identity()
     assert identity.engine_version == ENGINE_VERSION
     assert re.fullmatch(r"\d+\.\d+\.\d+", identity.engine_version)

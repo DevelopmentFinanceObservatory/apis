@@ -1,4 +1,4 @@
-"""Derives StatVar entity roles from its `observationProperties` arc.
+"""Derives `StatVar` entity roles from its `observationProperties` arc.
 
 The graph owns the open set of role names. An absent or empty arc defaults
 to `observationAbout`. The engine maps known role names to its fixed

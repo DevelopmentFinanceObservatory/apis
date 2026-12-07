@@ -2,18 +2,18 @@
 Provenance's graph node.
 
 `build_usage` makes one `ProvenanceUsage` per key of
-`CodeIndex.variables_by_provenance`, so a Provenance appears when at least one StatVar row of
+`CodeIndex.variables_by_provenance`, so a Provenance appears when at least one `StatVar` row of
 the index names it. The index keys datasets (a plain table's provenance or a declared
 dataset's id), so a dataset of several member provenances appears once, under its id. Its
 `label` and `description` come from the Provenance's graph node, read for
 `PROVENANCE_NODE_PROPERTIES`: the label is the node's display name
 (`dc_graph.display_name`) and the description the least of its `description` values, as the
-schema document labels its nodes. A Provenance the graph does not hold, or whose node carries no
+schema document labels its nodes. A Provenance the graph does not have, or whose node includes no
 name or no description, gets null for that field.
 
-A pattern is a distinct combination, over the Provenance's StatVar rows, of the five shape
+A pattern is a distinct combination, over the Provenance's `StatVar` rows, of the five shape
 fields, the sorted names of the constraint properties and the sorted observation properties.
-A StatVar that two Provenances publish counts under both.
+A `StatVar` that two Provenances publish counts under both.
 
 `facets` reads the coverage index's `facet_metadata` entries whose `provenance_id` is the
 Provenance, and `currencies` reads `provenance_currencies`, each provenance read as the
@@ -101,9 +101,9 @@ def group_patterns(
 ) -> list[SchemaPattern]:
     """The patterns of `rows`, which arrive sorted by dcid, so each pattern's dcids are too.
 
-    `unresolved_denominators` holds the dcids of the rows whose `measurementDenominator` arc
+    `unresolved_denominators` has the dcids of the rows whose `measurementDenominator` arc
     is unresolved, which keys their patterns apart from those of the rows it leaves out. When
-    it is `None`, as for code-index rows, which hold resolved denominators alone, each pattern's
+    it is `None`, as for code-index rows, which include only resolved denominators, each pattern's
     `measurement_denominator_unresolved` is `None` and the body leaves it out."""
     members: dict[_PatternKey, list[str]] = defaultdict(list)
     for row in rows:
@@ -187,7 +187,7 @@ def _facets_by_dataset(
 
 
 def empty_facets() -> SchemaFacets:
-    """Facets with every list empty, for a Provenance coverage holds nothing for."""
+    """Facets with every list empty, for a Provenance coverage has nothing for."""
     return SchemaFacets(
         units=[], scaling_factors=[], measurement_methods=[], observation_periods=[], currencies=[]
     )

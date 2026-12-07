@@ -6,15 +6,15 @@ A sector concept the text names binds the codes its declared grouping reads it a
 analytical grouping, where the code row the word matches is CRS 120 alone. A qualifier match
 reads a concept when its phrase is one of the grouping's declared words on the grouping's
 code system, and nothing else does: "basic health" (122) and "reproductive health" (130)
-match codes of their own. `read_sector` is the binder's reading: it applies an explicit or
-carried entry made for the concept over the default grouping, and records the axis. Every
+match codes independently. `read_sector` is the binder's reading: it applies an explicit or
+included entry made for the concept over the default grouping, and records the axis. Every
 other text-recognised sector binding is an explicit code the text typed or named, recorded
 with its words.
 
 `sector_rule` is the axis rule. It reads the base identity alone, so a dataset_resubmit,
 where no binder runs, offers what the parsed door offered: a part binding a grouping, or one
 code of it, offers the grouping and each of its codes alone; any other bound sector offers
-its own codes and nothing else. The held option comes first in the preference, so a part's
+its codes and nothing else. The selected option comes first in the preference, so a part's
 derived default is the codes it resolved, and a switch is the only thing that moves them.
 """
 
@@ -209,8 +209,8 @@ def sector_rule(
 
     Read from `base` alone, whether a binder recorded the axis (`record`) or not, so a
     resubmit of a served identity offers what its search offered. An option whose codes
-    no covered member of the part's family declares is unavailable (`option_not_covered`);
-    the option `base` holds is the one the part resolved, so it is available."""
+    no covered member of the part's family declares is unavailable (`option_not_covered`).
+    the option selected in `base` is the one the part resolved, so it is available."""
     bound = _sector_binding(base)
     if bound is None:
         return None
@@ -249,7 +249,7 @@ def sector_concept(base: BaseIdentity, index: CodeIndex) -> str | None:
     concept of the declared grouping whose codes it binds together ("health" for CRS 120
     and 130), else each code's label, joined ("health" for CRS 120 alone, "basic health and
     education" for CRS 122 and 110). None when `base` binds no sector code, or a code the
-    index holds no label for, since the concept names no code."""
+    index has no label for, since the concept names no code."""
     bound = _sector_binding(base)
     if bound is None:
         return None
@@ -277,7 +277,7 @@ def _sector_binding(base: BaseIdentity) -> tuple[str, tuple[str, ...]] | None:
 
 
 def _grouping_holding(prop: str, codes: tuple[str, ...]) -> SectorGrouping | None:
-    """The grouping on `prop` whose codes `codes` are, or which holds `codes`' one code."""
+    """The grouping on `prop` whose codes `codes` are, or which has `codes`' one code."""
     for grouping in SECTOR_GROUPINGS:
         if grouping.code_system != prop:
             continue
@@ -287,8 +287,8 @@ def _grouping_holding(prop: str, codes: tuple[str, ...]) -> SectorGrouping | Non
 
 
 def _covered_values(base: BaseIdentity, prop: str, facts: ScopeFacts) -> frozenset[str]:
-    """The `prop` values of the members of `base`'s family that hold every other binding of
-    `base` and a series in the coverage index. A composite base reads the family of the
+    """The `prop` values of the members of `base`'s family that have every other binding of
+    `base` and an indicator in the coverage index. A composite base reads the family of the
     identity its option was set on (`composite.table_document`)."""
     document = table_document(base, facts.index)
     if document is None:
@@ -315,7 +315,7 @@ def _serves(codes: Sequence[str], covered: frozenset[str], index: CodeIndex) -> 
 
 def _label(codes: Sequence[str], grouping: SectorGrouping | None, index: CodeIndex) -> str:
     """The reader's name of the option binding `codes` (`OPTION_LABELS`): the grouping's
-    own label for its codes together, "health, CRS 120 alone" for one of its codes, else
+    label for its codes together, "health, CRS 120 alone" for one of its codes, else
     each code's label and number, joined: "basic health (CRS 122)"."""
     if grouping is not None and tuple(codes) == grouping.codes:
         return grouping.label

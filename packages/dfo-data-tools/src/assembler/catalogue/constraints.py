@@ -121,12 +121,12 @@ def _range_contains_visible_data(context: Mapping[str, object]) -> ConstraintFai
 
 
 def _comparable_units_required(context: Mapping[str, object]) -> ConstraintFailure | None:
-    """Series sharing a value axis need identical units, including price basis and base year.
+    """Observation group sharing a value axis need identical units, including price basis and base year.
 
     Presentation performs no unit conversion, so units compare exactly.
     `null` and populated units differ. Currency-aware equivalence belongs to
-    the structured-unit design. Binding supplies `unit_keys`, each series' frame
-    `unit` key by series id, and the series compare by those (`unit_identity`),
+    the structured-unit design. Binding supplies `unit_keys`, each observation group's frame
+    `unit` key by observation group id, and the observation groups compare by those (`unit_identity`),
     so two units whose labels read alike differ."""
     component = _mapping(context, "component")
     series_list = _sequence(component, "series")

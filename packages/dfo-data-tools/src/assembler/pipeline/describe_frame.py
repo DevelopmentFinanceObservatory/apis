@@ -94,7 +94,7 @@ def _structural_view_filtered(*, resolved_frame: ResolvedFrame, query: str) -> d
     dimensions = []
     for name in dimension_columns(columns=columns):
         index = columns.index(name)
-        # Match the rendered result text; structured units use this same text as
+        # Match the rendered result text. Structured units use this same text as
         # their substring target and set key.
         texts = (cast(str, hashable_cell(row[index])) for row in rows if row[index] is not None)
         values = sorted({text for text in texts if needle in text.lower()})

@@ -6,7 +6,7 @@ on the Gemini Decisions API (`decide`), as it asks Jev them on the Jev route
 (`phase_rank_bind._judge_move`).
 
 The API takes question ids of letters, digits, ``_`` and ``-`` only, so ``split|P`` goes out
-as ``split-P`` and comes back under its own id.
+as ``split-P`` and comes back under its id.
 """
 
 from __future__ import annotations
@@ -27,7 +27,7 @@ from search.engine.deadline import call_ceiling
 
 DECISIONS_URL = "https://generativelanguage.googleapis.com/v1beta/decisions"
 
-# Seconds one call may take. Google states 150 to 250 ms end to end; the bind's own Jev
+# Seconds one call may take. Google states 150 to 250 ms end to end. The bind's Jev
 # call has 2.5 s (`SearchSettings.jev_ceiling_s`).
 CEILING_S = 2.5
 
@@ -54,7 +54,7 @@ class DecisionAnswers:
 
 
 class DecisionFailure(Exception):
-    """A decision call that gave no answer (`decide`): `error` names the failure, the class
+    """A decision call that did not give any answer (`decide`): `error` names the failure, the class
     of the error behind it (``HTTPStatusError``, ``ConnectError``, ``TimeoutError``,
     ``ValueError``), and `sent` says whether the request's headers began to go out, so a
     call that never reached the API bills and counts nothing
@@ -106,12 +106,11 @@ async def decide(
     deadline: float | None = None,
 ) -> DecisionAnswers:
     """The decision model `SearchSettings.move_decision_model`'s answers to the nouls of
-    `questions` over `state`, keyed by `questions`' own ids. One `asyncio.timeout` bounds
+    `questions` over `state`, keyed by the ids in `questions`. One `asyncio.timeout` bounds
     the whole call, connection, upload, wait and read together: `CEILING_S`, or the time
     left before `deadline` (`time.monotonic`, the part's `ResolveState.deadline`) where
-    that is less (`deadline.call_ceiling`). With less than `deadline.MIN_CALL_S` left no
-    request goes out. The key goes with each request, so the loop's one client serves
-    whatever key the settings hold when it is called. The request is sent once its headers
+    that is less (`deadline.call_ceiling`). With less than `deadline.MIN_CALL_S` remaining, the request is skipped. The key goes with each request, so the loop's one client serves
+    whatever key the settings contain when it is called. The request is sent once its headers
     begin to go out, as the transport reports through httpx's ``trace`` extension
     (``send_request_headers.started``), so a stall while the connection opens leaves it
     unsent.
@@ -158,7 +157,7 @@ async def decide(
 def _answers(reply: object, ids: Sequence[str]) -> tuple[dict[str, float], int | None]:
     """The yes probability of each question in `ids` and the billed input tokens in
     `reply`, a Decisions API reply: an object whose ``answers`` maps each wire id to an
-    object holding ``noul``, a number from 0 to 1, and whose optional ``usage`` holds
+    object with ``noul``, a number from 0 to 1, and whose optional ``usage`` contains
     ``total_input_tokens``, a whole number. The tokens are None when the reply states
     none, so the part counts the call under `clients.llm.UNCOUNTED_CALLS`.
 

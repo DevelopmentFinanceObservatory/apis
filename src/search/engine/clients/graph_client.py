@@ -445,14 +445,14 @@ class LiveGraphClient:
     def withheld_provenances(
         self, variables: Sequence[str], entities: Sequence[str], *, deadline: float | None = None
     ) -> tuple[str, ...]:
-        """Provenances holding data for `variables` at `entities` that the request's
+        """Provenances that have data for `variables` at `entities` that the request's
         catalogue does not admit, from one read per backend bounded by `deadline`
         (`OriginGraphClient.withheld_provenances`)."""
         return self._client.withheld_provenances(variables, entities, deadline=deadline)
 
     def detect_svs(self, query: str) -> Detection:
         """Our resolve, and the UN resolve started beside it, each admitted by the request's
-        catalogue (`admit_candidates`). Returns once ours finishes; `Detection.un` settles when
+        catalogue (`admit_candidates`). Returns once ours finishes. `Detection.un` settles when
         the UN resolve does.
 
         The cache keys on the generation stamp and the catalogue's build, UN setting and
@@ -635,8 +635,8 @@ class LiveGraphClient:
                     self._subjects_cache[(stamp_key, property, max_results, dcid)] = page
         return {**cached, **read}
 
-    # -- stats/clear: this instance's own detect cache, merged with
-    # dc_graph.GraphClient's own (label, type, arcs, observations, observation
+    # -- stats/clear: this instance's detect cache, merged with
+    # dc_graph.GraphClient's (label, type, arcs, observations, observation
     # properties, single-value memos). --
 
     def stats(self) -> Mapping[str, int]:

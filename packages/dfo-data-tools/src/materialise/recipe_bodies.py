@@ -1,6 +1,6 @@
 """Deployment configuration for the currency-conversion recipes.
 
-A Provenance names its recipe with one `conversionRecipe` arc whose value is
+A Provenance identifies its recipe with one `conversionRecipe` arc whose value is
 a member of the `ConversionRecipe` enumeration on the graph. `resolve_recipe`
 maps that member to one of these bodies. An unknown member is a deployment
 configuration error.
@@ -21,20 +21,20 @@ from dfo_spec_kit.identity import canonicalize
 class ConversionRecipe:
     """One currency-conversion recipe.
 
-    `exchange_rate_variable` is a StatVar whose observations are about
+    `exchange_rate_variable` is a `StatVar` whose observations are about
     `CurrencyUnit` nodes, in units of the currency per US dollar.
-    `deflator_variable` is a US-dollar deflator StatVar whose observations
-    are about countries and aggregates, each series rebased to 100 in one
+    `deflator_variable` is a US-dollar deflator `StatVar` whose observations
+    are about countries and aggregates, each observation group rebased to 100 in one
     base year. Both are read under `table_provenance`.
 
     `deflator_entity_roles` maps each graph role that may supply a row's
     deflator entity to whose prices that entity's deflator is (`DeflationBasis`,
     the frame grammar's). A conversion deflates each row by the entity on the one
     role `resolve_deflator_role` settles, so the basis follows the recipe's table
-    and that role. A converted cell carries it as `deflation_basis`, so it reaches
+    and that role. A converted cell includes it as `deflation_basis`, so it reaches
     a constant-price frame's content version through the frame's bytes.
     `flow_population_types` is the set of
-    StatVar population types the recipe converts. Any other population type,
+    `StatVar` population types the recipe converts. Any other population type,
     stocks among them, refuses. `fallback_entity` stands in for a deflator
     entity absent from the whole deflator table.
     """
@@ -72,7 +72,7 @@ def recipe_body_digest(recipe: ConversionRecipe) -> str:
 _DAC_TABLES = "provenance/ONEConversionTablesDAC"
 _IMF_TABLES = "provenance/ONEConversionTablesIMF"
 
-# The population types of the monetary StatVars CRS, imputed multilateral
+# The population types of the monetary statistical variables CRS, imputed multilateral
 # sectors and IDS declare. IDS also types reserves, a stock, and GNP, a flow,
 # as `EconomicActivity`, so that type stays out until the pipeline separates
 # them.
@@ -83,8 +83,8 @@ RECIPE_BODIES: dict[str, ConversionRecipe] = {
         recipe_id="ConversionRecipeDAC",
         exchange_rate_variable="ExchangeRate_CurrencyUnit_ConversionRecipeDAC",
         deflator_variable="Deflator_EconomicProduction_ConversionRecipeDAC",
-        # The DAC table holds donors' deflators and the DAC countries' total, so a
-        # row deflated through it is in donor prices whichever role keys it.
+        # The DAC table has providers' deflators and the DAC countries' total, so a
+        # row deflated through it is in provider prices whichever role keys it.
         deflator_entity_roles=MappingProxyType(
             {"financingProvider": "donor", "observationAbout": "donor"}
         ),
@@ -100,7 +100,7 @@ RECIPE_BODIES: dict[str, ConversionRecipe] = {
         deflator_entity_roles=MappingProxyType(
             {"financingProvider": "donor", "observationAbout": "national"}
         ),
-        # The population type the WEO import gives its nominal GDP StatVars
+        # The population type the WEO import gives its nominal GDP statistical variables
         # (`weo_indicator_mapping.csv`).
         flow_population_types=frozenset({"EconomicProduction"}),
         forecast_policy="FlagProjected",
@@ -110,7 +110,7 @@ RECIPE_BODIES: dict[str, ConversionRecipe] = {
         recipe_id="ConversionRecipeIDS",
         exchange_rate_variable="ExchangeRate_CurrencyUnit_ConversionRecipeIMF",
         deflator_variable="Deflator_EconomicProduction_ConversionRecipeIMF",
-        # Debt deflates by the debtor's prices, and every IDS StatVar
+        # Debt deflates by the debtor's prices, and every IDS `StatVar`
         # declares the debtor role.
         deflator_entity_roles=MappingProxyType({"financingRecipient": "recipient"}),
         flow_population_types=_FINANCE_FLOW_POPULATION_TYPES,

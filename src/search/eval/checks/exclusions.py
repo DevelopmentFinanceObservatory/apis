@@ -1,4 +1,4 @@
-"""``exclusions``: the sources a part leaves out and the organisation warnings it carries.
+"""``exclusions``: the sources a part leaves out and the organisation warnings it includes.
 
 Reads ``parts[].asked.excluded_datasets``, ``parts[].restatement.sources[].{ref,polarity}``
 and ``parts[].warnings[].{code,params}``. The part leaves out each dataset its
@@ -76,7 +76,7 @@ def _not_applied(part: PartView, ctx: ScoreContext) -> list[Any]:
 def exclusions(
     block: StatusExpect, part: PartView, response: Mapping[str, Any], ctx: ScoreContext
 ) -> Result:
-    """The part leaves out exactly the expected sources and carries exactly the expected
+    """The part leaves out exactly the expected sources and includes exactly the expected
     organisation warnings."""
     expected = block.exclusions
     if expected is None:

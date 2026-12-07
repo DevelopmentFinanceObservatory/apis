@@ -2,14 +2,14 @@
 
 Extraction rewrites a variable's text: "compare aid to health and education" yields
 "health aid" and "education aid". A variable is located by its content words (the words
-of its text that are not `FUNCTION_WORDS`), from a word no other variable holds where it
+of its text that are not `FUNCTION_WORDS`), from a word unique to that variable, when it
 has one, else aligned to the raw query left to right in variable order
 (`locate_variables`). Located spans never overlap or cross a comparison connective.
 
 Two located variables are compared, and marked separate (`ParsedPart.separate`), when a
-comparison connective governs them by the rule a part's own codes are joined by
+comparison connective governs them by the rule a part's codes are joined by
 (`qualifier_match.governing_connectives`, `qualifier_match.joins`), reading the content
-words two or more variables hold as function words: "versus" between them ("ODA to
+words shared by two or more variables and treated as function words: "versus" between them ("ODA to
 health vs. ODA to education"), or "compare"/"compared" before both. A comparison
 connective that governs a located variable also marks every located variable after it,
 whatever joins them: "compare health aid with education aid in Kenya". Nothing else
@@ -40,7 +40,7 @@ class VariableSpan:
 class SourceReading:
     """What the raw query's words say about its extracted variables.
 
-    `separate` runs parallel to the variables. `read_connectives` holds the offsets of
+    `separate` runs parallel to the variables. `read_connectives` has the offsets of
     the comparison connectives that marked a variable, words the marking reads.
     """
 
@@ -59,22 +59,22 @@ def _content_words(text: str) -> set[str]:
 def locate_variables(query: str, variables: Sequence[str]) -> tuple[VariableSpan | None, ...]:
     """Each of `variables`' span in `query`, or `None` where it has no location.
 
-    A variable with a content word no other variable holds starts at that word's first
+    A variable with a content word absent from every other variable starts at that word's first
     occurrence past the span before it, else at its first occurrence anywhere, so
     variables listed out of query order still locate: "ODA to health vs. ODA to
     education" locates "education ODA" and then "health ODA". The span widens left over
-    the variable's own words and function words beside it. A variable whose every word
-    another holds starts at the first of its own words past the span before it, falling
+    the variable's words and function words beside it. A variable whose every word
+    also appears in another variable starts at the first of its words past the span before it, falling
     back to an earlier unclaimed occurrence where extraction returns a later, containing
     variable first: "compare health ODA with basic health ODA" still locates both.
 
     From its start a span reads on, each of its words once, until it has read them all,
-    meets a word it has read already, a word only other variables hold or another span.
+    meets a word it has read already, a word used only by another variable or another span.
     No span crosses a comparison connective (`COMPARISON_CONNECTIVES`). A variable whose
-    every word another holds and that meets one before reading all its words starts
-    again at its first own word past it, so in "For ODA to Kenya, compare health ODA with
+    every word appears in another variable and that meets one before reading all its words starts
+    again at its first word past it, so in "For ODA to Kenya, compare health ODA with
     education ODA" "health ODA" spans "health ODA". Spans never overlap, and a variable
-    with no own word outside the other spans has no location.
+    with no exclusive word outside the other spans has no location.
     """
     words = [_content_words(variable) for variable in variables]
     raw = word_tokens(query)
@@ -180,7 +180,7 @@ def read_sources(query: str, variables: Sequence[str]) -> SourceReading:
 def unclaimed_words(
     query: str, *, claimed: Iterable[str], read_connectives: frozenset[int] = frozenset()
 ) -> tuple[str, ...]:
-    """The words of `query` no `claimed` text holds, casefolded and in query order, less
+    """The words of `query` absent from `claimed` text, casefolded and in query order, less
     `FUNCTION_WORDS` and the connectives at `read_connectives`. These are the content words
     of the `unclaimed_stretches`."""
     stretches = unclaimed_stretches(query, claimed=claimed, read_connectives=read_connectives)
@@ -197,10 +197,10 @@ def unclaimed_words(
 def unclaimed_stretches(
     query: str, *, claimed: Iterable[str], read_connectives: frozenset[int] = frozenset()
 ) -> tuple[str, ...]:
-    """The stretches of `query` that hold a content word no `claimed` text holds, in query
-    order, each from its first such word to its last. A content word a `claimed` text holds
+    """The stretches of `query` that have a content word absent from `claimed` text, in query
+    order, each from its first such word to its last. A content word present in `claimed` text
     and a connective at `read_connectives` end a stretch; a function word does not, so
-    "attributed to donors" stays one stretch. With "climate finance commitments",
+    `"attributed to donors"` stays one stretch. With "climate finance commitments",
     "Germany" and "2022" claimed, "Germany attributed climate finance commitments 2022"
     leaves the stretch "attributed"."""
     held = {token.text.casefold() for text in claimed for token in word_tokens(text)}

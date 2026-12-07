@@ -2,7 +2,7 @@
 
 Queries use pg8000's `%s` placeholders. Empty `params` sends SQL unchanged.
 Parameterized queries scan `%` outside single-quoted literals. `%%` escapes a
-percent. A bare `%` raises `InterfaceError`.
+per cent. A bare `%` raises `InterfaceError`.
 
 Schema-qualify every dataset table as `datasets.<table>`.
 

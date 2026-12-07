@@ -2,16 +2,17 @@
 expose lists.
 
 A public path is a route any origin may read with `GET`. Every `GET` or `HEAD` reply on one
-carries `Access-Control-Allow-Origin: *`, whether the route sent it or a layer refused before
-routing (an admission check, a 404), so a page tells a share taken down from a retryable fault.
+includes `Access-Control-Allow-Origin: *`, whether the route sent it or a layer refused before
+routing (an admission check, a 404), so a page indicates a share taken down from a retryable fault.
 A reply to any other method on the same path allows only what `CORSMiddleware` allows. A
 preflight for a `GET` of a public path answers for any origin and allows `If-None-Match` beside the platform's request headers, so a page's conditional
 fetch passes whatever `DFO_CORS_ORIGINS` lists. Every other preflight, such as one for a `PUT`
 to the same path, answers as `CORSMiddleware` does.
 
 Starlette replaces a response's `Access-Control-Expose-Headers` with the platform's list. This
-layer keeps the response's own names after the platform's, so a route that exposes its own
-headers, such as a share slot's `ETag` and freshness, stays readable to browser scripts.
+layer keeps the response's names after the platform's, so a route that exposes
+headers, such as a share slot's `ETag` and freshness, stays readable to browser scripts. It
+also names each `Vary` header once, since `CORSMiddleware` appends `Origin` to every reply.
 """
 
 from __future__ import annotations
@@ -36,7 +37,7 @@ _PUBLIC_REQUEST_HEADER = "if-none-match"
 
 class PlatformCORSMiddleware(CORSMiddleware):
     """`CORSMiddleware` that allows any origin on a `GET` of `public_paths` (route paths as a
-    router declares them) and answers its preflight for any origin, and merges a response's own
+    router declares them) and answers its preflight for any origin, and merges a response's
     expose list into the platform's."""
 
     def __init__(
@@ -106,19 +107,29 @@ class PlatformCORSMiddleware(CORSMiddleware):
             return
         message.setdefault("headers", [])
         own = MutableHeaders(scope=message).get(_EXPOSE)
-        if not own:
-            await super().send(message, send, request_headers)
-            return
 
         async def merged(start: Message) -> None:
             headers = MutableHeaders(scope=start)
-            names = _names(headers.get(_EXPOSE, ""))
-            seen = {name.lower() for name in names}
-            names += [name for name in _names(own) if name.lower() not in seen]
-            headers[_EXPOSE] = ", ".join(names)
+            if own:
+                names = _names(headers.get(_EXPOSE, ""))
+                seen = {name.lower() for name in names}
+                names += [name for name in _names(own) if name.lower() not in seen]
+                headers[_EXPOSE] = ", ".join(names)
+            _fold_vary(headers)
             await send(start)
 
         await super().send(message, merged, request_headers)
+
+
+def _fold_vary(headers: MutableHeaders) -> None:
+    """Fold the `Vary` lines into one naming each header once. `CORSMiddleware` appends
+    `Origin` to every reply, so a route that names `Origin` itself would list it twice."""
+    names: list[str] = []
+    for name in _names(",".join(headers.getlist("vary"))):
+        if name.lower() not in {seen.lower() for seen in names}:
+            names.append(name)
+    if names:
+        headers["Vary"] = ", ".join(names)
 
 
 def _allowing_any_origin(send: Send) -> Send:
@@ -135,5 +146,5 @@ def _allowing_any_origin(send: Send) -> Send:
 
 
 def _names(header: str) -> list[str]:
-    """The header names a comma-separated list holds."""
+    """The header value is a comma-separated list of names."""
     return [name.strip() for name in header.split(",") if name.strip()]

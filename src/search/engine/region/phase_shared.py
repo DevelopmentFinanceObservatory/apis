@@ -93,7 +93,7 @@ if TYPE_CHECKING:
 
 
 def _grounded_values(binding: SlotBindingDraft | None) -> list[GraphRef]:
-    """Use dcids as labels; identity hashes read only `.ref`."""
+    """Use dcids as labels. Identity hashes read only `.ref`."""
     if binding is None or binding.kind not in ("value", "set"):
         return []
     return [GraphRef(ref=d, label=d) for d in binding.value_dcids]
@@ -161,7 +161,7 @@ def _unsupported(
     cause: Cause | None = None,
     candidate: _Candidate | None = None,
 ) -> RegionResult:
-    """`cause` carries through to `Unsupported.cause` unchanged (populated
+    """`cause` passes through to `Unsupported.cause` unchanged (populated
     only for code=="recipe_not_declared"). The definition describes `candidate` when given,
     else the elected shape."""
     return RegionResult(
@@ -191,10 +191,10 @@ def _unsupported(
 def code_unit_unservable(
     state: ResolveState, plan: ReadPlan | None
 ) -> FacetBindingUnsupportedError | None:
-    """The refusal of a part whose series code pins each place's own currency
+    """The refusal of a part whose publisher code pins each place's currency
     (`ResolveState.code_unit`) and whose read plan that binding cannot serve
-    (`facets.national_currency_unservable`); None for any other part or plan. The reads
-    already hold each place to its own currency (`pipeline._unit_hold`)."""
+    (`facets.national_currency_unservable`). None for any other part or plan. The reads
+    already bind each place to its currency (`pipeline._unit_hold`)."""
     if not isinstance(state.code_unit, IdentityFacetValueNationalCurrency):
         return None
     return national_currency_unservable(plan)
@@ -224,7 +224,7 @@ def national_currency_refusal(
 
 
 # Unit elections refused because the data cannot be converted to the requested unit. Each maps
-# to its own answer code in `unit_conversion_refusal`.
+# to its answer code in `unit_conversion_refusal`.
 UNIT_CONVERSION_REFUSALS = (NonCurrencyUnitError, RateCoverageGapError, RecipeNotDeclaredError)
 type UnitConversionRefusal = NonCurrencyUnitError | RateCoverageGapError | RecipeNotDeclaredError
 
@@ -242,7 +242,7 @@ def unit_conversion_refusal(
     `RateCoverageGapError` answers no-data `rate_coverage_gap` with its cause, and
     `NonCurrencyUnitError` answers `facet_binding_unsupported`. Every shape-derived field
     describes the shape that refused: `candidate` when the candidates door answers with a
-    candidate's refusal, else the elected shape. An unsupported definition carries the unit
+    candidate's refusal, else the elected shape. An unsupported definition includes the unit
     request on that shape's identity, so resubmitting it meets the same refusal.
     """
     if isinstance(exc, RateCoverageGapError):
@@ -318,11 +318,11 @@ def withdraw_typed_unit(state: ResolveState, exc: UnitConversionRefusal) -> bool
 
 
 def _answer_states_unit_text(state: ResolveState) -> bool:
-    """Whether the elected answer already holds every member its typed unit phrase names
+    """Whether the elected answer already has every member its typed unit phrase names
     (`ResolveState.unit_request_basis`), so the conversion it was refused is not needed: a
-    price basis its shape carries (`qualifier_readings.shape_carries_measure_match`, which
-    reads a UN series' declared basis, so UNIDO's GDP at constant 2015 prices in US dollars
-    holds "in constant US dollars"), and a currency every facet it serves is denominated
+    price basis its shape includes (`qualifier_readings.shape_carries_measure_match`, which
+    reads a UN indicator's declared basis, so UNIDO's GDP at constant 2015 prices in US dollars
+    is "in constant US dollars"), and a currency every facet it serves is denominated
     in. A named base year is not checked against the shape, so a phrase naming one always
     reports dropped."""
     basis, request, shape = state.unit_request_basis, state.unit_request, state.shape_draft
@@ -354,10 +354,10 @@ def _unit_currency(unit: str | None) -> str | None:
 
 @dataclasses.dataclass(frozen=True)
 class FlaggedMatch:
-    """A flagged match built by `_elected_flagged_match`, holding its Spec and the composite
+    """A flagged match built by `_elected_flagged_match`, with its Spec and the composite
     it is minted as (`MintedComposite`), None where it is minted as none. A refusal passes that
-    composite to `ResolveState.no_data` as `matched`, so `ResolveState.minted` holds the
-    part's own answer's composite alone."""
+    composite to `ResolveState.no_data` as `matched`, so `ResolveState.minted` has the
+    part's answer's composite alone."""
 
     spec: Spec
     minted: MintedComposite | None
@@ -376,7 +376,7 @@ async def _elected_flagged_match(
 ) -> FlaggedMatch | RegionResult:
     """Build the elected shape's flagged identity without probing availability, for a
     refusal that judges the shape itself: role incompatibility, or a quantity form or
-    denominator the shape does not serve. The identity names `members`, the StatVars
+    denominator the shape does not serve. The identity names `members`, the statistical variables
     materialise elected, else every confirmed member of the shape, and states `open_roles`
     as its open axes: those materialise confirmed the elected members declare
     (`Materialised.open_axes`) on a quantity refusal, none on a role refusal, where no
@@ -387,7 +387,7 @@ async def _elected_flagged_match(
 
     The judgement reads stated-word coverage, judged first where the pass has not judged
     it (`phase_election.judge_coverage`), on the members the read served or, on a refusal
-    before the read, on the shape's own names.
+    before the read, on the shape's names.
 
     Preserve an established entity mapping on materialise-stage refusals so the where slot,
     entities, trace, and identity agree. Early refusals have no mapping to retain.
@@ -409,7 +409,7 @@ async def _elected_flagged_match(
         state.shape_draft = on_ratio_class(state.shape_draft, ratio.base)
     await read_held_families((state.shape_draft,))
     await judge_coverage(state)
-    # Everything the match raises from here is its own (`ResolveState.mark_answer`).
+    # Everything the match raises from here belongs to it (`ResolveState.mark_answer`).
     mark = state.mark_answer()
     sv_dcids = list(members) if members else list(state.shape_draft.sv_arc_facts or ())
     (
@@ -437,7 +437,7 @@ async def _elected_flagged_match(
     state.warnings.extend(grounding_warnings)
 
     # A ShapeDraft's members were confirmed before bind. Preserve every one
-    # even if its display label is missing, matching _elected_stat_vars' own
+    # even if its display label is missing, matching the _elected_stat_vars result
     # dcid-label fallback for no-data outcomes.
     labels_by_dcid = {ref.ref: ref for ref in labelled_sv_refs}
     sv_refs = [labels_by_dcid.get(dcid, GraphRef(ref=dcid, label=dcid)) for dcid in sv_dcids]
@@ -516,7 +516,7 @@ async def _elected_flagged_match(
         # Every caller runs from _phase_place_bindings or later (the role refusals and
         # the materialise quantity gate), and all of those phases run after
         # _phase_settle's measure-election splice, so
-        # state.measure_elected_properties already carries any forced
+        # state.measure_elected_properties already includes any forced
         # pairs, as on the definite path below.
         measure_elected_properties=state.measure_elected_properties,
         defaulted_properties=state.defaulted_properties,
@@ -567,7 +567,7 @@ def _key_reading_warnings(
 ) -> None:
     """Add the warnings of `spec`, a flagged match decided as `scoped`, to the part's, each
     keyed to its spec_id (`ReadScope.warnings`). A match minted as a composite counts the
-    part's own `role_scope_defaulted` warnings, those of the read it was elected at, over
+    part's `role_scope_defaulted` warnings, those of the read it was elected at, over
     the composite's parties, so those warnings speak for it alone and leave the part's
     unkeyed list."""
     own = [
@@ -613,7 +613,7 @@ async def settle_unjudged_refusal(state: ResolveState, result: RegionResult) -> 
     two. Where that is `qualifier_not_bound`, the part refuses naming the terms, with the
     elected answer as its flagged match (`_elected_flagged_match`), whose trace records
     them, as `_declined_refusal` refuses on a declined reading. The refusal keeps the
-    nearest readings with data the original found (`nearest_real`); `state.no_data`
+    nearest readings with data the original found (`nearest_real`). `state.no_data`
     states the open role axis an empty discovery leaves (`no_data_role_axis`) from the
     materialised result whatever the reason, and the years fact (`window_gap_fact`)
     belongs to `no_observations` alone. Otherwise `result` stands, names no term, and each
@@ -672,7 +672,7 @@ async def _role_not_resolved_no_data(state: ResolveState, *, offer: bool = True)
     place (`untold_direction_groups`) as its `untold_groups` with each place's graph label
     (`untold_direction_labels`) as its `untold_labels`, and the readings of their
     directions (`direction_readings`) as its `role_assignments`. The readings are left out
-    when `offer` is false, because every reading was read and none holds data."""
+    when `offer` is false, because every reading was read and none contains data."""
     return state.no_data(
         "role_not_resolved",
         llm_usage=state.var_usage,

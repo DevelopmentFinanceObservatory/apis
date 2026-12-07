@@ -109,7 +109,7 @@ class _Identified(Protocol):
 
 
 def is_populated(candidates: Iterable[_Identified]) -> bool:
-    """Whether a member holding `candidates` is populated: one carries a `facet_id`. An
+    """Whether a member with `candidates` is populated: one includes a `facet_id`. An
     unpopulated member dispatches no rows and is not named unserved (`GroupElection`), and
     Search names a member it leaves out by the same test (`read_plan.populated_members`)."""
     return any(c.facet_id is not None for c in candidates)
@@ -129,8 +129,8 @@ def classify_uncounted(
     """How a group member the election did not count (`FacetElection.members`) is left out,
     from its `candidates` and those its elected dataset publishes (`electable`,
     `facets.dataset_candidates`). `off_cadence` when a candidate jointly matching
-    `selections` holds a point in `window`, so its observations in those years are at another
-    period than the group's; `out_of_window` when such candidates hold none; `unserved` when
+    `selections` has a point in `window`, so its observations in those years are at another
+    period than the group's. `out_of_window` when such candidates have none. `unserved` when
     none jointly matches and the member is populated (`is_populated`), so its observations sit
     under another source, unit or method; `None` for an unpopulated member, which no warning
     names. The mint's warning (`generation._plan_group_members`), `GroupElection.unserved` and
@@ -184,20 +184,20 @@ def _group_pool(
     bindings: Mapping[str, FacetBinding],
     index_sourced: bool,
 ) -> tuple[list[Facet], dict[object, frozenset[int]]]:
-    """The group's unranked candidate pool, and the members holding each agreement key.
+    """The group's unranked candidate pool, and the members with each agreement key.
 
     Each member's dispatchable candidates are narrowed to the bound refs jointly
     (`facets._narrow_by_bound_axes_only`). An index-sourced group's candidates agree on
     `(provenance, unit)` (`_agreement_key`), allowing different `measurementMethod` values
     under one source,
     and any other group's on `facet_id`. The pool keeps the candidates whose key the most
-    members hold, so a key every populated member holds wins whenever one exists, and
+    members have, so a key every populated member has wins whenever one exists, and
     otherwise the keys serving the most members compete. A member left with no candidate
-    holds no key. The kept candidates are merged by exact `facet_id`
+    has no key. The kept candidates are merged by exact `facet_id`
     (`facets.merge_facets`), summing counts and points, in first-seen order, and then
     narrowed to the request's currency (`facets._narrow_by_currency_native_request`), which
-    runs after merging so a facet the members share is not lost to one member's own
-    currency preference. Empty when no member holds a candidate."""
+    runs after merging so one member's currency preference cannot discard a facet shared by
+    the members. Empty when no member has a candidate."""
     agreement_key = _agreement_key if index_sourced else _facet_id_key
     viable = [
         _narrow_by_bound_axes_only([c for c in member if c.facet_id is not None], bindings)
@@ -225,7 +225,7 @@ def _group_pool(
 def _no_group_refusal(
     candidates: Sequence[Sequence[Facet]], *, graph: GraphReader
 ) -> FacetNotAvailableError:
-    """The refusal of a group no member of which holds a candidate surviving its bound refs:
+    """The refusal of a group no member of which has a candidate surviving its bound refs:
     one group-level issue per facet axis, with alternatives from every member's
     candidates."""
     dispatchable = [c for member in candidates for c in member if c.facet_id is not None]
@@ -296,7 +296,7 @@ def _resolve_group_axis_selections(
     For unbound axes, the policy in `policies` (`_group_declared_policies`) wins when its
     ref occurs in `shared_pool`: a declared default ignores the window, as it does in
     `select_facet`. Otherwise the selected candidate supplies the value, and a declared ref
-    no shared candidate carries is logged (`facets.log_declared_miss`). A missing value
+    no shared candidate includes is logged (`facets.log_declared_miss`). A missing value
     remains a `None` selection
     so rows without that axis stay filtered. Provenance must resolve to a ref, or raises
     `DefaultFacetUndefinedError`, under `requires_provenance`
@@ -305,7 +305,7 @@ def _resolve_group_axis_selections(
     Index-sourced groups omit an unbound `measurementMethod` without a declared policy from
     selections so dispatch and row filtering allow members to use different methods. With
     one, the axis resolves to one method like any other. That is the declared method where
-    the shared pool holds it, else the top candidate's, and a member holding no facet under
+    the shared pool has it, else the top candidate's, and a member with no facet under
     it serves nothing (`elect_group`). A bound method remains a hard constraint. Only populated members affect policy
     agreement. A request binding outside `unit` raises
     `MaterialisationUsageError`.
@@ -450,10 +450,10 @@ def _coherence_refusal(
 def group_breadth(
     probes: Sequence[MemberProbe], *, window: RequestedWindow | None
 ) -> SeriesCounts | None:
-    """Each facet id's series count under `window` summed across the group's members
+    """Each facet id's observation groups count under `window` summed across the group's members
     (`MemberProbe.breadth_in`, `facets.summed_counts`), which leads the group's ranking as a
-    member's count leads its own (`facets.rank_candidates`). None when no member counts
-    series."""
+    count does in a member-level ranking (`facets.rank_candidates`). None when no member counts
+    observation group."""
     counted = [b for probe in probes if (b := probe.breadth_in(window)) is not None]
     return summed_counts(counted) if counted else None
 
@@ -461,10 +461,10 @@ def group_breadth(
 def group_variable_breadth(probes: Sequence[MemberProbe]) -> VariableBreadth:
     """Each facet id's places across the whole of each member's variable, summed across the
     group's members (`MemberProbe.variable_breadth`), which breaks the group's tie before the
-    unit as a member's own does (`facets.rank_candidates`), joined without reading it
+    unit as a member's does (`facets.rank_candidates`), joined without reading it
     (`facets.joined_breadth`): pending members stay one pending read, which the group's tie
     alone starts. A `BreadthUnread` when any member's is, so a group needing it acts on it as
-    a member would; otherwise None unless every member carries one, so a member without one
+    a member would; otherwise None unless every member includes one, so a member without one
     leaves the group's tie to the unit's name."""
     return joined_breadth([probe.variable_breadth for probe in probes])
 
@@ -474,13 +474,13 @@ class GroupElection:
     """One group's election (`elect_group`): the selections and cadence every member
     dispatches under (`election`), and, per member in request order, the facet ids its
     dispatch serves (`dispatch_ids`, `facets.joint_dispatch_facet_ids`), those of them that
-    continue the selected series past its last year (`continuing_ids`,
+    continue the selected observation group past its last year (`continuing_ids`,
     `facets.continuing_facet_ids`), how a member the election did not count is left out
     (`uncounted`, `classify_uncounted`, `None` for a counted or unpopulated member), and the
-    members holding the elected group's agreement key that hold no facet matching its
+    members with the elected group's agreement key that have no facet matching its
     selections on the key's axes and the bound ones (`incoherent`), which the mint refuses
     (`select_group_facets`), and the ranked pool's facet ids, top first (`ranked_ids`). An
-    index-sourced member holding the key but not the method a declared default resolved is
+    index-sourced member with the key but not the method a declared default resolved is
     unserved, as Search leaves it out."""
 
     election: FacetElection
@@ -492,13 +492,13 @@ class GroupElection:
 
     @property
     def unserved(self) -> tuple[int, ...]:
-        """The populated members holding no facet that matches the selections, which serve
+        """The populated members with no facet that matches the selections, which serve
         nothing, in request order."""
         return tuple(index for index, kind in enumerate(self.uncounted) if kind == "unserved")
 
     def selected(self, member: int) -> frozenset[str]:
         """The facet ids member `member` dispatches for the selection itself: its dispatch
-        ids less those continuing the selected series."""
+        ids less those continuing the selected observation group."""
         return frozenset(self.dispatch_ids[member]) - frozenset(self.continuing_ids[member])
 
     def served(self, member: int, candidates: Sequence[Facet]) -> tuple[Facet, ...]:
@@ -531,40 +531,40 @@ def elect_group(
     variable_breadth: VariableBreadth = None,
 ) -> GroupElection | None:
     """Elects the one group a definition's members serve under, or None when no member
-    holds a candidate surviving `bindings`. It reads nothing but a pending
+    has a candidate surviving `bindings`. It reads nothing but a pending
     `variable_breadth` a tie needs.
 
-    `members` holds each member's candidates as its dispatch reads them, in `stat_vars`
+    `members` has each member's candidates as its dispatch reads them, in `stat_vars`
     order, and `electable` those the election may rank (`facets.dataset_candidates`),
-    `members` when None. The group is the agreement key (`_group_pool`) held by the most
+    `members` when None. The group is the agreement key (`_group_pool`) with the most
     members: every populated member when one key serves them all, and otherwise the key
     serving the most, the rest named in `GroupElection.unserved`. A member of an
-    index-sourced group holding the key but no facet under the method a declared default
+    index-sourced group with the key but no facet under the method a declared default
     resolved is unserved too. Among those keys' merged
     candidates, `bindings` and the declared defaults of `policies` (`_group_declared_policies`)
     found among them are kept and narrowed to `window` (`facets.fallback_pool`, the pool
     member selection ranks too), then ranked with DFO's first when any member is in the
-    origin catalogue's overlap set and DFO's broadest facet holds at least as many of the
-    members' series as any other facet (`facets.dfo_precedence`), led by `breadth`, each
-    facet's series count summed across the members (`group_breadth`), with
+    origin catalogue's overlap set and DFO's broadest facet has at least as many of the
+    members' observation group as any other facet (`facets.dfo_precedence`), led by `breadth`, each
+    facet's observation groups count summed across the members (`group_breadth`), with
     `variable_breadth`, each facet's places across the members' whole variables
     (`group_variable_breadth`), breaking a tie that remains before the unit. Each remaining
     axis resolves from the top candidate (`_resolve_group_axis_selections`). A unit bound to
     each place's national currency selects no one unit (`facets._select_national_currency`)
-    and ranks each provenance and method across its units (`rank_pool`); the members'
-    candidates already hold only each place's own-currency facets
+    and ranks each provenance and method across its units (`rank_pool`). The members'
+    candidates already have only the national-currency facets for each place
     (`national_currency.narrow_to_currencies`), as Search's read plan of one member does.
 
-    The group's cadence is the one at which the most members hold a candidate matching every
+    The group's cadence is the one at which the most members have a candidate matching every
     selected ref, counting under a range window only candidates with a point in it when any
-    member has one. Ties go to the cadence of the facet a counted member holds that the same
+    member has one. Ties go to the cadence of the facet a counted member has that the same
     ranking puts first among the members' joint matches merged by id, then to the earliest
     member (`facets.dispatch_cadence`, `_merged_joint_matches`). Every member dispatches only
     its facets at that cadence, so one group serves one observation period, and a member
-    holding none serves nothing. Each member's copies of a facet id are judged apart
+    with none serves nothing. Each member's copies of a facet id are judged apart
     (`facets.cadences_by_member`), so an id stating no period that one member dates by year
     and another by month dispatches only for the members whose copy is at the elected
-    cadence. A range window running past the group's served series takes the same source's
+    cadence. A range window running past the group's served observation group takes the same source's
     estimates for the later years, as a member's election does
     (`facets.continued_election`)."""
     bindings = bindings or {}
@@ -652,10 +652,10 @@ def rank_group(
     variable_breadth: VariableBreadth = None,
 ) -> RankedPool | None:
     """The ranking `elect_group` runs over `members` when no axis is bound, under the
-    declared defaults of `policies`: the merged candidates of the agreement keys held by the
-    most members (`_group_pool`), kept to those carrying each declared default the pool
-    holds and ranked by `rank_pool`. Its top is the facet such an election leads with. None
-    when no member holds a candidate. A caller serving one facet across every member reads
+    declared defaults of `policies`: the merged candidates of the agreement keys stored by the
+    most members (`_group_pool`), kept to those including each declared default the pool
+    includes and ranked by `rank_pool`. Its top is the facet such an election leads with. None
+    when no member has a candidate. A caller serving one facet across every member reads
     its top without the cadence and continuation an election adds."""
     pool, _holders = _group_pool(members, bindings={}, index_sourced=index_sourced)
     if not pool:
@@ -673,9 +673,9 @@ def rank_group(
 def declared_in_pool(
     policies: Mapping[str, FacetDefaultPolicy | None], pool: Sequence[Facet]
 ) -> dict[str, str | None]:
-    """The ref of each policy in `policies` that some candidate of `pool` carries, by axis:
+    """The ref of each policy in `policies` that some candidate of `pool` includes, by axis:
     the declared defaults a ranking keeps its pool to (`facets.rank_pool`). A policy no
-    candidate carries is absent, so the deployment ranking chooses that axis."""
+    candidate includes is absent, so the deployment ranking chooses that axis."""
     return {
         axis: policy.resolved_ref
         for axis, policy in policies.items()
@@ -691,12 +691,12 @@ def elect_probes(
     policies: Mapping[str, FacetDefaultPolicy | None] | None = None,
     bindings: Mapping[str, FacetBinding] | None = None,
 ) -> GroupElection | None:
-    """The one group the members of `probes`, keyed by StatVar, serve under `window` and
+    """The one group the members of `probes`, keyed by `StatVar`, serve under `window` and
     `bindings`, none when no axis is bound, under the declared defaults of `policies`
-    (`elect_group`, members in `probes` order), led by the series each facet holds
+    (`elect_group`, members in `probes` order), led by each facet's observation-group breadth
     (`group_breadth`), with a tie broken on each facet's places across the whole variables
-    (`group_variable_breadth`). A top carrying no provenance serves, since such a read need
-    not cite a source. None when no candidate carries a `facet_id`."""
+    (`group_variable_breadth`). A top including no provenance serves, since such a read need
+    not cite a source. None when no candidate includes a `facet_id`."""
     return elect_group(
         [probe.candidates for probe in probes.values()],
         stat_vars=list(probes),
@@ -717,10 +717,10 @@ def group_served(
     index_sourced: bool = False,
     policies: Mapping[str, FacetDefaultPolicy | None] | None = None,
 ) -> dict[str, tuple[Facet, ...]]:
-    """The facets each member of `probes`, keyed by StatVar, serves under `window` in the
-    group `elect_probes` elects under the declared defaults of `policies`, in serving order (`GroupElection.served`). A member holding
-    no facet of the group serves none, and every member serves none when no candidate
-    carries a `facet_id`."""
+    """The facets each member of `probes`, keyed by `StatVar`, serves under `window` in the
+    group `elect_probes` elects under the declared defaults of `policies`, in serving order (`GroupElection.served`). A member with
+    no candidate facet from the group serves none, and every member serves none when no candidate
+    includes a `facet_id`."""
     group = elect_probes(probes, window=window, index_sourced=index_sourced, policies=policies)
     if group is None:
         return dict.fromkeys(probes, ())
@@ -740,22 +740,22 @@ def select_group_facets(
 ) -> GroupElection:
     """The mint's election of one group across `requests`' members (`elect_group`), from
     their candidates in request order, which may come from a precomputed probe. Members
-    share one identity and so one window and one set of bindings; the first request's stand
+    share one identity and so one window and one set of bindings. The first request's stand
     for the group.
 
     A member of an index-resolved family contributes only the candidates its elected dataset
     publishes (`facets.dataset_candidates`), so the group's provenance is the elected one and
-    its ranking reads only that dataset's facets, and a member holding observations under
+    its ranking reads only that dataset's facets, and a member with observations under
     another dataset alone is unpopulated. `DatasetDisagreementError` reports a member the
     probe finds only under provenances the code index does not record for it. The facets of
-    a declared dataset's member provenances carry its id (`facets.read_as_datasets`), so they
-    form one group whichever member holds them.
+    a declared dataset's member provenances include its id (`facets.read_as_datasets`), so they
+    form one group whichever member has them.
 
     Raises `FacetNotAvailableError` when a populated member lacks an observation on a bound
-    axis (`_check_bound_axes`), when no member holds a candidate carrying the bound refs
-    jointly (`_no_group_refusal`), and when a member holding the elected group carries no
+    axis (`_check_bound_axes`), when no member has a candidate with the bound refs
+    jointly (`_no_group_refusal`), and when a member with the elected group includes no
     facet matching its selections jointly (`_coherence_refusal`). A member of an index-sourced
-    group lacking only the method a declared default resolved raises no refusal. It serves
+    group lacking only the method a declared default resolved does not raise any refusal. It serves
     nothing and the group's warning names it (`GroupElection.unserved`)."""
     electable = [
         dataset_candidates(request, member_candidates)
@@ -791,9 +791,9 @@ def group_election(
     breadth: Mapping[str, int] | None = None,
     variable_breadth: VariableBreadth = None,
 ) -> FacetElection:
-    """The election of a group whose `members` hold their candidates in `stat_vars` order,
-    under `selections`: the cadence the most members hold (`facets.facet_election`,
-    `facets.dispatch_cadence`) and the method continuing its served series
+    """The election of a group whose `members` have their candidates in `stat_vars` order,
+    under `selections`: the cadence the most members have (`facets.facet_election`,
+    `facets.dispatch_cadence`) and the method continuing its served observation group
     (`facets.continued_election`). `elect_group` and the stored-warning backfill
     (`datasets_api.warning_backfill`) elect here."""
     election = facet_election(
@@ -813,8 +813,8 @@ def _merged_joint_matches(
     candidates: Sequence[Sequence[Facet]], selections: Mapping[str, FacetSelection]
 ) -> list[Facet]:
     """Every member's `joint_matches`, merged by facet id (`merge_facets`) in first-seen
-    order: the facets the group's members dispatch from. The shared pool can hold none of
-    them when declared defaults resolve apart, while each member still holds its own."""
+    order: the facets the group's members dispatch from. The shared pool can have none of
+    them when declared defaults resolve apart, while members can still have joint matches."""
     by_id: dict[str | None, list[Facet]] = {}
     for member_candidates in candidates:
         for facet in joint_matches(member_candidates, selections):

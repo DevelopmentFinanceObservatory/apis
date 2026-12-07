@@ -2,8 +2,7 @@
 
 ``python -m search.eval.sync`` keeps one Langfuse dataset per case file, ``search-<stem>``,
 whose metadata names the file. It writes one item per case, keyed by case id, through
-``dfo_evals.langfuse_sink.upsert_items``, which writes only the items Langfuse lacks or holds
-differently. The item's input is the case's request as its case file authors it, keyed by
+``dfo_evals.langfuse_sink.upsert_items``, which writes only missing or changed items. The item's input is the case's request as its case file authors it, keyed by
 its case id (``corpus_dataset.CaseInputs``), and its expected output is the case's
 ``expect`` with families expanded. It archives every active item whose case is gone,
 including the items of a deleted case file. A plain sync opens no graph release. It exits
@@ -21,7 +20,7 @@ when the case's other posts answered. It lists every check that did not pass and
 its case's ``known_failure``, and exits 0 when there is none, 1 when there is one, and 3
 when the app's schema does not load, when the served graph release does not open, or when
 a post or a check's read failed on infrastructure and nothing else failed. A post that
-failed on infrastructure is a known failure on a case whose ``known_failure.checks`` holds
+failed on infrastructure is a known failure on a case whose `known_failure.checks` lists
 ``task_outcome``, as in the gate, for the exit code; in the record and in Langfuse its
 ``answer`` still fails through the other checks. Any crash exits 2, an unset
 ``GRAPH_RELEASE_URI`` or ``LANGFUSE_PROJECT_ID`` among them.
@@ -141,11 +140,11 @@ _SOURCE_KEY = "source"
 _NIGHTLY_CONCURRENCY = 8
 _NIGHTLY_SAMPLES: Final = 1
 _SCHEMA_TIMEOUT_S = 30.0
-# Each case is one trial, its modal answer, so the record holds trial 1 of every case.
+# Each case is one trial, its modal answer, so the record lists trial 1 of every case.
 _TRIAL: Final = 1
 _UNKNOWN_REVISION: Final = "unknown"
 # Langfuse reads a comma in an experiment name as a list of names, so the sink refuses a
-# revision holding one.
+# revision containing one.
 _REVISION_SEPARATOR: Final = ","
 _PROJECT_ID_ENV: Final = "LANGFUSE_PROJECT_ID"
 _DEFAULT_LANGFUSE_BASE_URL: Final = "https://cloud.langfuse.com"
@@ -215,8 +214,8 @@ def sync(by_file: Mapping[str, Sequence[Case]], *, langfuse: Langfuse) -> Synced
     """Write every case to its file's dataset and archive the items whose case is gone.
 
     Each dataset is created or updated with metadata naming its case file, then its items
-    go through ``upsert_items``, which writes only those Langfuse lacks or holds
-    differently. A dataset whose metadata names a case file missing from ``by_file`` has
+    go through ``upsert_items``, which writes only those absent from Langfuse or different
+    there. A dataset whose metadata names a case file missing from ``by_file`` has
     every active item archived.
     """
     written: dict[str, list[str]] = {}
@@ -252,7 +251,7 @@ def _case_file_datasets(langfuse: Langfuse) -> list[str]:
 
 
 def _archive_absent(langfuse: Langfuse, name: str, kept: set[str]) -> list[str]:
-    """Archive every active item of dataset ``name`` outside ``kept``; return their ids."""
+    """Archive every active item of dataset ``name`` outside ``kept``. Return their ids."""
     archived = []
     for item in langfuse.get_dataset(name).items:
         if item.id not in kept and item.status == DatasetStatus.ACTIVE:
@@ -270,7 +269,7 @@ def _known(case: Case) -> frozenset[str]:
 
 @dataclass
 class NightlyCase:
-    """One eligible case's run and check results; both stay None when its task raised."""
+    """One eligible case's run and check results. Both stay None when its task raised."""
 
     case: Case
     file: str
@@ -306,7 +305,7 @@ class NightlyCase:
         return judgements
 
     def trace_id(self) -> str | None:
-        """The trace id the modal sample's response carries, or None."""
+        """The trace id the modal sample's response includes, or None."""
         modal = self.run.modal if self.run is not None else None
         diagnostics = modal.body.get("diagnostics") if modal is not None else None
         trace_id = diagnostics.get("trace_id") if isinstance(diagnostics, dict) else None
@@ -424,7 +423,7 @@ def push_nightly(
         The experiment run name, shared by every case file's experiment.
 
     Raises:
-        UnknownCaseError: The run holds a case no case file holds.
+        UnknownCaseError: The run has a case not listed in any case file.
     """
     refs = {
         case.id: DatasetItemRef(
@@ -522,7 +521,7 @@ def _project_id() -> str:
 def _connect(project_id: str) -> Langfuse:
     """A Langfuse client for ``project_id``, from the environment's keys and base URL.
 
-    The client sends on a tracer provider of its own, so ``LANGFUSE_SAMPLE_RATE`` does not
+    The client sends on a separate tracer provider, so ``LANGFUSE_SAMPLE_RATE`` does not
     thin what it writes, and ``connect`` refuses keys of another project and
     ``LANGFUSE_TRACING_ENABLED=false``.
 
@@ -573,14 +572,14 @@ def _langfuse_at_fault(exc: BaseException) -> bool:
 
 
 class _InfraError(Exception):
-    """A read the run needs before any case failed on infrastructure; ``main`` exits 3."""
+    """A read the run needs before any case failed on infrastructure. ``main`` exits 3."""
 
 
 def _schema(url: str) -> tuple[Any, str]:
     """The search schema the app at ``url`` serves, and the commit its response names.
 
     The commit is ``unknown`` when the ``x-dfo-commit`` header is absent or empty, or when
-    it holds a comma, which a pushed run's revision cannot hold.
+    it has a comma, which a pushed run's revision cannot contain.
     """
     try:
         response = httpx.get(
@@ -739,7 +738,7 @@ def _nightly_with(
                 _sync(by_file, langfuse)
             except Exception as exc:
                 # The run goes on without Langfuse either way, so its record and summary are
-                # written; a sync error Langfuse is not at fault for is raised after them.
+                # written. A sync error Langfuse is not at fault for is raised after them.
                 langfuse = None
                 if _langfuse_at_fault(exc):
                     print(
@@ -795,7 +794,7 @@ def _nightly_with(
     if args.summary:
         args.summary.write_text(markdown, encoding="utf-8")
     if push_error is not None and os.environ.get("GITHUB_ACTIONS") == "true":
-        # The nightly's usual exit 1 would hide a failed push, so it gets its own annotation.
+        # The nightly's usual exit 1 would hide a failed push, so it gets its annotation.
         print(
             f"::warning::{_command_text(f'The nightly Langfuse push did not complete: {push_error}')}"
         )

@@ -67,8 +67,8 @@ from search.scope.region import oecd_region_reading
 _FLOOR_PROBE_FULL_FACETS_MAX_CANDIDATES = 6
 
 # With `SEARCH_UN_ON_FIRST_MENU`, our pass merges the UN leg's shapes, waiting for them,
-# only when no shape of its own has a measured recall score of at least this
-# (`_holds_a_strong_shape`). A pass holding such a shape never takes the UN pool, so its
+# only when no shape has a measured recall score of at least this
+# (`_holds_a_strong_shape`). A pass with such a shape never takes the UN pool, so its
 # answer does not wait on the leg.
 UN_MERGE_WEAK_SCORE: Final = 0.7
 
@@ -101,7 +101,7 @@ async def _phase_recall(state: ResolveState) -> None:
     """Run recall and record its candidates for place-set resolution. Recall searches the
     part's text without each word that names a party on an axis the request leaves unnamed
     (`place_roles.stated_party_words`). A detection the door made of the part's text under
-    its scope (`ResolveState.detected`) stands in for recall's own (`interpret.recall`)."""
+    its scope (`ResolveState.detected`) stands in for recall (`interpret.recall`)."""
     t0 = now_ms()
     rcl: Recall = await recall(
         state.variable,
@@ -128,15 +128,15 @@ async def _phase_recall(state: ResolveState) -> None:
 async def _phase_resolve_places(state: ResolveState) -> None:
     """Build the place set of every name recall resolved (`state.place_sets`).
 
-    A group is a set of its resolver-confirmed members, with the group's own node when the
-    resolver returned one. An empty or oversized group gets no set, so its name stays
+    A group is a set of its resolver-confirmed members, with the group's node when the
+    resolver returned one. An empty or oversized group does not get any set, so its name stays
     unresolved and is refused later. A continent or subregion by the membership policy
     (`MembershipPolicy.holds_region`), whatever the node's graph type, is a set of its node and
-    the countries the policy holds for it (`place.expand_places`); one the policy omits is a set
+    the countries the policy applies for it (`place.expand_places`). One the policy omits is a set
     of its node alone. A group or region a flow
-    dataset publishes a total for carries that total (`PlaceSet.total`), found by the group's
+    dataset publishes a total for includes that total (`PlaceSet.total`), found by the group's
     id or the region's node. Every
-    other resolved name is a set of its node alone. The node of a group or region carries the
+    other resolved name is a set of its node alone. The node of a group or region includes the
     graph's label for it, read in one batch, and a group with no node the registry's label
     (`entity_resolution.Group.label`, the registry's `Membership.label`), the label a
     resubmit confirms it under (`resubmit_request.confirmed_named_sets`,
@@ -144,11 +144,9 @@ async def _phase_resolve_places(state: ResolveState) -> None:
     asks for the name's members (`ResolveState.member_entities`) or the resolver read the name
     as its members (`reading`). Recall's country dcids are snapshotted for the availability
     floor. The party each word of the part names on an unnamed axis gets a set of its node
-    (`ResolveState.party_sets`, `_party_word_sets`). A text naming a whole population ("all
-    donors") gets no place set: it and each whole total the part can bind on a side it
+    (`ResolveState.party_sets`, `_party_word_sets`). A text naming a whole population (`"all donors"`) does not get any place set: it and each whole total the part can bind on a side it
     totals get a set of their node (`ResolveState.whole_sets`, `_whole_total_sets`). Such a
-    text asked for its members, or under an operation over its side ("official donors
-    giving more than 100 million"), is listed (`ResolveState.whole_listed`): it opens its side
+    text asked for its members, or under an operation over its side (`"official donors giving more than 100 million"`), is listed (`ResolveState.whole_listed`): it opens its side
     (`ResolveState.open_axes`) in place of naming a total there, on the shapes that list
     exactly its parties there (`_prune_shapes_by_listing`). Whether the request directs such
     a text to the other side is recorded too (`ResolveState.whole_misdirected`). The variable
@@ -172,8 +170,8 @@ async def _phase_resolve_places(state: ResolveState) -> None:
         for name, resolution in rcl.resolutions.items()
         if isinstance(resolution, Resolved)
     }
-    # A text naming a whole population ("all donors") binds as a whole total
-    # (`_whole_total_sets`), so it holds no place set. Asked for its members, or under an
+    # A text naming a whole population (`"all donors"`) binds as a whole total
+    # (`_whole_total_sets`), so it has no place set. Asked for its members, or under an
     # operation over its side, which may filter, rank or count them, it asks for every
     # party of its side, which it leaves open and no total binds.
     whole_named = _whole_named(state, resolved)
@@ -183,7 +181,7 @@ async def _phase_resolve_places(state: ResolveState) -> None:
     over = {operation.over for operation in state.operations}
     sides = {name: parties[dcids[0]].sole_axis() for name, dcids in whole_named.items()}
     # A population's side is the one axis the code index publishes its parties on, so a text
-    # the request directs to the other side ("from France to official donors") is refused
+    # the request directs to the other side (`"from France to official donors"`) is refused
     # `role_incompatible` however it is asked (`_phase_check_entities`).
     state.whole_misdirected = tuple(
         name
@@ -263,7 +261,7 @@ async def _phase_resolve_places(state: ResolveState) -> None:
         place_sets[name] = replace(place_set, oecd=oecd_reading(place_set, membership=membership))
     state.place_sets = place_sets
     # Only a name the part binds as a place set reads as its party in the variable: a whole
-    # population ("all donors") and a group with no usable members bind no party.
+    # population (`"all donors"`) and a group with no usable members bind no party.
     state.party_alias_spans = bound_party_spans(
         state.variable, [rcl.resolutions[name] for name in place_sets]
     )
@@ -273,8 +271,8 @@ async def _phase_resolve_places(state: ResolveState) -> None:
 
 
 def oecd_reading(place_set: PlaceSet, *, membership: MembershipPolicy) -> PlaceSet | None:
-    """The OECD's reading of `place_set` (`PlaceSet.oecd`), None for a set no row of
-    `scope_conventions.REGION_READINGS` names or whose DAC group the membership policy holds
+    """The OECD's reading of `place_set` (`PlaceSet.oecd`), None for a do not set any row of
+    `scope_conventions.REGION_READINGS` names or whose DAC group the membership policy applies
     no members for: the set with the members of the group the row's DAC total sums
     (`code_index.declarations.TOTAL_GROUPS`), that total, and the group's registry id and
     label, the label a resubmit confirms it under (`resubmit_request._registry_named_group`)."""
@@ -339,9 +337,9 @@ def _whole_total_sets(state: ResolveState) -> dict[str, PlaceSet]:
     A total of a side the part totals binds where the code index marks it on a side its
     dataset publishes (`place_roles.whole_total_candidates`), and a named one binds as a
     party on its side (`place_roles.bind_place_roles`). Its set asks role admission nothing
-    (`_prune_shapes_by_admission`): it holds no members, so it reads its node on the flow
+    (`_prune_shapes_by_admission`): it has no members, so it reads its node on the flow
     roles that take it (`place_roles.set_choices`), as the code index lists it on its side,
-    and is otherwise unread, and its node carries no graph type, so no graph read runs for
+    and is otherwise unread, and its node has no graph type, so no graph read runs for
     it."""
     named = [dcid for dcids in state.whole_named.values() for dcid in dcids]
     axes = totalled_axes(state)
@@ -355,13 +353,13 @@ def _whole_total_sets(state: ResolveState) -> dict[str, PlaceSet]:
 
 async def _party_word_sets(state: ResolveState) -> dict[str, PlaceSet]:
     """The place set of the party of each word the part states on an axis the request leaves
-    unnamed (`place_roles.stated_party_words`), by the party's dcid: its node, carrying every
+    unnamed (`place_roles.stated_party_words`), by the party's dcid: its node, including every
     type one batched graph read gives it (`node_types_batch`), and named by the code
     index's label for the party (`whole_reading.total_label`). No read runs when the
     part states no such word.
 
-    The index declares each party, so one the graph gives no type has left the graph since
-    the index was built. It gets no set, the word then names no party on any shape, and the
+    The index declares each party, so one the graph does not give any type has left the graph since
+    the index was built. It does not get any set, the word then names no party on any shape, and the
     read is logged and noted as degraded (`degraded_reads.note_degraded_read`)."""
     parties = sorted({named.party for named in stated_party_words(state)})
     if not parties:
@@ -423,9 +421,9 @@ async def _phase_check_entities(state: ResolveState) -> RegionResult | None:
     so every later phase sees only resolved entities.
 
     A part whose names all resolved but which directs a whole population to the side other
-    than its own (`ResolveState.whole_misdirected`) refuses ``role_incompatible`` here,
+    than the request (`ResolveState.whole_misdirected`) refuses ``role_incompatible`` here,
     naming those texts as unresolved, before any shape is derived or pruned: the conflict
-    is the request's own and holds on every shape, so no listing or variable refusal
+    is the request itself and applies to every shape, so no listing or variable refusal
     stands in front of it.
     """
     rcl = cast(Recall, state.rcl)
@@ -445,8 +443,8 @@ async def _phase_check_entities(state: ResolveState) -> RegionResult | None:
             return replace(refused, no_data_role_axis=_misdirected_side(state))
         return None
     ambiguous = [name for name, name_reason in reasons.items() if name_reason == "entity_ambiguous"]
-    # A pin on a group's own node cannot ask for its members, so a candidate of a wording
-    # asked for its members carries whether it is one, and the group's registered name for
+    # A pin on a group's node cannot ask for its members, so a candidate of a wording
+    # asked for its members includes whether it is one, and the group's registered name for
     # its option to post.
     asks_members = any(name in state.member_entities for name in ambiguous)
     group_nodes = await state.resolver.group_node_dcids() if asks_members else frozenset()
@@ -508,10 +506,10 @@ async def _prune_shapes_by_admission(
 
     Every question settling can need is asked here first, in one gathered batch: each
     declared role of each shape, with each node type and the member type of each set that
-    holds members (`place_roles.set_choices`) and the types of each party a word of the part
+    lists members (`place_roles.set_choices`) and the types of each party a word of the part
     can name (`ResolveState.party_sets`). The answers are recorded by role and type
     (`state.node_admissions`), so settling reads them in hand and a member type's class
-    walk runs beside a node type's. A set with no member needs no question of settling: it
+    walk runs beside a node type's. A set with no member does not need any question of settling: it
     is judged a role at a time, with all its types asked together, until one admits it, and
     it reads its node only on the flow roles that take the node's kind
     (`place_roles.set_choices`), so a shape that leaves it unread is pruned.
@@ -563,7 +561,7 @@ async def _prune_shapes_by_admission(
         return False
 
     def _unread(shape: ShapeDraft) -> frozenset[str]:
-        """The places (`place_roles.named_place`) of the sets `shape` assigns and gives no
+        """The places (`place_roles.named_place`) of the sets `shape` assigns and does not give any
         reading (`place_roles.set_choices`), from the answers in hand; empty when the shape
         cannot assign the query's places. A place read on each end apart is unread when
         either end is."""
@@ -613,24 +611,24 @@ def _prune_shapes_by_listing(
 ) -> tuple[list[ShapeDraft], list[RoleNotAdmittedEntity]]:
     """Keep shapes on which each whole population a text asks the members of
     (`ResolveState.whole_listed`) opens its side to exactly its parties: the classes of party
-    the shape's declared datasets hold there, totals aside (`whole_totals.side_classes`), are
+    the shape's declared datasets include there, totals aside (`whole_totals.side_classes`), are
     a subset of the ones the population's markers cover (`WholeMarker.covers`). An open side
-    lists every party its dataset holds, and a Spec states no class it leaves out, so
-    "official donors" asked member by member lists on no CRS shape, where private donors
+    lists every party in its dataset, and a Spec states no class it leaves out, so
+    `"official donors"` asked member by member lists on no CRS shape, where private providers
     stand beside official ones. A total of the bilateral destinations ("developing countries",
     `scope_conventions.bilateral_side_total`) covers no class: it lists on a shape whose datasets
     list the bilateral destinations alone (`scope_conventions.lists_bilateral_destinations`), the
-    CRS, which holds the DAC's recipient list, and DAC2a, whose bilateral composite reads that
+    CRS, which has the DAC's recipient list, and DAC2a, whose bilateral composite reads that
     side's population unless a `provider:contributions` entry keeps its total ODA, and fails
-    with no class account elsewhere. A shape whose datasets hold no
-    class the index reads on the side, such as one no declared dataset publishes, lists no
-    population, since nothing shows what its open side would hold.
+    with no class account elsewhere. A shape whose datasets have no
+    class the index reads on the side, such as one no declared dataset publishes, does not list any
+    population, since nothing shows the classes on its open side.
 
     Return the rejected populations, each named by its first party (`UnlistedPopulation`),
     only when every shape fails. Where some population fails on every shape, those are the
-    ones named, each with the classes every shape's datasets hold beside it, or with no
-    account (`RoleNotAdmittedEntity.unlisted` `None`) where the shapes share no class they
-    are known to hold beside it, as where one shape's classes cannot be read. Otherwise each
+    ones named, each with the classes every shape's datasets list beside it, or with no
+    account (`RoleNotAdmittedEntity.unlisted` `None`) where the shapes do not share any class they
+    are known to occur beside it, as where one shape's classes cannot be read. Otherwise each
     population fails only beside the others, and every one some shape fails is named as
     listing alone. A population every shape lists exactly is no cause of the refusal."""
     if not state.whole_listed:
@@ -642,7 +640,7 @@ def _prune_shapes_by_listing(
         for name, dcids in listed.items()
     }
 
-    # A first provider entry asking for total ODA keeps DAC2a's own table, whose open side
+    # A first provider entry asking for total ODA keeps DAC2a's table, whose open side
     # lists the agencies (`provider.bilateral_default_reading`).
     stated = state.scope_selection.entries_on("provider")
     total_kept = bool(stated) and stated[0].option_id == CONTRIBUTIONS
@@ -698,7 +696,7 @@ def _set_types(place_set: PlaceSet) -> tuple[str, ...]:
 
 def _admission_types(place_set: PlaceSet) -> tuple[str, ...]:
     """The graph types role admission judges `place_set` by, those of the readings it can
-    take: its node's, then the one its members share. A set the request asks the members
+    take: its node's, then the one its members share. A set the request names for the members
     of reads only its members, so only their type counts."""
     types = _set_types(place_set)
     if place_set.reading == "members" and place_set.members and place_set.member_type:
@@ -749,7 +747,7 @@ async def _derive_pool(
     # Dated observation reads use ``needs_dates=True``. This scope lets the availability
     # probe share that cache key when raw recall has at most 6 candidates. derive_shapes
     # rechecks the limit after confirmation and Topic expansion, bounding the full-history
-    # read to 6 confirmed StatVars. The context propagates through ``to_thread``.
+    # read to 6 confirmed statistical variables. The context propagates through ``to_thread``.
     with force_full_facets(
         state.date_request is not None and len(pool_svs) <= _FLOOR_PROBE_FULL_FACETS_MAX_CANDIDATES
     ):
@@ -759,10 +757,10 @@ async def _derive_pool(
 async def _un_shapes(state: ResolveState, rcl: Recall) -> UnPool:
     """The shapes the UN System Data Commons' candidates derive, each stamped with its
     pool, and why the part has no UN pool to fill a gap with, `None` when it need not. A UN
-    pool whose derivation finds no consistent role signature adds no shape and needs no
-    reason. A failed resolve or upstream read adds none and gives its reason. The
-    derivation's reads note what they could not serve under the leg's own records, which
-    the pool carries (`UnPool`)."""
+    A pool exists only when derivation finds a consistent role signature. Otherwise, no pool
+    is returned and no reason is needed. A failed resolve or upstream read adds none and gives its reason. The
+    derivation's reads note what they could not serve under the leg's records, which
+    the pool includes (`UnPool`)."""
     await rcl.settle_un()
     if rcl.un_unavailable:
         return UnPool(shapes=[], missed=_UN_RESOLVE_FAILED)
@@ -794,9 +792,9 @@ async def _un_shapes(state: ResolveState, rcl: Recall) -> UnPool:
 
 
 async def un_pool_shapes(leg: UnLeg, *, bound: float | None) -> UnPool:
-    """The UN leg's pool (`_un_shapes`), waiting for the leg until its own end
+    """The UN leg's pool (`_un_shapes`), waiting for the leg until its end
     (`UnLeg.ends`) or `bound`, whichever comes first. A leg still running then is cancelled
-    and the pool's reason says it was late; its derivation thread runs on until its reads
+    and the pool's reason says it was late. Its derivation thread runs on until its reads
     end."""
     ends = leg.ends if bound is None else min(leg.ends, bound)
     done, _ = await asyncio.wait({leg.task}, timeout=max(0.0, ends - time.monotonic()))
@@ -817,13 +815,13 @@ def _holds_a_strong_shape(shapes: Sequence[ShapeDraft]) -> bool:
 
 async def _merge_un_pool(state: ResolveState, leg: UnLeg) -> None:
     """Append the UN leg's shapes to our pass's (`ResolveState.shapes_found`) when our pass
-    holds no strong shape (`_holds_a_strong_shape`), so both pools meet the same admission,
-    each its own score floor, and one menu.
+    has no strong shape (`_holds_a_strong_shape`), so both pools meet the same admission,
+    each its score floor, and one menu.
 
-    A part holding a strong shape never takes the pool, whenever the leg finishes, so its
-    answer does not depend on the UN leg's latency; the leg stays for `pipeline._fill_gap`.
+    A part with a strong shape never takes the pool, whenever the leg finishes, so its
+    answer does not depend on the UN leg's latency. The leg stays for `pipeline._fill_gap`.
     Any other part waits for the leg (`un_pool_shapes`), and a late or failed leg leaves
-    the pool's reason in `ResolveState.un_pool` for its answer to carry. The reads a merged
+    the pool's reason in `ResolveState.un_pool` for its answer to include. The reads a merged
     pool could not serve join the part's records, since the pool reaches its menu."""
     if _holds_a_strong_shape(state.shapes_found):
         return
@@ -836,7 +834,7 @@ async def _merge_un_pool(state: ResolveState, leg: UnLeg) -> None:
 
 
 def _with_entry_basis(state: ResolveState, hits: Sequence[DetectedSV]) -> Sequence[DetectedSV]:
-    """`hits` with the families measuring the basis the part's stated or carried
+    """`hits` with the families measuring the basis the part's stated or included
     measure-basis entry names (`scope.basis.entry_measure`) that recall left out
     (`clients.graph.with_entry_basis_siblings`), so the house policies can elect the basis
     the entry asks for whatever words recalled the hits."""
@@ -855,15 +853,15 @@ async def _phase_derive_shapes(state: ResolveState) -> RegionResult | None:
     Our pass derives from our candidates, and starts the UN System Data Commons' resolve
     and shape derivation as one task beside it (`ResolveState.un_leg`) when the part's
     scope allows a UN provenance (`source_choice.allows_un_system`) and the part names no
-    series code, since a code part's answer stands without a UN pass
-    (`pipeline._un_pass_skip`). With `SEARCH_UN_ON_FIRST_MENU`, our pass holding no strong
-    shape appends that task's shapes to its own (`_merge_un_pool`). Otherwise our pass never waits for the
+    `series` code, since a code part's answer stands without a UN pass
+    (`pipeline._un_pass_skip`). With `SEARCH_UN_ON_FIRST_MENU`, our pass with no strong
+    shape appends that task's shapes to the pass (`_merge_un_pool`). Otherwise our pass never waits for the
     task; the UN pass, which runs when ours ends no_data (`pipeline._fill_gap`), takes its
     shapes, already in `state.shapes_found`. Return
     ``role_signature_incompatible`` or ``variable_not_resolved`` when the pass derives no
     shape, and ``entity_role_not_admitted`` when all shapes fail role checks or none lists
     a whole population asked member by member exactly (`_prune_shapes_by_listing`). A part whose
-    series code named its candidates (`ResolveState.source_code`) and derives no shape from
+    `series` code named its candidates (`ResolveState.source_code`) and derives no shape from
     them refuses ``source_code_not_held`` in place of ``variable_not_resolved``
     (`ResolveState.no_data`). Surviving
     shapes proceed to ranking.
@@ -882,8 +880,8 @@ async def _phase_derive_shapes(state: ResolveState) -> RegionResult | None:
                 task=asyncio.create_task(_un_shapes(state, rcl)),
                 ends=time.monotonic() + settings().un_first_pass_wait_s,
             )
-        # Our resolve's hits under their own dcids, so the confirm cap counts a superseded
-        # hit as it did while its provenance was admitted; derivation reads each as its
+        # Our resolve's hits under their dcids, so the confirm cap counts a superseded
+        # hit as it did while its provenance was admitted. Derivation reads each as its
         # successor.
         ours = _with_entry_basis(state, rcl.candidates if rcl.hits is None else rcl.hits)
         derive_timings = PhaseTimings()
@@ -897,7 +895,7 @@ async def _phase_derive_shapes(state: ResolveState) -> RegionResult | None:
             await _merge_un_pool(state, state.un_leg)
     shapes_found = state.shapes_found
 
-    # No confirmed StatVar means there is no shape to bind.
+    # No confirmed `StatVar` means there is no shape to bind.
     if not shapes_found:
         state.timing["shape"] = now_ms() - t0
         await _emit_step(

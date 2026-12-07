@@ -1,36 +1,35 @@
 """The lead sentence of a card's description, and a value in words.
 
-`lead_sentence` states the drawn frame's latest reported figure in one sentence, by the
-rules the kit's descriptions README states for `lead`:
+`lead_sentence` describes the latest reported values in the drawn frame, following
+spec-kit's rules for `lead`.
 
-- P is the latest period at which a drawn series holds a reported value (`ReportedValue`,
-  which is never a projection). Periods rank by the day they end, then by the day they
-  start, so "2018/2021" ranks after "2019" and, of two periods ending on one day, the
-  shorter ranks higher: "2019-12" after "2019". A series reports P when its latest reported
-  period is P. A partial P reads "(partial year)" for one year and "(partial)" for any other
-  period.
-- The subject is the label of the variable every drawn series holds ("Official development
-  assistance (gross disbursements)"), which is the version's measure or narrower. Series of
-  several variables, or of a variable no label names, take the measure's label.
-- The forms need no agreement with the subject's number. One series reporting P reads
-  "<Subject> for <series> stood at <value> in <P>.", or "<Subject> stood at <value> in <P>."
-  when no coordinate names the series apart from the subject. Several read "In <P>, <A> had
-  the highest <subject>, at <value>, and <Z> the lowest, at <value>." Both end "; <k> of <n>
-  series report <P>" ("reports" for one) when fewer than all <n> drawn series report P.
-  When every value is equal, "In <P>, <subject> stood at <value> for each of the <k> series
-  reporting it", with ", out of <n>" when k < n, and a full stop. Ties at the highest or
-  lowest value go to the series whose name sorts first.
-- A series is named by the labels of its entity-role coordinates in frame order, and its
-  variable's label first, as it reads mid-sentence, when the drawn series' variables differ,
-  joined by " / " as the card's legend joins them. Among several series, only the coordinates whose values differ name
-  each, and all of them when none differ. Series reporting P that share a name add, in brackets, the labels of the facets
-  that tell them apart: their source, then any other facet such as the measurement method.
+- P is the latest period at which any observation group has a reported value
+  (`ReportedValue` excludes projections). Compare end dates, then start dates:
+  "2018/2021" ranks after "2019", and "2019-12" after "2019". A group reports P
+  if P is its most recent reported period. Append "(partial year)" for a partial
+  year and "(partial)" for any other partial period.
+- If every group has the same labelled variable, use that variable's label as
+  the subject, for example "Official development assistance (gross disbursements)".
+  Otherwise, use the measure's label.
+- For one group, use `<Subject> for <series> stood at <value> in <P>.` or
+  `<Subject> stood at <value> in <P>.` if its coordinates give it no separate name.
+  For several groups, use
+  `In <P>, <A> had the highest <subject>, at <value>, and <Z> the lowest, at <value>.`
+  When fewer than all `<n>` groups report P, end either form with
+  `; <k> of <n> series report <P>` (`reports` when `<k>` is one). If all values
+  are equal, use `In <P>, <subject> stood at <value> for each of the <k> series reporting it`,
+  add `, out of <n>` if `<k>` is less than `<n>`, and end with a full stop. Resolve
+  ties for highest or lowest by the first name in sort order.
+- Join the group names' entity-role labels in frame order with " / ". If the
+  groups use different variables, put the variable's mid-sentence label first.
+  If coordinates differ, include only the differing ones. If they all agree,
+  include all coordinates. For groups that report P and share a name, add the
+  distinguishing facet labels in brackets, starting with the source.
 
-The lead is `None` without a gap when the card has no measure or no drawn series reports a
-value. It is `None` with a gap at `lead` when the frame holds a figure the rules cannot
-word: the series reporting P hold different units, a series the sentence names has a
-coordinate or facet no label names, the two named series still share a name, a value it
-states has no words (`value_words`), or the sentence passes `LEAD_MAX_LENGTH`.
+Return `None` without a gap if the card has no measure or reported value. Return
+`None` with a `lead` gap if the groups reporting P use different units, a named group lacks a
+coordinate or facet label, the two names still match, `value_words` cannot format
+a value, or the sentence exceeds `LEAD_MAX_LENGTH`.
 
 `value_words` writes a value with its unit. From a million it is scaled to million, billion
 or trillion by its size, to three significant digits ("US$127 million (constant 2023
@@ -51,7 +50,7 @@ from typing import Final
 
 from dfo_frame_grammar import FACET_IDENTITY_COLUMNS, STAT_VAR_COLUMN, FrameError, parse_time_period
 from dfo_spec_kit.units import Rate, parse_unit
-from pydantic.experimental.missing_sentinel import MISSING
+from pydantic import MISSING
 
 from description.blocks import Words
 from description.facts import DrawnSeries, ReportedValue, SelectionFacts
@@ -101,7 +100,7 @@ def lead_sentence(*, measure: str | None, selection: SelectionFacts, words: Word
         measure: the label of the card's measure (`about.measure.label`), `None` for a card
             with none.
         selection: what the card draws.
-        words: the description's words, which label each series and collect the gap a lead
+        words: the description's words, which label each observation group and collect the gap a lead
             the rules cannot word leaves.
 
     Returns:
@@ -175,7 +174,7 @@ def _worded(
 
 
 def _subject(selection: SelectionFacts, words: Words) -> str | None:
-    """The label of the one variable every drawn series holds, else `None`."""
+    """The label of the variable shared by every drawn group, else `None`."""
     variables = {_coordinate(series, STAT_VAR_COLUMN) for series in selection.series}
     if len(variables) != 1:
         return None
@@ -190,16 +189,16 @@ def _coordinate(series: DrawnSeries, column: str) -> str | None:
     )
 
 
-# Series names
+# Observation group names
 
 
 def _names(at_period: Sequence[DrawnSeries], selection: SelectionFacts, words: Words) -> _Names:
-    """Each series' name, as the module docstring states, labelled only when asked for."""
+    """Each observation group's name, as the module docstring states, labelled only when asked for."""
     several = len(selection.series) > 1
     varying = _varying_columns(selection.series) if several else frozenset()
 
     def labels(series: DrawnSeries) -> list[str | None]:
-        """The labels of the series' name parts: its variable's mid-sentence, then its
+        """The labels of the observation group's name parts: its variable's mid-sentence, then its
         entities' as they stand."""
         refs = [
             (column, value)
@@ -249,7 +248,7 @@ def _mid_label(ref: str, words: Words) -> str | None:
 
 
 def _varying_columns(series: Sequence[DrawnSeries]) -> frozenset[str]:
-    """The columns whose values differ between the drawn series."""
+    """The columns whose values differ across the drawn observation groups."""
     seen: dict[str, set[str | None]] = {}
     for one in series:
         for coordinate in one.coordinates:

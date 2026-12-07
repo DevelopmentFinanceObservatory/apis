@@ -1,24 +1,24 @@
-"""Check whether posted facet bindings are available on every resolved StatVar.
+"""Check whether posted facet bindings are available on every resolved `StatVar`.
 
-Each binding member needs a facet for every StatVar, pooling observations only
-across entities within that StatVar. The window depends on the candidate source:
+Each binding member needs a facet for every `StatVar`, pooling observations only
+across entities within that `StatVar`. The window depends on the candidate source:
 `facet_refusal` reads entity-keyed facets unwindowed, so a facet with
 `obs_count > 0` counts even when its observations fall outside the requested window,
 while a discovered role scope's role index uses its request-window rows. Bound role
 candidate coverage validates provenance against its lifetime rows and method or unit
 against the requested-window rows. A bound role-bearing provenance pin is checked
-before a scoped `no_observations` result; other no-data gates precede
+before a scoped `no_observations` result. Other no-data gates precede
 `facet_not_available`.
 
 `candidate_facet_refusal` reads the identity facets, `facets.provenance` included.
 Provenance uses `region.facets._facet_source_dcid`.
 `pin_admitted` runs the same check for the facet options a spec offers.
-For request-form units, `elected_units` admits only each StatVar's elected
+For request-form units, `elected_units` admits only each `StatVar`'s elected
 unit refs. Without that map, `unit_refs.satisfies` tests the request directly, within
-the caller's absolute monotonic `deadline`; an expired deadline raises.
-A national-currency unit admits a facet whose unit holds nominal amounts in a currency
+the caller's absolute monotonic `deadline`. An expired deadline raises.
+A national-currency unit admits a facet whose unit represents nominal amounts in a currency
 (`materialise.facets.nominal_currency`). The answer's per-place narrowing decides which
-currency is each place's own, and a place without a facet in its own currency is a
+currency is each place's, and a place without a facet in its currency is a
 coverage gap there.
 """
 
@@ -96,11 +96,11 @@ def _unit_request_admits(
     deadline: float | None,
 ) -> bool:
     """Whether `facet` honours a request-form unit binding for stat_var
-    `sv`. With `elected_units` given, the presence check matches the facet
-    a mint would elect: `facet.unit` must be one of `elected_units[sv]` (an
-    `sv` missing from the map elects nothing, so it admits no facet). With
-    `elected_units` None, the literal rule from before this carve-out
-    holds: `unit_refs.satisfies` against the request itself."""
+        `sv`. With `elected_units` given, the presence check matches the facet
+        a mint would elect: `facet.unit` must be one of `elected_units[sv]` (an
+        `sv` missing from the map elects nothing, so it admits no facet). With
+        `elected_units` None, the literal rule from before this carve-out
+    applies: `unit_refs.satisfies` against the request itself."""
     if facet.unit is None:
         return False
     if elected_units is not None:
@@ -109,10 +109,10 @@ def _unit_request_admits(
 
 
 def _national_currency_admits(facet: Facet) -> bool:
-    """Whether `facet` can serve a national-currency unit binding: its unit holds nominal
+    """Whether `facet` can serve a national-currency unit binding: its unit represents nominal
     amounts in a currency (`materialise.facets.nominal_currency`), the only units the
     answer's per-place rule serves (`facets.currency_native_matches`), so a constant-price
-    unit is excluded. A caller that knows each facet's place narrows it to that place's own
+    unit is excluded. A caller that knows each facet's place narrows it to that place's
     currency first (`option_coverage._observed_facets`, `options.surface._in_national_currency`),
     so a facet in another currency serves no menu value."""
     return nominal_currency(facet.unit) is not None
@@ -134,12 +134,12 @@ def _binding_admits(
     form), a national-currency unit by `_national_currency_admits`. Mirrors
     region/resubmit_request.py's _facet_filter_from_bindings' per-axis predicates, at per-call rather
     than per-axis-closure granularity, since this module also needs to
-    exclude one axis's own binding when checking its members (see
+    exclude one axis's binding when checking its members (see
     _other_axes_satisfied)."""
     if isinstance(binding, IdentityBindingValue | IdentityBindingSet | IdentityFacetValueAbsent):
         return _admits(axis, binding, facet)
     if isinstance(binding, IdentityFacetValueRequest):
-        # ResubmitIdentityPayload's own model validator already refuses the
+        # ResubmitIdentityPayload's model validator already refuses the
         # request form anywhere but the unit axis, so axis == "unit" here
         # always -- asserted rather than silently testing facet.unit under
         # whichever axis this call happened to be on.
@@ -164,8 +164,8 @@ def _other_axes_satisfied(
 ) -> bool:
     """Whether `facet` survives every relevant axis's binding OTHER than
     `exclude_axis` -- the all-or-nothing check's "under all the OTHER
-    bindings" scoping. `exclude_axis`'s own binding is never consulted
-    here, so a member can never be judged missing by its own filter."""
+    bindings" scoping. `exclude_axis`'s binding is never consulted
+    here, so a member can never be judged missing by its filter."""
     return all(
         axis == exclude_axis
         or _binding_admits(
@@ -188,21 +188,21 @@ def facet_satisfies_bindings(
     every relevant axis binding in `bindings`, under an ANY-MEMBER reading: a
     set binding is satisfied by this one facet as soon as its axis value is
     ONE of the set's members (`_binding_admits`), not every one of them.
-    `bindings` entries outside RELEVANT_FACET_AXES impose no constraint; an
+    `bindings` entries outside RELEVANT_FACET_AXES impose no constraint. An
     empty/absent `bindings` is satisfied by any facet with `obs_count > 0`.
-    `sv`/`elected_units` are the request-form unit binding's own admission
-    rule (see `_unit_request_admits`); a caller not naming `sv` never
+    `sv`/`elected_units` are the request-form unit binding's admission
+    rule (see `_unit_request_admits`). A caller not naming `sv` never
     matches an `elected_units` entry, so a bound unit request then admits
     no facet.
 
     Used by engine.options.surface to aggregate PER-OPTION COVERAGE across an
     already-admitted candidate's facets: once membership
     (`facets_satisfy_bindings` below) has confirmed every set member is
-    covered somewhere, a facet counts toward that candidate's coverage total
-    as soon as it carries any one of them, regardless of which -- a coverage
+    covered somewhere, a facet counts towards that candidate's coverage total
+    as soon as it includes any one of them, regardless of which -- a coverage
     COUNT, not a membership TEST. This is deliberately looser than the
-    all-or-nothing rule `facet_refusal`'s own resubmit-time refusal and
-    `facets_satisfy_bindings` both apply; it is not the shared reading for
+    all-or-nothing rule `facet_refusal`'s resubmit-time refusal and
+    `facets_satisfy_bindings` both apply. It is not the shared reading for
     membership."""
     if facet.obs_count <= 0:
         return False
@@ -225,7 +225,7 @@ def _member_present(
     elected_units: Mapping[str, frozenset[str]] | None = None,
     deadline: float | None,
 ) -> bool:
-    """Whether every sv in `facets_by_sv` has, among ITS OWN facets (pooled
+    """Whether every sv in `facets_by_sv` has, among ITS facets (pooled
     only across obs_entities, never across stat_vars), at least one that
     `binding_admits_value` admits for `member` (a set binding is checked one
     member at a time) -- the per-stat_var requirement the module docstring
@@ -257,10 +257,10 @@ def pin_admitted(
 ) -> bool:
     """Whether pinning `axis` to `value` (a ref, or the null ref for `None`) together with
     `pins`' other bindings passes this module's availability check over `facets_by_sv`.
-    The value replaces any pin `axis` already holds. `_failing_axes` is the check
+    The value replaces any existing pin on `axis`. `_failing_axes` is the check
     `_facet_refusal_from_candidates` refuses on, so over the same candidates that refusal
     rejects the combined pin exactly when this is false and any candidate exists.
-    `option_coverage._facet_options` offers a value only when this holds."""
+    `option_coverage._facet_options` offers a value only when this condition is true."""
     candidate = (
         IdentityFacetValueAbsent(ref=None) if value is None else IdentityBindingValue(ref=value)
     )
@@ -280,7 +280,7 @@ def pins_admit_facet(
     sv: str,
     deadline: float | None,
 ) -> bool:
-    """Whether `facet`, a candidate of StatVar `sv`, honours every pin in `pins` other than
+    """Whether `facet`, a candidate of `StatVar` `sv`, honours every pin in `pins` other than
     `except_axis`'s, so a pin on `except_axis` would serve it."""
     return _other_axes_satisfied(
         graph,
@@ -302,7 +302,7 @@ def _national_currency_present(
     elected_units: Mapping[str, frozenset[str]] | None = None,
     deadline: float | None,
 ) -> bool:
-    """The national-currency counterpart of `_member_present`: every sv has its own facet in
+    """The national-currency counterpart of `_member_present`: every sv has its facet in
     a currency (`_national_currency_admits`) under the other axes' bindings."""
     return all(
         any(
@@ -335,11 +335,11 @@ def _request_satisfied(
     elected_units: Mapping[str, frozenset[str]] | None = None,
     deadline: float | None,
 ) -> bool:
-    """The request-form counterpart of `_member_present`: every sv judged must have its own
+    """The request-form counterpart of `_member_present`: every judged sv must have a
     facet honouring `request` (`_unit_request_admits`). With `elected_units` the judged svs
     are those the unit decision serves (`convertibility.decide_spec_unit`), and the request
-    is unsatisfied when it serves none: a request-form unit elects one group and leaves the
-    members it does not hold unserved, as the mint does (`group_facets._group_pool` narrows
+    is unsatisfied when it serves none: a request-form unit elects one group and leaves
+    other members unserved, as the mint does (`group_facets._group_pool` narrows
     to the requested currency after the most-holders filter). Without `elected_units` every
     sv is judged. A bound ref or set refuses on any populated sv lacking it
     (`_member_present`), the mint's `group_facets._check_bound_axes`."""
@@ -370,23 +370,23 @@ def facets_satisfy_bindings(
     elected_units: Mapping[str, frozenset[str]] | None = None,
     deadline: float | None,
 ) -> bool:
-    """Whether ONE stat_var's own facet list (pooled only across
+    """Whether ONE stat_var's facet list (pooled only across
     obs_entities, never across stat_vars) honours every relevant axis
     binding in `bindings`, under the SAME all-or-nothing rule
-    `facet_refusal`'s own resubmit-time check applies: a set binding is
-    satisfied only when EACH of its members has its own facet in THIS list
+    `facet_refusal`'s resubmit-time check applies: a set binding is
+    satisfied only when EACH of its members has its facet in THIS list
     (`_member_present`, reused here by wrapping `facets` as a single-entry
     facets_by_sv keyed on `sv` so its per-member/per-sv loop degenerates to a
-    per-member check scoped to this one list); a ref binding needs its one
-    member the same way; a unit request binding needs `_request_satisfied`.
+    per-member check scoped to this one list). A ref binding needs its one
+    member the same way. A unit request binding needs `_request_satisfied`.
     `bindings` entries outside RELEVANT_FACET_AXES impose no constraint.
     `sv` names the stat_var `facets` belongs to, for `elected_units`
-    lookups on a bound unit request; a caller not naming `sv` never matches
+    lookups on a bound unit request. A caller not naming `sv` never matches
     an `elected_units` entry.
 
     Used by engine.options.surface to decide observationAbout option
     membership one stat_var at a time -- a candidate is a member only when
-    every resolved stat_var's own facet list passes this check, mirroring
+    every resolved stat_var's facet list passes this check, mirroring
     `facet_refusal`'s all-or-nothing set semantics per stat_var rather than
     `facet_satisfies_bindings`' looser any-member, single-facet reading."""
     relevant = {axis: binding for axis, binding in bindings.items() if axis in RELEVANT_FACET_AXES}
@@ -441,7 +441,7 @@ def facets_satisfy_bindings(
 def _alternatives(
     axis: str, all_facets: list[Facet], graph: EngineGraphClient, *, deadline: float | None
 ) -> list[Alternative]:
-    """Every distinct value `axis` DOES carry (unwindowed presence),
+    """Every distinct value `axis` DOES include (unwindowed presence),
     descending by summed observation count then ascending by dcid -- mirrors
     region/option_coverage.py's _facet_options ranking. A provenance is named by
     `refs.provenance_labels`, its read bounded by `deadline`. Any dcid nothing names
@@ -484,11 +484,11 @@ def _failing_axes(
     elected_units: Mapping[str, frozenset[str]] | None,
     deadline: float | None,
 ) -> _FailingAxes:
-    """Check every relevant binding under the per-StatVar all-or-nothing rule.
+    """Check every relevant binding under the per-`StatVar` all-or-nothing rule.
 
-    ``provenance_facets_by_sv`` holds a source pin's lifetime candidates, while
-    ``facets_by_sv`` holds the requested-window candidates for method and unit.
-    Each axis still checks every other binding against a facet from its own
+    ``provenance_facets_by_sv`` has a source pin's lifetime candidates, while
+    ``facets_by_sv`` has the requested-window candidates for method and unit.
+    Each axis still checks every other binding against a facet from its
     view, retaining joint-pin validation.
     """
     failing = _FailingAxes([], {}, {})
@@ -568,7 +568,7 @@ def _facet_refusal_from_candidates(
 
     The entity path, the discovered role scope and the bound role path all use this
     helper, and `pin_admitted` shares its `_failing_axes` check, so ref/set membership,
-    unit requests, and the per-StatVar all-or-nothing rule cannot drift between candidate
+    unit requests, and the per-`StatVar` all-or-nothing rule cannot drift between candidate
     sources or between a refusal and the options it offers.
     """
     relevant = _relevant(facets)
@@ -645,7 +645,7 @@ def candidate_facet_refusal(
     elected_units: Mapping[str, frozenset[str]] | None = None,
     deadline: float | None,
 ) -> EngineInputError | None:
-    """Validate posted facet bindings against each StatVar's candidate facets.
+    """Validate posted facet bindings against each `StatVar`'s candidate facets.
 
     Method and unit use the requested-window candidates. When passed, provenance uses
     lifetime candidates, while every check still joins the other pin axes on one facet.
@@ -662,12 +662,12 @@ def candidate_facet_refusal(
 
 
 def role_index_facets(role_index_by_sv: RoleFacetIndex) -> dict[str, list[Facet]]:
-    """A discovered role scope's per-StatVar candidates as facets.
+    """A discovered role scope's per-`StatVar` candidates as facets.
 
     The coverage-built role index's rows establish that each candidate exists within the
-    request's window, though they do not carry an observation count. Each candidate becomes
+    request's window, though they do not include an observation count. Each candidate becomes
     one positive synthetic Facet, with obs_count set to its pair count so `_alternatives`
-    ranks values by how many pairs carry them. No observations are fetched: a role scope
+    ranks values by how many pairs include them. No observations are fetched: a role scope
     has no single subject entity to ask the entity-keyed facet endpoint about.
     """
     return {
@@ -700,16 +700,16 @@ def facet_refusal(
 ) -> EngineInputError | None:
     """Return a facet-availability refusal, or `None` when bindings pass.
 
-    A StatVar with an elected dataset in `datasets` is judged on that dataset's facets
+    A `StatVar` with an elected dataset in `datasets` is judged on that dataset's facets
     alone, the ones a mint of the Spec can serve.
 
     An unexpressible request-form unit returns `facet_binding_unsupported`/501
     before graph reads. Otherwise, each ref or set member must have a
-    satisfying facet for every StatVar, under the other axis bindings;
+    satisfying facet for every `StatVar`, under the other axis bindings;
     failures return `facet_not_available`/422 with all failing axes and
     members. Request-form units use `elected_units` when supplied, or
     `unit_refs.satisfies` otherwise. Empty inputs or no candidate facets return
-    `None`; callers handle `no_observations` first.
+    `None`. Callers handle `no_observations` first.
     """
     relevant = (facets or {}).keys() & RELEVANT_FACET_AXES
     if not relevant:
@@ -719,7 +719,7 @@ def facet_refusal(
         unit_binding.request
     ):
         # The data-independent unsupported-unit response must precede the
-        # entity facet read, just as it did before candidates were factored
+        # entity facet read, as it did before candidates were factored
         # into _facet_refusal_from_candidates.
         return _facet_refusal_from_candidates(
             graph, {}, facets, elected_units=elected_units, deadline=deadline

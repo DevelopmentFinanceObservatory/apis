@@ -37,7 +37,8 @@ coverage.xml
 htmlcov/
 
 # AI
-.claude/
+.claude/*
+!.claude/settings.json
 CLAUDE.md
 AGENTS.md
 
@@ -69,3 +70,11 @@ tests/fixtures/llm_responses.json.prestale
 # local UI debugging, and the MCP server's own working directory.
 /*.png
 .playwright-mcp/
+
+# Styles installed by vale sync
+.vale/styles/*
+!.vale/styles/config/
+.vale/styles/config/*
+!.vale/styles/config/vocabularies/
+.vale/styles/config/vocabularies/*
+!.vale/styles/config/vocabularies/Local/

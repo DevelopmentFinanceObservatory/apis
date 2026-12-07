@@ -1,5 +1,5 @@
 """The process-wide thread pool installed as the event loop's default executor, and
-helpers that carry the caller's context into any pool."""
+helpers that include the caller's context into any pool."""
 
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ from typing import Any, override
 
 logger = logging.getLogger(__name__)
 
-# Each worker's initializer records the executor that started it. The app compares
+# Each worker's initialiser records the executor that started it. The app compares
 # that owner by identity, since a replacement pool can reuse the `dfo-io` thread name
 # and every SaturationTrackingExecutor stamps its workers the same way.
 _worker_owner = threading.local()
@@ -21,7 +21,7 @@ _worker_owner = threading.local()
 
 def current_thread_is_owned_by(executor: Executor) -> bool:
     """True on a worker thread that `executor` itself started, regardless of the
-    thread's own name."""
+    thread's name."""
     return getattr(_worker_owner, "executor", None) is executor
 
 
@@ -31,7 +31,7 @@ class SaturationTrackingExecutor(ThreadPoolExecutor):
     The platform installs one as the loop's default executor (`dfo-io`), which every
     `asyncio.to_thread()` call across mounted surfaces submits to. The Graph surface
     runs its DCP reads on another (`graph-dcp`). A queued cancellation cancels the
-    future and releases its slot. A running thread cannot be interrupted and holds its
+    future and releases its slot. A running thread cannot be interrupted and has its
     slot until the function returns. Each log line names the pool by `thread_name_prefix`.
     A subclass that refuses work past its pool size sets `saturation_consequence` to say so.
     """
@@ -69,7 +69,7 @@ class SaturationTrackingExecutor(ThreadPoolExecutor):
         try:
             future = super().submit(fn, *args, **kwargs)
         except BaseException:
-            # A refused submit never runs, so it must not hold a slot.
+            # A refused submit never runs, so it must not have a slot.
             self._release_slot(None)
             raise
         # The raw future's callback releases slots on completion and when queued cancellation
@@ -98,7 +98,7 @@ class SaturationTrackingExecutor(ThreadPoolExecutor):
 class ContextCarryingExecutor(ThreadPoolExecutor):
     """Thread pool whose every `submit` runs under a copy of the submitter's context.
 
-    For pools that only ever run a request's own work, so request-scoped state such as the
+    For pools that only ever run a request's work, so request-scoped state such as the
     bound graph release and origin catalogue reaches every job however it is submitted. A pool
     that runs work shared across requests passes the context it means instead
     (`request_deadline.submit_detached`).

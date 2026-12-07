@@ -2,7 +2,7 @@
 
 `description.citation` writes it into citation lines and `materialise.bundle` into a bundle's
 contributors, CFF author and contact. Both import `dfo_platform` already, and this
-standard-library module adds no dependency between them.
+standard-library module does not add any dependency between them.
 """
 
 from __future__ import annotations

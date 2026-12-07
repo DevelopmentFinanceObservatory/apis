@@ -9,7 +9,7 @@ under the subject id and every id in `revoked_under`, in the upsert statement, a
 `lock_version_links` checks that the version still links the digest, so a pin completes only
 for a digest the version keeps. A pin naming a served id honours revocations under it, and a
 pin naming a posted id passes both ids. An export's reference (`EXPORT_REFERENCE_KIND`) passes
-`require_link=False`, since its record names its file and a derived frame's file is linked to no
+`require_link=False`, since its record identifies its file and a derived frame's file is linked to no
 version. `remove_reference` soft-deletes a live row. `holds_reference` asks whether any row, live
 or removed, names a version.
 `list_live_reference_principals` is a read-only diagnostic query.
@@ -184,7 +184,7 @@ class LiveArtifactReferenceWriter:
                         )
                 # Revocation check and upsert share a statement snapshot, and the check covers
                 # the version and its base version. Removed rows reactivate. Live rows remain
-                # unchanged and return no row.
+                # unchanged and do not return any row.
                 row = tx.fetch_one(
                     "INSERT INTO datasets.artifact_reference "
                     "(principal, artifact_digest, subject_id, content_version, reference_kind, "
@@ -207,7 +207,7 @@ class LiveArtifactReferenceWriter:
                     ),
                 )
                 if row is None:
-                    # The version's own revocation wins over its base version's, and one under
+                    # The version's revocation wins over its base version's, and one under
                     # `subject_id` over one under another id.
                     revoked = tx.fetch_one(
                         f"SELECT reason {revocations_sql} "

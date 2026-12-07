@@ -120,7 +120,7 @@ jobs:
       merge: ${{ steps.merge.outputs.sha }}
       shards: ${{ steps.shards.outputs.shards }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           # The merge commit and its parents: HEAD^1 is the base. A
           # pull_request run checks out the event's merge commit; a dispatched
@@ -206,7 +206,10 @@ jobs:
     # (POST /api/datasets/{id}/members), which the Datasets surface serves.
     services:
       postgres:
-        image: postgres:18
+        # The multi-arch index digest of postgres:18. Dependabot updates
+        # `uses:` lines only, so refresh this by hand from
+        # `docker buildx imagetools inspect postgres:18`.
+        image: postgres:18@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
         env:
           POSTGRES_USER: dataset_store_migrator
           POSTGRES_PASSWORD: ci-throwaway
@@ -216,7 +219,7 @@ jobs:
           --health-cmd="pg_isready -U dataset_store_migrator"
           --health-interval=5s --health-timeout=5s --health-retries=10
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           # The merge commit the changes job checked, and its parents: HEAD^1
           # is the base.
@@ -235,8 +238,9 @@ jobs:
           echo "sha=$(git rev-parse HEAD^1)" >> "$GITHUB_OUTPUT"
 
       - name: Install uv
-        uses: astral-sh/setup-uv@v9.0.0
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
+          version: "0.13.13"
           enable-cache: true
           cache-dependency-glob: uv.lock
 
@@ -255,7 +259,7 @@ jobs:
       # holds roles/iam.serviceAccountOpenIdTokenCreator on itself, and
       # refreshes it before it expires.
       - name: Authenticate to Google Cloud as the eval reader
-        uses: google-github-actions/auth@v3
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
         with:
           workload_identity_provider: ${{ secrets.EVAL_WIF_PROVIDER }}
           service_account: ${{ secrets.EVAL_WIF_SA }}
@@ -277,13 +281,13 @@ jobs:
           done
 
       - name: Restore the head resolvekit cache
-        uses: actions/cache@v6
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/resolvekit-head
           key: ${{ steps.keys.outputs.head }}
 
       - name: Restore the base resolvekit cache
-        uses: actions/cache@v6
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/resolvekit-base
           key: ${{ steps.keys.outputs.base }}
@@ -469,7 +473,7 @@ jobs:
       # Re-running a failed shard uploads the same name again in the same run.
       - name: Upload the report and responses
         if: always()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: eval-gate-${{ matrix.shard.index }}
           path: ${{ runner.temp }}/eval-gate/
@@ -494,14 +498,15 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ needs.changes.outputs.merge }}
           persist-credentials: false
 
       - name: Install uv
-        uses: astral-sh/setup-uv@v9.0.0
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
+          version: "0.13.13"
           enable-cache: true
           cache-dependency-glob: uv.lock
 
@@ -512,7 +517,7 @@ jobs:
       # No artifact at all must still render, so a failed download continues.
       - name: Download every shard's artifact
         continue-on-error: true
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: eval-gate-[0-9]*
           path: ${{ runner.temp }}/shards
@@ -539,7 +544,7 @@ jobs:
 
       # A re-run attempt may find this run's earlier `eval-comment`.
       - name: Upload the comment
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: eval-comment
           path: ${{ runner.temp }}/eval-comment/comment.md
@@ -584,7 +589,7 @@ jobs:
 
       - name: Download every shard's artifact
         if: steps.jobs.outputs.eval == 'true'
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: eval-gate-[0-9]*
           path: ${{ runner.temp }}/shards
@@ -668,7 +673,7 @@ jobs:
       - name: Download the comment
         if: steps.guard.outputs.current == 'true'
         continue-on-error: true
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: eval-comment
           path: ${{ runner.temp }}/eval-comment

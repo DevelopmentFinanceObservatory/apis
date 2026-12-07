@@ -18,7 +18,7 @@ import httpx
 import pyarrow.parquet as pq
 import pytest
 from dfo_frame_grammar import Frame
-from pydantic.experimental.missing_sentinel import MISSING
+from pydantic import MISSING
 
 import datasets_api.current as current_module
 import datasets_api.serve as serve_module

@@ -82,7 +82,7 @@ def with_slot(
 def _basis_slots(
     slots: Sequence[IdentitySlotDocument], basis: BasisMeasure
 ) -> list[IdentitySlotDocument]:
-    """`slots` holding `basis`'s flow type in place of any other the slots bind, and its ODA
+    """`slots` with `basis`'s flow type in place of any other the slots bind, and its ODA
     flows in place of an ODA flow binding: CRS flow 10, alone or beside the other flows a
     basis reads it as."""
     flow_type, flow_value = basis.flow_type

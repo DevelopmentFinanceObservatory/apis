@@ -50,8 +50,8 @@ def citation_line(
     organisations that first published the data and the year of `retrieved`, then the DFO as
     the route.
 
-    A version whose figures the DFO passes through unchanged reads "OECD Creditor Reporting
-    System (2026), via the Development Finance Observatory". A version whose figures the DFO
+    A version whose numbers the DFO passes through unchanged reads "OECD Creditor Reporting
+    System (2026), via the Development Finance Observatory". A version whose numbers the DFO
     changed (`processed`), such as a computed version naming the sources its inputs credit,
     reads "OECD Creditor Reporting System and World Development Indicators (2026), processed
     by the Development Finance Observatory". With no sources the line reads "Development Finance Observatory
@@ -66,7 +66,7 @@ def citation_line(
 
 
 def figures_processed(*, version_id: str, steps: Sequence[Step]) -> bool:
-    """True when the DFO changed the figures of a result drawn from version `version_id`: an
+    """True when the DFO changed the numbers of a result drawn from version `version_id`: an
     `ops_` version, which the DFO computed, or a result with a step in `FIGURE_CHANGING_OPS`,
     such as a conversion, a sum of a family's variables or a card's change. `steps` are the
     steps known to have made the result, the version's and then a card's, so steps that are
@@ -94,9 +94,9 @@ def cite(
     which has none, the name its steps derive (`title`, when `composed`); else `title` with a
     gap. Then the citation line, naming `sources` where given and else the version's, routed
     through the DFO as the steps known to have made the cited result decide
-    (`figures_processed`): the version's, then a card's own `steps`. A computed version's line
+    (`figures_processed`): the version's, then a card's `steps`. A computed version's line
     names `sources`, the sources its inputs credit, and its inputs where none are given. Then
-    the version's identity and retrieval date; the link to its data; and a computed version's
+    the version's identity and retrieval date; the link to its data, and a computed version's
     inputs."""
     prepared = record.evidence.prepared
     cited = record.evidence.title

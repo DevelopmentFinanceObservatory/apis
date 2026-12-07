@@ -22,19 +22,17 @@ def project_spec_dcids(spec: Spec) -> set[str]:
     """Return the Spec's five shape anchors, its bound constraint slots' dcids, and
     its selected provenance.
 
-    A slot contributes when it sits on the ``what`` or ``how`` axis, its key
-    names a constraint property, and its binding is a value or a set. It adds
-    the property, plus each bound value whose ``value_kind`` is ``enum_value``.
+    For a value or set binding on `what` or `how`, add the slot's constraint
+    property and its bound `enum_value` dcids if the slot has a constraint property.
     Slots on ``where``, ``when``, and ``source`` add nothing, even when a
     constraint property backs them, and neither does an unbound slot.
-    The provenance facet adds its ``ref``, the one provenance every served
-    series reads, or a composite's component tables in its place
+    The provenance facet adds its ``ref``, the shared provenance across all served groups, or a composite's component tables in its place
     (``code_index.composites.provenance_datasets``), which match skills attached
     on ``skillAppliesToProvenance``.
-    A provenance facet selected per series, and every other facet axis, add
-    nothing. ``expansion.added``, entities, and the resolved StatVars add
+    A provenance facet selected per observation group, and every other facet axis, add
+    nothing. ``expansion.added``, entities, and the resolved statistical variables add
     nothing either. Every Spec ``with_skills`` reaches is projected this way,
-    candidates and no_data specs included, so each carries its selected
+    candidates and no_data specs included, so each includes its selected
     provenance too. A spec bound to a code therefore reaches skills attached at
     or above that code through the index's downward reach, and none attached
     only beneath it. Equivalent readings are projected separately by calling
@@ -74,5 +72,5 @@ def project_spec_dcids(spec: Spec) -> set[str]:
 
 
 def match_spec_skills(spec: Spec, *, index: SkillsIndex) -> list[str]:
-    """Return skill ids matching the Spec's own projected dcids, in index order."""
+    """Return skill ids matching the Spec's projected dcids, in index order."""
     return match_dcids(project_spec_dcids(spec), index=index)

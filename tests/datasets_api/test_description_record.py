@@ -19,7 +19,7 @@ from typing import Any
 
 import pytest
 from dfo_frame_grammar import Frame
-from pydantic.experimental.missing_sentinel import MISSING
+from pydantic import MISSING
 
 import datasets_api.description_record as description_record
 from code_index.shared import get_index, get_measure_index

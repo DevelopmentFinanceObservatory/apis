@@ -46,7 +46,7 @@ async def _stream_combined_regions(
     """Combine regions and stream trailing enrichment.
 
     `timed_out` and the regions' health (`any_degraded`) are the request's cache health.
-    `scope` records it, and the `DoneEvent` carries `degraded_leg` to the buffered route's
+    `scope` records it, and the `DoneEvent` includes `degraded_leg` to the buffered route's
     header. `is_storable` decides cache eligibility from this report and the response. A
     same-shape merge reads its preview through `preview_reads`, the request's clients, and a
     buffered merge's read that leaves its region degraded (`RegionResult.degraded`) marks the

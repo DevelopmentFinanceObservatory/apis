@@ -157,7 +157,7 @@ class Departure(StrictModel):
 
 def departures_in_precedence_order(departures: list[Departure]) -> list[Departure]:
     """Returns `departures` unchanged when they follow `DepartureCode` precedence order, and
-    raises `ValueError` otherwise. A model holding a departure list validates it with this."""
+    raises `ValueError` otherwise. A model receiving a departure list validates it with this."""
     ranks = [DEPARTURE_ORDER.index(departure.code) for departure in departures]
     if ranks != sorted(ranks):
         raise ValueError("departures must follow DepartureCode precedence order")

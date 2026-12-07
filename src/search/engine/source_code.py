@@ -1,30 +1,29 @@
-"""Resolve a part's publisher series code (`ParsedPart.source_code`) to the StatVars it names.
+"""Resolve a part's publisher code (`ParsedPart.source_code`) to its statistical variables.
 
-The release's code index records each series code the StatVars it lists carry on their
-`sourceIndicatorCode` arcs, with the StatVars that carry it under each dataset holding it
-(`CodeIndex.source_code_members`, which reads two members of one declared dataset as one
-holder under the dataset's id). A code's members replace recall's embedding resolve
-(`interpret.recall`), and shape derivation, the twin election and bind run on them as on a
+The release's code index groups variables by their `sourceIndicatorCode` arcs and their
+dataset (`CodeIndex.source_code_members`). It treats codes from members of one declared
+dataset as filed by that dataset. The code's members replace embedding recall
+(`interpret.recall`). Shape derivation, the twin election and bind then use them as a
 recalled pool. "debt service" under DT.TDS.DEGG.CD elects the by-creditor variable when the
 part opens the creditor role and the aggregate when it does not.
 
 A code compiles at the door, before any read, against the provenances the part's sources
 allow (`compile_part_code`). It refuses `source_code_not_held` when no allowed provenance
-holds it, `source_code_ambiguous` when two allowed provenances hold it and the part names no
-source, and `source_code_shares_variable` when its source gives one of its StatVars another
-code too, so the StatVar cannot stand for the code alone (IDS gives one net-flow StatVar both
+contains it, `source_code_ambiguous` when two allowed provenances contain it and the part names no
+source, and `source_code_shares_variable` when its source gives one of its statistical variables another
+code too, so the `StatVar` cannot stand for the code alone (IDS gives one net-flow `StatVar` both
 DT.NFL.IMFC.CD and DT.NFL.MIDA.CD). A code that pins a unit (`CodeIndex.source_code_unit`)
-stands alone when every code sharing its StatVars pins another (`stands_alone`). WEO's NGDPD
-names GDP in US dollars and NGDP the same StatVar in each place's national currency. Such a
+stands alone when every code sharing its statistical variables pins another (`stands_alone`). WEO's NGDPD
+names GDP in US dollars and NGDP the same `StatVar` in each place's national currency. Such a
 part binds the unit facet to its code's pin (`SeriesCodeMembers.unit`, `pin_binding`), and a
 unit the part states that names another currency refuses `source_code_not_held` with cause
-`unit`. A compiled code whose StatVars cannot answer the part refuses `source_code_not_held`
+`unit`. A compiled code whose statistical variables cannot answer the part refuses `source_code_not_held`
 later, from the part's pipeline (`ResolveState.no_data`). Each `source_code_not_held` names
 its cause (`NotHeldCause`).
 
 On the raw-text door the extraction names no code, and `scan_source_codes` finds one in the
-query's own words: a code the index holds, or a token written as a dotted series code
-(`_SERIES_CODE`) the index does not hold, which refuses `source_code_not_held` with cause
+query's words: a code in the index or a dotted publisher-code token (`_SERIES_CODE`)
+absent from the index. The latter refuses `source_code_not_held` with cause
 `unknown`, naming the code.
 """
 
@@ -61,14 +60,14 @@ StatVars cannot answer the part as asked (`unanswerable`); or the part states a 
 than the one the code names (`unit`)."""
 
 # A token runs between whitespace, brackets, quotes and the separators prose puts between
-# words. `.`, `_` and `-` stay inside it, as series codes write them.
+# words. `.`, `_` and `-` stay inside it because publisher codes can include them.
 _TOKEN = re.compile("[^\\s()\\[\\]{}<>\"'\u2018\u2019\u201c\u201d,;:!?]+")
 # The characters that make a token read as a code whatever its case.
 _CODE_MARKS = re.compile(r"[._\d]")
-# A dotted series code as the World Bank writes one, held (DT.TDS.DEGG.CD) or not
+# A dotted World Bank code, indexed (DT.TDS.DEGG.CD) or absent
 # (NY.GDP.MKTP.KD): a two-letter topic, then two or more segments of two to five capitals or
-# digits. It catches dotted codes the index does not hold. A held code, dotted or not (WEO's
-# NGDPD), is found by lookup. No query of the eval corpus or the sentence panel holds a token
+# digits. The pattern catches unknown dotted codes. A stored code, dotted or not (WEO's
+# NGDPD), is found by lookup. No query of the eval corpus or the sentence panel has a token
 # of this shape that is not a code; OECD agency ids (OECD.DCD.FSD), web hosts (www.oecd.org)
 # and numbered targets (3.3.1) fall outside it.
 _SERIES_CODE = re.compile(r"[A-Z]{2}(?:\.[A-Z0-9]{2,5}){2,}")
@@ -76,9 +75,9 @@ _SERIES_CODE = re.compile(r"[A-Z]{2}(?:\.[A-Z0-9]{2,5}){2,}")
 
 @dataclass(frozen=True, slots=True)
 class SeriesCodeMembers:
-    """The StatVars `dcids`, sorted, that the dataset `provenance` (`CodeIndex.dataset_of`
-    of each provenance holding it) gives the series code `code`, upper-cased, and the unit
-    the code names there (`CodeIndex.source_code_unit`), `None` for a code that pins none."""
+    """Variables `dcids`, sorted, for upper-case `code` in dataset `provenance`.
+    `CodeIndex.dataset_of` maps each provenance that files the code to its dataset.
+    `unit` is the code's pinned unit (`CodeIndex.source_code_unit`), if any."""
 
     code: str
     provenance: str
@@ -88,15 +87,15 @@ class SeriesCodeMembers:
 
 @dataclass(frozen=True, slots=True)
 class SourceCodeRefusal:
-    """A part whose series code `code` resolves to no StatVar it can answer from, so it
+    """A part whose publisher code `code` resolves to no `StatVar` it can answer from, so it
     answers no_data with `reason`.
 
-    `cause` says why a `source_code_not_held` refusal holds, and is `None` for the others.
-    `sources` are the datasets the refusal names (`CodeIndex.dataset_of`, a plain table being
-    its own): for `source_code_not_held`, every one whose codes the index holds when the
-    cause is `unknown` and the ones holding the code otherwise; for `source_code_ambiguous`,
-    the part's allowed ones holding the code.
-    `shared_codes` are the other codes the code's source gives its StatVars, for
+    `cause` explains `source_code_not_held` and is `None` for other reasons. `sources`
+    names datasets via `CodeIndex.dataset_of`, with a plain table naming itself. An
+    `unknown` code lists every dataset with codes in the index. Other `source_code_not_held`
+    causes list the datasets that file the code. `source_code_ambiguous` lists the
+    allowed datasets that file it.
+    `shared_codes` are the other codes the code's source gives its statistical variables, for
     `source_code_shares_variable`. `unit` is the unit the code names, for the cause
     `unit`."""
 
@@ -133,10 +132,10 @@ def not_held(code: str, *, cause: NotHeldCause, index: CodeIndex) -> SourceCodeR
 
 
 def compile_part_code(code: str, *, scope: SourceScope | None, index: CodeIndex) -> PartCode:
-    """The StatVars the series code `code` names under the one dataset holding it that
+    """The statistical variables the publisher code `code` names under the one dataset with it that
     `scope` allows (every dataset when `scope` is `None`), or the refusal the module
     docstring describes. The holders are datasets (`CodeIndex.source_code_members`), so two
-    members of one declared dataset holding the code are one holder."""
+    members of one declared dataset with the code are one holder."""
     holding = {
         dataset: dcids
         for dataset, dcids in index.source_code_members(code).items()
@@ -201,11 +200,11 @@ def stands_alone(
     unit_binding: IdentityFacetBinding | None,
     index: CodeIndex,
 ) -> bool:
-    """Whether an answer whose identity binds its unit as `unit_binding` is the series
-    `provenance` files under `code` and no other (`CodeIndex.code_stands_alone`): for a code
+    """Whether `unit_binding` distinguishes the reading that `provenance` files under
+    `code` (`CodeIndex.code_stands_alone`). For a code
     pinning a unit, only when the binding serves that pin, unconverted, and every sibling
     code pins another unit; for an unpinned code, only when no other code of its source
-    shares a StatVar with it."""
+    shares a `StatVar` with it."""
     return index.code_stands_alone(provenance, code, bound_pin(unit_binding))
 
 
@@ -218,20 +217,18 @@ def stands_for_code(
     read: str | None,
     index: CodeIndex,
 ) -> bool:
-    """Whether a part naming the series code `code` and `provenance` as its source accepts
-    as its answer the Spec of `identity`, which serves the StatVars `served` from the
-    provenance `read`, so the Spec is the series `provenance` files under `code` and no
-    other. Both read as their datasets (`CodeIndex.dataset_of`), so a Spec reading a
-    declared dataset stands for a code its members hold.
+    """Whether the Spec of `identity` answers a part naming `code` from `provenance`.
+    The Spec serves `served` from `read`. Compare `read` and `provenance` by dataset
+    (`CodeIndex.dataset_of`), so a declared dataset can answer a code a member files.
 
     The Spec reads `provenance`'s dataset alone, where a part naming it reads only it. The
     code stands alone in the unit the Spec's identity binds (`stands_alone`), as
     `compile_part_code` requires of its pin. Each of
-    `served` is one of the code's, as recall from the code's StatVars leaves them. The
-    StatVars a Datasets mint of `identity` serves are known and all the code's
+    `served` is one of the code's, as recall from the code's statistical variables leaves them. The
+    statistical variables a Datasets mint of `identity` serves are known and all the code's
     (`bound_values.elects_within`), as the part's pipeline requires
     (`region.pipeline._within_source_code`). The election runs last, and for one code of a
-    Spec at most, since two unshared codes hold no StatVar in common."""
+    Spec at most, since two unshared codes have no `StatVar` in common."""
     dataset = index.dataset_of(provenance)
     members = index.source_code_members(code).get(dataset, ())
     return (
@@ -256,7 +253,7 @@ def without_code_words(variable: str, code: str) -> str:
 
 
 def names_only_code(variable: str, code: str) -> bool:
-    """Whether `variable` holds no word but those writing `code`, or none at all."""
+    """Whether `variable` has no word but those writing `code`, or none at all."""
     return not _less_code_words(variable, code)
 
 
@@ -266,19 +263,19 @@ def _bare(token: str) -> str:
 
 
 def _reads_as_code(token: str, held: str) -> bool:
-    """Whether `token` writes the held code `held`: in any case when it holds `.`, `_` or a
+    """Whether `token` writes the stored code `held`: in any case when it has `.`, `_` or a
     digit, else only in capitals, so "lp" and "Lp" in running text name no code LP."""
     return token == held or (token.upper() == held and _CODE_MARKS.search(token) is not None)
 
 
 def scan_source_codes(query: str, *, measures: Sequence[str], index: CodeIndex) -> list[str | None]:
-    """The series code `query` writes for each of `measures`, parallel to them, `None` for a
+    """The publisher code `query` writes for each of `measures`, parallel to them, `None` for a
     measure it writes none for.
 
-    A token of the query names a code when it writes a code `index` holds (`_reads_as_code`),
-    or when it has the shape of a series code (`_SERIES_CODE`, in any case) the index does not
-    hold, so that `compile_part_code` refuses it. The code qualifies the measure whose words
-    hold the token, else the only measure, else no measure. A measure keeps the first code the
+    A query token identifies an indexed code when `_reads_as_code` matches it. Also
+    recognise the shape of a dotted code (`_SERIES_CODE`, in any case) so `compile_part_code`
+    can refuse an unknown one. The code qualifies the measure whose words
+    have the token, else the only measure, else no measure. A measure keeps the first code the
     query writes for it."""
     codes: list[str | None] = [None] * len(measures)
     measure_tokens = [{_bare(t).upper() for t in _TOKEN.findall(m)} for m in measures]

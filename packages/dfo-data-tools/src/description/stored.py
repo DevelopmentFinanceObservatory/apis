@@ -45,7 +45,7 @@ def clipped(text: str, *, limit: int = TEXT_MAX_LENGTH) -> str:
 
 
 def strip_nul(value: object) -> object:
-    """Returns a string without its U+0000 characters; anything else unchanged."""
+    """Returns a string without its U+0000 characters. Anything else unchanged."""
     return value.replace("\x00", "") if isinstance(value, str) else value
 
 

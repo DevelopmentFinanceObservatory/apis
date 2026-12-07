@@ -118,7 +118,7 @@ class ConvertedUnitModel(BaseModel):
 
     @model_validator(mode="after")
     def _prices_govern_base_year_and_basis(self) -> Self:
-        """Holds the frame grammar's `validate_unit_request` rules: `base_year` is present
+        """Has the frame grammar's `validate_unit_request` rules: `base_year` is present
         exactly when prices are constant, and `deflation_basis` only when they are."""
         constant = self.prices == "constant"
         if constant and self.base_year is None:

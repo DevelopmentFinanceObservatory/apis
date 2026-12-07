@@ -87,7 +87,7 @@ def _confirm_axes_against_family(
 
 def _reads_slot_taxonomy(shape: ShapeDraft) -> bool:
     """Whether grounding builds `shape`'s slot options from its slot taxonomy. A shape the
-    code index carries (`slot_taxonomy_index_sourced`) takes level-scoped index menus
+    code index includes (`slot_taxonomy_index_sourced`) takes level-scoped index menus
     instead, so nothing reads its taxonomy."""
     return not shape.slot_taxonomy_index_sourced
 
@@ -146,28 +146,28 @@ def _family_axis_sample(state: _PromoteState, axes: Sequence[str]) -> dict[str, 
 def _phase_build_shape(state: _PromoteState) -> RegionResult | None:
     """Rebuild the ShapeDraft from resolved members' arcs.
 
-    Fold constraints across resolved StatVars, limited to posted slot properties. Preserve
-    every posted key; axes outside resolved declarations stay unbound. Build the shape with
+    Fold constraints across resolved statistical variables, limited to posted slot properties. Preserve
+    every posted key. Axes outside resolved declarations stay unbound. Build the shape with
     observed-union taxonomy. For a shape whose slot taxonomy grounding reads, one the code
-    index does not carry (`_reads_slot_taxonomy`), those axes receive the values a family
+    index does not include (`_reads_slot_taxonomy`), those axes receive the values a family
     sample confirms (`_family_axis_sample`). The sample is skipped when `measuredProperty` is
     absent. Role sets the election cannot order return `no_data(role_signature_incompatible)`.
-    The shape holds the family the mint resolves (`elected_role_class_shape`), whose arcs join `resolved_arcs`. A family
+    The shape has the family the mint resolves (`elected_role_class_shape`), whose arcs join `resolved_arcs`. A family
     the mint's walk does not settle stays as elected, under a warning."""
     t0 = now_ms()
     try:
         # This phase's warnings join those earlier phases raised, and a no_data return
-        # carries them all.
+        # includes them all.
         warnings = state.warnings
 
-        # Use the first resolved member as representative; build shape facts from the full
+        # Use the first resolved member as representative. Build shape facts from the full
         # resolved set. This draft is needed before place expansion to identify role shapes.
         state.rep_sv = state.resolved_stat_var_dcids[0]
 
-        # Union constraints across resolved members; a representative may omit an axis the
+        # Union constraints across resolved members. A representative may omit an axis the
         # shape declares. Preserve first-seen order.
         #
-        # Declared keys come from the posted identity; other member constraints remain open
+        # Declared keys come from the posted identity. Other member constraints remain open
         # axes.
         identity_slots = state.inp.identity.slots
         posted_slot_props = {identity_slot.property for identity_slot in identity_slots}
@@ -180,7 +180,7 @@ def _phase_build_shape(state: _PromoteState) -> RegionResult | None:
                 prop_observed_values.setdefault(prop, []).append(val)
 
         # Keep every posted slot in the shape and its identity hash. Confirm axes absent
-        # from resolved members against the family; their samples feed slot taxonomy separately
+        # from resolved members against the family. Their samples feed slot taxonomy separately
         # because `sv_arc_facts` stays scoped to resolved members.
         declared_props = declared_props_from_arcs(
             sv_dcids=state.resolved_stat_var_dcids, arcs_by_sv=state.resolved_arcs
@@ -199,7 +199,7 @@ def _phase_build_shape(state: _PromoteState) -> RegionResult | None:
 
         constraint_props = list(prop_observed_values.keys())
 
-        # The family the catalogue's tables hold, keyed as derive keys the representative's
+        # The family the catalogue's tables contain, keyed as derive keys the representative's
         # group, names a shape the index does not decide (`walked_family_label`).
         held = None
         if state.index_family is None:
@@ -210,7 +210,7 @@ def _phase_build_shape(state: _PromoteState) -> RegionResult | None:
 
         # Read slot-property labels from the graph, with the population type's when the
         # index family labels the shape, and with the population type's and the shared
-        # values' when a held family without a total may read as them.
+        # values' when a family without a total may read as them.
         label_dcids = constraint_props.copy()
         if state.index_family is not None:
             label_dcids.append(state.ft.pop_type_dcid)
@@ -250,8 +250,8 @@ def _phase_build_shape(state: _PromoteState) -> RegionResult | None:
 
         # Label a shape as derive does: an index shape by its family's rows, any other by
         # its family (`walked_family_label`), the representative's name first among the
-        # resolved members', with the standard label as fallback. The shape id carries
-        # identity; `_shape_with_taxonomy` supplies slot options.
+        # resolved members', with the standard label as fallback. The shape id includes
+        # identity. `_shape_with_taxonomy` supplies slot options.
         pop_type = state.ft.pop_type_dcid
         if state.index_family is not None:
             shape_label = index_shape_label(
@@ -295,14 +295,14 @@ def _phase_build_shape(state: _PromoteState) -> RegionResult | None:
             )
         )
 
-        # Grounding reads slot taxonomy only for a shape the code index does not carry, so
+        # Grounding reads slot taxonomy only for a shape the code index does not include, so
         # only such a shape pays for the family sample of its unconfirmed axes.
         axis_taxonomy_additions: dict[str, list[str]] = {}
         if unconfirmed_axes and state.ft.meas_prop_dcid and _reads_slot_taxonomy(state.shape_draft):
             axis_taxonomy_additions = _family_axis_sample(state, unconfirmed_axes)
 
         # The mint serves the antichain-minimal members of the family its walk resolves, so
-        # the shape holds that family.
+        # the shape has that family.
         try:
             served = elected_role_class_shape(
                 state.shape_draft,

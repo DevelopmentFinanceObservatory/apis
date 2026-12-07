@@ -1,7 +1,7 @@
-"""The pin door promotes an artifact to the pinned tier and records a reference
+"""The pin door promotes an artefact to the pinned tier and records a reference
 for its caller.
 
-Any caller may pin. A caller holding the `pin` grant (`datasets_api.principals`), the principal
+Any caller may pin. A caller with the `pin` grant (`datasets_api.principals`), the principal
 in `DATASETS_PIN_FIRST_PARTY_PRINCIPAL` sent in the `DATASETS_PRINCIPAL_HEADER` header (default
 `x-dfo-principal`), spends only the daily budget below. The website sends that value itself on
 its server-side pin call, and nothing in front of this service sets or removes the header. Its
@@ -13,57 +13,57 @@ pin runs, and its reference names it by its caller key (`ip:<digest>`, the vouch
 open caller also spends one unit of the open callers' budget (`DATASETS_PIN_OPEN_DAILY_MAX`,
 default 2,000 a UTC day), refusing the daily budget's 503 past it, so open callers
 cannot spend the budget the grant's holders draw on, and one unit of the caller's `pin`
-allowance (`DATASETS_PIN_DAILY_ALLOWANCE`, default 100 a UTC day), refusing 429
+limit (`DATASETS_PIN_DAILY_ALLOWANCE`, default 100 a UTC day), refusing 429
 `allowance_exhausted` once it is spent. The copy goes through `retention_admission.copy_to_pinned`,
 which a share's pins go through too, so they draw on the same budgets. It spends the daily
-budget, the open budget and the allowance together, so a refusal by one spends none of the
+budget, the open budget and the limit together, so a refusal by one spends none of the
 others. A unit on another copy's claim refuses `PinUnitHeld`, retryable 503 with `Retry-After` of
 the wait on the claim. A unit stays spent when the copy stands and the reference write then fails,
 and stays on the copy's claim when the copy fails with its outcome unknown, until the sweep reads
-the pinned object. A repeat pin of an artifact that already has a
+the pinned object. A repeat pin of an artefact that already has a
 pinned copy spends nothing, and a pin whose copy finds the pinned copy already made, by a
-concurrent pin of the same artifact or an earlier attempt, or finds the working bytes gone, gives
+concurrent pin of the same artefact or an earlier attempt, or finds the working bytes gone, gives
 its units back, so one copy spends one set of units.
 
 The door checks the spec, then the version, its revocation and its base version's, and the
 digest's link in one `read_servable_version` transaction, before copying. The path id resolves
 to the served ids the registry binds to it, and a version recorded under the posted id itself
-pins too (`doors.snapshot.read_under_served_id`); the references name the id the version is
+pins too (`doors.snapshot.read_under_served_id`). The references name the id the version is
 recorded under. A quarantined path id, or a quarantined served id bound to it, refuses
 `identity_quarantined`. The reference
 write checks revocation again in the same transaction, closing the race during
-the copy. Unknown specs and versions, revoked versions, unknown artifacts, and
-expired working-tier artifacts retain their distinct refusals. A named artifact whose working
+the copy. Unknown specs and versions, revoked versions, unknown artefacts, and
+expired working-tier artefacts retain their distinct refusals. A named artefact whose working
 bytes are gone at the copy refuses `ArtifactExpired` as well.
 
-The reference write also holds the version's link lock (`lock_version_links`)
-and refuses `ArtifactNotFound` when the version no longer links the digest. A
+The reference write also uses the version's link lock (`lock_version_links`)
+and refuses `ArtifactNotFound` when the version does not link the digest. A
 re-render may replace a link whose working copy expired while the copy ran,
 before the pinned location existed. The pin then refuses, because snapshot
 reads cannot list a pin the version does not link. A re-render that runs after a pin completes
 sees the pinned location and keeps the link.
 
-Pinning any artifact of a definition version also retains a frame that serves that version.
+Pinning any artefact of a definition version also retains a frame that serves that version.
 The door walks the version's serving frames (`recorded_rendering.serving_frames`) in the order a
-render tries them: a raw version's own frame; a derived version's (`base_content_version` set: a
-groupby collapse or a party-totals cut) own frame, then its base version's, or its base version's
-alone when the record cannot say what its own frame holds. For each it takes the frame retention
+render tries them: a raw version's frame. A derived version's (`base_content_version` set: a
+groupby collapse or a party-totals cut) derived frame, then its base version's, or its base version's
+alone when the record cannot say what its frame has. For each it takes the frame retention
 reads (`retention.retained_frame_location`: the servable frame, else the aged one, each its
 canonical frame or else its frame1 document), and stops at the first that ends up pinned. It
 promotes a working-tier frame to the pinned tier and records the same principal's reference to
 it, naming the version the frame is stored under, with the same revocation recheck, on every pin
-call, including a repeat pin of an artifact that is already pinned, so a retry or a re-pin heals
+call, including a repeat pin of an artefact that is already pinned, so a retry or a re-pin heals
 a version whose frame is still working-tier. A frame whose bytes are gone is skipped and the walk
 moves to the next serving frame. One pinned serving frame keeps the version fetchable in every
 format and reporting `retention.pinned`. A version none of whose serving frames survives pins the
-named artifact alone. A frame copy spends no budget.
+named artefact alone. A frame copy spends no budget.
 
 A daily budget bounds the pinned copies this door and the share routes create. Before it copies
-a named artifact, the door spends one unit of `DATASETS_PIN_DAILY_MAX` (default 2,500 a UTC day,
+a named artefact, the door spends one unit of `DATASETS_PIN_DAILY_MAX` (default 2,500 a UTC day,
 `datasets_api.allowance`), and refuses 503 `service_unavailable` once the day's budget is
 spent, with `retryable: true` and `Retry-After` naming the reset at the next UTC midnight. Each
 spend is one conditional upsert, so pins admitted together cannot pass the budget. A
-serving-frame copy spends none of it. A reference to an artifact that already has a
+serving-frame copy spends none of it. A reference to an artefact that already has a
 pinned copy skips the budget, so a repeat call that repairs a missing reference, or a second
 subject sharing the digest, always succeeds.
 
@@ -78,8 +78,9 @@ import functools
 import logging
 from collections.abc import Sequence
 from datetime import UTC, datetime
+from typing import Annotated
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Body, Request
 from fastapi.responses import JSONResponse
 
 from artifact_store import ArtifactNotFoundError, ArtifactStore, Tier
@@ -102,6 +103,7 @@ from datasets_api.codes_snapshot import (
 from datasets_api.config import DatasetsBuildSettings
 from datasets_api.deps import DepsCell
 from datasets_api.doors.snapshot import read_under_served_id
+from datasets_api.openapi_examples import PIN_BODY, ContentVersionPath, SpecIdPath
 from datasets_api.pin_models import PinnedCoordinates, PinRequest, PinResponse
 from datasets_api.principals import (
     Grant,
@@ -165,23 +167,23 @@ def pin_artifact(
     now: Clock,
     caller: Caller | None = None,
 ) -> datetime:
-    """Pin an artifact and the first serving frame of the version that ends up pinned, and return
-    the named artifact's reference `created_at` as `pinned_at`.
+    """Pin an artefact and the first serving frame of the version that ends up pinned, and return
+    the named artefact's reference `created_at` as `pinned_at`.
 
     A new pinned copy first spends one unit of the day's pin budget in `allowances`, and for an
     open caller (`caller` set) one unit of the open callers' budget and one of `caller`'s `pin`
-    allowance, all together before any copy. A spent budget refuses `PinBudgetExhausted` or
-    `OpenPinBudgetExhausted`, a spent allowance `AllowanceExhausted`, and a refusal spends none
-    of the others. A unit on another copy's claim refuses `PinUnitHeld`. An artifact that
+    limit, all together before any copy. A spent budget refuses `PinBudgetExhausted` or
+    `OpenPinBudgetExhausted`, a spent limit `AllowanceExhausted`, and a refusal spends none
+    of the others. A unit on another copy's claim refuses `PinUnitHeld`. An artefact that
     already has a pinned copy spends nothing, and a copy that finds the pinned bytes already
     stored, or the working bytes gone, gives the units back. Any other copy failure settles by
     the pinned object (`retention_admission.copy_to_pinned`).
 
-    The refusals concern the named artifact alone. A serving frame is retained after the named
-    artifact's reference is recorded. The serving frames are walked in order, each the frame the
+    The refusals concern the named artefact alone. A serving frame is retained after the named
+    artefact's reference is recorded. The serving frames are walked in order, each the frame the
     version's retention reads at the call's read time (`retention.retained_frame_location`),
     servable or aged, and the walk stops at the first that is pinned already, is the named
-    artifact, or is copied now. A missing frame, or one whose bytes are gone, moves the walk on
+    artefact, or is copied now. A missing frame, or one whose bytes are gone, moves the walk on
     and leaves the response unchanged, and a frame whose bytes are gone logs a warning. The
     transactional revocation and link rechecks propagate unlogged. Other reference-write failures are logged and
     re-raised. Pinned copies persist, so a retry attempts only the reference writes.
@@ -335,11 +337,11 @@ def build_pin_door(
 ) -> DoorContribution:
     """Build the pin door over the surface's dependency cell.
 
-    The route admits every caller. The principal header, read before the body, says whether
-    the caller holds the `pin` grant (`datasets_api.principals`), held by `allowed_principals`,
-    which defaults to `settings.pin_first_party_principal`. The header defaults to
-    `settings.principal_header`. Any other caller is resolved (`resolve_caller`) and pins under
-    its allowance and the open callers' ceiling.
+    The route admits every caller and reads the principal header before the body. A caller
+    whose header value is in `allowed_principals` receives the `pin` grant
+    (`datasets_api.principals`). The default set comes from `settings.pin_first_party_principal`
+    and the default header from `settings.principal_header`. Resolve other callers
+    (`resolve_caller`) and apply their limit and the open callers' ceiling.
     """
     principals = Principals.resolve(
         settings=settings, principal_header=principal_header, pin=allowed_principals
@@ -363,13 +365,16 @@ def build_pin_door(
         ),
     )
     async def post_pin(
-        id: str, content_version: str, body: PinRequest, request: Request
+        id: SpecIdPath,
+        content_version: ContentVersionPath,
+        body: Annotated[PinRequest, Body(openapi_examples=PIN_BODY)],
+        request: Request,
     ) -> JSONResponse:
         current = deps.get()
         granted: Principal = request.state.principal
         caller: Caller | None = None
         if Grant.pin in granted.grants:
-            # A grant is held only by a presented value, so the label is set.
+            # A grant applies only to a presented value, so the label is set.
             assert granted.label is not None
             principal = granted.label
         else:

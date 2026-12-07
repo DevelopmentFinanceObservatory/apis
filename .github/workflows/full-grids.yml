@@ -48,7 +48,9 @@ jobs:
       contents: read
       issues: write
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       # The vector suite comes from the exact commit pyproject.toml pins, as in
       # ci.yml.
@@ -67,15 +69,17 @@ jobs:
           echo "rev=$rev" >> "$GITHUB_OUTPUT"
 
       - name: Check out the identity vector suite
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
           repository: DevelopmentFinanceObservatory/spec-kit
           ref: ${{ steps.spec-kit-rev.outputs.rev }}
           path: .spec-kit
 
       - name: Install uv
-        uses: astral-sh/setup-uv@v9.0.0
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
+          version: "0.13.13"
           enable-cache: true
           cache-dependency-glob: uv.lock
 

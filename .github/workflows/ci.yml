@@ -90,7 +90,7 @@ jobs:
       tree: ${{ steps.lookup.outputs.tree }}
       passed: ${{ steps.lookup.outputs.passed }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
@@ -115,7 +115,7 @@ jobs:
       # reads dev's entries because dev is the default branch.
       - name: Restore recorded test durations
         if: ${{ !cancelled() && steps.lookup.outputs.passed != 'true' }}
-        uses: actions/cache/restore@v6
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .test_durations
           key: test-durations-${{ github.sha }}
@@ -130,7 +130,7 @@ jobs:
       # missing artifact and "Re-run all jobs" uploads a fresh one.
       - name: Hand the durations to the shards
         if: ${{ !cancelled() && steps.lookup.outputs.passed != 'true' }}
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: shard-split-durations
           path: .test_durations
@@ -150,12 +150,16 @@ jobs:
       github.event.pull_request.draft != true &&
       (github.event_name != 'pull_request' || github.event.pull_request.state == 'open')
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Install uv
-        uses: astral-sh/setup-uv@v9.0.0
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
+          version: "0.13.13"
           enable-cache: true
           cache-dependency-glob: uv.lock
 
@@ -175,9 +179,12 @@ jobs:
   # across machines instead of adding cores to one keeps every shard inside a
   # fresh runner, so one shard's xdist workers never compete with another
   # shard's for memory. `ubuntu-latest` in a public repository is a 4 vCPU /
-  # 16 GB runner, which gives `-n auto` four workers. Five shards because three
-  # ran 14, 13 and 10 minutes on a dev push, and timing-sensitive tests fail on
-  # a shard that long. `fail-fast: false` because a failing shard should not
+  # 16 GB runner, which gives `-n auto` four workers. Eight shards because five
+  # ran a median of 11 minutes and up to 16, the slowest shard sets the run's
+  # wall time, and timing-sensitive tests fail on a shard that long. The `test`
+  # job's durations merge counts one file per shard, so its literal 8 changes
+  # with this matrix (tests/ci/test_ci_workflow.py checks the two agree).
+  # `fail-fast: false` because a failing shard should not
   # cancel the others: one run reporting every failure costs less than two runs
   # each reporting one.
   test-shard:
@@ -188,12 +195,15 @@ jobs:
       github.event.pull_request.draft != true &&
       (github.event_name != 'pull_request' || github.event.pull_request.state == 'open')
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
-        group: [1, 2, 3, 4, 5]
+        group: [1, 2, 3, 4, 5, 6, 7, 8]
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       # The vector suite must come from the exact commit pyproject.toml pins,
       # never a separately-tracked ref, or the vectors and the kit code they
@@ -215,15 +225,17 @@ jobs:
       # The identity vector suite is the normative conformance target and lives
       # in the public spec-kit repository.
       - name: Check out the identity vector suite
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
           repository: DevelopmentFinanceObservatory/spec-kit
           ref: ${{ steps.spec-kit-rev.outputs.rev }}
           path: .spec-kit
 
       - name: Install uv
-        uses: astral-sh/setup-uv@v9.0.0
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
+          version: "0.13.13"
           enable-cache: true
           cache-dependency-glob: uv.lock
 
@@ -234,7 +246,7 @@ jobs:
       # `passed-tree` read them for this run. A file with no recorded test
       # goes to a shard by a checksum of its path.
       - name: Download the durations this run splits by
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: shard-split-durations
 
@@ -252,7 +264,7 @@ jobs:
         # in the restored durations goes by a checksum of its path, so files
         # added since the last dev push shift the balance only slightly.
         # `--clean-durations` rewrites the file with the timings of this
-        # shard's tests alone, so the `test` job's union of the five files
+        # shard's tests alone, so the `test` job's union of the eight files
         # holds every current test and none that was deleted. `tests` is named
         # because testpaths also lists the engine package's tests, which the
         # `--shard` hook in tests/conftest.py does not split.
@@ -267,7 +279,7 @@ jobs:
 
       - name: Upload this shard's durations
         if: github.event_name == 'push' && github.ref == 'refs/heads/dev'
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: test-durations-${{ matrix.group }}
           path: .test_durations
@@ -291,6 +303,7 @@ jobs:
       (github.event_name != 'pull_request' || github.event.pull_request.state == 'open')
     needs: [passed-tree, test-shard]
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - name: Require every shard to have passed, in this run or on record
         env:
@@ -309,10 +322,11 @@ jobs:
 
       # A push to dev whose shards ran saves their timings for the next runs
       # to split by; a push that passed on a record has none to save. The
-      # count of 5 matches the matrix above.
+      # count of 8 is test-shard's matrix length, written out because this job
+      # cannot read another job's matrix.
       - name: Download the shards' durations
         if: github.event_name == 'push' && github.ref == 'refs/heads/dev' && needs.test-shard.result == 'success'
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: test-durations-*
 
@@ -322,7 +336,7 @@ jobs:
           python3 - <<'PY'
           import json, pathlib, sys
           files = sorted(pathlib.Path().glob("test-durations-*/.test_durations"))
-          if len(files) != 5:
+          if len(files) != 8:
               sys.exit(f"expected one durations file per shard, found {len(files)}")
           merged = {}
           for path in files:
@@ -333,7 +347,7 @@ jobs:
 
       - name: Save the merged durations
         if: github.event_name == 'push' && github.ref == 'refs/heads/dev' && needs.test-shard.result == 'success'
-        uses: actions/cache/save@v6
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .test_durations
           key: test-durations-${{ github.sha }}
@@ -349,11 +363,16 @@ jobs:
       github.event.pull_request.draft != true &&
       (github.event_name != 'pull_request' || github.event.pull_request.state == 'open')
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Install uv
-        uses: astral-sh/setup-uv@v9.0.0
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: "0.13.13"
 
       - name: Install dependencies
         run: uv sync --frozen --no-default-groups --extra engine --extra datasets --extra graph
@@ -379,11 +398,16 @@ jobs:
       github.event.pull_request.draft != true &&
       (github.event_name != 'pull_request' || github.event.pull_request.state == 'open')
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Install uv
-        uses: astral-sh/setup-uv@v9.0.0
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: "0.13.13"
 
       - name: Install dependencies (datasets alone)
         run: uv sync --frozen --no-default-groups --extra datasets --group test
@@ -408,11 +432,16 @@ jobs:
       github.event.pull_request.draft != true &&
       (github.event_name != 'pull_request' || github.event.pull_request.state == 'open')
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Install uv
-        uses: astral-sh/setup-uv@v9.0.0
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: "0.13.13"
 
       - name: Install dependencies (graph only)
         run: uv sync --frozen --no-default-groups --extra graph
@@ -423,10 +452,9 @@ jobs:
   package-install:
     # Proves the dfo-data-tools member installs on its own, as the
     # commit-pinned git dependency with a subdirectory that external
-    # consumers (`ai`) use, into a clean environment carrying none of the
-    # other jobs' caches. The explicit `@$(git rev-parse HEAD)` is required:
-    # this checkout is detached HEAD, which has no default branch for a bare
-    # git+file:// URL to fall back to.
+    # consumers (`ai`) use, into clean environments carrying none of the
+    # other jobs' caches. The script holds every check, and `just smoke` runs
+    # the same one locally.
     needs: passed-tree
     if: >-
       !cancelled() &&
@@ -434,82 +462,19 @@ jobs:
       github.event.pull_request.draft != true &&
       (github.event_name != 'pull_request' || github.event.pull_request.state == 'open')
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Install uv
-        uses: astral-sh/setup-uv@v9.0.0
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: "0.13.13"
 
-      - name: Create a fresh venv
-        run: uv venv
-
-      - name: Install dfo-data-tools as a standalone git dependency
-        run: |
-          uv pip install "dfo-data-tools @ git+file://$GITHUB_WORKSPACE@$(git rev-parse HEAD)#subdirectory=packages/dfo-data-tools"
-
-      - name: Assert the installed set carries no surface, formats, sdmx, generation, or storage dependencies
-        run: |
-          offenders=""
-          for pkg in fastapi uvicorn starlette openpyxl httpx google-auth resolvekit numpy cloud-sql-python-connector pg8000 google-cloud-storage; do
-            if uv pip list | grep -qi "^${pkg} "; then
-              offenders="$offenders $pkg"
-            fi
-          done
-          if [ -n "$offenders" ]; then
-            echo "::error::Standalone dfo-data-tools install pulled in disallowed packages:$offenders"
-            exit 1
-          fi
-
-      # `uv run` is deliberately not used here: at $GITHUB_WORKSPACE (the
-      # workspace root) it would sync the root project's own lockfile into
-      # this venv, undoing the point of a standalone install. The venv's own
-      # interpreter is invoked directly instead. `assembler` (jsonschema plus
-      # the frame grammar, both core dependencies) is the one module
-      # `presentation_api`/`presentation_store` need from this package that a
-      # bare, no-extras install actually carries -- materialise and dc_sdmx
-      # need the `sdmx` extra (httpx, pyarrow), checked below.
-      - name: Smoke-check the pure imports
-        run: .venv/bin/python -c "import assembler; import dfo_platform; import dfo_spec_kit.registry; print('ok')"
-
-      - name: Confirm dfo_platform.app is absent without the surface extra
-        run: |
-          if .venv/bin/python -c "import dfo_platform.app" 2>/dev/null; then
-            echo "::error::import dfo_platform.app succeeded without the surface extra installed."
-            exit 1
-          fi
-
-      - name: Confirm materialise and dc_sdmx are absent without the sdmx extra
-        run: |
-          if .venv/bin/python -c "import materialise" 2>/dev/null; then
-            echo "::error::import materialise succeeded without the sdmx extra installed."
-            exit 1
-          fi
-          if .venv/bin/python -c "import dc_sdmx" 2>/dev/null; then
-            echo "::error::import dc_sdmx succeeded without the sdmx extra installed."
-            exit 1
-          fi
-
-      - name: Confirm materialise.formats is absent without the formats extra
-        run: |
-          if .venv/bin/python -c "import materialise.formats" 2>/dev/null; then
-            echo "::error::import materialise.formats succeeded without the formats extra installed."
-            exit 1
-          fi
-
-      # A separate venv from the bare install above, since the sdmx extra
-      # is what sdmx-live.yml installs alone -- this is the one place that
-      # shape gets a positive import check, rather than only the negative
-      # "absent without it" checks above.
-      - name: Create a second fresh venv for the sdmx extra
-        run: uv venv .venv-sdmx
-
-      - name: Install dfo-data-tools[sdmx] as a standalone git dependency
-        run: |
-          uv pip install --python .venv-sdmx/bin/python \
-            "dfo-data-tools[sdmx] @ git+file://$GITHUB_WORKSPACE@$(git rev-parse HEAD)#subdirectory=packages/dfo-data-tools"
-
-      - name: Confirm materialise, dc_sdmx, and dc_graph import under the sdmx extra alone
-        run: .venv-sdmx/bin/python -c "import materialise; import dc_sdmx; import dc_graph; print('ok')"
+      - name: Install dfo-data-tools as a standalone git dependency and check its imports
+        run: scripts/smoke_package_install.sh
 
   docker:
     needs: passed-tree
@@ -519,14 +484,17 @@ jobs:
       github.event.pull_request.draft != true &&
       (github.event_name != 'pull_request' || github.event.pull_request.state == 'open')
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Set up Buildx
-        uses: docker/setup-buildx-action@v4
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
       - name: Build image
-        uses: docker/build-push-action@v7
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           push: false
@@ -654,6 +622,65 @@ jobs:
             exit 1
           fi
 
+  # actionlint (with shellcheck over every run block) and zizmor read the
+  # files under .github only. The actionlint image is pinned by digest and
+  # zizmor by release, and zizmor runs offline, so the job depends on no
+  # outside data and gives the same answer as `just workflow-lint`.
+  workflow-lint:
+    needs: passed-tree
+    if: >-
+      !cancelled() &&
+      needs.passed-tree.outputs.passed != 'true' &&
+      github.event.pull_request.draft != true &&
+      (github.event_name != 'pull_request' || github.event.pull_request.state == 'open')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: actionlint
+        run: >-
+          docker run --rm --volume "$PWD:/repo" --workdir /repo
+          rhysd/actionlint:1.7.12@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667
+          -color
+
+      # Informational findings (template expansion of trusted or step-produced
+      # values in `run:`) are notes. Findings of low severity and above fail the job.
+      - name: zizmor
+        run: pipx run --spec zizmor==1.33.1 zizmor --offline --min-severity low .github
+
+  # The one check the branch rulesets need to require. GitHub counts a
+  # skipped required check as satisfied, so `always()` runs this job whatever
+  # the jobs it needs reported, and it repeats their draft clause. It reads
+  # every needed job's result except `passed-tree`'s, which
+  # `continue-on-error` makes unreliable. Of that job it reads only the
+  # `passed` output. It passes when every job it reads succeeded, or when
+  # `passed-tree` found a record and every job it reads succeeded or skipped
+  # (on a record the suite jobs skip and `test` passes). A failed or
+  # cancelled job fails it. `needs.test-shard.result` covers every shard.
+  ci:
+    if: >-
+      always() &&
+      github.event.pull_request.draft != true &&
+      (github.event_name != 'pull_request' || github.event.pull_request.state == 'open')
+    needs: [passed-tree, lint, test-shard, test, install, datasets_only_install, graph_only_install, package-install, docker, workflow-lint]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require every job to have passed, in this run or on record
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          jq -e '
+            (.["passed-tree"].outputs.passed == "true") as $record
+            | del(.["passed-tree"])
+            | map_values(.result)
+            | debug
+            | all(.[]; . == "success" or ($record and . == "skipped"))
+          ' <<< "$NEEDS"
+
   # Records that this run's tree passed, for `passed-tree` to find in a later
   # run: an artifact named for the tree, holding this job's GitHub OIDC token
   # and the commit it checked out (.github/scripts/passed_tree.py). GitHub
@@ -666,12 +693,14 @@ jobs:
   # passed on a record writes none, so every record comes from a run that ran
   # the suite. A re-run writes none either, and the lookup refuses a token
   # from one, so seven days bounds how long a record outlives the inputs a tree
-  # leaves unnamed: the runner image, the Docker base images, the uv release,
-  # and the actions pinned by major tag. `continue-on-error` keeps a failed
-  # upload from failing a run whose suite passed.
+  # leaves unnamed: the runner image, the Debian packages the image build
+  # installs, the PyPI releases package-install resolves without the lock, and
+  # the dependencies pipx resolves for zizmor. The actions, the Docker base
+  # images and the uv release are pinned in the tree. `continue-on-error`
+  # keeps a failed upload from failing a run whose suite passed.
   record-passed-tree:
     continue-on-error: true
-    needs: [passed-tree, lint, test-shard, test, install, datasets_only_install, graph_only_install, package-install, docker]
+    needs: [passed-tree, lint, test-shard, test, install, datasets_only_install, graph_only_install, package-install, docker, workflow-lint]
     if: >-
       github.run_attempt == 1 &&
       (github.event_name == 'push' || github.base_ref == github.event.repository.default_branch) &&
@@ -683,7 +712,8 @@ jobs:
       needs.datasets_only_install.result == 'success' &&
       needs.graph_only_install.result == 'success' &&
       needs.package-install.result == 'success' &&
-      needs.docker.result == 'success'
+      needs.docker.result == 'success' &&
+      needs.workflow-lint.result == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -691,7 +721,7 @@ jobs:
       # Requests this job's OIDC token.
       id-token: write
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
@@ -700,7 +730,7 @@ jobs:
         run: python3 .github/scripts/passed_tree.py record "$RUNNER_TEMP/record"
 
       - name: Upload the record
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ steps.record.outputs.name }}
           path: ${{ runner.temp }}/record/

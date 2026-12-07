@@ -8,9 +8,9 @@ Routes:
   answers 200 with `created` false. The store keeps the recipe in the canonical form,
   `schema_version` 2: a body stating 1 is brought to it as `maintenance normalise-recipes`
   brings a stored row (`RecipeStore.normalised`), and a body stating 2 must be in it and give
-  its own hashes (`recipe_store.form_faults`); a body stating 2 outside that form answers
+  its hashes (`recipe_store.form_faults`). A body stating 2 outside that form answers
   `request_invalid` (400) naming each fault. A body stating 1 that the rewrite cannot bring to
-  2, as one holding a root that states a scope, is stored as sent at version 1 and logs one
+  2, as one with a root that states a scope, is stored as sent at version 1 and logs one
   `datasets_recipe_stored_unnormalised` warning with its skip reasons, among them
   `periods_moved` for a body whose anchor hoist changes the roots its latest period is taken
   over. With `DATASETS_RECIPE_WRITE_FENCE` on, such a body answers `request_invalid` (400)
@@ -24,8 +24,8 @@ Every route requires the `publish` grant (`datasets_api.principals`), checked be
 validates the path or reads a body, so a caller lacking it gets `publish_not_permitted` (403)
 whatever it sends.
 
-`recipe_not_found` (404) answers a read of a pair holding no recipe and a replay key no recipe
-carries. `snapshot_not_found` (404) answers a recipe write for a pair with no version row.
+`recipe_not_found` (404) answers a read of a pair with no recipe and a replay key no recipe
+includes. `snapshot_not_found` (404) answers a recipe write for a pair with no version row.
 `publish_conflict` (409) answers a write the recipe store refuses, with the `constraint_id`
 values of `datasets_api.recipe_store`. `request_invalid` (400) answers a malformed path id or
 body, and `service_unavailable` (503) a full executor.
@@ -38,7 +38,7 @@ import logging
 from collections.abc import Callable
 from typing import Annotated
 
-from fastapi import APIRouter, Path
+from fastapi import APIRouter, Body, Path
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -47,6 +47,14 @@ from datasets_api.config import DatasetsBuildSettings
 from datasets_api.deps import DepsCell
 from datasets_api.doors.publish import classify_publish_exception, write_frame_recipe
 from datasets_api.headers import no_store_headers
+from datasets_api.openapi_examples import (
+    DERIVED_CONTENT_VERSION,
+    DERIVED_SPEC_ID,
+    PUBLISHED_CONTENT_VERSION,
+    PUBLISHED_SPEC_ID,
+    RECIPE_BODY,
+    REPLAY_KEY,
+)
 from datasets_api.principals import Grant, Principals, PublishNotPermitted, granted_route_class
 from datasets_api.publish_models import (
     OcvContentVersion,
@@ -72,7 +80,7 @@ logger = logging.getLogger(__name__)
 
 
 class RecipeNotFound(Refusal):
-    """The pair holds no recipe. Maps to `recipe_not_found` (404)."""
+    """The pair has no recipe. Maps to `recipe_not_found` (404)."""
 
     code = "recipe_not_found"
 
@@ -81,7 +89,7 @@ class RecipeNotFound(Refusal):
 
 
 class ReplayNotFound(Refusal):
-    """No recipe carries the replay key. Maps to `recipe_not_found` (404)."""
+    """No recipe includes the replay key. Maps to `recipe_not_found` (404)."""
 
     code = "recipe_not_found"
 
@@ -153,7 +161,7 @@ def build_recipe_door(
     """Build the recipe door over the surface's dependency cell. Calls run on the read
     executor against the surface's recipe store, the one the publish door writes to.
 
-    Every route admits the `publish` grant, held by `allowed_principals`, which defaults to
+    Every route admits the `publish` grant, granted to `allowed_principals`, which defaults to
     `settings.first_party_principal` as on the publish door.
     """
     require_publish = Principals.resolve(
@@ -176,9 +184,11 @@ def build_recipe_door(
         response_model=RecipeWriteResponse,
     )
     async def put_recipe(
-        spec_id: Annotated[OpsSpecId, Path()],
-        content_version: Annotated[OcvContentVersion, Path()],
-        body: PostedRecipe,
+        spec_id: Annotated[OpsSpecId, Path(openapi_examples=PUBLISHED_SPEC_ID)],
+        content_version: Annotated[
+            OcvContentVersion, Path(openapi_examples=PUBLISHED_CONTENT_VERSION)
+        ],
+        body: Annotated[PostedRecipe, Body(openapi_examples=RECIPE_BODY)],
     ) -> JSONResponse:
         written, server_timing = await run(
             write_frame_recipe,
@@ -203,8 +213,10 @@ def build_recipe_door(
         response_model=Recipe,
     )
     async def get_recipe(
-        spec_id: Annotated[OpsSpecId, Path()],
-        content_version: Annotated[OcvContentVersion, Path()],
+        spec_id: Annotated[OpsSpecId, Path(openapi_examples=DERIVED_SPEC_ID)],
+        content_version: Annotated[
+            OcvContentVersion, Path(openapi_examples=DERIVED_CONTENT_VERSION)
+        ],
     ) -> JSONResponse:
         recipe, server_timing = await run(
             _read_recipe,
@@ -218,7 +230,9 @@ def build_recipe_door(
         "/api/datasets/recipes/replays/{replay_key}",
         response_model=ReplayedFrameResponse,
     )
-    async def get_replay(replay_key: Annotated[ReplayKey, Path()]) -> JSONResponse:
+    async def get_replay(
+        replay_key: Annotated[ReplayKey, Path(openapi_examples=REPLAY_KEY)],
+    ) -> JSONResponse:
         frame, server_timing = await run(
             _read_replay, replay_key=replay_key, recipe_store=deps.get().recipe_store
         )

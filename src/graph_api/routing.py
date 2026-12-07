@@ -29,7 +29,7 @@ class DcidConvertor(Convertor[str]):
 
 register_url_convertor("dcid", DcidConvertor())
 
-# The node door's own ceiling on a matched `{dcid}`'s length. See the
+# The node door's ceiling on a matched `{dcid}`'s length. See the
 # comment above `DcidConvertor.regex` for why the regex itself stays
 # unbounded while this constant does the length policing.
 DCID_MAX_LENGTH = 512

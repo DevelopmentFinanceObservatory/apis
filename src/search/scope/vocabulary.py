@@ -1,6 +1,6 @@
 """Option ids: `<axis>:<value>`, one string per option on every part.
 
-Sector options name their CRS purpose codes by number (`sector:120+130`); the other axes
+Sector options name their CRS purpose codes by number (`sector:120+130`). The other axes
 name a declared value (`region:members_and_residuals`, `measure_basis:gross`,
 `provider:inclusive`).
 """

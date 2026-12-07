@@ -128,7 +128,8 @@ def test_target_resolution_checks_the_tip_when_it_differs_from_the_trigger():
     assert target["env"]["BRANCH"] == "${{ github.event.workflow_run.head_branch }}"
     assert 'gh api "repos/${{ github.repository }}/git/ref/heads/$BRANCH"' in run
     assert "--jq '.object.sha // empty'" in run
-    assert "github.event.workflow_run.head_sha" in run
+    assert target["env"]["HEAD_SHA"] == "${{ github.event.workflow_run.head_sha }}"
+    assert 'head_sha="$HEAD_SHA"' in run
     assert "ci.yml/runs" in run
     assert "head_sha=$tip" in run
     assert "branch=$BRANCH" in run
@@ -536,7 +537,8 @@ def test_the_upfront_check_refuses_a_deploy_without_a_job_the_steps_need(
     image = _step("image")
     # The check, with workflow expressions filled in as Actions would.
     check = re.sub(r"\$\{\{[^}]*\}\}", "dev", image["run"])
-    env = dict.fromkeys(image["env"], "set") | {name: ""}
+    assert image["env"]["DEPLOY_ENVIRONMENT"] == "${{ inputs.environment }}"
+    env = dict.fromkeys(image["env"], "set") | {"DEPLOY_ENVIRONMENT": "dev", name: ""}
     unset = subprocess.run(
         ["bash", "-c", check],
         env=env | {"PATH": "/usr/bin:/bin", "GITHUB_OUTPUT": "/dev/null"},

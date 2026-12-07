@@ -4,10 +4,10 @@ Properties, and the list of those the UN System Data Commons declares.
 `GET /api/graph/schema` serves `SchemaDocument` and `GET /api/graph/schema/terms`
 serves `SchemaTerms`, every Class and Property the mixer lists by `typeOf` and none of the UN
 deployment's. One build (`graph_api.schema_document.build_schema`) yields both,
-and `GraphDeps.schema` holds its result in a single-flight cache of two entries, keyed by
+and `GraphDeps.schema` has its result in a single-flight cache of two entries, keyed by
 the graph generation token, the content hash of the code index the build read and the build of
 the origin catalogue whose provenance table names origins for `declared_by`, beside the cache's
-own generation stamp. Two entries let a request stamped with an unknown generation
+generation stamp. Two entries let a request stamped with an unknown generation
 keep the entry of the known one. The lifespan registers it as `graph_api.schema`, so a
 generation change clears it.
 
@@ -15,9 +15,9 @@ A request refreshes a stale generation stamp, waiting up to
 `SCHEMA_GENERATION_WAIT_SECONDS` (3 s) for the read so an instance back from an idle spell
 keys on the known generation and keeps its built entry, then waits for the entry until
 `GRAPH_NODE_TIMEOUT_SECONDS` from its start. A miss runs the whole build as one job on the
-DCP-read executor, holding one worker, under a flight deadline of
+DCP-read executor, with one worker, under a flight deadline of
 `SCHEMA_FLIGHT_TIMEOUT_SECONDS` from submission. Concurrent requests share the flight, and a
-request whose own deadline passes first answers retryable 503 `service_unavailable` with
+request whose deadline passes first answers retryable 503 `service_unavailable` with
 `Retry-After: 5` and `cause: {"code": "schema_building"}` while the flight runs on and stores
 its result for the next request. A flight
 that outlives its deadline stores nothing, and its waiters answer 504 `timeout`. An executor
@@ -25,7 +25,7 @@ with every worker busy refuses the build with `DcpExecutorSaturated`, which the 
 as retryable 503. A read past its deadline answers 504 `timeout`. A listing that reached its
 cap, or a document with no node DFO declares, is a server fault and answers non-retryable 500
 `internal_error`. A graph read still answering 429 answers retryable 503 with
-`cause: {"code": "upstream_rate_limited"}` and the response's own `Retry-After`, 5 s where it
+`cause: {"code": "upstream_rate_limited"}` and the response's `Retry-After`, 5 s where it
 names none, any other DCP 4xx 502 `upstream_error`, and any other read failure retryable 503.
 Under a known generation the entry keeps either refusal as `RefusedSchema` for
 `SCHEMA_REFUSAL_TTL_SECONDS` (60 s), so every request for the key in that time answers the
@@ -33,12 +33,12 @@ same 500 with no build, and the first request after it builds again. Under an un
 generation the build raises the refusal unkept and the next request builds again. Any other
 failed build is not kept.
 
-The cached value holds each body encoded once in the models' field order, so two builds of one
+The cached value has each body encoded once in the models' field order, so two builds of one
 graph give the same bytes. Each answers `public, max-age=300` with a strong `ETag` over those
 bytes and a gzip representation, and answers `If-None-Match` with 304
 (`dfo_platform.static_response.FrozenJSON`).
 
-`POST /api/graph/schema/check` takes 1 to `CHECK_MAX_ROWS` candidate StatVar definitions,
+`POST /api/graph/schema/check` takes 1 to `CHECK_MAX_ROWS` candidate `StatVar` definitions,
 checks them in order from the first, and answers the faults `graph_api.schema_check.check_rows`
 finds in the rows it checked, how many rows that is (`rows_checked`), and the generation of the
 build it checked against. The entry keeps, beside its frozen bodies, the build's
@@ -60,9 +60,9 @@ takes and which ids they read: rows from the first while their ids stay within
 decides whether a UN id is read or gets `origin_not_served`.
 
 Every check runs as one job on `GraphDeps.check_executor`, whose
-`GRAPH_SCHEMA_CHECK_CONCURRENCY` (2) workers are its own, so a check takes none of the
+The `GRAPH_SCHEMA_CHECK_CONCURRENCY` (2) workers are dedicated to checks, separate from the
 shared DCP-read workers. The job reads, checks and encodes the response, and the event loop
-only wraps its bytes. A worker stays held until its job returns, even after its request is
+only wraps its bytes. A worker stays allocated until its job returns, even after its request is
 cancelled or times out, so at most two checks run at once in the process. One more is refused at
 submit and answers retryable 503 `service_unavailable` with `Retry-After: 1`
 (`CHECK_BUSY_RETRY_AFTER_SECONDS`) and `cause: {"code": "check_busy"}` (`SchemaCheckBusy`). A read past the check's deadline or a failed read answers as the GET
@@ -77,9 +77,9 @@ response past `CHECK_MAX_BODY_BYTES` (4 MB), and always takes the first row. A c
 one batched read of every Provenance node's `name` and `description`, each empty answer
 confirmed alone, so each Provenance's label and description are the graph's.
 `GraphDeps.dataset_usage`, a single-flight cache of one entry keyed by the code index's content
-hash and the coverage build (`CoverageManifest.build_id`), holds the frozen body, and the
+hash and the coverage build (`CoverageManifest.build_id`), has the frozen body, and the
 lifespan registers it as `graph_api.dataset_usage`, so a generation change clears it too. A
-miss reads and builds the body on the cache's own one-worker executor under the flight
+miss reads and builds the body on the cache's one-worker executor under the flight
 deadline, and concurrent misses share that build. A request whose wait passes
 `GRAPH_NODE_TIMEOUT_SECONDS` answers retryable 503 with `Retry-After: 5` and
 `cause: {"code": "schema_building"}`, a build past its flight deadline answers 504, and a
@@ -87,7 +87,7 @@ failed read answers as it does for the other two routes. A failed build is not k
 
 `GET /api/graph/schema/terms/un_system` serves `SchemaTerms` for the Classes and Properties
 the UN System Data Commons declares, built by `graph_api.un_terms.build_un_terms` from two
-listings read through the UN deployment's own client (`GraphDeps.un_terms`), past the origin
+listings read through the UN deployment's client (`GraphDeps.un_terms`), past the origin
 client's routing, which would send `Class` and `Property` to the mixer. That client skips the
 catalogue's `un_system_enabled` gate too, so the route checks it first. With the UN origin off,
 or on a surface with no UN reader, it answers 404 `not_found`, not retryable, with
@@ -123,13 +123,13 @@ kept.
 whatever the request's source scope, with no graph read. `GraphDeps.origin_usage`, a
 single-flight LRU cache of two entries keyed by the origin and the release's content key
 (`graph_api.origin_usage.OriginUsageKey`) under the catalogue build's stamp
-(`graph_api.origin_usage.CatalogueGeneration`), holds each frozen body, built on its own
+(`graph_api.origin_usage.CatalogueGeneration`), has each frozen body, built independently
 one-worker executor. A request bound to another build, or to a release serving other views,
-builds its own entry, which evicts the least recently used one. A request's wait and a build past
+builds its entry, which evicts the least recently used one. A request's wait and a build past
 its flight deadline answer as on the usage route, and each build logs one line with its origin,
 catalogue build, release content key, time and encoded size. With the UN origin off,
 `GET /api/graph/schema/usage/un_system` answers 404 `not_found`, not retryable, with `cause: {"code": "origin_not_served"}`, and builds
-nothing. A bound catalogue that is not a loaded `CatalogueSnapshot` holds no tables to build
+nothing. A bound catalogue that is not a loaded `CatalogueSnapshot` has no tables to build
 from, and both routes answer it the same way.
 
 `GET /api/graph/schema/node/{dcid}` serves `SchemaNodeView`, one node and its schema
@@ -139,12 +139,12 @@ Class one more per level below its narrower classes. Its flights run on an execu
 worker busy answers retryable 503 at once. Their reads run on a pool of
 `NODE_VIEW_FLIGHT_WORKERS * READS_AT_ONCE` workers, apart from the DCP-read executor. A dcid past
 `DCID_MAX_LENGTH` answers 400 `request_invalid` before any read. A UN id
-(`origin_catalogue.graph.is_un_dcid`) is read from the UN deployment's own client once the route
+(`origin_catalogue.graph.is_un_dcid`) is read from the UN deployment's client once the route
 has checked that the bound catalogue serves the UN origin; with the origin off, or on a surface
 with no UN reader, it answers 404 `not_found`, not retryable, with
 `cause: {"code": "origin_not_served"}`, and reads nothing. Any other id is read from the mixer's
-own client, and a node the mixer does not hold, such as `unCode`, is read from the UN deployment
-when the UN origin is served. A node neither read holds answers 404 `not_found`, not retryable,
+client, and a node absent from the mixer, such as `unCode`, is read from the UN deployment
+when the UN origin is served. A node neither read has answers 404 `not_found`, not retryable,
 with `cause: {"code": "node_not_held"}`. The centre's `->*`, a closure or a chain edge read
 past the view's byte cap answers 500 `internal_error`, not retryable, with
 `cause: {"code": "node_view_too_large"}`, and a paged read that repeats its continuation token
@@ -153,7 +153,7 @@ UN deployment is not read for either. All refusals go out `no-store`. The route 
 platform codes and names its reason in `cause.code`, where `GET /api/graph/node/{dcid}` answers
 the Graph code `node_not_held` at the top level.
 
-`NodeViews` holds two caches per deployment. The view caches hold at most
+`NodeViews` has two caches per deployment. The view caches have at most
 `NODE_VIEW_CACHE_SIZE` entries and `NODE_VIEW_CACHE_BYTES` of encoded bodies each: the mixer's
 keyed by `NodeViewKey` under the mixer's generation, so a generation change clears it, and the
 UN deployment's under `origin_catalogue.graph.UnGeneration`, whose body `generation` is `null`.
@@ -161,15 +161,15 @@ Beside each, a miss cache of `NODE_VIEW_MISS_CACHE_SIZE` dcids keeps the deploym
 refusals (`NodeViewMiss`), so a made-up dcid evicts no view and is answered again with no
 read: the mixer's for its generation, the UN deployment's for `UN_NODE_VIEW_MISS_TTL_SECONDS`.
 Each flight's deadline is `GRAPH_NODE_TIMEOUT_SECONDS` from its start, so a UN read after a
-mixer miss gets a deadline of its own, and a request waits `GRAPH_NODE_TIMEOUT_SECONDS` from its
+mixer miss gets a separate deadline, and a request waits `GRAPH_NODE_TIMEOUT_SECONDS` from its
 start over both. Either passing answers 504 `timeout`. A read the graph answers with HTTP 429
-after the view's own waits answers retryable 503 `service_unavailable`, with
+after the view's waits answers retryable 503 `service_unavailable`, with
 `cause: {"code": "upstream_rate_limited"}` and `Retry-After` as on the other routes. Any other
 failed read answers as on the other routes. Each view answers `public, max-age=300` with a
 strong `ETag`, gzip and 304 as the document does.
 
 After each build the door logs one line timing the encoding of the document and terms bodies
-and giving their sizes, beside the build's own per-phase line.
+and giving their sizes, beside the build's per-phase line.
 
 `warm_schema` builds the entry for the current generation and the bound code index before an
 instance takes traffic. The Graph lifespan awaits it for its live reader. An unfinished build
@@ -189,9 +189,9 @@ from concurrent.futures import Executor
 from dataclasses import dataclass
 from enum import Enum
 from functools import partial
-from typing import NamedTuple
+from typing import Annotated, NamedTuple
 
-from fastapi import APIRouter, Request, Response
+from fastapi import APIRouter, Body, Path, Request, Response
 
 from code_index import CodeIndex
 from code_index.shared import get_index
@@ -221,6 +221,7 @@ from graph_api.deps import (
 from graph_api.doors.node import DcidTooLong, graph_read_problem
 from graph_api.node_view import NodeNotHeldError, NodeViewReader, build_node_view
 from graph_api.node_view_models import SchemaNodeView
+from graph_api.openapi_examples import SCHEMA_CHECK_BODY, SCHEMA_NODE_DCID
 from graph_api.origin_usage import OriginUsageKey, UsageOrigin, build_origin_usage
 from graph_api.reader import GraphNodeReader
 from graph_api.routing import DCID_MAX_LENGTH
@@ -280,8 +281,8 @@ _RATE_LIMITED = 429
 
 class SchemaKey(NamedTuple):
     """The graph generation token, `UNKNOWN_KEY` where it is unknown, the content hash of the
-    code index whose StatVar rows the build read, and the build of the origin catalogue whose
-    provenance table names the origins of `declared_by`."""
+    code index whose `StatVar` rows the build read, and the build of the origin catalogue whose
+    provenance table identifies the origins of `declared_by`."""
 
     generation: str
     code_index: str
@@ -328,7 +329,7 @@ class SchemaBuildExpired(Exception):
 
 
 class SchemaCheckBusy(Exception):
-    """Every worker of `GraphDeps.check_executor` holds a check job."""
+    """Every worker of `GraphDeps.check_executor` has a check job."""
 
     def __init__(self) -> None:
         super().__init__(
@@ -352,7 +353,7 @@ class UnOriginNotServed(Exception):
 
 
 class OriginUsageNotServed(Exception):
-    """The bound catalogue is not a loaded `CatalogueSnapshot`, so it holds no tables to build
+    """The bound catalogue is not a loaded `CatalogueSnapshot`, so it has no tables to build
     an origin's usage body from."""
 
     def __init__(self, origin: UsageOrigin) -> None:
@@ -367,7 +368,7 @@ type UnTermsEntry = FrozenJSON | RefusedSchema
 
 class NodeViewKey(NamedTuple):
     """The dcid of a node view, the build of the origin catalogue that names its origins and
-    whether that catalogue serves the UN origin. Each cache adds its own generation stamp: the
+    whether that catalogue serves the UN origin. Each cache adds its generation stamp: the
     mixer's for a view read from the mixer, the UN deployment's for one read from there."""
 
     dcid: str
@@ -452,10 +453,10 @@ def new_schema_cache[K, V](
     generation: GenerationProvider,
     clock: Callable[[], float] = time.monotonic,
 ) -> SingleFlightCache[K, V]:
-    """A cache of this door's bodies holding `entries` entries, each built on `executor` within
-    `SCHEMA_FLIGHT_TIMEOUT_SECONDS`, with a key that carries `generation`'s stamp and entry
-    lifetimes measured on `clock`. `GraphDeps.schema` holds two, so a request stamped with an
-    unknown generation keeps the entry of the known one, `GraphDeps.dataset_usage` holds
+    """A cache of this door's bodies with `entries` entries, each built on `executor` within
+    `SCHEMA_FLIGHT_TIMEOUT_SECONDS`, with a key that includes `generation`'s stamp and entry
+    lifetimes measured on `clock`. `GraphDeps.schema` has two, so a request stamped with an
+    unknown generation keeps the entry of the known one, `GraphDeps.dataset_usage` caches
     one, the UN terms cache one, and `GraphDeps.origin_usage` two, one per origin."""
     return SingleFlightCache(
         maxsize=entries,
@@ -467,7 +468,7 @@ def new_schema_cache[K, V](
 
 
 def _view_bytes(entry: NodeViewEntry) -> int:
-    """The bytes `entry`'s encoded bodies hold, identity and gzip."""
+    """The bytes `entry`'s encoded bodies have, identity and gzip."""
     if isinstance(entry, NodeViewMiss):
         return 0
     return len(entry.identity) + len(entry.gzip or b"")
@@ -478,7 +479,7 @@ def new_node_view_cache(
 ) -> SingleFlightCache[NodeViewKey, NodeViewEntry]:
     """A cache of at most `NODE_VIEW_CACHE_SIZE` node views and `NODE_VIEW_CACHE_BYTES` of their
     bodies, each built on `executor` within `GRAPH_NODE_TIMEOUT_SECONDS`, with a key that
-    carries `generation`'s stamp."""
+    includes `generation`'s stamp."""
     return SingleFlightCache(
         maxsize=NODE_VIEW_CACHE_SIZE,
         flight_timeout_s=GRAPH_NODE_TIMEOUT_SECONDS,
@@ -492,9 +493,9 @@ def new_node_view_cache(
 def new_node_view_miss_cache(
     *, generation: GenerationProvider, ttl_s: float | None = None
 ) -> SingleFlightCache[NodeViewKey, NodeViewMiss]:
-    """A cache of `NODE_VIEW_MISS_CACHE_SIZE` view refusals with a key that carries
-    `generation`'s stamp, each kept for the stamp's own lifetime, or for `ttl_s` when given.
-    Refusals join it by `offer`, so it needs no executor."""
+    """A cache of `NODE_VIEW_MISS_CACHE_SIZE` view refusals with a key that includes
+    `generation`'s stamp, each kept for the stamp's lifetime, or for `ttl_s` when given.
+    Refusals join it by `offer`, so it does not need any executor."""
 
     def ttl(stamp: GenerationStamp) -> float:
         return stamp.max_age_s if ttl_s is None else ttl_s
@@ -508,7 +509,7 @@ def new_node_view_miss_cache(
 
 
 def _entry_ttl(entry: SchemaEntry | UnTermsEntry) -> float | None:
-    """A refusal's own `ttl_s`, and the cache's own TTL for built bodies."""
+    """A refusal's `ttl_s`, and the cache's TTL for built bodies."""
     return entry.ttl_s if isinstance(entry, RefusedSchema) else None
 
 
@@ -623,8 +624,8 @@ async def _frozen_schema(
 
 
 def classify_schema_exception(exc: BaseException) -> ProblemSpec | None:
-    """Classify the build's waits and read failures, which this door raises as its own types,
-    and the check's concurrency limit. The two retryable waits carry `cause.code`
+    """Classify the build's waits and read failures, which this door raises as its types,
+    and the check's concurrency limit. The two retryable waits include `cause.code`
     `schema_building` or `check_busy`, so a caller can tell a build in progress from a full
     check pool."""
     if isinstance(exc, SchemaBuildPending | SchemaCheckBusy):
@@ -1028,7 +1029,7 @@ async def _node_view_from(
     `side.misses`, which answers it again with no read.
 
     Raises:
-        NodeNotHeldError: `side.reader` holds no such node.
+        NodeNotHeldError: `side.reader` has no such node.
         NodeViewTooLarge: a read answered past the view's byte cap.
         NodeViewNotAdvancing: a paged read did not advance.
         NodeViewTimedOut: the wait or the flight passed its deadline.
@@ -1081,15 +1082,15 @@ async def _node_view_from(
 async def _frozen_node_view(deps: GraphDeps, dcid: str) -> FrozenJSON:
     """The view of `dcid`. A UN id is read from the UN deployment, once the bound catalogue
     serves the UN origin. Any other id is read from the mixer, and from the UN deployment when
-    the mixer holds no such node and the catalogue serves the UN origin. A request waits until
+    the mixer has no such node and the catalogue serves the UN origin. A request waits until
     `GRAPH_NODE_TIMEOUT_SECONDS` from its start over both reads, and each read's flight has a
-    deadline of its own.
+    separate deadline.
 
     Raises:
         DcidTooLong: `dcid` is longer than `DCID_MAX_LENGTH`.
         GraphDepsNotSet: the surface has no node view reader.
         UnOriginNotServed: `dcid` is a UN id and the UN origin is not served. Nothing is read.
-        NodeNotHeldError: no deployment read holds the node.
+        NodeNotHeldError: no deployment read has the node.
         NodeViewTimedOut: a wait or a flight passed its deadline.
         SchemaReadFailed: a read failed.
         DcpExecutorSaturated: every flight worker is busy.
@@ -1196,7 +1197,10 @@ def _check_body(
     return response.model_dump_json().encode()
 
 
-async def post_schema_check(deps: GraphDepsDep, body: SchemaCheckRequest) -> Response:
+async def post_schema_check(
+    deps: GraphDepsDep,
+    body: Annotated[SchemaCheckRequest, Body(openapi_examples=SCHEMA_CHECK_BODY)],
+) -> Response:
     deadline = _request_deadline(GRAPH_SCHEMA_CHECK_TIMEOUT_SECONDS)
     code_index = get_index()
     frozen = await _frozen_schema(deps, code_index=code_index, deadline=deadline)
@@ -1228,7 +1232,11 @@ async def post_schema_check(deps: GraphDepsDep, body: SchemaCheckRequest) -> Res
     return Response(content=encoded, media_type="application/json")
 
 
-async def get_schema_node(dcid: str, deps: GraphDepsDep, request: Request) -> Response:
+async def get_schema_node(
+    dcid: Annotated[str, Path(openapi_examples=SCHEMA_NODE_DCID)],
+    deps: GraphDepsDep,
+    request: Request,
+) -> Response:
     return (await _frozen_node_view(deps, dcid)).respond(request)
 
 

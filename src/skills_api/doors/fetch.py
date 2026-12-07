@@ -20,6 +20,7 @@ from skills_api.deps import (
     classify_skill_lookup_exception,
 )
 from skills_api.models import SkillBody, skill_body, split_skill_warnings
+from skills_api.openapi_examples import SkillIdPath
 from skills_api.routing import SKILL_ID_MAX_LENGTH
 from skills_index import SkillsIndex
 
@@ -33,7 +34,7 @@ def _build_response(index: SkillsIndex, skill_id: str) -> SkillBody:
     return skill_body(skill_id, entry, skill_warnings.get(skill_id, []))
 
 
-async def get_skill(skill_id: str, request: Request, deps: SkillsDepsDep) -> object:
+async def get_skill(skill_id: SkillIdPath, request: Request, deps: SkillsDepsDep) -> object:
     if len(skill_id) > SKILL_ID_MAX_LENGTH:
         raise SkillIdTooLong(len(skill_id))
 

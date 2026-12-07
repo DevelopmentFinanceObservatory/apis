@@ -37,7 +37,7 @@ CLIENT_SERVER_BOUNDARY = 500
 
 def code_for_status(status: int) -> str:
     """The refusal code for a hand-raised or routing-generated
-    StarletteHTTPException at `status`: `STATUS_CODE_MAP`'s own entry when
+    StarletteHTTPException at `status`: `STATUS_CODE_MAP`'s entry when
     one exists, else the client/server fallback split at
     `CLIENT_SERVER_BOUNDARY`.
     """
@@ -69,7 +69,7 @@ HTTP_EXCEPTION_DEFAULT_RETRYABLE = False
 class CodeNotFoundDefault:
     """Fixed outcome for an unknown `GET /codes/{code}` request.
 
-    `detail_template` is formatted with the requested code when rendered. This response carries
+    `detail_template` is formatted with the requested code when rendered. This response includes
     `PLATFORM_CAPABILITY_VERSION`, so every field here, template included, feeds that hash."""
 
     status: int

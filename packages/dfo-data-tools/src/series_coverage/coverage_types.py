@@ -25,11 +25,11 @@ BoundRoles = Mapping[Role, frozenset[str]]
 
 @dataclass(frozen=True)
 class SeriesSelection:
-    """The series of one part of a read a family election counts
+    """The observation group of one part of a read a family election counts
     (`series_coverage.index.CoverageIndex.elected_family_year`): those of `variables` under
     `bound`, selected by `served` and `excluded` as `CoverageIndex.series_years` selects
     them. Parts of a read that bind their roles alike share one selection, and parts that
-    bind them apart, as StatVars whose role names differ do, take one each."""
+    bind them apart, as statistical variables whose role names differ do, take one each."""
 
     variables: Sequence[str]
     bound: BoundRoles = field(default_factory=dict)
@@ -39,14 +39,14 @@ class SeriesSelection:
 
 @dataclass(frozen=True, slots=True)
 class FacetCoverage:
-    """Coverage for one `facet_id`, summed across surviving donor/recipient rows.
+    """Coverage for one `facet_id`, summed across surviving provider/recipient rows.
 
     `year_counts` counts active rows per year, so two pairs in one year count
     twice. Its values sum to `n_obs`, and keys fall within the year bounds.
     Directly constructed test values may leave it empty.
 
     `first_series_end` is the earliest of the rows' last years with data: the year the
-    donor/recipient series that ends first ends. Directly constructed test values may leave
+    provider/recipient observation group that ends first ends. Directly constructed test values may leave
     it `None`, which reads as `last_year`.
     """
 
@@ -61,7 +61,7 @@ class FacetCoverage:
 @dataclass(frozen=True, slots=True)
 class FacetSpan:
     """One `facet_id`'s `n_obs` and first and last years with data, summed across
-    surviving donor/recipient rows: `FacetCoverage`'s `n_obs`, `first_year`, `last_year` and
+    surviving provider/recipient rows: `FacetCoverage`'s `n_obs`, `first_year`, `last_year` and
     `first_series_end` without its year counts."""
 
     n_obs: int
@@ -86,8 +86,8 @@ class VariableCoverage:
 
 @dataclass(frozen=True, slots=True)
 class YearCount:
-    """Counts for one calendar year: the series holding an observation in it
-    and the distinct donor and recipient dcids those series carry. `observations`
+    """Counts for one calendar year: the observation group with an observation in it
+    and the distinct provider and recipient dcids those observation groups include. `observations`
     equals `series`, because each row has at most one observation per year, and a
     year with no data counts zero everywhere."""
 
@@ -99,10 +99,10 @@ class YearCount:
 
 @dataclass(frozen=True, slots=True)
 class MissingYear:
-    """The series a `latest` read counts that hold no value in the year it serves: how many,
-    and the oldest and newest of their own latest years before that year
-    (`series_coverage.index.missing_year`). A series is a `(variable, recipient, donor)`
-    key, so one holding the year under any facet holds it. A series with a gap at the year
+    """The observation group a `latest` read counts that have no value in the year it serves: how many,
+    and the oldest and newest of their latest years before that year
+    (`series_coverage.index.missing_year`). an observation group is a `(variable, recipient, donor)`
+    key, so one with the year under any facet has it. an observation group with a gap at the year
     counts at its newest year before it, and one whose only values are after the year is
     left out."""
 
@@ -118,25 +118,25 @@ class Headline:
     `year` is the latest counted year with data inside a window, and under
     `latest` the newest year a variable elected. In the latest-year form
     `observations` equals `series`, because each row has at most one
-    observation per year; across a window `observations` can exceed
-    `series`. `role_counts` counts distinct donor and recipient dcids. Use
+    observation per year. Across a window `observations` can exceed
+    `series`. `role_counts` counts distinct provider and recipient dcids. Use
     `CoverageIndex.role_names` for graph names.
 
-    `recent_years` holds the same counts for three calendar years, newest first,
+    `recent_years` has the same counts for three calendar years, newest first,
     a year with no data kept with zero counts. For a requested window they end at
     `year`, and the first entry repeats `observations`, `series` and
     `role_counts`. For a `latest` read they end at the latest year any counted row
-    holds up to the index's build year, or at the latest year any holds when none
-    holds a year that early, and count every row. `year` is one of the three: the
+    has up to the index's build year, or at the latest year any row has when none
+    has a year that early, and count every row. `year` is one of the three: the
     newest year a variable of the read heads, the year it elected
     (`CoverageIndex.elected_family_year`) or, electing none, its latest year up to the
-    build year. When no variable holds a year that early, each heads its latest
-    year. The list stops at the index's epoch year, so it holds one or two
+    build year. When no variable has a year that early, each heads its latest
+    year. The list stops at the index's epoch year, so it has one or two
     entries within two years of it.
     The earlier years are counted whether or not a requested window reaches them.
 
-    `missing` states, for a `latest` read, the counted series holding no value in `year`
-    (`MissingYear`), None when every one holds it and for a requested window.
+    `missing` states, for a `latest` read, the counted observation group with no value in `year`
+    (`MissingYear`), None when every one has it and for a requested window.
     """
 
     year: int
@@ -150,8 +150,8 @@ class Headline:
 @dataclass(frozen=True, slots=True)
 class ServedExtent:
     """What a read serves across its whole window (`CoverageIndex.served_extent`):
-    `rows` counts one point per series and year, `series` the `(variable,
-    recipient, donor)` series holding one, and `first_year` and `last_year`
+    `rows` counts one point per observation group and year, `series` the `(variable,
+    recipient, donor)` observation group, and `first_year` and `last_year`
     bound the years of those points."""
 
     rows: int
@@ -165,7 +165,7 @@ class Estimate:
     """Estimated fetch cost before network I/O. `rows` counts observations, which equal
     the years with data (`series_coverage.schema`), and `requests` counts SDMX GETs for
     covered data. `CoverageIndex.estimate` leaves `uncovered_requests` at zero. Admission
-    code counts requests whose StatVars have no coverage row.
+    code counts requests whose statistical variables have no coverage row.
     """
 
     rows: int

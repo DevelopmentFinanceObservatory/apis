@@ -11,15 +11,15 @@ with its slots naming its inputs' new pairs, and run as the verb's call runs it
 (`calls.call_verb`), so each node's frame, `ops_` id and `ocv_` content version
 are those the verbs give called one at a time on the same frames.
 
-A tree whose op-specs hold a rolling overlay has its latest period found once,
+A tree whose op-specs have a rolling overlay has its latest period found once,
 before any verb runs (`anchor.latest_period`), over the root frames a path
 through a rolling op-spec reaches (`rolling.rolling_roots`) and the one
-population list every rolling op-spec carries. A derived node may name the
+population list every rolling op-spec includes. A derived node may name the
 roots the period is taken over instead, in `anchor_roots`, a list of root nodes
 no slot reads: the roots a caller found the period over beside this tree, such
 as both sides of a pairing whose one side the tree grows. The period is then
 taken over the roots `rolling.anchor_roots_of` gives: the top node's anchor roots, or, along
-each rolling path, those of the nearest node naming them, else the path's rolling roots. Rolling op-specs that carry
+each rolling path, those of the nearest node naming them, else the path's rolling roots. Rolling op-specs that include
 different lists refuse `rolling_populations_differ`, even where the lists give
 one period, since the recipe then names no single latest period. Under
 `Policy(latest=False)` each rolling literal must already be the latest period
@@ -111,7 +111,7 @@ class Policy:
     where `False` requires it to be that period already. `coverage_floor` is the
     least share of the expected grid an `aggregate` or `rank` result covers, and
     `max_frame_rows` the most rows a `join` writes. `overlapping_reporters` names
-    the member provenances, as `reporting_organisation` cells hold them, whose
+    the member provenances, as `reporting_organisation` cells have them, whose
     accounts overlap, so that a value adding rows of two or more of them counts
     them (`EvaluatedStep.reporters_summed`)."""
 
@@ -129,7 +129,7 @@ class EvaluatedStep:
     """One derived node's call: `node`, its index in `recipe.derived_nodes`
     order over the tree, its `verb`, the engine side each of its call's `data`
     and `other` fills where the call names them (`calls.VerbCall.sides`, `None`
-    otherwise), the series it dropped for a data gap
+    otherwise), the observation group it dropped for a data gap
     (`calls.VerbCall.dropped`), its step record (`calls.VerbCall.step`), whose inputs
     name the pairs of the frames it read, `None` when it could not be built, and the
     most overlapping reporters (`Policy.overlapping_reporters`) one of its values adds
@@ -161,7 +161,7 @@ class Evaluation:
     count from, `None` for a tree of fixed periods. `tree` is the tree as
     computed: each derived node with its `frame` pair and its canonical op-spec
     over its inputs' pairs, and each root node with its root frame's pair.
-    `steps` holds every derived node's call, in `recipe.derived_nodes` order,
+    `steps` has every derived node's call, in `recipe.derived_nodes` order,
     so a reader sees what each step of the tree dropped, not the top's alone. `carry` is how
     the top's facts were read from the roots' (`carried_through`): each derived node as
     `{"rule", "inputs"}`, its `calls.CarryRule` and its inputs' nodes in `calls.call_verb`'s
@@ -217,10 +217,10 @@ def evaluate(
 
 
 def carried_through(tree: Mapping[str, Any], roots: Mapping[int, CarriedFacts]) -> CarriedFacts:
-    """The facts the top result of a tree carries when its roots carry `roots`, each root
+    """The facts the top result of a tree includes when its roots include `roots`, each root
     index's facts, read under `tree`, the tree's `Evaluation.carry`, node by node as `evaluate`
     reads them (`calls.carry`). A tree's rows decide no part of them, so a result computed
-    under other root facts carries these once its roots state them."""
+    under other root facts includes these once its roots state them."""
     if "root" in tree:
         return roots[tree["root"]]
     return carry(
@@ -250,7 +250,7 @@ def latest_period_of(
 
     Raises:
         AnalysisRefused: `rolling_populations_differ`, `op_spec_invalid` for populations that
-            do not parse, or the anchor's own refusals.
+            do not parse, or the anchor's refusals.
         ValueError: A root the period is taken over has no frame.
     """
     reached = (node["root"] for node in anchor_roots_of(tree))
@@ -367,17 +367,17 @@ def node_op_spec(
 
 
 # A well-formed pair `op_specs_parse` fills each input slot with. A run names each slot by the
-# frame it read or computed there, so the pair's value decides no parse.
+# frame it read or computed there, so the pair's value determines no parse.
 _SLOT_PAIR = {"spec_id": "ops_" + "0" * 32, "content_version": "ocv_" + "0" * 32}
 
 
 def op_specs_parse(tree: Mapping[str, Any]) -> bool:
     """Whether every derived node of the recipe `tree` states an op-spec the engine parses
     (`node_op_spec`), each of its input slots naming a well-formed pair as a run names it. A
-    tree that parses can still be refused by a run for the frames it reads; one that does not
+    tree that parses can still be refused by a run for the frames it reads. One that does not
     is refused `op_spec_invalid` by every run.
 
-    The tree is taken as one whose derived nodes each hold an `op_spec` naming a `verb` and
+    The tree is taken as one whose derived nodes each have an `op_spec` naming a `verb` and
     `parameters` mapping, and an `inputs` mapping."""
     try:
         for node in derived_nodes(tree):
@@ -396,7 +396,7 @@ class _Walk:
     reached: int = 0
 
     def derived(self, node: Mapping[str, Any]) -> tuple[VerbCall, dict[str, Any], dict[str, Any]]:
-        """`node` computed, its computed tree, and how its facts were carried from its roots'
+        """`node` computed, its computed tree, and how its facts were copied from its roots'
         (`Evaluation.carry`). Nodes are numbered as they are reached, before their inputs,
         which is `recipe.derived_nodes` order."""
         index = self.reached

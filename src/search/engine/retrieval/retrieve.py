@@ -50,14 +50,14 @@ class MemberPopulation:
     """Population measured behind a resolve's ``sv_dcids``.
 
     ``admitted`` counts members allowed by bindings before observation probes.
-    The standard path uses filtered ``member_facts``; role paths use the members
+    The standard path uses filtered ``member_facts``. Role paths use the members
     that pass the bound-value checks, before the role-class election. No-probe standard paths count
     only members that explicitly assert every bound property. ``admitted_dcids``
-    lists the counted members in source order; digest callers sort them.
+    lists the counted members in source order. Digest callers sort them.
 
     ``confirmed`` counts admitted members with positive observations. It equals
-    ``admitted`` when no probe runs and is zero when a probe finds no data. Role
-    paths return all confirmed members; standard resolution may elect fewer.
+    ``admitted`` when no probe runs and is zero when a probe does not find any data. Role
+    paths return all confirmed members. Standard resolution may elect fewer.
 
     ``exact`` is true for index-sourced or complete recall populations. A capped
     recall sample gives a lower bound, and member-digest creation requires an
@@ -87,13 +87,13 @@ class FamilyTotalAbsent:
     family with no total by its one breakdown.
 
     ``shown`` is the member the result names. ``total`` is the family's total when
-    the family holds one, which then had no point at ``places`` in the years the read
-    plan reads, and ``None`` when the family holds none. ``places`` are the probed
+    the family has one, which then had no point at ``places`` in the years the read
+    plan reads, and ``None`` when the family contains none. ``places`` are the probed
     place dcids, empty when no probe ran. ``in_years_asked`` is true when the plan
-    read a year range, so the total can hold data at the places in other years.
+    read a year range, so the total can contain data at the places in other years.
     ``breakdown`` names the slots a result on a family with no total shows every member
     by, its one breakdown signature (`standard.Narrow.lone_signature`); ``shown`` is then
-    its first member. Empty when the result names one member.
+    its first member. Empty when the result identifies one member.
     """
 
     total: str | None
@@ -122,21 +122,21 @@ class Materialised:
     # How `coverage` states the plan, so a filtered answer rebuilds it the same way
     # (`coverage.CoverageForm`). None without a plan.
     coverage_form: CoverageForm | None = None
-    # Role-bearing SVs confirmed at a bound destination; None if unassessed.
+    # Role-bearing SVs confirmed at a bound destination. None if unassessed.
     destination_confirmed: set[str] | None = None
     # Place probe result; None means unassessed, False means no member had data.
     available_at_place: bool | None = None
     # Standard path: the single member in ``sv_dcids`` is not its family's
     # total. The region pipeline surfaces this as a warning.
     family_total_absent: FamilyTotalAbsent | None = None
-    # Data held at the place with no point in the years read (`read_plan.window_gap`): the
+    # Data at the place outside the requested years (`read_plan.window_gap`): the
     # region answers `no_observations` for the window, departing as `year_unavailable`.
     window_gap: WindowGap | None = None
-    # Role path: live role refresh failed or exceeded its member cap; the
+    # Role path: live role refresh failed or exceeded its member cap. The
     # region pipeline surfaces the retained index roles as unverified.
     role_declaration_unverified: bool = False
     # Role path: the members are recalled ones the mint's member walk did not settle
-    # (`bound_values.MembershipAuthority`). Set on an alternate's result; the region
+    # (`bound_values.MembershipAuthority`). Set on an alternate's result. The region
     # pipeline surfaces it as a warning.
     membership_unverified: bool = False
     # Standard plural probes: each entity's confirmed facets, before facet
@@ -145,28 +145,28 @@ class Materialised:
     # The members of a defaulted scope the read plan serves (`coverage.scope_members`):
     # the places of a defaulted place scope (["Earth"] for a worldwide one), or the open
     # axis's members of a discovered role scope. A filtered answer lists the filtered
-    # plan's. Empty on a carrier with no plan; None when no scope was defaulted.
+    # plan's. Empty on a carrier with no plan. None when no scope was defaulted.
     scope_member_dcids: list[str] | None = None
     # The default place scope a standard resolve derived from a presence read: that of the
-    # StatVars in `sv_dcids`, the scope a resubmit of them derives. None when no presence
+    # statistical variables in `sv_dcids`, the scope a resubmit of them derives. None when no presence
     # read was given, or when no member asserts every bound property.
     default_scope: DefaultPlaceScope | None = None
-    # Scope discovered for an unbound role axis; None when no discovery ran.
+    # Scope discovered for an unbound role axis. None when no discovery ran.
     discovered_scope: DiscoveredScope | None = None
-    # Discovered-scope role candidates by SV; empty lists mean no coverage row.
+    # Discovered-scope role candidates by SV. Empty lists mean no coverage row.
     role_index_by_sv: dict[str, list[RoleFacetCandidate]] | None = None
     # Companion role axis also defaulted during discovery, without a second read.
     also_defaulted_axis: RoleAxis | None = None
     # Open origin members from the destination confirmation's coverage index.
     open_origin_dcids: frozenset[str] | None = None
     # Standard path, one member elected: the newest year any member ahead of it in
-    # election order holds at its places, a year before the years the request judges by,
-    # since such a member holds no point in them. A trailing answer's range starts after
+    # election order has at its places, a year before the years the request judges by,
+    # since such a member has no point in them. A trailing answer's range starts after
     # it, so a resubmit of the range elects the same member (`region.trailing`). None when
-    # no member ahead holds data.
+    # no member ahead contains data.
     passed_over_newest_year: int | None = None
     # Standard path: each member the probe confirmed in the years read, with its facets at
-    # its own places, so a trailing answer counts the members holding a point in the range
+    # its places, so a trailing answer counts the members with a point in the range
     # it settles on (`region.trailing`), as a resubmit of the range confirms them. None on
     # other paths, whose `population.confirmed` counts `sv_dcids`.
     confirmed_facets: Mapping[str, list[Facet]] | None = None
@@ -176,10 +176,10 @@ class Materialised:
     # Source facts for this resolve's members, before observation confirmation.
     # None on Materialised values constructed outside a resolver.
     member_facts: dict[str, MemberFacts] | None = None
-    # Population counts behind this result; standard resolution may elect
+    # Population counts behind this result. Standard resolution may elect
     # fewer SVs than the confirmed count. None on caller-built results.
     population: MemberPopulation | None = None
-    # Latest-year summary from the role coverage index; None without role data.
+    # Latest-year summary from the role coverage index. None without role data.
     headline: Headline | None = None
     # Coverage view stamp used for this result's population and headline.
     coverage_stamp: str | None = None
@@ -215,7 +215,7 @@ class NoDataDraft:
     # Confirmed SVs when identity was checked before the no-data outcome.
     sv_dcids: list[str] | None = None
     # Role path: the flow axes the request left open that the elected members declare, as
-    # on `Materialised.open_axes`, set when confirmation finds no data
+    # on `Materialised.open_axes`, set when confirmation does not find any data
     # (`role_resolve.graph_confirm_resolve`). A refusal that flags those members states them
     # as its open roles. Empty everywhere else.
     open_axes: frozenset[RoleAxis] = frozenset()
@@ -241,14 +241,14 @@ class BoundValuesUnrealisable(NoDataDraft):
     """The bound values match no member together (`binding_mismatch`), and unbinding some
     of them admits one.
 
-    `conflicts` holds each member's conflict, in population order and without repeats.
+    `conflicts` has each member's conflict, in population order and without repeats.
     Each set is non-empty: every member it describes is kept out by some bound value. A
     caller that can unbind values unbinds a minimal set (`relaxation`) and resolves again
-    (`region.unrealisable`); any other caller reads the outcome as the `binding_mismatch`
+    (`region.unrealisable`). Any other caller reads the outcome as the `binding_mismatch`
     refusal it is.
     """
 
-    reason: str = "binding_mismatch"
+    reason: NoDataReason = "binding_mismatch"
     conflicts: tuple[MemberConflict, ...] = ()
 
     def relaxation(
@@ -259,7 +259,7 @@ class BoundValuesUnrealisable(NoDataDraft):
     ) -> frozenset[str]:
         """The bound properties to unbind next.
 
-        Unbinding a member's conflict set lifts every conflict that member carries, so the
+        Unbinding a member's conflict set lifts every conflict that member includes, so the
         candidates are the members' sets, ranked by the fewest properties the request named
         (those in neither class below), then the fewest `unnamed` ones, then the fewest
         `engine_chosen` ones (a declared default or the elected measure partition), then a
@@ -269,9 +269,9 @@ class BoundValuesUnrealisable(NoDataDraft):
 
         The classes give way in that order. A set of engine-chosen values alone is unbound
         first. Otherwise every `unnamed` value in any member's set is unbound at once: such
-        a value binds because its slot offered no other, a claim that every member asserts
+        a value binds because its slot did not offer any other, a claim that every member asserts
         it, and a member conflicting on it refutes the claim. Otherwise the ranked set goes,
-        which then holds a value the request named. A caller with no such split passes
+        which then has a value the request named. A caller with no such split passes
         nothing, so the smallest set wins.
 
         Unbinding is not guaranteed to admit a member. The next resolve can draw a
@@ -329,8 +329,8 @@ def materialise(
     """Resolve a shape through the standard or role-bearing path.
 
     Role-bearing shapes use ``graph_confirm_resolve`` with entities keyed by
-    their declared role names; others use ``standard_resolve``. ``entities`` is the
-    shape's own binding of the query's places (`region.place_roles.bind_place_roles`).
+    their declared role names. Others use ``standard_resolve``. ``entities`` is the
+    shape's binding of the query's places (`region.place_roles.bind_place_roles`).
     An unplaced role entity becomes ``role_incompatible``. Roles absent from this
     deployment's flow-axis vocabulary yield ``role_not_resolved``. An open
     destination, or an unbound origin on an origin-only shape, is discovered

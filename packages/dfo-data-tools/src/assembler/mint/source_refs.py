@@ -1,6 +1,6 @@
 """How a component names its sources: each `source_ref` and `source_refs` entry.
 
-A card with a description names a source by its dcid, the `ref` of an entry in
+A card with a description identifies a source by its dcid, the `ref` of an entry in
 `description.sources`. A card without one names it by the `src_` id of an entry in
 `provenance.sources`, which records the dcid as its `ref`. `check_source_refs` refuses an
 envelope where an entry names neither, and `renamed_source_refs` over `source_dcids` turns the
@@ -12,7 +12,8 @@ from __future__ import annotations
 from collections.abc import Iterator, Mapping, Sequence
 from typing import cast
 
-from assembler.errors import SchemaInvalid
+from assembler.errors import SchemaInvalid, pointer_from_path
+from assembler.mint.validate import COMPONENT_PATH
 
 _SOURCE_REF = "source_ref"
 _SOURCE_REFS = "source_refs"
@@ -37,8 +38,8 @@ def source_refs(value: object, pointer: str = "") -> Iterator[tuple[str, str]]:
 
 
 def renamed_source_refs(value: object, names: Mapping[str, str]) -> object:
-    """`value` with each `source_ref` and `source_refs` entry that `names` holds replaced by
-    its name there."""
+    """Replace each `source_ref` or `source_refs` string found in `names` with its mapped ref,
+    including in nested values."""
     if isinstance(value, Mapping):
         renamed: dict[str, object] = {}
         for key, item in cast("Mapping[str, object]", value).items():
@@ -77,7 +78,7 @@ def check_source_refs(envelope: Mapping[str, object]) -> None:
         provenance = cast("Mapping[str, object]", envelope["provenance"])
         listed = cast("Sequence[Mapping[str, object]]", provenance.get("sources") or ())
         named, where = {source["id"] for source in listed}, "provenance.sources[].id"
-    for pointer, ref in source_refs(envelope["component"], "/component"):
+    for pointer, ref in source_refs(envelope["component"], pointer_from_path(COMPONENT_PATH)):
         if ref not in named:
             raise SchemaInvalid(
                 pointer=pointer,

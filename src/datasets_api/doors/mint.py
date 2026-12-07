@@ -6,13 +6,13 @@ is sized by `DATASETS_WORK_MAX_CONCURRENCY`. A full executor returns retryable 5
 an unwind margin, and is bound as the request deadline (`dfo_platform.request_deadline`), so every
 SDMX, graph and metadata read of the work takes it. `asyncio.wait_for` stops waiting at the
 timeout itself and maps it to retryable 504. Cancelling a queued future releases its permit. A
-running thread continues after request cancellation and holds its permit until it returns, and
+running thread continues after request cancellation and has its permit until it returns, and
 each of its reads stops at the deadline.
 
-Every link names its frame in the transaction that writes it (`version_store._insert_artifact`).
-A mint that answers a manifest also records the frame name of each data artifact it lists before
+Every link identifies its frame in the transaction that writes it (`version_store._insert_artifact`).
+A mint that answers a manifest also records the frame name of each data artefact it lists before
 it answers (`datasets_api.rendering_names.named`), on the work executor, whether it rendered the
-artifact, linked it under a version already on record, or served it from the store, so a file
+artefact, linked it under a version already on record, or served it from the store, so a file
 linked before `datasets.rendering_name` existed gains its row. The operations poll makes the
 same repair for a mint answered 202. A failed write refuses the mint as
 a store failure does.
@@ -23,7 +23,7 @@ only while foreground callers keep a place (`datasets_api.background_admission`)
 Any other value, or none, admits it as above.
 
 The door reads its clients and stores from the surface's `Deps` and builds none. Exception
-mapping lives in `datasets_api.doors.mint_errors` and its inventory in
+mapping is in `datasets_api.doors.mint_errors` and its inventory in
 `datasets_api.doors.mint_inventory`.
 """
 
@@ -34,8 +34,9 @@ import contextlib
 import functools
 import logging
 import time
+from typing import Annotated
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Body, Request
 from fastapi.responses import JSONResponse
 
 from datasets_api.background_admission import BACKGROUND_HEADER, BACKGROUND_VALUE
@@ -59,6 +60,7 @@ from datasets_api.ledger import CallerClass, admitting_as
 from datasets_api.manifest_models import Manifest
 from datasets_api.mint_deps import MintDeps
 from datasets_api.mint_models import MintRequest, StatVarSetInput
+from datasets_api.openapi_examples import MINT_BODY
 from datasets_api.operation_store import OperationBacklogFull
 from datasets_api.operations.submit import (
     OperationSubmitted,
@@ -206,7 +208,9 @@ def build_mint_door(*, deps: DepsCell) -> DoorContribution:
     router = APIRouter()
 
     @router.post("/api/datasets", response_model=Manifest, responses=OPERATION_SUBMITTED_RESPONSES)
-    async def mint(body: MintRequest, request: Request) -> JSONResponse:
+    async def mint(
+        body: Annotated[MintRequest, Body(openapi_examples=MINT_BODY)], request: Request
+    ) -> JSONResponse:
         admission = request.headers.get(BACKGROUND_HEADER, "")
         return await _mint_response(
             body, deps=deps.get(), background=admission.strip().lower() == BACKGROUND_VALUE

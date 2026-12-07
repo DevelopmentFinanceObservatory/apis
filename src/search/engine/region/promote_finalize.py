@@ -49,7 +49,7 @@ from search.models import (
 
 def _promote_facet_probe(state: _PromoteState, mat_result: Materialised) -> FacetProbe:
     """What the resubmitted spec's facet options are judged over: its posted facets,
-    admitted per StatVar by the elected units."""
+    admitted per `StatVar` by the elected units."""
     return facet_probe(
         mat_result.sv_dcids,
         state.probe_role_entities,
@@ -108,8 +108,8 @@ def _fetch_finalize_observations(
 ) -> tuple[SpecObservations, Warning | None] | None:
     """Fetch the preview when streamed or included observations are requested.
 
-    Return the fetch with its own warning, or None when no preview is requested. A streamed
-    request reads it for the immediate response's facets; the relaunch sends the points."""
+    Return the fetch with its warning, or None when no preview is requested. A streamed
+    request reads it for the immediate response's facets. The relaunch sends the points."""
     state.fetched_obs = None
     if not (state.stream_observations or state.include_observations):
         return None
@@ -123,7 +123,7 @@ def _bound_unit_refusal(
     mat_result: Materialised,
 ) -> RegionResult | None:
     """The refusal a fresh request returns at the bound-unit gate for the same narrowed plan,
-    or None when the gate passes. The refusal holds no Spec, so it carries the warnings a
+    or None when the gate passes. The refusal has no Spec, so it includes the warnings a
     fresh refusal does (`_PromoteState.refusal_warnings`). A served row the elected
     conversion cannot convert (`convertibility.unit_coverage`) answers
     `rate_coverage_gap` with its cause, as a fresh request does; a recipe or unit refusal
@@ -252,7 +252,7 @@ def _attach_finalize_observations(
 
     Return the updated Spec and warnings."""
     if fetched_obs is not None and (state.stream_observations or state.include_observations):
-        # Fetch warnings precede refusal; streamed points arrive in the trailing event.
+        # Fetch warnings precede refusal. Streamed points arrive in the trailing event.
         _resubmit_warnings_list = list(resubmit_warnings)
         spec = state.spec = _attach_observations(
             spec,
@@ -268,7 +268,7 @@ def _promote_relaunch(
     state: _PromoteState, mat_result: Materialised, spec: Spec
 ) -> PromoteRelaunch:
     """The facts the definite answer's options probes read, apart from the request's clients.
-    Built after options are enriched, since the slot-options probe carries the raw entity
+    Built after options are enriched, since the slot-options probe includes the raw entity
     options finalisation fills."""
     return PromoteRelaunch(
         shape_draft=state.shape_draft,
@@ -296,7 +296,7 @@ def _phase_finalize(state: _PromoteState) -> RegionResult:
     # A resubmit whose narrowed plan serves no point in its years, under its window or its
     # facet pins, answers `no_observations` (`read_plan.serves_nothing`) before any preview
     # is fetched. Under a range its `year_unavailable` fact names the years asked and the span
-    # the series the plan holds runs, as an unpinned window answer's does.
+    # the observation group the plan serves runs, as an unpinned window answer's does.
     if state.narrowed_plan is not None and serves_nothing(state.narrowed_plan):
         return _no_data_region(
             state.variable_text,

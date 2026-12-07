@@ -49,7 +49,7 @@ def mint_version_from_chunks(chunks: Iterable[Frame]) -> str:
     """Hashes validated grammar `Frame` chunks in iteration order, then mints their version.
     Accepts grammar `Frame` chunks built by `Frame.build`, which normalises each cell once. A
     single chunk hashes like `frame_sha256`. Multiple chunks hash like their concatenated rows
-    while holding at most one chunk's rows in memory. Use `mint_version_from_digest` when the
+    while storing at most one chunk's rows in memory. Use `mint_version_from_digest` when the
     frame digest is already computed."""
     return mint_version_from_digest(stream_frame_sha256(chunks))
 
@@ -150,7 +150,10 @@ def _cell_bytes(values: pa.ChunkedArray, *, unit: bool) -> pa.Array:
     if unit:
         codes = unit_codes(values)
         distinct = [unit_cell_to_json(cell) for cell in unit_cells(values, codes)]
-        return pa.array([rfc8785.dumps(cell) for cell in distinct], pa.binary()).take(codes.codes)
+        return pa.array(
+            [rfc8785.dumps(cell) for cell in distinct],  # ty: ignore[invalid-argument-type]  # rfc8785 checks values
+            pa.binary(),
+        ).take(codes.codes)
     column = values.combine_chunks()
     if pa.types.is_float64(column.type):
         return _float64_cells(column)
@@ -179,7 +182,7 @@ def _float64_cells(column: pa.Array) -> pa.Array:
     shortest round-trip digits as Python's `repr`, and its layout matches JCS except for three
     cases this function rewrites in Python: the exponent form Arrow uses from 1e10 (`1e+10`,
     where JCS writes digits below 1e21), the sign of negative zero (`-0`), and NaN and the
-    infinities, which `rfc8785.dumps` refuses. `test_content_version` holds the differential
+    infinities, which `rfc8785.dumps` refuses. `test_content_version` has the differential
     against `rfc8785.dumps` that pins this."""
     text = array_kernel("cast", column, pa.string())
     rewrite = array_kernel(

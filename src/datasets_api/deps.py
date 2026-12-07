@@ -1,9 +1,9 @@
 """The Datasets surface's process-level dependencies.
 
 `open_deps` builds one `Deps` for the surface's lifespan, and every door reads it through the
-surface's `DepsCell`. Doors build no client and no store. The bundle holds one graph client, one
-SDMX client, one artifact store, the stores over one `dataset_store` pool borrow, the task client,
-the allowance ledger, the pool that creates head checks' tasks off the request path, the coverage service and rate cache, the source of the code index each request reads, the
+surface's `DepsCell`. Doors build no client and no store. The bundle has one graph client, one
+SDMX client, one artefact store, the stores over one `dataset_store` pool borrow, the task client,
+the limit ledger, the pool that creates head checks' tasks off the request path, the coverage service and rate cache, the source of the code index each request reads, the
 whole-variable breadth reader, one byte ledger, and four executors.
 
 The analysis executor runs analysis trees (`datasets_api.doors.analysis`), so a long
@@ -27,7 +27,7 @@ from __future__ import annotations
 
 import asyncio
 import functools
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncGenerator, Callable
 from contextlib import AsyncExitStack, asynccontextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, replace
@@ -108,7 +108,7 @@ class Deps:
     export_store: ExportStore
     description_store: LiveDescriptionStore
     reference_writer: ArtifactReferenceWriter
-    # The daily allowances of callers without a grant (`datasets_api.allowance`).
+    # The daily limits of callers without a grant (`datasets_api.allowance`).
     allowances: SharedAllowanceLedger
     graph: GraphReader
     sdmx: SdmxClient
@@ -133,7 +133,7 @@ class Deps:
     # Bounds the bytes of the frames alive at once across mints, rebuilds, head renders,
     # observation reads, analysis runs and publishes. Each reserves its charge for as
     # long as its frame's work runs (`admission.bounded_materialise_slot`), and a release swap
-    # holds the whole ledger. An error's traceback can keep a frame until the door has answered
+    # has the whole ledger. An error's traceback can keep a frame until the door has answered
     # the error.
     materialise_ledger: ByteLedger
     # One head-advancing rebuild per subject at a time, shared by definition and refresh.
@@ -143,7 +143,7 @@ class Deps:
     # Runs analysis trees (`datasets_api.doors.analysis`), apart from mints and reads.
     analysis_executor: DoorExecutor
     # Keys analysis runs and reads their stored answers (`datasets_api.doors.analysis`), apart
-    # from the analysis executor, so a stored answer takes no analysis thread.
+    # from the analysis executor, so a stored answer does not take any analysis thread.
     analysis_key_executor: DoorExecutor
 
     @property
@@ -336,10 +336,10 @@ async def open_deps(
     settings: DatasetsBuildSettings,
     overrides: DepsOverrides,
     catalogue: CatalogueService | None,
-) -> AsyncIterator[Deps]:
+) -> AsyncGenerator[Deps]:
     """Build the surface's `Deps` and close what was built here when the context exits.
 
-    `DatasetsSettings` is validated once a live graph, SDMX client, or artifact store is built.
+    `DatasetsSettings` is validated once a live graph, SDMX client, or artefact store is built.
     An omitted graph is a live origin client keyed on the process-wide graph generation,
     acquired against `catalogue`, with the default-scope memo registered on it, and with it the
     process's shared facet profile cache, whose reader is `variable_breadth`. Shutdown
@@ -420,12 +420,12 @@ async def open_deps(
             )
 
         materialise_ledger = build_ledger(settings)
-        # A release swap holds the whole ledger, so it loads the new release's views beside no
-        # frame a reservation covers. A request that holds a reservation confirmed at admission
+        # A release swap has the whole ledger, so it loads the new release's views beside no
+        # frame a reservation covers. A request that has a reservation confirmed at admission
         # that the service still serves its bound release (`admission.bounded_materialise_slot`),
         # so it builds its frame beside the one release the service serves. A request waiting
         # for bytes or a rebuild turn refuses within one wait slice of the swap
-        # (`admission.STALE_CHECK_SECONDS`). Before it waits, a request can hold a replaced
+        # (`admission.STALE_CHECK_SECONDS`). Before it waits, a request can have a replaced
         # release for as long as its head checks, its graph reads, member resolution, the
         # estimate and the budget decision take, beside the frames other requests build.
         stack.callback(overrides.release.register_swap_guard(materialise_ledger.exclusive))

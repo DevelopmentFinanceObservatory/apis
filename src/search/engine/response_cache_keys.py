@@ -4,9 +4,9 @@ Every key hashes RFC 8785 canonical JSON with SHA-256. The layers' shared scope
 includes request options, the engine fingerprint, day, graph generation,
 coverage stamp, and conversion catalogue revision; token changes invalidate
 both layers.
-Layer 1 adds the normalised query; layer 2 adds the effective extraction
+Layer 1 adds the normalised query. Layer 2 adds the effective extraction
 and raw-text signals, or a parsed request's input with the scope each part states in
-place of the user's message and carried entries (`parsed_key`). The part memo keys a
+place of the user's message and included entries (`parsed_key`). The part memo keys a
 resubmitted identity on its whole payload, the engine options and the same stamps.
 The `l1_`, `l2_` and `m_` prefixes separate keys.
 Entry encoding and storability checks also live here.
@@ -141,8 +141,7 @@ def scope_document(
     """Build shared key material from caller-supplied values.
 
     Includes the schema, defaulted response options, effective candidate cap,
-    place-as-constraint default, qualifier coverage mode and the bar its rated words are
-    held to, build commit, the binder the
+    place-as-constraint default, qualifier coverage mode and the rating threshold applied to its words, build commit, the binder the
     request resolved to and the model it answers with, the engine's Gemini model, which
     runs extraction and every other model call whichever binder answers, the decision
     model the Gemini route asks the house move's questions
@@ -217,7 +216,7 @@ def _exclusions_document(
     as a table keys apart, since only the first warns."""
 
     def ordered(documents: list[dict[str, object]]) -> list[dict[str, object]]:
-        unique = {rfc8785.dumps(document): document for document in documents}
+        unique = {rfc8785.dumps(document): document for document in documents}  # ty: ignore[invalid-argument-type]  # rfc8785 checks values
         return [unique[key] for key in sorted(unique)]
 
     out: list[dict[str, list[dict[str, object]]]] = []
@@ -299,7 +298,7 @@ def _variable_qualifiers_document(
     `recall_text` preserves extraction order because that order can change the
     composed retrieval input. The qualifier list is sorted by content because
     binding and warnings depend on its set, not extraction order. Variables
-    without qualifiers are omitted; both input sequences are parallel.
+    without qualifiers are omitted. Both input sequences are parallel.
     """
     return {
         variable: {
@@ -374,41 +373,41 @@ def layer2_key(
     """Key the effective extraction and raw-text signals over the shared scope.
 
     Full entity objects preserve directional roles. `variable_qualifiers`
-    retains typed phrases absent from `variables`; phrase text reaches warnings
+    retains typed phrases absent from `variables`. Phrase text reaches warnings
     and resolved qualifiers. Its `recall_text` stays in extraction order because
     phrase containment can change the retrieval input, while qualifier records
     are sorted because binding depends on their set. `operations` runs parallel to
-    `variables`: each part echoes its own, and their phrases reach its bind. `sources` runs
+    `variables`. Each part echoes its operations and passes their phrases to binding. `sources` runs
     parallel to `variables` too: the source mentions each part compiles, in query order, as
     the part echoes them, so "aid to Kenya" and "aid to Kenya excluding the CRS" keep
-    separate entries. `source_codes` runs parallel to `variables` when given and holds the
-    series code the query writes for each (`source_code.scan_source_codes`). The key states
+    separate entries. `source_codes` runs parallel to `variables` when given and has the
+    publisher code the query names for each (`source_code.scan_source_codes`). The key states
     them and adds nothing when none is written. `unit_texts` runs parallel to `variables`
-    when given and holds the unit text extraction peeled from each
-    (`ExtractionResult.unit_texts`), the part's own unit request beside the request-wide
-    one `dropped_qualifiers` holds. The key states them and adds nothing when none is peeled.
-    `measure_qualifiers` runs parallel to `variables` when given and holds the words that
+    when given and has the unit text extraction peeled from each
+    (`ExtractionResult.unit_texts`), the part's unit request beside the request-wide
+    one `dropped_qualifiers` contains. The key states them and adds nothing when none is peeled.
+    `measure_qualifiers` runs parallel to `variables` when given and has the words that
     narrow each variable's measure, which only its part reads. The key states the
     variables that have some and adds nothing when none has. `open_axes` runs parallel to
-    `variables` when given and holds the flow roles each part asks one value per member of
+    `variables` when given and has the flow roles each part asks one value per member of
     (`role_text.breakdown_axis`), read off phrases with the query's prepositions. The key
     states the variables that have some and adds nothing when none has.
     `separate` runs parallel to `variables` when given and marks each variable compared
     with the others, which never folds (`same_shape.fold_key`). The key states the marked
     positions and adds nothing when none is marked.
-    `stated_scopes` runs parallel to `variables` when given and holds the scope entries and
+    `stated_scopes` runs parallel to `variables` when given and has the scope entries and
     total intent each part's words state (`stated_scope.intake_key_document`), None for a
     part whose words state none, so "ODA to Kenya", "bilateral ODA to Kenya" and "net ODA
     to Kenya" key apart whatever their extractions. The key states them and
     adds nothing when no part states any.
     `exclusions` are the stretches of the query blanked or disclosed (`KeyedExclusion`).
-    The blanked text no longer holds them, and each moves the source scope, departures or
+    The blanked text does not contain them, and each moves the source scope, departures or
     warnings of the parts it qualifies, so the key states, per part, what the stretches
     qualifying it leave out (`_exclusions_document`), and adds nothing when there is none.
     `source_requests` are the door read's source requests as they compile
-    (`exclusion_read.QueryReading.requested`): each phrase and edition with its items'
-    references, kinds and publisher flags. The publisher flag decides whether an
-    organisation is contested or the source, and the phrase and edition decide which dropped
+    (`exclusion_read.QueryReading.requested`): each phrase and `edition` with its items'
+    references, kinds and publisher flags. The publisher flag indicates whether an
+    organisation is contested or the source, and the phrase and `edition` identify which dropped
     qualifiers a source applies and whether the text names sources alone, though the derived
     mentions can match, so the key states them, and adds nothing when there is none.
     `unread_sources` are the words of each source the text names that nothing read
@@ -426,12 +425,12 @@ def layer2_key(
     (`extraction_warnings`): a relative date the parser could not read, quoting its wording,
     and the variable and qualifier caps, counting what the model named before them. The key
     states those only when there is one.
-    `query_text_value_source` holds the single-variable query whose words ground drafted
+    `query_text_value_source` has the single-variable query whose words ground drafted
     values. Their names can come from graph taxonomies known only after retrieval, so
     the whole source participates in the key.
 
-    `sources_alone` holds, for a request of several parts whose text names sources and
-    nothing else (`source_scan.sources_alone`), the text's own words for each part's tables
+    `sources_alone` applies, for a request of several parts whose text names sources and
+    nothing else (`source_scan.sources_alone`), the text's words for each part's tables
     (`SourcesAlone.table_words`). Those words decide whether the request answers as a
     catalogue question or a resolution, and another wording of the same extraction can give
     other words, so the key states them, only when they are given.
@@ -514,12 +513,12 @@ def parsed_key(
     """Key a parsed request's input over the shared scope, on layer 2.
 
     The posted parts are the extraction a raw-text request derives, and every field of
-    them, and the raw query its echo carries, reaches the answer. The user's message and
-    the carried entries reach it only through the scope entries each part is posted with,
+    them, and the raw query its echo includes, reaches the answer. The user's message and
+    the included entries reach it only through the scope entries each part is posted with,
     so they enter as `stated_scopes`, parallel to the deduplicated parts
     (`stated_scope.intake_key_document`, None for a part posted with none), as the raw-text
-    door keys them (`layer2_key`). Two messages that state no scope share an entry; a
-    stated entry carries its words' offsets in the message (`Entry.origin`), so messages
+    door keys them (`layer2_key`). Two messages that state no scope share an entry. A
+    stated entry includes its words' offsets in the message (`Entry.origin`), so messages
     worded apart key apart even where they state the same scope. The key states them and
     adds nothing when no part is posted any."""
     document: dict[str, object] = {
@@ -559,7 +558,7 @@ def part_memo_key(
     code index, and the graph generation, coverage stamp, conversion catalogue revision,
     origin catalogue build with its UN System setting, and UTC day cover what the graph,
     coverage and conversion reads return and what the answer admits. Its entries come from
-    regions that make no model call (`region.resolve_spec_resubmit`), so the binder a
+    regions that do not make any model call (`region.resolve_spec_resubmit`), so the binder a
     request was routed to is not in the key."""
     document: dict[str, object] = {
         "payload": payload.model_dump(mode="json"),
@@ -592,7 +591,7 @@ def part_memo_key(
 def to_entry(response: ResolveResponse) -> tuple[bytes, int]:
     """Encode a finished response of any kind and return its retained byte length.
 
-    The bytes carry `kind`, so `from_entry` restores the same kind. The store
+    The bytes include `kind`, so `from_entry` restores the same kind. The store
     keeps these bytes. A parsed-dict size estimate would undercount
     memory by 2.65 to 2.75 times on recorded responses.
     """
@@ -612,7 +611,7 @@ def from_entry(
     """Revalidate stored JSON and restore request-specific response fields.
 
     Replace `query_echo` and `diagnostics` so wording, trace id, timing, and
-    usage describe this hit; stored warnings carry over unchanged. A `None`
+    usage describe this hit. Stored warnings retain unchanged. A `None`
     query keeps the stored echo, which a parsed request's key covers whole. JSON
     validation reads the retained bytes directly. `timing_by_step` is omitted
     when the hit has no named cache step.
@@ -710,8 +709,8 @@ def _is_unstorable_warning(warning: Warning, *, refused_at_build: frozenset[str]
 
     An `un_system_unavailable` warning names a failed UN read in `params["variables"]` and the
     places the UN front door refused in `params["places"]` (`un_system.un_unavailable_warning`).
-    A refusal of a place in `refused_at_build`, the origin catalogue build's own refused set
-    (`Catalogue.un_blocked_places`, whose build the key holds), is a fact of that build, so an
+    A refusal of a place in `refused_at_build`, the origin catalogue build's refused set
+    (`Catalogue.un_blocked_places`, whose build the key records), is a fact of that build, so an
     answer whose warning names only such places is stored with it. A place refused while
     serving and absent from that set may be a stray refusal, and a warning naming a failed
     read, or one without `params` (a failed UN leg), marks a failure; neither is stored."""
@@ -747,7 +746,7 @@ def is_bundle_storable(
     """Return whether a finished SSE stream is complete and safe to cache.
 
     `is_storable` judges the response. The `done` event adds the trailing probes' verdict:
-    its own timeout flag and the warnings of a probe that failed or ran past the deadline.
+    its timeout flag and the warnings of a probe that failed or ran past the deadline.
     `trailing_incomplete` rejects a stream that dropped a slot-options or observations
     event, which the events do not show. Place options are not in a bundle.
     `refused_at_build` follows `is_storable`.
@@ -780,7 +779,7 @@ def is_storable(
     placeholder alongside a resolved part. A catalogue or
     declined answer has no parts, so only the first three checks apply to it.
     `refused_at_build` is the refused-place set of the origin catalogue build the request
-    bound; an empty one stores no answer that names a refused place.
+    bound. An empty one stores no answer that names a refused place.
     """
     if timed_out or degraded_leg:
         return False
@@ -800,7 +799,7 @@ def is_storable(
 def is_region_storable(region: RegionResult, *, refused_at_build: frozenset[str]) -> bool:
     """Return whether a resubmitted identity's region is complete and safe to memoise.
 
-    Reject a region that swallowed a read failure (`RegionResult.degraded`), or that carries
+    Reject a region that swallowed a read failure (`RegionResult.degraded`), or that includes
     a warning `is_storable` rejects under `refused_at_build`."""
     return not (
         region.degraded

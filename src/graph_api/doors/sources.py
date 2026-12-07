@@ -3,7 +3,7 @@
 The documentation route uses a separate literal prefix because the dcid
 convertor accepts slashes. It serves the dependent provenance-document read
 from `GraphDeps.provenance_docs`, a single-flight cache keyed by the dcid, the
-request's origin catalogue build and the graph generation, holding at most
+request's origin catalogue build and the graph generation, with at most
 `GRAPH_PROVENANCE_DOC_CACHE_SIZE` documents. Concurrent requests for one
 source share one read, a repeat request within a generation and build reads
 nothing, and a read that fails is not kept. A miss runs the read as one task on
@@ -11,7 +11,7 @@ the shared DCP-read executor, under a flight deadline of
 `GRAPH_NODE_TIMEOUT_SECONDS` from the moment the task is submitted. An executor
 with every worker busy refuses the task with `DcpExecutorSaturated`, which every
 request waiting on the flight answers as retryable 503. Each request waits until
-its own deadline, set the same way before it looks the document up. Oversized
+its deadline, set the same way before it looks the document up. Oversized
 dcids return 400 before a read.
 
 Currency and granularity stay out of the cached document. Each response looks
@@ -28,12 +28,12 @@ request thread. A UN System Data Commons provenance (`undata/p/*`) is read
 from the UN deployment by the origin graph client.
 
 Currencies are the sorted ISO codes of every `Currency` unit on the facets of
-the document's Provenances' coverage series. A Provenance without
-currency-valued series adds none, and an empty list gaps the path.
+the observation groups covered by the document's Provenances. A Provenance with no
+currency-valued groups contributes nothing, and an empty list gaps the path.
 Granularity needs an entry for every one of the document's Provenances, the
 same every-child rule `license.type` and `citation` follow. It is
 `"<period label>, by <origin noun> and <destination noun>"`, for example
-`"Annual, by provider and recipient"`, when their coverage series share
+`"Annual, by provider and recipient"`, when the groups they cover share
 exactly one observation period with a `materialise.cadence` label and the
 union of their variables' role axes is the flow pair. The union is the finest
 granularity. A Provenance with one-role totals and by-creditor variables
@@ -42,18 +42,18 @@ serves null. The nouns come from `materialise.roles.axis_noun`.
 Anything else serves null and gaps the path, and the request still succeeds.
 Both facts come from one index snapshot per response. A failure reading it logs
 one WARNING and empties both facts, and a failure deriving one fact logs a
-WARNING and empties only that fact. The release's coverage view holds only the
-series of variables that declare roles, so a Provenance without coverage rows
-reads as unknown, and the index cannot see a Provenance's other series.
+WARNING and empties only that fact. The release's coverage view has only the
+observation groups for variables that declare roles, so a Provenance without coverage rows
+reads as unknown, and the index cannot see the Provenance's other groups.
 
-The source index is a literal route on the same router and makes no graph
+The source index is a literal route on the same router and does not make any graph
 reads. It joins the packaged origin registry (`origin_catalogue.registry`) to
 the request's origin catalogue. One entry per DFO source comes first, then each
 registry entry, each with the provenances the catalogue admits under it,
 grouped by Dataset, and the provenances the registry excludes under a base
 source, each with its reason. A provenance the registry excludes is never also
 listed as admitted. Each Dataset
-group carries the card facts the catalogue job computed for it
+group includes the card facts the catalogue job computed for it
 (`origin_catalogue.card_facts`), with the cadence token mapped to its label
 here as the documentation route maps it. Existing codes
 are reused because a new code needs a `spec-kit`
@@ -76,10 +76,10 @@ import functools
 import logging
 import time
 from concurrent.futures import Executor
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Annotated
 
 from dfo_provenance_docs import DocumentErrorReason
-from fastapi import APIRouter, Request, Response
+from fastapi import APIRouter, Path, Request, Response
 
 from dfo_platform import ProblemSpec
 from dfo_platform.doors import DoorContribution, path_registry_endpoints
@@ -90,6 +90,7 @@ from graph_api import routing
 from graph_api.config import GRAPH_NODE_TIMEOUT_SECONDS, GRAPH_PROVENANCE_DOC_CACHE_SIZE
 from graph_api.deps import GraphDeps, GraphDepsDep, log_queue_wait
 from graph_api.doors.node import DcidTooLong
+from graph_api.openapi_examples import DOCUMENTATION_DCID
 from graph_api.origin_models import DataCommonsRef, SourceNodeRef
 from graph_api.source_models import (
     ChangeEntry,
@@ -221,7 +222,7 @@ def _coverage_facts_of(
     index snapshot, so a release swap cannot mix two builds in one response.
     A failure reading the snapshot logs one WARNING and empties both facts.
     `materialise.provenance_doc.coverage_facts_from_index` then derives each
-    fact under its own guard, so a failure logs a WARNING and empties only
+    fact under its guard, so a failure logs a WARNING and empties only
     that fact. A failed snapshot read is transient.
     """
     try:
@@ -252,7 +253,7 @@ def new_provenance_doc_cache(
 
 async def _read_provenance_doc(deps: GraphDeps, dcid: str) -> ProvenanceDoc:
     """Return `dcid`'s document without coverage facts from `deps.provenance_docs`, reading
-    it on a miss. The key carries the request's catalogue build, which decides the children
+    it on a miss. The key includes the request's catalogue build, which decides the children
     the document covers and its `source` and `data_commons`. Refresh the generation first,
     as the resolve door does, so the stamp is fresh after an idle gap.
     """
@@ -316,7 +317,11 @@ def classify_sources_exception(exc: BaseException) -> ProblemSpec | None:
     return None
 
 
-async def get_documentation(dcid: str, deps: GraphDepsDep, request: Request) -> Response:
+async def get_documentation(
+    dcid: Annotated[str, Path(openapi_examples=DOCUMENTATION_DCID)],
+    deps: GraphDepsDep,
+    request: Request,
+) -> Response:
     if len(dcid) > routing.DCID_MAX_LENGTH:
         raise DcidTooLong(len(dcid))
     documentation, transient_gap = await asyncio.wait_for(
@@ -349,7 +354,7 @@ def _dataset_entry(ref: str, label: str, facts: CardFacts) -> DatasetEntry:
 
 def _datasets(rows: Iterable[ProvenanceRow], catalogue: Catalogue) -> list[DatasetEntry]:
     """Group provenance rows under their Dataset in first-seen order, each group
-    with its card facts. A row with no Dataset forms its own group, keyed and
+    with its card facts. A row with no Dataset forms its group, keyed and
     labelled by the provenance."""
     groups: dict[str, DatasetEntry] = {}
     for row in rows:
@@ -367,7 +372,7 @@ def build_source_catalogue(*, registry: Registry, catalogue: Catalogue) -> Sourc
     """The source index: one entry per DFO source in provenance-table order, then each base
     registry entry, then each UN agency when the UN origin is on, each with the provenances
     `catalogue` admits under it. A provenance the registry excludes is listed under no
-    source's datasets, whatever the loaded build holds. A registry entry the catalogue lists
+    source's datasets, regardless of the current build's contents. A registry entry the catalogue lists
     nothing under serves an empty `provenances`, as when the registry is newer than the loaded
     build."""
     excluded = {
@@ -421,7 +426,7 @@ def _packaged_registry() -> Registry:
 def _frozen_source_catalogue(build_id: str) -> FrozenJSON:
     """The source index for the bound catalogue, encoded once per catalogue build.
 
-    `build_id` keys the cache and must be the bound catalogue's own. The packaged registry
+    `build_id` keys the cache and must identify the bound catalogue. The packaged registry
     is fixed for the process, so the build alone decides the body."""
     catalogue = current_catalogue()
     document = build_source_catalogue(registry=_packaged_registry(), catalogue=catalogue)
@@ -429,7 +434,7 @@ def _frozen_source_catalogue(build_id: str) -> FrozenJSON:
 
 
 async def list_sources(request: Request) -> Response:
-    # This literal route makes no graph reads.
+    # This literal route does not make any graph reads.
     return _frozen_source_catalogue(current_catalogue().build_id).respond(request)
 
 

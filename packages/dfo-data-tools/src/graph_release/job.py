@@ -4,11 +4,11 @@ Each tick:
 
 1. Reads the import key in a multi-use read-only snapshot and exits unless it is buildable.
 2. Reads the DC service's serving revisions and exits unless each was created after the import
-   completed, since the mixer reads Spanner as of the last ingestion it saw at start.
+   completed, since the mixer reads the Spanner snapshot from the last ingestion it saw at startup.
 3. Forms the inputs (the success row's execution id, the serving revision, `FORMAT`, the
    builder code hash and the declarations hash) and exits when they match the last built inputs
    while the pointer names the release they built, when they match the last failed inputs, when
-   the pointer is held, or when they ended unavailable less than `UNAVAILABLE_BACKOFF_SECONDS` ago,
+   the pointer has an operator override, or when they ended unavailable less than `UNAVAILABLE_BACKOFF_SECONDS` ago,
    in which case it logs the recorded `graph_release_unavailable` line again with `backoff`.
 4. Takes the build lease, or exits. A tick that exits here with inputs that ended unavailable
    logs their recorded `graph_release_unavailable` line again with `backoff`, since the lease
@@ -21,7 +21,7 @@ Each tick:
    the last failed build, and an unavailable dependency records them as the last unavailable
    inputs, which only the backoff reads.
 7. Publishes, unless the release id is the serving one, in which case it records the inputs
-   and publishes nothing. Prunes while still holding the lease, then releases it. A failed
+   and publishes nothing. Prunes before releasing the lease. A failed
    prune or lease release, or a failed write of the built inputs after the pointer moved, is
    logged and leaves the outcome alone.
 8. After a publish, starts an execution of the search catalogue job `SEARCH_CATALOGUE_JOB_NAME`
@@ -29,7 +29,7 @@ Each tick:
    `graph_release_catalogue_trigger_failed` and leaves the outcome alone.
 
 The build reads `DECLARATIONS` less the opt-in datasets `GRAPH_RELEASE_WITHHOLD_DATASETS` names
-(`release_declarations`), so a graph whose import does not yet hold such a dataset builds a
+(`release_declarations`), so a graph whose import does not yet include such a dataset builds a
 release. The declarations hash, and so the release id, moves with the datasets withheld. A name
 `withhold_datasets` refuses, such as one that is not a declared opt-in dataset, fails the run
 before any read.
@@ -43,7 +43,7 @@ killed by the task timeout or out of memory logs no heartbeat and keeps the leas
 that overlap it end `lease_held`, so builds killed on every run raise the alert.
 
 It logs `graph_release_stale` while the newest import of any status has waited more than
-`STALE_SECONDS` for a release, unless the pointer is held.
+`STALE_SECONDS` for a release, unless the pointer has an operator override.
 
 `--wait-for-lease`, which the deploy passes, runs the tick again every `_LEASE_POLL_SECONDS` while
 it ends `lease_held`, for up to `LEASE_WAIT_SECONDS`, and logs `graph_release_waiting` before the
@@ -61,7 +61,7 @@ import resource
 import sys
 import tempfile
 import time
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Generator, Mapping, Sequence
 from contextlib import AbstractContextManager, closing, contextmanager
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
@@ -340,7 +340,7 @@ class _Exit:
 
 class _Unavailable(Exception):
     """A dependency that could not answer. The tick records no finding, and the next tick
-    retries. `phases` holds the build phases run before it, when a build ran."""
+    retries. `phases` has the build phases run before it, when a build ran."""
 
     def __init__(self, *entries: GateUnavailable) -> None:
         super().__init__("; ".join(f"{entry.dependency}: {entry.detail}" for entry in entries))
@@ -349,7 +349,7 @@ class _Unavailable(Exception):
 
 
 @contextmanager
-def _needs(dependency: Dependency, *errors: type[BaseException]) -> Iterator[None]:
+def _needs(dependency: Dependency, *errors: type[BaseException]) -> Generator[None]:
     """Turns `errors` raised inside the block into `_Unavailable` naming `dependency`."""
     try:
         yield
@@ -365,7 +365,7 @@ class _Phases:
         self.recorded: dict[str, dict[str, float]] = {}
 
     @contextmanager
-    def __call__(self, name: str) -> Iterator[None]:
+    def __call__(self, name: str) -> Generator[None]:
         started = time.monotonic()
         try:
             yield
@@ -516,8 +516,8 @@ def _tick(
     with _needs(Dependency.BUCKET, *_BUCKET_ERRORS):
         state = _read_state(root)
         pointer, generation = _read_pointer(root)
-    # The pointer must still name what these inputs built: after a hold is cleared it names the
-    # held release, and the tick republishes the newer one.
+    # The pointer must still name what these inputs built: after the override is cleared it names the
+    # frozen release, and the tick republishes the newer one.
     built = state.get("last_built") or {}
     if (
         built.get("inputs") == inputs.to_json()
@@ -637,7 +637,7 @@ def _build(
     declarations: Declarations,
     clock: Callable[[], float],
 ) -> _Exit:
-    """Steps 5 to 7, holding the lease. The event that ends the build carries each phase's wall
+    """Steps 5 to 7, with the lease. The event that ends the build includes each phase's wall
     time and peak RSS."""
     phases = _Phases()
     try:
@@ -695,7 +695,7 @@ def _build_phases(
             try:
                 with phases("platform"):
                     platform = build_platform_parts(raw, authored=declarations.authored)
-                    del raw  # the platform parts hold everything the build reads from here
+                    del raw  # the platform parts have everything the build reads from here
                     staged = stage_platform_parts(
                         platform, staging_dir=staging, execution_id=execution
                     )
@@ -763,7 +763,7 @@ def _serving_moved(
     admin: AdminApi, inputs: BuildInputs, *, pending: _Unavailable | None = None
 ) -> _Exit | None:
     """Re-reads the serving revision and discards the build, logging
-    `graph_release_discarded`, when it no longer equals the inputs'. With an unavailable
+    `graph_release_discarded`, when it differs from the inputs' revision. With an unavailable
     dependency `pending`, an Admin API that cannot answer adds its entry to `pending`'s."""
     try:
         with _needs(Dependency.ADMIN_API, ServingRevisionError):
@@ -819,7 +819,7 @@ def _publish(
     phases: _Phases,
     gate: GateResult,
 ) -> _Exit:
-    """Publishes `manifest`. The published event carries `gate`'s notices and its
+    """Publishes `manifest`. The published event includes `gate`'s notices and its
     `blind_spots` report, whose `shared` count the notices alert on."""
     built = {"inputs": inputs.to_json(), "release_id": manifest.release_id}
     if pointer is not None and manifest.release_id == pointer.release_id:
@@ -904,7 +904,7 @@ def clear_failed(root: str) -> dict[str, object] | None:
 def last_built_inputs(root: str, release_id: str) -> Mapping[str, Any] | None:
     """The inputs the state file records as the last build of `release_id`, `None` when the state
     file is missing or its last build recorded another release or none. A build whose release id
-    equals the serving one records its inputs here and leaves the manifest, which holds the
+    equals the serving one records its inputs here and leaves the manifest, which has the
     inputs that first built it. Raises `ValueError` for a state file that is not a JSON object, or
     whose `last_built` is present, not null, and not a JSON object; a tick reads such a file as
     empty (`_read_state`)."""
@@ -945,7 +945,7 @@ def _parse_state(data: bytes) -> dict[str, Any]:
 def _change_state(
     root: str, change: Callable[[dict[str, Any]], dict[str, Any] | None]
 ) -> dict[str, Any]:
-    """Applies `change` to the state file, writing only while the file holds the version
+    """Applies `change` to the state file, writing only while the file has the version
     `change` read. Ticks write the unavailable inputs without the lease, so
     another writer can land between the read and the write, and the change is then applied
     again to what that writer left. `change` returns `None` to write nothing. Returns the state
@@ -985,7 +985,7 @@ def _track_stale(root: str, key: ImportKey, *, now: float) -> None:
     """Logs `graph_release_stale` while the newest import, of any status, has completed more
     than `STALE_SECONDS` ago, and the serving release is not built from
     it. A failed import never gets a release, so it raises the line until the next success. A
-    held pointer is a deliberate rollback and raises nothing."""
+    pointer with an operator override is a deliberate rollback and raises nothing."""
     newest = key.newest
     if newest.completed_at is None:
         return

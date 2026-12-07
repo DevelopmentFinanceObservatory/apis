@@ -2,7 +2,7 @@
 
 ``search.eval.runner.run_cases`` records a sample that failed on infrastructure after
 its retries as ``CaseRun.infra_error`` and leaves ``modal`` unset. The driver scores such a
-case on ``{"task_error": run.infra_error}``, and this check fails on any response carrying a
+case on ``{"task_error": run.infra_error}``, and this check fails on any response including a
 top-level ``task_error``. Every other response passes.
 """
 

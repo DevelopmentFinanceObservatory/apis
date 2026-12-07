@@ -10,8 +10,8 @@ from search.engine.shape import ShapeDraft
 def _shape_disagreement_props(shape_draft: ShapeDraft) -> set[str]:
     """Return constraint properties with multiple values across all members.
 
-    Use every member the shape stands for (`shape_population_arcs`); place-scoped taxonomy
-    can omit a member that carries a distinct value. Shared single values are fixed facts,
+    Use every member the shape stands for (`shape_population_arcs`). Place-scoped taxonomy
+    can omit a member that includes a distinct value. Shared single values are fixed facts,
     while only properties with multiple values are open disagreement axes.
     """
     observed: dict[str, set[str]] = {}

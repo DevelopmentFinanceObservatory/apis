@@ -33,7 +33,7 @@ def with_named_source(
     """Return `bindings` naming the dataset a part electing `shape` binds as its source
     (`shape_named_source`).
 
-    Every dataset draft in `bindings` is replaced, so the result holds one source binding
+    Every dataset draft in `bindings` is replaced, so the result has one source binding
     or none.
     """
     kept = without_dataset_drafts(bindings)

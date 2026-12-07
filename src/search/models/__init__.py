@@ -1,6 +1,6 @@
 """Public exports for the Search v1 typed contract.
 
-Import models from ``search.models`` or ``search``; submodule imports are unsupported.
+Import models from ``search.models`` or ``search``. Submodule imports are unsupported.
 Frozen enums are module-level aliases for direct imports. Field descriptions form part of
 the public OpenAPI and MCP schemas and describe the contract for external clients.
 """
@@ -33,6 +33,8 @@ from .asked import (
     AskedOrganisation,
     AskedPopulation,
     AskedQuestion,
+    AskedReading,
+    AskedReadingKind,
     AskedSet,
     AskedSide,
     AskedWarning,
@@ -209,7 +211,6 @@ from .response import (
     RESOLVE_RESPONSE_ADAPTER,
     CandidatesPart,
     CatalogueAnswer,
-    DatasetOption,
     DeclinedAnswer,
     DefinitePart,
     EntityRefs,
@@ -225,7 +226,6 @@ from .response import (
     StudioRoute,
     Unsupported,
     UnsupportedPart,
-    dataset_options,
 )
 from .scope import (
     ChoiceOrigin,
@@ -400,6 +400,8 @@ __all__ = [
     "AskedOrganisation",
     "AskedPopulation",
     "AskedQuestion",
+    "AskedReading",
+    "AskedReadingKind",
     "AskedSet",
     "AskedSide",
     "AskedWarning",
@@ -432,7 +434,6 @@ __all__ = [
     "CoverageKind",
     "DataCommonsId",
     "DataCommonsRef",
-    "DatasetOption",
     "DatasetResubmitInput",
     "DateRange",
     "DeclinedAnswer",
@@ -637,7 +638,6 @@ __all__ = [
     "YearSpan",
     "asked_open_axes",
     "coverage_is_empty",
-    "dataset_options",
     "departures_in_precedence_order",
     "elect_no_data_reason",
     "in_window",

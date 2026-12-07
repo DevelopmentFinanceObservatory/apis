@@ -2,7 +2,7 @@
 (`dfo_client_contract` rule `analysis-summary`): the call each vector was recorded from
 (`summary_vector_cases`) states the vector's full result, and its summary is the
 vector's bounded summary once fitted within the byte ceiling, as the wire fits it
-(`fit_summary`). The engine's own summary is the normal envelope, whatever its size.
+(`fit_summary`). The engine's summary is the normal envelope, whatever its size.
 
 The vectors were recorded from the engine, headers included, so the served summary equals
 the vector's bounded summary member for member. `share-of-keyed-review`

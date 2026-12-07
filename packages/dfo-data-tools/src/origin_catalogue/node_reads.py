@@ -6,7 +6,7 @@ The UN front door refuses some `/v2/node` POSTs by their text, with an HTML 403
 (`dc_graph.FrontDoorRefused`). A body naming three particular topics together is
 refused, and each topic alone passes. A refused read naming several nodes is
 read again as two halves, each halved again while refused, and a node refused
-on its own is an `un_read_refused` fault.
+alone is an `un_read_refused` fault.
 
 A read naming several nodes sometimes leaves one out of its answer, or
 answers it with no arcs, depending on which others share it. Only a read
@@ -130,7 +130,7 @@ class NodeRun:
             time.sleep(wait)
 
     def page(self, payload: dict, given: set[str]) -> dict:
-        """One page of a paged read, whose answer carries no token or one
+        """One page of a paged read, whose answer has no token or one
         outside `given`, the tokens the read has been given so far. An
         answer repeating one of them is dropped and the page requested again
         after each of `REPEATED_PAGE_WAITS_SECONDS`. Raises `_NotAdvancing`
@@ -158,9 +158,9 @@ class NodeRun:
             return self._page_retries
 
     def map[T, R](self, read: Callable[[T], R], items: Sequence[T]) -> Iterator[R]:
-        """`read` over `items` on the pool, in order. Each result is let go
-        once yielded, so a caller that keeps less than a read returns holds
-        less than every read. A failure cancels the reads not yet started."""
+        """Run `read` over `items` in the pool and yield in input order. Release each
+        full result after yielding it so callers can retain only the parts they need.
+        On failure, cancel reads that have yet to start."""
         futures = deque(self.pool.submit(read, item) for item in items)
         try:
             while futures:
@@ -375,7 +375,7 @@ def iter_node_arcs(
     `{"nodes": [...]}` as `dc_graph.GraphClient.node_arcs_batch` returns them
     and `{}` for a node answered with no arcs, read by `read_arcs`' rules:
     `per_request` nodes a read, `READ_CONCURRENCY` reads in flight, a read
-    that carries a `nextToken` or that the front door refuses split in half,
+    that includes a `nextToken` or that the front door refuses split in half,
     a node a read naming several leaves out read again alone, as is one it
     answers empty unless `reread_empty` is false, and a single node's pages
     followed. Nodes come read by read, in the order given, and a read's

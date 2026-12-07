@@ -1,11 +1,11 @@
-"""Binds each resolved series over the intent window at the frame's grain.
+"""Binds each resolved observation group over the intent window at the frame's grain.
 
 A frame whose rows share one span binds that span as its only period.
 Missing rows become `status: "missing"`. Non-null statuses pass through,
 and other rows contribute their observed value. `source_ref` comes from the
-series coordinates. `unit` comes from the rows: a unit dcid becomes its label,
+observation group coordinates. `unit` comes from the rows: a unit dcid becomes its label,
 a converted unit passes through, and a composed unit binds side by side, a
-StatVar side becoming `{stat_var, label}`. Labels use `ResolvedFrame.labels`
+`StatVar` side becoming `{stat_var, label}`. Labels use `ResolvedFrame.labels`
 with the raw ref as fallback, and a unit label is cut to 200 characters.
 
 A table over a frame that keeps a selection in each period lists only the points that
@@ -28,7 +28,7 @@ from dfo_frame_grammar import (
     period_sequence,
 )
 from dfo_frame_grammar.grammar import STAT_VAR_REF_PREFIX
-from pydantic.experimental.missing_sentinel import MISSING
+from pydantic import MISSING
 
 from assembler.limits import LABEL_MAX, joined_label
 from assembler.ports import ResolvedFrame
@@ -66,7 +66,7 @@ _ENRICHMENT_SUFFIXES = ("_type", "_party_kind", "_party_class", "_party_whole")
 
 @dataclass(frozen=True)
 class BoundSeries:
-    """Bound series before catalogue-specific minting.
+    """Bound observation group before catalogue-specific minting.
 
     `source_ref` is the raw graph ref or `None`. Minting resolves it to an
     envelope source id. `unit` is `None`, a unit dcid's label (the dcid when
@@ -113,7 +113,7 @@ def bind_series(
 
 # The input roles a step reading several inputs takes its output's rows from: a share or
 # quotient writes one row per numerator key, over the periods its denominator shares, and an
-# inner join one row per key both sides hold. A sum or comparison writes series of its own,
+# inner join one row per key present on both sides. A sum or comparison writes an output key,
 # so it has none. A share or quotient whose `denominator_by` pairs each numerator key with a
 # denominator group also keeps a key only in its group's periods (`_keyed_denominator`).
 _ROW_SOURCE_ROLES: Final[Mapping[str, tuple[str, ...]]] = {
@@ -126,13 +126,13 @@ _KEYED_DENOMINATOR_OPS: Final = frozenset({"share", "quotient"})
 
 def selects_per_period(*, resolved_frame: ResolvedFrame) -> bool:
     """Whether the frame keeps a selection of entities in each period: walking back from its
-    record's last step through the inputs its rows come from, a `rank` over each period on its
-    own (`per_period`) with a `limit` is reached, which keeps each period's top or bottom
+    record's last step through the inputs its rows come from, until it reaches a `rank` with
+    `per_period` and a `limit`, which keeps each period's top or bottom
     entities. A step's one `input` supplies its rows, and of several `inputs` the roles
     `_ROW_SOURCE_ROLES` names, with a keyed denominator (`_keyed_denominator`). A `rank`
     without a `limit` keeps every entity, and one over the whole window writes a single
     period. A frame without a description record, or whose
-    record holds no steps, keeps none."""
+    record has no steps, keeps none."""
     record = resolved_frame.description_record
     known = record.known_steps if record is not None else []
     if not known:
@@ -170,7 +170,7 @@ def _row_sources(step: Step) -> list[str]:
 
 def _keyed_denominator(step: Step) -> bool:
     """Whether `step` is a share or quotient whose `denominator_by` pairs each numerator key
-    with a denominator group, so a key holds a row only in the periods its group holds."""
+    with a denominator group, so a key has a row only in the periods its group has."""
     return (
         step.op in _KEYED_DENOMINATOR_OPS
         and step.params is not MISSING
@@ -182,7 +182,7 @@ def count_selected_points(
     *, resolved_frame: ResolvedFrame, series: Sequence[ResolvedSeries], window: Mapping[str, object]
 ) -> int:
     """Counts the points `without_unselected_points` keeps of `series` bound over `window`:
-    each series' periods in the window that it holds a row in or that the frame holds no row
+    each observation group's periods in the window that it has a row in or that the frame has no row
     in."""
     periods = frozenset(_window_periods(resolved_frame=resolved_frame, window=window))
     gaps = len(periods - frame_periods(resolved_frame=resolved_frame))
@@ -199,11 +199,11 @@ def without_unselected_points(
     bound_series: Sequence[BoundSeries],
 ) -> tuple[tuple[ResolvedSeries, ...], tuple[BoundSeries, ...]]:
     """`series` and `bound_series` without the missing points a per-period selection left
-    out, and without each series that keeps no point.
+    out, and without each observation group that does not keep any point.
 
-    A frame that keeps a selection in each period (`selects_per_period`) holds no row for a
-    series in a period where it holds a row for another, because the series was not chosen
-    there, so that point is dropped. A period where the frame holds no row at all is a gap
+    A frame that keeps a selection in each period (`selects_per_period`) has no row for a
+    observation group in a period where it has a row for another, because the observation group was not chosen
+    there, so that point is dropped. A period where the frame has no row at all is a gap
     in the data, and its missing point stays."""
     held = frame_periods(resolved_frame=resolved_frame)
     kept: list[tuple[ResolvedSeries, BoundSeries]] = []
@@ -220,7 +220,7 @@ def without_unselected_points(
 def _window_periods(
     *, resolved_frame: ResolvedFrame, window: Mapping[str, object]
 ) -> tuple[str, ...]:
-    """The periods a series binds over `window` at the frame's grain
+    """The periods an observation group binds over `window` at the frame's grain
     (`dfo_frame_grammar.period_sequence`)."""
     grain = resolved_frame.structural_view.period_grain
     return period_sequence(
@@ -252,7 +252,7 @@ def _unit_part(*, part: object, labels: Mapping[str, str]) -> object:
     """Returns one side of a composed unit in the catalogue's `unit_part` shape.
 
     A unit dcid becomes its label, or stays the dcid when unlabelled. A converted unit passes
-    through. A StatVar side keeps its ref and gains its label, the ref without `dcid:` when
+    through. A `StatVar` side keeps its ref and gains its label, the ref without `dcid:` when
     unlabelled. Each label is cut to 200 characters."""
     if isinstance(part, str):
         return labels.get(part, part)[:LABEL_MAX]
@@ -272,7 +272,7 @@ def bind_all(
 
 
 def _label(*, resolved_frame: ResolvedFrame, coordinates: Mapping[str, str | None]) -> str:
-    """A series' label on its own frame, from the frame's columns and labels."""
+    """an observation group's label on its frame, from the frame's columns and labels."""
     return series_label(
         coordinates=coordinates,
         columns=cast("Sequence[str]", resolved_frame.frame["columns"]),
@@ -286,7 +286,7 @@ def series_label(
     columns: Sequence[str],
     labels: Mapping[str, str],
 ) -> str:
-    """Joins the series' label parts as `joined_label` fits them."""
+    """Joins the observation group's label parts as `joined_label` fits them."""
     parts = series_label_parts(coordinates=coordinates, columns=columns, labels=labels)
     return joined_label(*parts, joiner=" / ")
 
@@ -312,7 +312,7 @@ def role_columns(*, columns: Sequence[str]) -> tuple[str, ...]:
     """Entity-role columns in frame order, excluding reserved and facet-identity columns and
     the enrichment columns that describe another of `columns` (`_describes_a_role`).
 
-    Used for series labels and table-row dimensions."""
+    Used for observation group labels and table-row dimensions."""
     present = frozenset(columns)
     return tuple(
         column
@@ -325,7 +325,7 @@ def role_columns(*, columns: Sequence[str]) -> tuple[str, ...]:
 
 def _describes_a_role(column: str, *, columns: frozenset[str]) -> bool:
     """Whether `column` is the type, party kind, class or whole column of another of
-    `columns`, which is a function of that column's entity, so it splits no series."""
+    `columns`, which is a function of that column's entity, so it splits no observation group."""
     return any(
         column.endswith(suffix) and column.removesuffix(suffix) in columns
         for suffix in _ENRICHMENT_SUFFIXES

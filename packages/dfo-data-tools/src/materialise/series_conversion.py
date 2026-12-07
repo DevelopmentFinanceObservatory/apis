@@ -1,12 +1,11 @@
-"""Per-series conversion records a mint stores with its version.
+"""Conversion records a mint stores with its version, keyed by bare `StatVar` dcid and role tuple.
 
-A converted mint converts a member in one call that keeps each series apart
-(`generation._convert_by_series`), giving each series the record a preview read with
-`series_roles` gives it, so a series' record counts that series' rows alone. A
-series is a bare StatVar dcid and its role tuple: `(role property, entity dcid)` pairs sorted
-by role property. `SeriesConversion` keeps the fields a reader of one series reports, which is
-`ConversionRecord` without the member-level `native_currency`, `native_unit_ref`,
-`table_refresh_date`, and `omitted_entities`."""
+A converted mint processes each member in one call, with the rows for each key kept together (`generation._convert_by_series`). Preview
+reads use `series_roles` to bind the roles represented in each key. `SeriesConversion` stores
+the recipe, fallback and projection details; the counts cover only the rows for that key. The tuple is a sequence of
+`(role property, entity dcid)` pairs sorted by role property. The record leaves out member-level fields: `native_currency`,
+`native_unit_ref`, `table_refresh_date`, and `omitted_entities`.
+"""
 
 from __future__ import annotations
 
@@ -25,8 +24,11 @@ type SeriesKey = tuple[str, RoleTuple]
 
 @dataclass(frozen=True)
 class SeriesConversion:
-    """The recipe, tables, and fallback and projection markers behind one converted series.
-    Counts are rows of that series; examples are sorted and capped as in `ConversionRecord`."""
+    """Recipe, table versions, and fallback and projection details for one key.
+
+    Counts and examples cover only rows with that `StatVar` and role tuple.
+    Examples follow `ConversionRecord` ordering and limits.
+    """
 
     recipe_id: str
     table_provenance_id: str
@@ -39,7 +41,7 @@ class SeriesConversion:
 
     @classmethod
     def from_record(cls, record: ConversionRecord) -> SeriesConversion:
-        """`record` narrowed to the fields one series reports."""
+        """Build from the conversion fields persisted for this key."""
         return cls(
             recipe_id=record.recipe_id,
             table_provenance_id=record.table_provenance_id,
@@ -53,16 +55,18 @@ class SeriesConversion:
 
 
 def series_key(stat_var: str, roles: Sequence[str], dcids: Sequence[str]) -> SeriesKey:
-    """The key of the series binding `dcids` on `roles` of the bare StatVar `stat_var`."""
+    """Build a key from `stat_var` and sorted role/entity pairs from `roles` and `dcids`."""
     return stat_var, tuple(sorted(zip(roles, dcids, strict=True)))
 
 
 def encode_series_conversions(
     conversions: Mapping[SeriesKey, SeriesConversion],
 ) -> list[Mapping[str, object]]:
-    """JSON entries for `conversions`, one per series, sorted by key: the series' `stat_var` and
-    `roles` and its record's fields (`_record_entry`). Role tuples and fallback pairs are JSON
-    lists. Series that share a record share its field values."""
+    """Encode one entry per key in `conversions`, sorted by key. Each entry contains
+    `stat_var`, `roles` and the fields from `_record_entry`. Role pairs and fallback pairs
+    are JSON lists. Entries with equal records reuse the same
+    field values.
+    """
     fields: dict[SeriesConversion, dict[str, object]] = {}
     encoded: list[Mapping[str, object]] = []
     for (stat_var, roles), conversion in sorted(conversions.items()):
@@ -113,11 +117,11 @@ def _record_fields(entry: Mapping[str, object]) -> _RecordFields:
 def decode_series_conversion_entries(
     entries: list[Mapping[str, object]] | dict[str, object],
 ) -> dict[SeriesKey, SeriesConversion]:
-    """The records `entries` holds. `entries` is the list `encode_series_conversions` gives, or
-    a packed object that names each distinct StatVar, role tuple and record once: `stat_vars`,
-    `roles` and `records` list them, a record as an entry's record fields, and `series` holds
-    one `[stat_var, roles, record]` triple of list positions per series. Series with equal
-    record fields share one `SeriesConversion`."""
+    """Decode the records in `entries`, which can be the list `encode_series_conversions` gives, or
+    a packed object that names each distinct `StatVar`, role tuple and record once: `stat_vars`,
+    `roles` and `records` list them, a record as an entry's record fields, and `series` lists
+    one `[stat_var, roles, record]` triple of list positions per key. Equal record fields
+    share one `SeriesConversion`."""
     if isinstance(entries, list):
         records: dict[_RecordFields, SeriesConversion] = {}
         decoded: dict[SeriesKey, SeriesConversion] = {}

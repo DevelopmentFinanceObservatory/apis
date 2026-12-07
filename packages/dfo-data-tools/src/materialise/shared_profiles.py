@@ -5,21 +5,21 @@ that reads facet profiles and reference-counted like the shared graph generation
 A source is the graph, SDMX and UN roots a cache reads and the generation it is keyed under.
 Surfaces naming the same source share one cache, so their profile reads share one flight per
 cold variable and one memory bound. That is the deployed case, where every surface reads one
-mixer. A process whose surfaces name different roots holds one cache per source. The first
-acquire of a source builds its cache over clients and an executor of its own: an origin graph
+mixer. A process whose surfaces name different roots has one cache per source. The first
+acquire of a source creates its cache, clients and executors: an origin graph
 client at `ProfileSource.graph_base_url`, which routes `undata/` dcids to
 `ProfileSource.un_base_url` and reads UN availability there, the mixer's SDMX availability at
 `ProfileSource.sdmx_base_url`, `PROFILE_WORKERS` flight threads no caller runs on, and
 `FACET_READ_WORKERS` threads for the flights' facet reads. Within a
 cache a profile's key is the variable, the catalogue build, the coverage build and the source
 scope, under the generation, so callers binding different catalogues or coverage builds read
-apart. The token is part of the source, so surfaces holding different credentials never share
-a cache and each flight reads under its own surface's token.
+apart. The token is part of the source, so surfaces with different credentials never share
+a cache and each flight reads under its surface's token.
 
 The last release of a source shuts its executors, waits up to `FLIGHT_TIMEOUT_S` for running
 flights and their reads to end, then closes its clients, so no flight reads through a closed client unless it
 outlives that wait. Release blocks for that long at most, so an async caller runs it off the
-event loop. Building and closing a cache log, at info, the sources the process holds.
+event loop. Opening or closing a cache logs the process's active sources at INFO.
 """
 
 from __future__ import annotations
@@ -139,7 +139,7 @@ def _build(*, source: ProfileSource, generation: GenerationProvider) -> SharedPr
 
 def _close(shared: SharedProfiles) -> None:
     # A running flight and its reads end by its deadline, `FLIGHT_TIMEOUT_S` from its start, so
-    # the wait is bounded by the same figure; queued flights and reads are cancelled.
+    # the wait is bounded by the same figure. Queued flights and reads are cancelled.
     def drain() -> None:
         shared.executor.shutdown(wait=True, cancel_futures=True)
         shared.reads.shutdown(wait=True, cancel_futures=True)

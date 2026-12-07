@@ -1,16 +1,16 @@
 """Process-wide resolvekit resolver, worker and pack cache shared across surfaces, and the group
 registry and membership policy, which live for the whole process.
 
-The resolver's `dfo_graph` pack holds the entity records of a graph release (its `entities`
+The resolver's `dfo_graph` pack has the entity records of a graph release (its `entities`
 part). The shared resolver keeps one pack per part, and a request reads the pack of the release
 bound to it (`SharedResolver.pack`). A release service builds the pack of each release before it
 serves it (`follow_swaps`).
 
 The registry and policy are read once from resolvekit's bundled geo modules
 (`GEO_MODULE_IDS`), through a resolver opened for the read and closed after it, and kept for
-the life of the process. A caller that holds no shared resolver (a rendered sentence, an
+the life of the process. A caller that has no shared resolver (a rendered sentence, an
 options read, a resubmit, a surface built with an injected resolver) reads them without
-building or closing one, and every shared resolver built in the process carries the same
+building or closing one, and every shared resolver built in the process includes the same
 snapshot."""
 
 from __future__ import annotations
@@ -72,8 +72,8 @@ logger = logging.getLogger(__name__)
 
 
 class _ResolverEnv(BaseSettings):
-    """`acquire_shared`'s own env read: the pack cache directory, when the
-    caller doesn't pass one explicitly.
+    """Read the pack cache directory from the environment when `acquire_shared`
+    receives no explicit path.
     """
 
     model_config = SettingsConfigDict()
@@ -122,7 +122,7 @@ def shared_memberships() -> Memberships:
 
 def shared_membership_policy() -> MembershipPolicy:
     """The process's membership policy (`shared_memberships`), for any caller, including one
-    that holds no resolver: a resubmit, an options read, a rendered sentence."""
+    that has no resolver: a resubmit, an options read, a rendered sentence."""
     return shared_memberships().policy
 
 
@@ -155,12 +155,12 @@ class SharedResolver:
     against the records of the release bound to it (`pack`). `groups` and `policy` are the
     process's (`shared_memberships`).
 
-    The first pack holds the records of the release bound when the resolver is built.
+    The first pack has the records of the release bound when the resolver is built.
     `prepare` builds the pack of a release before a release service serves it
     (`follow_swaps`), so every request bound to a served release finds its pack built. A
     request bound to a release no service prepared builds that release's pack when it first
-    asks, and waits for the build. It keeps `PACKS_KEPT` packs; an evicted pack's resolver
-    closes once no request holds the pack.
+    asks, and waits for the build. It keeps `PACKS_KEPT` packs. An evicted pack's resolver
+    closes once no request has the pack.
 
     Resolvekit's query cache requires serial calls. Use `acquire_shared` and `release_shared`
     for its reference-counted lifecycle."""
@@ -210,7 +210,7 @@ class SharedResolver:
                 _close_when_dropped(found, self.executor)
             if newest:
                 self._newest = found
-            # The newest pack and the one just asked for stay; the oldest of the rest go.
+            # The newest pack and the one only asked for stay. The oldest of the rest go.
             while len(self._packs) > max(PACKS_KEPT, 2 if found is not self._newest else 1):
                 oldest = next(
                     d for d, held in self._packs.items() if held not in (self._newest, found)
@@ -428,12 +428,12 @@ def _build_pack(
 
 def _prepare_process(cache_dir: Path | None) -> Path:
     """Read the memberships and point resolvekit at the cache directory, offline, as a pack
-    build needs; return the directory."""
+    build needs. Return the directory."""
     resolved = _resolve_cache_dir(cache_dir)
     # Read the memberships with the resolver, so no request is the one that reads them.
     shared_memberships()
     os.environ[_OFFLINE_ENV] = "1"
-    # Resolvekit reads its bundled modules' composed store from here; nothing is written to it.
+    # Resolvekit reads its bundled modules' composed store from here. Nothing is written to it.
     os.environ[_CACHE_DIR_ENV] = str(resolved)
     pack.warm_geo_forms()
     return resolved

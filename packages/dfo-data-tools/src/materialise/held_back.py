@@ -1,21 +1,21 @@
-"""Whether a frame row is one a read holds back unless its window opts in to it
-(`window.RequestedWindow.include`): a row of the period its source's import holds only part
+"""Whether a frame row is one a read excludes unless its window opts in to it
+(`window.RequestedWindow.include`): a row of the period its source's import has only part
 of, or a projected row.
 
 A row is judged by its source, its `measurementMethod` and its `time_period` cell:
 
 - `projected`: the `(source, measurementMethod)` pair is declared a projection pair
   (`member_folds.projection_methods`, its members' declarations joined for a dataset id),
-  whatever period the row holds. An estimate under an undeclared pair is an actual row.
-- `partial`: the row reaches the period its source's import holds only part of
-  (`member_folds.partial_mark`, `partial_period.reaches`). A declared dataset's rows carry
+  whatever period the row has. An estimate under an undeclared pair is an actual row.
+- `partial`: the row reaches the period its source's import has only part of
+  (`member_folds.partial_mark`, `partial_period.reaches`). A declared dataset's rows include
   its id, and they reach a period any of its member provenances marks.
 - `unknown`: the catalogue documents no such source, the row names none, or the frame grammar
   cannot read the mark or the period. Nothing says, so the row is served.
 
 A row's source is its `provenance` cell, and in a composite's frame the component serving its
-variable (`source_of`), since every row of a composite carries the composite's provenance. The
-mint cuts held-back rows (`columnar.held_back_mask`) and records what an opted-in frame holds
+variable (`source_of`), since every row of a composite includes the composite's provenance. The
+mint cuts excluded rows (`columnar.held_back_mask`) and records what an opted-in frame has
 (`datasets_api.manifest.incomplete_after`) by the one `judge`, so the cut and the record agree.
 """
 
@@ -68,7 +68,7 @@ _PROJECTED: Final = Judgement(status="projected")
 
 def source_of(provenance: str, stat_var: str, *, component_of: Mapping[str, str]) -> str:
     """The source a row with `provenance` and `stat_var` cells is judged by: the provenance of
-    the composite component serving `stat_var` (`component_of`, by bare StatVar dcid), else
+    the composite component serving `stat_var` (`component_of`, by bare `StatVar` dcid), else
     `provenance` itself."""
     return component_of.get(stat_var.removeprefix("dcid:"), provenance)
 
@@ -107,7 +107,7 @@ def _warn_undocumented(source: str) -> None:
 
 
 def held_back(judgement: Judgement | None, *, include: frozenset[str]) -> bool:
-    """Whether a read whose window opts in to `include` holds back a row judged `judgement`:
+    """Whether a read whose window opts in to `include` excludes a row judged `judgement`:
     a partial or projected row whose kind `include` does not name."""
     return (
         judgement is not None and judgement.status in HELD_KINDS and judgement.status not in include
@@ -129,7 +129,7 @@ def last_year_before(judgement: Judgement) -> int | None:
 def last_period_before(judgement: Judgement, *, period: str) -> str | None:
     """The newest period at the grain of the `time_period` cell `period` (a year, `2025-09`
     or `2025-09-30`) that a `partial` judgement's mark does not reach: the period before the
-    one holding the mark's start. A `2025-06` mark leaves a year read through `2024` and a
+    one with the mark's start. A `2025-06` mark leaves a year read through `2024` and a
     month read through `2025-05`. `None` for any other judgement, and for a mark or a grain
     the frame grammar or this rule cannot read."""
     if judgement.partial_period is None:
@@ -154,7 +154,7 @@ def last_period_before(judgement: Judgement, *, period: str) -> str | None:
 
 
 def _padded(start: str) -> str:
-    """`start`, a period's first day at its own grain, as a full date."""
+    """`start`, a period's first day at its grain, as a full date."""
     return {4: f"{start}-01-01", 7: f"{start}-01"}.get(len(start), start)
 
 
@@ -163,7 +163,7 @@ def cut_catalogue() -> Catalogue:
 
     Raises:
         CatalogueNotBound: no catalogue is bound, so the read cannot tell which periods its
-            sources hold only part of and refuses.
+            sources have only part of and refuses.
     """
     try:
         return current_catalogue()

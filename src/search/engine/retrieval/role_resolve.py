@@ -117,7 +117,7 @@ def _may_bind_an_entity(
     """Whether the request can bind an entity (`_binds_an_entity`) under some subset of the
     roles in `names`: a destination entity, or an origin entity where `names` places an
     origin role. The members admission elects can declare fewer roles than the shape, and a
-    donor-only total of a shape with an optional recipient is confirmed at its bound
+    provider-only total of a shape with an optional recipient is confirmed at its bound
     origin."""
     return bool(subject_dcids) or ("origin" in names and bool(origin_dcids))
 
@@ -131,7 +131,7 @@ def _decide_scope(
 ) -> _ScopeDecision:
     """Choose one open axis to discover when enabled.
 
-    A shape with both roles and no bound entities discovers destination; origin
+    A shape with both roles and no bound entities discovers destination. Origin
     defaults as its companion. A bound destination with open origin reads that
     population from the same coverage lookup.
     """
@@ -160,7 +160,7 @@ def _decide_scope(
 
 def _constraints_resolve(member: MemberFacts, *, excluding: Collection[str] = ()) -> bool:
     """Whether every constraint property `member` declares, apart from those in
-    `excluding`, carries a value that resolves to a node, by the mint's walk's own test
+    `excluding`, includes a value that resolves to a node, by the mint's walk's test
     (`statvar_members.constraints_resolve`)."""
     values = {
         **dict.fromkeys(member.read_unresolved_constraints(), UNRESOLVED_NODE),
@@ -172,11 +172,11 @@ def _constraints_resolve(member: MemberFacts, *, excluding: Collection[str] = ()
 
 def _mint_admits(member: MemberFacts, bound_values: Mapping[str, Sequence[str]]) -> bool:
     """Whether the mint's walk can admit `member` under `bound_values`: every constraint it
-    declares carries a value that resolves to a node (`_constraints_resolve`), and it
+    declares includes a value that resolves to a node (`_constraints_resolve`), and it
     asserts every bound property at a bound value.
 
     A declared constraint with no value arc fails, as does one whose value node does not
-    resolve, bound or not, and a bound property the member does not assert or holds at
+    resolve, bound or not, and a bound property the member does not assert or has at
     another value. The index filter (`CodeIndex.filter`), the mint and the resubmit apply
     the same rule, so an answer never lists a member the mint does not serve."""
     if not _constraints_resolve(member):
@@ -229,7 +229,7 @@ def unrealisable_bound_values(
     member asserts every bound value and unbinding some admits one, else None.
 
     `query` is the shape's `shape_query` under `bindings`. A caller that learns before any
-    place is read that the family holds no member under the query (`MembershipResolution.no_member`)
+    place is read that the family has no member under the query (`MembershipResolution.no_member`)
     unbinds by this and settles the family again, so the members it then reads are the
     family of the bindings it answers under."""
     from search.engine.retrieval.retrieve import BoundValuesUnrealisable
@@ -292,12 +292,11 @@ def _refresh_declared_roles(
     graph: EngineGraphClient,
     deadline: float | None,
 ) -> bool:
-    """Refresh index roles from the graph; return whether they remain unverified.
+    """Refresh index roles from the graph. Return whether they remain unverified.
 
     Recall-sourced members and populations that elect under no role key, bound or open,
-    need no refresh. The client answers each member the catalogue's arc tables hold from
-    them, so a family of any size refreshes; only members outside the tables are read
-    live, in the graph client's chunks. On success, live roles replace frozen index
+    do not need any refresh. The client reads matching members from the catalogue arc tables and batches only
+    other members into live graph reads, regardless of family size. On success, live roles replace frozen index
     roles. On failure or timeout, frozen roles remain and the result is marked
     unverified. The deadline-aware scheduler stops dispatching when the request budget
     expires, so partial reads are never treated as verified.
@@ -367,7 +366,7 @@ def _elect_role_class(
     election and the graph walk run: the constraint antichain under each code system's
     `absent_reading`, then the role-twin collapse, so a breakdown over an unbound
     constraint or role gives way to the total that the mint serves. A member whose
-    constraints are unknown takes no part in the election and is kept. Admission
+    constraints are unknown does not take any part in the election and is kept. Admission
     (`_filter_and_rank_surviving`) already keeps only members the mint can admit
     (`_mint_admits`), and `_drop_undeclared_role_members` only members declaring every
     bound role. `open_role_keys` are the open axes no entity binds, which join `role_keys`
@@ -411,10 +410,10 @@ class _RoleBearingConfirmation:
     destination_confirmed: set[str] | None
     coverage_index: CoverageIndex
     # When a range read serves no point, each member's lifetime facets at the bound places:
-    # data the answer holds outside the years asked.
+    # Data outside the requested years.
     held_outside_years: dict[str, list[Facet]]
     # The plan the answer builds over those members with the window removed, or None when
-    # none holds data.
+    # none contains data.
     dateless_plan: ReadPlan | None
 
 
@@ -435,7 +434,7 @@ def _role_plan(
     shape's anchor axis (`_anchor_axis`) and any bound on the other.
 
     `years` are the ones confirmation used (`read_plan.role_years`). A per-pair plan reads
-    each role pair holding a point in those years with its candidate facets from that pair's
+    each role pair with a point in those years with its candidate facets from that pair's
     coverage rows (`role_scope.pair_series`), built only once those pairs are counted and fit
     the pair cap (`role_scope.pair_series_count`), and elects each member's one group from
     the coverage probe a mint reads (`role_scope.member_probes`). A member of an index-resolved
@@ -447,7 +446,7 @@ def _role_plan(
     bulk read reuses it.
     """
     # A pair binds, and the headline names, every role the shape places, bound or open,
-    # so an open origin reads one series per donor, as the bulk read serves it.
+    # so an open origin reads one observation group per provider, matching the bulk read.
     by_axis: dict[RoleAxis, Sequence[str]] = {
         "destination": subject_dcids,
         "origin": origin_dcids,
@@ -519,12 +518,12 @@ def _confirm_role_bearing(
     facet_label: str,
     within: Mapping[RoleAxis, frozenset[str]],
 ) -> Materialised | NoDataDraft | UnsupportedDraft | _RoleBearingConfirmation:
-    """Confirm members against coverage's fixed recipient/donor role labels.
+    """Confirm members against coverage's fixed recipient/provider role labels.
 
     Members are confirmed at the entities bound on the shape's anchor axis (`_anchor_axis`)
     and any bound on the other axis. Returns a terminal result when a role cannot be placed
     or an open axis is discovered. Otherwise, a matching coverage row confirms an observation
-    for that variable and facet. All matching facets are retained; this local
+    for that variable and facet. All matching facets are retained. This local
     table lookup has no read cap.
     """
     # Import here to avoid a circular import at module level (retrieve imports role_resolve).
@@ -583,7 +582,7 @@ def _confirm_role_bearing(
         bound_roles = {**bound_roles, "donor": frozenset(origin_dcids)}
 
     # Confirm on the years the plan reads (`read_plan.role_years`), so a member with data
-    # only outside them is not confirmed. Latest and absent dates confirm on every year;
+    # only outside them is not confirmed. Latest and absent dates confirm on every year.
     # coverage resolves latest from confirmed facet years.
     years: RoleYears | None
     try:
@@ -597,7 +596,7 @@ def _confirm_role_bearing(
     except WindowTooLong as too_long:
         return scope_too_broad(axis=_anchor_axis(names), detail=str(too_long))
 
-    # Metadata is keyed by facet_id; missing entries leave fields unknown.
+    # Metadata is keyed by facet_id. Missing entries leave fields unknown.
     facet_metadata = coverage_index.facet_metadata
     # A member of an index-resolved family is confirmed by, and judged on, the facets its
     # elected dataset publishes, the ones a mint serves it from. A member the mint refuses
@@ -864,7 +863,7 @@ def _zero_observation_carrier(
 
     With no data at the place it has one bind-aware representative, no facets, and
     ``available_at_place=False``. With data there in other years (`held_outside_years`, each
-    member's lifetime facets), it carries the first such member, its facets and the gap
+    member's lifetime facets), it includes the first such member, its facets and the gap
     `date_request` leaves in `dateless_plan`, the plan the answer builds with its window
     removed (`read_plan.window_gap`), and ``available_at_place=True``:
     the region answers ``no_observations`` for the window. An open-origin result retains its
@@ -873,7 +872,7 @@ def _zero_observation_carrier(
     from search.engine.retrieval.retrieve import Materialised, MemberPopulation
 
     # Only a range leaves data outside the years read: a latest or every-date read serves any
-    # data held, so held data under one makes no window answer.
+    # data stored, so stored data under one does not make any window answer.
     years = asked_years(date_request)
     held = {
         sv: list(facets)
@@ -926,8 +925,8 @@ def _assemble_materialised(
 ) -> Materialised:
     """Build coverage, headline, and population fields for a data-bearing result.
 
-    Facets retain artifact metadata. The result carries a headline from the
-    confirmation's coverage index and every confirmed SV; no narrower winner is
+    Facets retain artefact metadata. The result includes a headline from the
+    confirmation's coverage index and every confirmed SV. No narrower winner is
     elected.
     """
     from search.engine.retrieval.retrieve import Materialised, MemberPopulation
@@ -983,30 +982,28 @@ def graph_confirm_resolve(
     the shape's fetched arcs. A member must assert every bound constraint
     property at a bound value; a silent, unresolved or out-of-bound value
     fails. Confirmation reads this request's coverage snapshot with fixed
-    recipient/donor labels. ``sdmx`` remains in the signature for callers but is
+    recipient/provider labels. ``sdmx`` remains in the signature for callers but is
     not read here. A shape declaring no role raises ``ValueError``: a standard shape
     resolves through ``standard.standard_resolve``.
 
-    ``discover_scope`` lets an unbound role axis use coverage-based discovery;
+    ``discover_scope`` lets an unbound role axis use coverage-based discovery.
     by default, the resolver reports the corresponding unresolved-role outcome.
     The axes open to discovery come from the admitted members' agreed roles,
     so a shape's optional role opens an axis only when a survivor declares it.
     The same ``coverage_snapshot`` supplies the index and result stamp, avoiding
-    reads across an artifact swap.
+    reads across an artefact swap.
 
-    ``open_axes`` are the flow axes the request asks for every member of. Each one no
-    entity binds joins the role-class election softly, whatever roles the recalled shape
+    `open_axes` lists the flow axes requested member by member. An unbound one
+    is a preference in the role-class election, whatever roles the recalled shape
     declares, since recall is a sample of the family. A family with a by-creditor twin
     answers with the twin, and one whose members all lack the axis elects as it would
-    without it (`statvar_members.electing_role_keys`). The result's ``open_axes`` holds
-    the identity's open roles (`_AdmittedPopulation.open_axes`), as does a no-data
-    outcome over the elected members (`NoDataDraft.open_axes`). ``within`` holds, by flow
-    axis, the members an open axis is discovered within (`role_scope.discover_role_scope`):
+    without it (`statvar_members.electing_role_keys`). The result's `open_axes` records the identity's open roles (`_AdmittedPopulation.open_axes`), as does a no-data
+    outcome over the elected members (`NoDataDraft.open_axes`). `within` limits discovery on each open flow axis to its listed members (`role_scope.discover_role_scope`):
     the population a composite binds the role to, which the caller posted open.
 
     Returns ``Materialised``, ``NoDataDraft``, or ``UnsupportedDraft``. A bound
     destination with no observations returns an unavailable ``Materialised``
-    with empty facets and ``population.confirmed == 0``; the other empty-member
+    with empty facets and ``population.confirmed == 0``. The other empty-member
     cases return named no-data outcomes.
     """
     # Import here to avoid a circular import at module level (retrieve imports role_resolve).
@@ -1101,8 +1098,8 @@ def graph_confirm_resolve(
         within=within or {},
     )
     if not isinstance(confirmation, _RoleBearingConfirmation):
-        # The elected members declare the open axes whether or not they hold data, so a
-        # no-data outcome over them (`NoDataDraft.sv_dcids`) carries the axes too.
+        # The elected members declare the open axes whether or not they contain data, so a
+        # no-data outcome over them (`NoDataDraft.sv_dcids`) includes the axes too.
         if isinstance(confirmation, Materialised) or (
             isinstance(confirmation, NoDataDraft) and confirmation.sv_dcids
         ):
@@ -1113,7 +1110,7 @@ def graph_confirm_resolve(
     coverage_index = confirmation.coverage_index
 
     # Reuse the destination lookup's index. Read all surviving SVs because
-    # donor membership can exist without destination confirmation; retain it
+    # provider membership can exist without destination confirmation. Retain it
     # on both data-bearing results and the zero-observation carrier.
     open_origin_dcids: frozenset[str] | None = None
     if scope.role_open_origin:
@@ -1121,8 +1118,8 @@ def graph_confirm_resolve(
             variables=surviving_svs, axis="donor", bound={"recipient": frozenset(subject_dcids)}
         )
 
-    # No member confirmed, or none holds a point in the years the request judges by
-    # (`read_plan.misses_judged_years`). Data the members hold at the place in other years
+    # No member confirmed, or none has a point in the years the request judges by
+    # (`read_plan.misses_judged_years`). Data the members have at the place in other years
     # makes the answer one for the window.
     if plan is None or not confirmed_svs or misses_judged_years(plan, date_request):
         return _zero_observation_carrier(

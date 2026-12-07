@@ -2,7 +2,7 @@
 
 This standard-library module is shared by `dfo_platform.validation`, `search.models`,
 `search.engine` and `datasets_api`, so a message that names dcids, keys or labels stays
-short whatever the request carried.
+short whatever the request included.
 """
 
 from __future__ import annotations
@@ -20,7 +20,7 @@ MAX_VALUE_CHARS: Final = 256
 def cut(value: str, *, max_chars: int = MAX_VALUE_CHARS) -> str:
     """`value`, or its first `max_chars` characters marked with `...` when it is longer.
 
-    A message names a string a caller posted through this, so it echoes none whole. A lone
+    A message identifies a string a caller posted through this, so it echoes none whole. A lone
     surrogate, which JSON allows and UTF-8 cannot encode, prints as its `\\udXXX` escape, so the
     result always encodes as UTF-8 and counts against `max_chars` as written."""
     text = value.encode("utf-8", "backslashreplace").decode("utf-8")

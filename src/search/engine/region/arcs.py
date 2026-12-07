@@ -1,4 +1,4 @@
-"""Build standard-shape bindings and sibling StatVar candidates from graph facts.
+"""Build standard-shape bindings and sibling `StatVar` candidates from graph facts.
 
 Applicability helpers partition unbound what/how slots into absent, unresolved,
 and unclassified states. Arc-dict and ``MemberFacts`` inputs share one
@@ -26,7 +26,7 @@ def standard_bindings_from_arcs(
     shape: ShapeDraft,
     rep_sv_dcid: str,
 ) -> list[SlotBindingDraft]:
-    """Build bindings for constraint slots from the representative StatVar's arcs.
+    """Build bindings for constraint slots from the representative `StatVar`'s arcs.
 
     Bound values produce ``kind="value"``. Missing values produce
     ``kind="absent"``. Skips when/source slots and returns ``[]`` when no
@@ -96,7 +96,7 @@ def declared_props_from_arcs(
     """Return properties any listed member declares, resolved or unresolved.
 
     Missing or ``None`` arc entries contribute nothing. This wrapper reads
-    the resubmit path's raw arcs, scoped to its posted StatVars.
+    the resubmit path's raw arcs, scoped to its posted statistical variables.
     """
     member_facts = {sv: ArcsMemberFacts(arcs=a) for sv, a in arcs_by_sv.items() if a is not None}
     return _declared_props_from_facts(member_facts, sv_dcids)

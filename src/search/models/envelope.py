@@ -7,9 +7,7 @@ from dfo_platform import WarningSeverity
 from .base import StrictModel
 from .vocab import EntryPath
 
-# ---------------------------------------------------------------------------
 # QueryEcho, Warning, Timing, Diagnostics
-# ---------------------------------------------------------------------------
 
 
 class QueryEcho(StrictModel):

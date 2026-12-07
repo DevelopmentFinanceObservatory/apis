@@ -1,6 +1,6 @@
 """Shared materialisation call and outcome classification for both region doors.
 
-Each door builds its own terminal result from the shared classification.
+Each door builds its terminal result from the shared classification.
 """
 
 from __future__ import annotations
@@ -74,7 +74,7 @@ def run_materialise(
     a default place scope in place of `place_dcids` (`standard_resolve`), `open_axes`
     are the flow axes its places leave open (`place_roles.PlaceRoles.open_axes`),
     `facet_batch` shares the facet reads of a shape whose place sets are settling, and
-    `within` holds the members an open axis is discovered within (`graph_confirm_resolve`)."""
+    `within` has the members an open axis is discovered within (`graph_confirm_resolve`)."""
     return materialise(
         shape_draft,
         bindings,
@@ -116,11 +116,11 @@ type Departed = tuple[Warning, DepartureFact]
 def _family_total_absent_message(
     fact: FamilyTotalAbsent, *, label_of: Callable[[Sequence[str]], Sequence[str]]
 ) -> tuple[str, str]:
-    """The warning's message and the label of the member shown. The message names the
-    member shown and, when the family holds a total, the total that had no data where the
+    """The warning's message and the label of the member shown. The message identifies the
+    member shown and, when the family has a total, the total that had no data where the
     read plan read: at the places, and under a year range in the years asked, since the
-    total can hold data there in other years. For a family with no total shown by its one
-    breakdown, the message names that breakdown's slots (`breakdown_phrase`)."""
+    total can contain data there in other years. For a family with no total shown by its one
+    breakdown, the message identifies that breakdown's slots (`breakdown_phrase`)."""
     if fact.breakdown:
         (shown,) = label_of([fact.shown])
         return (
@@ -134,7 +134,7 @@ def _family_total_absent_message(
             f"No total for this family of variables was found, so the answer shows {shown}.",
             shown,
         )
-    # The message names a lone place and counts any other number, so only a lone place is
+    # The message identifies a lone place and counts any other number, so only a lone place is
     # labelled. A place-less answer probes up to every country.
     lone_place = fact.places if len(fact.places) == 1 else ()
     total, shown, *named = label_of([fact.total, fact.shown, *lone_place])
@@ -153,7 +153,7 @@ def lone_breakdown_absent(
     """The `family_total_absent` fact of an answer over `shape` that shows a family with no
     total by a breakdown the request did not name: its one breakdown signature
     (`standard.Narrow.lone_signature`), or the unopened properties of a family whose opened
-    slots no signature holds together (`standard.Keep.unopened`) that a `served` member
+    slots no signature matches together (`standard.Keep.unopened`) that a `served` member
     asserts, read over every member `shape` stands for (`shape_population_arcs`). The fact
     names the labels of those slots that `bindings` bind to no value (`slot_label`), in
     slot order, shown by `served[0]`, the answer's first member. `None` for any other
@@ -190,10 +190,10 @@ def family_total_absent_departure(
 ) -> Departed:
     """The `family_total_absent` warning for `fact` and its `closest_match` departure
     (`substituted_measure_fact`), which sets the request's words `variable_text` against the
-    member shown. `spec` is the Spec the part holds that shows the member; the warning carries its
-    `spec_id`, so a candidates part, which states only what holds for every reading, leaves
+    member shown. `spec` is the Spec the part has that shows the member; the warning includes its
+    `spec_id`, so a candidates part, which states only what applies to every reading, leaves
     the departure out, and the departure names the measure noun of its heading. An answer
-    holding no Spec, one for data outside the years asked, names the member by its label."""
+    with no Spec, one for data outside the years asked, names the member by its label."""
     warning, departure = _family_total_absent(
         fact, spec=spec, variable_text=variable_text, label_of=label_of
     )
@@ -209,7 +209,7 @@ def family_total_absent_departures(
     variable_text: str,
     label_of: Callable[[Sequence[str]], Sequence[str]],
 ) -> list[Departed]:
-    """`family_total_absent_departure` for each Spec in `specs` whose single StatVar is not
+    """`family_total_absent_departure` for each Spec in `specs` whose single `StatVar` is not
     its family's total, reading `facts` by `spec_id`."""
     return [
         family_total_absent_departure(
@@ -227,9 +227,9 @@ def resubmit_family_total_absent_departure(
     label_of: Callable[[Sequence[str]], Sequence[str]],
 ) -> Departed:
     """The `family_total_absent` warning for `fact` and its `closest_match` departure on a
-    resubmit, whose door holds no words for the measure. The departure states only the
+    resubmit, whose door has no words for the measure. The departure states only the
     member shown, by the measure noun of `spec`'s heading, else by its label. The warning
-    carries no `spec_id`, and a resubmit stamps its ground warnings once its answer is
+    has no `spec_id`, and a resubmit stamps its ground warnings once its answer is
     definite (`_PromoteState.definite_warnings`)."""
     return _family_total_absent(fact, spec=spec, variable_text=None, label_of=label_of)
 
@@ -264,7 +264,7 @@ def interpret_materialised(
     its scope-defaulted warnings, uncounted and on no axis of ``unnamed_wholes``
     (`grounding.role_scope_defaulted_warnings`), and its role-declaration and membership
     warnings. Its
-    ``family_total_absent`` fact describes one Spec, so the terminal that holds that
+    ``family_total_absent`` fact describes one Spec, so the terminal that has that
     Spec raises it.
     """
     if isinstance(mat_result, UnsupportedDraft):
@@ -288,7 +288,7 @@ def interpret_materialised(
             carrier_flag_warnings(
                 role_declaration_unverified=mat_result.role_declaration_unverified,
                 open_origin_defaulted=False,
-                # The elected shape's own unsettled membership already warned at binding.
+                # The elected shape's unsettled membership already warned at binding.
                 membership_unverified=mat_result.membership_unverified
                 and all(warning.code != MEMBERSHIP_UNVERIFIED for warning in warnings),
             )

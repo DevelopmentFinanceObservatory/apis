@@ -8,11 +8,11 @@ systems besides the sector whose admitted code makes a part a restricted one.
 `PROVIDER_SCOPE_RULES` the rule each provider scope names where no convention settles it,
 `REDISTRIBUTED_PROVIDERS` the providers no pool takes a scope counting multilateral aid with,
 and the group whose members fund each, `PUBLISHED_PROVIDER_SCOPES` the provider scope a
-published donor total counts, `INCLUSIVE_SOURCES` the composite the inclusive scope binds on
+published provider total counts, `INCLUSIVE_SOURCES` the composite the inclusive scope binds on
 each table that offers it, `BILATERAL_SOURCES` the composite the bilateral scope binds on a
 published total that counts core contributions as recipients and the population of
-destinations its components read, and `DONOR_ORGANISATIONS` the organisations a published donor
-total counts as donors. `OPTION_LABELS` words the options the rules build from code and group
+destinations its components read, and `DONOR_ORGANISATIONS` the organisations a published provider
+total counts as providers. `OPTION_LABELS` words the options the rules build from code and group
 labels, and `REGION_READINGS` names the graph regions a DAC dataset counts as the OECD's
 region. `search.scope` reads them all, and `graph_release.declarations` hashes the tables
 beside the other declarations, so a change to one moves the declarations hash and the scope
@@ -82,7 +82,7 @@ class BasisMeasure:
     """What an identity counted on `basis` binds.
 
     `population_type` and `measured_property` are its shape's, and `netting_basis` the
-    value its `NETTING_BASIS_SLOT` slot binds, None for a measure that carries no netting.
+    value its `NETTING_BASIS_SLOT` slot binds, None for a measure that has no netting.
     `flow_type` is the constraint property and value that say a flow is disbursed or
     committed. `oda_flows` are the CRS types of flow an ODA flow binding (`ODA_FLOW`) reads as
     on this basis. `words` name the basis for a reader."""
@@ -100,10 +100,10 @@ class BasisMeasure:
 class ProviderConvention:
     """Whose spending a part counts by default, and when.
 
-    A part takes `scope` when it names a donor (`names_donor`), its shape is one of `shapes`,
+    A part takes `scope` when it names a provider (`names_donor`), its shape is one of `shapes`,
     its dataset is `dataset` and its words ask for a total (`asks_total`), and the scope serves
     every year it asks for. `rule` names the convention on the scope choice it settles, and
-    `note` says why it holds."""
+    `note` gives the reason."""
 
     rule: str
     scope: ProviderScope
@@ -116,10 +116,10 @@ class ProviderConvention:
 
 @dataclass(frozen=True)
 class PublishedProviderScope:
-    """The provider scope a published donor total counts.
+    """The provider scope a published provider total counts.
 
     A part counts `scope` when its identity is served from `dataset`, binds `code` on
-    `code_system`, and names donors alone: countries, `DONOR_ORGANISATIONS`, or totals of a
+    `code_system`, and names providers alone: countries, `DONOR_ORGANISATIONS`, or totals of a
     group made only of countries. `rule` names the row on the scope choice it settles, and
     `note` says what the total counts."""
 
@@ -134,7 +134,7 @@ class PublishedProviderScope:
 @dataclass(frozen=True)
 class InclusiveSource:
     """The stacked composite (`code_index.declarations.COMPOSITES`) the inclusive scope binds
-    as the source of a part whose bilateral answer `dataset` serves: the donor's bilateral
+    as the source of a part whose bilateral answer `dataset` serves: the provider's bilateral
     flows plus its imputed share of multilateral spending. The scope is offered on the
     measure bases `bases` alone, the ones the composite's imputed line is added on. `note`
     says what the composite adds."""
@@ -149,7 +149,7 @@ class InclusiveSource:
 class BilateralSource:
     """The stacked composite (`code_index.declarations.COMPOSITES`) the bilateral scope binds
     on a part counting the published total `code` on `code_system` of `dataset`
-    (`PUBLISHED_PROVIDER_SCOPES`), which counts a donor's bilateral flows to countries and
+    (`PUBLISHED_PROVIDER_SCOPES`), which counts a provider's bilateral flows to countries and
     its core contributions to the multilateral agencies it lists as recipients. A component
     of `dataset` that binds its destinations to the bilateral side
     (`ComponentRecipe.destinations`) reads the population this row declares
@@ -160,7 +160,7 @@ class BilateralSource:
     sides, which no such component reads; `rebound_words` and `spanning_words` name the two
     for a reader. `rule` names the default a fresh part counting the total settles on, and
     `note` says what the composite counts. `label` names the bilateral option in place of
-    `OptionLabels.provider_bilateral`, and `total_label` the option holding the total itself
+    `OptionLabels.provider_bilateral`, and `total_label` the option with the total itself
     in place of `OptionLabels.provider_contributions`, since the total counts every
     destination the table lists."""
 
@@ -191,7 +191,7 @@ class ProviderScopeRule:
 
 @dataclass(frozen=True)
 class RedistributedProvider:
-    """A multilateral that reports as a provider and whose own outflows a scope counting
+    """A multilateral that reports as a provider and whose outflows a scope counting
     multilateral aid also counts inside its funders' shares. `provider` is its dcid, and
     `funders` the group (a membership policy ref) whose members fund it with core
     contributions."""
@@ -239,7 +239,7 @@ _CRS_PURPOSE = "crsPurpose"
 # (730) and disaster prevention and preparedness (740). The words are the phrases the
 # qualifier matcher reads each concept from: "health" is CRS 120's label, so "health aid"
 # reads it, and "humanitarian aid" is the label of CRS 700, the sector the three codes
-# make up. "basic health" (122) and "reproductive health" (130) are phrases of their own
+# make up. "basic health" (122) and "reproductive health" (130) are distinct phrases
 # and stay code bindings.
 SECTOR_GROUPINGS: tuple[SectorGrouping, ...] = (
     SectorGrouping(
@@ -291,7 +291,7 @@ class OptionLabels:
     differently (`REGION_READINGS`): the OECD's region with its `count` of member countries
     and its residuals, and the graph region's `count` countries. `measure_basis` names a measure basis from
     its `words` (`BasisMeasure.words`), the `prices` of the identity's price basis
-    ("current", "constant 2024") and its `currency` ("USD", "donor currency"), and
+    ("current", "constant 2024") and its `currency` ("USD", `donor currency`), and
     `measure_basis_unpriced` from its words alone, for an identity that states no price
     basis or divides by something other than a head count. `oecd_headline` names the
     OECD's headline basis per year. `provider_bilateral`, `provider_inclusive`,
@@ -393,10 +393,10 @@ class RegionReading:
 # (`search.engine.region.place_roles`). The graph's members differ from the OECD's for sub-
 # Saharan Africa (Sudan), Asia (Cyprus, Japan, Türkiye), Europe (the OECD lists 13 ODA-eligible
 # countries), the Middle East (the graph's Western Asia: the Caucasus, Cyprus, Türkiye against
-# Iran), North and East Africa (Sudan); Middle and West Africa and South America hold the same
-# members under a total keyed to the DAC's own group. A region whose DAC total is keyed to the
+# Iran), North and East Africa (Sudan); Middle and West Africa and South America have the same
+# members under a total keyed to the DAC's group. A region whose DAC total is keyed to the
 # graph place itself (Africa, the Americas, Oceania, the Caribbean, Central America, Southern
-# Africa, the Pacific subregions) needs no row. East and South Asia differ from the DAC's Far East
+# Africa, the Pacific subregions) does not need any row. East and South Asia differ from the DAC's Far East
 # Asia and South and Central Asia, so no row reads them as those.
 REGION_READINGS: tuple[RegionReading, ...] = (
     RegionReading("SubSaharanAfrica", "DACSouthOfSahara", "sub-Saharan Africa"),
@@ -411,8 +411,8 @@ REGION_READINGS: tuple[RegionReading, ...] = (
 )
 
 
-# The measure basis each part shape and window is counted on, after the OECD's own
-# reporting: the DAC1 headline for a donor's total, DAC2a receipts for a recipient's,
+# The measure basis each part shape and window is counted on, after the OECD's
+# reporting: the DAC1 headline for a provider's total, DAC2a receipts for a recipient's,
 # gross CRS disbursements wherever a sector, channel, instrument or modality is bound.
 MEASURE_BASIS_CONVENTIONS: tuple[BasisConvention, ...] = (
     BasisConvention(
@@ -452,11 +452,11 @@ MEASURE_BASIS_CONVENTIONS: tuple[BasisConvention, ...] = (
     ),
 )
 
-# A named donor's total of a CRS sector, or of a part the CRS serves for a recipient, counts
+# A named provider's total of a CRS sector, or of a part the CRS serves for a recipient, counts
 # its bilateral flows plus its imputed share of multilateral spending, after ONE's method,
-# which attributes the multilateral organisations' own spending in the sector to the donors in
-# proportion to their core contributions. Every other part counts bilateral flows. DAC1 donor
-# totals already count core contributions to multilaterals, so they take no inclusive scope.
+# which attributes the multilateral organisations' spending in the sector to providers in
+# proportion to their core contributions. Every other part counts bilateral flows. DAC1 provider
+# totals already count core contributions to multilaterals, so they do not take any inclusive scope.
 # DAC2a's total ODA counts core contributions too, wherever it lists a multilateral agency as a
 # recipient, so a fresh DAC2a part reads the bilateral destinations alone (`BILATERAL_SOURCES`)
 # and keeps them unless a switch or the request's words ask for the imputed share
@@ -479,15 +479,15 @@ PROVIDER_CONVENTIONS: tuple[ProviderConvention, ...] = (
 _EU_INSTITUTIONS = "EuropeanUnionInstitutions"
 _EUROPEAN_UNION = "EuropeanUnion"
 
-# The providers the imputed multilateral table carries rows for that are themselves
-# multilaterals whose own outflows its rows attribute to other providers. The EU institutions
-# report to the CRS as a provider and hold an imputed share of the multilaterals they fund, and
-# ONE's method attributes their own spending to the EU member states that fund them. A pool
+# The providers the imputed multilateral table includes rows for that are themselves
+# multilaterals whose outflows its rows attribute to other providers. The EU institutions
+# report to the CRS as a provider and have an imputed share of the multilaterals they fund, and
+# ONE's method attributes their spending to the EU member states that fund them. A pool
 # naming one of them beside another provider counts those outflows twice, as the multilateral's
-# own flows and inside its funders' imputed shares, so it takes no inclusive scope. DAC1's
+# flows and inside its funders' imputed shares, so it does not take any inclusive scope. DAC1's
 # total ODA counts the same outflows twice for a pool of the EU institutions and an EU member
-# state, as the EU institutions' own aid and inside the member's core contributions to them,
-# so such a pool has no provider record there. A donor outside the European Union funds the
+# state, as EU institutions' aid and inside the member's core contributions to them,
+# so such a pool has no provider record there. A provider outside the European Union funds the
 # institutions with no core contribution. The graph types every multilateral an
 # `Organization`, as it types a private foundation, and the code index marks none, so this
 # table is the only record of the grouping.
@@ -510,17 +510,17 @@ PROVIDER_SCOPE_RULES: tuple[ProviderScopeRule, ...] = (
     ),
 )
 
-# The provider scope each published total counts for a bilateral donor. DAC1's total ODA
-# counts the donor's bilateral flows and its core contributions to the multilateral
+# The provider scope each published total counts for a bilateral provider. DAC1's total ODA
+# counts the provider's bilateral flows and its core contributions to the multilateral
 # organisations, in the year it pays them. The imputed multilateral table attributes the
-# multilaterals' own spending back to their funders, so the two differ in what they count, in
+# multilateral spending back to its funders, so the two differ in what they count, in
 # timing and in amount. DAC1's bilateral ODA counts the bilateral flows alone, and its
 # multilateral ODA the core contributions alone. A part reading one row is offered every other
 # row of its dataset and code system as an option that binds that row's code. DAC2a's total
-# ODA counts the donor's bilateral flows to countries and regions and its core contributions to
+# ODA counts the provider's bilateral flows to countries and regions and its core contributions to
 # the multilateral agencies it lists as recipients, so over every destination it is DAC1's
 # total ODA by recipient. Its bilateral scope binds the composite that reads the bilateral
-# destinations alone (`BILATERAL_SOURCES`), and its inclusive scope DAC2a's own imputed line
+# destinations alone (`BILATERAL_SOURCES`), and its inclusive scope DAC2a's imputed line
 # (`INCLUSIVE_SOURCES`).
 PUBLISHED_PROVIDER_SCOPES: tuple[PublishedProviderScope, ...] = (
     PublishedProviderScope(
@@ -563,11 +563,11 @@ PUBLISHED_PROVIDER_SCOPES: tuple[PublishedProviderScope, ...] = (
 
 @dataclass(frozen=True)
 class ProviderWhole:
-    """The provider option that holds the whole of a part's provider axis on `dataset`.
+    """The provider option that has the whole of a part's provider axis on `dataset`.
 
     `scope` is the whole of a part over the dataset's whole recipient population (no
-    recipient named, or the population's own total), and `alternatives` the other scopes
-    that also hold such a part's streams, which a client may ask for in its place.
+    recipient named, or the population's total), and `alternatives` the other scopes
+    that also cover such a part's streams, which a client may ask for in its place.
     `named_scope` is the whole of a part naming recipients below the population's total (a
     country or a region), None where it is `scope`. `recipient` is the recipient total the
     whole reads beside `scope`, rebinding the recipient side, None where `scope` keeps the
@@ -585,13 +585,13 @@ class ProviderWhole:
 # core contributions, every stream its bilateral and multilateral ODA count; its inclusive
 # option is never offered there. On the CRS the inclusive scope adds the imputed share to the
 # bilateral flows, the only other option. DAC2a offers both: the inclusive scope counts the
-# donor's multilateral money as its imputed share of the agencies' spending, and total ODA
+# provider's multilateral money as its imputed share of the agencies' spending, and total ODA
 # counts it as core contributions in the year paid, which go to the agencies and so to no
 # country or region. Over a named country or region total ODA counts the bilateral flows
 # alone, so the inclusive scope is the whole there. Over the whole population, a part listing
-# every recipient, naming the developing countries' total or a multilateral agency, or holding
-# total ODA, the whole is total ODA to all recipients, the OECD's denominator of a donor's
-# bilateral share and the figure DAC1 serves for the same donor: the provider and the
+# every recipient, naming the developing countries' total or a multilateral agency, or including
+# total ODA, the whole is total ODA to all recipients, the OECD's denominator of a provider's
+# bilateral share and the figure DAC1 serves for the same provider: the provider and the
 # recipient side both move, so a listing's every recipient divides by one figure. The
 # inclusive scope is the alternative.
 PROVIDER_WHOLES: tuple[ProviderWhole, ...] = (
@@ -624,7 +624,7 @@ PROVIDER_WHOLES: tuple[ProviderWhole, ...] = (
 
 # The composite each table's inclusive scope binds. The CRS stacks on ONE's imputed
 # multilateral sectors table, which publishes gross disbursements alone. DAC2a stacks its total
-# ODA on its own imputed multilateral ODA, published gross alone and added to total ODA on
+# ODA on its imputed multilateral ODA, published gross alone and added to total ODA on
 # either basis by convention, so the scope is offered on net flows too and its label says so
 # (`OptionLabels.provider_inclusive_net`).
 INCLUSIVE_SOURCES: tuple[InclusiveSource, ...] = (
@@ -642,16 +642,16 @@ INCLUSIVE_SOURCES: tuple[InclusiveSource, ...] = (
     ),
 )
 
-# The organisations a row of `PUBLISHED_PROVIDER_SCOPES` reads as donors, beside countries
+# The organisations a row of `PUBLISHED_PROVIDER_SCOPES` reads as providers, beside countries
 # and totals of a group made only of countries. The EU institutions are a DAC member and report
-# their own aid to DAC1 as a donor does. Any other organisation or total a part names, the
+# their aid to DAC1 as a provider does. Any other organisation or total a part names, the
 # DAC's total of the multilaterals among them, counts multilateral outflows, so the part has
 # no provider record.
 DONOR_ORGANISATIONS: tuple[str, ...] = (_EU_INSTITUTIONS,)
 
 # The graph types that place a DAC2a destination residual no bilateral total lists
 # (`destination_side`). The DAC lists the recipients that stand for the multilaterals as a group,
-# each a donor's core contributions to the agencies it does not itemise ("other United Nations
+# each a provider's core contributions to the agencies it does not itemise ("other United Nations
 # entities"), as unspecified parties, and its lines of bilateral aid it allocates to no country
 # ("Africa, unallocated by country") as unallocated by country.
 DAC_MULTILATERAL_RESIDUAL_TYPE = "DACUnspecifiedParty"
@@ -660,7 +660,7 @@ DAC_BILATERAL_RESIDUAL_TYPE = "DACRecipientUnallocatedByCountry"
 # The graph type of a DAC2a recipient country (`destination_side`).
 COUNTRY_TYPE = "Country"
 
-# The organisations the DAC counts as bilateral recipients: DACDevelopingCountries holds them
+# The organisations the DAC counts as bilateral recipients: DACDevelopingCountries has them
 # in 206, though the graph types them `Organization` and `party_facts` reads them as
 # multilaterals on the origin axis. Read on the destination axis only, ahead of `party_facts`.
 DAC_BILATERAL_ORGANISATIONS: tuple[str, ...] = (
@@ -687,7 +687,7 @@ DAC_DEVELOPING_COUNTRIES = "DACDevelopingCountries"
 # destinations reads (`RolePopulation`), the bilateral and the inclusive composite's alike.
 # DAC2a's total ODA lists the multilateral agencies among its recipients, so an open
 # destination binds the bilateral-side parties and residuals alone, and a named agency, the
-# DAC's total of them or its total of all recipients, which holds both sides, is refused
+# DAC's total of them or its total of all recipients, which has both sides, is refused
 # (`code_index.composites.component_identities`). An identity naming no destination binds the
 # DAC's total of developing countries, the bilateral side of all recipients.
 BILATERAL_SOURCES: tuple[BilateralSource, ...] = (
@@ -784,23 +784,23 @@ def _total_side(total: PartyRow) -> DestinationSide:
 def bilateral_side_total(dcid: str) -> bool:
     """Whether `dcid` is a published total of the bilateral destinations
     (`BilateralSource.rebound`, "Developing Countries, Total"): a population a request can
-    name on the destination side. It holds the bilateral side alone, so it carries no whole
+    name on the destination side. It has the bilateral side alone, so it has no whole
     marker (`code_index.types.WholeMarker`). A dataset that publishes no row of it reads it as
-    every recipient it holds where it holds the DAC's recipient list
+    every recipient it lists where it has the DAC's recipient list
     (`reads_dac_recipient_list`), and lists it where it also reads the bilateral side of a
     total (`lists_bilateral_destinations`)."""
     return any(row.rebound == dcid for row in BILATERAL_SOURCES)
 
 
 def reads_dac_recipient_list(datasets: Collection[str]) -> bool:
-    """Whether every one of `datasets`, at least one, holds the DAC List of ODA Recipients
+    """Whether every one of `datasets`, at least one, has the DAC List of ODA Recipients
     alone as its recipients (`DAC_RECIPIENT_LIST_DATASETS`), as the CRS does."""
     return bool(datasets) and all(dataset in DAC_RECIPIENT_LIST_DATASETS for dataset in datasets)
 
 
 def lists_bilateral_destinations(datasets: Collection[str], *, total_kept: bool) -> bool:
     """Whether every one of `datasets`, at least one, lists the bilateral destinations alone
-    on an open recipient side: it holds the DAC's recipient list (`reads_dac_recipient_list`),
+    on an open recipient side: it has the DAC's recipient list (`reads_dac_recipient_list`),
     or its bilateral composite reads the population of that side (`BILATERAL_SOURCES`), as
     DAC2a's does, where the part does not keep the dataset's total itself (`total_kept`, a
     `provider:contributions` entry), whose open side lists the multilateral agencies too."""
@@ -884,5 +884,5 @@ BASIS_MEASURES: tuple[BasisMeasure, ...] = (
 
 # The code systems besides the sector whose admitted code restricts a part to the CRS: the
 # instrument and the modality. A part restricted on one is counted as a sector part is. The
-# code index holds no channel system, so no channel code restricts a part.
+# code index has no channel system, so no channel code restricts a part.
 BASIS_RESTRICTIONS: tuple[str, ...] = ("crsTypeOfFinance", "crsCooperationModality")

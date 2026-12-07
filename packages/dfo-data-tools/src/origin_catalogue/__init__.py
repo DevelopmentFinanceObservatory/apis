@@ -1,7 +1,7 @@
 """The origin catalogue: which upstream provenances, variables and topics the
 API admits, and from which Data Commons each fact comes.
 
-`registry` holds the reviewed list of upstream sources. The catalogue job
+`registry` has the reviewed list of upstream sources. The catalogue job
 expands it into tables (`catalogue.CatalogueTables`) published through
 `artifact`. `service.CatalogueService` loads them, and each request binds one
 snapshot (`context`) that admission reads.

@@ -20,12 +20,12 @@ logger = logging.getLogger(__name__)
 
 @dataclass(frozen=True)
 class ResolvedStatVar:
-    """One StatVar's ref, role keys, and surviving row count.
+    """One `StatVar`'s ref, role keys, and surviving row count.
 
     `roles` is `request.declared_roles`. `observation_count` is per member,
     after filtering and duplicate-facet collapse. Group coverage reports the
     combined row count and cannot show which member contributed zero rows.
-    `stat_type` and `measurement_denominator` are the arcs a graph read of the StatVar
+    `stat_type` and `measurement_denominator` are the arcs a graph read of the `StatVar`
     states (`MaterialisationRequest.stat_type`), `None` when none was read.
     """
 
@@ -36,7 +36,7 @@ class ResolvedStatVar:
     measurement_denominator: str | None = None
 
     def as_trace_entry(self) -> dict[str, object]:
-        """Returns a JSON-safe entry with `roles` as a list. It holds `stat_type` and
+        """Returns a JSON-safe entry with `roles` as a list. It has `stat_type` and
         `measurement_denominator`, the latter null for none, only when `stat_type` is set."""
         entry: dict[str, object] = {
             "ref": self.ref,
@@ -51,7 +51,7 @@ class ResolvedStatVar:
 
 def stated_five_tuples(entries: Iterable[Mapping[str, object]]) -> dict[str, FiveTuple]:
     """The `statType` and `measurementDenominator` each `resolved_stat_vars` entry states
-    (`ResolvedStatVar.as_trace_entry`), as a `FiveTuple` holding those two arcs, by `ref`. An
+    (`ResolvedStatVar.as_trace_entry`), as a `FiveTuple` with those two arcs, by `ref`. An
     entry stating no `stat_type`, as every entry of a trace written before entries stated
     them, is left out."""
     return {
@@ -69,12 +69,12 @@ class StatedFamily:
     """What a trace states of the family an identity admits. `members` is the family, `None`
     when member resolution could not state the whole of it, `stub_candidates` the `dcid:`
     refs the member walk left out of it as stubs (`MemberGroup.stub_candidates`), and
-    `multi_valued_candidates` those it left out because a constraint arc of each carries two
+    `multi_valued_candidates` those it left out because a constraint arc of each includes two
     or more values (`MemberGroup.multi_valued_candidates`). Only a walk that read every
     candidate names them, so a truncated walk names none, as it states no digest or count.
     Entries keep batch-read standing, like a family's dominated members, so their `typeOf` is
     unchecked. `multi_valued_count` is how many there are, `None` for
-    `len(multi_valued_candidates)`. A family read back from a trace holds at most
+    `len(multi_valued_candidates)`. A family read back from a trace has at most
     `MULTI_VALUED_SHOWN` of them beside the full count."""
 
     members: MemberFamily | None
@@ -97,7 +97,7 @@ hundreds, so the trace names the first in sorted order beside `multi_valued_coun
 def family_fields(family: StatedFamily) -> dict[str, object]:
     """The trace fields that state `family`: `family_member_digest` and `family_member_count`,
     both null without members, `stub_candidates`, and `multi_valued_candidates` with
-    `multi_valued_count`. The list holds the first `MULTI_VALUED_SHOWN` in sorted order and the
+    `multi_valued_count`. The list has the first `MULTI_VALUED_SHOWN` in sorted order and the
     count how many there are. The candidate fields are omitted when there are none, and the
     multi-valued pair also without members, since it qualifies a stated family."""
     members = family.members
@@ -120,7 +120,7 @@ def family_fields(family: StatedFamily) -> dict[str, object]:
 
 
 def with_family(trace: Mapping[str, object], family: StatedFamily) -> dict[str, object]:
-    """`trace` with its family fields (`family_fields`) stating `family` in place of its own."""
+    """`trace` with its family fields (`family_fields`) stating `family` in place of the previous family fields."""
     kept = {
         key: value
         for key, value in trace.items()
@@ -182,7 +182,7 @@ def recorded_family_json(recorded: RecordedFamily) -> dict[str, object]:
 
 
 def parse_recorded_family(value: object) -> RecordedFamily | None:
-    """The `RecordedFamily` a `recorded_family_json` object holds. `None` for a NULL column and
+    """The `RecordedFamily` a `recorded_family_json` object has. `None` for a NULL column and
     for a value this code cannot read, such as one a newer image wrote with other types, so a
     reader states the family unknown and logs the value."""
     if value is None:
@@ -200,7 +200,7 @@ def parse_recorded_family(value: object) -> RecordedFamily | None:
 
 
 def _recorded_instant(stored: Mapping[str, object]) -> datetime | None:
-    """The timezone-aware `confirmed_at` of a stored family, `None` when it holds none."""
+    """The timezone-aware `confirmed_at` of a stored family, `None` when it has none."""
     text = stored.get("confirmed_at")
     try:
         instant = datetime.fromisoformat(text) if isinstance(text, str) else None
@@ -249,7 +249,7 @@ class ManifestTrace:
     # table-version pair, sorted by recipe then table versions: `recipe`,
     # `rate_table_version`, and `deflator_table_version` when a deflator
     # joined, then `members` (each member's
-    # bare StatVar ref and native unit, sorted by StatVar), and the members'
+    # bare `StatVar` ref and native unit, sorted by `StatVar`), and the members'
     # fallback/projected counts with sorted, deduplicated examples capped at
     # 10, and `left_out` when the conversion left data out: one `{reason, count, of}` per
     # reason and counted kind. One entry per recipe and table-version pair.
@@ -268,12 +268,12 @@ class ManifestTrace:
     # resolver could not state the whole of it, and on a trace that describes no one family.
     stub_candidates: tuple[str, ...] = ()
     # The `dcid:` refs the member walk left out of the family under a confirmed root because
-    # a trusted read of each carries no definition arc or finds no node, and no read showed
+    # a trusted read of each has no definition arc or does not find any node, and no read showed
     # one (`MemberGroup.stub_candidates`).
     # Omitted from `to_dict()` when empty.
     multi_valued_candidates: tuple[str, ...] = ()
     # The `dcid:` refs the member walk left out under a confirmed root because a constraint
-    # arc of each carries two or more values (`MemberGroup.multi_valued_candidates`), empty for
+    # arc of each includes two or more values (`MemberGroup.multi_valued_candidates`), empty for
     # a truncated walk. Entries keep batch-read standing, so their `typeOf` is unchecked.
     # `to_dict()` names the first `MULTI_VALUED_SHOWN` in sorted order beside
     # `multi_valued_count`, and omits both when empty.
@@ -287,12 +287,12 @@ class ManifestTrace:
     # order, the chosen value first, each with the `places`, `years` and `observations` the
     # ranking read. Omitted from `to_dict()` when empty.
     continuations: tuple[dict[str, object], ...] = ()
-    # Each selection whose series the same source's estimates continue past its last period
+    # Each selection whose observation group the same source's estimates continue past its last period
     # (`facets.FacetSelection.continued_by`): `axis`, the continuing `method`, and `periods`,
     # the first and last period that method's rows supply in the served frame. Omitted from
     # `to_dict()` when empty.
     origin_gaps: tuple[dict[str, object], ...] = ()
-    # The places the origin reads found the answer holds no data at, attached by
+    # The places the origin reads found the answer has no data at, attached by
     # `datasets_api.serve` (`datasets_api.origin.OriginGap.as_trace_entry`): `code`
     # (`withheld_by_registry` or `un_system_unavailable`), `variable` and `provenances` for a
     # registry withholding, and `entities`. Omitted from `to_dict()` when empty.

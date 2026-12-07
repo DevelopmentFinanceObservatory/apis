@@ -72,10 +72,10 @@ if TYPE_CHECKING:
     # Keep the optional coverage index lazy because it imports NumPy, absent from pure installs.
     from series_coverage.index import CoverageIndex
 
-# Deployment code supplies its configured bound; this is the package fallback. The mixer
+# Deployment code supplies its configured bound. This is the package fallback. The mixer
 # answers a `/data` request in about 0.09 s whatever its size, so a mint's fetch is bound by
 # round trips: 16 workers cut the total-ODA composite's 248 requests from 15.7 s to about 7 s
-# against 4, with no slower server time. Each worker's look-ahead holds about 32 member tables
+# against 4, with no slower server time. Each worker's look-ahead buffers about 32 member tables
 # (`generation._DISPATCH_CHUNK_TARGET_MEMBERS`).
 DEFAULT_MEMBER_CONCURRENCY = 16
 
@@ -83,10 +83,10 @@ DEFAULT_MEMBER_CONCURRENCY = 16
 @dataclass(frozen=True)
 class MaterialisationRequest:
     """Materialisation input after higher-level components adapt a canonical Spec. One facet probe
-    covers all bound entities for each StatVar.
+    covers all bound entities for each `StatVar`.
     """
 
-    # Bare StatVar dcids raise `MaterialisationUsageError`; callers supply the `dcid:` prefix.
+    # Bare `StatVar` dcids raise `MaterialisationUsageError`. Callers supply the `dcid:` prefix.
     stat_var: str
     role_bindings: Mapping[str, EntityFilter]
     # Declared roles remain available when `role_bindings` is empty (which means all entities).
@@ -94,10 +94,10 @@ class MaterialisationRequest:
     # Keys are a subset of `facets.FACET_AXES`. A key absent from this
     # mapping is treated as `FacetBinding(state="unbound")`. All three axes
     # in `facets.FACET_AXES` are always evaluated, regardless of which keys
-    # this mapping carries. This is the one place an axis and its binding
+    # this mapping includes. This is the one place an axis and its binding
     # are known together, so `__post_init__` is where a `state="request"` or
     # `state="national_currency"` binding stored under any key other than
-    # `"unit"` is caught -- a `FacetBinding` itself carries no axis of its own.
+    # `"unit"` is caught -- a `FacetBinding` itself has no separate axis.
     facet_bindings: Mapping[str, FacetBinding]
     window: RequestedWindow
     # Code-index-derived shapes use `(provenance, unit)` for group facet agreement.
@@ -109,12 +109,12 @@ class MaterialisationRequest:
     # definition and stated in the trace. `None` when the resolver could not state it.
     family: MemberFamily | None = None
     # The `dcid:` refs member resolution left out of that family as stubs, nodes a trusted read
-    # of which carries no definition arc or finds no node and no read showed one
+    # of which has no definition arc or does not find any node and no read showed one
     # (`MemberGroup.stub_candidates`), shared by every request of the definition and stated in
     # the trace.
     stub_candidates: tuple[str, ...] = ()
     # The `dcid:` refs member resolution left out of that family because a constraint arc
-    # of each carries two or more values (`MemberGroup.multi_valued_candidates`), shared by
+    # of each includes two or more values (`MemberGroup.multi_valued_candidates`), shared by
     # every request of the definition and stated in the trace, as `stub_candidates` are.
     multi_valued_candidates: tuple[str, ...] = ()
     # A caller's facet filter over each probed candidate's provenance, method and unit. The
@@ -122,7 +122,7 @@ class MaterialisationRequest:
     # a filtered request serves its best admitted facet. None admits every candidate.
     candidate_filter: Callable[[Facet], bool] | None = None
     # A read whose product must cite a source. With it, an unbound provenance axis refuses a
-    # winning facet that carries none (`DefaultFacetUndefinedError`); without it the axis
+    # winning facet that includes none (`DefaultFacetUndefinedError`). Without it the axis
     # resolves to the null ref as `measurementMethod` and `unit` do, and the answer states
     # no source.
     requires_provenance: bool = True
@@ -131,8 +131,8 @@ class MaterialisationRequest:
     # requests of one component materialise together, and a composite's components compose
     # into one frame (`materialise.composite.compose_components`).
     component: ComponentRole | None = None
-    # The StatVar's `statType` and `measurementDenominator` as the graph read of a pinned
-    # `dcid:` shape states them (`datasets_api.shape.resolve_shape`), carried into the trace's
+    # The `StatVar`'s `statType` and `measurementDenominator` as the graph read of a pinned
+    # `dcid:` shape states them (`datasets_api.shape.resolve_shape`), passed into the trace's
     # `resolved_stat_vars` entry. None on a request whose arcs the code index or the
     # definition's identity states.
     stat_type: str | None = None
@@ -173,40 +173,38 @@ class MaterialisationResult:
     memory stays at one chunk. `frame_sha256` is the hash of those frames
     (`dfo_frame_grammar.frame_sha256`), and `content_version` is minted from it alone.
     `conversion_record` is set for a single member and `None` for a group or an unconverted result.
-    `member_conversion_records` maps each StatVar to its record or `None`.
-    `series_conversions` holds one record per converted series, keyed by bare StatVar and
+    `member_conversion_records` maps each `StatVar` to its record or `None`.
+    `series_conversions` has one record per converted observation group, keyed by bare `StatVar` and
     role tuple (`materialise.series_conversion`), and is empty for an unconverted result.
     `default_scope` is the places the default place scope resolved when a request binds no
     entity (`materialise.place_scope`), and empty otherwise.
     `probe_empty` is true when no member's facet probe returned a candidate, so the places the
-    requests cover hold no observation of their variables. The result then holds zero rows, an
+    requests cover have no observation of their variables. The result then has zero rows, an
     `empty_result` warning and no facet selection.
     `dependencies` is the run's dependency fingerprint (`materialise.dependencies`), built from
     what it dispatched, so identical inputs give identical fingerprints whoever ran them. Its
     source tokens are the refresh dates the generation read before its first SDMX request.
     `latest_years` maps each request's `stat_var` to the year a `latest` window served it
     (`window.LatestYear`): the year the coverage index elected for it, the facets and
-    omissions that election counted, the year its rows hold, and whether it fell back to
-    the newest period any series holds. Empty for every other window.
-    `read_series` maps each request's `stat_var` to the series its read holds under any
-    window (`window.ReadSeries`): the facets it dispatched and the rows a conversion left
-    out. No dependency fingerprint holds it outside a `latest` window's `latest_years`.
-    `latest_served` maps the `stat_var` of each request of a `latest` read to the series its
-    served cross-section holds after every filter deciding what is served, one row each of
-    the request's declared role columns it serves; a request serving nothing maps to no
+    omissions that election counted, the year its rows have, and whether it fell back to
+    the newest period present in any observation group. Empty for every other window.
+    `read_series` maps each request's `stat_var` to its observation-group read under any window (`window.ReadSeries`): the facets it dispatched and the rows a conversion left
+    out. No dependency fingerprint has it outside a `latest` window's `latest_years`.
+    `latest_served` maps the `stat_var` of each request of a `latest` read to the observation group remaining in the served cross-section after all filters,
+    with one row per served role tuple. A request serving nothing maps to no
     rows. It is empty for every other window.
     `countries_fallback` is true when a request binding no place was served the countries
     with data in place of every place (`place_scope.DefaultPlaceScope`) and rows were served.
-    `unserved_members` are the `stat_var`s of a group's requests that hold no facet of the
+    `unserved_members` are the `stat_var`s of a group's requests that have no facet of the
     one group the election chose (`group_facets.GroupElection.unserved`): they dispatch no
     rows. Every one is listed, where `coverage_below_scope` names only the first five.
-    `year_totals` holds each `(provenance, stat_var)` pair's sums per calendar year over the
-    rows the read held of its sources' partial years and the years before them, before its
-    window and held-back cuts (`reported_share.fold_observations`), from which a partial
-    year's reported share is read; empty when not folded.
-    `held_runs` holds the runs of partial and projected years the read's sources hold past
+    `year_totals` has each `(provenance, stat_var)` pair's sums per calendar year over the
+    available rows for its sources' partial years and the preceding years, before its
+    window and exclusion filters (`reported_share.fold_observations`), from which a partial
+    year's reported share is read. Empty when not folded.
+    `held_runs` has the runs of partial and projected years available from the read's sources beyond
     its served actual years, whatever its window, one per kind and source
-    (`materialise.held_runs`): the runs the cut holds back unless the window opts in.
+    (`materialise.held_runs`): the runs the cut excludes unless the window opts in.
     `output_profile` is the frame's measured profile, whose role columns' graph fields its
     caller reads (`MeasuredProfile.labelled`), so materialisation reads no graph to profile
     the frame.
@@ -269,16 +267,16 @@ class PreviewResult:
     true when rows were dropped. `selections` records each axis's chosen reference, dispatch
     facet and basis.
 
-    A read with `series_roles` cuts each series on its own: `frame` keeps each series' most
-    recent `series_limit` rows, so it holds up to `series_limit` rows for every series the read
-    returned, `series_total_rows` holds each series' surviving rows before the cut, keyed by
-    the series' dcids on those roles, and `truncated` is true when any series was cut.
+    A read with `series_roles` cuts each observation group independently: `frame` keeps each observation group's most
+    recent `series_limit` rows, so it has up to `series_limit` rows for every observation group the read
+    returned, `series_total_rows` has each observation group's surviving rows before the cut, keyed by
+    the observation group's dcids on those roles, and `truncated` is true when any observation groups was cut.
 
     `conversion_record` identifies arithmetic performed. `conversion_recipe_id` records the
     resolved recipe even when no arithmetic ran. Both are `None` for ref or unbound unit bindings.
     `default_scope` is `MaterialisationResult.default_scope`.
-    `series_conversion_records` holds each series' record for a preview read with
-    `series_roles`, keyed by the series' dcids on those roles.
+    `series_conversion_records` has each observation group's record for a preview read with
+    `series_roles`, keyed by the observation group's dcids on those roles.
     """
 
     frame: Frame
@@ -309,8 +307,8 @@ class PreparedPreview:
 
     @property
     def elected_period(self) -> str | None:
-        """The newest period the read holds in the year it was told its StatVar elected,
-        None when it was told none or holds no row in that year."""
+        """The newest period the read has in the year it was told its `StatVar` elected,
+        None when it was told none or has no row in that year."""
         return self._prepared.elected_period
 
     @property
@@ -340,14 +338,14 @@ def materialise_group(
     member.
 
     Before any network call, raises `MaterialisationUsageError` for an empty request, duplicate
-    StatVars, different declared-role sets or conflicting unit bindings, and
+    statistical variables, different declared-role sets or conflicting unit bindings, and
     `FacetBindingUnsupportedError` for a unit bound to each place's national currency across
     several members. Other facet-axis mismatches are graph-state refusals when a member lacks
     the requested facet.
 
-    A unit bound to each place's national currency serves each place the facets in its own
+    A unit bound to each place's national currency serves each place the facets in its national
     currency, unconverted (`national_currency.narrow_to_national_currency`), and the trace
-    names the places it serves no row at (`ManifestTrace.coverage_gaps`).
+    lists places it serves no row at (`ManifestTrace.coverage_gaps`).
 
     When no member's facet probe returns a candidate, the result is empty and says so
     (`MaterialisationResult.probe_empty`): no facet is selected and no conversion is planned.
@@ -358,11 +356,11 @@ def materialise_group(
     `member_concurrency` chunks run at once. The aggregate row ceiling applies to the group.
 
     A `latest` window serves one period for the whole group: the year `coverage` elects over
-    the pooled series of every member (`generation.family_latest_year`), each member counting
+    the pooled observation groups of every member (`generation.family_latest_year`), each member counting
     the facets it dispatches, under its bound roles and the request's source scope, less the
     entities a conversion omits. Every chunk reads that year alone, and a member with no row
     in it serves nothing. A group the index elects no year for, or whose year no member
-    holds a row of, serves the newest period across the read, and `latest_years` records
+    has a row of, serves the newest period across the read, and `latest_years` records
     the year elected and the year served.
 
     `precomputed_probe` must match requests in order, and generation reuses it. What its UN reads
@@ -377,16 +375,16 @@ def materialise_group(
     `capability_version`.
 
     Every member converts against one version of each rate table, because the call loads tables
-    through a `RateTableCache.for_request` view. A conversion into each entity's own currency
+    through a `RateTableCache.for_request` view. A conversion into each entity's currency
     omits the rows of entities no single currency names, and a constant-price conversion the
-    rows whose deflator the table lacks; when no row of the group survives and some were
+    rows whose deflator the table lacks. When no row of the group survives and some were
     omitted, the call refuses `currency_unmapped` naming the unnamed entities, else
     `deflator_missing` naming each entity and year (`refuse_if_every_row_omitted`).
 
     `absent_reads_zero` says whether a dataset reads an absent observation of a member
     provenance in a year as zero (`generation.AbsentRule`,
     `code_index.members.absent_reads_zero_in`), the rule a sum over the frame reads. A group
-    served from one dataset raises no warning for a member holding no observation in the
+    served from one dataset does not raise any warning for a member with no observation in the
     requested years that it reads as zero in each of them (`generation.absent_zero_members`,
     `finish._build_warnings`). Without it every dataset reads unknown.
     """
@@ -526,7 +524,7 @@ def decide_member_unit(
     on_unsettled_scope: Callable[[str], None] | None = None,
 ) -> Mapping[str, FacetSelection]:
     """The single-member form of `decide_group_unit`: the facets and conversion decision a
-    mint of `request` alone would use, over its own probe. One member always serves."""
+    mint of `request` alone would use, over its probe. One member always serves."""
     (selections,) = decide_group_unit(
         [request],
         [None],
@@ -537,7 +535,7 @@ def decide_member_unit(
         deadline=deadline,
         on_unsettled_scope=on_unsettled_scope,
     )
-    assert selections is not None  # A member's own election serves it or refuses.
+    assert selections is not None  # A member's election serves it or refuses.
     return selections
 
 
@@ -554,19 +552,19 @@ def decide_group_unit(
 ) -> tuple[Mapping[str, FacetSelection] | None, ...]:
     """Return the facets each member of `requests` dispatches under, in request order, and
     check each served member's conversion, as a mint of the group would decide them
-    (`materialise_group`). A member the group leaves out (`GroupElection.unserved`) holds
+    (`materialise_group`). A member the group leaves out (`GroupElection.unserved`) has
     None: it dispatches no rows, so it has no conversion to decide. The function reads facet
     candidates but stops before observations and rate-table loading.
 
-    `probes` holds each request's election input in request order, its candidates and
-    their series counts (`facets.MemberProbe`), or None for a member the call probes itself
+    `probes` has each request's election input in request order, its candidates and
+    their observation group counts (`facets.MemberProbe`), or None for a member the call probes itself
     (`facets.probe_facets`, with `settle`; Search passes `False`). One request elects as a
     mint's member path does (`generation._select_member_facets`), and several elect one group
-    across every member (`group_facets.select_group_facets`), led by their summed series
+    across every member (`group_facets.select_group_facets`), led by their summed observation group
     counts (`group_breadth`) with a tie broken on their whole variables
     (`group_variable_breadth`), as `generation._plan_group_members` elects it. Each served
     member's conversion is then decided under the one selection (`decide_member_conversion`).
-    The call passes `on_unsettled_scope` the bare StatVar of each member it probed at a
+    The call passes `on_unsettled_scope` the bare `StatVar` of each member it probed at a
     default scope that is a countries fallback this request alone took
     (`facets.MemberProbe.settled`), since the decision rests on it.
 
@@ -616,7 +614,7 @@ def decide_group_unit(
         for request, given, probe in zip(requests, probes, probed, strict=True):
             if given is None and not probe.settled:
                 on_unsettled_scope(bare_stat_var_ref(request.stat_var))
-    # A decision fetches no rows, so its candidates need no place admission.
+    # A decision fetches no rows, so its candidates do not need any place admission.
     candidates = [
         admitted_candidates(probe.candidates, request.candidate_filter)
         for request, probe in zip(requests, probed, strict=True)
@@ -669,11 +667,11 @@ def prepare_materialise_preview(
     ``finish_materialise_preview`` may select one exact period before it
     converts.  This is intended for coordinated Search latest reads.
 
-    `elected_year` is the year the caller's plan elected for the StatVar under a `latest`
+    `elected_year` is the year the caller's plan elected for the `StatVar` under a `latest`
     window, None when it elected none. The read is a mint's (`materialise_group`): `LATEST`
-    rows, and the rows at that year when a series ends after it. The prepared rows hold
-    that year's period beside the newest period of each series, so the caller can serve
-    the year when any read of the StatVar holds it (`PreparedPreview.elected_period`) and
+    rows, and the rows at that year when an observation group ends after it. The prepared rows have
+    that year's period beside the newest period of each observation group, so the caller can serve
+    the year when any read of the `StatVar` has it (`PreparedPreview.elected_period`) and
     the newest period otherwise. The read itself elects nothing from `coverage`.
     """
     if limit < 1:
@@ -718,7 +716,7 @@ def finish_materialise_preview(
     prepared: PreparedPreview, *, time_period: str | None = None
 ) -> PreviewResult:
     """Convert and render a prepared preview at one exact period, or with none given at
-    its elected period when it holds a row there, else at every period it holds."""
+    its elected period when it has a row there, else at every available period."""
     outcome = _finish_preview_member(prepared._prepared, time_period=time_period)
     return _preview_result(outcome, prepared._prepared.request)
 
@@ -758,17 +756,17 @@ def materialise_preview(
     request, including converted requests and any `limit`. Without it, `content_version` is
     `None`. Role-bearing requests use `coverage` for
     the mint's facet counts. `precomputed` hands over candidates the caller already probed, which
-    skips the probe (`facets.probe_facets`); `request.candidate_filter` still narrows them.
+    skips the probe (`facets.probe_facets`). `request.candidate_filter` still narrows them.
 
-    `series_roles` names roles the request leaves open whose every dcid is one series of the
-    caller's: a `latest` window keeps each series' own latest period and elects no year, where
-    a mint keeps the member's one, and conversion records each series
+    `series_roles` names roles the request leaves open whose every dcid is one observation group of the
+    caller's: a `latest` window keeps each observation group's latest period and elects no year, where
+    a mint keeps the member's one, and conversion records each observation group
     (`PreviewResult.series_conversion_records`).
-    Each series keeps its own most recent `series_limit` rows, which such a read requires, and
-    `PreviewResult.series_total_rows` counts each series before the cut. `ceiling` sizes the raw
+    Each observation group keeps its most recent `series_limit` rows, which such a read requires, and
+    `PreviewResult.series_total_rows` counts each observation group before the cut. `ceiling` sizes the raw
     fetch guard, so the caller sizes it for the whole read.
 
-    A conversion that leaves no row, having omitted some entity's rows, refuses
+    A conversion that does not leave any row, having omitted some entity's rows, refuses
     `currency_unmapped` or `deflator_missing` as a mint does (`refuse_if_every_row_omitted`).
     A caller previewing one part of a request passes `refuse_when_every_row_omitted=False`,
     gets the part's empty result with the omissions on its conversion records, and
@@ -779,7 +777,7 @@ def materialise_preview(
     asks SDMX for `SpanRead.fetched` alone where set, ranks contested facets by
     `SpanRead.ranks` where given, and keeps the rows in `SpanRead.served` alone before it
     counts, truncates or builds them. A composite's component preview reads so, since a mint
-    of the composite elects each component under its own window and keeps the years the
+    of the composite elects each component under its window and keeps the years the
     composite serves afterwards (`composite.compose_components`). A `span` outside
     `request.window` raises `MaterialisationUsageError`.
     """
@@ -855,7 +853,7 @@ def _check_group_role_agreement(requests: Sequence[MaterialisationRequest]) -> N
 
 
 def _check_group_stat_var_uniqueness(requests: Sequence[MaterialisationRequest]) -> None:
-    """Raise `MaterialisationUsageError` before network access for duplicate StatVars. Group
+    """Raise `MaterialisationUsageError` before network access for duplicate statistical variables. Group
     observation counts use `stat_var` as their key, so duplicates would attach one member's count to
     both results.
     """

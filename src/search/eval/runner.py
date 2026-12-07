@@ -2,7 +2,7 @@
 
 ``run_cases`` posts each case's request to ``<url>/api/search/resolve`` once per sample,
 retries infrastructure failures, app errors and degraded answers, and picks the modal
-sample by a vote over the raw response bodies. The app's own request timeout, a 504 with
+sample by a vote over the raw response bodies. The app's request timeout, a 504 with
 problem code ``timeout``, is an infrastructure failure that is not retried: a retry
 waits out the same deadline. ``extend_run`` adds samples to a run and
 votes again. ``fetch_schema`` reads the app's ``GET /api/search/json-schema``.
@@ -16,7 +16,7 @@ import asyncio
 import logging
 import time
 from collections import Counter
-from collections.abc import AsyncIterator, Hashable, Iterable, Mapping, Sequence
+from collections.abc import AsyncGenerator, Hashable, Iterable, Mapping, Sequence
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from typing import Any
@@ -41,21 +41,21 @@ EVAL_HEADERS = {"User-Agent": "dfo-search-eval"}
 # Retries one sample gets after an infrastructure failure or a degraded answer.
 _RETRIES = 2
 
-# Statuses a retry can change and the app does not own: the app maps its upstream failures
+# Statuses a retry can change and the app does not control: the app maps its upstream failures
 # to 502 and 503, and 504 is a gateway timeout.
 _INFRA_STATUSES = frozenset({502, 503, 504})
 
-# The app answers its own request deadline with this status and problem code. A retry waits
+# The app answers its request deadline with this status and problem code. A retry waits
 # out the same deadline, so the runner does not retry it.
 _APP_TIMEOUT_STATUS = 504
 _APP_TIMEOUT_CODE = "timeout"
 
-# The app's own unhandled error. It is retried, and a 500 that survives the retries is
+# The app's unhandled error. It is retried, and a 500 that survives the retries is
 # scored as the answer. 501 refuses an unimplemented door or capability every time, so it
 # is scored like any other refusal.
 _APP_ERROR_STATUS = 500
 
-# Problem codes the app returns when its own request model refuses the posted request.
+# Problem codes the app returns when its request model refuses the posted request.
 _REQUEST_REJECTED_CODES = frozenset({"request_invalid", "unsupported_schema_version"})
 
 # Statuses the members door refuses a definition with, as the mint refuses it.
@@ -90,7 +90,7 @@ class CaseRun:
 
     ``modal`` is the sample the vote picked and ``n_agreeing`` the size of its answer
     group. ``infra_error`` is set, and ``modal`` is None, when a sample failed on
-    infrastructure after its retries. ``samples`` then holds only the samples that
+    infrastructure after its retries. ``samples`` then has only the samples that
     completed.
     """
 
@@ -106,7 +106,7 @@ class _InfraFailure(Exception):
     """A post that is not a scorable answer: transport error, timeout, 502, 503 or 504, or
     an unreadable body.
 
-    ``retryable`` is False for the app's own request timeout, which a retry would only
+    ``retryable`` is False for the app's request timeout, which a retry would only
     repeat, and True for every other failure.
     """
 
@@ -118,10 +118,10 @@ class _InfraFailure(Exception):
 def build_request(case: Case) -> dict:
     """Build the minimal resolve request body for a case.
 
-    The body holds only the fields the case sets, so an app built from an older revision
-    of the request models accepts it. Every request asks for skills, and a case that opts
-    into observations asks for them. Raises ``ValueError`` when a resubmit case's slots
-    hold a value no identity carries.
+    The body has only the fields the case sets, so an app built from an older revision
+    of the request models accepts it. Every request includes skills, and a case that opts
+    into observations requests them. Raises ``ValueError`` when a resubmit case's slots
+    have a value no identity includes.
     """
     match case.door:
         case "raw_text":
@@ -161,14 +161,14 @@ async def fetch_schema(url: str, *, client: httpx.AsyncClient | None = None) -> 
 
 
 def members_door_reader(url: str) -> MembersReader:
-    """Read the StatVars a mint of a Spec serves from the members door of the app at
+    """Read the statistical variables a mint of a Spec serves from the members door of the app at
     ``url``, posting the Spec's definition so an unregistered id resolves. Each Spec is
     read once, and a refusal is kept with its answer.
 
     A 409 or 422 problem the app marks not retryable, other than one refusing the request's
     shape, refuses the definition itself and raises ``MembersRefused``, which a check scores
     as a failure of the answer. Any other failed read raises ``httpx.HTTPError``, which a
-    check scores as an infrastructure error; an error status's message carries the problem
+    check scores as an infrastructure error. An error status's message includes the problem
     ``code`` and ``detail``."""
     read: dict[str, list[str] | MembersRefused] = {}
 
@@ -237,8 +237,8 @@ async def run_cases(
 
     At most ``concurrency`` posts are in flight at once. A post that fails on transport,
     times out, returns 502, 503 or 504, or returns an unreadable body is retried, as is a
-    500 and an answer that reports a degraded leg or a timeout; each sample gets two
-    retries, ``backoff_s`` apart. The app's own request timeout, a 504 with problem code
+    500 and an answer that reports a degraded leg or a timeout. Each sample gets two
+    retries, ``backoff_s`` apart. The app's request timeout, a 504 with problem code
     ``timeout``, is not retried: the sample is infrastructure at once. A sample degraded
     after the retries is kept and marked degraded, and a 500 after them is kept as the
     sample.
@@ -409,7 +409,7 @@ async def _post(http: httpx.AsyncClient, endpoint: str, request: dict, *, attemp
 
 
 def _is_app_timeout(response: httpx.Response) -> bool:
-    """Whether ``response`` is the app answering its own request deadline."""
+    """Whether ``response`` is the app answering its request deadline."""
     if response.status_code != _APP_TIMEOUT_STATUS:
         return False
     try:
@@ -420,7 +420,7 @@ def _is_app_timeout(response: httpx.Response) -> bool:
 
 
 @asynccontextmanager
-async def _client_scope(client: httpx.AsyncClient | None) -> AsyncIterator[httpx.AsyncClient]:
+async def _client_scope(client: httpx.AsyncClient | None) -> AsyncGenerator[httpx.AsyncClient]:
     """Yield the caller's client unchanged, or a fresh one closed on exit."""
     if client is not None:
         yield client
@@ -495,7 +495,7 @@ def _twin_key(body: Mapping) -> tuple:
 
 
 def _get(value: object, *path: str) -> object:
-    """Follow ``path`` through nested mappings; a missing or non-mapping step reads None."""
+    """Follow ``path`` through nested mappings. A missing or non-mapping step reads None."""
     for key in path:
         if not isinstance(value, Mapping):
             return None
@@ -504,7 +504,7 @@ def _get(value: object, *path: str) -> object:
 
 
 def _items(value: object) -> Iterable[Mapping]:
-    """The mappings in a list; anything else reads as empty."""
+    """The mappings in a list. Anything else reads as empty."""
     if not isinstance(value, list):
         return ()
     return (item for item in value if isinstance(item, Mapping))

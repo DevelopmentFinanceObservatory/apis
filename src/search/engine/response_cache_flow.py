@@ -1,7 +1,7 @@
 """Compute raw-text signals and coordinate the two-layer response cache and its part memo.
 
 `CacheScope` sequences lookups, writes, and release for eligible raw-text and parsed
-requests; callers do not re-check its `active` conditions. It looks up layer 1 before
+requests. Callers do not re-check its `active` conditions. It looks up layer 1 before
 layer 2, preventing a lease-order cycle. `PartMemoScope` serves a `dataset_resubmit`
 request's identity entries from the part memo.
 """
@@ -127,7 +127,7 @@ class Layer2Signals:
 
 
 def _role_contradiction(part: int, name: str, role: DoorRole, *, query: str) -> dict[str, object]:
-    # Include the part and the entity name. A part reads only its own roles, and distinct
+    # Include the part and the entity name. A part reads only its roles, and distinct
     # names can share a span and axis while the pipeline checks each name's role
     # occurrences separately. `stated` comes from the query's words and changes the
     # disclosure, so two queries one extraction reads alike can differ in it alone.
@@ -153,7 +153,7 @@ def compute_layer2_signals(
     parts and lists each part's door-provided occurrences in mention order, and each of
     `dropped_qualifiers` gives the flow axis it asks every member of, read with the
     preposition `query` puts before it.
-    `query_text` is set only for a single-variable request, matching the pipeline's own
+    `query_text` is set only for a single-variable request, matching the pipeline's
     raw-text readers. Each of
     `variables` gives the stretch of `query_text` that writes it (`written_phrase`), which
     the named-member binding reads.
@@ -238,23 +238,23 @@ class _Final:
 
 
 def _folded(text: str) -> str:
-    """`text` with its whitespace folded to single spaces, as the keyed texts are held."""
+    """Fold whitespace to single spaces for the cache key."""
     return " ".join(text.split())
 
 
 def _held_texts(texts: Iterable[str], stated_scopes: Sequence[ScopeIntake]) -> frozenset[str]:
     """`texts`, each as given and less the provider phrases a part's stated scope reads
     (`stated_scope.without_scope_phrases`), as the part's pass reads it (`fanout`),
-    whitespace folded. A key that holds the texts and the scopes holds every such text."""
+    whitespace folded. A key that has the texts and the scopes has every such text."""
     given = set(texts)
     stripped = {without_scope_phrases(text, intake) for text in given for intake in stated_scopes}
     return frozenset(_folded(text) for text in given | stripped if text)
 
 
 def _parsed_texts(parsed: ParsedInput, stated_scopes: Sequence[ScopeIntake]) -> frozenset[str]:
-    """The texts a parsed request's layer-2 key holds (`parsed_key`): each part's role
+    """The texts in a parsed request's layer-2 key (`parsed_key`): each part's role
     query (`role_text.parsed_role_query`) as `_held_texts` reads it. The key leaves out
-    the user's message and the carried entries, so a text read from them is none of
+    the user's message and the included entries, so a text read from them is none of
     these."""
     return _held_texts((parsed_role_query(part) for part in parsed.parts), stated_scopes)
 
@@ -262,7 +262,7 @@ def _parsed_texts(parsed: ParsedInput, stated_scopes: Sequence[ScopeIntake]) -> 
 class CacheScope:
     """One request's access to the two-layer response cache.
 
-    `active` is fixed at construction; inactive methods return `None`. A raw-text or
+    `active` is fixed at construction. Inactive methods return `None`. A raw-text or
     parsed request is active when the cache is enabled. A request that streams trailing
     events (`trailing`) stores its event bundle: the `response` event, the slot-options and
     observations events and the `done` event, published when `done` arrives (`observe`).
@@ -274,41 +274,39 @@ class CacheScope:
     and entry lifetime. New stamps produce new keys, leaving old entries unreachable.
     `binder` is the binder the request was routed to. Its name and model join the key,
     so answers two binders give never share one. Layer 2 serves one query's answer to
-    any query with the same extraction, which holds only while the bind reads the
-    extraction alone. A binder that reads the query's own text
+    any query with the same extraction, which is valid only while the bind reads the
+    extraction alone. A binder that reads the query's text
     (`Binder.reads_query_text`) skips the extraction-keyed lookup (`lookup_parsed`),
-    and layer 1, which keys on the query, serves its repeats. Each key records the request
-    texts it holds as it is built, each as posted and less the provider phrases its stated
-    scope reads (`_held_texts`): a single-variable raw-text request's query as its
-    exclusions leave it (`Layer2Signals.query_text_value_source`), which with those
-    phrases gone is the text `ResolveState.query_text` holds; each part's role query of a
-    parsed request (`_parsed_texts`), whose key leaves out the user's message and the
-    carried entries but for the scope they state; and no text for a raw-text request of
-    several parts. A request whose answer read a text of its own the key does not hold
-    (`degraded_reads.note_words_read`: the house move's questions over a part's
-    `query_text` or `role_query`, or the place and sources of a catalogue answer a
-    resolution of several parts became, read from its whole text) abandons its layer-2
-    lease, so neither the key nor a follower of another wording takes an answer that
-    wording would not give
+    and layer 1, which keys on the query, serves its repeats. Each key tracks the text
+    versions it covers, before and after removing stated provider phrases (`_held_texts`).
+    For single-variable raw text, the tracked query already excludes the requested spans
+    (`Layer2Signals.query_text_value_source`). Removing the provider phrases gives
+    `ResolveState.query_text`. A parsed request tracks each part's role query
+    (`_parsed_texts`). Its key excludes the user's message and included entries apart
+    from their stated scope. A raw-text request with several parts tracks no text.
+    An answer that reads text absent from its key abandons its layer-2 lease.
+    `degraded_reads.note_words_read` records this when a house move reads a part's
+    `query_text` or `role_query`, or when a catalogue answer for several parts uses their
+    places and sources from the full text. Neither the key nor a follower of another wording
+    then takes an answer that wording would not give
     (`_publish`). A follower of the same wording joined the leader on layer 1, which a
     raw-text request looks up first.
     `fallbacks` is the request's record of calls its binder served from a fallback
-    (`binders.recording_fallbacks`). A request that holds any stores nothing, since its
+    (`binders.recording_fallbacks`). A request that has any stores nothing, since its
     answer is not the one its key names. `request_reads` is the request's record of the
-    reads it lost or cut (`degraded_reads`). A request whose record holds a read its own
-    fail-open budget cut stores nothing either, because the answer stands on less than a
-    later request may read, though nothing it sends says so. The caller's coverage
+    reads it lost or cut (`degraded_reads`). If the request's fail-open budget cuts a read,
+    the answer remains uncached because the loss of evidence is unmarked. The caller's coverage
     snapshot contributes its stamp to the same scope, and this class does not read the
     coverage service again. The revision of the conversion catalogue and the
     build and UN System setting of the origin catalogue the request bound join the scope
     too, so an answer computed under one catalogue is never served once another is live.
     Layer 1 stores an answer only when two samples of its query's exclusion read and two
-    of its extraction each agreed on the reading (`note_extraction`), so layer 1 holds no
+    of its extraction each agreed on the reading (`note_extraction`), so layer 1 has no
     reading that rests on one sample. The request's reads serve their first sample at once
     and leave the second to the scope's holder (`hold_samples`), which ends each second
     `llm_second_sample_settle_s` after its first is read. Each second is judged as it
     answers, and an agreed read enters the extraction store then, whatever happens to the
-    request after. A request without trailing events publishes layer 2 at `response`;
+    request after. A request without trailing events publishes layer 2 at `response`.
     layer 1 publishes at `done`, once the agreements have ended, and `release` cancels and
     awaits any second sample still running. The LLM memo replays each sample of a
     wording for `llm_memo_ttl_s` whether or not they agreed. Cache clearing belongs to
@@ -349,7 +347,7 @@ class CacheScope:
         self._deadline = deadline
         # Captured once, here, never re-read: a computation that started
         # under this stamp publishes under this stamp's key even if the
-        # generation moves on mid-request (see graph_generation.stamp's own
+        # generation moves on mid-request (see the `graph_generation.stamp`
         # docstring). `_stamp.key` folds into `_scope` below, and
         # `_stamp.max_age_s` becomes every entry this request publishes
         # (`_publish`).
@@ -394,8 +392,7 @@ class CacheScope:
         self._layer1_lease: Lease | None = None
         self._layer2_lease: Lease | None = None
         self._layer2_key: str | None = None
-        # The request texts the layer-2 key holds, whitespace folded, set as the key is
-        # built (`_unkeyed_words`).
+        # Normalised texts covered by the layer-2 key, set during key construction.
         self._keyed_texts: frozenset[str] = frozenset()
         # The second samples of this request's reads, closed by `release`.
         self._samples = SecondSamples()
@@ -429,7 +426,7 @@ class CacheScope:
         return self._outcome
 
     async def _acquire(self, key: str) -> tuple[bytes | None, Lease | None]:
-        """Return `key`'s value, or `None` with the leader lease this request now holds.
+        """Return `key`'s value, or `None` with the leader lease it acquired.
 
         A follower waits for its leader within this request's deadline and takes the
         leader's verdict with its value. If the deadline expires, the caller proceeds
@@ -448,7 +445,7 @@ class CacheScope:
                     self._cache.await_leader(lease), deadline=self._deadline
                 )
             except TimeoutError:
-                return None, None  # this request's own deadline is spent; proceed unleased
+                return None, None  # this request's deadline is spent. Proceed unleased
             if awaited is not None:
                 self._served_timed_out = awaited.timed_out
                 self._served_degraded_leg = awaited.degraded_leg
@@ -463,7 +460,7 @@ class CacheScope:
     async def lookup_raw(self, query: str) -> ResolveResponse | None:
         """Look up layer 1 by normalised query.
 
-        A hit restores the response; the first miss gets the leader lease
+        A hit restores the response. The first miss gets the leader lease
         (`_acquire`).
         """
         if not self.active:
@@ -478,7 +475,7 @@ class CacheScope:
             value,
             query=query,
             extract_skipped=True,
-            # A hit spends zero tokens; `None` means the model reported no usage metadata.
+            # A hit spends zero tokens. `None` means the model reported no usage metadata.
             llm_usage=dict(_NO_USAGE),
             step="response_cache_layer1",
         )
@@ -515,23 +512,23 @@ class CacheScope:
         """Look up layer 2 by effective extraction and raw-text signals.
 
         `query_text`, and the parallel `entity_roles`, `variable_qualifiers`, `operations`
-        and `sources` are required to build a complete key. `entities` carry their
+        and `sources` are required to build a complete key. `entities` include their
         measure positions in `variables` (`ExtractedEntity.variables`), so the key states
-        the parts each scopes, and `entity_roles` holds each part's roles. `source_codes`
-        runs parallel to `variables` and holds the series code the query writes for each.
-        `unit_texts` runs parallel to `variables` and holds the unit text extraction peeled
+        the parts each scopes, and `entity_roles` has each part's roles. `source_codes`
+        runs parallel to `variables` and has the publisher code the query names for each.
+        `unit_texts` runs parallel to `variables` and has the unit text extraction peeled
         from each (`ExtractionResult.unit_texts`). `separate` runs parallel to
         `variables` and marks each one the raw query compares with another.
-        `measure_qualifiers` runs parallel to `variables` and holds the words narrowing each
-        one's measure. `open_axes` runs parallel to `variables` and holds the flow roles each
+        `measure_qualifiers` runs parallel to `variables` and has the words narrowing each
+        one's measure. `open_axes` runs parallel to `variables` and has the flow roles each
         one asks one value per member of. `stated_scopes` runs parallel to `variables`
-        and holds the scope entries and total intent each one's words state.
-        `extraction_warnings` holds the warnings extraction adds to the answer, which a hit
+        and has the scope entries and total intent each one's words state.
+        `extraction_warnings` lists the warnings extraction adds to the answer, which a hit
         serves as stored. `query` is what a hit echoes, and `text` what the signals read: the
         query with each stretch it asks to leave out blanked, `query` itself when `None`.
-        `sources_alone` holds, for a request of several parts whose text names sources and
-        nothing else, the text's own words for each part's tables; its key states them, so
-        no wording of the extraction with other words serves it or is served its entry.
+        For a multipart request that names only sources, `sources_alone` records the exact
+        words for each part's tables. Including these words in the key separates cache
+        entries for different wordings.
         `exclusions` are the stretches blanked or disclosed, each with the positions in
         `variables` of the parts it qualifies and whether the response can quote it
         (`KeyedExclusion`), and `source_requests` the door read's compiled source requests
@@ -539,10 +536,10 @@ class CacheScope:
         source the text names that nothing read (`source_scan.SourceScan.unread`). This
         lookup
         never waits on a layer-1 lease. The first miss owns the layer-2 lease (`_acquire`).
-        A binder that reads the query's own text looks up nothing here (`CacheScope`).
+        A binder that reads the query's text looks up nothing here (`CacheScope`).
 
         Hits record the leader's health verdict. `observe` can then cache the
-        request's literal query at layer 1 using that verdict; layer-2 hits
+        request's literal query at layer 1 using that verdict. Layer-2 hits
         never republish the layer-2 key.
         """
         if not self.active or self._reads_query_text:
@@ -655,11 +652,10 @@ class CacheScope:
 
     async def _settle_extraction(self) -> None:
         """Settle the noted agreements once (`clients.llm.settle`), awaiting how each
-        second sample ended; one still running ends by its own deadline,
-        `llm_second_sample_settle_s` after its first was read. Only two things read the
-        verdict, a layer-1 lease this request holds and an extraction store a second sample
-        writes to, so a request holding neither awaits nothing. Each second sample logs its
-        own ending, a defect included (`clients.llm.Agreement`). A fault in settling itself
+        second sample ended, with a deadline of `llm_second_sample_settle_s` after the first
+        sample was read. The request waits only if it has a layer-1 lease or a sample writes
+        to an extraction store. Each second sample logs its outcome, including defects
+        (`clients.llm.Agreement`). A fault in settling itself
         is logged at error with its traceback and leaves the reading unjudged. The answer is
         already computed, and only its storage depends on the verdict."""
         if self._settled or not self._agreements:
@@ -696,7 +692,7 @@ class CacheScope:
         """Accumulate timeout, degraded-leg and trailing-loss flags; each stays true once set.
 
         `trailing_incomplete` marks a stream that dropped a slot-options or observations
-        event (`enrichment._stream_slot_options`); its bundle is not stored. No flag reaches
+        event (`enrichment._stream_slot_options`). Its bundle is not stored. No flag reaches
         the wire."""
         self._timed_out = self._timed_out or timed_out
         self._degraded_leg = self._degraded_leg or degraded_leg
@@ -713,21 +709,21 @@ class CacheScope:
         return not self._served_storable
 
     async def observe(self, event: Event) -> None:
-        """Take one event of the live stream; publish the answer once it is complete.
+        """Take one event of the live stream. Publish the answer once it is complete.
 
         A request without trailing events publishes its response to layer 2 at `response`,
-        since layer 2 keys on the reading itself and its followers need no agreement, and to
+        since layer 2 keys on the reading itself and its followers do not need any agreement, and to
         layer 1 at `done`, once the reads' second samples have settled
-        (`_settle_extraction`), so settling never holds a streamed response back. A bundle
+        (`_settle_extraction`). Settling can delay `done` after the `response` frame. A bundle
         request records events from `response` on, leaving out place options, which a hit
         runs again. Its bundle is complete only at `done`, where it publishes layer 2, then
         settles, then publishes layer 1. The entry and its storability verdict are taken
         once, where the entry's bytes are final, `response` or a bundle's `done`, whether or
-        not the request holds a lease there (`_finalise`), and both layers publish that one
+        not the request has a lease there (`_finalise`), and both layers publish that one
         value.
 
         Followers always receive the answer, even when `is_storable` rejects it; that
-        verdict controls storage, not delivery. Fresh runs use `note_health`; hits carry
+        verdict controls storage, not delivery. Fresh runs use `note_health`. Hits include
         the leader's verdict because degraded-leg status is absent from response bytes. A
         hit is storable only when both its served verdict and this response's checks allow
         it. Published timeout and degraded-leg status combine this run's and the leader's
@@ -755,10 +751,10 @@ class CacheScope:
 
     def _finalise(self, entry: ResolveResponse | tuple[Event, ...]) -> _Final:
         """`entry` with the verdict both layers publish it under, taken where its bytes are
-        final (`observe`): storable when it holds no fallback, no read cut, a stored verdict
-        that allows it where it served a hit, and passes the entry's own checks
+        final (`observe`): storable when it has no fallback, no read cut, a stored verdict
+        that allows it where it served a hit, and passes the entry's checks
         (`is_storable`, `is_bundle_storable`). Layer 1 also needs the reading agreed at
-        `done` (`_reading_agreed`). A check that raises is logged and stores nothing; an
+        `done` (`_reading_agreed`). A check that raises is logged and stores nothing. An
         inactive scope judges nothing."""
         final = _Final(
             entry,
@@ -798,12 +794,12 @@ class CacheScope:
         )
 
     async def _publish(self, *, layer: Literal[1, 2], final: _Final) -> None:
-        """Publish `final` to this request's lease on `layer`, if it holds one.
+        """Publish `final` to this request's lease on `layer`, if it has one.
 
         Cache errors are logged and never reach the pipeline. Both layers publish the one
         entry and verdict (`_finalise`), and layer 1 also needs an agreed reading
-        (`note_extraction`). Layer 2 abandons its lease when the request read a text of
-        its own its key does not hold (`_unkeyed_words`). Entry lifetime comes from the
+        (`note_extraction`). Layer 2 abandons its lease when the answer used request text
+        absent from the key (`_unkeyed_words`). Entry lifetime comes from the
         generation stamp captured before lookup.
         """
         if not self.active:
@@ -815,8 +811,7 @@ class CacheScope:
             return
         try:
             if layer == 2 and self._unkeyed_words():
-                # The answer read words the layer-2 key does not hold, so it stores nothing
-                # there and its followers run again under their own words.
+                # The answer used text absent from the key. Followers rerun with their wording.
                 self._layer2_lease = None
                 await self._cache.abandon(lease)
                 return
@@ -839,8 +834,8 @@ class CacheScope:
             logger.exception("response cache store failed; serving the fresh answer uncached")
 
     def _unkeyed_words(self) -> list[str]:
-        """The texts of the request a model call read (`DegradedReads.words`) that the
-        layer-2 key does not hold, whitespace folded."""
+        """Request texts a model call read that are absent from the layer-2 key.
+        Whitespace is folded for the comparison."""
         return [
             text for text in self._request_reads.words if _folded(text) not in self._keyed_texts
         ]
@@ -912,8 +907,8 @@ class CacheScope:
         """The events a cache hit sends for the `response` a lookup returned.
 
         With `route_frame`, a response whose route offers Studio is preceded by the `route`
-        event a fresh run sends before it. Layer 1 sets it. A layer-2 hit replays inside a
-        run that has sent its own.
+        event a fresh run sends before it. Layer 1 sets `route_frame`. Layer 2 runs after
+        the live route decision and reuses any route event already sent.
 
         The `response` and `done` events are fresh (trace id, timing, usage). A bundle hit
         sends the stored slot-options and observations events after `response`, then the
@@ -958,16 +953,15 @@ class CacheScope:
 class PartMemoScope:
     """One `dataset_resubmit` request's access to the part memo.
 
-    Active when an enabled memo is given and `SEARCH_RESPONSE_CACHE_ENABLED` is on; an
+    Active when an enabled memo is given and `SEARCH_RESPONSE_CACHE_ENABLED` is on. An
     inactive scope looks up nothing and stores nothing. The generation stamp, the
     conversion catalogue revision, and the origin catalogue's build and UN System setting
     are read once, at construction, beside the build commit, coverage stamp and UTC day the
     caller passes, and key every identity entry the request looks up
     (`response_cache_keys.part_memo_key`). The stamp also sets each stored entry's
     lifetime. `hits` and `misses` count this request's lookups. `request_reads` is the
-    request's record of the reads it lost or cut (`degraded_reads`). Once it holds a read its
-    own fail-open budget cut, the scope stores no region, since a cut read leaves its region
-    unmarked.
+    request's record of the reads it lost or cut (`degraded_reads`). A read cut by the
+    request's fail-open budget leaves the region unmarked, so it stays uncached.
     """
 
     def __init__(
@@ -1025,7 +1019,7 @@ class PartMemoScope:
         )
 
     def lookup(self, key: str) -> RegionResult | None:
-        """The stored region under `key`, holding no closure, or `None`."""
+        """The stored region under `key`, without a closure, or `None`."""
         if self._memo is None:
             return None
         region = self._memo.get(self._stamp.key, key)

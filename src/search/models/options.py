@@ -14,9 +14,7 @@ from .coverage import Coverage
 from .grammar import SlotKey, SlotValue
 from .vocab import PartyKind, RoleAxis, SlotOptionRelation
 
-# ---------------------------------------------------------------------------
 # SlotOptions: the taxonomy a slot was bound against, surfaced to the client
-# ---------------------------------------------------------------------------
 
 SlotOptionsSource = Literal["observed", "seed"]
 
@@ -115,13 +113,13 @@ class SlotOption(StrictModel):
 
     @model_serializer(mode="wrap")
     def _serialize(self, handler: SerializerFunctionWrapHandler, info: SerializationInfo):
-        # Unannotated on purpose. Pydantic publishes a wrap serializer's return annotation as
-        # the model's serialization schema, and `dict[str, Any]` reads as an open object.
-        # coverage=null carries two different meanings depending on surface, and a
+        # Unannotated on purpose. Pydantic publishes a wrap serialiser's return annotation as
+        # the model's serialisation schema, and `dict[str, Any]` reads as an open object.
+        # coverage=null includes two different meanings depending on surface, and a
         # bare field value can't distinguish them -- so the serialisation context
         # has to. On the SSE trailing slot_options/entity_options events, the
         # published event schema promises "coverage=null (honest, not omitted)"
-        # for an option the probe couldn't confirm; re-add it there when a parent's
+        # for an option the probe couldn't confirm. Re-add it there when a parent's
         # exclude_none stripped it. On the buffered body, coverage is frequently
         # never probed at all (include_option_coverage=false) -- emitting null
         # there would read as "we probed and found nothing", a semantic lie, and
@@ -174,9 +172,7 @@ class SlotOptions(StrictModel):
     )
 
 
-# ---------------------------------------------------------------------------
 # EntityOptions: candidates for a directional entity axis
-# ---------------------------------------------------------------------------
 
 
 class EntityOptions(StrictModel):
@@ -226,9 +222,7 @@ class EntityOptions(StrictModel):
     )
 
 
-# ---------------------------------------------------------------------------
 # FacetOptions: the candidate set a facet axis was chosen from
-# ---------------------------------------------------------------------------
 
 
 class FacetOptions(StrictModel):

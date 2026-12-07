@@ -18,9 +18,15 @@ from pydantic import ValidationError
 from artifact_store import LiveArtifactInventory, LiveArtifactStore, Tier
 from dataset_store.snapshot import EVERY_FACTS_ROW, FrameLineage, LiveSnapshotReader
 from datasets_api.doors.publish import PublishRecipeStoreMissing, publish_frame
+from datasets_api.openapi_examples import (
+    PUBLISH_BODY,
+    PUBLISHED_CONTENT_VERSION,
+    PUBLISHED_SPEC_ID,
+    RECIPE_BODY,
+)
 from datasets_api.publish_models import MAX_RECIPE_BYTES, Recipe
 from datasets_api.recipe_store import LiveRecipeStore, ReplayedFrame, recipe_hashes
-from datasets_api.replay_verdict import Frozen, FrozenReason, replay_verdict
+from datasets_api.replay_verdict import Frozen, FrozenReason, Replayable, replay_verdict
 from datasets_api.version_store import LiveVersionLister, LiveVersionRecordWriter
 from spec_registry import LiveSpecRegistry
 from tests.artifact_store.conftest import FakeGCSClient
@@ -813,6 +819,32 @@ def test_a_version_1_recipe_the_rewrite_brings_to_version_2_is_stored_whatever_t
     assert response.status_code == 200, response.text
     stored = deps.stored_recipe()
     assert stored is not None and stored["schema_version"] == 2
+
+
+def test_the_openapi_recipe_example_is_stored_canonical_and_replayable_under_the_fence() -> None:
+    """The recipe PUT's examples, sent after the publish example, store the recipe as sent, at
+    version 2, with the write fence on, and the stored recipe is one a run computes again."""
+    deps = _Deps(write_fence=True)
+    client = deps.client()
+    spec_id = cast(str, PUBLISHED_SPEC_ID["example"]["value"])
+    content_version = cast(str, PUBLISHED_CONTENT_VERSION["example"]["value"])
+    recipe = RECIPE_BODY["example"]["value"]
+    published = client.post(
+        "/api/datasets/frames/publish", json=PUBLISH_BODY["example"]["value"], headers=_AUTH_HEADERS
+    )
+
+    put = client.put(
+        f"/api/datasets/frames/{spec_id}/{content_version}/recipe",
+        json=recipe,
+        headers=_AUTH_HEADERS,
+    )
+
+    assert (published.status_code, put.status_code) == (200, 200), (published.text, put.text)
+    assert put.json()["created"] is True
+    stored = deps.stored_recipe(spec_id, content_version)
+    assert stored is not None and stored["schema_version"] == 2
+    assert (stored["normal_form_hash"], stored["replay_key"]) == recipe_hashes(stored)
+    assert isinstance(replay_verdict(stored), Replayable)
 
 
 def _recipe_of_compact_size(size: int) -> dict[str, object]:

@@ -1,10 +1,10 @@
-"""``measure``: the answer's five-tuple, slot bindings and, where pinned, StatVars.
+"""``measure``: the answer's five-tuple, slot bindings and, where pinned, statistical variables.
 
 A measure matches when one of its forms (one per family, or the inline shape) matches on
 every shape key it gives, every bound slot (a value, or a list for a set binding), every
-open slot, and the exact StatVar set when it pins one. On a candidates part, one candidate
-must match the shape and slots, and each pinned StatVar must be served by its own
-candidate; extra candidates pass and their count is not asserted. Slots read
+open slot, and the exact `StatVar` set when it pins one. On a candidates part, one candidate
+must match the shape and slots, and each pinned `StatVar` must be served by a distinct
+candidate. Extra candidates pass and their count is not asserted. Slots read
 ``definition.identity.slots``, whose bindings are dense: a slot the identity omits is not
 bound. Slots the form does not name are not asserted.
 """
@@ -41,7 +41,7 @@ def _shape_value(answer: Answer, key: str, ctx: ScoreContext) -> object:
     """The identity's shape member: a dcid, or None when absent.
 
     A denominator whose target is a ProvisionalNode (``PerCapita``) is written into the
-    identity as ``{unresolved: true}`` with no ref; its dcid, when the target carries one,
+    identity as ``{unresolved: true}`` with no ref; its dcid, when the target includes one,
     is ``resolved.shape.measurement_denominator.ref``. Without that dcid, as on an
     unsupported part, the marker itself is returned and equals no expected value.
     """
@@ -122,7 +122,7 @@ def _stat_vars(form: MeasureForm, answer: Answer, ctx: ScoreContext) -> Result:
 
 
 def _stat_vars_paired(form: MeasureForm, found: list[Answer], ctx: ScoreContext) -> Result:
-    """Each expected StatVar is served by its own candidate; extra candidates pass."""
+    """Each expected `StatVar` is served by its candidate. Extra candidates pass."""
     expected = form.stat_vars
     if expected is None:
         return NA
@@ -159,8 +159,8 @@ def _open(slot: object, bindings: Mapping[str, frozenset[str] | None]) -> Result
 def match_form(
     form: MeasureForm, answer: Answer, ctx: ScoreContext, *, stat_vars: bool = True
 ) -> Result:
-    """Whether ``answer`` is the measure ``form`` describes; ``stat_vars=False`` leaves
-    the StatVar pin to the caller."""
+    """Whether ``answer`` is the measure ``form`` describes. ``stat_vars=False`` leaves
+    the `StatVar` pin to the caller."""
     if form.unconfirmed:
         return unverifiable("bound slots are unconfirmed")
     bindings = _bindings(answer, ctx)
@@ -175,7 +175,7 @@ def match_form(
 
 
 def _match_candidates(form: MeasureForm, found: list[Answer], ctx: ScoreContext) -> Result:
-    """One candidate matches the form's shape and slots, and its StatVars pair one to one
+    """One candidate matches the form's shape and slots, and its statistical variables pair one to one
     with distinct candidates."""
     reading = any_of(
         match_form(form, answer, ctx, stat_vars=False).at(f"candidate {i}")
@@ -187,7 +187,7 @@ def _match_candidates(form: MeasureForm, found: list[Answer], ctx: ScoreContext)
 def match_measure(
     form: MeasureForm, part: PartView, found: list[Answer], ctx: ScoreContext
 ) -> Result:
-    """``form``'s verdict on ``found``, the answers ``part`` carries, as ``measure`` scores it."""
+    """``form``'s verdict on ``found``, the answers ``part`` includes, as ``measure`` scores it."""
     if part.status == "candidates":
         return _match_candidates(form, found, ctx)
     return any_of(match_form(form, answer, ctx) for answer in found)

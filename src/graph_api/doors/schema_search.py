@@ -3,28 +3,28 @@
 The legs run at once, each until `SCHEMA_SEARCH_LEG_SECONDS` from the request's start:
 
 - `dcid`: a query in dcid syntax (`graph_api.routing.DcidConvertor.regex`) is read as a whole
-  dcid from the node view's own readers, as `GET /api/graph/schema/node/{dcid}` reads it: a UN
-  id from the UN deployment, any other from the mixer and, when the mixer does not hold it,
+  dcid from the node view's readers, as `GET /api/graph/schema/node/{dcid}` reads it: a UN
+  id from the UN deployment, any other from the mixer and, when the mixer does not have it,
   from the UN deployment. The UN deployment is read only with `un=1` and the UN origin served.
-  A deployment holds the node by the node view's rule: its `name` and `typeOf` read answers,
-  or else its `->*` read, capped at `CENTRE_MAX_BYTES`, leaves an arc. A held node is one hit.
+  A deployment has the node by the node view's rule: its `name` and `typeOf` read answers,
+  or else its `->*` read, capped at `CENTRE_MAX_BYTES`, leaves an arc. A stored node is one hit.
 - `names`: the shared entity resolver as `POST /api/graph/resolve` runs it
   (`graph_api.doors.resolve.run_resolve`), without near matches. A resolved entity, or an
   ambiguous result's candidates, are hits. A query past `RESOLVE_TEXT_MAX_LENGTH` skips it.
   Its reads run on the shared DCP-read executor and resolvekit's one worker, which the
   resolve and node routes use too, so at most `SCHEMA_SEARCH_NAME_LEGS` names legs run at
-  once per process; another waits for its turn within the leg's cap.
+  once per process. Another waits for its turn within the leg's cap.
 - `dfo`, `base` and `un_system`: one indicator `/v2/resolve` each: `custom_only` on the mixer,
   with `base=1` `base_only` on the mixer, and with `un=1` `custom_only` on the UN deployment
   where the bound catalogue serves the UN origin. Each keeps its first `INDICATOR_CANDIDATES`
   candidates in the resolver's order that score at least `SCHEMA_SEARCH_SCORE_FLOOR` and are
   typed `StatisticalVariable` or name no type
   (`origin_catalogue.graph.parse_indicator_candidates`), skipping a candidate that fails the
-  parser's checks, and each fails on its own.
+  parser's checks, and each fails independently.
 
 Hits come dcid first, then names, then every indicator leg's merged by descending score, ties
 in leg order (dfo, base, un_system) and then the resolver's, each ref once, the first kept. An
-indicator hit carries the resolver's score, the others none. Two reads of `name` and `typeOf`, one
+indicator hit includes the resolver's score, the others none. Two reads of `name` and `typeOf`, one
 batch on the mixer and one on the UN deployment where the request reads it, give each name and
 indicator hit its label, types and `declared_by` (`graph_api.schema_document.declared_by` over
 its `typeOf` targets' Provenances), each finishing by `SCHEMA_SEARCH_TIMEOUT_SECONDS` from the
@@ -39,7 +39,7 @@ A leg that raises or runs out of time is named in `unavailable`, and the rest st
 every failure was a graph read answered HTTP 429, it answers as the schema routes answer a
 rate-limited read, with `cause: {"code": "upstream_rate_limited"}` and the longest
 `Retry-After` the reads named (`SchemaSearchRateLimited`). The dcid, indicator and label reads
-run on an executor of `SCHEMA_SEARCH_WORKERS` workers of their own that refuses a read when
+run on an executor of `SCHEMA_SEARCH_WORKERS` workers of their that refuses a read when
 every worker is busy, which fails that leg. Every deadline counts from the request's start,
 before its generation refresh.
 
@@ -83,6 +83,7 @@ from graph_api.doors.node import published_membership
 from graph_api.doors.resolve import run_resolve
 from graph_api.doors.schema import GRAPH_RATE_LIMITED_RETRY_AFTER_SECONDS
 from graph_api.node_view import CENTRE_MAX_BYTES, NodeViewReader
+from graph_api.openapi_examples import SCHEMA_SEARCH_BASE, SCHEMA_SEARCH_Q, SCHEMA_SEARCH_UN
 from graph_api.resolve_models import RESOLVE_TEXT_MAX_LENGTH, ResolveRequest
 from graph_api.routing import DcidConvertor
 from graph_api.schema_document import declared_by, resolved_entry
@@ -208,7 +209,7 @@ class SchemaSearchCache:
             return found
 
     def put(self, key: SearchKey, answer: SchemaSearch) -> None:
-        """Store `answer`, unless the generation's stamp key is no longer `key.stamp`."""
+        """Store `answer` only while the generation has stamp `key.stamp`."""
         if self._generation.stamp().key != key.stamp:
             return
         with self._lock:
@@ -225,10 +226,10 @@ class SchemaSearchCache:
 
 @dataclass(frozen=True, slots=True)
 class SchemaSearchDeps:
-    """The search route's state: the indicator resolver, `None` on a surface with none, which
-    reports its indicator legs unavailable; the executor its graph reads run on; its answer
-    cache; the UN deployment's generation, which keys the answers that read it; and the
-    semaphore that admits `SCHEMA_SEARCH_NAME_LEGS` names legs at once."""
+    """Dependencies for schema search. Without an indicator resolver, its indicator legs are
+    unavailable. The executor runs graph reads. The cache uses the UN deployment's
+    generation for results from that deployment. The semaphore admits up to
+    `SCHEMA_SEARCH_NAME_LEGS` name lookups at a time."""
 
     indicators: IndicatorResolver | None
     executor: DcpReadExecutor
@@ -274,7 +275,7 @@ class _Facts:
 
 @dataclass(frozen=True, slots=True)
 class _Readers:
-    """The node view's mixer reader and, where the request reads the UN deployment, its own."""
+    """The node view's mixer reader and, the UN reader when the request uses that deployment."""
 
     mixer: NodeViewReader
     un: NodeViewReader | None
@@ -297,7 +298,7 @@ def _facts(dcid: str, entry: _Entry, catalogue: Catalogue) -> _Facts:
 def _read_facts(
     reader: NodeViewReader, dcids: Sequence[str], *, catalogue: Catalogue, deadline: float
 ) -> dict[str, _Facts]:
-    """The facts of each of `dcids` `reader` holds, every empty answer read again alone."""
+    """Read facts for each `dcids` entry in `reader`. Retry each empty result individually."""
     if not dcids:
         return {}
     entries = reader.node_arc_targets_many(
@@ -311,9 +312,9 @@ def _read_facts(
 def _held_facts(
     reader: NodeViewReader, dcid: str, *, catalogue: Catalogue, deadline: float
 ) -> _Facts | None:
-    """`dcid`'s facts where `reader` holds the node by the node view's rule, else `None`. A node
+    """`dcid`'s facts where `reader` has the node by the node view's rule, else `None`. A node
     the `name` and `typeOf` read answers with neither is read again for every outgoing arc
-    (`->*`), capped at the node view's `CENTRE_MAX_BYTES`, and held when an arc other than an
+    (`->*`), capped at the node view's `CENTRE_MAX_BYTES`, and counted as present when an arc other than an
     unresolved target is left (`schema_document.resolved_entry`), as the node view finds its
     centre. Such a node has no label, types or `declared_by`.
 
@@ -332,7 +333,7 @@ def _held_facts(
 def _read_dcid(
     readers: _Readers, dcid: str, *, catalogue: Catalogue, deadline: float
 ) -> _Facts | None:
-    """`dcid`'s facts as the node view route finds the node, `None` where no read holds it."""
+    """`dcid`'s facts as the node view route finds the node, `None` where no read has it."""
     if is_un_dcid(dcid):
         if readers.un is None:
             return None
@@ -629,7 +630,7 @@ async def _search(
         if kept is None:
             hits[hit.ref] = hit
         elif hit.types and not kept.types:
-            # Every source names the same node, so a type one resolver gives it holds for the
+            # Every source identifies the same node, so the type from one resolver applies to the
             # hit kept at the best place, and the graph check below does not drop it untyped.
             hits[hit.ref] = kept.model_copy(update={"types": hit.types})
 
@@ -650,9 +651,9 @@ async def _search(
 async def get_schema_search(
     deps: GraphDepsDep,
     request: Request,
-    q: Annotated[SearchQuery, Query()],
-    base: bool = False,
-    un: bool = False,
+    q: Annotated[SearchQuery, Query(openapi_examples=SCHEMA_SEARCH_Q)],
+    base: Annotated[bool, Query(openapi_examples=SCHEMA_SEARCH_BASE)] = False,
+    un: Annotated[bool, Query(openapi_examples=SCHEMA_SEARCH_UN)] = False,
 ) -> JSONResponse:
     started = time.monotonic()
     search = deps.schema_search
