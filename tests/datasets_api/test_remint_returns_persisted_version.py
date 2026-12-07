@@ -27,11 +27,11 @@ from datasets_api.versions import VersionRecord, VersionWrite, WrittenVersion
 from datasets_api.warnings import DATASETS_WARNING_CATALOGUE
 from description.citation import citation_line
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
+from dfo_data_tools.indexes.origin_catalogue.serving.service import get_catalogue_service
 from dfo_data_tools.platform.runtime.config import PublicSiteSettings
-from origin_catalogue.service import get_catalogue_service
 from spec_registry import LiveSpecRegistry
 from spec_registry.reader import LiveSpecReader
-from tests.origin_catalogue.fake_catalogue import FakeCatalogue
+from tests.data_tools.indexes.origin_catalogue.fake_catalogue import FakeCatalogue
 
 from . import test_serve_groupby_collapse as groupby_fixture
 from ._app_factories import make_client
@@ -74,7 +74,7 @@ def clock(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 class _StaleCatalogue(FakeCatalogue):
-    """A `FakeCatalogue` past `origin_catalogue.catalogue.STALE_AFTER`."""
+    """A `FakeCatalogue` past `dfo_data_tools.indexes.origin_catalogue.serving.catalogue.STALE_AFTER`."""
 
     def is_stale(self, *, now=None) -> bool:
         return True

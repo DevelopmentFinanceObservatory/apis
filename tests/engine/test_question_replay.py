@@ -44,13 +44,13 @@ from search.models import (
 )
 from series_coverage.schema import FacetMetadata, RoleNames
 from tests.data_tools.indexes.code_index.aid_identity import CRS_PROVENANCE
+from tests.data_tools.indexes.origin_catalogue.fake_catalogue import listing
 from tests.engine import test_first_answer_place_scenarios as scenarios
 from tests.engine import test_whole_total_bind_e2e as world
 from tests.engine._fake_coverage import patch_coverage
 from tests.engine._fake_sdmx import FakeSdmxClient
 from tests.engine._harness import offline_resolve
 from tests.engine.test_same_shape import _role_bound_region
-from tests.origin_catalogue.fake_catalogue import listing
 
 # The departures a rebuilt part does not state again from its question record: a phrase,
 # unit or exclusion the question left unapplied, a place named on a side the measure lacks,

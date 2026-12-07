@@ -20,6 +20,7 @@ from dfo_data_tools.datacommons.sdmx.results import (
     observed_value,
 )
 from dfo_data_tools.indexes.code_index.model.shared import dataset_of
+from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import Catalogue, Undocumented
 from dfo_data_tools.indexes.source_facts.held_back import (
     Judgement,
     cut_catalogue,
@@ -37,7 +38,6 @@ from materialise.window import (
     _leading_year,
     latest_period,
 )
-from origin_catalogue.catalogue import Catalogue, Undocumented
 
 # `dfo_data_tools.datacommons.sdmx.results.DIMENSION_COLUMNS`'s trailing entry, the wire's SDMX
 # component name. Kept as a literal here, the same way `test_observation_

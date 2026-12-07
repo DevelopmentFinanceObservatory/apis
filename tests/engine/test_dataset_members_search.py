@@ -30,10 +30,14 @@ from dfo_data_tools.indexes.binding.release import bound_release, current_releas
 from dfo_data_tools.indexes.code_index.model import shared as shared_module
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import DatasetDeclaration, IndexStamp
+from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import (
+    DatasetRef,
+    ProvenanceRow,
+    SourceRef,
+)
+from dfo_data_tools.indexes.origin_catalogue.tables.origins import BASE, DFO
 from materialise.errors import DatasetDisagreementError
 from materialise.facets import ElectedDataset
-from origin_catalogue.catalogue import DatasetRef, ProvenanceRow, SourceRef
-from origin_catalogue.origins import BASE, DFO
 from search.engine import spec_build
 from search.engine.clients.graph import Facet
 from search.engine.errors import EngineInputError
@@ -53,11 +57,11 @@ from search.models import (
     TimeWindow,
 )
 from series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
+from tests.data_tools.indexes.origin_catalogue.fake_catalogue import FakeCatalogue, provenance_row
 from tests.engine import _answer_invariants_world as world_module
 from tests.engine._answer_invariants_world import ALAND, BLAND, World
 from tests.engine._fake_coverage import build_coverage_index
 from tests.fixtures import FakeGraph
-from tests.origin_catalogue.fake_catalogue import FakeCatalogue, provenance_row
 
 _LEDGER = "dataset/Ledger"
 _NORTH = "provenance/LedgerNorth"

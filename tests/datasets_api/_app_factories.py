@@ -22,9 +22,9 @@ from datasets_api.operations.task_create_pool import TaskCreates
 from datasets_api.recipe_store import LiveRecipeStore
 from datasets_api.version_store import LiveVersionLister
 from datasets_api.versions import NullHeadWriter, NullVersionRecordWriter
+from dfo_data_tools.indexes.origin_catalogue.serving.service import CatalogueService
 from dfo_data_tools.platform.web.app import create_app
 from materialise.rate_tables import RateTableCache
-from origin_catalogue.service import CatalogueService
 from spec_registry import SpecRegistry
 from spec_registry.reader import SpecReader
 

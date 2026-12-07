@@ -57,12 +57,12 @@ from dfo_data_tools.datacommons.sdmx.results import (
 )
 from dfo_data_tools.indexes.code_index.model.shared import dataset_of, get_index
 from dfo_data_tools.indexes.code_index.views.donor_classes import excluded_rows
+from dfo_data_tools.indexes.origin_catalogue.serving.graph import is_un_dcid
 from dfo_data_tools.platform.vocabulary.roles import axis_for_role
 from materialise.columnar import dataset_cells
 from materialise.errors import MaterialisationUsageError
 from materialise.graph import GraphReader, UnObservationReader
 from materialise.stated_unit import fill_stated_units
-from origin_catalogue.graph import is_un_dcid
 
 _SUBJECT_ROLE: Final = "observationAbout"
 UN_OBSERVATION_ROLES: Final[tuple[str, ...]] = (_SUBJECT_ROLE,)

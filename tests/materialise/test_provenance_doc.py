@@ -24,6 +24,12 @@ from dfo_provenance_docs import (
 
 import materialise.provenance_doc as provenance_doc_module
 from dfo_data_tools.indexes.code_index.model.composites import DECLARED_COMPOSITES
+from dfo_data_tools.indexes.origin_catalogue.serving.card_facts import (
+    DOCUMENT_PROPERTIES,
+    LICENCE_PROPERTIES,
+)
+from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import DatasetRef, SourceRef
+from dfo_data_tools.indexes.origin_catalogue.tables.origins import BASE, UN_SYSTEM
 from materialise.graph import UNRESOLVED_NODE, GraphReadError, SubjectPage, parse_arcs
 from materialise.provenance_doc import (
     _DATASET_PROPERTIES,
@@ -45,11 +51,11 @@ from materialise.provenance_doc import (
     read_provenance_doc,
     read_source_citations,
 )
-from origin_catalogue.card_facts import DOCUMENT_PROPERTIES, LICENCE_PROPERTIES
-from origin_catalogue.catalogue import DatasetRef, SourceRef
-from origin_catalogue.origins import BASE, UN_SYSTEM
+from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
+    provenance_row,
+    restrictive_catalogue,
+)
 from tests.materialise.conftest import FakeGraphReader
-from tests.origin_catalogue.fake_catalogue import provenance_row, restrictive_catalogue
 
 _GRAPH_API_FIXTURES_DIR = Path(__file__).parent.parent / "graph_api" / "fixtures"
 

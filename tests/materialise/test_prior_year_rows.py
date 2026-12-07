@@ -14,6 +14,7 @@ from materialise.pipeline import MaterialisationResult, materialise_group, mater
 from materialise.rate_tables import RateTableCache
 from materialise.reported_share import reported_share
 from materialise.window import RequestedWindow
+from tests.data_tools.indexes.origin_catalogue.fake_catalogue import documenting
 from tests.materialise.test_conversion_finish import (
     _BARE_STAT_VAR,
     _EXCHANGE_VAR,
@@ -29,7 +30,6 @@ from tests.materialise.test_conversion_finish import (
     _role_row,
     _router_sdmx,
 )
-from tests.origin_catalogue.fake_catalogue import documenting
 
 _KEN = "country/KEN"
 _REGION = "southOfSahara"

@@ -5,13 +5,15 @@ from __future__ import annotations
 
 import dfo_data_tools.indexes.statvar_members.enumerate
 from dfo_data_tools.datacommons.sdmx.results import SdmxObservation
-from origin_catalogue.catalogue import ProvenanceRow, SourceRef
-from origin_catalogue.graph import admit_facets
-from origin_catalogue.origins import BASE
+from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import ProvenanceRow, SourceRef
+from dfo_data_tools.indexes.origin_catalogue.serving.graph import admit_facets
+from dfo_data_tools.indexes.origin_catalogue.tables.origins import BASE
 from search.engine.clients.graph import Facet
 from search.engine.region.resubmit_request import posted_facet_filter
 from search.engine.retrieval.member_facts import ArcsMemberFacts
 from search.models import IdentityBindingValue
+from tests.data_tools.indexes.origin_catalogue.fake_catalogue import restrictive_catalogue
+from tests.data_tools.indexes.origin_catalogue.support import build_arc_tables
 from tests.engine._fake_coverage import empty_coverage_snapshot
 from tests.engine._fake_sdmx import FakeSdmxClient
 from tests.engine._harness import (
@@ -21,8 +23,6 @@ from tests.engine._harness import (
     materialise_double_from_obs,
 )
 from tests.fixtures import FakeGraph
-from tests.origin_catalogue.fake_catalogue import restrictive_catalogue
-from tests.origin_catalogue.support import build_arc_tables
 
 # ---------------------------------------------------------------------------
 # Rows use member facts, rank by latest value, and keep points chronological.
@@ -333,7 +333,7 @@ def test_a_scope_preview_of_a_growth_rate_shows_per_cent():
 def test_a_growth_rate_preview_filtered_by_the_unit_it_shows_serves_the_same_series():
     """A pair preview of a growth rate whose source states no unit shows `Percent`. Replayed
     with a filter on that unit ref, it serves the same series: the origin client admits the
-    member's facet in the unit its `statType` fixes (`origin_catalogue.graph.admit_facets`),
+    member's facet in the unit its `statType` fixes (`dfo_data_tools.indexes.origin_catalogue.serving.graph.admit_facets`),
     so the filter, the plan and the read all see `Percent`."""
     catalogue = restrictive_catalogue(
         provenances=[

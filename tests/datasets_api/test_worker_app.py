@@ -40,13 +40,13 @@ from datasets_api.versions import NullVersionRecordWriter
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
 from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import Catalogue
+from dfo_data_tools.indexes.origin_catalogue.serving.service import CatalogueService
 from materialise.graph import GraphReader
 from materialise.trace import UNKNOWN_FAMILY
-from origin_catalogue.catalogue import Catalogue
-from origin_catalogue.service import CatalogueService
 from series_coverage.index import Estimate
 from series_coverage.shared import ServedCoverage
-from tests.origin_catalogue.fake_catalogue import FakeCatalogue
+from tests.data_tools.indexes.origin_catalogue.fake_catalogue import FakeCatalogue
 
 from ._operation_store import FakeOperationDatasetStore
 from ._version_record_store import TEST_BASIS

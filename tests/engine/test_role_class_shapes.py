@@ -30,10 +30,10 @@ from dfo_data_tools.indexes.code_index.model.types import (
     StatVarRow,
 )
 from dfo_data_tools.indexes.code_index.views.members import DatasetScope
+from dfo_data_tools.indexes.origin_catalogue.tables.origins import BASE
 from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
 from dfo_data_tools.indexes.statvar_members.digest import member_digest
 from entity_resolution.admission import Admission
-from origin_catalogue.origins import BASE
 from search.engine import core as search_core
 from search.engine.bind import SlotBindingDraft, _UniversalBindOutput
 from search.engine.binders import Binder, GeminiBinder
@@ -115,6 +115,11 @@ from search.models import (
 from search.scope.state import ScopeState
 from series_coverage.schema import ABSENT_ENTITY, RoleNames
 from series_coverage.shared import CoverageSnapshot
+from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
+    provenance_row,
+    restrictive_catalogue,
+)
+from tests.data_tools.indexes.origin_catalogue.support import build_arc_tables
 from tests.datasets_api._graph_doubles import FakeMintGraphReader
 from tests.datasets_api._member_bounds import mint_bounds
 from tests.engine._binders import RatingBinder, elected_reply
@@ -131,8 +136,6 @@ from tests.engine._quantity import NO_QUANTITY, NO_RATING
 from tests.engine.test_bind_slot_reserve import _state as _prune_state
 from tests.engine.test_two_ended_menu import _index_row_node
 from tests.fixtures import FakeGraph, make_resolver
-from tests.origin_catalogue.fake_catalogue import provenance_row, restrictive_catalogue
-from tests.origin_catalogue.support import build_arc_tables
 
 _WDI = "dc/base/WorldDevelopmentIndicators"
 _RECIPIENT = ["financingRecipient"]

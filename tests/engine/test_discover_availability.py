@@ -13,6 +13,7 @@ from search.engine.retrieval.facts import read_slot_taxonomy
 from search.engine.retrieval.member_facts import ArcsMemberFacts
 from series_coverage.index import CoverageIndex
 from series_coverage.schema import FacetMetadata, RoleNames
+from tests.data_tools.indexes.origin_catalogue.fake_catalogue import FakeCatalogue
 from tests.engine._discover_fixtures import (
     _TEST_SV_NAMESPACE,
     PROP_PURPOSE,
@@ -23,7 +24,6 @@ from tests.engine._discover_fixtures import (
 )
 from tests.engine._fake_coverage import build_coverage_index
 from tests.fixtures import FakeGraph
-from tests.origin_catalogue.fake_catalogue import FakeCatalogue
 
 
 def _gender_race_arcs(prop: str, value: str) -> dict:

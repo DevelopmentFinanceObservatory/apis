@@ -22,9 +22,9 @@ from dfo_data_tools.datacommons.graph.errors import GraphCapExceededError
 from dfo_data_tools.datacommons.sdmx.errors import SdmxCapExceededError
 from dfo_data_tools.datacommons.sdmx.results import SdmxObservation
 from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.origin_catalogue.tables.origins import UN_ID_PREFIX
 from materialise.place_scope import is_worldwide
 from materialise.window import latest_period
-from origin_catalogue.origins import UN_ID_PREFIX
 from search.engine.clients.graph import EngineGraphClient, Facet
 from search.engine.clients.sdmx import EngineSdmxClient
 from search.engine.config import settings

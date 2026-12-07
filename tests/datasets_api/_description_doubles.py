@@ -21,7 +21,7 @@ from dataset_store.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
 from datasets_api.description_store import LiveDescriptionStore
 from datasets_api.version_store import LiveVersionRecordWriter
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
-from origin_catalogue.service import CatalogueService
+from dfo_data_tools.indexes.origin_catalogue.serving.service import CatalogueService
 from spec_registry import LiveSpecRegistry
 from spec_registry.reader import LiveSpecReader
 

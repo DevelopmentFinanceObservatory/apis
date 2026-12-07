@@ -67,6 +67,8 @@ from dfo_data_tools.indexes.code_index.model.composites import (
     provenance_datasets,
 )
 from dfo_data_tools.indexes.code_index.model.scope_conventions import OFFICIAL_DONOR_MEASURES
+from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import Undocumented
+from dfo_data_tools.indexes.origin_catalogue.tables.origins import DFO
 from dfo_data_tools.indexes.source_facts.member_folds import (
     members_of,
     partial_marks,
@@ -78,8 +80,6 @@ from materialise.facets import ProvenanceRefresh, _probe_provenance_refresh
 from materialise.generation import MemberElection, bare_stat_var_ref, family_latest_year
 from materialise.graph import GraphReader
 from materialise.window import LatestYear, RequestedWindow
-from origin_catalogue.catalogue import Undocumented
-from origin_catalogue.origins import DFO
 
 if TYPE_CHECKING:
     from dfo_data_tools.indexes.code_index.model.query import CodeIndex

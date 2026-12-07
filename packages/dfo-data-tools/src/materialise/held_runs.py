@@ -38,12 +38,12 @@ from functools import partial
 from typing import Protocol
 
 from dfo_data_tools.indexes.code_index.model.shared import dataset_of
+from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import Catalogue, Undocumented
 from dfo_data_tools.indexes.source_facts.held_back import HeldKind, cut_catalogue, partial_mark
 from dfo_data_tools.indexes.source_facts.member_folds import is_projection
 from dfo_data_tools.indexes.source_facts.partial_period import start_of
 from materialise.facets import at_cadence, cadences_by_member, continues_series, read_as_datasets
 from materialise.graph import Facet
-from origin_catalogue.catalogue import Catalogue, Undocumented
 
 __all__ = [
     "DatedFacet",

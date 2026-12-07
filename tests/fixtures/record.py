@@ -28,14 +28,14 @@ from dfo_data_tools.indexes.binding.catalogue import bound_catalogue, current_ca
 from search.engine.clients.graph import Detection, DetectLegs, SubjectsPage, admit_legs
 from search.engine.config import settings
 from search.engine.retrieval.facts import _dcids_for
+from tests.data_tools.indexes.origin_catalogue.fake_catalogue import FakeCatalogue
 from tests.engine._fake_sdmx import filter_text
 from tests.fixtures import PINNED_DATE, _arc_type_of, detect_legs_to_json
 from tests.fixtures.keys import fixture_key
-from tests.origin_catalogue.fake_catalogue import FakeCatalogue
 
 if TYPE_CHECKING:
+    from dfo_data_tools.indexes.origin_catalogue.serving.graph import UnAvailabilityClient
     from dfo_data_tools.platform.generation.stamp import GenerationStamp
-    from origin_catalogue.graph import UnAvailabilityClient
     from search.eval.cases import Case
 
 _FIXTURES_DIR = Path(__file__).parent

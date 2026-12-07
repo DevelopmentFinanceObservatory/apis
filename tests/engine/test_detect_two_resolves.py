@@ -19,23 +19,23 @@ import dfo_data_tools.datacommons.graph.client as dc_graph_client
 from dfo_data_tools.indexes.binding.catalogue import note_un_blocked_places
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import IndexStamp, StatVarRow
-from origin_catalogue.origins import BASE, DFO, UN_SYSTEM
+from dfo_data_tools.indexes.origin_catalogue.tables.origins import BASE, DFO, UN_SYSTEM
 from search.engine.clients import graph_client
 from search.engine.clients.graph import DetectedSV, DetectLegs, admit_legs
 from search.engine.clients.graph_client import _UN_RESOLVE_WORKERS, LiveGraphClient
 from search.engine.errors import GraphDeadlineFailure, GraphInfraError
 from search.engine.response_cache_keys import is_storable
 from search.models import DefinitePart
-from tests.engine._harness import make_request, member_walk_reader, offline_resolve
-from tests.fixtures import _FIXTURES_DIR, FakeGraph
-from tests.fixtures.record import _RecordingGraph
-from tests.origin_catalogue.fake_catalogue import (
+from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
     FakeCatalogue,
     provenance_row,
     restrictive_catalogue,
     un_mirror,
     un_variable,
 )
+from tests.engine._harness import make_request, member_walk_reader, offline_resolve
+from tests.fixtures import _FIXTURES_DIR, FakeGraph
+from tests.fixtures.record import _RecordingGraph
 
 _OURS_HOST = "ours.example.org"
 _UN_HOST = "un.example.org"

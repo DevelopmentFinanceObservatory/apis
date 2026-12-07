@@ -5,9 +5,9 @@ from __future__ import annotations
 import pytest
 
 from datasets_api.config import DatasetsSettings
+from dfo_data_tools.indexes.origin_catalogue.build.job import JobSettings
+from dfo_data_tools.indexes.origin_catalogue.serving.graph import UN_BASE_URL, UN_BASE_URL_ENV
 from graph_api.config import GraphSettings
-from origin_catalogue.graph import UN_BASE_URL, UN_BASE_URL_ENV
-from origin_catalogue.job import JobSettings
 from search.engine.config import SearchSettings
 
 _REQUIRED_ENV = {

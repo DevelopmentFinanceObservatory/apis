@@ -46,6 +46,7 @@ from search.engine.region.observations.fetch import _at_latest_periods, _SeriesR
 from search.engine.region.state import EngineOptions
 from search.models import TimeWindow, Warning
 from series_coverage.schema import FacetMetadata, RoleNames
+from tests.data_tools.indexes.origin_catalogue.fake_catalogue import documenting
 from tests.engine import _answer_invariants_world as world_module
 from tests.engine._answer_invariants_world import (
     ALAND,
@@ -77,7 +78,6 @@ from tests.materialise.test_conversion_finish import (
     _role_row,
     _router_sdmx,
 )
-from tests.origin_catalogue.fake_catalogue import documenting
 
 _ALTCRED = "country/ALT"
 _TO_2020, _TO_2022 = tuple(range(2010, 2021)), tuple(range(2012, 2023))

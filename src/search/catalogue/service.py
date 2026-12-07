@@ -1,5 +1,5 @@
 """Loads the published search catalogue for `GET /api/search/catalogue` and
-keeps it current, as `origin_catalogue.service` does for the origin
+keeps it current, as `dfo_data_tools.indexes.origin_catalogue.serving.service` does for the origin
 catalogue.
 
 `search_catalogue_service()` returns `None` when `SEARCH_CATALOGUE_URI` is

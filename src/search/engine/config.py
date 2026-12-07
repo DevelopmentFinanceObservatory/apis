@@ -18,19 +18,22 @@ from urllib.parse import urlparse
 from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-from dfo_data_tools.indexes.statvar_members.enumerate import DEFAULT_SUBJECT_CEILING
-from dfo_data_tools.indexes.unit_words.currency_codes import ISO_4217_CODES
-from dfo_data_tools.platform.runtime.flags import lenient_bool
-from dfo_data_tools.platform.wire.schema_annotations import strip_schema_annotations
-from materialise.recipe_bodies import RECIPE_CLASSES as _MATERIALISE_RECIPE_CLASSES
-from origin_catalogue.graph import (
+from dfo_data_tools.indexes.origin_catalogue.serving.graph import (
     ARCS_CACHE_SIZE,
     OBS_CACHE_SIZE,
     OBS_PROPERTIES_CACHE_SIZE,
     UN_BASE_URL,
     UN_BASE_URL_ENV,
 )
-from origin_catalogue.topic_walk import TOPIC_EXPAND_MAX_DEPTH, TOPIC_EXPAND_MAX_MEMBERS
+from dfo_data_tools.indexes.origin_catalogue.tables.topic_walk import (
+    TOPIC_EXPAND_MAX_DEPTH,
+    TOPIC_EXPAND_MAX_MEMBERS,
+)
+from dfo_data_tools.indexes.statvar_members.enumerate import DEFAULT_SUBJECT_CEILING
+from dfo_data_tools.indexes.unit_words.currency_codes import ISO_4217_CODES
+from dfo_data_tools.platform.runtime.flags import lenient_bool
+from dfo_data_tools.platform.wire.schema_annotations import strip_schema_annotations
+from materialise.recipe_bodies import RECIPE_CLASSES as _MATERIALISE_RECIPE_CLASSES
 from search.engine.extraction_store import is_extraction_store_mode
 from search.observations import observation_settings
 from search.scope_window import scope_window_settings

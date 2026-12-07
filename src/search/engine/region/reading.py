@@ -77,8 +77,8 @@ from search.scope.tables import PartFacts, ScopeFacts
 from series_coverage.shared import CoverageSnapshot
 
 if TYPE_CHECKING:
+    from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import Catalogue
     from dfo_data_tools.platform.vocabulary.declared_roles import RoleAxis
-    from origin_catalogue.catalogue import Catalogue
     from search.engine.bind import SlotBindingDraft
     from search.engine.extract import DateRequest
     from search.engine.region.place_context import PlaceContext

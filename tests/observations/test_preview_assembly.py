@@ -8,9 +8,9 @@ import pytest
 
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import IndexStamp, PartyRow, RoleAxis, StatVarRow
+from dfo_data_tools.indexes.origin_catalogue.tables.origins import BASE
 from materialise.graph import GraphReadError
 from materialise.series_conversion import SeriesConversion
-from origin_catalogue.origins import BASE
 from search.engine.region.observations import fetch
 from search.engine.retrieval.member_facts import ArcsMemberFacts
 from search.observations import (
@@ -22,7 +22,7 @@ from search.observations import (
     observations_too_large,
     preview_mode,
 )
-from tests.origin_catalogue.fake_catalogue import FakeCatalogue, provenance_row
+from tests.data_tools.indexes.origin_catalogue.fake_catalogue import FakeCatalogue, provenance_row
 
 _POP = "Count_Person"
 _AID = "DFO/ODA"

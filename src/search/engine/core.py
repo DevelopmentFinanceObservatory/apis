@@ -26,6 +26,8 @@ from dfo_data_tools.datacommons.graph.read_tally import ReadTally, tallying_read
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
 from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import STALE_AFTER
+from dfo_data_tools.indexes.origin_catalogue.serving.service import CatalogueSettings
 from dfo_data_tools.platform.generation.protocol import GenerationProvider
 from dfo_data_tools.platform.generation.provider import UNKNOWN_GENERATION
 from dfo_data_tools.platform.runtime.build import build_commit
@@ -46,8 +48,6 @@ from entity_resolution.shared import acquire_shared, release_shared
 from materialise import place_scope
 from materialise.graph import GraphReader
 from materialise.rate_tables import RateTableCache
-from origin_catalogue.catalogue import STALE_AFTER
-from origin_catalogue.service import CatalogueSettings
 from search.engine.artifact_checks import index_drift_warning, pair_stale_warning, with_warning
 from search.engine.asked import noting_left_out_once
 from search.engine.assemble import (

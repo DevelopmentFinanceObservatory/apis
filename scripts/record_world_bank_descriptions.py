@@ -29,7 +29,10 @@ from pathlib import Path
 
 from description.world_bank import WORLD_BANK_NAMESPACE
 from dfo_data_tools.datacommons.graph.client import NODE_PATH, GraphClient
-from origin_catalogue.graph import DUPLICATE_LONE_NODE_READS_ENV, duplicate_lone_node_reads_from_env
+from dfo_data_tools.indexes.origin_catalogue.serving.graph import (
+    DUPLICATE_LONE_NODE_READS_ENV,
+    duplicate_lone_node_reads_from_env,
+)
 
 _FIXTURE = (
     Path(__file__).resolve().parents[1]

@@ -34,13 +34,13 @@ from datasets_api.manifest import (
 from datasets_api.manifest_models import Manifest
 from datasets_api.mint_models import MintOptions
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
+from dfo_data_tools.indexes.origin_catalogue.serving.card_facts import source_documentation_of
+from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import Catalogue
+from dfo_data_tools.indexes.origin_catalogue.tables.origins import UN_SYSTEM
 from materialise.held_runs import HeldRun
 from materialise.pipeline import MaterialisationRequest, MaterialisationResult
 from materialise.window import RequestedWindow
-from origin_catalogue.card_facts import source_documentation_of
-from origin_catalogue.catalogue import Catalogue
-from origin_catalogue.origins import UN_SYSTEM
-from tests.origin_catalogue.fake_catalogue import (
+from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
     FAKE_BUILT_AT,
     FakeCatalogue,
     dev_provenance_nodes,

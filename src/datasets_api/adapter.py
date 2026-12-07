@@ -72,6 +72,7 @@ from dfo_data_tools.indexes.code_index.views.members import (
     listed_group,
     pinned_refs,
 )
+from dfo_data_tools.indexes.origin_catalogue.serving.stat_type_units import unit_for_stat_type
 from dfo_data_tools.indexes.statvar_members.cache import (
     MemberEnumerator,
 )
@@ -115,7 +116,6 @@ from materialise.recipes import (
 )
 from materialise.stated_unit import stated_unit_of
 from materialise.window import RequestedWindow, election_window
-from origin_catalogue.stat_type_units import unit_for_stat_type
 from spec_registry import SpecIdMismatch, recompute_identity
 from spec_registry.reader import StoredDefinition
 
@@ -133,7 +133,7 @@ _OBSERVATION_ABOUT_ROLE = "observationAbout"
 # The identity facet axis that names a dataset, and its wire pointer.
 _PROVENANCE_AXIS = "provenance"
 _PROVENANCE_POINTER = f"/facets/{_PROVENANCE_AXIS}"
-# The identity facet axis a `statType` can fix (`origin_catalogue.stat_type_units`).
+# The identity facet axis a `statType` can fix (`dfo_data_tools.indexes.origin_catalogue.serving.stat_type_units`).
 _UNIT_AXIS = "unit"
 
 # Probe role keys with `typeOf` to distinguish graph properties from other nodes.
@@ -477,7 +477,7 @@ def to_materialisation_request(
             # A null ref binds the facets that declare no value on the axis. The identity
             # core admits it on measurementMethod and unit only. A null unit on a `StatVar`
             # whose `statType` fixes a unit binds that unit, the one its facets state
-            # (`origin_catalogue.stat_type_units`), so an identity stored before facets
+            # (`dfo_data_tools.indexes.origin_catalogue.serving.stat_type_units`), so an identity stored before facets
             # stated it mints as one binding the unit does.
             ref = cast("str | None", binding["ref"])
             if ref is None and axis == _UNIT_AXIS:

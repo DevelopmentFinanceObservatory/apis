@@ -48,14 +48,7 @@ from functools import cache
 from typing import TYPE_CHECKING
 
 from dfo_data_tools.indexes.code_index.model.shared import get_index, per_index
-from dfo_data_tools.indexes.source_facts.method_status import (
-    StatusClass,
-    declared_projection_methods,
-    method_status_classes,
-    reported_provenances,
-)
-from dfo_data_tools.indexes.source_facts.partial_period import start_of
-from origin_catalogue.catalogue import (
+from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import (
     Catalogue,
     Licence,
     ProvenanceRow,
@@ -64,7 +57,14 @@ from origin_catalogue.catalogue import (
     entry_ref,
     partial_period_of,
 )
-from origin_catalogue.origins import DataCommons
+from dfo_data_tools.indexes.origin_catalogue.tables.origins import DataCommons
+from dfo_data_tools.indexes.source_facts.method_status import (
+    StatusClass,
+    declared_projection_methods,
+    method_status_classes,
+    reported_provenances,
+)
+from dfo_data_tools.indexes.source_facts.partial_period import start_of
 
 _log = logging.getLogger(__name__)
 

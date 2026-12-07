@@ -19,6 +19,7 @@ from __future__ import annotations
 import threading
 from collections.abc import Iterable, Mapping, Sequence
 
+from dfo_data_tools.indexes.origin_catalogue.serving.graph import UnAvailabilityClient
 from dfo_data_tools.platform.generation.stamp import GenerationStamp
 from materialise.graph import (
     ArcTarget,
@@ -28,7 +29,6 @@ from materialise.graph import (
     SubjectPage,
     UnObservationReader,
 )
-from origin_catalogue.graph import UnAvailabilityClient
 
 type _SubjectKey = tuple[str, str, tuple[tuple[str, str], ...], int]
 

@@ -89,9 +89,9 @@ from pydantic import (
     StringConstraints,
 )
 
+from dfo_data_tools.indexes.origin_catalogue.tables.origins import OriginId
 from dfo_data_tools.platform.wire.response_model import ResponseModel, is_none
 from graph_api.routing import DCID_MAX_LENGTH
-from origin_catalogue.origins import OriginId
 
 CHECK_MAX_ROWS = 2_000
 """The most rows one `POST /api/graph/schema/check` request carries."""

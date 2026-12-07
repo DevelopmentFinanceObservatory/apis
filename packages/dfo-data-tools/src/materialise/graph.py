@@ -1,6 +1,6 @@
 """Graph read protocols and re-exports for `materialise`.
 
-`dc_graph.GraphClient` and `origin_catalogue.graph.OriginGraphClient`
+`dc_graph.GraphClient` and `dfo_data_tools.indexes.origin_catalogue.serving.graph.OriginGraphClient`
 implement `GraphReader`. This module re-exports the protocol's graph types
 and errors for existing importers.
 """
@@ -25,8 +25,8 @@ from dfo_data_tools.datacommons.graph.errors import (
     GraphNotAdvancingError,
     GraphReadError,
 )
+from dfo_data_tools.indexes.origin_catalogue.serving.graph import UnAvailabilityClient
 from dfo_data_tools.platform.generation.stamp import GenerationStamp
-from origin_catalogue.graph import UnAvailabilityClient
 
 __all__ = [
     "UNRESOLVED_NODE",

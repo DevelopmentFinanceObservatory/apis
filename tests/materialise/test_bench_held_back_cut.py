@@ -33,6 +33,7 @@ from materialise.pipeline import materialise_group, materialise_spec
 from materialise.rate_tables import RateTableCache
 from materialise.window import RequestedWindow
 from series_coverage.schema import FacetMetadata, RoleNames
+from tests.data_tools.indexes.origin_catalogue.fake_catalogue import documenting
 from tests.engine._fake_coverage import build_coverage_index
 from tests.materialise.test_conversion_finish import (
     _BARE_STAT_VAR,
@@ -45,7 +46,6 @@ from tests.materialise.test_conversion_finish import (
     _role_row,
     _router_sdmx,
 )
-from tests.origin_catalogue.fake_catalogue import documenting
 
 pytestmark = pytest.mark.skipif(
     os.environ.get("DFO_BENCH_HELD_BACK") != "1", reason="a timing bench; DFO_BENCH_HELD_BACK=1"

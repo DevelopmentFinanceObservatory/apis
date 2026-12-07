@@ -25,6 +25,12 @@ from typing import Final
 import pyarrow as pa
 
 from dfo_data_tools.datacommons.graph.client import SubjectPage
+from dfo_data_tools.indexes.origin_catalogue.build.arc_reads import (
+    DfoArcs,
+    dfo_edges_sql,
+    read_dfo_arcs,
+)
+from dfo_data_tools.indexes.origin_catalogue.tables.arc_tables import ArcTablesBuilder
 from dfo_data_tools.platform.publication.jobs import ImportKey
 from graph_release import reads
 from graph_release.authored import AUTHORED, literal_id
@@ -33,8 +39,6 @@ from graph_release.dfo import read_base_parties
 from graph_release.format import conform_part
 from graph_release.platform import PlatformParts, build_platform_parts
 from graph_release.reads import RawInputs
-from origin_catalogue.arc_reads import DfoArcs, dfo_edges_sql, read_dfo_arcs
-from origin_catalogue.arc_tables import ArcTablesBuilder
 from tests.data_tools.platform.publication.support import FakeBigQuery
 
 FIXTURES = Path(__file__).parents[1] / "fixtures/graph_release"
@@ -255,12 +259,16 @@ def slice_platform_parts() -> PlatformParts:
 
 def recorded_dfo_arcs(into: ArcTablesBuilder) -> DfoArcs:
     """Holds in `into`'s `dfo` table the recorded slice's DFO variables, read by
-    `origin_catalogue.arc_reads.read_dfo_arcs` as the catalogue job reads them: `dfo_edges_sql`
+    `dfo_data_tools.indexes.origin_catalogue.build.arc_reads.read_dfo_arcs` as the catalogue job reads them: `dfo_edges_sql`
     answered from the recorded `Edge` and `Node` rows, the variables with observations from the
     recorded series, and the mixer's answer for each target Spanner holds no row for from the
     authored rows, which were recorded from that answer (`graph_release.authored`)."""
     # Imported here: test modules, which `tests.graph_release.support` callers need not load.
-    from tests.origin_catalogue.test_job import SPANNER_EDGES, FakeGraph, spanner_rows
+    from tests.data_tools.indexes.origin_catalogue.build.test_job import (
+        SPANNER_EDGES,
+        FakeGraph,
+        spanner_rows,
+    )
 
     raw = raw_inputs()
     edges = raw.edges_raw.select(["subject_id", "predicate", "object_id"]).to_pylist()

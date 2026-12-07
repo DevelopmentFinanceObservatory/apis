@@ -14,10 +14,10 @@ from typing import cast
 import httpx
 import pytest
 
+from dfo_data_tools.indexes.origin_catalogue.tables.origins import BASE, DFO, UN_SYSTEM
+from dfo_data_tools.indexes.origin_catalogue.tables.un_mirror import UnArc, UnVariable
 from dfo_data_tools.indexes.statvar_members.digest import member_digest
 from materialise import place_scope
-from origin_catalogue.origins import BASE, DFO, UN_SYSTEM
-from origin_catalogue.un_mirror import UnArc, UnVariable
 from search.engine.bind import SlotBindingDraft
 from search.engine.clients.graph import DetectedSV, DetectLegs, admit_legs
 from search.engine.clients.graph_client import LiveGraphClient
@@ -41,6 +41,12 @@ from search.engine.retrieval.standard import (
 from search.engine.shape import ShapeDraft
 from search.engine.stated_words_read import StatedWordsOutput
 from search.models import Spec, TimeWindow
+from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
+    provenance_row,
+    restrictive_catalogue,
+    un_mirror,
+    un_variable,
+)
 from tests.engine._alternate_replay import assert_stand_in_replays
 from tests.engine._binders import ReplyBinder, elected_reply
 from tests.engine._fake_coverage import empty_coverage_snapshot
@@ -48,12 +54,6 @@ from tests.engine._fake_sdmx import FakeSdmxClient
 from tests.engine._harness import walk_options
 from tests.engine._quantity import NO_QUANTITY, NO_RATING
 from tests.fixtures import FakeGraph, make_resolver
-from tests.origin_catalogue.fake_catalogue import (
-    provenance_row,
-    restrictive_catalogue,
-    un_mirror,
-    un_variable,
-)
 
 _OURS_HOST = "ours.example.org"
 _UN_HOST = "un.example.org"

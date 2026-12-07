@@ -40,7 +40,7 @@ they are the children it admits, and a Dataset with none raises
 `SourceDocumentNotFound`, as the source index does not list any entry for it.
 `details.description`, `details.source_url`, `license.type`,
 `license.update_cadence` and `scope_and_units.years_covered` come from
-`origin_catalogue.card_facts.card_facts_of`, the function the catalogue job
+`dfo_data_tools.indexes.origin_catalogue.serving.card_facts.card_facts_of`, the function the catalogue job
 computes the source index's card facts with, so a card and its page agree.
 The Dataset supplies `name_of_source` and `source_url`, and the publisher
 comes from the Source's `name`. A sole child's `url` fills a missing Dataset
@@ -106,7 +106,7 @@ licence, source and Data Commons for each cited provenance ref
 provenance's `license` terms page. Asked for documentation, it also attaches each
 cited ref's document. A ref the origin catalogue lists is cited from its catalogue
 row and entry with no graph read. The catalogue job derives the licence and the
-entry's documentation facts with the `origin_catalogue.card_facts` functions this
+entry's documentation facts with the `dfo_data_tools.indexes.origin_catalogue.serving.card_facts` functions this
 module derives them with, and `_documented` turns either into the same
 `ProvenanceDoc`. Any other ref is read from the graph, its document by
 `read_provenance_doc`. A ref nothing documents keeps its citation without a
@@ -137,12 +137,7 @@ from dfo_provenance_docs import (
 from dfo_data_tools.datacommons.graph.client import ArcTarget, display_name
 from dfo_data_tools.datacommons.graph.errors import GraphReadError
 from dfo_data_tools.indexes.code_index.model.composites import DECLARED_COMPOSITES
-from dfo_data_tools.indexes.source_facts.member_folds import dataset_origin, row_licence
-from dfo_data_tools.platform.vocabulary.declared_roles import axis_noun
-from dfo_data_tools.platform.vocabulary.roles import RoleAxis
-from materialise.cadence import known_cadence_label
-from materialise.graph import SubjectPage
-from origin_catalogue.card_facts import (
+from dfo_data_tools.indexes.origin_catalogue.serving.card_facts import (
     DATASET_TYPE,
     DOCUMENT_PROPERTIES,
     LICENCE_PROPERTIES,
@@ -157,7 +152,7 @@ from origin_catalogue.card_facts import (
     source_documentation_of,
     without_unresolved,
 )
-from origin_catalogue.catalogue import (
+from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import (
     CardFacts,
     Catalogue,
     ProvenanceRow,
@@ -165,7 +160,12 @@ from origin_catalogue.catalogue import (
     SourceRef,
     entry_ref,
 )
-from origin_catalogue.origins import DataCommons
+from dfo_data_tools.indexes.origin_catalogue.tables.origins import DataCommons
+from dfo_data_tools.indexes.source_facts.member_folds import dataset_origin, row_licence
+from dfo_data_tools.platform.vocabulary.declared_roles import axis_noun
+from dfo_data_tools.platform.vocabulary.roles import RoleAxis
+from materialise.cadence import known_cadence_label
+from materialise.graph import SubjectPage
 
 if TYPE_CHECKING:
     from series_coverage.index import CoverageIndex

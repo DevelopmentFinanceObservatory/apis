@@ -29,7 +29,7 @@ indicator emits. ONE Data Climate Finance declares
 
 `GraphReader.default_facet_policy` reads the arc
 (`dc_graph.declared_facet_policy`). The origin client
-(`origin_catalogue.graph.OriginGraphClient`) answers a variable the
+(`dfo_data_tools.indexes.origin_catalogue.serving.graph.OriginGraphClient`) answers a variable the
 catalogue has in its arc tables from those rows, without a graph request,
 so the arc takes effect at the first catalogue build after the graph
 has the arc. A variable the tables do not have is read from the graph. A
@@ -215,7 +215,7 @@ so a window that leaves one candidate yields `sole_candidate`:
   selects nothing.
 
 Admission keeps DFO's and base facets alike at every place
-(`origin_catalogue.catalogue.Catalogue.admit_series`), so the election alone picks the
+(`dfo_data_tools.indexes.origin_catalogue.serving.catalogue.Catalogue.admit_series`), so the election alone picks the
 origin and one facet group serves every bound place. DFO's facet leads when
 it covers as many places as the best base facet. A narrower DFO facet gives
 way: OECD DAC1 contains `Count_Person` at 50 countries and World Development

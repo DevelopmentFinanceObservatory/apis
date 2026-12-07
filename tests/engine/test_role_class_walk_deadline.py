@@ -17,7 +17,7 @@ import httpx
 import pytest
 
 import search.engine.clients.graph_client as graph_client_module
-from origin_catalogue.graph import build_graph_client
+from dfo_data_tools.indexes.origin_catalogue.serving.graph import build_graph_client
 from search.engine.clients.graph_client import LiveGraphClient
 from search.engine.retrieval.bound_values import (
     MembershipAuthority,

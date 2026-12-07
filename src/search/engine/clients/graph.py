@@ -26,15 +26,15 @@ from dfo_data_tools.indexes.code_index.model.scope_conventions import BasisMeasu
 from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index, per_index
 from dfo_data_tools.indexes.code_index.model.types import CodeRow, StatVarRow
 from dfo_data_tools.indexes.code_index.views.members import is_opt_in
+from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import Catalogue
+from dfo_data_tools.indexes.origin_catalogue.tables.origins import UN_ID_PREFIX
 from dfo_data_tools.indexes.statvar_members.types import FiveTuple
-from origin_catalogue.catalogue import Catalogue
-from origin_catalogue.origins import UN_ID_PREFIX
 from search.engine.retrieval.code_reads import carried_values, reads_code
 from search.scope.basis import CONVENTION_DATASETS, names_a_basis, sibling_measures
 
 if TYPE_CHECKING:
+    from dfo_data_tools.indexes.origin_catalogue.serving.graph import UnAvailabilityClient
     from dfo_data_tools.platform.generation.stamp import GenerationStamp
-    from origin_catalogue.graph import UnAvailabilityClient
 
 # Let coverage probes and later observation reads share a cache key within one request.
 # ContextVar keeps concurrent requests' settings isolated.

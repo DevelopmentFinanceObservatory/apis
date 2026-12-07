@@ -45,7 +45,7 @@ from dfo_data_tools.platform.runtime.config import parse_cors_origins
 from dfo_data_tools.platform.web.app import create_app as platform_create_app
 from graph_release.service import get_release_service
 from materialise.rate_tables import RateTableCache
-from tests.origin_catalogue.fake_catalogue import fake_catalogue_service
+from tests.data_tools.indexes.origin_catalogue.fake_catalogue import fake_catalogue_service
 
 
 def create_app() -> FastAPI:

@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from origin_catalogue.origins import BASE
+from dfo_data_tools.indexes.origin_catalogue.tables.origins import BASE
 from search.engine.region import related_read, resolve_spec_resubmit
 from search.engine.region.state import EngineOptions
 from search.engine.related import NO_RELATED
@@ -20,6 +20,10 @@ from search.models import (
     SlotKey,
     SlotValue,
     TimeWindow,
+)
+from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
+    provenance_row,
+    restrictive_catalogue,
 )
 from tests.engine._axis_doubles import axis_confirming_reader
 from tests.engine._base_identity import (
@@ -43,7 +47,6 @@ from tests.engine._fake_coverage import empty_coverage_snapshot
 from tests.engine._fake_sdmx import FakeSdmxClient
 from tests.engine._harness import walk_options
 from tests.fixtures import FakeGraph
-from tests.origin_catalogue.fake_catalogue import provenance_row, restrictive_catalogue
 
 # ---------------------------------------------------------------------------
 # Helpers

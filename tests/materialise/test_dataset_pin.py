@@ -13,6 +13,7 @@ import dataclasses
 import pytest
 
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
+from dfo_data_tools.indexes.origin_catalogue.tables.origins import BASE, DFO, UN_SYSTEM
 from materialise.errors import DatasetDisagreementError
 from materialise.facets import (
     CoverageAdmission,
@@ -31,8 +32,12 @@ from materialise.generation import _select_member_facets
 from materialise.graph import Facet
 from materialise.group_facets import select_group_facets
 from materialise.pipeline import materialise_group
-from origin_catalogue.origins import BASE, DFO, UN_SYSTEM
 from series_coverage.schema import FacetMetadata, RoleNames
+from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
+    FakeCatalogue,
+    provenance_row,
+    restrictive_catalogue,
+)
 from tests.engine._fake_coverage import build_coverage_index
 from tests.materialise._group_support import (
     _BARE_A,
@@ -47,11 +52,6 @@ from tests.materialise._group_support import (
 )
 from tests.materialise._scope_availability import NO_SCOPE_READ
 from tests.materialise.conftest import FakeGraphReader
-from tests.origin_catalogue.fake_catalogue import (
-    FakeCatalogue,
-    provenance_row,
-    restrictive_catalogue,
-)
 
 _ELECTED = "provenance/Elected"
 _OTHER = "provenance/Other"

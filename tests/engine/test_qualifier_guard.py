@@ -17,12 +17,12 @@ from pydantic import ValidationError
 
 from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
 from dfo_data_tools.indexes.code_index.tokens import tokenize
+from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import UnTables
+from dfo_data_tools.indexes.origin_catalogue.tables.families import FamilyKey
+from dfo_data_tools.indexes.origin_catalogue.tables.un_mirror import UnVariable
 from entity_resolution.admission import Admission
 from entity_resolution.resolver import EntityResolver
 from entity_resolution.types import Entity, Resolved
-from origin_catalogue.catalogue import UnTables
-from origin_catalogue.families import FamilyKey
-from origin_catalogue.un_mirror import UnVariable
 from search.engine.bind import DraftBindingKind, SlotBindingDraft, _UniversalBindOutput
 from search.engine.binders import BindRequest, GeminiBinder, JevBinder
 from search.engine.clients.graph import EngineGraphClient
@@ -91,12 +91,16 @@ from search.engine.role_text import DoorRole
 from search.engine.shape import ShapeDraft, SlotKeyDraft
 from search.models import CoverageBare, GraphRef, NoData, NoDataPart, ResolvedQualifier, Spec
 from tests.conftest import minimal_spec
+from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
+    FakeCatalogue,
+    un_mirror,
+    un_variable,
+)
 from tests.engine._binders import FakeAsk, RatingBinder, keep_the_pick
 from tests.engine._builders import place_sets
 from tests.engine._fake_coverage import empty_coverage_snapshot
 from tests.engine._index_slots import crs_flow_slot_keys, own_variable_spans, read_text
 from tests.fixtures import FakeGraph
-from tests.origin_catalogue.fake_catalogue import FakeCatalogue, un_mirror, un_variable
 
 _POP_TYPE_DCID = "Widget"
 _MEAS_PROP_DCID = "count"

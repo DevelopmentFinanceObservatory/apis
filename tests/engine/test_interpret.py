@@ -20,8 +20,8 @@ from search.engine.interpret import (
     detect_measure,
     recall,
 )
+from tests.data_tools.indexes.origin_catalogue.fake_catalogue import FakeCatalogue
 from tests.fixtures import FakeGraph, make_resolver
-from tests.origin_catalogue.fake_catalogue import FakeCatalogue
 
 
 def run(coro):

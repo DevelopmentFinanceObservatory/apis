@@ -38,6 +38,7 @@ from search.models import (
     ResubmitIdentityPayload,
     Warning,
 )
+from tests.data_tools.indexes.origin_catalogue.fake_catalogue import FakeCatalogue
 from tests.datasets_api._graph_doubles import FakeMintGraphReader
 from tests.engine._base_identity import make_identity, subject_entity
 from tests.engine._builders import value_slot
@@ -60,7 +61,6 @@ from tests.engine.test_resubmit_entity_groups import _OBS as _TRIANGLE_OBS
 from tests.engine.test_resubmit_entity_groups import _identity as _triangle_identity
 from tests.engine.test_role_class_shapes import _DEBT_NODES, _OBS, _TOTAL, _walk_reader
 from tests.fixtures import FakeGraph, FakeLLM, _load_json
-from tests.origin_catalogue.fake_catalogue import FakeCatalogue
 
 # ---------------------------------------------------------------------------
 # The key: every input that changes the answer changes it

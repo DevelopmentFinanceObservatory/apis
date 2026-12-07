@@ -63,6 +63,7 @@ from search.render.plan import render_sentence
 from search.scope import rules as scope_rules
 from search.scope.tables import AxisTable
 from tests.data_tools.indexes.code_index.aid_identity import education_aid_identity
+from tests.data_tools.indexes.origin_catalogue.fake_catalogue import listing
 from tests.engine._axis_doubles import (
     TOTAL_POPULATION_INDIA_FAMILY,
     axis_confirming_reader,
@@ -93,7 +94,6 @@ from tests.engine._harness import (
 from tests.engine._refusal_detail import assert_names_plainly
 from tests.engine._search_app import search_app
 from tests.fixtures import FakeGraph, FakeLLM, _load_json, fixture_provenance_names, make_resolver
-from tests.origin_catalogue.fake_catalogue import listing
 
 # Most entries here resolve several parts concurrently, so the parts' reads interleave and
 # repeat in an order that varies between runs; the distinct reads are compared.

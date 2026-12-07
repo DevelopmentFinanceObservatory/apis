@@ -87,6 +87,7 @@ from search.engine.retrieval import bound_values
 from search.models import Assumption, Resolution, Spec
 from search.render.assumptions import assumptions_for
 from series_coverage.schema import RoleNames
+from tests.data_tools.indexes.origin_catalogue.fake_catalogue import FakeCatalogue, listing
 from tests.datasets_api._graph_doubles import FakeMintGraphReader
 from tests.engine._binders import elected_reply
 from tests.engine._facet_option_builds import wrap_facet_option_builds
@@ -101,7 +102,6 @@ from tests.engine._quantity import NO_QUANTITY
 from tests.engine._request_log import _UNRECORDED_METHODS, _plain, _RequestLog
 from tests.engine._virtual_clock import VirtualRequests
 from tests.fixtures import FakeGraph, make_resolver
-from tests.origin_catalogue.fake_catalogue import FakeCatalogue, listing
 
 
 class _WithheldGraph(FakeGraph):

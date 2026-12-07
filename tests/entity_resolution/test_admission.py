@@ -14,6 +14,7 @@ from cachetools import TLRUCache
 
 from dfo_data_tools.datacommons.graph.client import GraphClient
 from dfo_data_tools.datacommons.graph.errors import GraphDeadlineExceededError
+from dfo_data_tools.indexes.origin_catalogue.serving.graph import OriginGraphClient, UnGeneration
 from dfo_data_tools.platform.generation.config import (
     GRAPH_CACHE_MAX_AGE_SECONDS,
     GRAPH_CACHE_UNKNOWN_GENERATION_MAX_AGE_SECONDS,
@@ -26,11 +27,10 @@ from entity_resolution.admission import (
     Admission,
     _ttu,
 )
-from origin_catalogue.graph import OriginGraphClient, UnGeneration
 from tests.data_tools.datacommons.graph.lone_name_mixer import wire_nodes
+from tests.data_tools.indexes.origin_catalogue.fake_catalogue import restrictive_catalogue
+from tests.data_tools.indexes.origin_catalogue.support import build_arc_tables
 from tests.entity_resolution.conftest import FakeGraphLookup
-from tests.origin_catalogue.fake_catalogue import restrictive_catalogue
-from tests.origin_catalogue.support import build_arc_tables
 
 _NODES: dict[str, dict[str, tuple[str, ...]]] = {
     # Class chains converge on Place or Thing.

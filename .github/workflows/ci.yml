@@ -525,11 +525,11 @@ jobs:
       # index and the recorded platform parts) into a runner directory, which
       # the app's container mounts read-only. Search also loads the origin
       # catalogue at construction
-      # (`origin_catalogue.service.get_catalogue_service`), so the job mounts
+      # (`dfo_data_tools.indexes.origin_catalogue.serving.service.get_catalogue_service`), so the job mounts
       # the committed sample build (`tests/fixtures/origin_catalogue`, written
       # by scripts/record_origin_catalogue_fixture.py) the same way. That
       # directory holds a format root's contents, so it mounts at the root
-      # name the image reads (`origin_catalogue.schema.FORMAT_ROOT`). Search
+      # name the image reads (`dfo_data_tools.indexes.origin_catalogue.tables.schema.FORMAT_ROOT`). Search
       # refuses to import without SEARCH_GRAPH_BASE, and healthz reads no
       # graph, so an unroutable host is enough. Search's startup proves
       # GEMINI_API_KEY with a models.get (`search.engine.clients.llm.warm`),
@@ -539,7 +539,7 @@ jobs:
       - name: Run the image read-only and confirm the Graph surface starts
         run: |
           format_root="$(docker run --rm dfo-apis:ci \
-            python -c 'from origin_catalogue.schema import FORMAT_ROOT; print(FORMAT_ROOT)')"
+            python -c 'from dfo_data_tools.indexes.origin_catalogue.tables.schema import FORMAT_ROOT; print(FORMAT_ROOT)')"
 
           release_dir="$RUNNER_TEMP/graph-release"
           mkdir -p "$release_dir"

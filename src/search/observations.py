@@ -33,13 +33,13 @@ from dfo_data_tools.indexes.code_index.model.composites import DECLARED_COMPOSIT
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.model.types import CompositeDeclaration
+from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import ProvenanceRow
 from dfo_data_tools.indexes.source_facts.member_folds import dataset_origin
 from dfo_data_tools.platform.vocabulary.declared_roles import axis_for_role
 from materialise.bundle_sources import composite_bundle_label
 from materialise.enrichment import read_party_kinds
 from materialise.provenance_doc import ProvenanceNameReader, provenance_names
 from materialise.series_conversion import SeriesConversion, SeriesKey
-from origin_catalogue.catalogue import ProvenanceRow
 from search.models import (
     DataCommonsRef,
     EntityRoleKey,

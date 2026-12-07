@@ -37,8 +37,8 @@ from search.eval.runner import Sample, run_cases
 from search.eval.summary import pr_comment_markdown
 from search.models import RESOLVE_RESPONSE_ADAPTER
 from tests.conftest import _build_worked_example_response
+from tests.data_tools.indexes.origin_catalogue.fake_catalogue import FakeCatalogue
 from tests.graph_release.support import build_view_release
-from tests.origin_catalogue.fake_catalogue import FakeCatalogue
 
 REGRESSING = "health ODA grants to Ethiopia since 2015"
 STEADY = "health ODA to Ethiopia"

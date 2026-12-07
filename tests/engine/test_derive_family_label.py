@@ -11,25 +11,25 @@ import asyncio
 import pytest
 
 from dfo_data_tools.indexes.code_index.model.shared import get_index
-from origin_catalogue.origins import UN_SYSTEM
+from dfo_data_tools.indexes.origin_catalogue.tables.origins import UN_SYSTEM
 from search.engine.bind import SlotBindingDraft
 from search.engine.quantity_read import QuantityOutput
 from search.engine.region import resolve_spec_resubmit, resolve_variable
 from search.engine.region.state import EngineOptions
 from search.engine.retrieval.derive import derive_shapes
 from search.models import ResubmitIdentityPayload
+from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
+    provenance_row,
+    restrictive_catalogue,
+    un_mirror,
+    un_variable,
+)
 from tests.engine._binders import elected_reply
 from tests.engine._fake_coverage import empty_coverage_snapshot
 from tests.engine._fake_sdmx import FakeSdmxClient
 from tests.engine._harness import walk_options
 from tests.engine._quantity import NO_QUANTITY
 from tests.fixtures import FakeGraph, make_resolver
-from tests.origin_catalogue.fake_catalogue import (
-    provenance_row,
-    restrictive_catalogue,
-    un_mirror,
-    un_variable,
-)
 
 _CME = "undata/unicef/SERIES-CME_MR"
 _NUT = "undata/who/SERIES-NUT_ANTH_SH"

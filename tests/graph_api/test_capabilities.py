@@ -26,7 +26,7 @@ from graph_api.schema_models import (
     SEARCH_QUERY_MAX_LENGTH,
 )
 from graph_api.version import GRAPH_CAPABILITY_VERSION
-from tests.origin_catalogue.fake_catalogue import restrictive_catalogue
+from tests.data_tools.indexes.origin_catalogue.fake_catalogue import restrictive_catalogue
 
 from .conftest import FakeGraphNodeReader, make_app, make_client
 

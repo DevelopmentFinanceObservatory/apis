@@ -41,6 +41,7 @@ from typing import TYPE_CHECKING, Literal
 from pydantic import ConfigDict, Field
 
 from dfo_data_tools.indexes.code_index.model.types import PartyRow
+from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import Catalogue
 from dfo_data_tools.indexes.unit_words.currency_nouns import currency_noun
 from dfo_data_tools.indexes.unit_words.price_basis import price_basis, price_basis_phrase
 from dfo_data_tools.indexes.unit_words.unit_class import classify_unit
@@ -48,7 +49,6 @@ from dfo_data_tools.platform.wire.response_model import ResponseModel
 from graph_api.refs import DOCUMENTATION_PATH, NodeRef
 from materialise.facet_profile import FacetProfile
 from materialise.facets import unit_currency_code
-from origin_catalogue.catalogue import Catalogue
 
 if TYPE_CHECKING:
     # Keep coverage annotation-only. Importing its modules adds NumPy to the graph install.

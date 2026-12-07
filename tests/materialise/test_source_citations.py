@@ -14,6 +14,13 @@ from dfo_data_tools.datacommons.graph.errors import (
     GraphCapExceededError,
     GraphDeadlineExceededError,
 )
+from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import (
+    DatasetRef,
+    Licence,
+    SourceDocumentation,
+    SourceRef,
+)
+from dfo_data_tools.indexes.origin_catalogue.tables.origins import BASE, DFO, UN_SYSTEM
 from materialise import provenance_doc
 from materialise.graph import GraphReadError, parse_arcs
 from materialise.provenance_doc import (
@@ -27,10 +34,11 @@ from materialise.provenance_doc import (
     read_provenance_doc,
     read_source_citations,
 )
-from origin_catalogue.catalogue import DatasetRef, Licence, SourceDocumentation, SourceRef
-from origin_catalogue.origins import BASE, DFO, UN_SYSTEM
+from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
+    provenance_row,
+    restrictive_catalogue,
+)
 from tests.materialise.conftest import FakeGraphReader
-from tests.origin_catalogue.fake_catalogue import provenance_row, restrictive_catalogue
 
 # A catalogue listing no provenance, so every name is read from the graph.
 _UNLISTED = restrictive_catalogue()

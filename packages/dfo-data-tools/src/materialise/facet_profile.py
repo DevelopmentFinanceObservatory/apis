@@ -50,6 +50,7 @@ from dfo_data_tools.datacommons.graph.errors import (
 from dfo_data_tools.datacommons.sdmx.errors import SdmxClientError
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue, current_catalogue
 from dfo_data_tools.indexes.binding.release import bound_release, current_release
+from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import Catalogue
 from dfo_data_tools.indexes.source_facts.member_folds import dataset_policies
 from dfo_data_tools.platform.generation.protocol import GenerationProvider
 from dfo_data_tools.platform.runtime.executor import submit_with_context
@@ -73,7 +74,6 @@ from materialise.place_scope import (
     PresenceReader,
     read_default_presence,
 )
-from origin_catalogue.catalogue import Catalogue
 
 if TYPE_CHECKING:
     # Keep coverage annotation-only. Importing its modules adds NumPy to the pure install.
@@ -129,7 +129,7 @@ _FAILURES = (
 class ProfileGraphReader(PresenceReader, Protocol):
     """The graph reads a profile takes: the default place scope's (`PresenceReader`), batched
     facet reads, each bounded by `max_bytes`, and the variable's declared defaults.
-    `origin_catalogue.graph.OriginGraphClient` satisfies it."""
+    `dfo_data_tools.indexes.origin_catalogue.serving.graph.OriginGraphClient` satisfies it."""
 
     def default_facet_policy(self, *, stat_var: str, axis: str) -> FacetDefaultPolicy | None: ...
 

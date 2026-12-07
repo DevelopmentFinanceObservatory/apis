@@ -7,8 +7,8 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 
-from origin_catalogue.artifact import load_catalogue
-from origin_catalogue.catalogue import CatalogueSnapshot
+from dfo_data_tools.indexes.origin_catalogue.serving.artifact import load_catalogue
+from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import CatalogueSnapshot
 from search.catalogue.artifact import (
     AidCounts,
     BuildInputs,
@@ -37,11 +37,11 @@ from search.models import (
     StatVar,
 )
 from tests.conftest import base_response, minimal_spec
-from tests.origin_catalogue.support import publish_sample
+from tests.data_tools.indexes.origin_catalogue.support import publish_sample
 
 
 def origin_snapshot(base: Path) -> CatalogueSnapshot:
-    """`tests.origin_catalogue.support`'s sample build, published under `base`."""
+    """`tests.data_tools.indexes.origin_catalogue.support`'s sample build, published under `base`."""
     uri = base.as_uri()
     publish_sample(uri)
     return load_catalogue(uri)

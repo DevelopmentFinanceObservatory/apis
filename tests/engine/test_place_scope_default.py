@@ -39,6 +39,8 @@ from search.engine.stated_words_read import StatedWordsOutput
 from search.models import CoverageExact, TimeWindow
 from search.render.plan import render_sentence_plan
 from search.render.tokens import sentence_from_plan
+from tests.data_tools.indexes.origin_catalogue.fake_catalogue import FakeCatalogue
+from tests.data_tools.indexes.origin_catalogue.support import build_arc_tables
 from tests.datasets_api._member_bounds import mint_bounds
 from tests.engine._binders import elected_reply
 from tests.engine._fake_coverage import empty_coverage_snapshot
@@ -51,8 +53,6 @@ from tests.engine._harness import (
 from tests.engine._quantity import NO_QUANTITY, NO_RATING
 from tests.fixtures import FakeGraph, make_resolver
 from tests.materialise._scope_availability import ScopeAvailability
-from tests.origin_catalogue.fake_catalogue import FakeCatalogue
-from tests.origin_catalogue.support import build_arc_tables
 
 _SV = "TEST/PlaceScopeDefault_Population"
 _DETECT_QUERY = "test place scope population"

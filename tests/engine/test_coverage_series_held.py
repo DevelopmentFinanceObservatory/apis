@@ -14,7 +14,10 @@ from search.engine.extract import DateRequest
 from search.engine.region.coverage_series import requested_window, series_held, series_span
 from search.models import TimeWindow
 from series_coverage.schema import FacetMetadata
-from tests.origin_catalogue.fake_catalogue import dev_provenance_nodes, documenting
+from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
+    dev_provenance_nodes,
+    documenting,
+)
 from tests.series_coverage.support import KEN
 from tests.series_coverage.test_index import (
     _CRS_PROVENANCE,

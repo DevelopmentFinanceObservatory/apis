@@ -11,6 +11,7 @@ from pydantic import TypeAdapter
 
 from dfo_apis.app import all_surfaces
 from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.origin_catalogue.serving.service import get_catalogue_service
 from dfo_data_tools.platform.generation.fake import FakeGeneration
 from dfo_data_tools.platform.runtime.build import build_commit
 from dfo_data_tools.platform.web.app import create_app
@@ -23,7 +24,6 @@ from graph_api.kinds import KINDS
 from graph_api.node_models import NodeResponse
 from graph_api.resolve_models import ResolveResponse
 from graph_api.version import GRAPH_CAPABILITY_VERSION
-from origin_catalogue.service import get_catalogue_service
 from series_coverage.shared import get_coverage_service
 
 from .conftest import FakeGraphNodeReader, make_client

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
-from origin_catalogue.topic_walk import walk_topics
+from dfo_data_tools.indexes.origin_catalogue.tables.topic_walk import walk_topics
 from search.engine.clients.graph import EngineGraphClient, stand_in
 from search.engine.config import settings
 
@@ -53,7 +53,7 @@ def topic_leaves(
 
     The walk reads arcs through `graph`, whose origin client expands a Topic listed in the bound
     catalogue's DFO or UN topic tables to its leaves in one level and no graph
-    read (`origin_catalogue.graph`). Any other root reads the graph: SDG indicator topics
+    read (`dfo_data_tools.indexes.origin_catalogue.serving.graph`). Any other root reads the graph: SDG indicator topics
     reach leaves through three container hops, and batched arc reads keep graph round trips
     at ``max_depth`` regardless of root count. A leaf the bound catalogue
     neither admits nor supersedes is dropped before it counts towards its root's

@@ -33,9 +33,9 @@ from dfo_data_tools.indexes.code_index.model.types import (
     MeasureValueRow,
 )
 from dfo_data_tools.indexes.code_index.views.labels import HOW_CONNECTIVES, ROLE_CLASS_PROPERTIES
+from dfo_data_tools.indexes.origin_catalogue.tables.registry import load_registry
 from dfo_data_tools.indexes.unit_words.currency_nouns import CURRENCY_NOUNS, CURRENCY_SINGULAR_NOUNS
 from dfo_data_tools.platform.vocabulary.roles import GENERIC_ROLE_WORDING, ROLE_WORDING
-from origin_catalogue.registry import load_registry
 from tests.data_tools.indexes.code_index.support import INDEX_FIXTURE, load_index, load_measure_axes
 
 _CRS = "provenance/OECDCreditorReportingSystem"

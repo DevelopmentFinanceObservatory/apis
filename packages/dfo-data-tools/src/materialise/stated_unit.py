@@ -1,12 +1,12 @@
 """The unit a mint states for a row whose facet states none, read from its `StatVar`'s graph
-`statType` (`origin_catalogue.stat_type_units`, the one rule every reader of a facet's unit
+`statType` (`dfo_data_tools.indexes.origin_catalogue.serving.stat_type_units`, the one rule every reader of a facet's unit
 takes).
 
 The `statType` is the one the graph states for the `StatVar` (`stated_unit_of`'s argument): a
 mint reads it with the shape (`datasets_api.adapter`) and a Search preview with the member's
 facts. The code index states none but `measuredValue`. The stated unit is part of what every
 reader sees as the facet's and the row's unit: a facet stating none takes it as it is read
-(`origin_catalogue.graph.admit_facets`, and a mint's probe in `generation._admitted`), and so
+(`dfo_data_tools.indexes.origin_catalogue.serving.graph.admit_facets`, and a mint's probe in `generation._admitted`), and so
 does each row's null `unit` cell as SDMX returns it (`fill_stated_units`), so an election, a
 bound unit, a filter and the frame all see it, while the read still names the upstream facet
 id. Only empty cells are filled: a `growthRate` indicator that states another unit, such as
@@ -26,7 +26,7 @@ import pyarrow as pa
 import pyarrow.compute as pc
 
 from dfo_data_tools.datacommons.sdmx.results import VARIABLE_COLUMN
-from origin_catalogue.stat_type_units import unit_for_stat_type
+from dfo_data_tools.indexes.origin_catalogue.serving.stat_type_units import unit_for_stat_type
 
 # The words a description uses for each unit of `UNIT_BY_STAT_TYPE`. The graph labels
 # `Percent` "Percent", which reads as a code in a sentence.
@@ -60,7 +60,7 @@ class StatedUnit:
 
 def stated_unit_of(stat_type: str | None) -> StatedUnit | None:
     """The unit a row of a `StatVar` whose graph `statType` is `stat_type` is in when its
-    source states none (`origin_catalogue.stat_type_units.unit_for_stat_type`), `None` when
+    source states none (`dfo_data_tools.indexes.origin_catalogue.serving.stat_type_units.unit_for_stat_type`), `None` when
     the `statType` is unread or fixes no unit."""
     unit = unit_for_stat_type(stat_type)
     return None if unit is None or stat_type is None else StatedUnit(unit=unit, stat_type=stat_type)

@@ -67,6 +67,7 @@ from dfo_data_tools.indexes.code_index.views.donor_classes import (
     private_donors_left_out,
     provenance_exclusions,
 )
+from dfo_data_tools.indexes.origin_catalogue.serving.graph import is_un_dcid
 from dfo_data_tools.platform.vocabulary.roles import axis_for_role
 from materialise.facets import binds_no_place
 from materialise.finish import MAX_COUNTED_REFS
@@ -79,7 +80,6 @@ from materialise.place_scope import (
     read_default_presence,
 )
 from materialise.window import Coverage
-from origin_catalogue.graph import is_un_dcid
 
 if TYPE_CHECKING:
     from dfo_data_tools.indexes.code_index.model.query import CodeIndex
@@ -121,7 +121,7 @@ class OriginGap:
 @runtime_checkable
 class WithheldReader(Protocol):
     """The re-read behind `withheld_by_registry` and `excluded_by_registry`, which
-    `origin_catalogue.graph.OriginGraphClient` implements."""
+    `dfo_data_tools.indexes.origin_catalogue.serving.graph.OriginGraphClient` implements."""
 
     def withheld_at(
         self,
@@ -142,7 +142,7 @@ def catalogue_build_id() -> str:
 
 
 def stale_warnings() -> tuple[WarningModel, ...]:
-    """`origin_catalogue_stale` when the bound catalogue is older than `origin_catalogue.catalogue.STALE_AFTER`."""
+    """`origin_catalogue_stale` when the bound catalogue is older than `dfo_data_tools.indexes.origin_catalogue.serving.catalogue.STALE_AFTER`."""
     catalogue = current_catalogue()
     if not catalogue.is_stale():
         return ()

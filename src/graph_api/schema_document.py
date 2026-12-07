@@ -95,6 +95,8 @@ from dfo_data_tools.datacommons.graph.errors import (
     GraphReadError,
 )
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import Catalogue
+from dfo_data_tools.indexes.origin_catalogue.tables.origins import UN_ID_PREFIX, OriginId
 from dfo_data_tools.platform.runtime.executor import ContextCarryingExecutor
 from graph_api.dataset_usage import SHAPE_FIELDS
 from graph_api.reader import GraphNodeReader
@@ -108,8 +110,6 @@ from graph_api.schema_models import (
     SchemaTerm,
     SchemaTerms,
 )
-from origin_catalogue.catalogue import Catalogue
-from origin_catalogue.origins import UN_ID_PREFIX, OriginId
 
 logger = logging.getLogger(__name__)
 

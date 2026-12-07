@@ -241,7 +241,7 @@ def test_a_graph_declaring_no_default_returns_no_policy_and_one_declaring_return
     """Promptlab's graph cache, the recording proxy and every fake built without policies
     return no policy; the same wrappers over a graph given a
     policy, and the fakes given one, return it. The live clients read the graph's
-    `defaultMeasurementMethod` arc (`tests/origin_catalogue/test_graph.py`,
+    `defaultMeasurementMethod` arc (`tests/data_tools/indexes/origin_catalogue/serving/test_graph.py`,
     `tests/data_tools/datacommons/graph/test_client_default_facet_policy.py`)."""
     silent = [
         GraphCache(FakeGraph(), path=tmp_path / "silent.sqlite"),

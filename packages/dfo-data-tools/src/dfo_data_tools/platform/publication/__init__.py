@@ -1,5 +1,5 @@
 """Storage and publication shared by the jobs that publish versioned
-artefacts: the origin catalogue (`origin_catalogue.job`), the graph release
+artefacts: the origin catalogue (`dfo_data_tools.indexes.origin_catalogue.build.job`), the graph release
 (`graph_release.job`) and the search catalogue (`search.catalogue.job`).
 
 Each artefact is under a format root, where `POINTER_FILE` names one

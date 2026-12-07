@@ -54,7 +54,11 @@ import pyarrow as pa
 from dfo_data_tools.indexes.code_index.model.multilaterals import COUNTRY_PREFIX
 from dfo_data_tools.indexes.code_index.model.shared import dataset_of
 from dfo_data_tools.indexes.code_index.model.types import PartyRow
-from origin_catalogue.catalogue import CatalogueSnapshot, ProvenanceRow, entry_ref
+from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import (
+    CatalogueSnapshot,
+    ProvenanceRow,
+    entry_ref,
+)
 from search.catalogue.artifact import (
     AidCounts,
     Counts,

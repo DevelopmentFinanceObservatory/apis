@@ -420,6 +420,8 @@ dfo-evals = { git = "https://github.com/DevelopmentFinanceObservatory/evals.git"
 
 [tool.pytest.ini_options]
 testpaths = ["tests", "packages/dfo-analysis-engine/tests"]
+# Pytest's default list, less `build`: the origin catalogue's tests sit in a `build` folder.
+norecursedirs = ["*.egg", ".*", "_darcs", "CVS", "dist", "node_modules", "venv", "{arch}"]
 filterwarnings = ["ignore::starlette.exceptions.StarletteDeprecationWarning"]
 markers = [
   # Exempts a test from tests/conftest.py's outbound-HTTP guard, which

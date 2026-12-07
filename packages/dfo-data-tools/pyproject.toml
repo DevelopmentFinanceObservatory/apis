@@ -70,7 +70,7 @@ generation = ["httpx>=0.28.1", "google-auth[requests]>=2.55"]
 # dfo_data_tools.platform.publication.uri reads a gs:// artifact through google-cloud-storage,
 # imported lazily (never required for a file:// artifact, e.g. every
 # offline test). dfo_data_tools.platform.publication.jobs.BigQueryReader, which
-# origin_catalogue.job reads Spanner through over the BigQuery federation
+# dfo_data_tools.indexes.origin_catalogue.build.job reads Spanner through over the BigQuery federation
 # connection, imports google-cloud-bigquery lazily, so no offline test or
 # serving-path install needs it. Kept named `coverage` (not
 # `series_coverage`) as an extra -- only the importable package name
@@ -111,7 +111,6 @@ module-name = [
     "entity_resolution",
     "skills_index",
     "series_coverage",
-    "origin_catalogue",
     "description",
     "graph_release",
 ]

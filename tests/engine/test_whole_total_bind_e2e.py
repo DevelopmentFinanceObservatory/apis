@@ -2864,7 +2864,7 @@ def test_populations_each_listed_alone_refuse_together(monkeypatch: pytest.Monke
 
 def _index_declared_roles(monkeypatch: pytest.MonkeyPatch) -> None:
     """Have the fake graph answer every code index member's declared roles, as the
-    catalogue's arc tables answer them live (`origin_catalogue.graph`), where `_graph` holds
+    catalogue's arc tables answer them live (`dfo_data_tools.indexes.origin_catalogue.serving.graph`), where `_graph` holds
     arcs only for the recalled members. A side opened with no place named elects its role
     class over the whole index family, and a member the fake graph has no arcs for would
     read as declaring no role."""

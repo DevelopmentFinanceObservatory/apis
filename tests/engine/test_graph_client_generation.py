@@ -5,7 +5,7 @@ from __future__ import annotations
 import dfo_data_tools.datacommons.graph.client
 from dfo_data_tools.platform.generation.fake import FakeGeneration
 from search.engine.clients.graph_client import LiveGraphClient
-from tests.origin_catalogue.fake_catalogue import FakeCatalogue
+from tests.data_tools.indexes.origin_catalogue.fake_catalogue import FakeCatalogue
 
 
 def test_obs_cache_hit_under_same_token_miss_after_advance(monkeypatch) -> None:

@@ -27,10 +27,10 @@ from dfo_data_tools.indexes.code_index.model.composites import provenance_datase
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.model.types import WholeMarker
+from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import Catalogue
+from dfo_data_tools.indexes.origin_catalogue.tables.origins import UN_SYSTEM
 from dfo_data_tools.platform.vocabulary.declared_roles import RoleAxis, roles_by_axis
 from dfo_data_tools.platform.vocabulary.roles import RoleNoun, role_key_axis, role_wording
-from origin_catalogue.catalogue import Catalogue
-from origin_catalogue.origins import UN_SYSTEM
 from search.engine.clients.graph import DetectedSV, EngineGraphClient
 from search.engine.departures import (
     organisation_read_as_party,

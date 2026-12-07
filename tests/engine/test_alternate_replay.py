@@ -16,9 +16,9 @@ from typing import Any, cast
 import pytest
 
 from dfo_data_tools.datacommons.graph.errors import GraphDeadlineExceededError, GraphReadError
-from origin_catalogue.catalogue import Catalogue
-from origin_catalogue.families import FamilyKey
-from origin_catalogue.origins import BASE
+from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import Catalogue
+from dfo_data_tools.indexes.origin_catalogue.tables.families import FamilyKey
+from dfo_data_tools.indexes.origin_catalogue.tables.origins import BASE
 from search.engine import bind as bind_module
 from search.engine.bind import SlotBindingDraft
 from search.engine.clients.graph import EngineGraphClient
@@ -40,6 +40,11 @@ from search.engine.region.state import CodeRule, ResolveState
 from search.engine.retrieval.bound_values import RoleKeys
 from search.engine.retrieval.member_facts import ArcsMemberFacts
 from search.engine.shape import ShapeDraft, SlotKeyDraft
+from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
+    provenance_row,
+    restrictive_catalogue,
+)
+from tests.data_tools.indexes.origin_catalogue.support import build_arc_tables
 from tests.engine import test_aid_dataset_bind_e2e as aid
 from tests.engine import test_candidate_provenance as provenance
 from tests.engine import test_zero_observation_election as zero_observation
@@ -58,8 +63,6 @@ from tests.engine.test_aid_dataset_bind_e2e import (  # noqa: F401 (autouse fixt
     _coverage,
     _read_recorded_exclusions,
 )
-from tests.origin_catalogue.fake_catalogue import provenance_row, restrictive_catalogue
-from tests.origin_catalogue.support import build_arc_tables
 
 
 def _aid_to_kenya(

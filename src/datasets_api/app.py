@@ -99,6 +99,10 @@ from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
 from dfo_data_tools.indexes.binding.release import bound_served_release
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.origin_catalogue.serving.service import (
+    CatalogueService,
+    get_catalogue_service,
+)
 from dfo_data_tools.platform.web.app import Surface
 from dfo_data_tools.platform.web.doors import (
     DoorContribution,
@@ -110,7 +114,6 @@ from dfo_data_tools.platform.web.doors import (
 from graph_release.service import ReleaseService, get_release_service
 from materialise.graph import GraphReader
 from materialise.rate_tables import RateTableCache
-from origin_catalogue.service import CatalogueService, get_catalogue_service
 from series_coverage.shared import ServedCoverage, get_coverage_service
 from spec_registry import SpecRegistry
 from spec_registry.errors import SpecRegistryStoreError

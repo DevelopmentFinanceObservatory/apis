@@ -55,6 +55,11 @@ from dfo_data_tools.indexes.binding.read_identity import reader_identity
 from dfo_data_tools.indexes.binding.release import bound_release, bound_served_release
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.shared import get_index, per_index_read
+from dfo_data_tools.indexes.origin_catalogue.serving.service import (
+    CatalogueService,
+    get_catalogue_service,
+    release_catalogue_service,
+)
 from dfo_data_tools.platform.generation.protocol import GenerationProvider
 from dfo_data_tools.platform.generation.shared import acquire_shared as acquire_shared_generation
 from dfo_data_tools.platform.generation.shared import release_shared as release_shared_generation
@@ -99,11 +104,6 @@ from materialise.shared_profiles import (
     ProfileSource,
     acquire_shared_profiles,
     release_shared_profiles,
-)
-from origin_catalogue.service import (
-    CatalogueService,
-    get_catalogue_service,
-    release_catalogue_service,
 )
 from search.catalogue.response import (
     CatalogueResponse,

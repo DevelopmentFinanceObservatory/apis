@@ -16,8 +16,8 @@ Admission follows the catalogue's rules:
 
 A base variable's arcs are `Catalogue.held_arcs`: the bound graph release's for a variable the
 release lists as DFO, else the arc tables', less the build's DFO rows, which give way to the
-release (`origin_catalogue.catalogue.release_held_arcs`). A UN variable's are
-`UnVariable.arcs`. A `StatVar` row reads them through `origin_catalogue.families.VariableArcs`, as
+release (`dfo_data_tools.indexes.origin_catalogue.serving.catalogue.release_held_arcs`). A UN variable's are
+`UnVariable.arcs`. A `StatVar` row reads them through `dfo_data_tools.indexes.origin_catalogue.tables.families.VariableArcs`, as
 a family key does. A property reads as its first literal, else its first node. A
 `measurementQualifier` whose every target is a `ProvisionalNode` reads as none, and a missing
 `measuredProperty` as the empty string. A `measurementDenominator` with targets but no value,
@@ -53,14 +53,14 @@ from typing import Literal, NamedTuple
 from dfo_data_tools.datacommons.graph.client import display_name
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
 from dfo_data_tools.indexes.code_index.model.types import StatVarRow
+from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import CatalogueSnapshot, entry_ref
+from dfo_data_tools.indexes.origin_catalogue.tables.families import VariableArcs
+from dfo_data_tools.indexes.origin_catalogue.tables.origins import UN_ID_PREFIX
+from dfo_data_tools.indexes.origin_catalogue.tables.un_mirror import UnArc
 from dfo_data_tools.platform.generation.registry import CacheRegistry, RegistrationHandle
 from dfo_data_tools.platform.generation.stamp import GenerationStamp
 from graph_api.dataset_usage import count_constraint_values, empty_facets, group_patterns
 from graph_api.schema_models import DatasetUsage, ProvenanceUsage, UsageTerm
-from origin_catalogue.catalogue import CatalogueSnapshot, entry_ref
-from origin_catalogue.families import VariableArcs
-from origin_catalogue.origins import UN_ID_PREFIX
-from origin_catalogue.un_mirror import UnArc
 
 type UsageOrigin = Literal["base", "un_system"]
 """An origin with its own usage document."""

@@ -31,7 +31,7 @@ from search.eval.run_record import record_manifest, run_record
 from search.eval.runner import CaseRun, Sample
 from search.models import RESOLVE_RESPONSE_ADAPTER
 from tests.conftest import _build_worked_example_response
-from tests.origin_catalogue.fake_catalogue import fake_catalogue_service
+from tests.data_tools.indexes.origin_catalogue.fake_catalogue import fake_catalogue_service
 
 ETHIOPIA = """
 - id: eth
@@ -511,7 +511,7 @@ def test_the_nightly_runs_under_the_release_main_opened(
         lambda url, **_: httpx.Response(200, json=schema, request=httpx.Request("GET", url)),
     )
     monkeypatch.setattr(
-        "origin_catalogue.service.get_catalogue_service",
+        "dfo_data_tools.indexes.origin_catalogue.serving.service.get_catalogue_service",
         fake_catalogue_service,
     )
     monkeypatch.setattr("search.eval.live_clients.score_clients", _fake_score_clients)

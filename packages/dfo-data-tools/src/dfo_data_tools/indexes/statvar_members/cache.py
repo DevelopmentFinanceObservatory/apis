@@ -11,7 +11,7 @@ table answers for the bound release) and on the query, and expire by
 new catalogue build, another backend or a release that turns the walk table on or off walks
 afresh, and an unknown generation keeps its entries for the shorter unknown lifetime. The
 origin catalogue's walk table can answer a walk's reads in place of the graph
-(`origin_catalogue.graph`) only while the bound release comes from the ingestion the build
+(`dfo_data_tools.indexes.origin_catalogue.serving.graph`) only while the bound release comes from the ingestion the build
 read (`Catalogue.walk_current`), which a release serving the same views from another import
 changes, so the identity has it beside the content key. The identity is built once per call.
 
