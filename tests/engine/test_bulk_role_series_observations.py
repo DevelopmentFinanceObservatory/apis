@@ -2134,6 +2134,7 @@ def test_a_read_in_served_years_serves_the_points_a_mint_of_its_window_keeps(
             sdmx=sdmx,
             graph=_GRAPH,
             facet_filter=None,
+            stated_units={},
             conversion=conversion if converted else None,
         )
         return _points_at(observations, _R1)

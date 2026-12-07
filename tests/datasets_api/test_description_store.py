@@ -314,6 +314,7 @@ _RECORD_SCHEMA_DIGESTS = {
     4: "696ff47415a5c40fc63854e5a5340770729b2149511394c0d2354afc20e5cbef",
     5: "0d174085f610a352e2c87c430515a453f1aedfd3a69482f3f02804a9ad8d3adb",
     6: "8ac0ddea943c7e05801ab201592412d5ced61dc611de0095bf5d7033b0af5f45",
+    7: "d76b8701f85f4c155fee6523b066c8326864814b0b3ce3cbf0d15b5a9aadb091",
 }
 
 # The members each schema version added to the record's models, by model name.
@@ -323,6 +324,7 @@ _ADDED_IN = {
     4: (("Step", "reporters_summed"),),
     5: (("Step", "reporters_combined"),),
     6: (("CaveatFact", "reason"),),
+    7: (("LeftOut", "unranked_members"),),
 }
 
 # The values each schema version added to an enumerated member, by model and member name.
@@ -341,6 +343,7 @@ _RECORD_SHAPE_DIGESTS = {
     4: "30527cf8e1061310ff3fec93cc9e374ba04925eac86d4bcfca656703c1808288",
     5: "dfad7c33e7605e8a72523ef317ecdbb09a29abe8b801902966746b03dcb96ec6",
     6: "a8e396f5920adfb61a0117f0fc3d37f0daf7a4b755db03bb7aa65318686e808a",
+    7: "76ec761f57e9850289129556aa5351efa2c2e01657aa0a6ec25df5d22f462202",
 }
 
 
@@ -390,7 +393,7 @@ def test_the_record_model_is_the_one_its_schema_version_names() -> None:
     )
 
 
-@pytest.mark.parametrize("version", [1, 2, 3, 4, 5, 6])
+@pytest.mark.parametrize("version", [1, 2, 3, 4, 5, 6, 7])
 def test_each_schema_version_reads_the_shape_its_image_validates(version: int) -> None:
     """A record stamped `version` is one an image of that version reads: this model at
     `version` keeps the shape that version's model had, so a change to the record's models

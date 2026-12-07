@@ -161,17 +161,31 @@ class LeftOut(Stored):
     A `pooled_entities` count is of the distinct parties of one pooled role, named in `role`,
     across all the step's inputs. Those parties are never among the entities the step kept.
     Only that `of` takes a `role`, and it requires one.
+
+    A rank's `party_total` entry on a role it ranks may state `unranked_members`: how many
+    members of the totals it counts that the ranked data may lack hold no rank in that role,
+    plus one for each of those totals whose group is undeclared. The data may lack a member
+    that publishes in it and that its scope on the role leaves out; data covering every party
+    of the role lacks none. A member ranked beyond the `limit` is ranked. A record stored
+    before the count was kept has none.
     """
 
     reason: Name
     count: Count
     of: Literal["entities", "periods", "entity_periods", "pooled_entities"]
     role: Role | MISSING = MISSING
+    unranked_members: Count | MISSING = MISSING
 
     @model_validator(mode="after")
     def _role_with_pooled_entities(self) -> Self:
         if (self.of == "pooled_entities") != (self.role is not MISSING):
             raise ValueError("a `pooled_entities` count names its `role`, and no other count does")
+        if self.unranked_members is not MISSING and (
+            self.reason != "party_total" or self.of != "pooled_entities"
+        ):
+            raise ValueError(
+                "only a `pooled_entities` `party_total` count states `unranked_members`"
+            )
         return self
 
 
@@ -269,4 +283,14 @@ class Step(Stored):
     def _input_or_inputs(self) -> Self:
         if self.input is not MISSING and self.inputs is not MISSING:
             raise ValueError("a step takes `input` or `inputs`, not both")
+        return self
+
+    @model_validator(mode="after")
+    def _unranked_members_on_rank(self) -> Self:
+        if (
+            self.op != "rank"
+            and isinstance(self.left_out, list)
+            and any(gap.unranked_members is not MISSING for gap in self.left_out)
+        ):
+            raise ValueError("only a `rank` step counts `unranked_members`")
         return self

@@ -24,6 +24,7 @@ from __future__ import annotations
 import time
 from collections.abc import Generator, Iterable, Iterator, Mapping, Sequence
 from contextlib import AbstractContextManager, contextmanager
+from types import MappingProxyType
 from typing import Final, Literal
 
 import pyarrow as pa
@@ -49,6 +50,7 @@ from dfo_platform.roles import axis_for_role
 from materialise.columnar import dataset_cells
 from materialise.errors import MaterialisationUsageError
 from materialise.graph import GraphReader, UnObservationReader
+from materialise.stated_unit import fill_stated_units
 from origin_catalogue.graph import is_un_dcid
 
 _SUBJECT_ROLE: Final = "observationAbout"
@@ -80,6 +82,8 @@ def stream_observation_batches(
     roles: Sequence[str] | None = None,
     max_rows: int | None = None,
     deadline: float | None = None,
+    stated_units: Mapping[str, str] = MappingProxyType({}),
+    filled: set[str] | None = None,
 ) -> Generator[tuple[tuple[str, ...], Iterator[pa.RecordBatch]]]:
     """Yields `(roles, batches)` for `variables`, as `SdmxClient.stream_data_batches` does,
     each row's `provenance` cell with its dataset's id (`columnar.dataset_cells`), less each
@@ -94,6 +98,11 @@ def stream_observation_batches(
     `graph.un_observation_reader()`, which is `None` unless `graph` is or wraps
     the origin graph client. A `None` reader, or a mix of the two kinds of
     variable, raises `MaterialisationUsageError`.
+
+    Each row's null `unit` cell holds the unit `stated_units` names for its variable (bare
+    dcids), so every reader after the read (the selection, the masks, the frame) sees the
+    unit a mint states, and each variable whose cells were filled joins `filled`
+    (`stated_unit.fill_stated_units`).
     """
     un_variables = [variable for variable in variables if is_un_dcid(variable)]
     if not un_variables:
@@ -109,7 +118,11 @@ def stream_observation_batches(
         ) as (streamed_roles, batches):
             yield (
                 streamed_roles,
-                official_rows(streamed_roles, (dataset_cells(batch) for batch in batches)),
+                _with_stated_units(
+                    official_rows(streamed_roles, (dataset_cells(batch) for batch in batches)),
+                    stated_units,
+                    filled=filled,
+                ),
             )
         return
     if len(un_variables) != len(variables):
@@ -126,16 +139,28 @@ def stream_observation_batches(
         )
     yield (
         UN_OBSERVATION_ROLES,
-        un_observation_batches(
-            un_reader,
-            variables=variables,
-            entities=entities,
-            facet_ids=facet_ids,
-            latest=time_period == "LATEST",
-            max_rows=max_rows,
-            deadline=deadline,
+        _with_stated_units(
+            un_observation_batches(
+                un_reader,
+                variables=variables,
+                entities=entities,
+                facet_ids=facet_ids,
+                latest=time_period == "LATEST",
+                max_rows=max_rows,
+                deadline=deadline,
+            ),
+            stated_units,
+            filled=filled,
         ),
     )
+
+
+def _with_stated_units(
+    batches: Iterable[pa.RecordBatch], units: Mapping[str, str], *, filled: set[str] | None
+) -> Iterator[pa.RecordBatch]:
+    """`batches`, each through `stated_unit.fill_stated_units`."""
+    for batch in batches:
+        yield fill_stated_units(batch, units, filled=filled)
 
 
 def official_rows(

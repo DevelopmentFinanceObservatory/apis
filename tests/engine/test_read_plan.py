@@ -365,7 +365,9 @@ def _bulk_named_answer(search_settings, metadata: dict[str, FacetMetadata]):
 def _read_facets(plan: BulkPlan, sv_dcids: list[str]) -> set[str]:
     """The facet ids the bulk read requests for `plan`, the same in each of its reads."""
     sdmx = FakeSdmxClient(observations={})
-    _bulk_role_series(plan, sv_dcids, sdmx=sdmx, graph=FakeGraph(), facet_filter=None)
+    _bulk_role_series(
+        plan, sv_dcids, sdmx=sdmx, graph=FakeGraph(), facet_filter=None, stated_units={}
+    )
     (facet_ids,) = {frozenset(call["facet_ids"]) for call in sdmx.series_calls}
     return set(facet_ids)
 
@@ -534,7 +536,14 @@ def _bulk_reads(plan: BulkPlan) -> list[tuple[list[str], str | list[str]]]:
     """The `(variables, time_period)` of each `role_series` call a bulk preview of `plan`
     makes, in order, against an SDMX that agrees with coverage (`plan_observations`)."""
     sdmx = FakeSdmxClient(observations=plan_observations(plan))
-    _bulk_role_series(plan, list(plan.members), sdmx=sdmx, graph=FakeGraph(), facet_filter=None)
+    _bulk_role_series(
+        plan,
+        list(plan.members),
+        sdmx=sdmx,
+        graph=FakeGraph(),
+        facet_filter=None,
+        stated_units={},
+    )
     return [(call["variables"], call["time_period"]) for call in sdmx.series_calls]
 
 
@@ -785,7 +794,12 @@ def test_a_failed_year_read_of_a_bulk_preview_serves_no_series(
     )
 
     observations, warning = _bulk_role_series(
-        plan, [_TOTAL, _HEALTH], sdmx=sdmx, graph=FakeGraph(), facet_filter=None
+        plan,
+        [_TOTAL, _HEALTH],
+        sdmx=sdmx,
+        graph=FakeGraph(),
+        facet_filter=None,
+        stated_units={},
     )
 
     assert len(sdmx.series_calls) == 2

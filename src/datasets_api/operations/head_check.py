@@ -177,7 +177,8 @@ def request_head_check(
     make it, is handed to `task_creates` and recorded for the door to join
     (`task_create_pool.offered_creates`), so the create runs beside the rest of the read. The read
     states the row as it recorded it (`head_check_state`), whatever the create does after. With no
-    door to join it, the read creates the task itself and states the row the create left.
+    door to join it, or once the door's join has started, the read creates the task itself and
+    states the row the create left.
 
     Raises:
         OperationBacklogFull: The backlog does not leave any room for a new row.
@@ -200,7 +201,7 @@ def request_head_check(
         timeout=HEAD_CHECK_ENQUEUE_TIMEOUT_SECONDS,
     )
     offered = offered_creates()
-    if offered is None:
+    if offered is None or offered.closed:
         # No door joins a handed-off create, so the read creates it, as `InlineTaskCreates`.
         with phase("head_check"):
             dispatched = create()
@@ -213,8 +214,12 @@ def request_head_check(
             "read retries it",
             subject_id,
         )
-    else:
-        offered.add(future, timeout=HEAD_CHECK_ENQUEUE_TIMEOUT_SECONDS)
+    elif not offered.add(future, timeout=HEAD_CHECK_ENQUEUE_TIMEOUT_SECONDS):
+        logger.info(
+            "Datasets head check for %r: its task create was queued after the door's join "
+            "started; a later read retries it if it stalls",
+            subject_id,
+        )
     return head_check_state(operation, operation.read_at), operation
 
 

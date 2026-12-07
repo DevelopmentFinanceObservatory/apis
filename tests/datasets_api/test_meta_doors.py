@@ -372,6 +372,7 @@ def test_an_unfinished_poll_paces_by_the_age_of_the_operation(state: str) -> Non
         enrichment_digest=get_index().enrichment_digest,
         serving_basis=lambda: TEST_BASIS,
         version_writer=NullVersionRecordWriter(),
+        deliver=lambda _manifest: None,
         code_index=get_index(),
     )
 
@@ -1325,6 +1326,7 @@ def test_a_poll_that_loses_the_demotion_race_answers_from_the_rows_current_state
             enrichment_digest=get_index().enrichment_digest,
             serving_basis=lambda: TEST_BASIS,
             version_writer=NullVersionRecordWriter(),
+            deliver=lambda _manifest: None,
             code_index=get_index(),
         )
 
@@ -1365,6 +1367,7 @@ def _poll_at(operation_store: LiveOperationStore, operation_id: str, at: datetim
         enrichment_digest=get_index().enrichment_digest,
         serving_basis=lambda: TEST_BASIS,
         version_writer=NullVersionRecordWriter(),
+        deliver=lambda _manifest: None,
         code_index=get_index(),
     )
 
@@ -1653,6 +1656,7 @@ def _poll(
         enrichment_digest=get_index().enrichment_digest,
         serving_basis=lambda: TEST_BASIS,
         version_writer=NullVersionRecordWriter(),
+        deliver=lambda _manifest: None,
         code_index=get_index(),
     )
 

@@ -112,6 +112,7 @@ from origin_catalogue.context import (
 )
 from origin_catalogue.frozen_arcs import served_arcs, serves_arcs
 from origin_catalogue.origins import DFO, UN_ID_PREFIX, UN_SYSTEM
+from origin_catalogue.stat_type_units import unit_for_stat_type, with_stated_unit
 from origin_catalogue.un_mirror import UnArc, wire_arcs
 from origin_catalogue.unit_hold import UnitHold
 
@@ -1620,16 +1621,32 @@ def admit_facets(
     catalogue: Catalogue, facets: Sequence[Facet], *, stat_var: str, entity: str
 ) -> list[Facet]:
     """The facets of `stat_var` at `entity` that `catalogue` admits, in input order, DFO's
-    and base's alike. A facet with no provenance is dropped. With a unit filter
-    (`Catalogue.unit_hold`) only the facets that pass admission and the unit filter are, and a pair the unit filter
-    leaves with none of the admitted ones is recorded (`context.note_unit_emptied`)."""
+    and base's alike, each one stating no unit in the unit its `statType` fixes
+    (`stated_unit_of_variable`). A facet with no provenance is dropped. With a unit filter
+    (`Catalogue.unit_hold`) only the facets that pass admission and the unit filter are, and a
+    pair the unit filter leaves with none of the admitted ones is recorded
+    (`context.note_unit_emptied`)."""
     admitted = set(
         catalogue.admit_series(
             facet.provenance_id for facet in facets if facet.provenance_id is not None
         ).admitted
     )
     kept = [facet for facet in facets if facet.provenance_id in admitted]
+    if any(facet.unit is None for facet in kept):
+        kept = with_stated_unit(kept, stated_unit_of_variable(catalogue, stat_var))
     return held_facets(catalogue.unit_hold, kept, stat_var=stat_var, entity=entity)
+
+
+def stated_unit_of_variable(catalogue: Catalogue, stat_var: str) -> str | None:
+    """The unit `stat_var`'s `statType`, as `catalogue`'s arc tables state it (`_table_arcs`),
+    fixes for a facet stating none (`stat_type_units.unit_for_stat_type`). `None` for a
+    variable the tables do not hold, which is read live and so has no `statType` in hand, and
+    for one whose `statType` fixes no unit."""
+    arcs = _table_arcs(catalogue, stat_var)
+    if arcs is None or isinstance(arcs, _Unmirrored):
+        return None
+    stat_types = parse_arcs(arcs, ("statType",)).get("statType", ())
+    return unit_for_stat_type(stat_types[0] if stat_types else None)
 
 
 def held_facets(

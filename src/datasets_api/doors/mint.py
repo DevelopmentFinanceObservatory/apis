@@ -15,7 +15,10 @@ it answers (`datasets_api.rendering_names.named`), on the work executor, whether
 artefact, linked it under a version already on record, or served it from the store, so a file
 linked before `datasets.rendering_name` existed gains its row. The operations poll makes the
 same repair for a mint answered 202. A failed write refuses the mint as
-a store failure does.
+a store failure does. A mint that answers a manifest delivers it through
+`move_facts_refill.deliver_manifest`, which offers the refill of each listed file with no read of
+its move facts under the serving key; the mint answers without those facts, and the door joins
+the offer's task create before it answers.
 
 A mint posted with `X-DFO-Mint-Admission: background` is admitted only without waiting and
 only while foreground callers keep a place (`datasets_api.background_admission`), and answers
@@ -40,7 +43,6 @@ from fastapi import APIRouter, Body, Request
 from fastapi.responses import JSONResponse
 
 from datasets_api.background_admission import BACKGROUND_HEADER, BACKGROUND_VALUE
-from datasets_api.delivery import record_manifest
 from datasets_api.deps import MATERIALISE_RAW_FETCH_GUARD_ROWS, Deps, DepsCell
 from datasets_api.doors.definition import (
     OPERATION_SUBMITTED_RESPONSES,
@@ -62,11 +64,13 @@ from datasets_api.mint_deps import MintDeps
 from datasets_api.mint_models import MintRequest, StatVarSetInput
 from datasets_api.openapi_examples import MINT_BODY
 from datasets_api.operation_store import OperationBacklogFull
+from datasets_api.operations.move_facts_refill import deliver_manifest
 from datasets_api.operations.submit import (
     OperationSubmitted,
     operation_submitted_resource,
     retry_after_headers,
 )
+from datasets_api.operations.task_create_pool import joining_creates
 from datasets_api.render import check_options_supported
 from datasets_api.rendering_names import named
 from datasets_api.retention import retaining
@@ -160,30 +164,32 @@ async def _mint_response(body: MintRequest, *, deps: Deps, background: bool) -> 
         request_deadline(deadline),
         admitted,
     ):
-        try:
-            manifest = await asyncio.wait_for(
-                deps.work_executor.run(
-                    functools.partial(
-                        run_with_timings,
-                        named(
-                            retaining(mint, reader=deps.snapshot_reader, now=deps.now),
-                            writer=deps.version_writer,
+        # The head check and move facts refill creates the mint offers run before the response.
+        async with joining_creates(call.timings):
+            try:
+                manifest = await asyncio.wait_for(
+                    deps.work_executor.run(
+                        functools.partial(
+                            run_with_timings,
+                            named(
+                                retaining(mint, reader=deps.snapshot_reader, now=deps.now),
+                                writer=deps.version_writer,
+                            ),
+                            call.timings,
                         ),
-                        call.timings,
+                        refuse=MintBackgroundDeclined if background else MintBackpressure,
+                        timings=call.timings,
                     ),
-                    refuse=MintBackgroundDeclined if background else MintBackpressure,
-                    timings=call.timings,
-                ),
-                timeout=settings.mint_timeout_seconds,
-            )
-            record_manifest(manifest)
-        except OperationBacklogFull:
-            if background:
-                raise MintBackgroundDeclined() from None
-            raise
-        except OperationSubmitted as submitted:
-            # A deferred 202 is a successful outcome, not a refusal.
-            submitted_resource = operation_submitted_resource(submitted)
+                    timeout=settings.mint_timeout_seconds,
+                )
+                deliver_manifest(manifest, deps=deps)
+            except OperationBacklogFull:
+                if background:
+                    raise MintBackgroundDeclined() from None
+                raise
+            except OperationSubmitted as submitted:
+                # A deferred 202 is a successful outcome, not a refusal.
+                submitted_resource = operation_submitted_resource(submitted)
     if submitted_resource is not None:
         assert submitted_resource.operation.poll is not None
         return JSONResponse(

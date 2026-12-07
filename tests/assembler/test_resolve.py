@@ -158,6 +158,12 @@ def _typed_frame(cells):
             id="a-type-select-meets-the-levels-of-each-cell",
         ),
         pytest.param(
+            "recipient_type",
+            ["Country,Place"],
+            ["country/USA"],
+            id="a-type-select-of-a-joined-cell-meets-that-cell",
+        ),
+        pytest.param(
             "recipient",
             ["country/USA"],
             ["country/USA"],
@@ -176,26 +182,14 @@ def test_a_type_binding_matches_the_levels_of_a_cell(dimension, values, kept):
 
 
 def test_a_type_refusal_lists_levels_not_joined_cells():
-    rf = _typed_frame({"country/USA": "Country,Place"})
+    rf = _typed_frame({"country/ETH": "Country", "country/USA": "Country,Place"})
     with pytest.raises(BindingInvalid) as excinfo:
-        resolve_selectors(
-            resolved_frame=rf,
-            selectors=[
-                {"bindings": [{"dimension": "recipient_type", "values": ["Country,Place"]}]}
-            ],
-            window=None,
-        )
-    assert excinfo.value.legal_values == ("Country", "Place")
-
-
-def test_a_type_binding_refuses_a_level_no_cell_holds():
-    rf = _typed_frame({"country/USA": "Country,Place"})
-    with pytest.raises(BindingInvalid):
         resolve_selectors(
             resolved_frame=rf,
             selectors=[{"bindings": [{"dimension": "recipient_type", "values": ["City"]}]}],
             window=None,
         )
+    assert excinfo.value.legal_values == ("Country", "Place")
 
 
 def test_unknown_dimension_refuses_with_dimension_names_as_legal_values():

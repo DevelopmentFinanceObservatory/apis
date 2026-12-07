@@ -20,7 +20,7 @@ which the kit's operation list uses too.
 from __future__ import annotations
 
 import json
-from collections.abc import Iterable, Mapping, Sequence, Sized
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence, Sized
 from typing import Annotated, Literal, Protocol, Self
 
 from dfo_frame_grammar.grammar import (
@@ -178,12 +178,15 @@ StepUnit = SimpleUnit | ComposedStepUnit | None
 class LeftOut(_Step):
     """One data gap: why some data was left out, how many, and of what. A
     count of `pooled_entities` names the `role` whose parties it counts, and
-    no other count names one."""
+    no other count names one. A rank's `party_total` entry on a role it ranks
+    states `unranked_members` where the caller gave the totals' members
+    (`unranked_members`)."""
 
     reason: Name
     count: Count
     of: CountOf
     role: RoleName | MISSING = MISSING
+    unranked_members: Count | MISSING = MISSING
 
     @model_validator(mode="after")
     def _role_of_pooled_entities(self) -> Self:
@@ -471,6 +474,45 @@ def left_out_keys(dropped: Iterable[tuple[ExclusionReason, Sized]]) -> list[Left
 _ROW_REASONS: tuple[ExclusionReason, ...] = ("unit_unbound", "period_unmatched")
 # The reasons that leave out flow parties, counted as the distinct parties of each role.
 _PARTY_REASONS: frozenset[ExclusionReason] = frozenset({"party_total", "party_residual"})
+
+
+TotalMembers = Callable[[str, str], Collection[str] | None]
+"""The members of the party total named second, on the flow role named first, that the data
+a tree reads may lack, by bare dcid: those that publish in it and that its scope on that role
+leaves out. `None` where no group is declared for a total the scope does not cover. The caller
+builds it from its code index and the roots' identities, which the engine cannot read."""
+
+
+def unranked_members(
+    exclusions: Exclusions,
+    *,
+    ranked: Mapping[str, Collection[str]],
+    total_members: TotalMembers,
+) -> dict[str, int]:
+    """For each role of `ranked`, the parties a rank ranks in it, by bare dcid, that has
+    `party_total` exclusions: how many distinct members of the totals left out of it
+    (`total_members`) the rank does not rank there, plus one for each of those totals whose
+    group is undeclared. A member the `limit` leaves out is ranked: `ranked` is the whole
+    ranking."""
+    totals: dict[str, set[str]] = {}
+    for record in exclusions.records:
+        if record.reason == "party_total" and record.parties is not None:
+            (role,) = record.entities
+            if role in ranked:
+                totals.setdefault(role, set()).update(_bare(party) for party in record.parties)
+    counts: dict[str, int] = {}
+    for role, left_out in totals.items():
+        held = set(ranked[role])
+        unranked: set[str] = set()
+        undeclared = 0
+        for total in sorted(left_out):
+            members = total_members(role, total)
+            if members is None:
+                undeclared += 1
+            else:
+                unranked.update(_bare(member) for member in members if _bare(member) not in held)
+        counts[role] = len(unranked) + undeclared
+    return counts
 
 
 def left_out_from_exclusions(

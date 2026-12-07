@@ -345,6 +345,23 @@ def test_a_read_answers_pending_before_its_checks_task_is_created() -> None:
     assert stored is not None and stored.dispatched_at is not None
 
 
+def test_a_read_after_its_door_s_join_started_creates_the_task_itself() -> None:
+    """A read an executor job makes after its door's join started, as a job outliving a
+    timeout or a disconnect does, creates its check's task in the read, as a read with no door
+    does: no join would wait for a create it handed off."""
+    operation_store = _store()
+    task_client = FakeTaskClient()
+    creates = _HeldCreates()
+
+    with offering_creates() as offered:
+        offered.close()
+        state = _read(operation_store, task_client, creates)
+
+    assert creates.held == []
+    assert len(task_client.enqueued) == 1
+    assert state == "pending"
+
+
 def test_reads_racing_the_create_hand_off_one() -> None:
     """A second request's read while the first request's create is still queued joins the row
     and offers nothing, so the check is submitted once. Both state `pending`, since the row's

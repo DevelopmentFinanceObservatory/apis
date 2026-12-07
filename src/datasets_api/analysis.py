@@ -183,7 +183,7 @@ import copy
 import hashlib
 import json
 import logging
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from contextlib import AbstractContextManager, nullcontext
 from dataclasses import asdict, dataclass, field, fields, replace
 from types import MappingProxyType
@@ -225,6 +225,7 @@ from artifact_store import ArtifactStore
 from code_index import CodeIndex, CodeRow
 from code_index.members import reports_overlapping_accounts
 from code_index.query import fold_text
+from code_index.types import ANY_DATASET, AnyDataset
 from dataset_store.clock import Clock
 from dataset_store.snapshot import (
     SnapshotNotFound,
@@ -368,10 +369,11 @@ from dfo_analysis_engine.rolling import (
     anchor_populations,
     canonical_populations,
 )
+from dfo_analysis_engine.steps import TotalMembers
 from dfo_platform.cloud_logging import JSON_FIELDS_ATTR
 from dfo_platform.config import PublicSiteSettings
 from dfo_platform.problem import Refusal
-from dfo_platform.roles import role_key_axis
+from dfo_platform.roles import RoleAxis, role_key_axis
 from materialise import EnrichmentLookup
 from materialise.errors import OverCeilingError
 
@@ -1155,6 +1157,25 @@ class StoredHead:
     freshness: Literal["current", "pending", "stale"]
 
 
+RoleScope = Mapping[str, frozenset[str] | None]
+"""The parties a root's data covers on each flow axis its identity breaks out, by bare dcid:
+`None` for an axis it opens (every party, as "all donors" asks), else the parties it binds."""
+
+
+def role_scope_of(identity: Mapping[str, object]) -> RoleScope:
+    """The role scope (`RoleScope`) of a version whose identity is `identity` (`BaseIdentity`):
+    each axis of `open_roles` open, and each `entities` key on a flow axis bound to its
+    dcids (`role_key_axis`, which reads a role name or an axis label)."""
+    scope: dict[str, frozenset[str] | None] = {
+        str(axis): None for axis in cast("Sequence[str]", identity.get("open_roles") or ())
+    }
+    entities = cast("Mapping[str, Sequence[str]]", identity.get("entities") or {})
+    for key, dcids in entities.items():
+        if (axis := role_key_axis(key)) is not None:
+            scope[axis] = frozenset(dcid.removeprefix("dcid:") for dcid in dcids)
+    return scope
+
+
 @dataclass(frozen=True, kw_only=True)
 class ResolvedRoot:
     """A root at the version it is read at.
@@ -1187,6 +1208,10 @@ class ResolvedRoot:
     # The datasets the root's version reads rows from (`analysis_roots.trace_datasets`), or
     # `None` where its source does not know them. Keys the overlap policy (`request_policy`).
     datasets: tuple[str, ...] | None = None
+    # Each flow axis the root's identity breaks out (`role_scope_of`), or `None` where its
+    # identity is unknown. Reads which members of a party total the root's data leaves out
+    # (`party_total_members`).
+    role_scope: RoleScope | None = field(default=None, compare=False)
     # Whether the steps over the root named `stat_var`, which left it unsummed (`_resolve`).
     stat_var_named: bool = False
     # The file the request root pins (`DatasetRoot.artifact_digest`), else `None`. The source
@@ -1516,6 +1541,95 @@ def request_policy(codes: CodeIndex | None, resolved: Sequence[ResolvedRoot]) ->
         if dataset in read and reports_overlapping_accounts(codes, dataset)
         for provenance in codes.provenances_of(dataset)
     )
+
+
+def _policy_members(group: str) -> frozenset[str]:
+    """The members the membership policy lists for `group`, empty when it lists none, as
+    `search.scope.region.policy_members` reads them. The policy is imported here, as
+    `search.role_kinds` imports it, since building it loads resolvekit, which importing
+    `datasets_api` must not."""
+    from entity_resolution.shared import shared_membership_policy
+
+    policy = shared_membership_policy()
+    if group not in policy:
+        return frozenset()
+    held = policy.members(group).members
+    return frozenset(held) if isinstance(held, tuple) else frozenset()
+
+
+def party_total_members(
+    codes: CodeIndex | None, resolved: Sequence[ResolvedRoot]
+) -> Callable[[frozenset[int]], TotalMembers] | None:
+    """For the indices of the roots of `resolved` whose rows a call reads, the members of each
+    party total that those roots' data may lack, which a rank's step counts where it does not
+    rank them (`steps.unranked_members`); `None` with no code index.
+
+    A total's members are those the membership policy lists for the group the code index
+    declares it the total of (`PartyRow.totals`, `_policy_members`), as
+    `search.engine.spec_build.total_members` reads them. A root's data may lack a member that
+    publishes on the role's flow axis in a dataset the root reads rows from
+    (`ResolvedRoot.datasets`, any dataset when it names none, `PartyRow.publishes`), or that
+    the index has no row for, as the mint reads a group's members.
+
+    The members the data may lack are the union of each root's, judged by its scope on the
+    role's axis (`ResolvedRoot.role_scope`):
+    - A root opening the axis ("all donors") lacks none. Every party's rows are in it, so a
+      member with none contributed nothing.
+    - A root binding the axis holds a total's rows only when it names the total, and then
+      lacks the publishing members it does not name. A root not naming the total adds none.
+    - A root whose scope is unknown, or leaves the axis out, may lack every publishing member,
+      which the step counts against the ranking alone.
+
+    A total with no declared group, or whose group lists no members, gives `None` when a root
+    holding its rows may lack members (a root naming it, or of unknown scope), and an empty
+    set otherwise."""
+    if codes is None:
+        return None
+    index = codes
+
+    def for_roots(roots: frozenset[int]) -> TotalMembers:
+        read = [resolved[root] for root in sorted(roots)]
+
+        def members(role: str, total: str) -> frozenset[str] | None:
+            axis = role_key_axis(role)
+            lacking: list[tuple[ResolvedRoot, frozenset[str]]] = []
+            for root in read:
+                scope = root.role_scope
+                if scope is None or axis is None or axis not in scope:
+                    lacking.append((root, frozenset()))
+                elif (bound := scope[axis]) is not None and total in bound:
+                    lacking.append((root, bound))
+            if not lacking:
+                return frozenset()
+            row = index.parties.get(total)
+            if row is None or row.totals is None or not (held := _policy_members(row.totals)):
+                return None
+            return frozenset(
+                member
+                for root, named in lacking
+                for member in held
+                if member not in named and _publishes(index, member, axis=axis, root=root)
+            )
+
+        return members
+
+    return for_roots
+
+
+def _publishes(index: CodeIndex, party: str, *, axis: RoleAxis | None, root: ResolvedRoot) -> bool:
+    """Whether a dataset `root` reads rows from publishes `party` on `axis`
+    (`PartyRow.publishes`), any dataset when it names none, or the index has no row for it."""
+    row = index.parties.get(party)
+    if row is None:
+        return True
+    if axis is None:
+        return False
+    datasets: Collection[str] | AnyDataset = (
+        ANY_DATASET
+        if root.datasets is None
+        else {dataset.removeprefix("dcid:") for dataset in root.datasets}
+    )
+    return row.publishes(axis, datasets)
 
 
 def analysis_warnings(
@@ -3878,6 +3992,7 @@ def _evaluated_tree(
                 latest=latest,
                 max_frame_rows=bounds.max_join_rows,
                 overlapping_reporters=overlapping,
+                total_members=party_total_members(codes, ordered),
             ),
         )
     except AnalysisRefused as refused:
@@ -4145,11 +4260,14 @@ def compute_analysis(
 # overlap policy of the request's roots (`request_policy`). Format 12 states a summed rank's
 # `pooled_parties` (`dfo_analysis_engine.engine.rank.RankResult`). Format 13 states
 # `reporters_combined` where the frame sets two or more reporting organisations side by side
-# (`framed_reporters`), which no answer of format 12 states. The format is a member of every
+# (`framed_reporters`), which no answer of format 12 states. Format 14 states a rank's block and
+# partition totals (`ranked_total`, `kept_total`, `negative_count`, `ranked_count`) where its
+# engine states `entities_summable` (`dfo_client_contract.analysis_summary`), which no answer
+# of format 13 states. The format is a member of every
 # request key and of the derived facts stamp (`derived_facts_stamp`), so every stored answer,
 # of every verb, misses once and is computed again, and every derived frame's move facts record
 # is written again under the new stamp.
-ANSWER_FORMAT = "analysis_answer/13"
+ANSWER_FORMAT = "analysis_answer/14"
 
 
 def _keyed_tree(node: object) -> object:

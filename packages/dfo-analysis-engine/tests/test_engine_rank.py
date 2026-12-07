@@ -1660,6 +1660,168 @@ def test_a_partitioned_rank_names_every_party_total_it_left_out() -> None:
     assert record.parties == tuple(f"dcid:T{at:02d}" for at in range(25))
 
 
+# Entities summable -----------------------------------------------------------------
+
+
+def _provider_frame(*kinds: str) -> Frame:
+    return _frame(
+        [
+            {
+                "stat_var": "dcid:X",
+                "financingProvider": f"dcid:P{at}",
+                "financingProvider_party_kind": kind,
+                "time_period": "2024",
+                "value": float(at + 1),
+            }
+            for at, kind in enumerate(kinds)
+        ],
+        role_keys=["financingProvider", "financingProvider_party_kind"],
+    )
+
+
+def _place_frame(*types: str | None) -> Frame:
+    """One place per cell of `types`, typed by it, with no type column when every cell is
+    None."""
+    typed = any(types)
+    return _frame(
+        [
+            {
+                "stat_var": "dcid:X",
+                "observationAbout": f"geoId/{at}",
+                **({"observationAbout_type": cell} if typed else {}),
+                "time_period": "2024",
+                "value": float(at + 1),
+            }
+            for at, cell in enumerate(types)
+        ],
+        role_keys=["observationAbout", *(["observationAbout_type"] if typed else [])],
+    )
+
+
+def _levels_by_provider(second_kind: str = "party") -> Frame:
+    """Two providers, one giving to two countries and one, of `second_kind`, to two
+    continents, so each partition ranks places at one level and the two partitions rank
+    them at two."""
+    return _frame(
+        [
+            {
+                "stat_var": "dcid:X",
+                "financingProvider": provider,
+                "financingProvider_party_kind": kind,
+                "observationAbout": place,
+                "observationAbout_type": cell,
+                "time_period": "2024",
+                "value": 1.0,
+            }
+            for provider, kind, cell, places in (
+                ("dcid:P0", "party", "Country", ("country/KEN", "country/TZA")),
+                ("dcid:P1", second_kind, "Continent", ("africa", "europe")),
+            )
+            for place in places
+        ],
+        role_keys=[
+            "financingProvider",
+            "financingProvider_party_kind",
+            "observationAbout",
+            "observationAbout_type",
+        ],
+    )
+
+
+def _one_provider_without_kinds() -> Frame:
+    """One provider, with no `financingProvider_party_kind` column, giving to two countries."""
+    return _frame(
+        [
+            {
+                "stat_var": "dcid:X",
+                "financingProvider": "dcid:P0",
+                "observationAbout": place,
+                "observationAbout_type": "Country",
+                "time_period": "2024",
+                "value": 1.0,
+            }
+            for place in ("country/KEN", "country/TZA")
+        ],
+        role_keys=["financingProvider", "observationAbout", "observationAbout_type"],
+    )
+
+
+_PARTY = ("financingProvider",)
+_PLACE = ("observationAbout",)
+
+
+@pytest.mark.parametrize(
+    ("frame", "rank_by", "partition_by", "additive", "summable"),
+    [
+        (_provider_frame("party", "party", "residual"), _PARTY, (), True, True),
+        (_provider_frame("party", "party"), _PARTY, (), False, False),
+        (_provider_frame("party", "party"), _PARTY, (), None, None),
+        (_provider_frame("total", "total", "total"), _PARTY, (), True, False),
+        (_provider_frame("total"), _PARTY, (), True, True),
+        (_one_provider_without_kinds(), _PLACE, _PARTY, True, True),
+        (
+            _frame([_row(reporter="dcid:A"), _row(reporter="dcid:B")]),
+            ("reporter",),
+            (),
+            True,
+            False,
+        ),
+        (_frame([_row(reporter="dcid:A")]), ("reporter",), (), True, True),
+        (_place_frame("Country", "Country"), _PLACE, (), True, True),
+        (_levels_by_provider(), _PLACE, _PARTY, True, True),
+        (_levels_by_provider("total"), _PLACE, _PARTY, True, False),
+        (_place_frame(None, None), _PLACE, (), True, False),
+        (
+            _donor_frame({"country/AFG", "country/KEN"}),
+            _PARTY,
+            ("financingRecipient",),
+            True,
+            False,
+        ),
+    ],
+    ids=[
+        "parties-and-a-residual",
+        "measure-not-additive",
+        "additivity-unknown",
+        "party-totals",
+        "one-party-total",
+        "one-party-without-kinds",
+        "untyped-column",
+        "one-untyped-value",
+        "places-at-one-level",
+        "partitions-ranking-places-at-two-levels",
+        "partitions-overlapping-each-other",
+        "places-without-types",
+        "a-partition-ranking-totals",
+    ],
+)
+def test_a_rank_states_whether_its_values_add_up(
+    frame: Frame,
+    rank_by: tuple[str, ...],
+    partition_by: tuple[str, ...],
+    additive: bool | None,
+    summable: bool | None,
+) -> None:
+    """The ranked values add up when the measure is additive and no two ranked entities
+    overlap: the partitions keep apart, and within each one no party total is ranked beside
+    another party, a column with one value keeps nothing apart, and places sit at one
+    level. One partition may rank countries and another continents. An unknown measure
+    leaves the fact unstated."""
+    result = run_rank(
+        frame,
+        rank_by=rank_by,
+        partition_by=partition_by,
+        aggregation="sum",
+        window_start=None,
+        window_end=None,
+        ascending=False,
+        measure_additive=additive,
+    )
+
+    assert result.entities_summable is summable
+    assert facts_json(result, top=True).get("entities_summable") is summable
+
+
 # Pooled parties --------------------------------------------------------------------
 
 

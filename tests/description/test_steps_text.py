@@ -519,6 +519,49 @@ def test_a_continued_series_reads_as_the_same_sources_estimates(
     assert (described.served[0]["text"], described.gaps) == (text, [])
 
 
+@pytest.mark.parametrize(
+    ("unit", "stat_type", "text", "gaps"),
+    [
+        pytest.param(
+            SimpleUnit(ref="Percent", label="per cent"),
+            "growthRate",
+            "Stated the unit as per cent, which the source leaves unstated for this growth rate.",
+            [],
+            id="growth-rate-in-stored-words",
+        ),
+        pytest.param(
+            SimpleUnit(ref="Percent", label="per cent"),
+            "measuredValue",
+            "Stated the unit as per cent, which the source leaves unstated.",
+            [],
+            id="type-with-no-words",
+        ),
+        pytest.param(
+            SimpleUnit(ref="Unlabelled"),
+            "growthRate",
+            "Stated a unit the source leaves unstated.",
+            ["steps.m1.unit.label"],
+            id="unit-with-no-words",
+        ),
+    ],
+)
+def test_a_stated_unit_reads_as_the_unit_the_source_left_unstated(
+    unit: SimpleUnit, stat_type: str, text: str, gaps: list[str]
+) -> None:
+    step = Step(
+        id="m1",
+        op="state_unit",
+        policy="state_unit_for_stat_type",
+        params={"reason": "source_unstated_for_stat_type", "stat_type": stat_type},
+        unit=unit,
+    )
+
+    described = describe_steps([step], _vocabulary())
+
+    assert described.served is not None
+    assert (described.served[0]["text"], described.gaps) == (text, gaps)
+
+
 def test_no_steps_is_null_with_a_gap() -> None:
     described = describe_steps(None, _vocabulary())
 

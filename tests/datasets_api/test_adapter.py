@@ -4,7 +4,9 @@ The member-resolution cases cover pinned identities; described-arm enumeration h
 
 from __future__ import annotations
 
+import dataclasses
 import json
+from pathlib import Path
 
 import pytest
 from dfo_spec_kit.identity import IdentityError, build_projection
@@ -29,6 +31,8 @@ from datasets_api.shape import StatVarShape, resolve_shape
 from datasets_api.surgery import apply_scope_surgery
 from materialise.facets import ElectedDataset
 from materialise.recipes import RoleAxisConflictError
+from search.engine.region.observations import fetch
+from search.engine.retrieval.member_facts import ArcsMemberFacts
 from spec_registry.identity import recompute_identity
 from statvar_members import MemberEnumerator
 from tests.code_index.conftest import FIXTURE_PATH
@@ -836,3 +840,79 @@ def test_to_materialisation_request_reads_an_origin_party_exactly_as_the_identit
         "financingProvider": ["country/GBR"],
         "financingRecipient": ["country/KEN"],
     }
+
+
+_INDEXED = "FixtureStatVar_Amount_FinancialFlow_Disbursement_Gross_Nominal_Health_StandardGrant"
+
+
+@pytest.mark.parametrize(
+    ("stat_var", "read_stat_type", "unit"),
+    [
+        pytest.param("GrowthRate_Unindexed", "growthRate", "Percent", id="graph-read"),
+        pytest.param(_INDEXED, "growthRate", "Percent", id="indexed-measured-value-row"),
+        pytest.param("GrowthRate_Unindexed", "measuredValue", None, id="measured-value"),
+        pytest.param("GrowthRate_Unindexed", None, None, id="no-stat-type"),
+    ],
+)
+def test_to_materialisation_request_states_a_unit_from_the_stat_type_of_the_variable(
+    stat_var: str, read_stat_type: str | None, unit: str | None
+) -> None:
+    """The unit a row with none is minted in comes from the `statType` the graph states for
+    the variable (`resolve_shape`), whatever its code index row says; a measured value
+    states none."""
+    identity = {
+        "identity_version": "spec1",
+        "shape": {"kind": "stat_var", "id": stat_var},
+        "slots": [],
+        "entities": {},
+        "requested_window": {"kind": "all"},
+    }
+    shape = dataclasses.replace(_SHAPE, stat_var=f"dcid:{stat_var}", stat_type=read_stat_type)
+
+    request = to_materialisation_request(
+        identity, shape=shape, code_index=parse_index(json.loads(FIXTURE_PATH.read_text()))
+    )
+
+    stated = request.stated_unit
+    assert (None if stated is None else stated.unit) == unit
+
+
+_RECORDED_ARCS = Path(__file__).parents[1] / "fixtures" / "recorded_resolver_hit_arcs.json"
+
+
+def test_a_mint_and_a_live_preview_state_one_unit_for_each_recorded_variable() -> None:
+    """For each `StatVar` the dev graph answered for (`recorded_resolver_hit_arcs.json`), the
+    unit a mint states (`stated_unit_of` over `resolve_shape`'s first `statType`) and the one
+    a live preview shows (`fetch._stated_unit`, over the member's fetched arcs) agree. Each
+    recorded `growthRate`, WDI's GDP growth among them, states `Percent`, and nothing else
+    does."""
+    recorded = json.loads(_RECORDED_ARCS.read_text())["variables"]
+    code_index = parse_index(json.loads(FIXTURE_PATH.read_text()))
+    identity = {"shape": {"kind": "stat_var"}}
+
+    minted: dict[str, str | None] = {}
+    previewed: dict[str, str | None] = {}
+    for dcid, node in recorded.items():
+        arcs: dict[str, list[str]] = node["arcs"]
+        stat_types = arcs.get("statType", [])
+        shape = dataclasses.replace(
+            _SHAPE, stat_var=f"dcid:{dcid}", stat_type=stat_types[0] if stat_types else None
+        )
+        facts = ArcsMemberFacts(
+            arcs={
+                prop: {"nodes": [{"dcid": value} for value in values]}
+                for prop, values in arcs.items()
+            }
+        )
+        mint = to_materialisation_request(identity, shape=shape, code_index=code_index).stated_unit
+        preview = fetch._stated_unit(dcid, {dcid: facts})
+        minted[dcid] = None if mint is None else mint.unit
+        previewed[dcid] = None if preview is None else preview.unit
+
+    assert minted == previewed
+    growth = {
+        dcid for dcid, node in recorded.items() if "growthRate" in node["arcs"].get("statType", [])
+    }
+    assert len(growth) == 6
+    assert "GrowthRate_Amount_EconomicActivity_GrossDomesticProduction" in growth
+    assert {dcid for dcid, unit in minted.items() if unit == "Percent"} == growth
