@@ -15,8 +15,9 @@ import httpx
 import pytest
 
 from dfo_data_tools.datacommons.graph.errors import GraphCapExceededError, GraphReadError
-from dfo_data_tools.datacommons.sdmx.client import EntityFilter, SdmxClient
+from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.datacommons.sdmx.errors import SdmxHttpError
+from dfo_data_tools.datacommons.sdmx.query import EntityFilter
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
 from dfo_data_tools.indexes.binding.release import bound_release, bound_release_or_none
 from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import Catalogue

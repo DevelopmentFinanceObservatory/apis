@@ -124,11 +124,11 @@ from typing import Final, NamedTuple, Protocol
 from cachetools import TLRUCache
 
 from dfo_data_tools.datacommons.graph.errors import GraphDeadlineExceededError, GraphReadError
-from dfo_data_tools.datacommons.sdmx.client import (
-    EntityFilter,
-)
 from dfo_data_tools.datacommons.sdmx.errors import (
     SdmxClientError,
+)
+from dfo_data_tools.datacommons.sdmx.query import (
+    EntityFilter,
 )
 from dfo_data_tools.datacommons.sdmx.slots import (
     GetClaim,

@@ -29,7 +29,7 @@ import pyarrow as pa
 import pyarrow.compute as pc
 from dfo_frame_grammar.rolling import ANCHOR_SHARE
 
-from dfo_data_tools.datacommons.sdmx.client import DEFAULT_PLANNING_LANES, plan_request_chunks
+from dfo_data_tools.datacommons.sdmx.query import DEFAULT_PLANNING_LANES, plan_request_chunks
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue, current_source_scope
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.shared import get_index

@@ -5,8 +5,9 @@ from __future__ import annotations
 import httpx
 import pytest
 
-from dfo_data_tools.datacommons.sdmx.client import ContainedIn, SdmxClient
+from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.datacommons.sdmx.errors import SdmxQueryError
+from dfo_data_tools.datacommons.sdmx.query import ContainedIn
 
 
 @pytest.fixture

@@ -13,16 +13,21 @@ import httpx
 import pytest
 
 import dfo_data_tools.datacommons.sdmx.client
+import dfo_data_tools.datacommons.sdmx.concurrency
 from dfo_data_tools.datacommons.sdmx.client import (
-    _HEDGE_LOSER_CAP,
-    _HEDGE_SLOTS,
     SdmxClient,
-    _close_sent_response,
+)
+from dfo_data_tools.datacommons.sdmx.deadline import (
     _DeadlineGuard,
-    _race,
     _ReadStoppedError,
 )
 from dfo_data_tools.datacommons.sdmx.errors import SdmxHttpError
+from dfo_data_tools.datacommons.sdmx.hedge import (
+    _HEDGE_LOSER_CAP,
+    _HEDGE_SLOTS,
+    _close_sent_response,
+    _race,
+)
 from dfo_data_tools.platform.telemetry.timings import PhaseTimings, collecting
 
 _BASE_URL = "https://datacommons.one.org/core/api"
@@ -657,7 +662,7 @@ def test_reads_never_run_more_sends_than_the_slots_and_the_loser_cap(duplicates)
 def test_a_guarded_race_wakes_when_its_read_ends_without_polling(monkeypatch, ending):
     """With the slot poll interval far beyond the test, the race still ends at once when the
     read is stopped or its deadline passes."""
-    monkeypatch.setattr(dfo_data_tools.datacommons.sdmx.client, "_SLOT_POLL_INTERVAL", 30)
+    monkeypatch.setattr(dfo_data_tools.datacommons.sdmx.concurrency, "_SLOT_POLL_INTERVAL", 30)
     guard = _DeadlineGuard(time.monotonic() + 0.1 if ending == "deadline" else None)
     unanswered: Future[httpx.Response] = Future()
 

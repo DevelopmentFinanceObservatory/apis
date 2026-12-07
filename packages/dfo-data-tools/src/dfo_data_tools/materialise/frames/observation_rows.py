@@ -37,17 +37,19 @@ from dfo_data_tools.datacommons.graph.errors import (
     GraphReadError,
 )
 from dfo_data_tools.datacommons.sdmx.client import (
-    Among,
-    ContainedIn,
-    EntityFilter,
     SdmxClient,
-    place_slices,
 )
 from dfo_data_tools.datacommons.sdmx.errors import (
     SdmxCapExceededError,
     SdmxHttpError,
     SdmxResponseError,
     SdmxTransportError,
+)
+from dfo_data_tools.datacommons.sdmx.query import (
+    Among,
+    ContainedIn,
+    EntityFilter,
+    place_slices,
 )
 from dfo_data_tools.datacommons.sdmx.results import (
     REPORTING_ORGANISATION_COLUMN,

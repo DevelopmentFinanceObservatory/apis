@@ -45,7 +45,7 @@ it stores: a copy that cannot be read, no definition or trace, a named member th
 observations, fewer zero-count members after the last named one than K counts, a composite, an identity
 the adapter refuses,
 a probe over its pair ceiling or refusing its requests, a graph or SDMX read a later read would
-repeat (`_clears_on_resend`: a 4xx outside `dfo_data_tools.datacommons.sdmx.client.TRANSIENT_CLIENT_ERRORS`, an SDMX
+repeat (`_clears_on_resend`: a 4xx outside `dfo_data_tools.datacommons.sdmx.hedge.TRANSIENT_CLIENT_ERRORS`, an SDMX
 request refused before it was sent, as `SdmxUnsupportedFilterError`, a repeated `nextToken`, a
 read still reporting one at its page cap, or dcids the graph omits again when asked for them
 alone), a dataset the code index disagrees with, or a continuation the trace cannot state. The
@@ -127,13 +127,13 @@ from datasets_api.manifest_models import WarningModel
 from datasets_api.operation_store import Clock
 from datasets_api.shape import StatVarShape
 from dfo_data_tools.datacommons.graph.errors import GraphNotAdvancingError, GraphOmittedDcidsError
-from dfo_data_tools.datacommons.sdmx.client import TRANSIENT_CLIENT_ERRORS
 from dfo_data_tools.datacommons.sdmx.errors import (
     SdmxClientError,
     SdmxHttpError,
     SdmxResponseError,
     SdmxTransportError,
 )
+from dfo_data_tools.datacommons.sdmx.hedge import TRANSIENT_CLIENT_ERRORS
 from dfo_data_tools.indexes.binding.catalogue import recording_un_blocked_places
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.views.members import absent_reads_zero_in
@@ -1216,7 +1216,7 @@ def _probe(
 def _clears_on_resend(exc: GraphReadError | SdmxClientError) -> bool:
     """Whether a later read can get past `exc`, as the SDMX client judges a resend: a graph
     read no response answered, an SDMX transport failure or unparsable 2xx, or any status
-    but a 4xx outside `dfo_data_tools.datacommons.sdmx.client.TRANSIENT_CLIENT_ERRORS`, so a 5xx, a 3xx and a 2xx
+    but a 4xx outside `dfo_data_tools.datacommons.sdmx.hedge.TRANSIENT_CLIENT_ERRORS`, so a 5xx, a 3xx and a 2xx
     body the client could not read are retried. A 4xx outside that set, an SDMX request the
     client refuses before sending it (no status, as `SdmxUnsupportedFilterError`, or
     `SdmxQueryError` and `SdmxCapExceededError`), a paged read whose `nextToken` repeats or

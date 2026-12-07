@@ -814,7 +814,7 @@ def test_raw_fetch_guard_trip_refuses_over_ceiling_naming_the_raw_abort():
 def test_counted_early_refusal_aborts_the_stream_before_reading_every_chunk():
     # Every row matches; the survivor count crosses 5 before the raw guard of 100.
     # The 80-block body exceeds Arrow read-ahead, so `chunks_yielded` proves reading stops early.
-    from dfo_data_tools.datacommons.sdmx.client import _STREAM_BATCH_BLOCK_SIZE
+    from dfo_data_tools.datacommons.sdmx.response import _STREAM_BATCH_BLOCK_SIZE
     from tests.data_tools.datacommons.sdmx.conftest import StreamingTransport
 
     ceiling = 5

@@ -23,7 +23,7 @@ from concurrent.futures import ThreadPoolExecutor
 from typing import Final
 
 import search.engine.config as config  # module-attribute access for runtime-resolved values
-from dfo_data_tools.datacommons.sdmx.client import EntityFilter
+from dfo_data_tools.datacommons.sdmx.query import EntityFilter
 from dfo_data_tools.datacommons.sdmx.results import SdmxObservation
 from dfo_data_tools.platform.generation.protocol import GenerationProvider
 from dfo_data_tools.platform.generation.provider import UNKNOWN_GENERATION

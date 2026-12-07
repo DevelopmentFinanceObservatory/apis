@@ -21,8 +21,8 @@ from dfo_data_tools.datacommons.graph.client import (
     earliest_date,
     latest_date,
 )
-from dfo_data_tools.datacommons.sdmx.client import Among
 from dfo_data_tools.datacommons.sdmx.errors import SdmxCapExceededError
+from dfo_data_tools.datacommons.sdmx.query import Among
 from dfo_data_tools.indexes.series_coverage.facets import facet_candidates
 from dfo_data_tools.indexes.series_coverage.schema import RoleNames
 from dfo_data_tools.materialise.facets.facets import (
