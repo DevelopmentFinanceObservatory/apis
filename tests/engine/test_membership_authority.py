@@ -23,14 +23,18 @@ from fastapi.testclient import TestClient
 
 from code_index.shared import get_index
 from datasets_api.adapter import resolve_definition_members
-from dfo_data_tools.datacommons.graph import GraphDeadlineExceededError, GraphReadError
-from dfo_data_tools.indexes.statvar_members import (
+from dfo_data_tools.datacommons.graph.errors import GraphDeadlineExceededError, GraphReadError
+from dfo_data_tools.indexes.statvar_members.cache import (
+    MemberEnumerator,
+)
+from dfo_data_tools.indexes.statvar_members.digest import (
+    member_digest,
+)
+from dfo_data_tools.indexes.statvar_members.enumerate import (
     DEFAULT_MEMBER_CAP,
     Member,
-    MemberEnumerator,
     MemberGroup,
     five_tuple_from_identity,
-    member_digest,
 )
 from dfo_data_tools.platform.runtime.request_deadline import request_deadline
 from origin_catalogue.origins import BASE

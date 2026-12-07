@@ -222,10 +222,9 @@ from pydantic import (
 )
 
 from artifact_store import ArtifactStore
-from code_index import CodeIndex, CodeRow
 from code_index.members import reports_overlapping_accounts
-from code_index.query import fold_text
-from code_index.types import ANY_DATASET, AnyDataset
+from code_index.query import CodeIndex, fold_text
+from code_index.types import ANY_DATASET, AnyDataset, CodeRow
 from dataset_store.clock import Clock
 from dataset_store.snapshot import (
     SnapshotNotFound,
@@ -374,7 +373,7 @@ from dfo_data_tools.platform.runtime.config import PublicSiteSettings
 from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
 from dfo_data_tools.platform.vocabulary.roles import RoleAxis, role_key_axis
 from dfo_data_tools.platform.wire.problem import Refusal
-from materialise import EnrichmentLookup
+from materialise.enrichment import EnrichmentLookup
 from materialise.errors import OverCeilingError
 
 logger = logging.getLogger(__name__)

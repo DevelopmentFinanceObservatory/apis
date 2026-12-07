@@ -12,7 +12,7 @@ from typing import Any, Literal
 from dfo_frame_grammar import Frame
 
 from artifact_store import LiveArtifactInventory, LiveArtifactStore, Tier
-from code_index import CodeIndex
+from code_index.query import CodeIndex
 from code_index.shared import get_index
 from dataset_store.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
 from datasets_api.analysis import (

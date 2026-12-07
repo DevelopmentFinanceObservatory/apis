@@ -10,10 +10,8 @@ from dataclasses import replace
 import httpx
 import pytest
 
-from dfo_data_tools.datacommons.sdmx import SdmxClient
+from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from materialise import (
-    MaterialisationRequest,
-    materialise_group,
     place_scope,
 )
 from materialise.errors import CollectionProbeCeilingExceededError, MaterialisationUsageError
@@ -24,6 +22,10 @@ from materialise.facets import (
     probe_facets,
 )
 from materialise.graph import Facet, ProvenanceRefresh
+from materialise.pipeline import (
+    MaterialisationRequest,
+    materialise_group,
+)
 from materialise.window import RequestedWindow
 from series_coverage.index import CoverageIndex
 from series_coverage.schema import FacetMetadata, RoleNames

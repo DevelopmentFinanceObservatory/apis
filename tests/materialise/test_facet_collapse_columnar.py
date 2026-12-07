@@ -12,7 +12,7 @@ import pyarrow as pa
 import pyarrow.compute as pc
 import pytest
 
-from dfo_data_tools.datacommons.sdmx import SdmxObservation
+from dfo_data_tools.datacommons.sdmx.results import SdmxObservation
 from dfo_data_tools.platform.telemetry.timings import PhaseTimings, collecting
 from materialise.facet_collapse import (
     CollapseCell,

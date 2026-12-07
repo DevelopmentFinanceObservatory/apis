@@ -83,14 +83,16 @@ from concurrent.futures import Executor, Future
 from dataclasses import dataclass, field
 from typing import Final, Protocol
 
-from dfo_data_tools.datacommons.graph import (
+from dfo_data_tools.datacommons.graph.client import (
     UNRESOLVED_NODE,
     ArcTarget,
-    GraphCapExceededError,
-    GraphReadError,
     InArcs,
     InArcSubject,
     display_name,
+)
+from dfo_data_tools.datacommons.graph.errors import (
+    GraphCapExceededError,
+    GraphReadError,
 )
 from dfo_data_tools.platform.runtime.executor import submit_with_context
 from graph_api.node_view_models import CappedListing, SchemaNodeView

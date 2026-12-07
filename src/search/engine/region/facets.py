@@ -80,7 +80,7 @@ def binding_admits_value(
     value: str | None,
 ) -> bool:
     """Whether a posted facet binding admits a facet whose axis value is `value`
-    (`materialise.facet_axis_value`, `None` when the facet declares none).
+    (`materialise.facets.facet_axis_value`, `None` when the facet declares none).
 
     A ref admits an equal value and a set any member. A null ref admits a facet that
     declares no value on the axis. Materialise's `select_facet` matches a bound ref by the

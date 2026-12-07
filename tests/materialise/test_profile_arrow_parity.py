@@ -15,7 +15,7 @@ import pytest
 from dfo_frame_grammar import Frame
 from dfo_frame_grammar.frame import canonical_frame_schema
 
-from materialise import EnrichmentLookup
+from materialise.enrichment import EnrichmentLookup
 from materialise.profile import OutputProfile, compute_output_profile_from_chunks
 from materialise.reshape import Table, TableLike
 from tests.materialise._profile_oracle import reference_output_profile_from_chunks

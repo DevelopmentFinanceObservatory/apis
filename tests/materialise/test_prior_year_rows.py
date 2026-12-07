@@ -9,8 +9,8 @@ from collections.abc import Iterator
 import pytest
 
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
-from materialise import MaterialisationResult, materialise_group, materialise_spec
 from materialise.facets import FacetBinding, UnitRequest
+from materialise.pipeline import MaterialisationResult, materialise_group, materialise_spec
 from materialise.rate_tables import RateTableCache
 from materialise.reported_share import reported_share
 from materialise.window import RequestedWindow

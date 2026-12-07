@@ -18,7 +18,7 @@ from urllib.parse import urlparse
 from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-from dfo_data_tools.indexes.statvar_members import DEFAULT_SUBJECT_CEILING
+from dfo_data_tools.indexes.statvar_members.enumerate import DEFAULT_SUBJECT_CEILING
 from dfo_data_tools.indexes.unit_words.currency_codes import ISO_4217_CODES
 from dfo_data_tools.platform.runtime.flags import lenient_bool
 from dfo_data_tools.platform.wire.schema_annotations import strip_schema_annotations

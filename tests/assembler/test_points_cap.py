@@ -12,7 +12,7 @@ from assembler.catalogue.constraints import ConstraintFailure, ConstraintSpec
 from assembler.errors import BindingInvalid, ConstraintViolation, ResourceExhausted, SchemaInvalid
 from assembler.fakes import FakeReleaseRegistry
 from assembler.limits import COMPONENT_SERIES_LIMIT
-from assembler.pipeline import write_component
+from assembler.pipeline.write import write_component
 from assembler.ports import FrameRef
 from assembler.rolling import ROLLING_WINDOW_INVERTED
 from assembler.testing import build_resolved_frame

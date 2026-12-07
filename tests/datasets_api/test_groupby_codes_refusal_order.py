@@ -25,9 +25,9 @@ import pyarrow.compute as pc
 import pytest
 from dfo_frame_grammar import Frame, widen_frame_table
 
-from code_index import CodeIndex, CodeRow, CodeSystemDeclaration, IndexStamp
 from code_index.declarations import CRS, DATASETS
-from code_index.types import StatVarRow
+from code_index.query import CodeIndex
+from code_index.types import CodeRow, CodeSystemDeclaration, IndexStamp, StatVarRow
 from datasets_api import render
 from datasets_api.groupby import SpliceCheck
 from datasets_api.mint_models import GroupbyOptions, MintOptions

@@ -20,8 +20,8 @@ import pytest
 import datasets_api.current as current_module
 import datasets_api.deps as deps_module
 from artifact_store import ArtifactNotFoundError, LiveArtifactInventory, StoredArtifact, Tier
-from code_index import CodeIndex, CodeRow, CodeSystemDeclaration, IndexStamp
-from code_index.types import StatVarRow
+from code_index.query import CodeIndex
+from code_index.types import CodeRow, CodeSystemDeclaration, IndexStamp, StatVarRow
 from dataset_store.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
 from datasets_api.config import stored_render_bytes
 from datasets_api.ledger import ByteLedger
@@ -33,7 +33,7 @@ from datasets_api.render import (
 from datasets_api.store_errors import DatasetsStoreUnavailable
 from datasets_api.version_store import LiveVersionRecordWriter, rendering_key
 from datasets_api.versions import SubjectHead
-from dfo_data_tools.datacommons.graph import GraphReadError
+from dfo_data_tools.datacommons.graph.errors import GraphReadError
 from materialise.formats import FRAME1_MEDIA_TYPE
 from materialise.graph import Facet
 from materialise.recipe_bodies import RECIPE_BODIES

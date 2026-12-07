@@ -17,10 +17,12 @@ from collections.abc import Set as AbstractSet
 from code_index.members import FamilyQuery
 from code_index.query import CodeIndex, row_five_tuple
 from code_index.types import StatVarRow
-from dfo_data_tools.indexes.statvar_members import (
-    FiveTuple,
+from dfo_data_tools.indexes.statvar_members.enumerate import (
     elect_role_class,
     five_tuple_from_identity,
+)
+from dfo_data_tools.indexes.statvar_members.types import (
+    FiveTuple,
 )
 
 STRAY_PROPERTY = "propertyNoRowCarries"

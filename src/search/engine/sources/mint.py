@@ -28,12 +28,12 @@ from code_index.members import canonical_identity
 from code_index.query import CodeIndex, IndexFamily
 from code_index.shared import get_index, get_measure_index
 from code_index.types import MeasureAxis, Quantity, StatVarRow
-from dfo_data_tools.indexes.statvar_members import (
+from dfo_data_tools.indexes.statvar_members.enumerate import (
     DegenerateObservationProperties,
     MemberEnumerationTooLarge,
     MemberRoleDisagreement,
+    five_tuple_from_identity,
 )
-from dfo_data_tools.indexes.statvar_members.enumerate import five_tuple_from_identity
 from dfo_data_tools.platform.vocabulary.roles import axis_for_role, role_key_axis
 from search.engine.errors import EngineInputError
 from search.engine.identity_edit import composite_table_identity

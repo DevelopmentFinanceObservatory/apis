@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import pytest
 
-from code_index import CodeIndex, IndexStamp, StatVarRow
+from code_index.query import CodeIndex
+from code_index.types import IndexStamp, StatVarRow
 from dfo_data_tools.datacommons.graph.client import _declared_role_refresh_deadline
 from search.engine.bind import SlotBindingDraft
 from search.engine.clients.graph import Facet

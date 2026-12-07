@@ -33,7 +33,7 @@ from datasets_api.operations.move_facts_sweep import (
 from datasets_api.operations.task_client import FakeTaskClient
 from datasets_api.operations.worker import BACKGROUND_MARKERS
 from datasets_api.version_store import LiveVersionLister, delete_aged_file_reads
-from series_coverage.index import Estimate
+from series_coverage.coverage_types import Estimate
 from tests.dataset_store.live_database import live_database  # noqa: F401  (a fixture)
 from tests.dataset_store.test_live import _DSN, _pool
 

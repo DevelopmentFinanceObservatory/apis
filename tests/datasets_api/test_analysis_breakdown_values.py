@@ -12,7 +12,7 @@ import pytest
 from dfo_client_contract import analysis_summary
 from dfo_client_contract.analysis_summary import check_wire_summary, summary_bytes
 
-from code_index import CodeIndex
+from code_index.query import CodeIndex
 from datasets_api import analysis
 from datasets_api.analysis import StepNode, resolved_breakdown_values
 from datasets_api.config import DatasetsBuildSettings

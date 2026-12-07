@@ -11,8 +11,9 @@ from __future__ import annotations
 
 import asyncio
 
-from code_index import CodeIndex, CodeRow, CodeSystemDeclaration, IndexStamp
+from code_index.query import CodeIndex
 from code_index.shared import get_index
+from code_index.types import CodeRow, CodeSystemDeclaration, IndexStamp
 from search.engine.bind import SlotBindingDraft, _build_universal_bind_prompt
 from search.engine.qualifier_match import QualifierMatch, QualifierTie
 from search.engine.quantity_read import QuantityOutput

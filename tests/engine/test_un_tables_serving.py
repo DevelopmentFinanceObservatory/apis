@@ -14,7 +14,7 @@ from typing import cast
 import httpx
 import pytest
 
-from dfo_data_tools.indexes.statvar_members import member_digest
+from dfo_data_tools.indexes.statvar_members.digest import member_digest
 from materialise import place_scope
 from origin_catalogue.origins import BASE, DFO, UN_SYSTEM
 from origin_catalogue.un_mirror import UnArc, UnVariable

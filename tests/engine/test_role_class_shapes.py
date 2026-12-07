@@ -19,14 +19,15 @@ from typing import Any, cast
 
 import pytest
 
-from code_index import CodeIndex, IndexStamp, StatVarRow
 from code_index import shared as code_index_shared
 from code_index.members import DatasetScope
+from code_index.query import CodeIndex
 from code_index.shared import get_index, get_measure_index
-from code_index.types import CodeRow, CodeSystemDeclaration
+from code_index.types import CodeRow, CodeSystemDeclaration, IndexStamp, StatVarRow
 from datasets_api.adapter import resolve_definition_members
-from dfo_data_tools.indexes.statvar_members import MemberEnumerator, member_digest
-from entity_resolution import Admission
+from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
+from dfo_data_tools.indexes.statvar_members.digest import member_digest
+from entity_resolution.admission import Admission
 from origin_catalogue.origins import BASE
 from search.engine import core as search_core
 from search.engine.bind import SlotBindingDraft, _UniversalBindOutput

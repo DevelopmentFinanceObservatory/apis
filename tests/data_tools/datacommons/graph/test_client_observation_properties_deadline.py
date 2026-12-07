@@ -15,10 +15,12 @@ import pytest
 
 import dfo_data_tools.datacommons.graph.client as graph_module
 import dfo_data_tools.platform.single_flight_cache as single_flight_module
-from dfo_data_tools.datacommons.graph import (
+from dfo_data_tools.datacommons.graph.client import (
     GraphClient,
-    GraphReadError,
     declared_role_refresh_deadline,
+)
+from dfo_data_tools.datacommons.graph.errors import (
+    GraphReadError,
 )
 from dfo_data_tools.platform.runtime.request_deadline import request_deadline
 

@@ -28,8 +28,10 @@ from datasets_api.codes_materialise import (
     RoleSignatureIncompatible,
 )
 from datasets_api.doors.mint_errors import classify_mint_exception
-from dfo_data_tools.datacommons.sdmx import (
+from dfo_data_tools.datacommons.sdmx.client import (
     SdmxClient,
+)
+from dfo_data_tools.datacommons.sdmx.errors import (
     SdmxContainmentFilterError,
     SdmxHttpError,
     SdmxIncompatibleVariablesError,

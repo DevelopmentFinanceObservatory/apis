@@ -8,10 +8,12 @@ from typing import Any
 
 import pytest
 
-from code_index import CodeIndex, IndexFormatError, parse_index
+from code_index.loader import parse_index
+from code_index.query import CodeIndex
 from code_index.types import (
     PARTY_CLASSES,
     PARTY_KINDS,
+    IndexFormatError,
     WholeMarker,
     WholeTotalSet,
     covered_class,

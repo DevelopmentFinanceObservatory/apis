@@ -33,7 +33,7 @@ from code_index.types import (
     StatVarRow,
 )
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
-from dfo_data_tools.indexes.statvar_members import FiveTuple
+from dfo_data_tools.indexes.statvar_members.types import FiveTuple
 from dfo_data_tools.indexes.unit_words.unit_class import denominator_noun
 from dfo_data_tools.platform.telemetry.timings import PhaseTimings
 from search.engine.bind import (

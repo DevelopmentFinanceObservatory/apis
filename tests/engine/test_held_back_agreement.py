@@ -29,9 +29,9 @@ from datasets_api.adapter import identity_requested_window
 from datasets_api.config import DatasetsBuildSettings
 from datasets_api.manifest import _window_holds, held_back_coverage
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue, current_catalogue
-from materialise import MaterialisationRequest, materialise_spec
 from materialise.graph import Facet
 from materialise.held_runs import HeldRun
+from materialise.pipeline import MaterialisationRequest, materialise_spec
 from materialise.window import RequestedWindow
 from origin_catalogue.catalogue import Catalogue
 from search.engine.extract import DateRequest

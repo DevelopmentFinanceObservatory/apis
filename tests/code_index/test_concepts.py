@@ -11,11 +11,10 @@ from collections.abc import Callable
 
 import pytest
 
-from code_index import IndexFormatError
 from code_index.declarations import CODE_SYSTEMS, CONCEPTS, QUANTITIES
 from code_index.loader import parse_index
 from code_index.query import CodeIndex
-from code_index.types import Concept, ConceptMember, MemberCodes
+from code_index.types import Concept, ConceptMember, IndexFormatError, MemberCodes
 from graph_release.declarations import DECLARATIONS, withhold_datasets
 from tests.code_index.support import INDEX_FIXTURE, PRODUCTION_CODES, load_index
 

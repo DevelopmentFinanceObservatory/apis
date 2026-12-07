@@ -15,16 +15,18 @@ import httpx
 import pytest
 
 from code_index.types import PartyRow
-from dfo_data_tools.datacommons.sdmx import SdmxClient
-from materialise import (
-    ConcatenatedFrameChunks,
+from dfo_data_tools.datacommons.sdmx.client import SdmxClient
+from materialise.enrichment import (
     EnrichmentLookup,
+)
+from materialise.facets import FacetBinding
+from materialise.graph import Facet
+from materialise.pipeline import (
+    ConcatenatedFrameChunks,
     MaterialisationRequest,
     MaterialisationResult,
     materialise_group,
 )
-from materialise.facets import FacetBinding
-from materialise.graph import Facet
 from materialise.profile import (
     ColumnProfile,
     OutputProfile,

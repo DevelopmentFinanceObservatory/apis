@@ -18,8 +18,12 @@ from typing import TYPE_CHECKING, Any, TypeVar
 
 from pydantic import BaseModel
 
-from dfo_data_tools.datacommons.graph import ArcTarget, FacetDefaultPolicy, display_name
-from dfo_data_tools.datacommons.graph.client import _dedup_wire_arcs
+from dfo_data_tools.datacommons.graph.client import (
+    ArcTarget,
+    FacetDefaultPolicy,
+    _dedup_wire_arcs,
+    display_name,
+)
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue, current_catalogue
 from search.engine.clients.graph import Detection, DetectLegs, SubjectsPage, admit_legs
 from search.engine.config import settings
@@ -30,7 +34,7 @@ from tests.fixtures.keys import fixture_key
 from tests.origin_catalogue.fake_catalogue import FakeCatalogue
 
 if TYPE_CHECKING:
-    from dfo_data_tools.platform.generation import GenerationStamp
+    from dfo_data_tools.platform.generation.stamp import GenerationStamp
     from origin_catalogue.graph import UnAvailabilityClient
     from search.eval.cases import Case
 

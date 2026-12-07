@@ -8,7 +8,8 @@ import httpx
 import pytest
 
 import dfo_data_tools.datacommons.graph.client as graph_module
-from dfo_data_tools.datacommons.graph import GraphClient, GraphReadError
+from dfo_data_tools.datacommons.graph.client import GraphClient
+from dfo_data_tools.datacommons.graph.errors import GraphReadError
 
 
 def _reader(transport: httpx.BaseTransport) -> GraphClient:

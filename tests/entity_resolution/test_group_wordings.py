@@ -9,7 +9,7 @@ from typing import Any, cast
 import pytest
 from resolvekit import ResolutionStatus
 
-from entity_resolution import EntityResolver, Group, group_wordings
+from entity_resolution import group_wordings
 from entity_resolution.group_wordings import (
     QueryAlias,
     Skipped,
@@ -18,6 +18,8 @@ from entity_resolution.group_wordings import (
     build_group_wordings,
     normalize_key,
 )
+from entity_resolution.resolver import EntityResolver
+from entity_resolution.types import Group
 from tests.entity_resolution.conftest import FakeGraphLookup
 
 

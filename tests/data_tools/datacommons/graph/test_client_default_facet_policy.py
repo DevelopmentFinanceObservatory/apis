@@ -10,8 +10,8 @@ import logging
 
 import pytest
 
-from dfo_data_tools.datacommons.graph import FacetDefaultPolicy, GraphClient
 from dfo_data_tools.datacommons.graph import client as client_module
+from dfo_data_tools.datacommons.graph.client import FacetDefaultPolicy, GraphClient
 from dfo_data_tools.platform.runtime.lru_memo import LruMemo
 
 _STAT_VAR = "Amount_FinancialObligation_Commitment_ClimateChange_Nominal"

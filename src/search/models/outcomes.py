@@ -7,7 +7,7 @@ from pydantic import (
     model_validator,
 )
 
-from dfo_data_tools.platform import Cause
+from dfo_data_tools.platform.wire.problem import Cause
 
 from .base import StrictModel
 from .grammar import GraphRef

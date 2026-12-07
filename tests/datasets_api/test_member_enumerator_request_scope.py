@@ -11,8 +11,9 @@ import httpx
 
 import datasets_api.doors.definition as definition_module
 from datasets_api.doors.definition import DefinitionDeps
-from dfo_data_tools.datacommons.sdmx import SdmxClient
-from dfo_data_tools.platform.generation import FakeGeneration, GenerationStamp
+from dfo_data_tools.datacommons.sdmx.client import SdmxClient
+from dfo_data_tools.platform.generation.fake import FakeGeneration
+from dfo_data_tools.platform.generation.stamp import GenerationStamp
 from materialise.graph import Facet, FacetDefaultPolicy
 from series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
 from spec_registry import LiveSpecRegistry

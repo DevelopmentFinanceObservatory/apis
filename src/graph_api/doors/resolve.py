@@ -24,24 +24,26 @@ from typing import Annotated
 from fastapi import APIRouter, Body, Request
 from fastapi.responses import JSONResponse
 
-from dfo_data_tools.platform import ProblemSpec
 from dfo_data_tools.platform.web.doors import DoorContribution, route_registry_endpoints
 from dfo_data_tools.platform.web.refusal import TIMEOUT_DEFAULT
-from entity_resolution import (
-    Ambiguous,
-    Entity,
+from dfo_data_tools.platform.wire.problem import ProblemSpec
+from entity_resolution.group_wordings import (
     EntityResolutionError,
-    Group,
-    NotFound,
-    NotHeld,
-    Resolution,
-    Resolved,
 )
 from entity_resolution.membership import (
     DEFAULT_PROJECTION,
     Membership,
     MembershipPolicy,
     NotRecorded,
+)
+from entity_resolution.types import (
+    Ambiguous,
+    Entity,
+    Group,
+    NotFound,
+    NotHeld,
+    Resolution,
+    Resolved,
 )
 from graph_api.config import GRAPH_RESOLVE_TIMEOUT_SECONDS
 from graph_api.deps import GraphDeps, GraphDepsDep

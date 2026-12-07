@@ -11,14 +11,15 @@ import pytest
 from assembler.bind import BoundSeries, bind_all
 from assembler.errors import BindingInvalid, SchemaInvalid
 from assembler.limits import LABEL_MAX
-from assembler.mint import default_window, mint_component, stamp_envelope, warned_refs
-from assembler.mint.dispatch import _drawn_periods
+from assembler.mint.builders import default_window
+from assembler.mint.dispatch import _drawn_periods, mint_component, stamp_envelope
 from assembler.mint.provenance import (
     _REF_FIELDS,
     _WARNING_KIND_BY_CODE,
     DESCRIPTION_PROVENANCE_MEMBERS,
     _partial_period,
     drawn_rows,
+    warned_refs,
 )
 from assembler.ports import FrameRef
 from assembler.resolve import ResolvedSeries, resolve_selectors

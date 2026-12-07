@@ -64,7 +64,7 @@ from search.models import (
 )
 from search.render.labels import join_labels
 from search.render.no_data import ScopeSources, UnlistedPopulation, untold_place_name
-from skills_index import SkillsIndex
+from skills_index.types import SkillsIndex
 
 if TYPE_CHECKING:
     from search.engine.region import RegionResult

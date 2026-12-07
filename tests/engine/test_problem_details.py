@@ -1041,7 +1041,7 @@ class TestProblemDetailsTruncated:
     caller does yet)."""
 
     def test_alternatives_and_truncated_round_trip(self):
-        from dfo_data_tools.platform import Alternative, ProblemDetails
+        from dfo_data_tools.platform.wire.problem import Alternative, ProblemDetails
 
         problem = ProblemDetails(
             type="/codes/request_invalid",
@@ -1060,7 +1060,7 @@ class TestProblemDetailsTruncated:
         assert body["truncated"] is True
 
     def test_truncated_omitted_when_no_alternatives(self):
-        from dfo_data_tools.platform import ProblemDetails
+        from dfo_data_tools.platform.wire.problem import ProblemDetails
 
         problem = ProblemDetails(
             type="/codes/request_invalid",

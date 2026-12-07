@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import pytest
 
-from dfo_data_tools.datacommons.graph import (
+from dfo_data_tools.datacommons.graph.errors import (
     GraphCapExceededError,
     GraphDeadlineExceededError,
     GraphReadError,

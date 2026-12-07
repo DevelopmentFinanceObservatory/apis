@@ -9,15 +9,15 @@ import httpx
 import pyarrow as pa
 import pytest
 
-from dfo_data_tools.datacommons.sdmx import SdmxClient
-from materialise import (
+from dfo_data_tools.datacommons.sdmx.client import SdmxClient
+from materialise.facets import probe_collection_facets
+from materialise.graph import Facet
+from materialise.pipeline import (
     MaterialisationRequest,
     materialise_group,
     materialise_preview,
     materialise_spec,
 )
-from materialise.facets import probe_collection_facets
-from materialise.graph import Facet
 from materialise.window import RequestedWindow
 from tests.materialise._group_support import _BARE_B, _BARE_C, _BOUND_FACETS, _SHARED_FACET
 from tests.materialise.conftest import FakeGraphReader

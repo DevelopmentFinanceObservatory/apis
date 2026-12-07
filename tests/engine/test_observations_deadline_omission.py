@@ -125,7 +125,7 @@ def test_per_pair_all_fail_mixed_timeout_and_hard_failure_reports_probe_failed(
     `observations_probe_failed` and reports 2 dispatched, 1 hard failure.
     """
     import search.engine.region.observations.fetch as region_fetch
-    from materialise import GraphReadError
+    from dfo_data_tools.datacommons.graph.errors import GraphReadError
 
     timeout_entity = _RECIPIENT
     hard_fail_entity = "country/BRReceiverB"

@@ -12,9 +12,9 @@ import pyarrow.parquet as pq
 import pytest
 from dfo_frame_grammar import Frame
 
-from code_index import CodeIndex, IndexStamp
 from code_index.declarations import CRS, DAC2A, DAC2A_BILATERAL
-from code_index.types import PartyRow, RoleAxis
+from code_index.query import CodeIndex
+from code_index.types import IndexStamp, PartyRow, RoleAxis
 from datasets_api.analysis_roots import frame_from_frame_layout
 from datasets_api.mint_models import MintOptions
 from datasets_api.move_facts import serving_facts_stamp

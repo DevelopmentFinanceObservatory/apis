@@ -21,7 +21,8 @@ import pytest
 from artifact_store import LiveArtifactInventory
 from artifact_store.errors import ArtifactNotFoundError
 from assembler.ports import FrameRef
-from code_index import CodeIndex, CodeRow
+from code_index.query import CodeIndex
+from code_index.types import CodeRow
 from dataset_store import snapshot
 from dataset_store.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
 from datasets_api import (

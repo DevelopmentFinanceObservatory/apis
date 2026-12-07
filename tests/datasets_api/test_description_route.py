@@ -48,8 +48,11 @@ from description.facts import (
     VariableFacts,
 )
 from description.steps import ComposedUnit, SimpleUnit, VariableSide
-from dfo_data_tools.datacommons.graph import GraphCapExceededError, GraphDeadlineExceededError
-from dfo_data_tools.platform.generation import FakeGeneration
+from dfo_data_tools.datacommons.graph.errors import (
+    GraphCapExceededError,
+    GraphDeadlineExceededError,
+)
+from dfo_data_tools.platform.generation.fake import FakeGeneration
 from dfo_data_tools.platform.web.static_response import encode_json_body
 from materialise.statistics import EntityFigure, RoleFigure
 from origin_catalogue.service import CatalogueService

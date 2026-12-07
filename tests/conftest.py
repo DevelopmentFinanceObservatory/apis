@@ -27,7 +27,7 @@ import origin_catalogue.service as catalogue_service_module
 from dfo_data_tools.indexes.binding.catalogue import bind_catalogue as _bind
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue, unbind_catalogue
 from dfo_data_tools.indexes.binding.release import URI_ENV_VAR, bound_release, bound_served_release
-from dfo_data_tools.indexes.statvar_members import shared_enumerator
+from dfo_data_tools.indexes.statvar_members.cache import shared_enumerator
 from graph_release.service import Release, get_release_service, reset_release_service
 from materialise import place_scope
 from origin_catalogue.catalogue import Catalogue
@@ -44,7 +44,7 @@ from tests.llm_miss_guard import (  # noqa: F401  (hooks pytest collects here)
 from tests.origin_catalogue.fake_catalogue import FakeCatalogue, fake_catalogue_service
 
 if TYPE_CHECKING:
-    from entity_resolution import SharedResolver
+    from entity_resolution.shared import SharedResolver
     from search.engine.config import SearchSettings
 
 # Set defaults at import time because tests build surfaces during collection.
@@ -533,7 +533,7 @@ def _shared_resolvekit_pack(
     Yield None when resolvekit is absent in a reduced install. Other import errors propagate.
     """
     try:
-        from entity_resolution import acquire_shared, release_shared
+        from entity_resolution.shared import acquire_shared, release_shared
     except ModuleNotFoundError as exc:
         if exc.name != "resolvekit" and not (exc.name or "").startswith("resolvekit."):
             raise

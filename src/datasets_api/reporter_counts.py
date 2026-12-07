@@ -26,8 +26,8 @@ from collections.abc import Iterable, Iterator
 
 import rfc8785
 
-from code_index import CodeIndex
 from code_index.members import overlapping_reporters
+from code_index.query import CodeIndex
 from datasets_api.render import reporter_warnings
 from dfo_analysis_engine.engine.columnar import named_reporters
 from dfo_data_tools.platform.vocabulary.columns import REPORTING_ORGANISATION_COLUMN

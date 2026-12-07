@@ -56,7 +56,7 @@ from urllib.parse import urlsplit
 
 import httpx
 
-from dfo_data_tools.datacommons.graph import GraphReadError
+from dfo_data_tools.datacommons.graph.errors import GraphReadError
 from dfo_data_tools.platform.publication.jobs import BigQueryReader
 from origin_catalogue.arc_tables import (
     DENOMINATOR_PROPERTY,

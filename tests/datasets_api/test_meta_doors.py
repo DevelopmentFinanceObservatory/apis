@@ -56,12 +56,11 @@ from datasets_api.version_store import enriched_rendering_key, rendering_key
 from datasets_api.versions import NullVersionRecordWriter, RenderingName
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
 from dfo_data_tools.indexes.binding.release import bound_release, current_release
-from dfo_data_tools.indexes.statvar_members import MemberFamily
-from dfo_data_tools.platform import Alternative, ProblemIssue, ProblemSpec
+from dfo_data_tools.indexes.statvar_members.digest import MemberFamily
 from dfo_data_tools.platform.runtime.build import build_commit
 from dfo_data_tools.platform.runtime.config import CallerSettings, PublicSiteSettings
 from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
-from dfo_data_tools.platform.wire.problem import Cause
+from dfo_data_tools.platform.wire.problem import Alternative, Cause, ProblemIssue, ProblemSpec
 from materialise.trace import UNKNOWN_FAMILY, StatedFamily, parse_recorded_family
 from series_coverage.index import Estimate
 from spec_registry import IdentityQuarantined, LiveSpecRegistry

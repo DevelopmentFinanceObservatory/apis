@@ -14,7 +14,7 @@ import os
 import pytest
 
 from code_index.declarations import IMPLIED_VALUES
-from dfo_data_tools.datacommons.graph import GraphClient
+from dfo_data_tools.datacommons.graph.client import GraphClient
 from tests.code_index.support import unstated_implied_values
 
 _GRAPH_BASE = os.environ.get("SEARCH_GRAPH_BASE")

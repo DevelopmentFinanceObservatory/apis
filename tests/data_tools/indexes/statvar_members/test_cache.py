@@ -20,7 +20,7 @@ from typing import Any, cast
 
 import pytest
 
-from dfo_data_tools.datacommons.graph import parse_arcs
+from dfo_data_tools.datacommons.graph.client import parse_arcs
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
 from dfo_data_tools.indexes.binding.release import ReleaseNotBound, bound_release
 from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator, _weight

@@ -7,7 +7,8 @@ import pytest
 
 from assembler.errors import BindingInvalid, FrameUnavailable
 from assembler.mint.validate import component_registry
-from assembler.pipeline import get_component, write_component
+from assembler.pipeline.describe_component import get_component
+from assembler.pipeline.write import write_component
 from assembler.testing import malaria_ethiopia_resolved_frame
 from tests.assembler._pipeline_support import _malaria_intent, _stat_card_intent
 

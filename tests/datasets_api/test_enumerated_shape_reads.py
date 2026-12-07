@@ -8,10 +8,14 @@ from dfo_spec_kit.identity import spec_id_from_value
 
 from code_index.shared import get_index
 from datasets_api.adapter import resolve_definition_members
-from dfo_data_tools.indexes.statvar_members import (
-    UNRESOLVED_NODE,
+from dfo_data_tools.indexes.statvar_members.cache import (
     MemberEnumerator,
+)
+from dfo_data_tools.indexes.statvar_members.enumerate import (
     slot_bindings_from_identity,
+)
+from dfo_data_tools.indexes.statvar_members.types import (
+    UNRESOLVED_NODE,
 )
 from search.engine.bind import SlotBindingDraft
 from search.engine.retrieval.bound_values import bound_values_from_bindings

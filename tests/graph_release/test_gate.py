@@ -23,8 +23,7 @@ import pytest
 from code_index.composites import provenance_datasets
 from code_index.declarations import CRS_INCLUSIVE, WholePopulationTotal, WholeWindow
 from code_index.export import WHOLE_MARKER_IN_COMPOSITE
-from dfo_data_tools.datacommons.graph import GraphClient
-from dfo_data_tools.datacommons.graph.client import SubjectPage
+from dfo_data_tools.datacommons.graph.client import GraphClient, SubjectPage
 from dfo_data_tools.datacommons.graph.errors import GraphReadError
 from dfo_data_tools.datacommons.graph.visible_arcs import IMPORT_ADDED_CONSTRAINT_PROPERTIES
 from dfo_data_tools.datacommons.sdmx.errors import SdmxQueryError, SdmxTransportError

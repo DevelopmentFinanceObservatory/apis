@@ -100,7 +100,7 @@ from datasets_api.warnings import (
     served_reporter_verdict,
 )
 from description.citation import citation_line, figures_processed
-from dfo_data_tools.datacommons.graph import GraphReadError
+from dfo_data_tools.datacommons.graph.errors import GraphReadError
 from dfo_data_tools.indexes.binding.catalogue import CatalogueNotBound, current_catalogue
 from dfo_data_tools.indexes.binding.release import current_release
 from dfo_data_tools.indexes.source_facts.held_back import (
@@ -113,13 +113,13 @@ from dfo_data_tools.indexes.source_facts.held_back import (
 from dfo_data_tools.indexes.source_facts.member_folds import dataset_name
 from dfo_data_tools.indexes.source_facts.partial_period import reaches, start_of
 from dfo_data_tools.platform.vocabulary.roles import FlowFamily, axis_for_role, role_wording
-from materialise import MaterialisationRequest
 from materialise.bundle import BUNDLE_CODE_CATALOGUE
 from materialise.cadence import cadence_label
 from materialise.codes import MaterialisationWarning
 from materialise.generation import bare_stat_var_ref
 from materialise.graph import GraphReader
 from materialise.held_runs import HeldRun
+from materialise.pipeline import MaterialisationRequest
 from materialise.profile import OutputProfile
 from materialise.provenance_doc import (
     CoverageFacts,
@@ -181,7 +181,7 @@ class LatestServedFacts(Protocol):
 
 class MintFacts(Protocol):
     """What a manifest, a version record and a judged record read of a materialisation: the
-    members of `materialise.MaterialisationResult` other than its frame and its statistics
+    members of `materialise.pipeline.MaterialisationResult` other than its frame and its statistics
     file's bytes. A `MaterialisationResult` is one, and so is `serve.BuiltVersion`, which a
     mint retains once its frame is stored and freed."""
 

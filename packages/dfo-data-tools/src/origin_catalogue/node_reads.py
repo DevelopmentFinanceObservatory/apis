@@ -37,11 +37,13 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from typing import Final, Literal, Protocol
 
-from dfo_data_tools.datacommons.graph import (
+from dfo_data_tools.datacommons.graph.client import (
     NAME_ARC,
     FrontDoorRefused,
-    GraphReadError,
     label_or_self_name,
+)
+from dfo_data_tools.datacommons.graph.errors import (
+    GraphReadError,
 )
 
 READ_CONCURRENCY: Final[int] = 4

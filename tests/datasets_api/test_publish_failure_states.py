@@ -19,7 +19,7 @@ from dataset_store.snapshot import LiveSnapshotReader
 from datasets_api.doors import publish as publish_door
 from datasets_api.store_errors import DatasetsStoreUnavailable
 from datasets_api.version_store import LiveVersionRecordWriter
-from materialise import EnrichmentLookup
+from materialise.enrichment import EnrichmentLookup
 
 from ._description_doubles import (
     OCV,

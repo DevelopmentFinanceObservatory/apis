@@ -33,10 +33,12 @@ from __future__ import annotations
 import re
 from collections.abc import Mapping, Sequence
 
-from entity_resolution import (
+from entity_resolution.resolver import (
+    EntityResolver,
+)
+from entity_resolution.types import (
     Ambiguous,
     Entity,
-    EntityResolver,
     NotFound,
     NotHeld,
     Resolution,

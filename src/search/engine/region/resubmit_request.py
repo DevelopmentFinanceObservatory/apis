@@ -20,11 +20,10 @@ from dfo_data_tools.indexes.binding.catalogue import (
 )
 from dfo_data_tools.platform.runtime.executor import submit_with_context
 from dfo_data_tools.platform.vocabulary.roles import role_key_axis
-from entity_resolution import shared_membership_policy
 from entity_resolution.membership import Membership, MembershipPolicy, UnknownMembership
 from entity_resolution.regions import replacing_group_id
-from entity_resolution.shared import shared_memberships
-from materialise import facet_axis_value
+from entity_resolution.shared import shared_membership_policy, shared_memberships
+from materialise.facets import facet_axis_value
 from search.engine.axis import classify_axis
 from search.engine.clients.graph import EngineGraphClient, SubjectsCoverage
 from search.engine.config import settings

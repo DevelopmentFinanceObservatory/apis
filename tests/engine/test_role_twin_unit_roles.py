@@ -16,10 +16,10 @@ from typing import Any, Literal, cast
 
 import pytest
 
-from materialise import MaterialisationRequest
 from materialise.errors import MaterialisationError
 from materialise.facets import FacetSelection
 from materialise.member_conversion import decide_member_conversion
+from materialise.pipeline import MaterialisationRequest
 from materialise.recipes import RecipeNotDeclaredError
 from search.engine.region import candidate_grounding
 from search.engine.region.candidate_grounding import _prepare_candidate_context

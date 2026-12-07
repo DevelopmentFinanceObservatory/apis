@@ -77,18 +77,15 @@ from typing import Any, Final, Protocol, Self, TypedDict, Unpack
 
 import httpx
 
-from dfo_data_tools.datacommons.graph import (
+from dfo_data_tools.datacommons.graph.client import (
     DEFAULT_FACET_ARCS,
     UNRESOLVED_NODE,
     ArcSubject,
     ArcSubjectPage,
     ArcTarget,
-    CapErrorFactory,
     Facet,
     FacetDefaultPolicy,
     GraphClient,
-    GraphReadError,
-    ReadErrorFactory,
     SubjectPage,
     SubjectsCoverageFlag,
     declared_facet_policies,
@@ -96,19 +93,30 @@ from dfo_data_tools.datacommons.graph import (
     label_or_self_name,
     parse_arcs,
 )
+from dfo_data_tools.datacommons.graph.errors import (
+    CapErrorFactory,
+    GraphReadError,
+    ReadErrorFactory,
+)
 from dfo_data_tools.indexes.binding.catalogue import (
     current_catalogue,
     note_un_blocked_places,
     note_unit_emptied,
     record_un_read_failure,
 )
-from dfo_data_tools.platform.generation import (
-    UNKNOWN_GENERATION,
+from dfo_data_tools.platform.generation.protocol import (
     GenerationProvider,
-    GenerationStamp,
+)
+from dfo_data_tools.platform.generation.provider import (
+    UNKNOWN_GENERATION,
+)
+from dfo_data_tools.platform.generation.registry import (
+    CacheRegistry,
     RegistrationHandle,
 )
-from dfo_data_tools.platform.generation.registry import CacheRegistry
+from dfo_data_tools.platform.generation.stamp import (
+    GenerationStamp,
+)
 from origin_catalogue.catalogue import Catalogue
 from origin_catalogue.frozen_arcs import served_arcs, serves_arcs
 from origin_catalogue.origins import DFO, UN_ID_PREFIX, UN_SYSTEM

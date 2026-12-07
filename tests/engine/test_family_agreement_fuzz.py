@@ -49,11 +49,17 @@ from code_index.shared import get_index, get_measure_index
 from code_index.types import StatVarRow
 from datasets_api.adapter import resolve_definition_members
 from datasets_api.codes_materialise import RoleSignatureIncompatible, SpecNotExportable
-from dfo_data_tools.indexes.statvar_members import (
-    FiveTuple,
+from dfo_data_tools.indexes.statvar_members.cache import (
     MemberEnumerator,
-    MemberGroup,
+)
+from dfo_data_tools.indexes.statvar_members.digest import (
     member_digest,
+)
+from dfo_data_tools.indexes.statvar_members.enumerate import (
+    MemberGroup,
+)
+from dfo_data_tools.indexes.statvar_members.types import (
+    FiveTuple,
 )
 from materialise.errors import (
     DefaultFacetUndefinedError,

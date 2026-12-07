@@ -26,7 +26,8 @@ from typing import Any
 import httpx
 import pytest
 
-from dfo_data_tools.datacommons.graph import GraphClient, GraphReadError
+from dfo_data_tools.datacommons.graph.client import GraphClient
+from dfo_data_tools.datacommons.graph.errors import GraphReadError
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
 from dfo_data_tools.indexes.binding.release import bound_release, current_release
 from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
@@ -49,7 +50,7 @@ from dfo_data_tools.indexes.statvar_members.types import (
     MemberArcReader,
     SubjectPage,
 )
-from dfo_data_tools.platform.generation import FakeGeneration
+from dfo_data_tools.platform.generation.fake import FakeGeneration
 from dfo_data_tools.platform.publication.jobs import Ingestion
 from origin_catalogue.arc_tables import WalkPage, WalkPages
 from origin_catalogue.catalogue import CatalogueSnapshot

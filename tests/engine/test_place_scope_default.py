@@ -15,11 +15,11 @@ from typing import Any
 
 import pytest
 
-import dfo_data_tools.datacommons.graph as dc_graph
+import dfo_data_tools.datacommons.graph.errors
 import search.engine.region.candidate_collapse as candidate_collapse
 from code_index.shared import get_index
 from datasets_api.adapter import resolve_definition_members
-from dfo_data_tools.indexes.statvar_members import MemberEnumerator
+from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
 from materialise import place_scope
 from search.engine.bind import SlotBindingDraft
 from search.engine.departures import spec_departure_facts
@@ -1309,7 +1309,9 @@ class _PlaceCheckPastDeadlineGraph(FakeGraph):
         if _is_place_check(dcids):
             assert deadline is not None
             time.sleep(max(0.0, deadline - time.monotonic()))
-            raise dc_graph.GraphDeadlineExceededError("the place check ran past the deadline")
+            raise dfo_data_tools.datacommons.graph.errors.GraphDeadlineExceededError(
+                "the place check ran past the deadline"
+            )
         return super().node_arcs_many(dcids, properties=properties, deadline=deadline)
 
 

@@ -7,8 +7,11 @@ from __future__ import annotations
 import threading
 import time
 
-from dfo_data_tools.datacommons.graph import GraphClient, declared_role_refresh_deadline
-from dfo_data_tools.datacommons.graph.client import _DEFAULT_NODE_ARC_BATCH_CHUNK_SIZE
+from dfo_data_tools.datacommons.graph.client import (
+    _DEFAULT_NODE_ARC_BATCH_CHUNK_SIZE,
+    GraphClient,
+    declared_role_refresh_deadline,
+)
 
 _CHUNK_SIZE = _DEFAULT_NODE_ARC_BATCH_CHUNK_SIZE
 

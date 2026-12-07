@@ -14,7 +14,7 @@ from collections.abc import Callable
 import httpx
 import pytest
 
-import dfo_data_tools.datacommons.graph as dc_graph
+import dfo_data_tools.datacommons.graph.client
 import dfo_data_tools.datacommons.graph.client as dc_graph_client
 from code_index.query import CodeIndex
 from code_index.types import IndexStamp, StatVarRow
@@ -240,7 +240,14 @@ class _Resolves:
         self.on_post = on_post
         self.calls: list[tuple[str, dict, float | None]] = []
 
-    def post(self, client: dc_graph.GraphClient, path: str, payload: dict, *, deadline=None):
+    def post(
+        self,
+        client: dfo_data_tools.datacommons.graph.client.GraphClient,
+        path: str,
+        payload: dict,
+        *,
+        deadline=None,
+    ):
         host = client._client.base_url.host
         if self.on_post is not None:
             self.on_post(host)
@@ -257,7 +264,7 @@ class _Resolves:
 
 def _live(monkeypatch, resolves: _Resolves, **kwargs) -> LiveGraphClient:
     monkeypatch.setattr(
-        dc_graph.GraphClient,
+        dfo_data_tools.datacommons.graph.client.GraphClient,
         "post",
         lambda self, path, payload, *, deadline=None: resolves.post(
             self, path, payload, deadline=deadline

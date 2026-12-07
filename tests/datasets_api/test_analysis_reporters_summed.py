@@ -24,7 +24,7 @@ from dfo_frame_grammar.grammar import REPORTING_ORGANISATION_COLUMN
 from pydantic import MISSING
 
 from artifact_store import LiveArtifactInventory
-from code_index import CodeIndex
+from code_index.query import CodeIndex
 from datasets_api import analysis, recipe_store
 from datasets_api.analysis import (
     AnalysisRequest,

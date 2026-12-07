@@ -9,7 +9,8 @@ import pytest
 
 from assembler.errors import BindingInvalid
 from assembler.limits import PER_DIMENSION_LISTING_CAP
-from assembler.pipeline import render_component, write_component
+from assembler.pipeline.render import render_component
+from assembler.pipeline.write import write_component
 from assembler.ports import FrameRef
 from assembler.testing import build_resolved_frame
 

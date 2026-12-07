@@ -9,8 +9,8 @@ import re
 
 import pytest
 
-from code_index import IndexFamily
 from code_index.labels import index_family_label
+from code_index.query import IndexFamily
 from code_index.shared import get_measure_index
 from tests.code_index.support import INDEX_FIXTURE, load_index
 

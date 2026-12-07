@@ -10,8 +10,8 @@ from collections.abc import Mapping, Sequence
 
 import pytest
 
-from dfo_data_tools.datacommons.graph import ArcTarget
-from dfo_data_tools.platform.generation import FakeGeneration
+from dfo_data_tools.datacommons.graph.client import ArcTarget
+from dfo_data_tools.platform.generation.fake import FakeGeneration
 from graph_api.doors import schema_search
 from graph_api.resolve_models import ResolveResponse, ResolveResult
 from materialise.graph import GraphReadError

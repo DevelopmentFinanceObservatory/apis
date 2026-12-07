@@ -26,8 +26,8 @@ import httpx
 import pytest
 
 import search.engine.region.observations.fetch as region_fetch
-from dfo_data_tools.datacommons.sdmx import SdmxClient as MaterialiseSdmxClient
-from dfo_data_tools.datacommons.sdmx import SdmxObservation
+from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
+from dfo_data_tools.datacommons.sdmx.results import SdmxObservation
 from search.engine.clients.graph import Facet
 from search.engine.errors import EngineInputError
 from search.engine.extract import DateRequest

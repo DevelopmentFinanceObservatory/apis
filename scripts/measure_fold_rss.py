@@ -95,8 +95,8 @@ from dfo_frame_grammar import Frame
 from dfo_frame_grammar.arrow import build_frame_from_arrow
 
 from artifact_store import ArtifactStore, StoredArtifact, Tier
-from code_index import CodeIndex, CodeRow, CodeSystemDeclaration, IndexStamp
-from code_index.types import StatVarRow
+from code_index.query import CodeIndex
+from code_index.types import CodeRow, CodeSystemDeclaration, IndexStamp, StatVarRow
 from dataset_store.snapshot import StoredArtifactLocation
 from datasets_api import pricing, render
 from datasets_api.config import (
@@ -113,7 +113,7 @@ from datasets_api.mint_models import GroupbyOptions, MintOptions
 from datasets_api.move_facts import facts_stamp
 from datasets_api.store_errors import read_stored_frame
 from dfo_data_tools.indexes.binding.release import bind_release
-from dfo_data_tools.platform.generation import GenerationStamp
+from dfo_data_tools.platform.generation.stamp import GenerationStamp
 from dfo_data_tools.platform.runtime.config import PublicSiteSettings
 from graph_release.service import Release
 from materialise.enrichment import EnrichmentLookup, GraphReader

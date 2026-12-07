@@ -34,7 +34,7 @@ from search.models import (
     Unsupported,
     UnsupportedPart,
 )
-from skills_index import SkillsIndex
+from skills_index.types import SkillsIndex
 from tests.engine._builders import conjoin_spec as _spec
 from tests.engine._conjoin_fixtures import _PERSON_SHAPE, _region
 from tests.skills_index.conftest import FakeSkillsGraph, skill_node

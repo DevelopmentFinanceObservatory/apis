@@ -128,14 +128,14 @@ from datasets_api.manifest import warning_model
 from datasets_api.manifest_models import WarningModel
 from datasets_api.operation_store import Clock
 from datasets_api.shape import StatVarShape
-from dfo_data_tools.datacommons.graph import GraphNotAdvancingError, GraphOmittedDcidsError
-from dfo_data_tools.datacommons.sdmx import (
+from dfo_data_tools.datacommons.graph.errors import GraphNotAdvancingError, GraphOmittedDcidsError
+from dfo_data_tools.datacommons.sdmx.client import TRANSIENT_CLIENT_ERRORS
+from dfo_data_tools.datacommons.sdmx.errors import (
     SdmxClientError,
     SdmxHttpError,
     SdmxResponseError,
     SdmxTransportError,
 )
-from dfo_data_tools.datacommons.sdmx.client import TRANSIENT_CLIENT_ERRORS
 from dfo_data_tools.indexes.binding.catalogue import recording_un_blocked_places
 from dfo_data_tools.platform.publication.jobs import emit
 from materialise.codes import MATERIALISE_CODE_CATALOGUE, MemberFields

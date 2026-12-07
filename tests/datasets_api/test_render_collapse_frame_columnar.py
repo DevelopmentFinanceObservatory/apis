@@ -14,9 +14,16 @@ import pyarrow as pa
 import pytest
 from dfo_frame_grammar import Frame, canonical_frame_bytes, frame_sha256
 
-from code_index import CodeIndex, CodeRow, CodeSystemDeclaration, IndexStamp
 from code_index.declarations import CRS, DATASETS
-from code_index.types import PartyRow, RoleAxis, StatVarRow
+from code_index.query import CodeIndex
+from code_index.types import (
+    CodeRow,
+    CodeSystemDeclaration,
+    IndexStamp,
+    PartyRow,
+    RoleAxis,
+    StatVarRow,
+)
 from datasets_api import render
 from datasets_api.mint_models import GroupbyOptions, MintOptions
 from datasets_api.move_facts import serving_facts_stamp

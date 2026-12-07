@@ -19,8 +19,8 @@ import pyarrow.parquet as pq
 import pytest
 
 from artifact_store import LiveArtifactInventory, Tier
-from code_index import CodeIndex, CodeRow, CodeSystemDeclaration
-from code_index.types import WholeMarker
+from code_index.query import CodeIndex
+from code_index.types import CodeRow, CodeSystemDeclaration, WholeMarker
 from dataset_store.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader, Revocation
 from datasets_api import current
 from datasets_api.config import DatasetsBuildSettings

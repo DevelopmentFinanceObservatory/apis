@@ -49,9 +49,10 @@ from cachetools import TLRUCache
 from resolvekit import ResolutionContext, ResolutionStatus
 from resolvekit.core.model.result import CandidateSummary
 
-from dfo_data_tools.datacommons.graph import label_or_self_name
+from dfo_data_tools.datacommons.graph.client import label_or_self_name
 from dfo_data_tools.datacommons.graph.errors import GraphDeadlineExceededError
-from dfo_data_tools.platform.generation import UNKNOWN_GENERATION, GenerationProvider
+from dfo_data_tools.platform.generation.protocol import GenerationProvider
+from dfo_data_tools.platform.generation.provider import UNKNOWN_GENERATION
 from dfo_data_tools.platform.generation.stamp import ttu_from_stamp_key
 from dfo_data_tools.platform.runtime.executor import run_in_executor_with_context
 from entity_resolution.gate import filter_listed_candidates

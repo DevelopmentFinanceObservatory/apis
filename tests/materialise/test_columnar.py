@@ -13,8 +13,8 @@ from dataclasses import replace
 import pyarrow as pa
 import pytest
 
-from dfo_data_tools.datacommons.sdmx import SdmxObservation
 from dfo_data_tools.datacommons.sdmx.errors import SdmxResponseError
+from dfo_data_tools.datacommons.sdmx.results import SdmxObservation
 from materialise import columnar
 from materialise.facets import CoverageAdmission, FacetSelection, PlaceAdmission
 from materialise.window import AppliedWindow, Coverage, RequestedWindow, _leading_year

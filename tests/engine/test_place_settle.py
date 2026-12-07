@@ -19,8 +19,8 @@ import pytest
 from code_index.loader import parse_index
 from code_index.scope_conventions import REGION_READINGS
 from code_index.shared import get_index
-from entity_resolution import Entity
 from entity_resolution.shared import shared_membership_policy
+from entity_resolution.types import Entity
 from search.engine.errors import GraphInfraError
 from search.engine.extract import DateRequest
 from search.engine.interpret import PinnedResolved

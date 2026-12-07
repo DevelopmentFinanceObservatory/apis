@@ -12,7 +12,7 @@ from typing import Any
 
 import pytest
 
-from code_index import CodeIndex
+from code_index.query import CodeIndex
 from code_index.types import PartyRow, WholeMarker
 from description import blocks as description_blocks
 from description.caveats_text import reporters_combined_text

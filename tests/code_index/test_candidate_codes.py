@@ -4,8 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from code_index import CodeIndex
-from code_index.query import CANDIDATE_HITS, CANDIDATE_LIMIT, CandidateCodes
+from code_index.query import CANDIDATE_HITS, CANDIDATE_LIMIT, CandidateCodes, CodeIndex
 from tests.code_index.support import INDEX_FIXTURE, load_index
 
 

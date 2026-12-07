@@ -27,9 +27,9 @@ from code_index.composites import (
 from code_index.query import CodeIndex
 from code_index.scope_conventions import RolePopulation
 from code_index.shared import get_index
-from dfo_data_tools.platform import Alternative, Cause
 from dfo_data_tools.platform.vocabulary.roles import role_key_axis
 from dfo_data_tools.platform.wire.named import cut
+from dfo_data_tools.platform.wire.problem import Alternative, Cause
 from search.engine.config import settings
 from search.engine.errors import EngineInputError
 from search.models import (

@@ -39,7 +39,7 @@ from code_index.labels import compose_measure_label, held_codes
 from code_index.query import CodeIndex
 from code_index.types import MeasureIndex, label_for_pairs
 from description.world_bank import WORLD_BANK_NAMESPACE, world_bank_definition
-from dfo_data_tools.datacommons.graph import display_name
+from dfo_data_tools.datacommons.graph.client import display_name
 from dfo_data_tools.platform.vocabulary.declared_roles import (
     DegenerateObservationProperties,
     declared_roles,

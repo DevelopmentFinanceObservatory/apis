@@ -17,7 +17,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 import origin_catalogue.service as catalogue_service_module
-from entity_resolution import Admission
+from entity_resolution.admission import Admission
 from origin_catalogue.catalogue import ProvenanceRow, SourceRef
 from origin_catalogue.origins import DFO
 from search.engine.binders import GeminiBinder

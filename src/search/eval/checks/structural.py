@@ -15,7 +15,7 @@ from typing import Any
 
 from pydantic import ValidationError
 
-from dfo_data_tools.platform import ProblemDetails
+from dfo_data_tools.platform.wire.problem import ProblemDetails
 from search.eval.cases import Case
 from search.eval.checks.base import NA, PASS, Result, ScoreContext, fail, problem_code, register
 from search.models import RESOLVE_RESPONSE_ADAPTER, SCHEMA_VERSION

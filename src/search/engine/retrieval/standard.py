@@ -6,11 +6,12 @@ from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, NamedTuple
 
-from code_index import absent_readings
-from code_index.members import FamilyQuery, SourceNotInFamily, option_families
+from code_index.members import FamilyQuery, SourceNotInFamily, absent_readings, option_families
 from code_index.shared import get_index
-from dfo_data_tools.indexes.statvar_members import antichain_minimal_ids
-from dfo_data_tools.indexes.statvar_members.enumerate import dominates_constraint_keys
+from dfo_data_tools.indexes.statvar_members.enumerate import (
+    antichain_minimal_ids,
+    dominates_constraint_keys,
+)
 from materialise.place_scope import DefaultPlaceScope
 from search.engine.clients.materialise_bridge import _FACET_PROBE_MAX_PAIRS_PER_POST
 from search.engine.place import ConsultedPresence, is_worldwide_scope
@@ -63,7 +64,7 @@ from search.engine.shape import is_role_bearing
 from search.models import SlotOption, SlotOptions, TimeWindow
 
 if TYPE_CHECKING:
-    from materialise import GraphReader
+    from materialise.graph import GraphReader
     from search.engine.bind import SlotBindingDraft
     from search.engine.clients.graph import EngineGraphClient, Facet
     from search.engine.extract import DateRequest

@@ -9,7 +9,8 @@ from typing import cast
 import pytest
 
 from code_index.shared import get_index
-from entity_resolution import Admission, EntityResolver
+from entity_resolution.admission import Admission
+from entity_resolution.resolver import EntityResolver
 from origin_catalogue.origins import BASE, UN_SYSTEM
 from search.engine.clients.graph import EngineGraphClient
 from search.engine.clients.sdmx import EngineSdmxClient

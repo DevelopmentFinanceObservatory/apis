@@ -17,7 +17,9 @@ from pydantic import ValidationError
 
 from code_index.shared import get_index, get_measure_index
 from code_index.tokens import tokenize
-from entity_resolution import Admission, Entity, EntityResolver, Resolved
+from entity_resolution.admission import Admission
+from entity_resolution.resolver import EntityResolver
+from entity_resolution.types import Entity, Resolved
 from origin_catalogue.catalogue import UnTables
 from origin_catalogue.families import FamilyKey
 from origin_catalogue.un_mirror import UnVariable

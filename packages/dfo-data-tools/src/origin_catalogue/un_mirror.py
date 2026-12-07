@@ -61,7 +61,8 @@ from typing import Final, Literal, Protocol
 
 import httpx
 
-from dfo_data_tools.datacommons.graph import GraphReadError, dfo_visible
+from dfo_data_tools.datacommons.graph.errors import GraphReadError
+from dfo_data_tools.datacommons.graph.visible_arcs import dfo_visible
 from dfo_data_tools.platform.publication.jobs import emit
 from origin_catalogue.node_reads import NodeReadFault, NodeRun, chunks, read_arcs, read_subjects
 from origin_catalogue.origins import UN_ID_PREFIX

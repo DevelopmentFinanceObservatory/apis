@@ -9,8 +9,8 @@ import httpx
 import pytest
 
 import dfo_data_tools.platform.generation.config as config_module
-from dfo_data_tools.platform.generation import GenerationStamp
 from dfo_data_tools.platform.generation.build import build_from_env
+from dfo_data_tools.platform.generation.stamp import GenerationStamp
 from tests.data_tools.platform.generation.conftest import FakeCatalogueBuilds, FakeCredentials
 
 

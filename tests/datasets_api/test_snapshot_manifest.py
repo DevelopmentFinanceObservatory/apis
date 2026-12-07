@@ -62,7 +62,7 @@ from datasets_api.versions import (
     VersionWrite,
     WrittenVersion,
 )
-from materialise import EnrichmentLookup
+from materialise.enrichment import EnrichmentLookup
 from materialise.formats import FRAME1_MEDIA_TYPE
 from materialise.frame_build import build_frame
 from materialise.profile import compute_output_profile

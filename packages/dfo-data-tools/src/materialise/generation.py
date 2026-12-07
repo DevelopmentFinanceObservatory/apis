@@ -23,18 +23,22 @@ import pyarrow.compute as pc
 from dfo_frame_grammar import array_kernel
 
 from code_index.shared import dataset_of
-from dfo_data_tools.datacommons.sdmx import (
+from dfo_data_tools.datacommons.sdmx.client import (
     DEFAULT_PLANNING_LANES,
     Among,
     ContainedIn,
     EntityFilter,
-    SdmxCapExceededError,
     SdmxClient,
+)
+from dfo_data_tools.datacommons.sdmx.errors import (
+    SdmxCapExceededError,
     SdmxIncompatibleVariablesError,
+    SdmxResponseError,
+)
+from dfo_data_tools.datacommons.sdmx.results import (
     observation_columns,
     observation_schema,
 )
-from dfo_data_tools.datacommons.sdmx.errors import SdmxResponseError
 from dfo_data_tools.indexes.binding.catalogue import CatalogueNotBound, current_catalogue
 from dfo_data_tools.platform.runtime.executor import submit_with_context
 from dfo_data_tools.platform.telemetry.timings import phase, record_elapsed

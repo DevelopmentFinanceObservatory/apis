@@ -45,12 +45,12 @@ from contextlib import nullcontext
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, cast
 
-import dfo_data_tools.datacommons.graph as dc_graph
+import dfo_data_tools.datacommons.graph.errors
 from code_index.shared import get_index
-from dfo_data_tools.datacommons.sdmx import SdmxClient as MaterialiseSdmxClient
+from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue, recording_un_blocked_places
 from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
-from materialise import GraphReader
+from materialise.graph import GraphReader
 from materialise.held_runs import HeldRun, merged_runs
 from materialise.rate_tables import RateTableCache
 from origin_catalogue.catalogue import Catalogue
@@ -539,7 +539,10 @@ async def _resubmit(
             return _LostRead(timed_out=False, cause="refused its identity")
         except LOST_READ_ERRORS as exc:
             note_lost_read(f"resubmit preview: {about}", exc)
-            timed_out = isinstance(exc, TimeoutError | dc_graph.GraphDeadlineExceededError)
+            timed_out = isinstance(
+                exc,
+                TimeoutError | dfo_data_tools.datacommons.graph.errors.GraphDeadlineExceededError,
+            )
             logger.warning(
                 "resubmit preview: %s identity=%r %s",
                 about,
@@ -732,7 +735,11 @@ class PlanPreview:
                     observations, warning = await asyncio.to_thread(reader.observations)
             except LOST_READ_ERRORS as exc:
                 note_lost_read("merged preview", exc)
-                timed_out = isinstance(exc, TimeoutError | dc_graph.GraphDeadlineExceededError)
+                timed_out = isinstance(
+                    exc,
+                    TimeoutError
+                    | dfo_data_tools.datacommons.graph.errors.GraphDeadlineExceededError,
+                )
                 logger.warning(
                     "merged preview: plan read %s",
                     "crossed the request deadline" if timed_out else "failed",

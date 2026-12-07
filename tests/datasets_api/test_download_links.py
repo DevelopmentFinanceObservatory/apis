@@ -39,7 +39,7 @@ from datasets_api.render import (
     rendition_token,
 )
 from datasets_api.version_store import LiveVersionRecordWriter
-from dfo_data_tools.datacommons.sdmx import SdmxClient
+from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from spec_registry import LiveSpecRegistry
 from spec_registry.reader import LiveSpecReader
 from tests.artifact_store.conftest import FakeGCSClient, RecordingArtifactInventory

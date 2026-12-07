@@ -23,8 +23,10 @@ from concurrent.futures import ThreadPoolExecutor
 from typing import Final
 
 import search.engine.config as config  # module-attribute access for runtime-resolved values
-from dfo_data_tools.datacommons.sdmx import EntityFilter, SdmxObservation
-from dfo_data_tools.platform.generation import UNKNOWN_GENERATION, GenerationProvider
+from dfo_data_tools.datacommons.sdmx.client import EntityFilter
+from dfo_data_tools.datacommons.sdmx.results import SdmxObservation
+from dfo_data_tools.platform.generation.protocol import GenerationProvider
+from dfo_data_tools.platform.generation.provider import UNKNOWN_GENERATION
 from dfo_data_tools.platform.single_flight_cache import SingleFlightCache
 from search.engine.clients.graph import Facet
 from search.engine.clients.sdmx import (

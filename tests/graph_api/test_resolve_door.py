@@ -12,8 +12,9 @@ from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
-from entity_resolution import EntityResolutionError, Matched, NotFound, Resolution, Resolved
+from entity_resolution.group_wordings import EntityResolutionError
 from entity_resolution.membership import DEFAULT_PROJECTION
+from entity_resolution.types import Matched, NotFound, Resolution, Resolved
 from graph_api.deps import GraphDeps, new_check_executor
 from graph_api.doors import resolve as resolve_door
 from graph_api.doors.node import NODE_MEMBERSHIP_SLOT

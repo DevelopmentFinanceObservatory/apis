@@ -25,15 +25,15 @@ from code_index.query import CodeIndex, IndexFamily
 from code_index.scope_conventions import BasisMeasure
 from code_index.shared import get_index, get_measure_index, per_index
 from code_index.types import CodeRow, StatVarRow
-from dfo_data_tools.datacommons.graph import ArcTarget, Facet, FacetDefaultPolicy
-from dfo_data_tools.indexes.statvar_members import FiveTuple
+from dfo_data_tools.datacommons.graph.client import ArcTarget, Facet, FacetDefaultPolicy
+from dfo_data_tools.indexes.statvar_members.types import FiveTuple
 from origin_catalogue.catalogue import Catalogue
 from origin_catalogue.origins import UN_ID_PREFIX
 from search.engine.retrieval.code_reads import carried_values, reads_code
 from search.scope.basis import CONVENTION_DATASETS, names_a_basis, sibling_measures
 
 if TYPE_CHECKING:
-    from dfo_data_tools.platform.generation import GenerationStamp
+    from dfo_data_tools.platform.generation.stamp import GenerationStamp
     from origin_catalogue.graph import UnAvailabilityClient
 
 # Let coverage probes and later observation reads share a cache key within one request.
@@ -800,7 +800,7 @@ class EngineGraphClient(Protocol):
     """Graph methods used by Search stages.
 
     ``node_arcs_many``, ``node_names_many``, and ``resolve_by_arc`` also satisfy
-    ``entity_resolution.GraphLookup``. ``LiveGraphClient`` adds ``exists_batch`` for
+    ``entity_resolution.types.GraphLookup``. ``LiveGraphClient`` adds ``exists_batch`` for
     ``search.eval``.
     """
 

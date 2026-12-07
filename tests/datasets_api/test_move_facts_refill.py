@@ -71,12 +71,12 @@ from datasets_api.schema import OperationResource
 from datasets_api.shutdown import ShutdownBudget
 from datasets_api.version_store import LiveVersionLister, enriched_rendering_key
 from datasets_api.versions import NO_PARTY_ROLE, ArtifactRecord
-from dfo_data_tools.datacommons.graph import GraphCapExceededError
+from dfo_data_tools.datacommons.graph.errors import GraphCapExceededError
 from dfo_data_tools.indexes.binding.release import bound_release, current_release
 from graph_release.service import Release
 from materialise import formats
 from materialise.trace import UNKNOWN_FAMILY
-from series_coverage.index import Estimate
+from series_coverage.coverage_types import Estimate
 from tests.engine._fake_coverage import build_coverage_index
 
 from . import test_analysis_summed_roots as summed_roots

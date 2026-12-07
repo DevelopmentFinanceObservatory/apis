@@ -31,25 +31,31 @@ import pyarrow as pa
 
 from code_index.donor_classes import excluded_rows
 from code_index.shared import dataset_of, get_index
-from dfo_data_tools.datacommons.graph import (
+from dfo_data_tools.datacommons.graph.client import (
     Facet,
+)
+from dfo_data_tools.datacommons.graph.errors import (
     GraphCapExceededError,
     GraphDeadlineExceededError,
     GraphReadError,
 )
-from dfo_data_tools.datacommons.sdmx import (
-    REPORTING_ORGANISATION_COLUMN,
+from dfo_data_tools.datacommons.sdmx.client import (
     Among,
     ContainedIn,
     EntityFilter,
-    SdmxCapExceededError,
     SdmxClient,
+    place_slices,
+)
+from dfo_data_tools.datacommons.sdmx.errors import (
+    SdmxCapExceededError,
     SdmxHttpError,
     SdmxResponseError,
     SdmxTransportError,
+)
+from dfo_data_tools.datacommons.sdmx.results import (
+    REPORTING_ORGANISATION_COLUMN,
     observation_columns,
     observation_schema,
-    place_slices,
 )
 from dfo_data_tools.platform.vocabulary.roles import axis_for_role
 from materialise.columnar import dataset_cells

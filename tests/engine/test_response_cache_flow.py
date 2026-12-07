@@ -16,10 +16,14 @@ from pydantic import BaseModel
 
 import search.engine.clients.llm as llm_module
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
-from dfo_data_tools.platform.generation import (
-    UNKNOWN_GENERATION,
+from dfo_data_tools.platform.generation.fake import (
     FakeGeneration,
+)
+from dfo_data_tools.platform.generation.protocol import (
     GenerationProvider,
+)
+from dfo_data_tools.platform.generation.provider import (
+    UNKNOWN_GENERATION,
 )
 from dfo_data_tools.platform.telemetry.cloud_logging import JsonFormatter
 from search.engine import config, response_cache_flow

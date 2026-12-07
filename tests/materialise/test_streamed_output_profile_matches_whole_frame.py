@@ -8,7 +8,8 @@ member in its own chunk; the default never splits these fixtures.
 from __future__ import annotations
 
 import materialise.generation as generation_module
-from materialise import EnrichmentLookup, MaterialisationResult, materialise_group
+from materialise.enrichment import EnrichmentLookup
+from materialise.pipeline import MaterialisationResult, materialise_group
 from materialise.profile import OutputProfile
 from series_coverage.index import CoverageIndex
 from series_coverage.schema import FacetMetadata, RoleNames

@@ -6,7 +6,7 @@ import json
 
 import pytest
 
-from code_index import CodeIndex
+from code_index.query import CodeIndex
 from code_index.types import CodeRow, CodeSystemDeclaration, IndexStamp, StatVarRow
 from tests.code_index.conftest import FIXTURE_PATH
 

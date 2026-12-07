@@ -24,12 +24,14 @@ from code_index.scope_conventions import RolePopulation
 from code_index.shared import get_index, get_measure_index
 from code_index.tokens import word_tokens
 from code_index.types import BroadReading, summable_axes
-from dfo_data_tools.datacommons.sdmx import SdmxClient as MaterialiseSdmxClient
+from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.indexes.binding.catalogue import UnUnserved, unit_emptied_record
-from dfo_data_tools.platform import Cause
-from entity_resolution import Admission, EntityResolver, Resolution
-from materialise import GraphReader
+from dfo_data_tools.platform.wire.problem import Cause
+from entity_resolution.admission import Admission
+from entity_resolution.resolver import EntityResolver
+from entity_resolution.types import Resolution
 from materialise.facets import FacetSelection
+from materialise.graph import GraphReader
 from materialise.rate_tables import RateTableCache
 from origin_catalogue.catalogue import Catalogue
 from search.engine.bind import SlotBindingDraft, _UniversalBindOutput

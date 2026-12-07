@@ -8,14 +8,7 @@ import httpx
 import pytest
 from dfo_frame_grammar.grammar import UnitRequest as FrameUnitRequest
 
-from dfo_data_tools.datacommons.sdmx import SdmxClient
-from materialise import (
-    ConcatenatedFrameChunks,
-    MaterialisationRequest,
-    materialise_group,
-    materialise_preview,
-    materialise_spec,
-)
+from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from materialise.ceiling import DEFAULT_SYNC_CEILING_ROWS
 from materialise.convert import merged_record
 from materialise.errors import MaterialisationUsageError, OverCeilingError
@@ -23,6 +16,13 @@ from materialise.facets import FacetBinding, UnitRequest
 from materialise.frame_build import Frame
 from materialise.generation import _generate_group
 from materialise.graph import Facet
+from materialise.pipeline import (
+    ConcatenatedFrameChunks,
+    MaterialisationRequest,
+    materialise_group,
+    materialise_preview,
+    materialise_spec,
+)
 from materialise.rate_tables import RateTableCache
 from materialise.recipe_bodies import RECIPE_BODIES
 from materialise.recipes import (

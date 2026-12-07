@@ -9,9 +9,9 @@ from collections.abc import Callable, Mapping, Sequence
 from typing import TYPE_CHECKING, cast
 
 from code_index.query import IndexFamily
-from dfo_data_tools.datacommons.sdmx import SdmxClient as MaterialiseSdmxClient
-from materialise import GraphReader
+from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from materialise.facets import FacetSelection
+from materialise.graph import GraphReader
 from materialise.rate_tables import RateTableCache
 from search.engine.bind import SlotBindingDraft
 from search.engine.clients.graph import EngineGraphClient

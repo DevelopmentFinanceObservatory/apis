@@ -14,7 +14,7 @@ from unittest.mock import patch
 
 import pytest
 
-from entity_resolution import Admission
+from entity_resolution.admission import Admission
 from search.engine.clients.llm import FixedAgreement
 from search.engine.concurrency import scoped_concurrency
 from search.engine.entry import raw_text

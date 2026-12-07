@@ -4,7 +4,7 @@ from dataclasses import dataclass
 
 import pytest
 
-import dfo_data_tools.datacommons.graph as dc_graph
+import dfo_data_tools.datacommons.graph.client
 import search.engine.clients.graph_client as graph_client_module
 from dfo_data_tools.platform.generation.stamp import UNKNOWN_KEY
 from search.engine.clients.graph_client import LiveGraphClient
@@ -40,7 +40,7 @@ def test_node_labels_batch_prefers_code_index_label_over_raw_graph_name(monkeypa
             }
         }
 
-    monkeypatch.setattr(dc_graph.GraphClient, "post", fake_post)
+    monkeypatch.setattr(dfo_data_tools.datacommons.graph.client.GraphClient, "post", fake_post)
     monkeypatch.setattr(
         graph_client_module,
         "get_index",
@@ -63,7 +63,7 @@ def test_node_labels_batch_leaves_non_code_dcid_label_unchanged(monkeypatch) -> 
             }
         }
 
-    monkeypatch.setattr(dc_graph.GraphClient, "post", fake_post)
+    monkeypatch.setattr(dfo_data_tools.datacommons.graph.client.GraphClient, "post", fake_post)
     monkeypatch.setattr(
         graph_client_module,
         "get_index",
@@ -90,7 +90,7 @@ def test_node_label_and_node_labels_batch_agree_when_label_populates_cache(monke
             }
         }
 
-    monkeypatch.setattr(dc_graph.GraphClient, "post", fake_post)
+    monkeypatch.setattr(dfo_data_tools.datacommons.graph.client.GraphClient, "post", fake_post)
     monkeypatch.setattr(
         graph_client_module,
         "get_index",
@@ -122,7 +122,7 @@ def test_node_label_and_node_labels_batch_agree_when_batch_populates_cache(monke
             }
         }
 
-    monkeypatch.setattr(dc_graph.GraphClient, "post", fake_post)
+    monkeypatch.setattr(dfo_data_tools.datacommons.graph.client.GraphClient, "post", fake_post)
     monkeypatch.setattr(
         graph_client_module,
         "get_index",
@@ -146,7 +146,7 @@ def test_node_labels_batch_index_override_applies_to_cached_labels_too(monkeypat
     def fake_post(self, path, payload, *, deadline=None):
         raise AssertionError("no POST expected: dcid is already cached")
 
-    monkeypatch.setattr(dc_graph.GraphClient, "post", fake_post)
+    monkeypatch.setattr(dfo_data_tools.datacommons.graph.client.GraphClient, "post", fake_post)
     monkeypatch.setattr(
         graph_client_module,
         "get_index",
@@ -185,7 +185,9 @@ def _confirm(client: LiveGraphClient) -> dict[str, str]:
 
 
 def test_a_posted_place_the_read_drops_once_is_confirmed(monkeypatch) -> None:
-    monkeypatch.setattr(dc_graph.GraphClient, "post", _nigeria_answers({}, _NIGERIA))
+    monkeypatch.setattr(
+        dfo_data_tools.datacommons.graph.client.GraphClient, "post", _nigeria_answers({}, _NIGERIA)
+    )
     monkeypatch.setattr(graph_client_module, "get_index", lambda: _FakeCodeIndex({}))
 
     assert _confirm(LiveGraphClient(base="http://fake")) == {"country/NGA": "Nigeria"}
@@ -194,7 +196,9 @@ def test_a_posted_place_the_read_drops_once_is_confirmed(monkeypatch) -> None:
 def test_a_posted_place_the_read_drops_twice_is_a_retryable_infra_error(monkeypatch) -> None:
     """A read that leaves a posted place out, and leaves it out of the retry too, failed, so
     `confirm_dcids_present` raises `GraphInfraError` (a retryable 503)."""
-    monkeypatch.setattr(dc_graph.GraphClient, "post", _nigeria_answers({}))
+    monkeypatch.setattr(
+        dfo_data_tools.datacommons.graph.client.GraphClient, "post", _nigeria_answers({})
+    )
     monkeypatch.setattr(graph_client_module, "get_index", lambda: _FakeCodeIndex({}))
 
     with pytest.raises(GraphInfraError):
@@ -202,7 +206,11 @@ def test_a_posted_place_the_read_drops_twice_is_a_retryable_infra_error(monkeypa
 
 
 def test_a_posted_place_the_graph_answers_empty_is_an_invalid_role_ref(monkeypatch) -> None:
-    monkeypatch.setattr(dc_graph.GraphClient, "post", _nigeria_answers({"country/NGA": {}}))
+    monkeypatch.setattr(
+        dfo_data_tools.datacommons.graph.client.GraphClient,
+        "post",
+        _nigeria_answers({"country/NGA": {}}),
+    )
     monkeypatch.setattr(graph_client_module, "get_index", lambda: _FakeCodeIndex({}))
 
     with pytest.raises(EngineInputError) as raised:

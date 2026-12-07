@@ -13,10 +13,10 @@ import pytest
 
 from code_index.shared import get_index
 from datasets_api.adapter import pinned_provenance_scope, provenance_pin
-from dfo_data_tools.datacommons.sdmx import SdmxClient
-from materialise import FacetBinding, MaterialisationRequest, probe_collection_facets
-from materialise.facets import joint_dispatch_facet_ids
+from dfo_data_tools.datacommons.sdmx.client import SdmxClient
+from materialise.facets import FacetBinding, joint_dispatch_facet_ids, probe_collection_facets
 from materialise.generation import _select_member_facets
+from materialise.pipeline import MaterialisationRequest
 from materialise.window import RequestedWindow
 from origin_catalogue.graph import build_graph_client
 from origin_catalogue.origins import BASE, DFO

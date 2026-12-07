@@ -15,11 +15,12 @@ import pytest
 import datasets_api.doors.definition as definition_module
 import datasets_api.doors.mint as mint_module
 from datasets_api.config import DatasetsBuildSettings
-from dfo_data_tools.datacommons.sdmx import SdmxCapExceededError, SdmxClient
-from materialise import MaterialisationRequest, materialise_spec
+from dfo_data_tools.datacommons.sdmx.client import SdmxClient
+from dfo_data_tools.datacommons.sdmx.errors import SdmxCapExceededError
 from materialise.errors import OverCeilingError
 from materialise.facets import FacetBinding
 from materialise.graph import Facet
+from materialise.pipeline import MaterialisationRequest, materialise_spec
 from materialise.window import RequestedWindow
 from series_coverage.index import CoverageIndex
 from series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames

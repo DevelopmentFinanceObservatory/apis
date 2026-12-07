@@ -129,8 +129,8 @@ from datasets_api.timings import collecting, door_call
 from datasets_api.versions import HeadFence, HeadFenceLost
 from dfo_data_tools.platform.wire.codes import bound_registry_endpoint
 from dfo_data_tools.platform.wire.problem import log_problem
-from materialise import MaterialisationCancelled, RowProgress
 from materialise.errors import UpstreamVersionChangedError
+from materialise.progress import MaterialisationCancelled, RowProgress
 from materialise.trace import UNKNOWN_FAMILY, trace_family
 from series_coverage.shared import CoverageSnapshot
 

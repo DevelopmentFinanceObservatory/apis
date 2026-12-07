@@ -6,14 +6,14 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 from code_index.query import CodeIndex, fold_text
-from entity_resolution import CodeHit, Entity
+from entity_resolution.types import CodeHit, Entity
 
 
 @dataclass(frozen=True, slots=True)
 class CodeIndexCodes:
-    """The `code` kind's lookup (`entity_resolution.CodeLookup`) over the code index.
+    """The `code` kind's lookup (`entity_resolution.types.CodeLookup`) over the code index.
 
-    A code matches when its label or a synonym equals the text under `code_index.fold_text`.
+    A code matches when its label or a synonym equals the text under `code_index.query.fold_text`.
     the hit includes the first of its texts that does, the label before any synonym. A code's
     system is named by its graph id, the declaration's `enum_dcid`, which is also the hit's
     one graph type. A code whose system declares no graph id cannot be named by one, so it is

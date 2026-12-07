@@ -16,11 +16,13 @@ from typing import Any, cast
 
 import pytest
 
-from dfo_data_tools.datacommons.graph import (
+from dfo_data_tools.datacommons.graph.client import (
     UNRESOLVED_NODE,
     GraphClient,
-    GraphReadError,
     SubjectPage,
+)
+from dfo_data_tools.datacommons.graph.errors import (
+    GraphReadError,
 )
 from dfo_data_tools.platform.publication.jobs import LEASE_FILE, Ingestion, acquire_lease
 from materialise.provenance_doc import read_source_citations

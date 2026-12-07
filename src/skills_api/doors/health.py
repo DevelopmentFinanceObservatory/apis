@@ -4,8 +4,9 @@ from __future__ import annotations
 
 from fastapi import APIRouter
 
-from dfo_data_tools.platform import HealthResponse, ProblemSpec, health_response
 from dfo_data_tools.platform.web.doors import DoorContribution
+from dfo_data_tools.platform.wire.health import HealthResponse, health_response
+from dfo_data_tools.platform.wire.problem import ProblemSpec
 from skills_api.version import SKILLS_CAPABILITY_VERSION
 
 

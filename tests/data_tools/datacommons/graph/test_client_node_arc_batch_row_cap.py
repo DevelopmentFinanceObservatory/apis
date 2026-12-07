@@ -8,7 +8,8 @@ import math
 import pytest
 
 import dfo_data_tools.datacommons.graph.client as graph_module
-from dfo_data_tools.datacommons.graph import GraphClient, GraphReadError
+from dfo_data_tools.datacommons.graph.client import GraphClient
+from dfo_data_tools.datacommons.graph.errors import GraphReadError
 from dfo_data_tools.platform.generation.stamp import UNKNOWN_KEY
 
 _CAP_ROWS = 500

@@ -14,7 +14,8 @@ import json
 import pytest
 
 from assembler.errors import DraftNotFound, WriteRefused
-from assembler.pipeline import get_component, write_component
+from assembler.pipeline.describe_component import get_component
+from assembler.pipeline.write import write_component
 from tests.assembler._pipeline_support import _malaria_intent, _stat_card_intent
 
 _TOKEN_PREFIXES = ("cmw_", "cpw_")

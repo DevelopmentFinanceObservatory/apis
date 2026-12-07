@@ -22,7 +22,7 @@ from skills_api.deps import (
 from skills_api.models import SkillBody, skill_body, split_skill_warnings
 from skills_api.openapi_examples import SkillIdPath
 from skills_api.routing import SKILL_ID_MAX_LENGTH
-from skills_index import SkillsIndex
+from skills_index.types import SkillsIndex
 
 
 def _build_response(index: SkillsIndex, skill_id: str) -> SkillBody:

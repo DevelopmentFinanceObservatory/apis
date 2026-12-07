@@ -156,7 +156,7 @@ from datasets_api.shape import StatVarShape
 from datasets_api.store_errors import DatasetsStoreUnavailable
 from datasets_api.timings import PhaseTimings, door_call, phase, run_with_timings
 from datasets_api.version import DATASETS_CAPABILITY_VERSION
-from dfo_data_tools.datacommons.sdmx import (
+from dfo_data_tools.datacommons.sdmx.errors import (
     SdmxCapExceededError,
     SdmxContainmentFilterError,
     SdmxHttpError,
@@ -168,15 +168,12 @@ from dfo_data_tools.datacommons.sdmx import (
     SdmxTransportError,
     SdmxUnsupportedFilterError,
 )
-from dfo_data_tools.indexes.statvar_members import MemberReadDeadline, shared_enumerator
-from dfo_data_tools.platform import ProblemIssue, ProblemSpec
+from dfo_data_tools.indexes.statvar_members.cache import shared_enumerator
+from dfo_data_tools.indexes.statvar_members.enumerate import MemberReadDeadline
 from dfo_data_tools.platform.runtime.request_deadline import request_deadline
 from dfo_data_tools.platform.telemetry.trace import get_trace_id
 from dfo_data_tools.platform.web.doors import DoorContribution, path_registry_endpoints
-from dfo_data_tools.platform.wire.problem import Refusal
-from materialise import (
-    MaterialisationRequest,
-)
+from dfo_data_tools.platform.wire.problem import ProblemIssue, ProblemSpec, Refusal
 from materialise.errors import (
     CollectionProbeCeilingExceededError,
     DatasetDisagreementError,
@@ -193,6 +190,9 @@ from materialise.errors import (
 )
 from materialise.formats import ExcelIllegalCharacterError, ExcelLimitError, ParquetSizeBoundError
 from materialise.graph import GraphDeadlineExceededError, GraphReadError
+from materialise.pipeline import (
+    MaterialisationRequest,
+)
 from materialise.rate_tables import RateTableInvalidError
 from materialise.recipes import NonCurrencyUnitError, RateCoverageGapError, RecipeNotDeclaredError
 from materialise.reshape import (

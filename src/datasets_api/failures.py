@@ -23,7 +23,7 @@ from artifact_store import (
     ArtifactSigningError,
     ArtifactWriteError,
 )
-from dfo_data_tools.datacommons.sdmx import (
+from dfo_data_tools.datacommons.sdmx.errors import (
     SdmxCapExceededError,
     SdmxContainmentFilterError,
     SdmxHttpError,
@@ -35,9 +35,9 @@ from dfo_data_tools.datacommons.sdmx import (
     SdmxTransportError,
     SdmxUnsupportedFilterError,
 )
-from dfo_data_tools.indexes.statvar_members import MemberReadDeadline
-from dfo_data_tools.platform import ProblemSpec
+from dfo_data_tools.indexes.statvar_members.enumerate import MemberReadDeadline
 from dfo_data_tools.platform.wire.codes import registered_status
+from dfo_data_tools.platform.wire.problem import ProblemSpec
 from materialise.errors import MixedGrainError, UpstreamResponseError, VariableBreadthUnreadError
 from materialise.graph import GraphDeadlineExceededError, GraphReadError
 

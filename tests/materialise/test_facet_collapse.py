@@ -9,7 +9,7 @@ import unicodedata
 import pytest
 from dfo_frame_grammar import FrameError
 
-from dfo_data_tools.datacommons.sdmx import SdmxObservation
+from dfo_data_tools.datacommons.sdmx.results import SdmxObservation
 from materialise import columnar
 from materialise.facet_collapse import _facet_id_sort_key, collapse_duplicate_identity_facets_table
 from materialise.frame_build import build_frame_from_table

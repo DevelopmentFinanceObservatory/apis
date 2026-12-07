@@ -33,7 +33,7 @@ from search.models import (
     Warning,
 )
 from search.render.envelope import compose_envelope_sentence
-from skills_index import SkillsIndex
+from skills_index.types import SkillsIndex
 
 
 def now_ms() -> int:

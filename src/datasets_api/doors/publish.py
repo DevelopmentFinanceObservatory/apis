@@ -287,13 +287,12 @@ from datasets_api.versions import (
     VersionRecordWriter,
 )
 from description.steps import Step
-from dfo_data_tools.platform import ProblemSpec
 from dfo_data_tools.platform.runtime.config import PublicSiteSettings
 from dfo_data_tools.platform.telemetry.trace import get_trace_id
 from dfo_data_tools.platform.web.doors import DoorContribution, route_registry_endpoints
-from dfo_data_tools.platform.wire.problem import Refusal
+from dfo_data_tools.platform.wire.problem import ProblemSpec, Refusal
 from dfo_data_tools.platform.wire.validation import BodyParams, validation_problem
-from materialise import EnrichmentLookup
+from materialise.enrichment import EnrichmentLookup
 from materialise.errors import OverCeilingError
 from materialise.formats import FRAME1_MEDIA_TYPE
 from materialise.frame_build import build_frame

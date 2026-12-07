@@ -9,8 +9,7 @@ from pathlib import Path
 import pytest
 from dfo_frame_grammar import Frame, FrameError, canonical_frame_bytes
 
-from dfo_data_tools.datacommons.sdmx import SdmxDataResult, SdmxObservation
-from dfo_data_tools.datacommons.sdmx.results import parse_data_csv
+from dfo_data_tools.datacommons.sdmx.results import SdmxDataResult, SdmxObservation, parse_data_csv
 from materialise import columnar
 from materialise.content_version import mint_version
 from materialise.errors import MaterialisationUsageError, UpstreamResponseError

@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import gc
 
-from code_index import CodeIndex, IndexStamp, StatVarRow
+from code_index.query import CodeIndex
+from code_index.types import IndexStamp, StatVarRow
 from search.engine.retrieval.bound_values import _index_five_tuples, _index_five_tuples_cache
 
 _STAMP = IndexStamp(

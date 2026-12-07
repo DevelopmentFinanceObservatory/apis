@@ -6,8 +6,8 @@ from functools import partial
 
 import pytest
 
-from code_index import CodeIndex, IndexStamp
-from code_index.types import PartyRow, RoleAxis, StatVarRow
+from code_index.query import CodeIndex
+from code_index.types import IndexStamp, PartyRow, RoleAxis, StatVarRow
 from materialise.graph import GraphReadError
 from materialise.series_conversion import SeriesConversion
 from origin_catalogue.origins import BASE

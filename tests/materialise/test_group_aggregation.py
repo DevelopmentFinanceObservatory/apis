@@ -12,13 +12,14 @@ import pytest
 from code_index.shared import get_index
 from datasets_api.adapter import to_materialisation_request
 from datasets_api.shape import StatVarShape
-from materialise import RowProgress, materialise_group, materialise_spec
 from materialise.ceiling import DEFAULT_SYNC_CEILING_ROWS
 from materialise.content_version import mint_version
 from materialise.errors import MaterialisationUsageError
 from materialise.facets import FacetBinding
 from materialise.generation import _generate_group
 from materialise.graph import Facet
+from materialise.pipeline import materialise_group, materialise_spec
+from materialise.progress import RowProgress
 from materialise.stated_unit import stated_unit_of
 from tests.materialise._group_support import (
     _BARE_A,

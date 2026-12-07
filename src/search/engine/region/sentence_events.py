@@ -12,9 +12,9 @@ from __future__ import annotations
 
 import asyncio
 
-from code_index import LevelOption
 from code_index.members import datasets_carry
 from code_index.shared import get_index
+from code_index.types import LevelOption
 from search.engine.clients.graph import EngineGraphClient
 from search.engine.events import ResponseEvent, SentenceEvent, ShapeEvent
 from search.engine.retrieval.bound_values import (

@@ -8,8 +8,9 @@ from typing import Any
 
 import pytest
 
-from code_index import StatVarRow
-from dfo_data_tools.datacommons.graph import UNRESOLVED_NODE, ArcTarget, GraphReadError
+from code_index.types import StatVarRow
+from dfo_data_tools.datacommons.graph.client import UNRESOLVED_NODE, ArcTarget
+from dfo_data_tools.datacommons.graph.errors import GraphReadError
 from graph_api import schema_check, schema_document
 from graph_api.reader import NodeArcsByDcid
 from graph_api.schema_check import CheckedRows, SchemaLookup, check_rows, plan_reads

@@ -227,15 +227,10 @@ from datasets_api.versions import (
     rendering_stamp,
 )
 from datasets_api.warnings import REPORTER_CODES
-from dfo_data_tools.datacommons.sdmx import SdmxClient
+from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.indexes.binding.release import bound_release_or_none, current_release
-from dfo_data_tools.indexes.statvar_members import MemberEnumerator
+from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
 from dfo_data_tools.platform.wire.problem import Refusal
-from materialise import (
-    EnrichmentLookup,
-    MaterialisationRequest,
-    RowProgress,
-)
 from materialise.bundle import ReproducingCall
 from materialise.codes import MaterialisationWarning
 from materialise.continued_series import continued_series_of_trace
@@ -247,6 +242,9 @@ from materialise.dependencies import (
     serves_several_latest_periods,
     unstamped_donor_membership,
 )
+from materialise.enrichment import (
+    EnrichmentLookup,
+)
 from materialise.errors import (
     DefaultFacetUndefinedError,
     FacetNotAvailableError,
@@ -257,8 +255,14 @@ from materialise.formats import (
     frame_entity_columns,
 )
 from materialise.graph import GraphReader
-from materialise.pipeline import definition_family
+from materialise.pipeline import (
+    MaterialisationRequest,
+    definition_family,
+)
 from materialise.profile import MeasuredProfile, OutputProfile
+from materialise.progress import (
+    RowProgress,
+)
 from materialise.projection import totals_axes
 from materialise.rate_tables import RateTableCache
 from materialise.statistics import SeriesFigures

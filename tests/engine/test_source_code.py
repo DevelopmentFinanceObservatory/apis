@@ -23,7 +23,7 @@ from code_index.shared import get_index
 from code_index.types import IndexStamp, NationalCurrency, SourceCodeRow, StatVarRow
 from datasets_api.adapter import resolve_definition_members
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
-from dfo_data_tools.indexes.statvar_members import MemberEnumerator
+from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
 from origin_catalogue.catalogue import ProvenanceRow, SourceRef
 from origin_catalogue.families import FamilyKey
 from origin_catalogue.graph import admit_facets

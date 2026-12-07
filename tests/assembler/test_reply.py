@@ -9,8 +9,10 @@ import pytest
 
 from assembler.bind import bind_all
 from assembler.limits import LABEL_MAX
-from assembler.mint import default_window, mint_component, stamp_envelope
-from assembler.pipeline import get_component, write_component
+from assembler.mint.builders import default_window
+from assembler.mint.dispatch import mint_component, stamp_envelope
+from assembler.pipeline.describe_component import get_component
+from assembler.pipeline.write import write_component
 from assembler.ports import FrameRef
 from assembler.reply import (
     WriteReply,

@@ -9,7 +9,7 @@ import weakref
 
 import pytest
 
-from code_index import CodeIndex
+from code_index.query import CodeIndex
 from code_index.shared import get_index, get_measure_index, per_index, per_index_read
 from dfo_data_tools.indexes.binding.release import ReleaseNotBound, bound_release, current_release
 from graph_release.service import Release

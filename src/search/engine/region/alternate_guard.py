@@ -82,8 +82,8 @@ from search.engine.shape import ShapeDraft, is_role_bearing, role_class
 from search.engine.unit.lexicon import AMBIGUOUS_CURRENCY_NAMES, CURRENCY_ALIASES
 
 if TYPE_CHECKING:
-    from code_index import CodeIndex
     from code_index.members import FamilyQuery
+    from code_index.query import CodeIndex
     from code_index.types import MeasureIndex, StatVarRow
     from search.engine.bind import SlotBindingDraft
     from search.engine.retrieval.member_facts import MemberFacts

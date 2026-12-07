@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import asyncio
 
-from code_index import CodeIndex
+from code_index.query import CodeIndex
 from code_index.shared import get_index
 from search.engine.bind import SlotBindingDraft
 from search.engine.region.grounding import _ground_answer

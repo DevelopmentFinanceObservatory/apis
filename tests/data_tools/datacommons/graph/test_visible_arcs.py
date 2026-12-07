@@ -13,13 +13,15 @@ from pathlib import Path
 import pyarrow as pa
 import pytest
 
-from dfo_data_tools.datacommons.graph import (
-    MIXER_BLOCKED_PREDICATES,
+from dfo_data_tools.datacommons.graph.client import (
     GraphClient,
     parse_arcs,
+)
+from dfo_data_tools.datacommons.graph.visible_arcs import (
+    MIXER_BLOCKED_PREDICATES,
+    mixer_target,
     visible_mask,
 )
-from dfo_data_tools.datacommons.graph.visible_arcs import mixer_target
 
 _FIXTURE = Path(__file__).parents[3] / "fixtures/dc_graph/visible_arcs/ids_variables.json"
 

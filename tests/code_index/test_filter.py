@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from code_index import Bound, BoundSet, CodeIndex, Open
+from code_index.query import CodeIndex
+from code_index.types import Bound, BoundSet, Open
 
 _EDU_ODA_BASE = {
     "crsPurpose": Bound("CRSPurposeCode11110"),

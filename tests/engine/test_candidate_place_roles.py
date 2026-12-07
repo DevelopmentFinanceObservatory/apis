@@ -33,9 +33,9 @@ from fastapi.testclient import TestClient
 
 from code_index.shared import get_index
 from code_index.types import PartyRow
-from dfo_data_tools.platform.generation import UNKNOWN_GENERATION
+from dfo_data_tools.platform.generation.provider import UNKNOWN_GENERATION
 from dfo_data_tools.platform.telemetry.trace import reset_trace_id, set_trace_id
-from entity_resolution import Entity, Resolved
+from entity_resolution.types import Entity, Resolved
 from materialise import place_scope
 from materialise.graph import Facet as MaterialiseFacet
 from materialise.graph import SubjectPage

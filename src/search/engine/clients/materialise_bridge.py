@@ -1,6 +1,6 @@
 """Adapters between Search clients and the shared ``materialise`` core.
 
-Search's ``LiveGraphClient`` also implements ``materialise.GraphReader`` and
+Search's ``LiveGraphClient`` also implements ``materialise.graph.GraphReader`` and
 serves both paths. Materialise uses a separate SDMX client, which caches its
 observation reads, and both SDMX clients share one GET semaphore.
 
@@ -19,12 +19,15 @@ from concurrent.futures import ThreadPoolExecutor
 import httpx
 
 import search.engine.config as config  # module-attribute access for runtime-resolved values
-from dfo_data_tools.datacommons.graph import (
+from dfo_data_tools.datacommons.graph.client import (
     Facet,
+)
+from dfo_data_tools.datacommons.graph.errors import (
     GraphDeadlineExceededError,
     GraphReadError,
 )
-from dfo_data_tools.platform.generation import UNKNOWN_GENERATION, GenerationProvider
+from dfo_data_tools.platform.generation.protocol import GenerationProvider
+from dfo_data_tools.platform.generation.provider import UNKNOWN_GENERATION
 from dfo_data_tools.platform.runtime.executor import submit_with_context
 from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
 from materialise.graph import GraphReader

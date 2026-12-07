@@ -106,12 +106,12 @@ from description.blocks import Words, input_evidence
 from description.compose import describe_version, version_title
 from description.facts import DescriptionRecord, DimensionValue
 from description.vocabulary import SourceDocumentFacts, Vocabulary, build_vocabulary
-from dfo_data_tools.datacommons.graph import GraphCapExceededError, GraphReadError
+from dfo_data_tools.datacommons.graph.errors import GraphCapExceededError, GraphReadError
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue, current_words_build
 from dfo_data_tools.platform.web.doors import DoorContribution, route_registry_endpoints
 from dfo_data_tools.platform.web.static_response import dynamic_public_json
 from dfo_data_tools.platform.wire.problem import Refusal
-from materialise import EnrichmentLookup
+from materialise.enrichment import EnrichmentLookup
 from materialise.graph import GraphReader
 from materialise.provenance_doc import read_source_citations
 from spec_registry import IdentityQuarantined

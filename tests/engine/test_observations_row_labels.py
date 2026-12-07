@@ -3,8 +3,8 @@ paths."""
 
 from __future__ import annotations
 
-import dfo_data_tools.indexes.statvar_members as statvar_members
-from dfo_data_tools.datacommons.sdmx import SdmxObservation
+import dfo_data_tools.indexes.statvar_members.enumerate
+from dfo_data_tools.datacommons.sdmx.results import SdmxObservation
 from origin_catalogue.catalogue import ProvenanceRow, SourceRef
 from origin_catalogue.graph import admit_facets
 from origin_catalogue.origins import BASE
@@ -38,7 +38,9 @@ def test_group_shaped_preview_labels_only_from_member_facts_never_enumerate_memb
     def _unreachable(*args: object, **kwargs: object) -> None:
         raise AssertionError("enumerate_members must not be called on the standard preview path")
 
-    monkeypatch.setattr(statvar_members, "enumerate_members", _unreachable)
+    monkeypatch.setattr(
+        dfo_data_tools.indexes.statvar_members.enumerate, "enumerate_members", _unreachable
+    )
 
     materialise_graph, materialise_sdmx = materialise_double_from_obs(
         {

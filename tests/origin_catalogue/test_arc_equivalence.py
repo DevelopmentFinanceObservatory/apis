@@ -18,8 +18,8 @@ from pathlib import Path
 
 import httpx
 
-from dfo_data_tools.datacommons.graph import GraphClient
-from dfo_data_tools.platform.generation import FakeGeneration
+from dfo_data_tools.datacommons.graph.client import GraphClient
+from dfo_data_tools.platform.generation.fake import FakeGeneration
 from origin_catalogue.arc_tables import ArcTables
 from origin_catalogue.artifact import decode_arc_tables, encode_build
 from origin_catalogue.catalogue import CatalogueSnapshot

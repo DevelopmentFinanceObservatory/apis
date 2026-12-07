@@ -24,13 +24,13 @@ from dfo_frame_grammar import Frame, canonical_frame_bytes
 from assembler.errors import RevisionNotFound
 from assembler.fakes import FakeRevisionStore
 from assembler.frame_view import compute_structural_view
-from assembler.pipeline import write_component
 from assembler.pipeline.export_component import (
     ComponentExportMismatch,
     ComponentHoldsNoData,
     ComponentPredatesRowIdentities,
     export_component_data,
 )
+from assembler.pipeline.write import write_component
 from assembler.ports import FrameRef, ResolvedFrame
 from assembler.testing import FIXTURE_RETRIEVED_ON, build_resolved_frame
 from code_index.composites import DECLARED_COMPOSITES

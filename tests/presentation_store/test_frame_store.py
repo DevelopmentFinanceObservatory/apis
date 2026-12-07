@@ -38,7 +38,7 @@ from assembler.bind import series_label
 from assembler.fakes import FakeReleaseRegistry, FakeRevisionStore
 from assembler.limits import LABEL_MAX
 from assembler.mint.provenance import _partial_period
-from assembler.pipeline import write_component
+from assembler.pipeline.write import write_component
 from assembler.ports import (
     Continuation,
     FrameRef,
@@ -103,7 +103,8 @@ from description.vocabulary import SourceDocumentFacts
 from dfo_data_tools.datacommons.graph.read_tally import note_unread
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
 from dfo_data_tools.indexes.binding.release import bound_release, current_release
-from dfo_data_tools.platform.generation import FakeGeneration, GenerationStamp
+from dfo_data_tools.platform.generation.fake import FakeGeneration
+from dfo_data_tools.platform.generation.stamp import GenerationStamp
 from dfo_data_tools.platform.telemetry.timings import PhaseTimings, collecting
 from dfo_data_tools.platform.wire.caller import Caller
 from materialise import provenance_doc

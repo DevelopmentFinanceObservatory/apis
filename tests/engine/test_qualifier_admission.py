@@ -21,7 +21,9 @@ import pytest
 from code_index.query import CodeIndex
 from code_index.shared import get_index, get_measure_index
 from code_index.types import CodeRow, CodeSystemDeclaration, IndexStamp, MeasureValueRow
-from entity_resolution import Admission, Entity, EntityResolver, Resolved
+from entity_resolution.admission import Admission
+from entity_resolution.resolver import EntityResolver
+from entity_resolution.types import Entity, Resolved
 from search.engine.bind import (
     CandidateMenu,
     SlotBindingDraft,

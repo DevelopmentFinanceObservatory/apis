@@ -9,11 +9,15 @@ from unittest.mock import patch
 
 import pytest
 
-from entity_resolution import (
+from entity_resolution.admission import (
     Admission,
+)
+from entity_resolution.resolver import (
+    EntityResolver,
+)
+from entity_resolution.types import (
     Ambiguous,
     Entity,
-    EntityResolver,
     Group,
     NotFound,
     NotHeld,

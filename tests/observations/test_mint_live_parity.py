@@ -39,7 +39,8 @@ from artifact_store import LiveArtifactInventory
 from dataset_store.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
 from datasets_api.doors.observations import observations_body
 from datasets_api.version_store import LiveVersionRecordWriter
-from dfo_data_tools.datacommons.sdmx import SdmxClient, SdmxObservation
+from dfo_data_tools.datacommons.sdmx.client import SdmxClient
+from dfo_data_tools.datacommons.sdmx.results import SdmxObservation
 from materialise.graph import Facet
 from materialise.rate_tables import RateTableCache
 from origin_catalogue.arc_tables import WireArcs

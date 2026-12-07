@@ -24,7 +24,7 @@ from pydantic import MISSING
 
 import datasets_api.analysis as analysis
 import datasets_api.description_record as description_record
-from code_index import CodeIndex
+from code_index.query import CodeIndex
 from code_index.shared import get_index, get_measure_index
 from code_index.types import MeasureAxis, MeasureIndex, MeasurePartitionLabel, PartyRow
 from dataset_store.snapshot import FrameLineage, ManifestFacts

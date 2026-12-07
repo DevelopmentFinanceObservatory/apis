@@ -25,8 +25,8 @@ from pydantic import (
 )
 
 from dfo_data_tools.platform.wire.response_model import ResponseModel
-from entity_resolution import DEFAULT_KINDS, EntityKind, MatchedAs, Reading
 from entity_resolution.membership import Projection
+from entity_resolution.types import DEFAULT_KINDS, EntityKind, MatchedAs, Reading
 from graph_api.kinds import Kind
 from graph_api.refs import NodeRef
 

@@ -8,13 +8,15 @@ from collections import Counter
 import httpx
 import pytest
 
-from dfo_data_tools.datacommons.graph import (
+from dfo_data_tools.datacommons.graph.client import (
     Facet,
-    GraphCapExceededError,
     GraphClient,
+)
+from dfo_data_tools.datacommons.graph.errors import (
+    GraphCapExceededError,
     GraphReadError,
 )
-from dfo_data_tools.platform.generation import FakeGeneration
+from dfo_data_tools.platform.generation.fake import FakeGeneration
 
 _BASE_URL = "https://graph.example.org/core/api"
 _OBSERVATION_PATH = "/core/api/v2/observation"

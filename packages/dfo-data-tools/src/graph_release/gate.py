@@ -29,17 +29,21 @@ import pyarrow as pa
 import pyarrow.compute as pc
 
 from code_index.donor_classes import provenance_exclusions
-from dfo_data_tools.datacommons.graph import parse_arcs
+from dfo_data_tools.datacommons.graph.client import parse_arcs
 from dfo_data_tools.datacommons.graph.errors import GraphCapExceededError, GraphReadError
 from dfo_data_tools.datacommons.graph.visible_arcs import mixer_target, visible_mask
 from dfo_data_tools.datacommons.sdmx.errors import SdmxClientError, SdmxQueryError
 from dfo_data_tools.datacommons.sdmx.results import SdmxDataResult
-from dfo_data_tools.indexes.statvar_members import (
+from dfo_data_tools.indexes.statvar_members.enumerate import (
     DEFAULT_SUBJECT_CEILING,
+    five_tuple_arcs_match,
+)
+from dfo_data_tools.indexes.statvar_members.reverse import (
+    five_tuple_reverse_filters,
+)
+from dfo_data_tools.indexes.statvar_members.types import (
     FiveTuple,
     SubjectPage,
-    five_tuple_arcs_match,
-    five_tuple_reverse_filters,
 )
 from dfo_data_tools.platform.vocabulary.roles import RoleAxis
 from entity_resolution.shared import PackRefused, check_pack

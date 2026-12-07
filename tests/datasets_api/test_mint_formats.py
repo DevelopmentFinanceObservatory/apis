@@ -14,7 +14,7 @@ import openpyxl
 import pyarrow.parquet as pq
 
 import datasets_api.render as render_module
-from dfo_data_tools.datacommons.sdmx import SdmxClient
+from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from materialise.formats import EXCEL_MAX_CELL_CHARS, write_parquet
 from materialise.graph import Facet
 from series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from code_index import dedupe_first_seen
+from code_index.query import dedupe_first_seen
 
 
 def test_flattens_preserving_first_seen_order():

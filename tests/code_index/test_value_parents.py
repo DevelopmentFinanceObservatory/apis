@@ -7,7 +7,8 @@ import json
 
 import pytest
 
-from code_index import CyclicParent, DuplicateDcid, parse_index
+from code_index.loader import parse_index
+from code_index.query import CyclicParent, DuplicateDcid
 from tests.code_index.conftest import FIXTURE_PATH
 from tests.code_index.support import INDEX_FIXTURE, load_index
 

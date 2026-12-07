@@ -13,7 +13,8 @@ from typing import cast
 import pytest
 
 from code_index.types import BroadReading
-from entity_resolution import Admission, EntityResolver
+from entity_resolution.admission import Admission
+from entity_resolution.resolver import EntityResolver
 from search.engine.bind import (
     ShapeRating,
     SlotBindingDraft,

@@ -12,9 +12,9 @@ from concurrent.futures import ThreadPoolExecutor
 import pytest
 from fastapi.testclient import TestClient
 
-from dfo_data_tools.platform.generation import UNKNOWN_GENERATION
+from dfo_data_tools.platform.generation.provider import UNKNOWN_GENERATION
 from dfo_data_tools.platform.web.app import SERVER_TIMING_HEADER
-from entity_resolution import Resolution
+from entity_resolution.types import Resolution
 from graph_api.deps import GRAPH_DEPS_SLOT, GraphDeps, new_check_executor
 from graph_api.doors.schema import new_schema_cache
 from graph_api.doors.sources import new_provenance_doc_cache
