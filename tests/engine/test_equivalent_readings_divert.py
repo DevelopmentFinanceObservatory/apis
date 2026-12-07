@@ -11,7 +11,7 @@ from collections.abc import Callable
 
 import pytest
 
-from dfo_data_tools.materialise.reads import place_scope
+import dfo_data_tools.materialise.reads.default_presence
 from search.engine.binders import Binder
 from search.engine.config import SearchSettings
 from search.engine.conjoin import assemble_region
@@ -170,12 +170,14 @@ def _placeless(
     """`svs` resolved with no place named, the first elected and the rest nominated, each
     over its own default scope, `unsettled` of them by a countries fallback this request
     alone took."""
-    read = place_scope.read_default_presence
+    read = dfo_data_tools.materialise.reads.default_presence.read_default_presence
 
     def reading(**kwargs):
         return dataclasses.replace(read(**kwargs), unsettled=unsettled)
 
-    monkeypatch.setattr(place_scope, "read_default_presence", reading)
+    monkeypatch.setattr(
+        dfo_data_tools.materialise.reads.default_presence, "read_default_presence", reading
+    )
     graph = FakeGraph(
         nodes=_NODES,
         detect={

@@ -63,6 +63,9 @@ from dfo_data_tools.indexes.source_facts.member_folds import (
     status_of,
 )
 from dfo_data_tools.materialise.rates.recipes import NonCurrencyUnitError
+from dfo_data_tools.materialise.reads.default_presence import (
+    read_default_presence,
+)
 from dfo_data_tools.materialise.reads.graph import (
     Facet,
     FacetDefaultPolicy,
@@ -74,7 +77,6 @@ from dfo_data_tools.materialise.reads.place_scope import (
     AvailabilityReader,
     DefaultPlaceScope,
     DefaultPresence,
-    read_default_presence,
     scope_of_places,
 )
 from dfo_data_tools.materialise.vocabulary.continued_series import ContinuedSeries

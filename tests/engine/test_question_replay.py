@@ -204,7 +204,7 @@ def _scenario_world(bind_catalogue, declare_regions, monkeypatch: pytest.MonkeyP
     )
     declare_regions({scenarios._AFRICA: scenarios._CHILDREN[scenarios._AFRICA]["Country"]})
     monkeypatch.setattr(scenarios.bound_values, "_ROLE_CLASS_WALK_BUDGET_S", 1e6)
-    monkeypatch.setattr(scenarios.place_scope, "EVERY_PLACE_SECONDS", 1e6)
+    monkeypatch.setattr(scenarios.default_presence, "EVERY_PLACE_SECONDS", 1e6)
 
 
 def _stated(part: Part, *, without: frozenset[str] = frozenset()) -> tuple[Departures, list[str]]:

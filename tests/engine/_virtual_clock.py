@@ -46,6 +46,7 @@ from typing import Any
 import pytest
 
 import dfo_data_tools.indexes.statvar_members.enumerate as member_enumerate
+import dfo_data_tools.materialise.reads.default_presence
 from dfo_data_tools.materialise.reads import place_scope
 
 # One request's duration in loop seconds: a power of two, so sums of ticks are exact.
@@ -191,7 +192,9 @@ class VirtualRequests:
         `executors`, a pool the module built at import. The default place scope's settle and
         node check pools are replaced in every case."""
         free = frozenset(free)
-        monkeypatch.setattr(place_scope, "_pool", self._executor_type()())
+        monkeypatch.setattr(
+            dfo_data_tools.materialise.reads.default_presence, "_pool", self._executor_type()()
+        )
         monkeypatch.setattr(place_scope, "_check_pool", self._executor_type()())
         monkeypatch.setattr(member_enumerate, "map_in_threads", self._map_in_threads)
         for owner in doubles:

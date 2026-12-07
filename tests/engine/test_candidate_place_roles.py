@@ -31,12 +31,12 @@ from unittest import mock
 import pytest
 from fastapi.testclient import TestClient
 
+import dfo_data_tools.materialise.reads.default_presence
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.model.types import PartyRow
 from dfo_data_tools.indexes.entity_resolution.types import Entity, Resolved
 from dfo_data_tools.indexes.series_coverage.schema import RoleNames
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
-from dfo_data_tools.materialise.reads import place_scope
 from dfo_data_tools.materialise.reads.graph import Facet as MaterialiseFacet
 from dfo_data_tools.materialise.reads.graph import SubjectPage
 from dfo_data_tools.platform.generation.provider import UNKNOWN_GENERATION
@@ -2705,12 +2705,14 @@ def test_placeless_subject_alternate_beside_a_role_bearing_election_takes_a_defa
 def test_only_an_offered_alternate_s_countries_fallback_keeps_the_answer_uncached(
     monkeypatch, search_settings, unsettled: str, degraded: bool
 ) -> None:
-    read = place_scope.read_default_presence
+    read = dfo_data_tools.materialise.reads.default_presence.read_default_presence
 
     def unsettled_read(**kwargs):
         return dataclasses.replace(read(**kwargs), unsettled=frozenset({unsettled}))
 
-    monkeypatch.setattr(place_scope, "read_default_presence", unsettled_read)
+    monkeypatch.setattr(
+        dfo_data_tools.materialise.reads.default_presence, "read_default_presence", unsettled_read
+    )
 
     result, _, _ = _scenario_candidates(
         monkeypatch, "placeless-role-bearing-elected-subject-alternate", search_settings
