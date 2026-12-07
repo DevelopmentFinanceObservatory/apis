@@ -95,7 +95,7 @@ def test_the_session_release_s_coverage_view_is_the_recorded_coverage_slice() ->
 def _years_by_row(index: CoverageIndex, variables: Collection[str]) -> list[tuple]:
     """`index`'s rows of `variables`, each with the years its mask counts, sorted."""
     rows = []
-    for row in index._table.to_pylist():
+    for row in index._rows.table.to_pylist():
         if row["variable"] not in variables:
             continue
         mask = sum(
