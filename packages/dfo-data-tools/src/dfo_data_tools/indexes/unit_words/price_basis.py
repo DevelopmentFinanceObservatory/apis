@@ -25,11 +25,10 @@ for debt converted with the recipient's deflator.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Final
+from typing import Final, Literal
 
 from dfo_frame_grammar import DeflationBasis
 
-from dfo_data_tools.indexes.code_index.views.labels import PricesKind
 from dfo_data_tools.indexes.unit_words.unit_class import UnitClass
 
 US_DOLLARS: Final = "US dollars"
@@ -102,3 +101,7 @@ def price_basis_option_label(prices: PricesKind) -> str:
     """The label of a unit option that switches to `prices`: "current prices" or
     "constant prices"."""
     return f"{prices} prices"
+
+
+PricesKind = Literal["current", "constant"]
+"""Current (nominal) or constant (real) prices."""
