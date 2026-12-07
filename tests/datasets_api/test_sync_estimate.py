@@ -24,7 +24,7 @@ from datasets_api.config import DatasetsBuildSettings
 from datasets_api.current import DefinitionDeps, plan_stored_render
 from datasets_api.manifest_models import Manifest
 from datasets_api.mint_models import MintOptions
-from dfo_data_tools.datacommons.sdmx.client import Among, ContainedIn
+from dfo_data_tools.datacommons.sdmx.query import Among, ContainedIn
 from dfo_data_tools.indexes.code_index.model.types import PartyRow
 from dfo_data_tools.indexes.series_coverage.index import Estimate
 from dfo_data_tools.indexes.series_coverage.schema import RoleNames

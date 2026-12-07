@@ -37,13 +37,15 @@ from dfo_data_tools.datacommons.graph.errors import (
     GraphReadError,
 )
 from dfo_data_tools.datacommons.sdmx.client import (
-    Among,
-    ContainedIn,
     SdmxClient,
 )
 from dfo_data_tools.datacommons.sdmx.errors import (
     SdmxCapExceededError,
     SdmxTransportError,
+)
+from dfo_data_tools.datacommons.sdmx.query import (
+    Among,
+    ContainedIn,
 )
 from dfo_data_tools.indexes.binding.catalogue import (
     UnReadFailure,

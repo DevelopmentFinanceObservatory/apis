@@ -69,7 +69,8 @@ from datasets_api.reference_store import LiveArtifactReferenceWriter
 from datasets_api.shutdown import ShutdownBudget
 from datasets_api.version_store import LiveHeadStore, LiveVersionLister, LiveVersionRecordWriter
 from datasets_api.versions import HeadStore, VersionLister, VersionRecordWriter
-from dfo_data_tools.datacommons.sdmx.client import DATA_HEDGE_AFTER_SECONDS, SdmxClient
+from dfo_data_tools.datacommons.sdmx.client import SdmxClient
+from dfo_data_tools.datacommons.sdmx.hedge import DATA_HEDGE_AFTER_SECONDS
 from dfo_data_tools.indexes.binding.release import current_release
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.shared import get_index

@@ -20,13 +20,15 @@ import pytest
 
 from dfo_data_tools.datacommons.graph.errors import GraphDeadlineExceededError, GraphReadError
 from dfo_data_tools.datacommons.sdmx.client import (
-    EntityFilter,
     SdmxClient,
 )
 from dfo_data_tools.datacommons.sdmx.errors import (
     SdmxCapExceededError,
     SdmxHttpError,
     SdmxTransportError,
+)
+from dfo_data_tools.datacommons.sdmx.query import (
+    EntityFilter,
 )
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue, current_catalogue
 from dfo_data_tools.materialise.reads import default_presence, place_scope

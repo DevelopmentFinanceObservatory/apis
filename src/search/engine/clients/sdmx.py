@@ -26,19 +26,8 @@ from typing import Literal, Protocol, runtime_checkable
 import httpx
 
 import search.engine.config as config  # module-attribute access for runtime-resolved values
-
-# Reuse dc_sdmx query builders and packing helpers so URL estimates match the wire.
-# Read the budget from the wrapped client to honour per-instance settings.
 from dfo_data_tools.datacommons.sdmx.client import (
-    Among,
-    ContainedIn,
-    EntityFilter,
     SdmxClient,
-    _entity_params,
-    _or_list,
-    _pack_variable_chunks,
-    _time_period_param,
-    place_slices,
 )
 from dfo_data_tools.datacommons.sdmx.errors import (
     SdmxContainmentFilterError,
@@ -49,6 +38,19 @@ from dfo_data_tools.datacommons.sdmx.errors import (
     SdmxRoleCeilingError,
     SdmxTransportError,
     SdmxUnsupportedFilterError,
+)
+
+# Reuse dc_sdmx query builders and packing helpers so URL estimates match the wire.
+# Read the budget from the wrapped client to honour per-instance settings.
+from dfo_data_tools.datacommons.sdmx.query import (
+    Among,
+    ContainedIn,
+    EntityFilter,
+    _entity_params,
+    _or_list,
+    _pack_variable_chunks,
+    _time_period_param,
+    place_slices,
 )
 from dfo_data_tools.datacommons.sdmx.results import (
     SdmxObservation,

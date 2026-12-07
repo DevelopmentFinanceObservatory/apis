@@ -16,8 +16,8 @@ from functools import partial
 from itertools import product
 from typing import TYPE_CHECKING, Protocol
 
-from dfo_data_tools.datacommons.sdmx.client import EntityFilter
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
+from dfo_data_tools.datacommons.sdmx.query import EntityFilter
 from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
 from dfo_data_tools.materialise.conversion.member_conversion import (
     MemberConversionDecision,

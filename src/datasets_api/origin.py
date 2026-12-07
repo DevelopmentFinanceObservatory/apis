@@ -61,7 +61,7 @@ from datasets_api.codes_materialise import ExcludedByRegistry, UnSystemUnavailab
 from datasets_api.manifest_models import CountedRefsModel, WarningModel
 from datasets_api.warnings import DATASETS_WARNING_CATALOGUE
 from dfo_data_tools.datacommons.graph.errors import GraphCapExceededError, GraphReadError
-from dfo_data_tools.datacommons.sdmx.client import Among, ContainedIn
+from dfo_data_tools.datacommons.sdmx.query import Among, ContainedIn
 from dfo_data_tools.indexes.binding.catalogue import UnBlockedPlaces, current_catalogue
 from dfo_data_tools.indexes.code_index.views.donor_classes import provenance_exclusions
 from dfo_data_tools.indexes.origin_catalogue.serving.graph_reads import is_un_dcid

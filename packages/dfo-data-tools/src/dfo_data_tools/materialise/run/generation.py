@@ -23,16 +23,18 @@ import pyarrow.compute as pc
 from dfo_frame_grammar import array_kernel
 
 from dfo_data_tools.datacommons.sdmx.client import (
-    DEFAULT_PLANNING_LANES,
-    Among,
-    ContainedIn,
-    EntityFilter,
     SdmxClient,
 )
 from dfo_data_tools.datacommons.sdmx.errors import (
     SdmxCapExceededError,
     SdmxIncompatibleVariablesError,
     SdmxResponseError,
+)
+from dfo_data_tools.datacommons.sdmx.query import (
+    DEFAULT_PLANNING_LANES,
+    Among,
+    ContainedIn,
+    EntityFilter,
 )
 from dfo_data_tools.datacommons.sdmx.results import (
     observation_columns,
