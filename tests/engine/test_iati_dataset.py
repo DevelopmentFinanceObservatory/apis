@@ -36,7 +36,8 @@ from dfo_data_tools.indexes.binding.catalogue import (
     current_catalogue,
 )
 from dfo_data_tools.indexes.binding.release import bound_release, current_release
-from dfo_data_tools.indexes.code_index.exchange.loader import content_hash, parse_index
+from dfo_data_tools.indexes.code_index.exchange.loader import parse_index
+from dfo_data_tools.indexes.code_index.exchange.loader_checks import content_hash
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.model.types import PartyWord, summable_axes

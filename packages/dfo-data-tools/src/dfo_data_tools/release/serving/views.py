@@ -48,9 +48,11 @@ import pyarrow as pa
 import pyarrow.compute as pc
 
 from dfo_data_tools.indexes.code_index.exchange.loader import (
-    check_content_hash,
     parse_index,
     parse_measure_axes,
+)
+from dfo_data_tools.indexes.code_index.exchange.loader_checks import (
+    check_content_hash,
 )
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import MeasureIndex
