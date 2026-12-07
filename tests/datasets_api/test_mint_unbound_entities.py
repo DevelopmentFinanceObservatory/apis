@@ -11,7 +11,6 @@ import httpx
 import pytest
 
 import dfo_data_tools.materialise.facets.facets as facets
-import dfo_data_tools.materialise.reads.default_presence
 import dfo_data_tools.materialise.reads.place_scope as place_scope
 from datasets_api import kinds
 from datasets_api.adapter import build_identity_document
@@ -20,6 +19,7 @@ from datasets_api.shape import resolve_shape
 from dfo_data_tools.datacommons.graph.errors import GraphReadError
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
+from dfo_data_tools.materialise.reads import default_presence
 from dfo_data_tools.materialise.reads.default_presence import read_default_presence
 from dfo_data_tools.materialise.reads.graph import Facet
 from dfo_data_tools.materialise.reads.place_scope import DefaultPlaceScope
@@ -377,7 +377,7 @@ def test_a_mint_binding_no_place_serves_the_default_scope_search_resolves(
 ):
     if full_list == "capped":
         # One place: the population's three are past it, the worldwide total's one is not.
-        monkeypatch.setattr(dfo_data_tools.materialise.reads.default_presence, "MAX_EVERY_PLACE", 1)
+        monkeypatch.setattr(default_presence, "MAX_EVERY_PLACE", 1)
     every_place = full_list == "answers" or stat_var == _WORLD
     # Search takes the default place scope from the same rule over the same mixer.
     scope = read_default_presence(

@@ -16,9 +16,8 @@ from collections.abc import Collection, Iterable, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-import dfo_data_tools.materialise.reads.default_presence
 from dfo_data_tools.indexes.entity_resolution.pack.membership import MembershipPolicy, NotRecorded
-from dfo_data_tools.materialise.reads import place_scope
+from dfo_data_tools.materialise.reads import default_presence, place_scope
 from dfo_data_tools.materialise.reads.place_scope import (
     DefaultPlaceScope,
     DefaultPresence,
@@ -253,7 +252,7 @@ def _read_presence(
     """`place_scope.read_default_presence` over Search's clients, its read failures raised as
     `GraphReadFailure` (`read_default_presence`)."""
     try:
-        return dfo_data_tools.materialise.reads.default_presence.read_default_presence(
+        return default_presence.read_default_presence(
             graph=graph,
             availability=sdmx,
             stat_vars=stat_vars,
