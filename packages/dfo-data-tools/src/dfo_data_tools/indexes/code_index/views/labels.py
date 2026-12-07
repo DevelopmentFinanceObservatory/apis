@@ -6,7 +6,7 @@ from __future__ import annotations
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import replace
 from types import MappingProxyType
-from typing import Literal, cast
+from typing import cast
 
 from dfo_data_tools.indexes.code_index.model.composites import composite_ref, without_composite
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex, IndexFamily
@@ -22,14 +22,12 @@ from dfo_data_tools.indexes.code_index.views.members import (
     five_tuple_rows,
     identity_family_query,
 )
+from dfo_data_tools.indexes.unit_words.price_basis import PricesKind
 from dfo_data_tools.platform.vocabulary.roles import RoleAxis, RoleWording
 
 PRICE_BASIS_AXIS = "measurementQualifier"
 """The measure axis holding a StatVar's native price basis (`Nominal`). Unit conversion reads
 it as the price basis it converts from."""
-
-PricesKind = Literal["current", "constant"]
-"""Current (nominal) or constant (real) prices."""
 
 PRICES_BY_QUALIFIER: Mapping[str, PricesKind] = MappingProxyType(
     {"Nominal": "current", "RealValue": "constant"}
