@@ -1379,7 +1379,7 @@ class CoverageIndex:
         cost follows the variables' rows rather than the table."""
         return self._admit_scoped_rows(self._table.take(self._bound_positions(variables, bound)))
 
-    def _bound_positions(self, variables: Sequence[str], bound: BoundRoles) -> np.ndarray:
+    def _bound_positions(self, variables: Collection[str], bound: BoundRoles) -> np.ndarray:
         """The positions of the rows of `variables` surviving `bound`, in table order.
 
         Takes each known variable's row positions in code order and keeps those whose
@@ -2403,21 +2403,6 @@ class CoverageIndex:
             }
         )
 
-    def _series_positions(self, variables: Collection[str], bound: BoundRoles) -> np.ndarray:
-        """The positions of the rows of `variables` under `bound`, in table order: each
-        variable's run (`_runs`), narrowed on the role columns' codes before any row is
-        taken."""
-        codes = {self._variable_codes[v] for v in variables if v in self._variable_codes}
-        positions = _runs(self._variable_code_column, codes)
-        for role, column in _ROLE_COLUMNS.items():
-            if role in bound and positions.size:
-                dictionary = cast("pa.DictionaryArray", self._table[column].chunk(0)).dictionary
-                wanted = pc.is_in(
-                    dictionary, value_set=pa.array(sorted(bound[role]), pa.string())
-                ).to_numpy(zero_copy_only=False)
-                positions = positions[wanted[_codes(self._table[column])[positions]]]
-        return positions
-
     def series_provenances(
         self, *, variables: Collection[str], bound: BoundRoles = _NO_BINDING
     ) -> pa.Table:
@@ -2430,9 +2415,9 @@ class CoverageIndex:
         metadata or no provenance. Every facet of the index is read, whatever the request's
         source scope, since the member filing an observation group is a fact of the release
         (`dfo_data_tools.indexes.code_index.exchange.export.check_member_series`). The rows read are the variables' rows at
-        `bound`'s role values (`_series_positions`), and a variable the index does not cover
+        `bound`'s role values (`_bound_positions`), and a variable the index does not cover
         adds none."""
-        rows = self._table.take(self._series_positions(variables, bound)).combine_chunks()
+        rows = self._table.take(self._bound_positions(variables, bound)).combine_chunks()
         facet_codes = _codes(rows[FACET_COLUMN]) if rows.num_rows else np.zeros(0, np.int64)
         return (
             pa.table(
@@ -2486,7 +2471,7 @@ class CoverageIndex:
         unattributed = len(filers)
         names = pa.array([*filers, None], pa.string())
         queries = observed if observed is not None else _OBSERVED_SERIES.empty_table()
-        positions = self._series_positions(variables, bound)
+        positions = self._bound_positions(variables, bound)
         filer = self._facet_filers(tuple(filers))[_codes(self._table[FACET_COLUMN])[positions]]
         positions, filer = positions[filer >= 0], filer[filer >= 0]
         if positions.size == 0:
@@ -2569,13 +2554,13 @@ class CoverageIndex:
         self, *, variables: Collection[str], bound: BoundRoles = _NO_BINDING
     ) -> frozenset[str | None]:
         """The distinct provenances filing the observation group of `variables` under `bound`: the
-        `FacetMetadata.provenance_id` of each facet of the rows `_series_positions` selects,
+        `FacetMetadata.provenance_id` of each facet of the rows `_bound_positions` selects,
         null for a facet naming no provenance (no metadata, or a null `provenance_id`).
 
         Every facet is read, whatever the request's source scope, as `series_provenances`
         reads them. The rows are read as facet codes (`_facet_filers`), and none is taken
         into a table. Empty when no row of `variables` lies under `bound`."""
-        positions = self._series_positions(variables, bound)
+        positions = self._bound_positions(variables, bound)
         filed = np.zeros(len(self._facet_ids), dtype=np.bool_)
         filed[_codes(self._table[FACET_COLUMN])[positions]] = True
         named = self._named_provenances
