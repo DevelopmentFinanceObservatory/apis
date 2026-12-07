@@ -52,6 +52,7 @@ from __future__ import annotations
 import math
 from collections.abc import Iterable, Iterator, Sequence, Set
 from dataclasses import dataclass, field, replace
+from functools import partial
 from typing import Any, cast, overload
 
 import pyarrow as pa
@@ -78,6 +79,7 @@ from dfo_analysis_engine.engine.columnar import (
     Groups,
     attribute_column,
     cells_of,
+    count_distinct,
     distinct,
     group_cells,
     group_members,
@@ -92,6 +94,7 @@ from dfo_analysis_engine.engine.columnar import (
     unit_column,
 )
 from dfo_analysis_engine.engine.common import (
+    FACT_WHEN_KNOWN,
     FACT_WHEN_SET,
     NOT_A_FACT,
     Exclusions,
@@ -118,7 +121,14 @@ from dfo_analysis_engine.engine.common import (
     validate_entity_columns,
     without_party_totals_within,
 )
-from dfo_analysis_engine.place_type import PARTY_ROLES
+from dfo_analysis_engine.place_type import (
+    PARTY_KINDS,
+    PARTY_ROLES,
+    TOTAL_KIND,
+    at_one_level,
+    kind_column,
+    type_column,
+)
 from dfo_analysis_engine.time_grain import span_label
 
 # One entity's or one cell's member rows: their values and `GroupMembers`
@@ -308,6 +318,10 @@ class RankResult:
     `reporter_cells` contains one reporter cell per row of `frame`, which names
     the overlapping reporters its value reads (`columnar.reported`) for a next verb.
     None when no cell names any beside the member it shows.
+    `entities_summable` is whether the ranked values add up to a total
+    (`entities_summable`): the measure is additive across entities, no ranked entity
+    is a party total, and no two ranked entities overlap. It is a fact only when the
+    caller states whether the measure is additive (`FACT_WHEN_KNOWN`).
     """
 
     frame: Frame
@@ -334,6 +348,7 @@ class RankResult:
         default_factory=no_sets, repr=False, metadata={NOT_A_FACT: True}
     )
     reporter_cells: pa.Array | None = field(default=None, repr=False, metadata={NOT_A_FACT: True})
+    entities_summable: bool | None = field(default=None, metadata={FACT_WHEN_KNOWN: True})
 
     @property
     def kept_ranks(self) -> Ranking:
@@ -344,6 +359,45 @@ class RankResult:
     def ordinal(self) -> bool:
         """Whether the output frame's `value` is the rank position."""
         return _writespositions(per_period=self.per_period, limit=self.limit)
+
+
+def entities_summable(
+    table: pa.Table, columns: Sequence[str], *, measure_additive: bool | None
+) -> bool | None:
+    """Whether the values ranked over `table`, the windowed rows, keyed by `columns` (a
+    rank's `partition_by` then `rank_by` columns), add up to a total across the ranked
+    entities. None when `measure_additive`, whether a sum over the frame's entities is a
+    total of the measure (`calls.CarriedFacts.additive_across_entities`), is unknown.
+
+    They add up when the measure is additive and no two entities overlap. Each column must
+    keep its values apart: a flow party role whose `{role}_party_kind` cells name no
+    `total` (a party total such as "DAC countries" contains other parties), a place role
+    whose `{role}_type` cells put its places at one level
+    (`dfo_analysis_engine.place_type.at_one_level`), or a column holding one value, which
+    is checked first, so it needs no enrichment column. A column with several values and
+    neither enrichment column may hold values containing one another, so the values do not
+    add up."""
+    if measure_additive is None:
+        return None
+    if not measure_additive:
+        return False
+    for column in dict.fromkeys(columns):
+        if count_distinct(table, column) < 2:
+            continue
+        if column in PARTY_ROLES:
+            kinds = kind_column(column)
+            if kinds not in table.column_names:
+                return False
+            cells = distinct(table, kinds)
+            if TOTAL_KIND in cells or not PARTY_KINDS.issuperset(cells):
+                return False
+            continue
+        types = type_column(column)
+        if types not in table.column_names or not at_one_level(
+            distinct(table, types), place_count=partial(count_distinct, table, column)
+        ):
+            return False
+    return True
 
 
 def _writespositions(*, per_period: bool, limit: int | None) -> bool:
@@ -1084,10 +1138,13 @@ def reduce_rank(
     per_period: bool = False,
     limit: int | None = None,
     overlapping_reporters: frozenset[str] = frozenset(),
+    measure_additive: bool | None = None,
 ) -> RankResult:
     """The ranking of `window`, the window `rank_window` read from `checked`: each
     entity's rows reduced with `aggregation`, ranked, and cut to `limit`, counting
-    `overlapping_reporters` as `run_rank` does. Raises
+    `overlapping_reporters` as `run_rank` does. `measure_additive` is whether the
+    reduced values add across entities, which `RankResult.entities_summable` states
+    with the ranked columns (`entities_summable`). Raises
     `RankAmbiguousEntityError` and `NonFiniteAggregateResultError` as `run_rank` documents.
     """
     stat_var, rank_by, partition_by = checked.stat_var, checked.rank_by, checked.partition_by
@@ -1244,6 +1301,7 @@ def reduce_rank(
         reporters_summed=reporters_of(kept_cells),
         summed_reporters=summed_sets_of(kept_cells),
         reporter_cells=reporter_cells,
+        entities_summable=entities_summable(table, key_names, measure_additive=measure_additive),
     )
 
 
@@ -1261,13 +1319,14 @@ def run_rank(
     partition_by: Sequence[str] = (),
     allow_sparse_breakdowns: bool = False,
     overlapping_reporters: frozenset[str] = frozenset(),
+    measure_additive: bool | None = None,
 ) -> RankResult:
     """Rank entities identified by `rank_by`, optionally reducing each
     entity's rows with `aggregation` first. See the module docstring for
     the coverage and tie policies, and each raised exception's docstring
     for its refusal condition. `overlapping_reporters` names the member
     provenances whose accounts overlap, which `RankResult.reporters_summed`
-    counts.
+    counts. `measure_additive` is `reduce_rank`'s.
 
     `per_period=False` (the default) collapses the window's rows into one
     ranking, one row per entity, whose `value` is the measured value.
@@ -1310,4 +1369,5 @@ def run_rank(
         per_period=per_period,
         limit=limit,
         overlapping_reporters=overlapping_reporters,
+        measure_additive=measure_additive,
     )

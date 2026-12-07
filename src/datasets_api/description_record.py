@@ -108,6 +108,7 @@ from dfo_platform.columns import PROVENANCE_COLUMN
 from dfo_platform.roles import FlowFamily, axis_for_role, declared_role_for
 from graph_release.context import current_release
 from materialise.continued_series import continued_series_of_entries
+from materialise.stated_unit import stated_unit_label
 from materialise.statistics import (
     RoleFigure,
     SeriesCounts,
@@ -174,6 +175,10 @@ _SUM_VARIABLES_POLICY = "sum_family_members"
 _CONVERT_OP = "convert"
 _CONVERT_POLICY = "convert_by_rate_and_deflator"
 _CONTINUE_SERIES_POLICY = "continue_with_source_estimates"
+_STATE_UNIT_OP = "state_unit"
+_RANK_OP = "rank"
+_PARTY_TOTAL_REASON = "party_total"
+_STATE_UNIT_POLICY = "state_unit_for_stat_type"
 _RETRIEVE_OP = "retrieve"
 _COMBINED = "reporters_combined"
 
@@ -641,7 +646,9 @@ def publish_record_of(
     Its inputs are the root versions its `retrieve` steps name, each with its id. Observation-group facts
     come from the frame's rows, counted from `facts` under the continuations `version`'s
     lineage stores (`SeriesSummary.counted`), as `frame_figures` counts them from the frame.
-    Each step that left data out gets a `coverage_gap` caveat pointing at it. Without steps,
+    Each step that left data out for a gap gets a `coverage_gap` caveat pointing at it, which
+    leaves out the party totals a ranking leaves out of a role it ranks (`_left_out_gap`).
+    Without steps,
     each input is a posted content version, the frame's immediate lineage, with an unknown id,
     and the caveats and label evidence are unknown until a later publish fills the steps
     (`version_descriptions.PublishDescriber.settle`).
@@ -1707,9 +1714,10 @@ def mint_steps(
     each source chosen by the default policy over disagreeing candidates, naming the others in
     rank order where the trace records them (`trace.choices`), then each observation group the same
     source's estimates continue, with the continuing method and the periods it supplies
-    (`trace.continuations`), then each conversion with what it left out (`left_out`), into
-    the unit `definition` requests, deflated by `deflation_basis`'s prices when that unit's
-    prices are constant (`shared_deflation_basis`)."""
+    (`trace.continuations`), then each unit stated where the source states none, once per unit,
+    reason and `statType` (`trace.stated_units`), then each conversion with what it left out
+    (`left_out`), into the unit `definition` requests, deflated by `deflation_basis`'s prices
+    when that unit's prices are constant (`shared_deflation_basis`)."""
     others_by_axis = {
         cast(str, choice["axis"]): [
             StepRef(ref=_bare(ref))
@@ -1745,6 +1753,20 @@ def mint_steps(
                 op=CONTINUE_SERIES_OP,
                 policy=_CONTINUE_SERIES_POLICY,
                 params={"method": continuation["method"], "periods": continuation["periods"]},
+            )
+        )
+    stated_units = dict.fromkeys(
+        (cast(str, entry["unit"]), cast(str, entry["reason"]), cast(str, entry["stat_type"]))
+        for entry in cast("Sequence[Mapping[str, object]]", trace.get("stated_units", ()))
+    )
+    for unit, reason, stat_type in stated_units:
+        steps.append(
+            Step(
+                id=_next_step_id(steps),
+                op=_STATE_UNIT_OP,
+                policy=_STATE_UNIT_POLICY,
+                params={"reason": reason, "stat_type": stat_type},
+                unit=SimpleUnit(ref=unit, label=stated_unit_label(unit) or MISSING),
             )
         )
     target = _conversion_target(definition, deflation_basis=deflation_basis)
@@ -1885,17 +1907,34 @@ def computed_inputs(steps: Sequence[Step]) -> list[InputVersion]:
 
 
 def _step_caveats(steps: Sequence[Step]) -> list[CaveatFact]:
-    """A `coverage_gap` caveat pointing at each step that left data out, then a
-    `reporters_summed` caveat pointing at each step that summed the rows of several reporting
-    organisations (`_reporter_caveats`)."""
+    """A `coverage_gap` caveat pointing at each step that left data out for a gap
+    (`_left_out_gap`), then a `reporters_summed` caveat pointing at each step that summed the
+    rows of several reporting organisations (`_reporter_caveats`)."""
     return [
         *(
             CaveatFact(kind="coverage_gap", step=step.id)
             for step in steps
-            if isinstance(step.left_out, list) and step.left_out
+            if isinstance(step.left_out, list)
+            and any(_left_out_gap(step, gap) for gap in step.left_out)
         ),
         *_reporter_caveats(steps),
     ]
+
+
+def _left_out_gap(step: Step, left_out: LeftOut) -> bool:
+    """Whether `left_out`, what `step` left out, is a gap in the data. Every reason is but
+    one: the party totals a ranking leaves out of a role it ranks (`rank_by`). The rule
+    assumes the frame holds every member of each such total beside it, so leaving the total
+    out keeps a figure from counting twice and leaves out no row a ranked party holds. The
+    step names only the reason, count and role of what it left out, so a total ranked beside
+    part of its members ("DAC countries" beside the United Kingdom and France alone) also
+    raises no caveat, though its absent members' rows are gone. A total left out of any
+    other role, such as one pooled under each ranked entity beside part of its members,
+    held rows no kept row holds, and so did an unallocated residual."""
+    if left_out.reason != _PARTY_TOTAL_REASON or step.op != _RANK_OP:
+        return True
+    ranked = step.params.get("rank_by") if isinstance(step.params, dict) else None
+    return not (isinstance(ranked, list) and left_out.role in ranked)
 
 
 def _reporter_caveats(steps: Sequence[Step]) -> list[CaveatFact]:

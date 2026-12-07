@@ -181,6 +181,7 @@ def _bulk_scope_series(
     graph: EngineGraphClient,
     facet_filter: Mapping[str, FacetAxisFilter] | None,
     member_constraints: Mapping[str, Mapping[str, str]] | None = None,
+    stat_types: Mapping[str, str | None] | None = None,
     conversion: BulkConversion | None = None,
 ) -> tuple[SpecObservations, Warning | None]:
     """Fetch the scope-wide facet `plan` elected for all requested statistical variables and entities.
@@ -207,7 +208,9 @@ def _bulk_scope_series(
     are omitted, with `OBSERVATIONS_SCOPE_PARTIAL`; a place whose served point the conversion
     left out contains data and is not counted there.
 
-    `member_constraints` supplies row labels, falling back to the resolved `StatVar` label.
+    `member_constraints` supplies row labels, falling back to the resolved `StatVar` label,
+    and `stat_types` each member's graph-read `statType`, for the unit a row with none is in
+    (`search.observations.assemble_scope_bulk`).
     Rows sort by `search.observations.series_rank`: latest year, then latest value, both
     descending, then `(stat_var, entity)`, within groups of one unit.
     """
@@ -344,6 +347,7 @@ def _bulk_scope_series(
         on_names_unread=partial(note_degraded_read, "provenance names"),
         index=get_index(),
         member_constraints=member_constraints or {},
+        stat_types=stat_types,
         target_currency_ref=conversion.target_unit_ref if conversion is not None else None,
     )
     delivered_entities = {entity for _sv, ((_role, entity),) in reads}

@@ -88,6 +88,7 @@ from materialise.recipes import (
     graph_role_for_spec_role,
 )
 from materialise.roles import axis_ambiguous_for, axis_for_role, declared_role_for
+from materialise.stated_unit import StatedUnit, first_stated_unit
 from materialise.window import RequestedWindow, election_window
 from origin_catalogue import scoped_reads
 from origin_catalogue.context import current_build_id
@@ -105,9 +106,12 @@ from statvar_members import (
     NotAStatisticalVariable,
     member_family_of,
 )
+from statvar_members.enumerate import five_tuple_from_identity
 
 # Identity documents store bare dcids. Shapes include the `dcid:` prefix.
 _STAT_VAR_PREFIX = "dcid:"
+# The `kind` of an identity's shape described by its five-tuple, which may state a `statType`.
+_DESCRIBED_SHAPE = "statvar_schema"
 
 logger = logging.getLogger(__name__)
 
@@ -484,7 +488,24 @@ def to_materialisation_request(
         component=component.role if component is not None else None,
         stat_type=shape.stat_type,
         measurement_denominator=shape.measurement_denominator,
+        stated_unit=_stated_unit(identity, shape=shape, code_index=code_index),
     )
+
+
+def _stated_unit(
+    identity: Mapping[str, object], *, shape: StatVarShape, code_index: CodeIndex
+) -> StatedUnit | None:
+    """The unit `shape`'s rows with none are in (`materialise.stated_unit.first_stated_unit`),
+    from the `statType` of the code index row of its `StatVar`, else the one `resolve_shape`
+    read, else the described `identity`'s."""
+    row = code_index.statvar_by_dcid(shape.stat_var.removeprefix(_STAT_VAR_PREFIX))
+    identity_shape = identity.get("shape")
+    described = (
+        five_tuple_from_identity(cast("Mapping[str, object]", identity_shape)).stat_type
+        if isinstance(identity_shape, Mapping) and identity_shape.get("kind") == _DESCRIBED_SHAPE
+        else None
+    )
+    return first_stated_unit((None if row is None else row.stat_type, shape.stat_type, described))
 
 
 def identity_requested_window(

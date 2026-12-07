@@ -5,6 +5,8 @@ concatenation/one `content_version`/sorted `resolved_stat_vars`, per-member
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 import pytest
 
 from materialise import RowProgress, materialise_group, materialise_spec
@@ -14,6 +16,7 @@ from materialise.errors import MaterialisationUsageError
 from materialise.facets import FacetBinding
 from materialise.generation import _generate_group
 from materialise.graph import Facet
+from materialise.stated_unit import stated_unit_for
 
 from ._group_support import (
     _BARE_A,
@@ -808,3 +811,65 @@ def test_mismatched_unit_bindings_raise_usage_error_before_any_network_call():
 
     assert requests == []
     assert sum(graph.calls.values()) == 0
+
+
+@pytest.mark.parametrize(
+    ("stated", "units", "stated_units"),
+    [
+        (
+            stated_unit_for("growthRate"),
+            ["Percent"],
+            [
+                {
+                    "stat_var": _STAT_VAR_A,
+                    "unit": "Percent",
+                    "reason": "source_unstated_for_stat_type",
+                    "stat_type": "growthRate",
+                }
+            ],
+        ),
+        (None, [None], []),
+    ],
+    ids=["growth-rate", "no-stated-unit"],
+)
+def test_a_row_its_source_states_no_unit_for_takes_the_stated_unit_in_both_mints(
+    stated, units, stated_units
+):
+    """A growth rate the source serves with no unit is minted in per cent, the same way by a
+    spec and by a group of one, and the trace says so; with no stated unit the cell stays
+    empty."""
+    facet = replace(_SHARED_FACET, unit=None)
+    facet_bindings = {**_BOUND_FACETS, "unit": FacetBinding(state="bound", ref=None)}
+    request = replace(
+        _request(stat_var=_STAT_VAR_A, facet_bindings=facet_bindings), stated_unit=stated
+    )
+    csv_body = _CSV_HEADER + _csv_row(
+        stat_var=_STAT_VAR_A,
+        year="2015",
+        value="5.6",
+        unit="NotApplicable",
+        method="METH1",
+        provenance="PROV1",
+        facet_id="facet1",
+    )
+
+    def mint(materialise, subject):
+        sdmx, _requests = _sdmx_client_for({_BARE_A: csv_body})
+        return materialise(
+            subject,
+            sdmx=sdmx,
+            graph=FakeGraphReader(facets={(_BARE_A, _ENTITY): [facet]}),
+            parties={},
+            materialiser_build="build-123",
+            capability_version="cap-v1",
+            coverage=_coverage_for([(_BARE_A, "facet1")], unit=None),
+        )
+
+    spec = mint(materialise_spec, request)
+    group = mint(materialise_group, [request])
+
+    for result in (spec, group):
+        frame = only_chunk(result)
+        assert [row[frame.columns.index("unit")] for row in frame.rows] == units
+        assert result.trace.to_dict().get("stated_units", []) == stated_units
+    assert group.content_version == spec.content_version

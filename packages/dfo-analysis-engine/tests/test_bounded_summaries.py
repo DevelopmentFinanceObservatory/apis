@@ -22,6 +22,7 @@ from itertools import islice
 from typing import Any
 from unittest.mock import patch
 
+import pyarrow as pa
 import pytest
 from bounded_summary_cases import CASES, PAIRED_CASES
 from dfo_client_contract.analysis_summary import (
@@ -31,9 +32,11 @@ from dfo_client_contract.analysis_summary import (
     LIST_CAP,
     NAMED_CAP,
     PAIRED,
+    PERIOD_CAP,
     SUMMARY_TABLE,
     FieldBound,
     bound_result,
+    check_wire_summary,
 )
 from dfo_frame_grammar import Frame
 
@@ -402,6 +405,153 @@ def test_a_rank_builds_an_entity_rank_only_for_each_rank_its_summary_shows(
     ]
 
     assert len(built) == len(stated["entity_ranks"]) < stated["entity_rank_count"]
+
+
+@pytest.mark.parametrize(
+    ("aggregation", "additive", "summable"),
+    [("sum", True, True), (None, True, True), ("mean", True, False), ("sum", None, None)],
+    ids=["sum", "no-reduction", "mean", "measure-unknown"],
+)
+def test_a_rank_is_summable_where_its_input_measure_is_and_its_reduction_keeps_it(
+    aggregation: str | None, additive: bool | None, summable: bool | None
+) -> None:
+    """The rank engine reads the input's `additive_across_entities` through the reduction:
+    a mean is no total whatever the measure, and an unknown measure states nothing."""
+    call = _provider_rank([1.0, 2.0, 3.0], aggregation=aggregation, additive=additive)
+
+    assert call.result.entities_summable is summable
+
+
+def _provider_rank(
+    values: Sequence[float],
+    *,
+    aggregation: str | None,
+    additive: bool | None,
+    years: Sequence[str] = ("2024",),
+    **parameters: Any,
+) -> calls.VerbCall:
+    """A rank of one party provider per value in each of `years`, its measure's
+    additivity `additive`, with the rank's other `parameters`."""
+    rows: list[dict[str, object]] = [
+        {
+            "stat_var": _ODA,
+            "financingProvider": f"country/P{at}",
+            "financingProvider_party_kind": "party",
+            "time_period": year,
+            "value": value,
+        }
+        for at, value in enumerate(values)
+        for year in years
+    ]
+    frame = _frame(rows, "financingProvider", "financingProvider_party_kind")
+    content_version = derive_frame_content_version(frame)
+    op_spec = build_op_spec(
+        {
+            "verb": "rank",
+            "rank_by": ["financingProvider"],
+            "aggregation": aggregation,
+            "frame_ref": {"spec_id": f"spec_{1:032x}", "content_version": content_version},
+            **parameters,
+        }
+    )
+    carried = calls.CarriedFacts(additive_across_entities=additive)
+    return call_verb(
+        op_spec, {"frame_ref": admit(frame, content_version=content_version, carried=carried)}
+    )
+
+
+@pytest.mark.parametrize(
+    ("values", "limit"),
+    [
+        pytest.param([1.5e308, 1.5e308], None, id="both-overflow"),
+        pytest.param([1.5e308, 1.4e308, 1.0], 1, id="ranked-overflows-kept-finite"),
+    ],
+)
+def test_a_rank_total_that_overflows_is_null(values: list[float], limit: int | None) -> None:
+    """Values that add past the largest float state neither total, though the kept ranks
+    alone add to a finite number, and the counts still are stated, so the summary passes the
+    contract's wire check."""
+    served = _provider_rank(values, aggregation="sum", additive=True, limit=limit).summary()
+
+    (block,) = served[BOUNDED_MEMBER]["rank_blocks"]
+    assert block == {
+        "time_period": None,
+        "count": len(values) if limit is None else limit,
+        "ranked_total": None,
+        "kept_total": None,
+        "negative_count": 0,
+        "ranked_count": len(values),
+    }
+    check_wire_summary(served)
+
+
+def test_a_rank_totals_only_the_blocks_its_summary_shows(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A partitioned per-period rank over more periods than a summary shows reads, past the
+    two period columns, only the shown blocks: their partition runs, found once each, and
+    their values, as Arrow slices summed once for the block and once for its partitions."""
+    runs_read: list[int] = []
+    summed: list[pa.Array] = []
+    real_runs, real_sum = summary._runs, summary._finite_sum
+
+    def counted_runs(column: pa.Array) -> list[tuple[Any, int, int]]:
+        runs_read.append(len(column))
+        return real_runs(column)
+
+    def counted_sum(values: pa.Array) -> float | None:
+        summed.append(values)
+        return real_sum(values)
+
+    monkeypatch.setattr(summary, "_runs", counted_runs)
+    monkeypatch.setattr(summary, "_finite_sum", counted_sum)
+    years = [str(1900 + year) for year in range(PERIOD_CAP + 3)]
+    rows: list[dict[str, object]] = [
+        {
+            "stat_var": _ODA,
+            "financingProvider": f"country/P{provider}",
+            "financingProvider_party_kind": "party",
+            "financingRecipient": recipient,
+            "financingRecipient_party_kind": "party",
+            "time_period": year,
+            "value": float(provider + 1),
+        }
+        for provider in range(3)
+        for recipient in ("country/KEN", "country/TZA")
+        for year in years
+    ]
+    frame = _frame(
+        rows,
+        "financingProvider",
+        "financingProvider_party_kind",
+        "financingRecipient",
+        "financingRecipient_party_kind",
+    )
+    content_version = derive_frame_content_version(frame)
+    op_spec = build_op_spec(
+        {
+            "verb": "rank",
+            "rank_by": ["financingProvider"],
+            "partition_by": ["financingRecipient"],
+            "per_period": True,
+            "limit": 3,
+            "aggregation": "sum",
+            "frame_ref": {"spec_id": f"spec_{1:032x}", "content_version": content_version},
+        }
+    )
+    carried = calls.CarriedFacts(additive_across_entities=True)
+    stated = call_verb(
+        op_spec, {"frame_ref": admit(frame, content_version=content_version, carried=carried)}
+    ).summary()[BOUNDED_MEMBER]
+
+    blocks = stated["rank_blocks"]
+    shown = sum(block["ranked_count"] for block in blocks)
+    assert len(blocks) == PERIOD_CAP < stated["rank_block_count"]
+    assert all(block["ranked_total"] is not None for block in blocks)
+    # Each period column once, then each shown block's kept and ranked partition runs.
+    assert sum(runs_read) == 2 * len(rows) + 2 * shown
+    assert all(isinstance(values, pa.Array) for values in summed)
+    assert sum(len(values) for values in summed) == 4 * shown
 
 
 def test_a_join_summary_reads_rows_only_for_the_keys_it_keeps(

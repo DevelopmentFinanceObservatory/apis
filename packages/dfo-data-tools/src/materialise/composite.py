@@ -487,6 +487,7 @@ def compose_components(
         coverage_gaps=_union_entries(trace.coverage_gaps for trace in traces),
         choices=_union_entries(trace.choices for trace in traces),
         continuations=_union_entries(trace.continuations for trace in traces),
+        stated_units=_union_entries(trace.stated_units for trace in traces),
         components=tuple(summary.as_trace_entry() for summary in summaries),
     )
     return pipeline.MaterialisationResult(

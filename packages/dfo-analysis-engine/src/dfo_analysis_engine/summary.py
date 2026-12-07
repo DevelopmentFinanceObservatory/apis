@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import dataclasses
 import heapq
+import math
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, cast
@@ -33,6 +34,7 @@ from dfo_client_contract.analysis_summary import (
     LIST_CAP,
     NAMED_CAP,
     PERIOD_CAP,
+    SUMMABLE_MEMBER,
     SUMMARY_TABLE,
     FieldBound,
     period_window,
@@ -43,7 +45,7 @@ from dfo_frame_grammar import Frame, array_kernel
 from dfo_frame_grammar.grammar import ComposedUnit, UnitRequest
 
 from dfo_analysis_engine.engine.columnar import positions
-from dfo_analysis_engine.engine.common import FACT_WHEN_SET, NOT_A_FACT
+from dfo_analysis_engine.engine.common import FACT_WHEN_KNOWN, FACT_WHEN_SET, NOT_A_FACT
 from dfo_analysis_engine.engine.join import MatchedKeys
 from dfo_analysis_engine.engine.rank import Ranking
 from dfo_analysis_engine.engine.two_sided import KeyPairs, KeyPeriods
@@ -72,15 +74,19 @@ def facts_json(value: object, *, top: bool = False) -> object:
 
 def _fact_fields(value: object, *, top: bool) -> list[tuple[str, object]]:
     """The fields of the dataclass `value` its full JSON states, in field order: all but
-    those marked `NOT_A_FACT`, those marked `FACT_WHEN_SET` while empty, and, in the
-    top-level result, its frame."""
+    those marked `NOT_A_FACT`, those marked `FACT_WHEN_SET` while empty, those marked
+    `FACT_WHEN_KNOWN` while None, and, in the top-level result, its frame."""
     assert dataclasses.is_dataclass(value)
     fields: list[tuple[str, object]] = []
     for item in dataclasses.fields(value):
         held = getattr(value, item.name)
         if top and isinstance(held, Frame):
             continue
-        if item.metadata.get(NOT_A_FACT) or (item.metadata.get(FACT_WHEN_SET) and not held):
+        if (
+            item.metadata.get(NOT_A_FACT)
+            or (item.metadata.get(FACT_WHEN_SET) and not held)
+            or (item.metadata.get(FACT_WHEN_KNOWN) and held is None)
+        ):
             continue
         fields.append((item.name, held))
     return fields
@@ -292,26 +298,45 @@ def _rule_rank_blocks(facts: _Facts, bound: FieldBound, context: _Context) -> di
 
     The ranking's cells are columns (`Ranking`), sorted by period, then partition, then
     rank, so each block is a run of the kept cells and each partition a run of its block;
-    the rule reads the runs and builds an `EntityRank` for each rank it shows."""
+    the rule reads the runs and builds an `EntityRank` for each rank it shows. When the
+    result states `entities_summable`, each shown block and partition states its totals
+    (`_RankTotals`)."""
     ranking = cast("Ranking", facts[bound.name])
     kept = ranking.within(cast("int | None", facts["limit"]))
     spans = _runs(kept.periods) if facts["per_period"] else [(None, 0, len(kept))]
-    order = sorted(range(len(spans)), key=lambda i: spans[i][0] or "")
-    shown_spans = {order[i] for i in period_window(len(order))}
-    partitions = (
-        pa.array(_partition_codes(ranking.entity_keys, context.partition_by), type=pa.int64()).take(
-            kept.entities
-        )
+    codes = (
+        pa.array(_partition_codes(ranking.entity_keys, context.partition_by), type=pa.int64())
         if context.partition_by
         else None
     )
+    totals = (
+        _RankTotals.of(
+            ranking,
+            kept,
+            summable=cast("bool", facts[SUMMABLE_MEMBER]),
+            per_period=cast("bool", facts["per_period"]),
+            codes=codes,
+        )
+        if SUMMABLE_MEMBER in facts
+        else None
+    )
+    order = sorted(range(len(spans)), key=lambda i: spans[i][0] or "")
+    shown_spans = {order[i] for i in period_window(len(order))}
+    partitions = codes.take(kept.entities) if codes is not None else None
     blocks: list[dict[str, Any]] = []
     shown: list[int] = []
     for index, (period, start, end) in enumerate(spans):
         if index not in shown_spans:
             continue
         block, block_shown = _rank_block(
-            ranking, kept, partitions, period=period, start=start, end=end, context=context
+            ranking,
+            kept,
+            partitions,
+            period=period,
+            start=start,
+            end=end,
+            totals=totals,
+            context=context,
         )
         blocks.append(block)
         shown.extend(block_shown)
@@ -356,6 +381,96 @@ def _partition_key(
     return tuple(pair for pair in ranking.entity_keys[entity] if pair[0] in within)
 
 
+@dataclass(frozen=True, kw_only=True)
+class _RankTotals:
+    """A rank's totals, read when its result states `entities_summable`, for each block and
+    partition a summary shows: `ranked_total` over every rank, those past `limit` included,
+    `kept_total` over the ranks within `limit`, both null when the values do not add up
+    (`summable`) or either sum is not a finite number, `negative_count`, the ranks holding a
+    negative value, and `ranked_count`, the ranks totalled.
+
+    `kept_values` are the values of the ranks within `limit`, and `period_runs` maps each
+    block's period to its run of `ranking`. `codes` numbers each
+    entity's partition (`_partition_codes`), as the kept ranks' partitions are numbered, and
+    is `None` for an unpartitioned rank. A partition's run is read only for the blocks a
+    summary shows (`_partition_runs`), and only the shown runs' values are read."""
+
+    summable: bool
+    ranking: Ranking
+    kept_values: pa.Array
+    period_runs: Mapping[str | None, tuple[int, int]]
+    codes: pa.Array | None
+    _partition_runs_by_period: dict[str | None, dict[int, tuple[int, int]]] = field(
+        default_factory=dict
+    )
+
+    @classmethod
+    def of(
+        cls,
+        ranking: Ranking,
+        kept: Ranking,
+        *,
+        summable: bool,
+        per_period: bool,
+        codes: pa.Array | None,
+    ) -> _RankTotals:
+        periods = _runs(ranking.periods) if per_period else [(None, 0, len(ranking))]
+        return cls(
+            summable=summable,
+            ranking=ranking,
+            kept_values=kept.values,
+            period_runs={period: (start, end) for period, start, end in periods},
+            codes=codes,
+        )
+
+    def stated(
+        self, period: str | None, kept: tuple[int, int], *, code: int | None = None
+    ) -> dict[str, Any]:
+        """The totals of the ranks of `period`'s block, or of its partition `code`, `kept`
+        the run of the kept ranks among them, and how many ranks they total."""
+        start, end = (
+            self.period_runs[period] if code is None else self._partition_runs(period)[code]
+        )
+        ranked = self.ranking.values.slice(start, end - start)
+        ranked_total = kept_total = None
+        if self.summable:
+            ranked_total = _finite_sum(ranked)
+            kept_total = _finite_sum(self.kept_values.slice(kept[0], kept[1] - kept[0]))
+            # The contract states both totals or neither (`check_wire_summary`).
+            if ranked_total is None or kept_total is None:
+                ranked_total = kept_total = None
+        return {
+            "ranked_total": ranked_total,
+            "kept_total": kept_total,
+            "negative_count": cast(
+                "pa.BooleanArray", array_kernel("less", ranked, pa.scalar(0.0))
+            ).true_count,
+            "ranked_count": end - start,
+        }
+
+    def _partition_runs(self, period: str | None) -> dict[int, tuple[int, int]]:
+        """Each partition's run of `ranking` within `period`'s block, read once per block."""
+        if period not in self._partition_runs_by_period:
+            assert self.codes is not None
+            start, end = self.period_runs[period]
+            codes = self.codes.take(self.ranking.entities.slice(start, end - start))
+            self._partition_runs_by_period[period] = {
+                code: (start + run_start, start + run_end)
+                for code, run_start, run_end in _runs(codes)
+            }
+        return self._partition_runs_by_period[period]
+
+
+def _finite_sum(values: pa.Array) -> float | None:
+    """The correctly rounded sum of `values` (`math.fsum`, as the contract sums them), None
+    when it is not a finite number: past the float range, or over a non-finite value."""
+    try:
+        total = math.fsum(cast("list[float]", values.to_pylist()))
+    except (OverflowError, ValueError):
+        return None
+    return total if math.isfinite(total) else None
+
+
 def _rank_block(
     ranking: Ranking,
     kept: Ranking,
@@ -364,14 +479,18 @@ def _rank_block(
     period: str | None,
     start: int,
     end: int,
+    totals: _RankTotals | None,
     context: _Context,
 ) -> tuple[dict[str, Any], list[int]]:
     """One rank block's facts as JSON and the positions in `kept` of the ranks it shows:
     the block of kept cells `start` to `end`. Unpartitioned, a block shows its first
     `LIST_CAP` ranks; partitioned, the ranks `preview_counts` shares across its
     partitions, and names the first `LIST_CAP` partitions it omits, whose key pairs join
-    `context.named`."""
+    `context.named`. With `totals`, the block and each partition it shows state their
+    totals."""
     block: dict[str, Any] = {"time_period": period, "count": end - start}
+    if totals is not None:
+        block |= totals.stated(period, (start, end))
     if partitions is None:
         return block, list(range(start, min(end, start + LIST_CAP)))
     runs = _runs(partitions.slice(start, end - start))
@@ -380,11 +499,14 @@ def _rank_block(
     shown_partitions: list[dict[str, Any]] = []
     omitted: list[dict[str, Any]] = []
     omitted_count = 0
-    for (_, run_start, run_end), count in zip(runs, counts, strict=True):
+    for (code, run_start, run_end), count in zip(runs, counts, strict=True):
         if count:
             shown.extend(range(start + run_start, start + run_start + count))
             key = _partition_key(ranking, kept, start + run_start, context.partition_by)
-            shown_partitions.append({"key": facts_json(key), "count": run_end - run_start})
+            partition = {"key": facts_json(key), "count": run_end - run_start}
+            if totals is not None:
+                partition |= totals.stated(period, (start + run_start, start + run_end), code=code)
+            shown_partitions.append(partition)
             continue
         omitted_count += 1
         if len(omitted) < LIST_CAP:

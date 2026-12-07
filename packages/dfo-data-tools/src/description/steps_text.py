@@ -923,6 +923,29 @@ def _convert(words: _Words) -> str:
     return _sentence(head, words)
 
 
+# The words a `state_unit` step names the measure by, keyed by the `statType` the unit was
+# stated for (`materialise.stated_unit`).
+_STAT_TYPE_WORDS: Final[Mapping[str, str]] = {"growthRate": "growth rate"}
+
+
+def _state_unit(words: _Words) -> str:
+    """The unit the mint stated where the source states none, and the kind of measure that
+    fixes it: "Stated the unit as per cent, which the source leaves unstated for this growth
+    rate"."""
+    step = words.step
+    held = _held(step.unit)
+    # The mint stores the words it states the unit in (`materialise.stated_unit`), which read
+    # better than the graph's label of the unit's dcid.
+    stored = _held(held.label) if isinstance(held, SimpleUnit) else None
+    unit = stored or _unit_words(held, words.vocabulary)
+    if unit is None:
+        return _sentence("Stated a unit the source leaves unstated", words)
+    stat_type = _params(step).get("stat_type")
+    measure = _STAT_TYPE_WORDS.get(stat_type) if isinstance(stat_type, str) else None
+    head = f"Stated the unit as {unit}, which the source leaves unstated"
+    return _sentence(head if measure is None else f"{head} for this {measure}", words)
+
+
 def _continue_series(words: _Words) -> str:
     """The values read as estimated: the operation continues an observation group only with a method
     `materialise.method_status` classes as estimated, so the sentence takes the word from the
@@ -1008,6 +1031,7 @@ _OPERATIONS: Final[Mapping[str, _Operation]] = {
     "sum_variables": _Operation(_sum_variables, "the sum of variables"),
     "convert": _Operation(_convert, "the conversion"),
     "continue_series": _Operation(_continue_series, "the continuation"),
+    "state_unit": _Operation(_state_unit, "the stated unit"),
     "select": _Operation(_select, "the selection"),
     "change": _Operation(_change, "the change"),
 }

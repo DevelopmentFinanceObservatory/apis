@@ -4145,11 +4145,14 @@ def compute_analysis(
 # overlap policy of the request's roots (`request_policy`). Format 12 states a summed rank's
 # `pooled_parties` (`dfo_analysis_engine.engine.rank.RankResult`). Format 13 states
 # `reporters_combined` where the frame sets two or more reporting organisations side by side
-# (`framed_reporters`), which no answer of format 12 states. The format is a member of every
+# (`framed_reporters`), which no answer of format 12 states. Format 14 states a rank's block and
+# partition totals (`ranked_total`, `kept_total`, `negative_count`, `ranked_count`) where its
+# engine states `entities_summable` (`dfo_client_contract.analysis_summary`), which no answer
+# of format 13 states. The format is a member of every
 # request key and of the derived facts stamp (`derived_facts_stamp`), so every stored answer,
 # of every verb, misses once and is computed again, and every derived frame's move facts record
 # is written again under the new stamp.
-ANSWER_FORMAT = "analysis_answer/13"
+ANSWER_FORMAT = "analysis_answer/14"
 
 
 def _keyed_tree(node: object) -> object:

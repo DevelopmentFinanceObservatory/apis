@@ -7,7 +7,7 @@ from functools import partial
 import pytest
 
 from code_index import CodeIndex, IndexStamp
-from code_index.types import PartyRow, RoleAxis
+from code_index.types import PartyRow, RoleAxis, StatVarRow
 from materialise.graph import GraphReadError
 from materialise.series_conversion import SeriesConversion
 from origin_catalogue import BASE
@@ -479,3 +479,67 @@ def test_scope_bulk_is_not_truncated_when_every_place_holds_one_row() -> None:
         member_constraints={},
     )
     assert (observations.total_obs, observations.truncated) == (2, False)
+
+
+_GROWTH = "GrowthRate_Amount_EconomicActivity_GrossDomesticProduction"
+
+
+def _growth_index(stat_type: str | None) -> CodeIndex:
+    """An index whose one `StatVar` row is the growth rate's, stating `stat_type`."""
+    row = StatVarRow(
+        dcid=_GROWTH,
+        population_type="EconomicActivity",
+        measured_property="amount",
+        stat_type=stat_type,
+        measurement_qualifier=None,
+        measurement_denominator=None,
+        observation_properties=("observationAbout",),
+        constraint_properties={},
+    )
+    return CodeIndex(stamp=_INDEX.stamp, declarations=(), codes=(), statvars=(row,), parties=())
+
+
+@pytest.mark.parametrize("assemble", _ASSEMBLERS)
+@pytest.mark.parametrize(
+    ("facets", "index", "stat_types", "unit"),
+    [
+        pytest.param({}, _growth_index("growthRate"), None, "Percent", id="index-row"),
+        pytest.param(
+            {}, _INDEX, {_GROWTH: "growthRate"}, "Percent", id="graph-read-of-an-unindexed-member"
+        ),
+        pytest.param(
+            {}, _growth_index(None), {_GROWTH: "growthRate"}, "Percent", id="untyped-index-row"
+        ),
+        pytest.param({}, _INDEX, None, None, id="no-stat-type"),
+        pytest.param(
+            {"unit": "IndexPointBasePeriod1982_1984Equals100"},
+            _growth_index("growthRate"),
+            None,
+            "IndexPointBasePeriod1982_1984Equals100",
+            id="source-states-a-unit",
+        ),
+    ],
+)
+def test_a_growth_rate_whose_source_states_no_unit_shows_per_cent(
+    assemble,
+    facets: dict[str, str],
+    index: CodeIndex,
+    stat_types: dict[str, str] | None,
+    unit: str | None,
+) -> None:
+    """A growth rate's series shows the unit a mint of it states, `Percent`, where its source
+    states none: from the `statType` its code index row states, else the one the caller read
+    from the graph, as the mint falls through. A unit its source states is kept."""
+    observations = assemble(
+        {(_GROWTH, _KEN): _read(5.6, facets=facets)},
+        label_source=_Labels(),
+        on_names_unread=_names_read,
+        index=index,
+        member_constraints={},
+        stat_types=stat_types,
+        target_currency_ref=None,
+    )
+
+    (series,) = observations.series
+    shown = series.facet.get("unit")
+    assert (None if shown is None else shown.ref) == unit

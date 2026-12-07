@@ -124,6 +124,7 @@ from materialise.rate_tables import RateTableCache
 from materialise.recipes import EntityCurrencies, NonCurrencyUnitError, resolve_entity_currencies
 from materialise.reported_share import YearTotals, fold_observations
 from materialise.series_conversion import SeriesConversion, SeriesKey, series_key
+from materialise.stated_unit import leaves_unit_unstated
 from materialise.statistics import (
     SeriesStatisticsFile,
     SeriesStatisticsSink,
@@ -485,7 +486,9 @@ class _MemberOutcome:
     window (`held_runs.read_runs`). `latest_served` records, under a `latest` window, the
     observation group in the member's served rows (`_served_series`), the cross-section its
     `missing_year` is counted against (`series_coverage.index.missing_year`), and
-    `served_period` their newest period (`columnar.newest_period`).
+    `served_period` their newest period (`columnar.newest_period`). `stated_units` has the
+    trace entry of the unit the mint wrote into the member's rows whose source states none
+    (`materialise.stated_unit`), empty when every row states one.
     """
 
     frame: Frame
@@ -507,6 +510,7 @@ class _MemberOutcome:
     held_runs: tuple[HeldRun, ...] = ()
     latest_served: Mapping[str, pa.Table] = field(default_factory=dict)
     served_period: str | None = None
+    stated_units: tuple[dict[str, object], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -536,7 +540,9 @@ class _GroupOutcome:
     candidates, which an absent member's zero reads (`absent_zero_members`). A `latest`
     group states each member's served observation group in `latest_served`, one row of its role
     columns each (`_served_series`), for the coverage index to count the rest against
-    (`series_coverage.index.missing_year`).
+    (`series_coverage.index.missing_year`). `stated_units` has the trace entry of each
+    member whose rows the mint wrote a unit into (`_MemberOutcome.stated_units`), by
+    `stat_var`.
     """
 
     frame_chunks: Callable[[], Iterator[Frame]]
@@ -565,6 +571,7 @@ class _GroupOutcome:
     held_runs: tuple[HeldRun, ...] = ()
     member_provenances: Mapping[str, frozenset[str | None]] = field(default_factory=dict)
     latest_served: Mapping[str, pa.Table] = field(default_factory=dict)
+    stated_units: tuple[dict[str, object], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -2038,8 +2045,12 @@ def _finish_member_table(
     check_ceiling(coverage, ceiling=ceiling)  # over_ceiling raises before Frame.build
     served_entities_by_role = columnar.served_entities_by_role(table, roles=request.declared_roles)
 
+    stated = request.stated_unit
     frame = build_frame_from_table(
-        table, role_keys=request.declared_roles, stat_var=request.stat_var
+        table,
+        role_keys=request.declared_roles,
+        stat_var=request.stat_var,
+        stated_unit=None if stated is None else stated.unit,
     )
     grains = period_grains(frame)
     if len(grains) > 1:
@@ -2059,6 +2070,9 @@ def _finish_member_table(
         if request.window.kind == "latest"
         else {},
         served_period=columnar.newest_period(table) if request.window.kind == "latest" else None,
+        stated_units=(stated.as_trace_entry(request.stat_var),)
+        if stated is not None and leaves_unit_unstated(table)
+        else (),
     )
 
 
@@ -3181,6 +3195,8 @@ class _GroupRowStreamer:
         self.frame_columns: list[tuple[str, ...]] = []
         self.grains: dict[str, str] = {}
         self.method_periods: dict[str, tuple[str, str]] = {}
+        # The trace entry of each member whose rows a chunk wrote a stated unit into.
+        self.stated_units: dict[str, dict[str, object]] = {}
         self.totals = _PooledCoverageTotals(shared_roles=shared_roles)
         self.parquet_sink = ParquetFrameSink()
         self.statistics_sink = SeriesStatisticsSink(continuing=continuing)
@@ -3354,11 +3370,21 @@ class _GroupRowStreamer:
         returns. Increments `self._progress`, when given, by this chunk's
         row count after building the chunk's `Frame`.
         """
+        stated = {
+            request.stat_var: request.stated_unit
+            for request, _ in members
+            if request.stated_unit is not None
+        }
         frame = build_frame_from_member_tables(
             [(request.stat_var, table) for request, table in members],
             role_keys=self._shared_roles,
             reporting_organisation=self._reporting_organisation,
+            stated_units={stat_var: unit.unit for stat_var, unit in stated.items()},
         )
+        for request, table in members:
+            unit = stated.get(request.stat_var)
+            if unit is not None and leaves_unit_unstated(table):
+                self.stated_units[request.stat_var] = unit.as_trace_entry(request.stat_var)
         if not self.frame_columns:
             self.frame_columns.append(frame.columns)
         for grain, period in period_grains(frame).items():
@@ -3696,6 +3722,7 @@ def _assemble_group_outcome(
         latest_served=streamer.latest_served,
         read_series=streamer.read_series,
         year_totals=streamer.year_totals,
+        stated_units=tuple(streamer.stated_units[key] for key in sorted(streamer.stated_units)),
     )
 
 
@@ -4270,12 +4297,14 @@ def _finish_preview_member(
     # The delivered frame takes the full frame's columns, even where its subset names no
     # reporter.
     reporting_organisation = names_reporters(table)
+    stated_unit = None if request.stated_unit is None else request.stated_unit.unit
     full_frame = (
         build_frame_from_table(
             table,
             role_keys=request.declared_roles,
             stat_var=request.stat_var,
             reporting_organisation=reporting_organisation,
+            stated_unit=stated_unit,
         )
         if prepared.mint_full_frame
         else None
@@ -4306,6 +4335,7 @@ def _finish_preview_member(
         role_keys=request.declared_roles,
         stat_var=request.stat_var,
         reporting_organisation=reporting_organisation,
+        stated_unit=stated_unit,
     )
     return _PreviewOutcome(
         frame=frame,

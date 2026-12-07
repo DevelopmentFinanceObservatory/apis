@@ -1985,6 +1985,7 @@ def _rank(
             per_period=op_spec.per_period,
             limit=op_spec.limit,
             overlapping_reporters=overlapping,
+            measure_additive=_reduced_additive(op_spec.aggregation, frame.carried),
         ),
         [frame],
     )
@@ -2002,6 +2003,16 @@ def _rank(
         reporters_summed=result.reporters_summed,
         summed_reporters=result.summed_reporters,
     )
+
+
+def _reduced_additive(aggregation: str | None, carried: CarriedFacts) -> bool | None:
+    """Whether a rank's values, its input's rows reduced by `aggregation`, add across
+    entities: when the input's measure does (`carried.additive_across_entities`) and the
+    reduction keeps additivity (`_ADDITIVE_AGGREGATIONS`). False under `mean`, `max` or
+    `min`, and None when no root states the measure's additivity."""
+    if aggregation not in _ADDITIVE_AGGREGATIONS:
+        return False
+    return carried.additive_across_entities
 
 
 def _filter(op_spec: FilterOpSpec, frame: Input) -> _Outcome:

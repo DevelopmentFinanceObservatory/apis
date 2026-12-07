@@ -4,6 +4,7 @@ The member-resolution cases cover pinned identities; described-arm enumeration h
 
 from __future__ import annotations
 
+import dataclasses
 import json
 
 import pytest
@@ -836,3 +837,54 @@ def test_to_materialisation_request_reads_an_origin_party_exactly_as_the_identit
         "financingProvider": ["country/GBR"],
         "financingRecipient": ["country/KEN"],
     }
+
+
+_INDEXED = "FixtureStatVar_Amount_FinancialFlow_Disbursement_Gross_Nominal_Health_StandardGrant"
+_INDEXED_UNTYPED = "GrowthRate_IndexedWithoutStatType"
+
+
+@pytest.mark.parametrize(
+    ("stat_var", "read_stat_type", "identity_shape", "unit"),
+    [
+        pytest.param("GrowthRate_Unindexed", "growthRate", None, "Percent", id="graph-read"),
+        pytest.param(
+            "GrowthRate_Unindexed",
+            None,
+            {"kind": "statvar_schema", "stat_type": "growthRate"},
+            "Percent",
+            id="described-identity",
+        ),
+        pytest.param(_INDEXED, "growthRate", None, None, id="index-row-outranks-the-read"),
+        pytest.param(
+            _INDEXED_UNTYPED, "growthRate", None, "Percent", id="untyped-index-row-falls-through"
+        ),
+        pytest.param("GrowthRate_Unindexed", None, None, None, id="no-stat-type"),
+    ],
+)
+def test_to_materialisation_request_states_a_unit_from_the_stat_type_of_the_variable(
+    stat_var: str,
+    read_stat_type: str | None,
+    identity_shape: dict[str, object] | None,
+    unit: str | None,
+) -> None:
+    """The unit a row with none is minted in comes from the first `statType` stated of the
+    code index row, the graph read and the described identity; a measured value states none."""
+    identity = {
+        "identity_version": "spec1",
+        "shape": identity_shape or {"kind": "stat_var", "id": stat_var},
+        "slots": [],
+        "entities": {},
+        "requested_window": {"kind": "all"},
+    }
+    shape = dataclasses.replace(_SHAPE, stat_var=f"dcid:{stat_var}", stat_type=read_stat_type)
+
+    payload = json.loads(FIXTURE_PATH.read_text())
+    payload["statvars"].append(
+        {**payload["statvars"][0], "dcid": _INDEXED_UNTYPED, "stat_type": None}
+    )
+    code_index = parse_index(payload)
+
+    request = to_materialisation_request(identity, shape=shape, code_index=code_index)
+
+    stated = request.stated_unit
+    assert (None if stated is None else stated.unit) == unit

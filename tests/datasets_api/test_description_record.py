@@ -61,6 +61,7 @@ from description.facts import (
 )
 from description.steps import ComposedUnit, LeftOut, SimpleUnit, Step, VariableSide
 from description.vocabulary import Vocabulary, build_vocabulary
+from dfo_analysis_engine.calls import admit, build_op_spec, call_verb, derive_frame_content_version
 from dfo_platform.cloud_logging import JSON_FIELDS_ATTR
 from graph_release.context import current_release
 from materialise.continued_series import continued_series_of_entries
@@ -507,6 +508,49 @@ def test_a_source_chosen_over_disagreeing_candidates_is_a_step_naming_the_rankin
         },
         *(continued if continuations is not None else []),
     ]
+
+
+def test_a_unit_stated_where_the_source_states_none_is_one_state_unit_step() -> None:
+    """Each unit the mint wrote where the source states none is one `state_unit` step per
+    unit, reason and `statType`, however many variables it was written for, after the
+    continuations; the record validates against the descriptions schema."""
+    manifest = _family_raw()
+    stated = {
+        "unit": "Percent",
+        "reason": "source_unstated_for_stat_type",
+        "stat_type": "growthRate",
+    }
+    trace = _with_trace(
+        manifest,
+        continuations=_CONTINUATIONS,
+        stated_units=[
+            {"stat_var": f"dcid:{family_fixture._MEMBER_A}", **stated},
+            {"stat_var": f"dcid:{family_fixture._MEMBER_B}", **stated},
+        ],
+    )
+
+    record = _mint(manifest, trace=trace)
+
+    assert record.steps is not None
+    assert [step.model_dump(mode="json") for step in record.steps] == [
+        {
+            "id": "m1",
+            "op": "continue_series",
+            "policy": "continue_with_source_estimates",
+            "params": {"method": "Estimated", "periods": ["2025", "2030"]},
+        },
+        {
+            "id": "m2",
+            "op": "state_unit",
+            "policy": "state_unit_for_stat_type",
+            "params": {"reason": "source_unstated_for_stat_type", "stat_type": "growthRate"},
+            "unit": {"ref": "Percent", "label": "per cent"},
+        },
+    ]
+    served = _described(record)
+    assert served["steps"][1]["text"] == (
+        "Stated the unit as per cent, which the source leaves unstated for this growth rate."
+    )
 
 
 def _converted(
@@ -1843,3 +1887,167 @@ def test_overlong_text_read_at_mint_is_clipped_and_never_fails_the_record() -> N
         ("r" * 511 + "…", "country/" + "K" * 503 + "…")
     ]
     assert [label.label for label in labelled.evidence.labels] == ["K" * 511 + "…"]
+
+
+# The top-10 providers of ODA to Kenya in 2024 and their net disbursements, with more providers
+# below the cut and the provider totals OECD DAC2a publishes beside them.
+_KENYA_TOP_PROVIDERS = (
+    ("InternationalDevelopmentAssociation", 845_510_430.0),
+    ("country/USA", 816_432_677.0),
+    ("InternationalMonetaryFund", 393_216_514.0),
+    ("GlobalFund", 155_740_345.0),
+    ("country/DEU", 125_435_420.0),
+    ("EuropeanUnionInstitutions", 105_919_295.0),
+    ("country/GBR", 94_393_367.0),
+    ("Gavi", 77_983_589.0),
+    ("country/SWE", 54_212_182.0),
+    ("country/DNK", 52_907_842.0),
+    ("AfricanDevelopmentBank", 40_000_000.0),
+    ("AfricanDevelopmentFund", 30_000_000.0),
+    ("CentralEmergencyResponseFund", 20_000_000.0),
+)
+_KENYA_PROVIDER_TOTALS = (
+    "AfricanDevelopmentBankGroup",
+    "DACCountriesTotal",
+    "DACEUMembers",
+    "DACEUMembersAndEUInstitutions",
+    "DACMultilaterals",
+)
+
+
+_ODA_TO = "dcid:Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal"
+
+
+def _rank_step(rows: list[dict[str, Any]], *, rank_by: str, limit: int = 10) -> Step:
+    """The step of a sum rank by `rank_by` of `rows`, flows in US dollars in 2024, each row
+    naming its provider and recipient and their party kinds."""
+    frame = Frame.build(
+        role_keys=[
+            "financingProvider",
+            "financingProvider_party_kind",
+            "financingRecipient",
+            "financingRecipient_party_kind",
+        ],
+        rows=[
+            {"stat_var": _ODA_TO, "time_period": "2024", "unit": "CurrencyUSD", **row}
+            for row in rows
+        ],
+    )
+    content_version = derive_frame_content_version(frame)
+    op_spec = build_op_spec(
+        {
+            "verb": "rank",
+            "rank_by": [rank_by],
+            "aggregation": "sum",
+            "window_start": "2024",
+            "window_end": "2024",
+            "limit": limit,
+            "frame_ref": {"spec_id": f"spec_{1:032x}", "content_version": content_version},
+        }
+    )
+    call = call_verb(op_spec, {"frame_ref": admit(frame, content_version=content_version)})
+    assert call.step is not None
+    return Step.model_validate(call.step.model_dump(mode="json"))
+
+
+def _flow(
+    provider: str, provider_kind: str, recipient: str, recipient_kind: str, value: float
+) -> dict[str, Any]:
+    return {
+        "financingProvider": provider,
+        "financingProvider_party_kind": provider_kind,
+        "financingRecipient": recipient,
+        "financingRecipient_party_kind": recipient_kind,
+        "value": value,
+    }
+
+
+def _kenya_providers(*, unitless_provider: bool) -> list[dict[str, Any]]:
+    """The providers of ODA to Kenya in 2024 and the provider totals beside them, with
+    `unitless_provider` one provider whose row states no unit."""
+    rows = [
+        *(
+            _flow(provider, "party", "country/KEN", "party", value)
+            for provider, value in _KENYA_TOP_PROVIDERS
+        ),
+        *(
+            _flow(total, "total", "country/KEN", "party", 3_000_000_000.0)
+            for total in _KENYA_PROVIDER_TOTALS
+        ),
+    ]
+    if unitless_provider:
+        rows.append({**rows[0], "financingProvider": "Unitless", "unit": None})
+    return rows
+
+
+# A rank of recipients, each recipient's providers pooled: one provider and a total of
+# providers that holds others the frame does not name.
+_RECIPIENTS_BESIDE_A_PROVIDER_TOTAL = [
+    *(
+        _flow("country/GBR", "party", recipient, "party", value)
+        for recipient, value in (("country/KEN", 100.0), ("country/TZA", 60.0))
+    ),
+    *(
+        _flow("DACCountries", "total", recipient, "party", value)
+        for recipient, value in (("country/KEN", 400.0), ("country/TZA", 300.0))
+    ),
+]
+
+_RECIPIENTS_BESIDE_A_RESIDUAL = [
+    _flow("country/GBR", "party", recipient, kind, value)
+    for recipient, kind, value in (
+        ("country/KEN", "party", 100.0),
+        ("country/TZA", "party", 60.0),
+        ("AfricaRegional", "residual", 140.0),
+    )
+]
+
+
+@pytest.mark.parametrize(
+    ("rows", "rank_by", "reasons", "caveat"),
+    [
+        pytest.param(
+            _kenya_providers(unitless_provider=False),
+            "financingProvider",
+            ["party_total"],
+            False,
+            id="ranked-party-totals",
+        ),
+        pytest.param(
+            _kenya_providers(unitless_provider=True),
+            "financingProvider",
+            ["party_total", "unit_unbound"],
+            True,
+            id="a-row-with-no-unit",
+        ),
+        pytest.param(
+            _RECIPIENTS_BESIDE_A_RESIDUAL,
+            "financingRecipient",
+            ["party_residual"],
+            True,
+            id="a-ranked-residual",
+        ),
+        pytest.param(
+            _RECIPIENTS_BESIDE_A_PROVIDER_TOTAL,
+            "financingRecipient",
+            ["party_total"],
+            True,
+            id="a-pooled-total-beside-part-of-its-members",
+        ),
+    ],
+)
+def test_only_party_totals_a_ranking_ranks_beside_their_members_raise_no_coverage_gap(
+    rows: list[dict[str, Any]], rank_by: str, reasons: list[str], caveat: bool
+) -> None:
+    """The Kenya ODA top 10 leaves the provider totals out of the providers it ranks so no
+    figure counts twice, which is no gap in the data. A row dropped for want of a unit is one,
+    and so is an unallocated residual the ranking leaves out, or a provider total pooled under
+    each ranked recipient beside part of its members, since their rows hold flows no kept row
+    holds."""
+    step = _rank_step(rows, rank_by=rank_by)
+
+    caveats = description_record._step_caveats([step])
+
+    assert isinstance(step.left_out, list)
+    assert sorted(gap.reason for gap in step.left_out) == reasons
+    assert [caveat.kind for caveat in caveats] == ["coverage_gap"] * caveat
