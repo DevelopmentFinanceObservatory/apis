@@ -11,8 +11,8 @@ from typing import Any
 
 import pytest
 
-import entity_resolution.resolver as resolver_module
-from entity_resolution.membership import DEFAULT_PROJECTION
+import dfo_data_tools.indexes.entity_resolution.resolver as resolver_module
+from dfo_data_tools.indexes.entity_resolution.pack.membership import DEFAULT_PROJECTION
 from graph_api.doors.node import NODE_MEMBERSHIP_SLOT
 
 from .conftest import FakeGraphNodeReader, make_client, make_resolver

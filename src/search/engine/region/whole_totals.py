@@ -41,8 +41,8 @@ from dfo_data_tools.indexes.code_index.model.types import (
     PartyClass,
     PartyRow,
 )
+from dfo_data_tools.indexes.entity_resolution.shared import shared_membership_policy
 from dfo_data_tools.platform.vocabulary.roles import role_key_axis
-from entity_resolution.shared import shared_membership_policy
 from search.engine.extract import DateRequest
 from search.engine.region.codes import WHOLE_TOTAL_AVAILABLE
 from search.engine.region.coverage_series import series_held
@@ -78,9 +78,9 @@ from search.render.departures import (
 from search.scope_window import first_read_year
 
 if TYPE_CHECKING:
+    from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
+    from dfo_data_tools.indexes.series_coverage.schema import YearHorizon
     from search.engine.region.result import RegionResult
-    from series_coverage.index import CoverageIndex
-    from series_coverage.schema import YearHorizon
 
 
 def requested_years(date_request: DateRequest | None, *, horizon: YearHorizon) -> YearsAsked | None:

@@ -22,6 +22,7 @@ import pytest
 
 from dfo_data_tools.indexes.code_index.model.declarations import DATASETS
 from dfo_data_tools.indexes.code_index.model.types import CodeRow, NotedWord, StatedWord
+from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
 from search.engine.asked import (
     QuestionInputs,
     asked_question,
@@ -55,7 +56,6 @@ from search.models import (
     TimeWindow,
     Warning,
 )
-from series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
 from tests.engine._binders import MenuRecordingBinder, elected_reply
 from tests.engine._fake_coverage import FakeCoverageService, patch_coverage
 from tests.engine._fake_sdmx import FakeSdmxClient

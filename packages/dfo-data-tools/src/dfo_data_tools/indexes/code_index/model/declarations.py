@@ -910,7 +910,7 @@ def _unallocated(*regions: str) -> tuple[str, ...]:
 
 
 # The group each total covers, as search names the group: a graph place, or a resolver group's
-# dcid (`entity_resolution.regions.identity_to_dcid`). The graph links no total to its group, so
+# dcid (`dfo_data_tools.indexes.entity_resolution.pack.regions.identity_to_dcid`). The graph links no total to its group, so
 # this table is reviewed by hand. A row has its group in one of two ways. A summing row
 # (`sums_members` true) stands when, in every year from 2000 to 2023, the total equals the sum of
 # the group's members plus the residuals the row counts beside them: France's DAC2A ODA

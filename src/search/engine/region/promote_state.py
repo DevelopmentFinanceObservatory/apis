@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, cast
 
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.indexes.code_index.model.query import IndexFamily
+from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 from materialise.facets import FacetSelection
 from materialise.graph import GraphReader
 from materialise.rate_tables import RateTableCache
@@ -57,7 +58,6 @@ from search.models import (
     StatVar,
     Warning,
 )
-from series_coverage.shared import CoverageSnapshot
 
 if TYPE_CHECKING:
     # TYPE_CHECKING avoids the runtime cycle through options.population and resubmit_promote.

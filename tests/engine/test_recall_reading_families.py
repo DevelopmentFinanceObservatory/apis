@@ -27,12 +27,12 @@ from dfo_data_tools.indexes.code_index.model.types import (
     IndexStamp,
     StatVarRow,
 )
+from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, RoleNames
 from search.engine import qualifier_match
 from search.engine.clients.graph import DetectedSV, with_reading_families
 from search.engine.interpret import _code_phrases, recall
 from search.engine.quantity_read import QuantityOutput
 from search.engine.region.pipeline import resolve_variable
-from series_coverage.schema import ABSENT_ENTITY, RoleNames
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import FakeCatalogue
 from tests.engine._binders import MenuRecordingBinder, elected_reply
 from tests.engine._fake_coverage import FakeCoverageService, build_coverage_index

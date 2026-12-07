@@ -15,6 +15,11 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 
+from dfo_data_tools.indexes.skills_index.shared import (
+    SharedSkillsIndex,
+    acquire_shared_index,
+    release_shared_index,
+)
 from dfo_data_tools.platform.web.app import Surface
 from dfo_data_tools.platform.web.doors import (
     DoorContribution,
@@ -31,7 +36,6 @@ from skills_api.doors.health import build_health_door
 from skills_api.doors.list import build_list_door
 from skills_api.doors.resource import build_resource_door
 from skills_api.version import SKILLS_CAPABILITY_VERSION
-from skills_index.shared import SharedSkillsIndex, acquire_shared_index, release_shared_index
 
 
 def skills_surface(

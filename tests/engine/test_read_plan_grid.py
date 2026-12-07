@@ -28,6 +28,7 @@ import pytest
 import search.engine.region.observations.fetch as region_fetch
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.datacommons.sdmx.results import SdmxObservation
+from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
 from search.engine.clients.graph import Facet
 from search.engine.errors import EngineInputError
 from search.engine.extract import DateRequest
@@ -48,7 +49,6 @@ from search.models import (
     SpecObservations,
     TimeWindow,
 )
-from series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
 from tests._covering_array import Grid, uncovered
 from tests.engine import _grid_cells
 from tests.engine import test_role_bearing_pipeline_e2e as role_bearing

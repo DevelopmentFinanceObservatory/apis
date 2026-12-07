@@ -13,12 +13,13 @@ from fastapi import Depends
 
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.entity_resolution.admission import Admission
+from dfo_data_tools.indexes.entity_resolution.resolver import EntityResolver
+from dfo_data_tools.indexes.skills_index.shared import SharedSkillsIndex
 from dfo_data_tools.platform.generation.protocol import GenerationProvider
 from dfo_data_tools.platform.generation.provider import UNKNOWN_GENERATION
 from dfo_data_tools.platform.web.state import StateSlot
 from dfo_data_tools.platform.web.static_response import FrozenJSON
-from entity_resolution.admission import Admission
-from entity_resolution.resolver import EntityResolver
 from materialise.facets import VariableBreadthReader
 from materialise.graph import GraphReader
 from materialise.rate_tables import RateTableCache
@@ -32,7 +33,6 @@ from search.engine.options.population_memo import OptionsPopulationMemo
 from search.engine.region.place_options import PlaceOptionsPool
 from search.engine.response_cache import ResponseCache
 from search.engine.response_cache_memo import PartMemo
-from skills_index.shared import SharedSkillsIndex
 
 
 class SearchDepsNotSet(EngineInfraError):

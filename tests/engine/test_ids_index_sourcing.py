@@ -18,6 +18,7 @@ from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
 from dfo_data_tools.indexes.code_index.model.types import StatVarRow
 from dfo_data_tools.indexes.code_index.views.members import index_covers_slot_keys, index_family
+from dfo_data_tools.indexes.series_coverage.schema import RoleNames
 from dfo_data_tools.indexes.statvar_members.enumerate import DEFAULT_MEMBER_CAP, MemberGroup
 from dfo_data_tools.indexes.statvar_members.types import FiveTuple
 from promptlab.expectations import case_stat_vars
@@ -62,7 +63,6 @@ from search.models import (
     SlotKey,
     SlotValue,
 )
-from series_coverage.schema import RoleNames
 from tests.data_tools.indexes.statvar_members.conftest import FakeMemberArcReader
 from tests.engine._base_identity import destination_entity, make_base
 from tests.engine._fake_coverage import (

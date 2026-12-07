@@ -18,11 +18,16 @@ from dataset_store.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
 from datasets_api.config import DatasetsBuildSettings
 from datasets_api.store_errors import DatasetsStoreUnavailable
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
+from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
+from dfo_data_tools.indexes.series_coverage.schema import (
+    ABSENT_ENTITY,
+    CoverageManifest,
+    FacetMetadata,
+    RoleNames,
+)
+from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 from dfo_data_tools.platform.generation.fake import FakeGeneration
 from materialise.graph import Facet
-from series_coverage.index import CoverageIndex
-from series_coverage.schema import ABSENT_ENTITY, CoverageManifest, FacetMetadata, RoleNames
-from series_coverage.shared import CoverageSnapshot
 from spec_registry import LiveSpecRegistry
 from spec_registry.identity import recompute_identity
 from spec_registry.reader import LiveSpecReader

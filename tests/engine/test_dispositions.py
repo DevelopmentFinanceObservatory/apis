@@ -17,10 +17,17 @@ import pytest
 from fastapi.testclient import TestClient
 from pydantic import BaseModel
 
-from entity_resolution.membership import MembershipPolicy
-from entity_resolution.shared import shared_membership_policy
-from entity_resolution.types import Entity, GraphLookup, Group, NotFound, Resolved
-from entity_resolution.types import Resolution as EntityResolution
+from dfo_data_tools.indexes.entity_resolution.pack.membership import MembershipPolicy
+from dfo_data_tools.indexes.entity_resolution.shared import shared_membership_policy
+from dfo_data_tools.indexes.entity_resolution.types import (
+    Entity,
+    GraphLookup,
+    Group,
+    NotFound,
+    Resolved,
+)
+from dfo_data_tools.indexes.entity_resolution.types import Resolution as EntityResolution
+from dfo_data_tools.indexes.skills_index.types import SkillsIndex
 from search.engine.core import SkillsIndexSource, resolve_async, resolve_events
 from search.engine.events import DoneEvent, Event, ResponseEvent, StepEvent
 from search.engine.extract import Extraction
@@ -37,7 +44,6 @@ from search.models import (
     ResolveRequest,
     ResubmitParsedEntry,
 )
-from skills_index.types import SkillsIndex
 from tests.engine._fake_sdmx import FakeSdmxClient
 from tests.engine._harness import EMPTY_SDMX, make_request, parse_sse
 from tests.engine._search_app import search_app

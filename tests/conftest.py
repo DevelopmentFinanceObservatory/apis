@@ -47,7 +47,7 @@ from tests.llm_miss_guard import (  # noqa: F401  (hooks pytest collects here)
 )
 
 if TYPE_CHECKING:
-    from entity_resolution.shared import SharedResolver
+    from dfo_data_tools.indexes.entity_resolution.shared import SharedResolver
     from search.engine.config import SearchSettings
 
 # Set defaults at import time because tests build surfaces during collection.
@@ -536,7 +536,7 @@ def _shared_resolvekit_pack(
     Yield None when resolvekit is absent in a reduced install. Other import errors propagate.
     """
     try:
-        from entity_resolution.shared import acquire_shared, release_shared
+        from dfo_data_tools.indexes.entity_resolution.shared import acquire_shared, release_shared
     except ModuleNotFoundError as exc:
         if exc.name != "resolvekit" and not (exc.name or "").startswith("resolvekit."):
             raise

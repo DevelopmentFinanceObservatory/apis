@@ -95,6 +95,7 @@ from typing import cast
 from dfo_data_tools.indexes.code_index.model.scope_conventions import RolePopulation
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.views.flow_family import flow_family
+from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 from dfo_data_tools.platform.vocabulary.declared_roles import RoleAxis, roles_by_axis
 from dfo_data_tools.platform.wire.named import cut, named_capped
 from dfo_data_tools.platform.wire.problem import Alternative
@@ -127,7 +128,6 @@ from search.models import (
     ResolvedEntity,
 )
 from search.role_kinds import graph_types
-from series_coverage.shared import CoverageSnapshot
 
 
 def _typed_anchors(

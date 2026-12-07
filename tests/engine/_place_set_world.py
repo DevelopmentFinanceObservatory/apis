@@ -36,7 +36,8 @@ import pytest
 
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.indexes.binding.catalogue import note_un_blocked_places
-from entity_resolution.admission import Admission
+from dfo_data_tools.indexes.entity_resolution.admission import Admission
+from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
 from materialise.graph import Facet as MaterialiseFacet
 from search.engine.core import resolve_async
 from search.engine.departures import spec_departure_facts
@@ -63,7 +64,6 @@ from search.models import (
     ResubmitParsedEntry,
     Spec,
 )
-from series_coverage.schema import FacetMetadata, RoleNames
 from spec_registry import LiveSpecRegistry
 from spec_registry.reader import LiveSpecReader
 from tests.datasets_api._app_factories import make_client

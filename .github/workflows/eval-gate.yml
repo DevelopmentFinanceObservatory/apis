@@ -272,7 +272,7 @@ jobs:
         id: keys
         run: |
           set -euo pipefail
-          entity_resolution=packages/dfo-data-tools/src/entity_resolution
+          entity_resolution=packages/dfo-data-tools/src/dfo_data_tools/indexes/entity_resolution
           for side in head base; do
             rev=HEAD
             if [ "$side" = base ]; then rev=HEAD^1; fi

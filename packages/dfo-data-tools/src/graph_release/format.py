@@ -23,7 +23,7 @@ every code index party row. Format 4 keys a code index dataset row by `id`,
 lists the datasets of a `StatVar` row under `datasets`, and requires a `members` list on every
 code index dataset row. Format 5 lists a code index declaration's defaults in order under
 `defaults`, where format 4 includes one `default`. Format 6 requires the `entities` part
-(`graph_release.entities`) and an `alternateName` list on every `base_parties` row.
+(`dfo_data_tools.indexes.entity_resolution.pack.entities`) and an `alternateName` list on every `base_parties` row.
 
 `write_part` and `write_blob_part` stage files locally and upload nothing.
 `graph_release.publish` is the only code that writes to the bucket.

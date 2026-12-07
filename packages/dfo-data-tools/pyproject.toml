@@ -28,7 +28,7 @@ dependencies = [
     "jsonschema>=4.20",
     # assembler.write_token hashes a keyed create request as RFC 8785 canonical JSON.
     "rfc8785>=0.1.4",
-    # skills_index.frontmatter parses a skill's front matter with YAML's base loader.
+    # dfo_data_tools.indexes.skills_index.frontmatter parses a skill's front matter with YAML's base loader.
     "pyyaml>=6.0",
     # assembler's component export names a party role's kind column
     # (dfo_analysis_engine.place_type.kind_column) as marking an all-members file's totals.
@@ -62,7 +62,7 @@ resolve = ["resolvekit==0.1.13", "dfo-data-tools[generation]"]
 # artifact_store.signing.sign_get_url (src/artifact_store/signing.py:93) --
 # and polls that API over httpx.
 generation = ["httpx>=0.28.1", "google-auth[requests]>=2.55"]
-# The series_coverage package's own in-memory index (series_coverage._bits)
+# The series_coverage package's own in-memory index (dfo_data_tools.indexes.series_coverage._bits)
 # needs vectorized, fixed-width uint64 popcount/bit-position arithmetic over
 # a year_mask column -- plain pyarrow compute has no popcount kernel, and a
 # float64 round trip (np.log2/np.frexp) silently mis-locates a bit near the
@@ -74,7 +74,7 @@ generation = ["httpx>=0.28.1", "google-auth[requests]>=2.55"]
 # connection, imports google-cloud-bigquery lazily, so no offline test or
 # serving-path install needs it. Kept named `coverage` (not
 # `series_coverage`) as an extra -- only the importable package name
-# collides with coverage.py (pytest-cov). series_coverage.index plans its
+# collides with coverage.py (pytest-cov). dfo_data_tools.indexes.series_coverage.index plans its
 # estimates with dc_sdmx's request planner, so `coverage` carries `sdmx`'s
 # own dependencies too.
 coverage = [
@@ -108,9 +108,6 @@ module-name = [
     "dfo_data_tools",
     "materialise",
     "assembler",
-    "entity_resolution",
-    "skills_index",
-    "series_coverage",
     "description",
     "graph_release",
 ]

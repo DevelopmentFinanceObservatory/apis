@@ -25,8 +25,9 @@ import logging
 from collections.abc import Mapping
 
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
-from entity_resolution.admission import Admission
-from entity_resolution.resolver import EntityResolver
+from dfo_data_tools.indexes.entity_resolution.admission import Admission
+from dfo_data_tools.indexes.entity_resolution.resolver import EntityResolver
+from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 from materialise.graph import GraphReader
 from materialise.rate_tables import RateTableCache
 from search.engine.binders.base import (
@@ -50,7 +51,6 @@ from search.engine.region.place_options import PlaceOptionsPool
 from search.engine.region.result import RegionResult, with_entity_words
 from search.engine.unit.bind import UnitDefaultPolicy, UnitNotResolved, bind_unit_text
 from search.models import ParsedPart, ResubmitParsedEntry, ResubmitPlaceholderEntry
-from series_coverage.shared import CoverageSnapshot
 
 logger = logging.getLogger(__name__)
 

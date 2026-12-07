@@ -13,6 +13,7 @@ import asyncio
 from contextlib import AsyncExitStack
 
 from datasets_api.config import DatasetsBuildSettings, DatasetsSettings
+from dfo_data_tools.indexes.series_coverage.shared import ServedCoverage
 from dfo_data_tools.platform.generation.protocol import GenerationProvider
 from materialise.facets import VariableBreadthReader
 from materialise.shared_profiles import (
@@ -20,7 +21,6 @@ from materialise.shared_profiles import (
     acquire_shared_profiles,
     release_shared_profiles,
 )
-from series_coverage.shared import ServedCoverage
 
 
 def open_profile_breadth(

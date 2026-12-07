@@ -27,6 +27,7 @@ from dfo_data_tools.indexes.code_index.model.declarations import (
 )
 from dfo_data_tools.indexes.code_index.model.scope_conventions import destination_side
 from dfo_data_tools.indexes.origin_catalogue.tables.origins import BASE, DFO, UN_SYSTEM, DataCommons
+from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
 from materialise import composite as composite_module
 from materialise.content_version import recipe_dependency_fingerprint
 from materialise.convert import ConversionRecord
@@ -54,7 +55,6 @@ from materialise.pipeline import MaterialisationRequest, materialise_group
 from materialise.recipe_bodies import RECIPE_BODIES
 from materialise.stated_unit import stated_unit_of
 from materialise.window import LatestYear, RequestedWindow, election_window
-from series_coverage.schema import FacetMetadata, RoleNames
 from tests.data_tools.indexes.code_index.support import INDEX_FIXTURE
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
     FakeCatalogue,

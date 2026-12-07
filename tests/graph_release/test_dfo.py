@@ -39,6 +39,7 @@ from dfo_data_tools.indexes.code_index.model.declarations import (
     WholeWindow,
 )
 from dfo_data_tools.indexes.code_index.model.types import NationalCurrency
+from dfo_data_tools.indexes.entity_resolution.pack.entities import EntityRecord, parse_entities
 from graph_release import declarations as release_declarations
 from graph_release.coverage import role_map
 from graph_release.declarations import DECLARATIONS, Declarations
@@ -57,7 +58,6 @@ from graph_release.dfo import (
     read_national_currency_blob,
     stage_dfo_parts,
 )
-from graph_release.entities import EntityRecord, parse_entities
 from graph_release.format import conform_part
 from graph_release.platform import PlatformParts, PlatformRefusal
 from tests.graph_release.recorded import (

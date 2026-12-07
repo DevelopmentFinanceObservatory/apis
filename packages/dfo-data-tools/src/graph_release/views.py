@@ -6,9 +6,9 @@ these functions, so a release the gate passes is one a serving process can open.
 
 `coverage_index` builds the coverage rows of `series` under the role map `edges` and the
 declared role axes give (`graph_release.coverage`), takes each covered facet's metadata from
-`facets`, and checks the rows as `series_coverage.loader` checks a published coverage build.
+`facets`, and checks the rows as `dfo_data_tools.indexes.series_coverage.loader` checks a published coverage build.
 `code_indexes` parses the `code_index_blocks` document with `dfo_data_tools.indexes.code_index.exchange.loader`.
-`release_entities` parses the `entities` part (`graph_release.entities`). The gate
+`release_entities` parses the `entities` part (`dfo_data_tools.indexes.entity_resolution.pack.entities`). The gate
 reads a staged document through `staged_code_indexes`, which first checks that its blocks hash
 to the `content_hash` its stamp states, so an exporter that stamps the wrong hash fails the
 gate. A serving process skips that check: `graph_release.format` already checks each part it
@@ -29,7 +29,7 @@ the same arguments, so the release service hands a release the served release's 
 their keys match (`graph_release.service.ViewReuse`). What a view reads of the bound release at
 request time stays outside its key, and the view reads it from the release each request binds.
 The coverage index's exclusion filter, for one, maps each provenance to its dataset in the bound
-code index (`series_coverage.index.CoverageIndex._held_facets`). The code index view's key
+code index (`dfo_data_tools.indexes.series_coverage.index.CoverageIndex._held_facets`). The code index view's key
 identifies the `code_index_blocks` part alone, so a swap that leaves the blocks equal keeps the served
 index object and every memo keyed by index (`dfo_data_tools.indexes.code_index.model.shared.per_index`).
 """
@@ -59,14 +59,19 @@ from dfo_data_tools.indexes.code_index.views.donor_classes import (
     exclusions_by_provenance,
     provenance_exclusions,
 )
+from dfo_data_tools.indexes.entity_resolution.pack.entities import (
+    ENTITIES_PART,
+    EntityRefused,
+    ReleaseEntities,
+    parse_entities,
+)
+from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
+from dfo_data_tools.indexes.series_coverage.loader import CoverageArtifactError, checked_index
+from dfo_data_tools.indexes.series_coverage.schema import FACET_COLUMN, FacetMetadata
 from dfo_data_tools.platform.vocabulary.roles import RoleAxis
 from graph_release.coverage import HORIZON, coverage_rows, role_map, withheld_rows
-from graph_release.entities import ENTITIES_PART, EntityRefused, ReleaseEntities, parse_entities
 from graph_release.format import PLATFORM, LoadedRelease, Manifest
 from graph_release.platform import PlatformRefusal
-from series_coverage.index import CoverageIndex
-from series_coverage.loader import CoverageArtifactError, checked_index
-from series_coverage.schema import FACET_COLUMN, FacetMetadata
 
 CODE_INDEX_PART: Final[str] = "code_index_blocks"
 DECLARATIONS_PART: Final[str] = "declarations"
@@ -145,7 +150,7 @@ def coverage_index(
     (`CoverageIndex.withheld_donors`).
 
     Raises `ViewRefused` where `role_map` or `coverage_rows` refuses, or where the rows fail a
-    check of `series_coverage.loader.checked_index`.
+    check of `dfo_data_tools.indexes.series_coverage.loader.checked_index`.
     """
     try:
         roles = role_map(edges, role_axes)

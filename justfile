@@ -185,7 +185,7 @@ dev:
     # remaining variables from {{ENV_FILE}} itself at import time.
     export GEMINI_API_KEY="$key"
     export SEARCH_GRAPH_BASE="{{SEARCH_GRAPH_BASE}}"
-    # entity_resolution.shared.acquire_shared() raises RuntimeError on a cold
+    # dfo_data_tools.indexes.entity_resolution.shared.acquire_shared() raises RuntimeError on a cold
     # environment without a cache dir; default it so a cold `just dev` and
     # `just eval-app` can start.
     if [ -z "${RESOLVEKIT_CACHE_DIR:-}" ]; then

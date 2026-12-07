@@ -498,7 +498,7 @@ def test_discovered_scope_role_bearing_resolve_runs_the_decision(monkeypatch):
     """The unit decision receives the destination discovered from an origin-bound query.
     The spy wraps the real function to verify the decision runs.
     """
-    from series_coverage.schema import FacetMetadata
+    from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata
     from tests.engine._fake_coverage import patch_coverage
     from tests.engine._harness import (
         ObsFacetFixture,

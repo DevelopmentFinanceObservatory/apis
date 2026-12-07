@@ -83,7 +83,7 @@ from materialise.window import Coverage
 
 if TYPE_CHECKING:
     from dfo_data_tools.indexes.code_index.model.query import CodeIndex
-    from series_coverage.index import CoverageIndex
+    from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
 
 logger = logging.getLogger(__name__)
 

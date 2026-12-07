@@ -30,10 +30,12 @@ from dfo_data_tools.indexes.code_index.model.types import (
     StatVarRow,
 )
 from dfo_data_tools.indexes.code_index.views.members import DatasetScope
+from dfo_data_tools.indexes.entity_resolution.admission import Admission
 from dfo_data_tools.indexes.origin_catalogue.tables.origins import BASE
+from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, RoleNames
+from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
 from dfo_data_tools.indexes.statvar_members.digest import member_digest
-from entity_resolution.admission import Admission
 from search.engine import core as search_core
 from search.engine.bind import SlotBindingDraft, _UniversalBindOutput
 from search.engine.binders import Binder, GeminiBinder
@@ -113,8 +115,6 @@ from search.models import (
     RoleAxis,
 )
 from search.scope.state import ScopeState
-from series_coverage.schema import ABSENT_ENTITY, RoleNames
-from series_coverage.shared import CoverageSnapshot
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
     provenance_row,
     restrictive_catalogue,
@@ -198,7 +198,7 @@ _DEBT_NODES = {
 def _one_role_coverage(nodes: dict, obs: dict) -> CoverageSnapshot:
     """The series coverage index of the one-role members among `nodes`, with a row at each
     place `obs` holds them at. The index holds a one-role series on its own role's axis,
-    with `series_coverage.schema.ABSENT_ENTITY` on the other, so Search reads its facets
+    with `dfo_data_tools.indexes.series_coverage.schema.ABSENT_ENTITY` on the other, so Search reads its facets
     there."""
     lone_role = {
         dcid: roles[0]

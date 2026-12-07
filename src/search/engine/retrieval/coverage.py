@@ -36,6 +36,15 @@ from typing import TYPE_CHECKING
 
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.views.party_kinds import party_split
+from dfo_data_tools.indexes.series_coverage.coverage_types import (
+    COVERAGE_ROLE_AXES,
+    SeriesSelection,
+)
+from dfo_data_tools.indexes.series_coverage.schema import (
+    DONOR_COLUMN,
+    RECIPIENT_COLUMN,
+    VARIABLE_COLUMN,
+)
 from search.engine.clients.graph import Facet
 from search.engine.retrieval.elected_dataset import provenance_axis
 from search.engine.retrieval.read_plan import (
@@ -61,13 +70,11 @@ from search.models import (
     MissingYear,
     TimeWindow,
 )
-from series_coverage.coverage_types import COVERAGE_ROLE_AXES, SeriesSelection
-from series_coverage.schema import DONOR_COLUMN, RECIPIENT_COLUMN, VARIABLE_COLUMN
 
 if TYPE_CHECKING:
+    from dfo_data_tools.indexes.series_coverage.index import BoundRoles, CoverageIndex, LatestRead
+    from dfo_data_tools.indexes.series_coverage.index import Role as CoverageRole
     from search.engine.extract import DateRequest
-    from series_coverage.index import BoundRoles, CoverageIndex, LatestRead
-    from series_coverage.index import Role as CoverageRole
 
 # Shared label for served-variable coverage.
 MEMBER_VARIABLES_LABEL = "variables"
@@ -149,7 +156,7 @@ def _open_role_dim(
     label: str, members: Collection[str], *, role: CoverageRole, sv_dcids: Iterable[str]
 ) -> BreadthDim:
     """The breadth dimension of an open `role`: how many of its `members` a frame minted
-    `without_party_totals` contains on its axis (`series_coverage.coverage_types.
+    `without_party_totals` contains on its axis (`dfo_data_tools.indexes.series_coverage.coverage_types.
     COVERAGE_ROLE_AXES`), its parties and residual members together, and how many of them
     are residual (`dfo_data_tools.indexes.code_index.views.party_kinds.party_split`), read in the datasets that publish `sv_dcids`,
     as the role's axis fact and warning count them."""
@@ -413,7 +420,7 @@ def latest_missing_year(
 ) -> MissingYear | None:
     """Describe groups missing from a role-bearing `latest` read in `year`. Consider
     `held_rows` minus conversion omissions and use each missing group's newest indexed
-    year before `year` (`series_coverage.index.missing_year`). `latest_read` keys groups
+    year before `year` (`dfo_data_tools.indexes.series_coverage.index.missing_year`). `latest_read` keys groups
     by `(variable, recipient, donor)`. Use the index for groups the preview did not read,
     or for every group if `latest_read` is `None`. Return `None` if no group is missing."""
     assert plan.roles is not None

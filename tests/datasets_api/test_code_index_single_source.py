@@ -14,8 +14,8 @@ from dfo_data_tools.indexes.code_index.model.types import (
     IndexStamp,
     StatVarRow,
 )
+from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
 from materialise.graph import Facet
-from series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
 from spec_registry import LiveSpecRegistry
 from spec_registry.identity import recompute_identity
 from spec_registry.reader import LiveSpecReader

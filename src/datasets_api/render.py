@@ -225,6 +225,7 @@ from dfo_data_tools.indexes.code_index.views.members import (
     overlapping_reporters,
     reports_overlapping_accounts,
 )
+from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
 from dfo_data_tools.indexes.statvar_members.types import FiveTuple
 from dfo_data_tools.platform.runtime.config import PublicSiteSettings
 from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
@@ -326,7 +327,6 @@ from materialise.reshape import (
     select_columns,
 )
 from materialise.reshape import Table as ReshapeTable
-from series_coverage.index import CoverageIndex
 
 logger = logging.getLogger(__name__)
 

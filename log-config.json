@@ -23,6 +23,9 @@
     "datasets_api": {
       "level": "INFO"
     },
+    "dfo_data_tools.indexes.entity_resolution.pack.entities": {
+      "level": "INFO"
+    },
     "dfo_apis": {
       "level": "INFO"
     },
@@ -41,7 +44,7 @@
     "search": {
       "level": "INFO"
     },
-    "skills_index": {
+    "dfo_data_tools.indexes.skills_index": {
       "level": "INFO"
     },
     "uvicorn": {

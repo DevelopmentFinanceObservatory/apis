@@ -125,6 +125,7 @@ from search.scope.state import ScopeState
 
 if TYPE_CHECKING:
     from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import Catalogue
+    from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
     from search.engine.place import ConsultedPresence
     from search.engine.region.place_context import PlaceContext, UnsettledPlace
     from search.engine.region.reading import ElectionFacts, ReadBinding
@@ -132,7 +133,6 @@ if TYPE_CHECKING:
     from search.engine.retrieval.retrieve import Materialised
     from search.engine.retrieval.role_scope import DiscoveredScope
     from search.engine.source_scope import SourceScope
-    from series_coverage.shared import CoverageSnapshot
 
 logger = logging.getLogger(__name__)
 

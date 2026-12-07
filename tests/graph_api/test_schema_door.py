@@ -15,10 +15,10 @@ import pytest
 from fastapi.testclient import TestClient
 
 from dfo_data_tools.datacommons.graph.client import UNRESOLVED_NODE, ArcSubject, ArcTarget
+from dfo_data_tools.indexes.entity_resolution.pack.membership import MembershipPolicy
 from dfo_data_tools.indexes.origin_catalogue.tables.origins import BASE
 from dfo_data_tools.platform.generation.fake import FakeGeneration
 from dfo_data_tools.platform.web.app import create_app
-from entity_resolution.membership import MembershipPolicy
 from graph_api import app as app_module
 from graph_api.app import graph_surface
 from graph_api.config import GRAPH_SCHEMA_CHECK_CONCURRENCY

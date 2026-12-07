@@ -29,6 +29,7 @@ import search.engine.retrieval.role_scope as role_scope
 import tests.engine.test_cited_sources as cited_sources
 import tests.engine.test_parsed_pipeline as parsed
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
+from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
 from search.engine.clients.graph import EngineGraphClient, Facet
 from search.engine.departures import spec_departure_facts
 from search.engine.extract import DateRequest, dates_to_request
@@ -55,7 +56,6 @@ from search.models import (
     TimeWindow,
 )
 from search.render.plan import render_sentence
-from series_coverage.schema import FacetMetadata, RoleNames
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import listing
 from tests.engine._fake_coverage import (
     FIXTURE_PROVENANCE,

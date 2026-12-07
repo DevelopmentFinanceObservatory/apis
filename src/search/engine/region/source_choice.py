@@ -389,7 +389,7 @@ def allows_un_system(scope: SourceScope | None) -> bool:
 class ContestedOrganisation:
     """An organisation a part's query identifies that it may read as its source or as a party to
     the flow (`source_scan.SourceHit.contested`): its words, the dcids the entity pack names
-    it (`entity_resolution.pack.organisations_named`), whether the extraction states its role
+    it (`dfo_data_tools.indexes.entity_resolution.pack.pack.organisations_named`), whether the extraction states its role
     in the part, with a cue the query includes (`role_stated`, `raw_text._role_stated`), the
     position of its mention among the part's source mentions in the reading with it as the
     source (`mention`, from `source_scan.SourceScan.hit_mentions`, `None` where the part's

@@ -52,7 +52,7 @@ RUN --mount=type=cache,target=/root/.cache/uv \
 # Composes resolvekit's bundled geo packs into one store and converts every
 # affected SQLite file to rollback-journal mode (see the script's own
 # docstring for why: Cloud Run's read-only filesystem cannot open a WAL pack).
-# Baking this in means entity_resolution.shared.acquire_shared() hits the cache on
+# Baking this in means dfo_data_tools.indexes.entity_resolution.shared.acquire_shared() hits the cache on
 # every cold start. The dfo_graph pack holds the served graph release's entity
 # records, so the process builds it at startup in the system temp space, which
 # stays writable when the image runs read-only. The venv interpreter is called

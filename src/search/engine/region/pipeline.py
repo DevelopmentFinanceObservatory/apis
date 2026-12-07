@@ -24,12 +24,13 @@ from dfo_data_tools.indexes.code_index.model.composites import binds_composite
 from dfo_data_tools.indexes.code_index.model.query import IndexFamily
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.model.types import PartyWord
+from dfo_data_tools.indexes.entity_resolution.admission import Admission
+from dfo_data_tools.indexes.entity_resolution.resolver import EntityResolver
+from dfo_data_tools.indexes.entity_resolution.types import Resolution
 from dfo_data_tools.indexes.origin_catalogue.serving.unit_hold import (
     UnitHold,
 )
-from entity_resolution.admission import Admission
-from entity_resolution.resolver import EntityResolver
-from entity_resolution.types import Resolution
+from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 from materialise import place_scope
 from materialise.member_conversion import request_conversion_reader
 from search.catalogue.check import REFUSING_DEPARTURES
@@ -188,7 +189,6 @@ from search.render.labels import join_labels
 from search.scope.basis import identity_basis_record
 from search.scope.build import build_part_scope
 from search.scope.state import ScopeIntake
-from series_coverage.shared import CoverageSnapshot
 
 logger = logging.getLogger(__name__)
 

@@ -39,6 +39,7 @@ from dfo_data_tools.indexes.code_index.views.members import (
     identity_family_query,
     index_family,
 )
+from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 from dfo_data_tools.platform.vocabulary.roles import role_key_axis
 from search.engine.degraded_reads import note_degraded_read
 from search.engine.errors import EngineInputError
@@ -74,7 +75,6 @@ from search.models import (
 from search.scope.provider import Withheld, counted_source
 from search.scope.state import ScopeState
 from search.scope.tables import PartFacts, ScopeFacts
-from series_coverage.shared import CoverageSnapshot
 
 if TYPE_CHECKING:
     from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import Catalogue

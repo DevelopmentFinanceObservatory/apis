@@ -49,8 +49,8 @@ from datasets_api.operations.task_create_pool import (
 from datasets_api.origin import catalogue_build_id
 from datasets_api.shutdown import ShutdownBudget
 from datasets_api.store_errors import DatasetsStoreUnavailable
+from dfo_data_tools.indexes.series_coverage.index import Estimate
 from materialise.trace import UNKNOWN_FAMILY
-from series_coverage.index import Estimate
 
 from ._operation_store import CutInOperationStore, FakeOperationDatasetStore
 from ._version_record_store import TEST_BASIS

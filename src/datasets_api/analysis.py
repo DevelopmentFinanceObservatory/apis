@@ -1547,7 +1547,7 @@ def _policy_members(group: str) -> frozenset[str]:
     `search.scope.region.policy_members` reads them. The policy is imported here, as
     `search.role_kinds` imports it, since building it loads resolvekit, which importing
     `datasets_api` must not."""
-    from entity_resolution.shared import shared_membership_policy
+    from dfo_data_tools.indexes.entity_resolution.shared import shared_membership_policy
 
     policy = shared_membership_policy()
     if group not in policy:

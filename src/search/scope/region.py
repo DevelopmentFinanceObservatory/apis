@@ -31,8 +31,8 @@ from dfo_data_tools.indexes.code_index.model.scope_conventions import (
     RegionReading,
 )
 from dfo_data_tools.indexes.code_index.model.types import PartyRow
-from entity_resolution.membership import COUNTRY_CLASS
-from entity_resolution.shared import shared_membership_policy
+from dfo_data_tools.indexes.entity_resolution.pack.membership import COUNTRY_CLASS
+from dfo_data_tools.indexes.entity_resolution.shared import shared_membership_policy
 from search.models import (
     BaseIdentity,
     EntitiesBinding,

@@ -2,7 +2,7 @@
 
 Calls graph.detect_svs() for candidate SV dcids on the bare variable text, or takes the
 statistical variables a part's publisher code names instead, and
-entity_resolution.resolver.EntityResolver.resolve() for every entity name recall() was
+dfo_data_tools.indexes.entity_resolution.resolver.EntityResolver.resolve() for every entity name recall() was
 not handed a cached resolution for -- one call for the whole miss set,
 concurrent with detect_svs in the same gather.
 
@@ -28,8 +28,8 @@ from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
 from dfo_data_tools.indexes.code_index.model.types import CodeRow
 from dfo_data_tools.indexes.code_index.tokens import word_tokens
-from entity_resolution.resolver import EntityResolver
-from entity_resolution.types import Resolution, Resolved
+from dfo_data_tools.indexes.entity_resolution.resolver import EntityResolver
+from dfo_data_tools.indexes.entity_resolution.types import Resolution, Resolved
 from search.engine.clients.graph import (
     DetectedSV,
     Detection,
@@ -92,7 +92,7 @@ class Recall(BaseModel):
     are thin derived views kept so existing call sites (region/__init__.py, shape.py) that
     only need the dcid/score parallel lists stay unchanged.
 
-    resolutions carries every entity name's own entity_resolution.types.Resolution
+    resolutions carries every entity name's own dfo_data_tools.indexes.entity_resolution.types.Resolution
     (Resolved, Group, Ambiguous, NotHeld, or NotFound) -- a hit or a miss,
     always present for every name in the entities recall() was called with,
     plus any pre_resolved name still carried over.

@@ -1,4 +1,4 @@
-"""Process-wide origin catalogue loading and refresh, as `series_coverage.shared`
+"""Process-wide origin catalogue loading and refresh, as `dfo_data_tools.indexes.series_coverage.shared`
 does for the coverage index.
 
 The service loads the published build at construction, so a surface that

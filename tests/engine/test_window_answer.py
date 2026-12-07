@@ -17,6 +17,7 @@ import search.engine.region.related_read as related_read_module
 import search.engine.region.trailing as trailing_module
 import search.scope_window
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
+from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
 from search.engine.binders import Binder
 from search.engine.clients.graph import Facet
 from search.engine.conjoin import _build_part
@@ -39,7 +40,6 @@ from search.engine.unit.conversion import ConversionPeriod
 from search.models import CoverageBare, HeldKind, Part, TimeWindow
 from search.render.plan import render_sentence
 from search.scope_window import ScopeWindowSettings
-from series_coverage.schema import FacetMetadata, RoleNames
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
     dev_provenance_nodes,
     documenting,

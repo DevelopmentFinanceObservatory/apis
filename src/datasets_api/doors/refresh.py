@@ -137,12 +137,12 @@ from datasets_api.recorded_rendering import (
 from datasets_api.refusals import classify_datasets_refusal
 from datasets_api.render import servable_frame_location
 from datasets_api.timings import door_call, phase
+from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 from dfo_data_tools.platform.telemetry.trace import get_trace_id
 from dfo_data_tools.platform.web.doors import DoorContribution, route_registry_endpoints
 from dfo_data_tools.platform.wire.problem import ProblemSpec, Refusal
 from materialise.formats import ParquetSizeBoundError
 from materialise.reshape import RollupNotSummableError
-from series_coverage.shared import CoverageSnapshot
 
 logger = logging.getLogger(__name__)
 

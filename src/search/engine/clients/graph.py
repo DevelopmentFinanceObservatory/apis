@@ -800,7 +800,7 @@ class EngineGraphClient(Protocol):
     """Graph methods used by Search stages.
 
     ``node_arcs_many``, ``node_names_many``, and ``resolve_by_arc`` also satisfy
-    ``entity_resolution.types.GraphLookup``. ``LiveGraphClient`` adds ``exists_batch`` for
+    ``dfo_data_tools.indexes.entity_resolution.types.GraphLookup``. ``LiveGraphClient`` adds ``exists_batch`` for
     ``search.eval``.
     """
 

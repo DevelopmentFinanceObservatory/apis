@@ -151,10 +151,10 @@ from dfo_data_tools.indexes.binding.catalogue import (
     current_catalogue,
 )
 from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import Catalogue
+from dfo_data_tools.indexes.series_coverage.index import Estimate
+from dfo_data_tools.indexes.series_coverage.shared import get_coverage_service
 from materialise.formats import FRAME1_MEDIA_TYPE
 from materialise.trace import stated_five_tuples
-from series_coverage.index import Estimate
-from series_coverage.shared import get_coverage_service
 
 if TYPE_CHECKING:
     from dataset_store.snapshot import SnapshotReader, StoredArtifactLocation, StoredVersion

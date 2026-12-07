@@ -39,7 +39,7 @@ from dfo_data_tools.indexes.code_index.model.scope_conventions import (
     DAC_DEVELOPING_COUNTRIES,
     destination_side,
 )
-from series_coverage.schema import FacetMetadata, RoleNames
+from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
 from tests.data_tools.indexes.code_index.aid_identity import AID_TYPE
 from tests.data_tools.indexes.code_index.support import INDEX_FIXTURE
 from tests.engine._fake_coverage import build_coverage_index

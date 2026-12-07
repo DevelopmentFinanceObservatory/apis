@@ -25,6 +25,7 @@ from datasets_api.adapter import resolve_definition_members
 from dfo_data_tools.datacommons.graph.errors import GraphDeadlineExceededError, GraphReadError
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.origin_catalogue.tables.origins import BASE
+from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 from dfo_data_tools.indexes.statvar_members.cache import (
     MemberEnumerator,
 )
@@ -61,7 +62,6 @@ from search.engine.retrieval.derive import derive_shapes
 from search.engine.role_text import DoorRole
 from search.engine.shape import ShapeDraft
 from search.models import BaseIdentity, EntityGroup, ResubmitIdentityPayload
-from series_coverage.shared import CoverageSnapshot
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
     provenance_row,
     restrictive_catalogue,

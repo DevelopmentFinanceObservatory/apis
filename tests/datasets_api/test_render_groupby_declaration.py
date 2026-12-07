@@ -27,12 +27,12 @@ from dfo_data_tools.indexes.code_index.model.types import (
     IndexStamp,
     StatVarRow,
 )
+from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
+from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
 from materialise.enrichment import EnrichmentLookup
 from materialise.reshape import RollupNotSummableError, Table
 from search.engine.retrieval.bound_values import apply_slot_summability
 from search.models import BaseIdentity
-from series_coverage.index import CoverageIndex
-from series_coverage.schema import FacetMetadata, RoleNames
 from tests.engine._builders import unbound_slot
 from tests.engine._fake_coverage import build_coverage_index
 from tests.graph_release.support import serving_index

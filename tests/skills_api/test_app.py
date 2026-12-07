@@ -35,11 +35,11 @@ def test_healthz_answers_200_through_the_composed_app():
 
 
 class TestLifespanSkillsIndexOwnership:
-    """The shared `skills_index.shared.SharedSkillsIndex` this surface's own
+    """The shared `dfo_data_tools.indexes.skills_index.shared.SharedSkillsIndex` this surface's own
     lifespan acquires when none is injected, and never touches when one is.
     `acquire_shared_index`/`release_shared_index` are stubbed doubles here
     (real acquire/release, and the background refresh task they own, are
-    already exercised by `tests/skills_index/` and
+    already exercised by `tests/data_tools/indexes/skills_index/` and
     `tests/engine/test_lifecycle.py::TestSkillsIndexLifespanOwnership`);
     this class proves only that `skills_surface`'s own lifespan calls them
     the right number of times, with the right arguments, at the right

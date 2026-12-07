@@ -7,14 +7,14 @@ from __future__ import annotations
 
 import asyncio
 
+from dfo_data_tools.indexes.series_coverage.schema import RoleNames
+from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 from search.engine.clients.graph import Facet
 from search.engine.region.codes import (
     OBSERVATIONS_BULK_FETCH_FAILED,
     OBSERVATIONS_PROBE_FAILED,
     OBSERVATIONS_TIMED_OUT,
 )
-from series_coverage.schema import RoleNames
-from series_coverage.shared import CoverageSnapshot
 from tests.engine._fake_coverage import FakeCoverageService, empty_coverage_snapshot, patch_coverage
 from tests.engine._fake_sdmx import FakeSdmxClient
 from tests.engine._harness import (

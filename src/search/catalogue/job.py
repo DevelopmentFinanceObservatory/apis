@@ -105,6 +105,7 @@ from dfo_data_tools.indexes.origin_catalogue.serving.artifact import (
 )
 from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import CatalogueSnapshot
 from dfo_data_tools.indexes.origin_catalogue.serving.service import CatalogueSettings
+from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot, get_coverage_service
 from dfo_data_tools.platform.publication.jobs import (
     AliasOnlySettings,
     Lease,
@@ -138,7 +139,6 @@ from search.catalogue.counts import catalogue_counts
 from search.catalogue.examples import Example, ExamplesError, ExampleSet, load_examples
 from search.catalogue.presence import PresenceRefusal, example_places
 from search.models import ResolveRequest, ResolveResponse
-from series_coverage.shared import CoverageSnapshot, get_coverage_service
 
 if TYPE_CHECKING:
     from graph_release.service import ReleaseService
@@ -206,7 +206,7 @@ class JobSettings(AliasOnlySettings):
 
 class CoverageSource(Protocol):
     """Where the engine reads the coverage index, which
-    `series_coverage.shared.ReleaseCoverage` provides."""
+    `dfo_data_tools.indexes.series_coverage.shared.ReleaseCoverage` provides."""
 
     def snapshot(self) -> CoverageSnapshot: ...
 
@@ -690,8 +690,8 @@ def _live_engine() -> Generator[tuple[Resolve, PlaceNames]]:
     """The live engine's buffered resolve with one set of clients for the
     run, and the graph's place names. Closes the clients on exit."""
     # The engine's imports are heavy and only a live run needs them.
-    from entity_resolution.resolver import EntityResolver
-    from entity_resolution.shared import acquire_shared, release_shared
+    from dfo_data_tools.indexes.entity_resolution.resolver import EntityResolver
+    from dfo_data_tools.indexes.entity_resolution.shared import acquire_shared, release_shared
     from materialise.rate_tables import RateTableCache
     from search.engine import resolve_async
     from search.engine.clients.graph_client import LiveGraphClient

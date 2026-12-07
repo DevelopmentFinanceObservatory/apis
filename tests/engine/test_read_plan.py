@@ -10,6 +10,13 @@ from dataclasses import dataclass, field, replace
 import pytest
 
 import search.engine.retrieval.read_plan as read_plan
+from dfo_data_tools.indexes.series_coverage.coverage_types import BoundRoles
+from dfo_data_tools.indexes.series_coverage.schema import (
+    ABSENT_ENTITY,
+    FacetMetadata,
+    RoleNames,
+    YearHorizon,
+)
 from materialise.facets import ElectedDataset, bound_variable_breadth, coverage_probe
 from materialise.group_facets import group_served
 from materialise.series_conversion import series_key
@@ -56,8 +63,6 @@ from search.engine.unit.refs import unit_prices
 from search.models import CoverageBreadth, CoverageExact, TimeWindow
 from search.observations import observation_settings
 from search.scope_window import WindowTooLong
-from series_coverage.coverage_types import BoundRoles
-from series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames, YearHorizon
 from tests.engine._fake_coverage import FakeCoverageService, build_coverage_index
 from tests.engine._fake_sdmx import FakeSdmxClient, plan_observations
 from tests.engine._harness import lead_selected

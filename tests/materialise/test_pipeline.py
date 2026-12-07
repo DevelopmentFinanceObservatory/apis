@@ -15,6 +15,8 @@ import pytest
 
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.datacommons.sdmx.errors import SdmxResponseError
+from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
+from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
 from dfo_data_tools.platform.wire.problem import Alternative
 from materialise import finish as finish_module
 from materialise.codes import (
@@ -50,8 +52,6 @@ from materialise.progress import (
     RowProgress,
 )
 from materialise.window import AppliedWindow, Coverage, RequestedWindow
-from series_coverage.index import CoverageIndex
-from series_coverage.schema import FacetMetadata, RoleNames
 from tests.engine._fake_coverage import build_coverage_index
 from tests.materialise._scope_availability import ScopeAvailability
 from tests.materialise.conftest import FakeGraphReader, only_chunk

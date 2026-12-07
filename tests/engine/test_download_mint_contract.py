@@ -24,6 +24,8 @@ from typing import Any
 
 import pytest
 
+from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
+from dfo_data_tools.indexes.series_coverage.schema import RoleNames
 from materialise.recipe_bodies import RECIPE_BODIES
 from search.engine.clients.graph import Facet
 from search.engine.extract import DateRequest
@@ -34,8 +36,6 @@ from search.engine.retrieval.role_resolve import _role_plan
 from search.engine.unit.conversion import CountedConversion
 from search.engine.unit.conversion_catalogue import RecipeTables
 from search.models import RequestedWindow, TimeWindow
-from series_coverage.index import CoverageIndex
-from series_coverage.schema import RoleNames
 from tests.engine._fake_coverage import build_coverage_index
 
 _FIXTURES = Path(__file__).parent.parent / "fixtures" / "download_mints"

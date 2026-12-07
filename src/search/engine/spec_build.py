@@ -149,6 +149,7 @@ from search.scope_window import WindowTooLong
 
 if TYPE_CHECKING:
     from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+    from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
     from dfo_data_tools.platform.vocabulary.declared_roles import RoleAxis
     from search.engine.retrieval.bound_values import OpenAxisFact, ServedRows
     from search.engine.retrieval.member_facts import MemberFacts
@@ -162,7 +163,6 @@ if TYPE_CHECKING:
 
     # For its type alone: importing it at runtime closes the cycle download.py notes.
     from search.scope.composite import CompositeMint
-    from series_coverage.index import CoverageIndex
 
 
 def pair_slot_drafts(

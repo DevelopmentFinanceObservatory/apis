@@ -23,7 +23,7 @@ name. A group, and a region the membership policy has, take the membership autho
 canonical name, as resolve labels them. The code index fills the code system and code blocks, the membership policy the group
 block and a region's membership, `unit_words` the unit block, and the origin catalogue a
 source family's `data_commons`. An organisation's or aggregate's roles come from the role
-ranges the graph declares (`entity_resolution.admission.Admission`), over the role properties
+ranges the graph declares (`dfo_data_tools.indexes.entity_resolution.admission.Admission`), over the role properties
 the code index's variables declare, under the deadline the availability read takes; that read
 failing, refused by a busy or shut DCP-read executor, or due after the deadline leaves `roles`
 null with a transient gap.
@@ -69,6 +69,14 @@ from dfo_data_tools.indexes.binding.catalogue import current_catalogue
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index, per_index
 from dfo_data_tools.indexes.code_index.model.types import MeasureIndex
+from dfo_data_tools.indexes.entity_resolution.admission import Admission
+from dfo_data_tools.indexes.entity_resolution.pack.membership import (
+    AsOfNotRecorded,
+    Membership,
+    MembershipPolicy,
+    NotRecorded,
+    Projection,
+)
 from dfo_data_tools.indexes.unit_words.currency_nouns import currency_noun
 from dfo_data_tools.indexes.unit_words.price_basis import price_basis
 from dfo_data_tools.indexes.unit_words.unit_class import classify_unit
@@ -77,14 +85,6 @@ from dfo_data_tools.platform.web.refusal import TIMEOUT_DEFAULT
 from dfo_data_tools.platform.web.state import StateNotSet, StateSlot
 from dfo_data_tools.platform.web.static_response import gapped_public_json
 from dfo_data_tools.platform.wire.problem import ProblemSpec
-from entity_resolution.admission import Admission
-from entity_resolution.membership import (
-    AsOfNotRecorded,
-    Membership,
-    MembershipPolicy,
-    NotRecorded,
-    Projection,
-)
 from graph_api import routing
 from graph_api.availability import NOT_SERVED, UNAVAILABLE, AvailabilityRead
 from graph_api.card_definition import CardDefinition, build_definitions

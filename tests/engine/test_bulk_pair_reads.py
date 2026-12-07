@@ -23,6 +23,7 @@ import pytest
 
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.datacommons.sdmx.results import observation_schema
+from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
 from materialise.facets import FacetSelection
 from materialise.graph import Facet
 from materialise.rate_tables import RateTableCache
@@ -40,7 +41,6 @@ from search.engine.retrieval.read_plan import (
 )
 from search.models import IdentityUnitRequest, SpecObservations, TimeWindow, Warning
 from search.models.identity import IdentityCurrencyRole
-from series_coverage.index import CoverageIndex
 from tests._json_fields import json_fields
 from tests.engine._fake_coverage import FakeCoverageService, build_coverage_index
 from tests.engine._harness import (

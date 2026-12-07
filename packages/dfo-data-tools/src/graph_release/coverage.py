@@ -4,8 +4,8 @@
 recipient roles by one rule: a variable declaring two roles takes the first in sorted order as
 its provider and must have that role on the origin axis and the second on the destination axis.
 A variable declaring one role has it on the column of its role's flow axis. `coverage_rows`
-turns `series` into the coverage rows listed by `series_coverage.index.CoverageIndex` (columns in
-`series_coverage.schema`), one per indicator of a variable the role map names: `entity1` is the
+turns `series` into the coverage rows listed by `dfo_data_tools.indexes.series_coverage.index.CoverageIndex` (columns in
+`dfo_data_tools.indexes.series_coverage.schema`), one per indicator of a variable the role map names: `entity1` is the
 provider, and the recipient for a lone destination-axis role, and `entity2` the recipient of a
 two-role variable.
 """
@@ -22,10 +22,7 @@ import pyarrow as pa
 import pyarrow.compute as pc
 
 from dfo_data_tools.indexes.code_index.views.donor_classes import OfficialExclusions, excluded_rows
-from dfo_data_tools.platform.vocabulary.roles import RoleAxis
-from graph_release.format import MASK_EPOCH, MASK_WORDS
-from graph_release.platform import PlatformRefusal
-from series_coverage.schema import (
+from dfo_data_tools.indexes.series_coverage.schema import (
     ABSENT_ENTITY,
     DONOR_COLUMN,
     FACET_COLUMN,
@@ -37,6 +34,9 @@ from series_coverage.schema import (
     RoleNames,
     YearHorizon,
 )
+from dfo_data_tools.platform.vocabulary.roles import RoleAxis
+from graph_release.format import MASK_EPOCH, MASK_WORDS
+from graph_release.platform import PlatformRefusal
 
 type RoleMap = Mapping[str, RoleNames]
 """Each role-bearing variable's donor and recipient role names, by variable."""

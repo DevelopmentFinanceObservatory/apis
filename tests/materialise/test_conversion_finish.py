@@ -10,6 +10,8 @@ import pytest
 from dfo_frame_grammar import canonical_frame_bytes
 
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
+from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
+from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
 from materialise.ceiling import DEFAULT_SYNC_CEILING_ROWS
 from materialise.content_version import recompute_version
 from materialise.convert import ConversionRecord
@@ -34,8 +36,6 @@ from materialise.rate_tables import RateTableCache
 from materialise.recipe_bodies import RECIPE_BODIES
 from materialise.recipes import RateCoverageGapError
 from materialise.window import LatestYear, RequestedWindow
-from series_coverage.index import CoverageIndex
-from series_coverage.schema import FacetMetadata, RoleNames
 from tests.engine._fake_coverage import build_coverage_index
 from tests.materialise._rate_table_support import RateTableServer
 from tests.materialise.conftest import FakeGraphReader, only_chunk

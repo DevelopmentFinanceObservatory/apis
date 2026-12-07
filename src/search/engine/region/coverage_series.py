@@ -35,10 +35,10 @@ from search.engine.shape import ShapeDraft
 from search.models import EntityRoleKey, RoleAxis, TimeWindow
 
 if TYPE_CHECKING:
+    from dfo_data_tools.indexes.series_coverage.coverage_types import BoundRoles
+    from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
     from search.engine.bind import SlotBindingDraft
     from search.engine.region.state import ResolveState
-    from series_coverage.coverage_types import BoundRoles
-    from series_coverage.index import CoverageIndex
 
 
 def requested_window(date_request: DateRequest | None) -> TimeWindow | None:

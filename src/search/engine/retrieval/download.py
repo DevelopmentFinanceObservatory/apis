@@ -42,6 +42,7 @@ from typing import TYPE_CHECKING, Literal
 import numpy as np
 
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
+from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, MASK_WORD_BITS
 from dfo_data_tools.indexes.source_facts.member_folds import entry_licence
 from search.engine.retrieval.coverage import (
     counted_rows,
@@ -70,15 +71,14 @@ from search.engine.unit.conversion import (
     counted_exact,
 )
 from search.models import DownloadFacts, DownloadLicence, TimeWindow, YearsWithData
-from series_coverage.schema import ABSENT_ENTITY, MASK_WORD_BITS
 
 if TYPE_CHECKING:
     from collections.abc import Iterator, Mapping
 
+    from dfo_data_tools.indexes.series_coverage.index import CoverageIndex, KeptYears
+    from dfo_data_tools.indexes.series_coverage.index import Role as CoverageRole
     from search.engine.clients.graph import Facet
     from search.models import RequestedWindow
-    from series_coverage.index import CoverageIndex, KeptYears
-    from series_coverage.index import Role as CoverageRole
 
 
 @dataclass(frozen=True)

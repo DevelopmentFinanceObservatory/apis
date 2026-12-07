@@ -23,6 +23,16 @@ from dfo_data_tools.indexes.binding.catalogue import (
 )
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.entity_resolution.pack.membership import (
+    COUNTRY_CLASS,
+    Authority,
+    Membership,
+    MembershipPolicy,
+    Projection,
+    Row,
+    Sovereignty,
+)
+from dfo_data_tools.indexes.entity_resolution.shared import SharedResolver
 from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import (
     Catalogue,
     CatalogueSnapshot,
@@ -35,19 +45,10 @@ from dfo_data_tools.indexes.origin_catalogue.tables.origins import (
     BASE,
     DFO,
 )
+from dfo_data_tools.indexes.series_coverage.shared import get_coverage_service
 from dfo_data_tools.platform.generation.provider import UNKNOWN_GENERATION
 from dfo_data_tools.platform.web.app import Surface, create_app
 from dfo_data_tools.platform.web.doors import combine_classifiers, flatten
-from entity_resolution.membership import (
-    COUNTRY_CLASS,
-    Authority,
-    Membership,
-    MembershipPolicy,
-    Projection,
-    Row,
-    Sovereignty,
-)
-from entity_resolution.shared import SharedResolver
 from graph_api import cursor
 from graph_api.codes import GRAPH_CODE_CATALOGUE
 from graph_api.deps import GRAPH_DEPS_SLOT, DcpReadExecutor, GraphDeps, new_check_executor
@@ -58,7 +59,6 @@ from graph_api.doors.schema import new_schema_cache
 from graph_api.doors.sources import new_provenance_doc_cache
 from graph_api.version import GRAPH_CAPABILITY_VERSION
 from materialise.graph import GraphReadError
-from series_coverage.shared import get_coverage_service
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
     FakeCatalogue,
     restrictive_catalogue,

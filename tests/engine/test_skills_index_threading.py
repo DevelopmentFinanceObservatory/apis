@@ -10,7 +10,8 @@ import dataclasses
 import pytest
 from pydantic import ValidationError
 
-import skills_index.build as build_module
+import dfo_data_tools.indexes.skills_index.build as build_module
+from dfo_data_tools.indexes.skills_index.types import SkillsIndex
 from search.engine.assemble import (
     SKILLS_INDEX_UNAVAILABLE,
     SKILLS_NOT_MATCHABLE,
@@ -34,10 +35,9 @@ from search.models import (
     Unsupported,
     UnsupportedPart,
 )
-from skills_index.types import SkillsIndex
+from tests.data_tools.indexes.skills_index.conftest import FakeSkillsGraph, skill_node
 from tests.engine._builders import conjoin_spec as _spec
 from tests.engine._conjoin_fixtures import _PERSON_SHAPE, _region
-from tests.skills_index.conftest import FakeSkillsGraph, skill_node
 
 _EMPTY_INDEX = SkillsIndex(skills={}, node_to_skills={}, issues=(), may_omit_published_skills=False)
 _INCOMPLETE_INDEX = SkillsIndex(
@@ -161,7 +161,7 @@ class TestSkillsIndexIncompleteWarningHelper:
 # skills_index_incomplete on the envelope, via assemble_region: a skill matched
 # from an index whose flag is set, by hand or by a budget-exhausted corpus,
 # reaches the envelope, and an index whose skills match nothing, or a rejected
-# resource, raises nothing. tests/skills_index/test_build.py covers the flag
+# resource, raises nothing. tests/data_tools/indexes/skills_index/test_build.py covers the flag
 # itself; this covers only that it reaches the response envelope.
 # ---------------------------------------------------------------------------
 

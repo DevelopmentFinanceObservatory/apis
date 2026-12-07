@@ -12,12 +12,12 @@ import asyncio
 import httpx
 
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
+from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
 from materialise.rate_tables import RateTableCache
 from search.engine.clients.graph import Facet
 from search.engine.quantity_read import QuantityOutput
 from search.engine.region.pipeline import resolve_variable
 from search.engine.region.state import EngineOptions
-from series_coverage.schema import FacetMetadata, RoleNames
 from tests.engine._binders import elected_reply
 from tests.engine._conjoin_fixtures import member_departures
 from tests.engine._fake_coverage import FakeCoverageService, patch_coverage

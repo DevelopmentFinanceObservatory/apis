@@ -40,8 +40,8 @@ from dfo_data_tools.platform.vocabulary.roles import role_key_axis
 
 if TYPE_CHECKING:
     from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+    from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
     from dfo_data_tools.platform.vocabulary.roles import FlowAccount, RoleAxis
-    from series_coverage.index import CoverageIndex
 
 _PROVENANCE = "provenance"
 _PINNED_SHAPE = "stat_var"

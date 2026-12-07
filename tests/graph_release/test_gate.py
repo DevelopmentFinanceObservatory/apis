@@ -32,9 +32,9 @@ from dfo_data_tools.indexes.code_index.model.declarations import (
     WholePopulationTotal,
     WholeWindow,
 )
+from dfo_data_tools.indexes.entity_resolution import shared as entity_shared
+from dfo_data_tools.indexes.entity_resolution.pack import pack as entity_pack
 from dfo_data_tools.platform.vocabulary.roles import ROLE_AXES
-from entity_resolution import pack as entity_pack
-from entity_resolution import shared as entity_shared
 from graph_release.coverage import role_map
 from graph_release.dfo import build_dfo_parts, dfo_inputs, stage_dfo_parts
 from graph_release.format import StagedPart, conform_part

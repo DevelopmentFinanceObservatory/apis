@@ -110,6 +110,9 @@ from dfo_data_tools.indexes.code_index.model.types import (
     IndexStamp,
     StatVarRow,
 )
+from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
+from dfo_data_tools.indexes.series_coverage.schema import CoverageManifest, FacetMetadata, RoleNames
+from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
 from dfo_data_tools.platform.web.app import create_app
 from graph_release.service import get_release_service, reset_release_service
@@ -120,9 +123,6 @@ from presentation_api.app import presentation_surface
 from presentation_api.config import PRESENTATION_COMPONENTS_TIMEOUT_SECONDS
 from presentation_api.newest_frames import DatasetsNewestFrames
 from presentation_store import LiveFrameStore, LiveShareStore
-from series_coverage.index import CoverageIndex
-from series_coverage.schema import CoverageManifest, FacetMetadata, RoleNames
-from series_coverage.shared import CoverageSnapshot
 from spec_registry import LiveSpecRegistry
 from spec_registry.identity import recompute_identity
 from spec_registry.reader import LiveSpecReader
@@ -131,11 +131,11 @@ from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
     FakeCatalogue,
     fake_catalogue_service,
 )
+from tests.data_tools.indexes.series_coverage.support import coverage_table
 from tests.datasets_api._graph_doubles import FakeMintGraphReader
 from tests.datasets_api._version_record_store import FakeVersionRecordDatasetStore
 from tests.graph_release.support import build_session_release
 from tests.presentation_store.conftest import FakePresentationStore
-from tests.series_coverage.support import coverage_table
 from tests.spec_registry.conftest import FakeDatasetStore
 
 LIVE_REFRESH_PRINCIPAL = "live-refresh-test-principal"

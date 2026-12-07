@@ -33,9 +33,11 @@ from fastapi.testclient import TestClient
 
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.model.types import PartyRow
+from dfo_data_tools.indexes.entity_resolution.types import Entity, Resolved
+from dfo_data_tools.indexes.series_coverage.schema import RoleNames
+from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 from dfo_data_tools.platform.generation.provider import UNKNOWN_GENERATION
 from dfo_data_tools.platform.telemetry.trace import reset_trace_id, set_trace_id
-from entity_resolution.types import Entity, Resolved
 from materialise import place_scope
 from materialise.graph import Facet as MaterialiseFacet
 from materialise.graph import SubjectPage
@@ -92,8 +94,6 @@ from search.models import (
     ResolveRequest,
     ResolveResponse,
 )
-from series_coverage.schema import RoleNames
-from series_coverage.shared import CoverageSnapshot
 from tests.engine import test_first_answer_place_scenarios as scenarios
 from tests.engine._binders import MenuRecordingBinder, elected_reply
 from tests.engine._builders import place_sets, settled_place_roles

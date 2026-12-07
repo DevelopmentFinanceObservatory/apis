@@ -8,8 +8,8 @@ from typing import cast
 
 import pytest
 
-from entity_resolution.admission import Admission
-from entity_resolution.types import Entity, Group, Resolved
+from dfo_data_tools.indexes.entity_resolution.admission import Admission
+from dfo_data_tools.indexes.entity_resolution.types import Entity, Group, Resolved
 from search.engine.clients.graph import EngineGraphClient
 from search.engine.clients.llm import SupportsLLM
 from search.engine.clients.sdmx import EngineSdmxClient

@@ -19,6 +19,8 @@ import dfo_data_tools.datacommons.graph.errors
 from datasets_api.adapter import composite_components
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue, scoped_reads
 from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata
+from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 from materialise.held_runs import HeldRun
 from search.engine import response_cache_flow, same_shape
 from search.engine.concurrency import scoped_concurrency
@@ -85,8 +87,6 @@ from search.models import (
 )
 from search.scope import composite
 from search.scope.composite import ServedComponent, compose_observations
-from series_coverage.schema import FacetMetadata
-from series_coverage.shared import CoverageSnapshot
 from tests.engine._assemble_fixtures import _make_spec
 from tests.engine._fake_coverage import FakeCoverageService, patch_coverage
 from tests.engine._fake_sdmx import FakeSdmxClient

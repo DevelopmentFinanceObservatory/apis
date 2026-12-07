@@ -76,6 +76,7 @@ from datasets_api.version_store import LiveVersionLister, LiveVersionRecordWrite
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import IndexStamp, PartyRow, StatVarRow
+from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
 from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
 from dfo_data_tools.platform.wire.caller import CallerUnresolved, address_key
 from materialise.formats import (
@@ -85,7 +86,6 @@ from materialise.formats import (
 )
 from materialise.graph import Facet
 from materialise.reshape import RollupNotSummableError
-from series_coverage.schema import FacetMetadata, RoleNames
 from spec_registry import IdentityQuarantined, LiveSpecRegistry
 from spec_registry.errors import IdentityCollision
 from spec_registry.identity import recompute_identity

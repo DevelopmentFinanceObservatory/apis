@@ -30,7 +30,7 @@ from dfo_data_tools.indexes.code_index.model.types import (
     PartyWord,
     StatedWord,
 )
-from entity_resolution.types import KINDS
+from dfo_data_tools.indexes.entity_resolution.types import KINDS
 from tests.data_tools.indexes.code_index.conftest import FIXTURE_PATH
 from tests.data_tools.indexes.code_index.support import INDEX_FIXTURE, load_index
 

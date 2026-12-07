@@ -4,7 +4,7 @@ index build.
 - Indicators (global only): the statistical variables search can serve, meaning the
   origin catalogue's base variables, its DFO variables, the coverage
   variables it does not withhold, and the UN variables (none with the UN
-  origin off), as `series_coverage.served_variables.served_variables` gives
+  origin off), as `dfo_data_tools.indexes.series_coverage.served_variables.served_variables` gives
   them.
 - Datasets (global only): distinct source-index entries (`entry_ref`) over
   the admitted provenances.
@@ -59,6 +59,20 @@ from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import (
     ProvenanceRow,
     entry_ref,
 )
+from dfo_data_tools.indexes.series_coverage.coverage_types import COVERAGE_ROLE_AXES, Role
+from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
+from dfo_data_tools.indexes.series_coverage.schema import (
+    ABSENT_ENTITY,
+    FACET_COLUMN,
+    FIRST_YEAR_COLUMN,
+    LAST_YEAR_COLUMN,
+)
+from dfo_data_tools.indexes.series_coverage.served_variables import (
+    GROUP_OF,
+    ORIGIN_GROUPS,
+    OriginGroup,
+    served_variables,
+)
 from search.catalogue.artifact import (
     AidCounts,
     Counts,
@@ -68,15 +82,6 @@ from search.catalogue.artifact import (
     PlaceCounts,
     YearRange,
 )
-from series_coverage.coverage_types import COVERAGE_ROLE_AXES, Role
-from series_coverage.index import CoverageIndex
-from series_coverage.schema import (
-    ABSENT_ENTITY,
-    FACET_COLUMN,
-    FIRST_YEAR_COLUMN,
-    LAST_YEAR_COLUMN,
-)
-from series_coverage.served_variables import GROUP_OF, ORIGIN_GROUPS, OriginGroup, served_variables
 
 _ROLES: Final[tuple[Role, ...]] = ("donor", "recipient")
 

@@ -6,8 +6,8 @@ import hashlib
 import sys
 from pathlib import Path
 
+from dfo_data_tools.indexes.series_coverage.served_variables import VariableRow
 from graph_api.variables_table import encode_table
-from series_coverage.served_variables import VariableRow
 
 # The SDK's TypeScript tests read these bytes from `typescript/test/data/stat-var-table.parquet`
 # in the DevelopmentFinanceObservatory/sdk repository. The bytes also pin the pyarrow version

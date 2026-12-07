@@ -21,6 +21,7 @@ from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import StatVarRow
 from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import Catalogue
 from dfo_data_tools.indexes.origin_catalogue.tables.un_mirror import UnArc
+from dfo_data_tools.indexes.series_coverage.schema import CoverageManifest
 from search.engine.region.codes import ARTIFACT_PAIR_STALE, CATALOGUE_INDEX_DRIFT
 from search.models import (
     CandidatesPart,
@@ -31,7 +32,6 @@ from search.models import (
     Spec,
     Warning,
 )
-from series_coverage.schema import CoverageManifest
 
 logger = logging.getLogger(__name__)
 

@@ -59,12 +59,12 @@ member groups of every other content key once the service swaps
 
 Callbacks registered with `before_serve` run with each new release after its views build and
 before the flip, so what they build for it (the resolver pack of its entity records,
-`entity_resolution.shared.follow_swaps`) is ready for its first request; one that raises fails the
+`dfo_data_tools.indexes.entity_resolution.shared.follow_swaps`) is ready for its first request; one that raises fails the
 recheck.
 
 A `Release` the service opened knows whether the service still serves it (`Release.served`),
 so a request bound to a replaced release can refuse rather than build a frame beside both
-releases' views (`series_coverage.shared.ReleaseCoverage.serves`).
+releases' views (`dfo_data_tools.indexes.series_coverage.shared.ReleaseCoverage.serves`).
 """
 
 from __future__ import annotations
@@ -97,10 +97,11 @@ from dfo_data_tools.indexes.binding.release import URI_ENV_VAR, release_uri
 from dfo_data_tools.indexes.code_index.model.composites import population_check
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import MeasureIndex
+from dfo_data_tools.indexes.entity_resolution.pack.entities import ReleaseEntities
+from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
 from dfo_data_tools.platform.runtime.heap import refreeze_heap, refreeze_if_due
 from dfo_data_tools.platform.runtime.singleton import RefCountedSingleton
 from dfo_data_tools.platform.telemetry.cloud_logging import log_event
-from graph_release.entities import ReleaseEntities
 from graph_release.format import (
     LoadedRelease,
     Manifest,
@@ -118,7 +119,6 @@ from graph_release.views import (
     imported_data_digest,
     release_exported_at,
 )
-from series_coverage.index import CoverageIndex
 
 logger = logging.getLogger(__name__)
 
@@ -259,7 +259,7 @@ class ViewReuse:
     A view's key digests every argument its build takes, so a view taken over has what its
     build would give. A view that reads the bound release when a request reaches it reads the
     release the request binds. The coverage index, for one, keeps the exclusion filter's dataset
-    mapping per code index (`series_coverage.index.CoverageIndex._held_facets`). Each view the service
+    mapping per code index (`dfo_data_tools.indexes.series_coverage.index.CoverageIndex._held_facets`). Each view the service
     takes over uses Python objects and Arrow and numpy buffers, none mapped from a
     part file, so it keeps nothing of the served release alive. The views keep their memos
     (the coverage index's admitted facet sets, the origin view's base summaries of the last few

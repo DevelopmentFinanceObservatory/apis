@@ -42,10 +42,10 @@ from dfo_data_tools.indexes.binding.catalogue import current_catalogue
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import Catalogue
 from dfo_data_tools.indexes.origin_catalogue.serving.service import CatalogueService
+from dfo_data_tools.indexes.series_coverage.index import Estimate
+from dfo_data_tools.indexes.series_coverage.shared import ServedCoverage
 from materialise.graph import GraphReader
 from materialise.trace import UNKNOWN_FAMILY
-from series_coverage.index import Estimate
-from series_coverage.shared import ServedCoverage
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import FakeCatalogue
 
 from ._operation_store import FakeOperationDatasetStore

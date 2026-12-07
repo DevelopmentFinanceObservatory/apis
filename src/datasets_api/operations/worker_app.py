@@ -134,6 +134,7 @@ from dfo_data_tools.indexes.origin_catalogue.serving.service import (
     CatalogueService,
     get_catalogue_service,
 )
+from dfo_data_tools.indexes.series_coverage.shared import ServedCoverage, get_coverage_service
 from dfo_data_tools.indexes.statvar_members.cache import shared_enumerator
 from dfo_data_tools.platform.runtime.build import build_commit
 from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
@@ -142,7 +143,6 @@ from materialise.enrichment import EnrichmentLookup
 from materialise.facets import VariableBreadthReader
 from materialise.graph import GraphReader
 from materialise.rate_tables import RateTableCache
-from series_coverage.shared import ServedCoverage, get_coverage_service
 from spec_registry import LiveSpecRegistry
 from spec_registry.reader import LiveSpecReader
 

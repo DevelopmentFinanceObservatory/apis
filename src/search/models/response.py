@@ -609,7 +609,7 @@ Part = Annotated[
 
 class Skill(StrictModel):
     """One skill's front matter on the wire, keyed by id in
-    Resolution.skills. Mirrors skills_index.types.SkillFrontMatter's four
+    Resolution.skills. Mirrors dfo_data_tools.indexes.skills_index.types.SkillFrontMatter's four
     members -- the search API's own wire model, not that dataclass itself,
     so it carries its own field descriptions the way every other response
     model does.

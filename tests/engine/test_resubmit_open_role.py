@@ -27,6 +27,8 @@ import pytest
 
 from dfo_data_tools.indexes.code_index.model.declarations import CONTAINING_TOTALS, DAC1
 from dfo_data_tools.indexes.code_index.model.types import PartyRow
+from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
+from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
 from search.engine.departures import served_datasets
 from search.engine.region import scope_decision, whole_totals
 from search.engine.region.whole_totals import containing_reading, with_containing_total
@@ -48,8 +50,6 @@ from search.models import (
     RoleAxis,
     Spec,
 )
-from series_coverage.index import CoverageIndex
-from series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
 from tests.engine._fake_coverage import patch_coverage
 from tests.engine._fake_sdmx import FakeSdmxClient
 from tests.engine._harness import offline_resolve

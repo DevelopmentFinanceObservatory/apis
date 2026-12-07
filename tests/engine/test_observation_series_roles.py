@@ -11,6 +11,7 @@ from unittest.mock import patch
 import pydantic
 import pytest
 
+from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
 from materialise.errors import (
     DefaultFacetUndefinedError,
     FacetNotAvailableError,
@@ -31,7 +32,6 @@ from search.models import (
     SeriesEntityRef,
     SeriesStatVarRef,
 )
-from series_coverage.schema import FacetMetadata, RoleNames
 from tests.engine._base_identity import make_identity
 from tests.engine._fake_coverage import FakeCoverageService, empty_coverage_snapshot, patch_coverage
 from tests.engine._fake_sdmx import FakeSdmxClient

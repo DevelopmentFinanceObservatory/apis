@@ -84,6 +84,7 @@ import rfc8785
 import search.engine.config as config  # module-attribute access for runtime-resolved values
 from dfo_data_tools.indexes.binding.read_identity import ReadIdentity
 from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import Catalogue
+from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 from dfo_data_tools.platform.generation.protocol import GenerationProvider
 from dfo_data_tools.platform.generation.provider import UNKNOWN_GENERATION
 from dfo_data_tools.platform.single_flight_cache import SingleFlightCache
@@ -99,7 +100,6 @@ from search.engine.options.surface import (
 )
 from search.engine.unit.conversion_catalogue import current_conversion_catalogue
 from search.models import IdentityFacetValueNationalCurrency, OptionsRequest
-from series_coverage.shared import CoverageSnapshot
 
 # ---------------------------------------------------------------------------
 # The response cache's key
@@ -135,7 +135,7 @@ def _directional_key_component(
     the read lists under, the opposite axis's bound-entity set and any
     population a composite reads, exactly as `options.surface.
     _directional_bound` computes it for `_directional_options_set`'s
-    `series_coverage.index.CoverageIndex.open_axis` lookup -- reused rather
+    `dfo_data_tools.indexes.series_coverage.index.CoverageIndex.open_axis` lookup -- reused rather
     than re-derived so this can never drift from what the surface half
     filters by. Keyed by coverage's `"donor"`/"recipient" label
     rather than the axis's declared role property name: an internal cache

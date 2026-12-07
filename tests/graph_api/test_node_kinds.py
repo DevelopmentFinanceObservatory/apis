@@ -14,7 +14,7 @@ from dfo_data_tools.indexes.code_index.model.types import (
     RoleAxis,
     WholeMarker,
 )
-from entity_resolution.membership import (
+from dfo_data_tools.indexes.entity_resolution.pack.membership import (
     COUNTRY_CLASS,
     Authority,
     Membership,
@@ -23,7 +23,7 @@ from entity_resolution.membership import (
     Row,
     Sovereignty,
 )
-from entity_resolution.types import EntityKind
+from dfo_data_tools.indexes.entity_resolution.types import EntityKind
 from graph_api.kinds import KINDS, classify
 
 _SOVEREIGNTY = Sovereignty(states={}, dissolved=frozenset(), other_states=frozenset())

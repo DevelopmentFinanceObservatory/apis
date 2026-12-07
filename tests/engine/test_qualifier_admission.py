@@ -26,9 +26,10 @@ from dfo_data_tools.indexes.code_index.model.types import (
     IndexStamp,
     MeasureValueRow,
 )
-from entity_resolution.admission import Admission
-from entity_resolution.resolver import EntityResolver
-from entity_resolution.types import Entity, Resolved
+from dfo_data_tools.indexes.entity_resolution.admission import Admission
+from dfo_data_tools.indexes.entity_resolution.resolver import EntityResolver
+from dfo_data_tools.indexes.entity_resolution.types import Entity, Resolved
+from dfo_data_tools.indexes.series_coverage.schema import RoleNames
 from search.engine.bind import (
     CandidateMenu,
     SlotBindingDraft,
@@ -88,7 +89,6 @@ from search.engine.shape import ShapeDraft, SlotKeyDraft
 from search.heading.departure_fact import DepartureFact
 from search.models import SourceMention
 from search.render.plan import render_sentence
-from series_coverage.schema import RoleNames
 from tests.engine import test_two_ended_menu as two_ended_menu
 from tests.engine._binders import as_bound, elected_reply
 from tests.engine._builders import place_sets

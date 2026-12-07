@@ -7,6 +7,8 @@ import asyncio
 
 import pytest
 
+from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
+from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 from search.engine.clients.graph import Facet
 from search.engine.errors import EngineInputError
 from search.engine.extract import DateRequest
@@ -20,8 +22,6 @@ from search.models import (
     ResubmitIdentityPayload,
     TimeWindow,
 )
-from series_coverage.schema import FacetMetadata, RoleNames
-from series_coverage.shared import CoverageSnapshot
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import listing
 from tests.engine._binders import elected_reply
 from tests.engine._fake_coverage import (

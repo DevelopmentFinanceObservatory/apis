@@ -29,6 +29,7 @@ from datasets_api.ledger import ByteLedger
 from datasets_api.render import CANONICAL_FRAME_RENDERING
 from datasets_api.version_store import rendering_key
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
 from materialise.formats import (
     CANONICAL_FRAME_MEDIA_TYPE,
     EXCEL_MAX_ROWS,
@@ -38,7 +39,6 @@ from materialise.formats import (
     read_canonical_frame,
     write_frame1,
 )
-from series_coverage.schema import FacetMetadata, RoleNames
 from spec_registry.identity import recompute_identity
 from tests.engine._fake_coverage import FakeCoverageService, build_coverage_index
 

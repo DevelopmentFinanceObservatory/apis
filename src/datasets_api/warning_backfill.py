@@ -137,6 +137,7 @@ from dfo_data_tools.datacommons.sdmx.errors import (
 from dfo_data_tools.indexes.binding.catalogue import recording_un_blocked_places
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.views.members import absent_reads_zero_in
+from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
 from dfo_data_tools.platform.publication.jobs import emit
 from materialise.codes import MATERIALISE_CODE_CATALOGUE, MemberFields
 from materialise.continued_series import continued_series_of_trace
@@ -177,7 +178,6 @@ from materialise.group_facets import (
 from materialise.pipeline import MaterialisationRequest
 from materialise.place_scope import AvailabilityReader, PlaceScopeReadError
 from materialise.window import AppliedWindow, RequestedWindow
-from series_coverage.index import CoverageIndex
 
 # The most seconds one row's probe may read for.
 PROBE_DEADLINE_SECONDS = 300.0

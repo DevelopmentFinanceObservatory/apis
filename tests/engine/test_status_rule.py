@@ -19,6 +19,7 @@ import dataclasses
 import pytest
 
 from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.series_coverage.schema import RoleNames
 from search.engine.bind import ShapeRating, _UniversalBindOutput
 from search.engine.binders import GeminiBinder
 from search.engine.config import settings
@@ -37,7 +38,6 @@ from search.engine.region.status_rule import (
 from search.engine.shape import ShapeDraft
 from search.engine.stated_words_read import StatedWord, StatedWordsOutput
 from search.models import TimeWindow
-from series_coverage.schema import RoleNames
 from tests.engine import test_first_answer_place_scenarios as scenarios
 from tests.engine._binders import RatingBinder, nominee_ratings
 from tests.engine._fake_coverage import empty_coverage_snapshot

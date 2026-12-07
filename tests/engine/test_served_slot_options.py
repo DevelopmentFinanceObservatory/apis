@@ -15,6 +15,8 @@ import pytest
 
 from dfo_data_tools.indexes.binding.release import bound_release
 from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
+from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
 from materialise.facets import unit_currency_code
 from materialise.rate_tables import RateTableCache
 from search.engine.bind import SlotBindingDraft
@@ -55,8 +57,6 @@ from search.models import (
     SpecDefinition,
     TimeWindow,
 )
-from series_coverage.index import CoverageIndex
-from series_coverage.schema import FacetMetadata, RoleNames
 from tests.engine._axis_doubles import axis_confirming_reader
 from tests.engine._base_identity import (
     destination_entity,

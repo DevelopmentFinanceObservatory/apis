@@ -24,9 +24,14 @@ from pydantic import (
     field_validator,
 )
 
+from dfo_data_tools.indexes.entity_resolution.pack.membership import Projection
+from dfo_data_tools.indexes.entity_resolution.types import (
+    DEFAULT_KINDS,
+    EntityKind,
+    MatchedAs,
+    Reading,
+)
 from dfo_data_tools.platform.wire.response_model import ResponseModel
-from entity_resolution.membership import Projection
-from entity_resolution.types import DEFAULT_KINDS, EntityKind, MatchedAs, Reading
 from graph_api.kinds import Kind
 from graph_api.refs import NodeRef
 

@@ -16,6 +16,7 @@ from pydantic import BaseModel
 
 import search.engine.clients.llm as llm_module
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
+from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 from dfo_data_tools.platform.generation.fake import (
     FakeGeneration,
 )
@@ -65,7 +66,6 @@ from search.models import (
     Warning,
 )
 from search.scope.state import ScopeIntake
-from series_coverage.shared import CoverageSnapshot
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import FakeCatalogue
 from tests.engine._binders import KeyedBinder
 from tests.engine._fake_coverage import empty_coverage_snapshot

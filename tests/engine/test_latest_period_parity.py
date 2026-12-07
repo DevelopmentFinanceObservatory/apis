@@ -1,6 +1,6 @@
 """A `latest` answer and a Datasets read of the same StatVars serve one period from the same
 entities. A role-bearing read serves the year the coverage index elects over the pooled
-series of every StatVar (`series_coverage.index.CoverageIndex.elected_family_year`), a
+series of every StatVar (`dfo_data_tools.indexes.series_coverage.index.CoverageIndex.elected_family_year`), a
 series with no row in that year serves nothing, and the read serves the newest period any
 of its series holds when no row holds that year. A place-keyed read, which the index does
 not hold, serves the newest period any of its series holds
@@ -24,6 +24,7 @@ import pytest
 
 from datasets_api.manifest import year_members
 from datasets_api.manifest_models import MissingYearCoverage
+from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
 from materialise.facets import FacetBinding, UnitRequest
 from materialise.graph import GraphReadError
 from materialise.pipeline import (
@@ -45,7 +46,6 @@ from search.engine.region.observations import fetch as fetch_module
 from search.engine.region.observations.fetch import _at_latest_periods, _SeriesRead
 from search.engine.region.state import EngineOptions
 from search.models import TimeWindow, Warning
-from series_coverage.schema import FacetMetadata, RoleNames
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import documenting
 from tests.engine import _answer_invariants_world as world_module
 from tests.engine._answer_invariants_world import (
@@ -530,7 +530,7 @@ def test_search_predicts_the_year_and_the_series_a_mint_serves(
     latest years before it (`missing_year`), and the coverage of a Datasets version states
     the same (`year_members`), whether the mint read the StatVars as a group or one alone:
     every surface counts the series the index dates against the ones its cross-section
-    serves (`series_coverage.index.missing_year`). Where SDMX ends one of five series in
+    serves (`dfo_data_tools.indexes.series_coverage.index.missing_year`). Where SDMX ends one of five series in
     2022 that the index holds to 2023, the read still serves 2023 from four series and
     states the fifth at 2022. So it does for a series whose 2023 row holds no value, and at
     2021 for one whose newest year, 2024, its source marks partial. With 2024 elected, a

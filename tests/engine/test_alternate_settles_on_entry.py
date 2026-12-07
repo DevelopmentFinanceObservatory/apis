@@ -9,12 +9,12 @@ from typing import Any, cast
 
 import pytest
 
+from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
 from search.engine.region import phase_election, phase_place_materialise
 from search.engine.region import pipeline as pipeline_module
 from search.engine.region.phase_election import SettledShape
 from search.engine.region.place_roles import PlacedRoles
 from search.engine.region.state import ResolveState
-from series_coverage.schema import FacetMetadata, RoleNames
 from tests.data_tools.indexes.code_index.aid_identity import CRS_PROVENANCE, IMPUTED_PROVENANCE
 from tests.engine import test_region_residuals_e2e as residuals
 from tests.engine._fake_coverage import patch_coverage

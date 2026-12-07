@@ -44,6 +44,8 @@ from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmx
 from dfo_data_tools.datacommons.sdmx.errors import SdmxClientError
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.origin_catalogue.serving.graph import is_un_dcid
+from dfo_data_tools.indexes.series_coverage.index import LatestRead, series_keys
+from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY
 from dfo_data_tools.indexes.source_facts.member_folds import status_of
 from dfo_data_tools.platform.runtime.executor import submit_with_context
 from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
@@ -160,13 +162,11 @@ from search.observations import (
     preview_mode,
     shared_reporter,
 )
-from series_coverage.index import LatestRead, series_keys
-from series_coverage.schema import ABSENT_ENTITY
 
 if TYPE_CHECKING:
+    from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
+    from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
     from search.engine.retrieval.member_facts import MemberFacts
-    from series_coverage.index import CoverageIndex
-    from series_coverage.shared import CoverageSnapshot
 
 logger = logging.getLogger(__name__)
 

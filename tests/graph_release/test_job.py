@@ -470,12 +470,12 @@ def test_a_failed_catalogue_start_is_logged_and_the_tick_still_publishes(builder
 @pytest.mark.parametrize(
     ("package", "module"),
     [
-        ("code_index", "loader.py"),
-        ("code_index", "query.py"),
-        ("code_index", "types.py"),
-        ("series_coverage", "index.py"),
-        ("series_coverage", "loader.py"),
-        ("series_coverage", "schema.py"),
+        ("dfo_data_tools.indexes.code_index.exchange", "loader.py"),
+        ("dfo_data_tools.indexes.code_index.model", "query.py"),
+        ("dfo_data_tools.indexes.code_index.model", "types.py"),
+        ("dfo_data_tools.indexes.series_coverage", "index.py"),
+        ("dfo_data_tools.indexes.series_coverage", "loader.py"),
+        ("dfo_data_tools.indexes.series_coverage", "schema.py"),
     ],
 )
 def test_a_change_to_a_loader_the_view_gate_applies_moves_the_builder_hash(

@@ -68,9 +68,9 @@ from search.engine.retrieval.role_scope import member_probes, pair_series
 from search.observations import observation_settings
 
 if TYPE_CHECKING:
+    from dfo_data_tools.indexes.series_coverage.index import BoundRoles, CoverageIndex
     from materialise.facets import MemberProbe
     from search.engine.retrieval.facet_policy import DeclaredPolicies
-    from series_coverage.index import BoundRoles, CoverageIndex
 
 
 def merged_read_plan(

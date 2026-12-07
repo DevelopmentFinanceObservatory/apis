@@ -24,7 +24,7 @@ from dfo_data_tools.indexes.code_index.model.types import (
     PartyRow,
     StatVarRow,
 )
-from series_coverage.schema import FacetMetadata, RoleNames
+from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
 from spec_registry.identity import recompute_identity
 from tests.engine._fake_coverage import FakeCoverageService, build_coverage_index
 

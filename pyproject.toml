@@ -79,7 +79,7 @@ engine = [
     # engine builds the shared resolver alongside its other clients.
     # `coverage` is the series_coverage package's own extra (numpy,
     # google-cloud-storage) that the release's coverage view, which
-    # search_surface() reads through series_coverage.shared.get_coverage_service,
+    # search_surface() reads through dfo_data_tools.indexes.series_coverage.shared.get_coverage_service,
     # needs; same fail-at-startup discipline as dfo_data_tools.indexes.code_index.model.shared.get_index().
     # `sdmx` is materialise's and dc_sdmx's own dependency (httpx, pyarrow):
     # search.engine imports both directly (dc_sdmx clients, materialise's
@@ -137,7 +137,7 @@ graph = [
     # `sdmx` is materialise's and dc_sdmx's own dependency (httpx, pyarrow):
     # graph_api imports both directly. `coverage` carries numpy, which
     # graph_api.app needs through graph_release.service (the served release's
-    # mask words) and series_coverage.shared (its coverage view).
+    # mask words) and dfo_data_tools.indexes.series_coverage.shared (its coverage view).
     "dfo-data-tools[resolve,sdmx,coverage]",
 ]
 
@@ -469,7 +469,7 @@ python = ".venv"
 # is French for "years" in the relative-date phrases time_bind reads.
 # "exclues" is French query text in tests/engine/test_source_scan.py.
 # geo_names.json is the resolver's export of place names, in several languages.
-skip = "tests/render/heading_words_specs.json,packages/dfo-data-tools/src/entity_resolution/data/geo_names.json"
+skip = "tests/render/heading_words_specs.json,packages/dfo-data-tools/src/dfo_data_tools/indexes/entity_resolution/data/geo_names.json,packages/dfo-data-tools/src/dfo_data_tools/indexes/entity_resolution/data/place_types.json"
 ignore-words-list = "caf,nam,som,tha,fro,zar,nd,retuned,unparseable,uncomplete,re-use,pre-empt,pre-empting,fo,convertor,convertors,disjointness,meaned,dependant,chanel,ans,exclues"
 
 [tool.ruff]

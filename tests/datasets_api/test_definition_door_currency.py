@@ -39,13 +39,18 @@ from dfo_data_tools.indexes.code_index.model.types import (
     IndexStamp,
     StatVarRow,
 )
+from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
+from dfo_data_tools.indexes.series_coverage.schema import (
+    ABSENT_ENTITY,
+    CoverageManifest,
+    FacetMetadata,
+    RoleNames,
+)
+from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 from materialise.formats import FRAME1_MEDIA_TYPE
 from materialise.graph import Facet
 from materialise.recipe_bodies import RECIPE_BODIES
 from materialise.trace import RecordedFamily
-from series_coverage.index import CoverageIndex
-from series_coverage.schema import ABSENT_ENTITY, CoverageManifest, FacetMetadata, RoleNames
-from series_coverage.shared import CoverageSnapshot
 from spec_registry.identity import recompute_identity
 from tests.engine._fake_coverage import build_coverage_index
 from tests.materialise._rate_table_support import (

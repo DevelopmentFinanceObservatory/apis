@@ -26,6 +26,8 @@ from dfo_data_tools.indexes.code_index.model.composites import (
 from dfo_data_tools.indexes.code_index.model.declarations import DAC2A_INCLUSIVE
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.origin_catalogue.tables.origins import DFO
+from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
+from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
 from search.engine.clients.graph import Facet
 from search.engine.errors import EngineInputError
 from search.engine.events import ObservationsEvent
@@ -67,8 +69,6 @@ from search.render.plan import render_sentence_plan
 from search.scope import composite as scope_composite
 from search.scope import provider
 from search.scope.tables import ScopeFacts
-from series_coverage.index import CoverageIndex
-from series_coverage.schema import FacetMetadata, RoleNames
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import FakeCatalogue, provenance_row
 from tests.engine._fake_coverage import FakeCoverageService, patch_coverage
 from tests.engine._fake_sdmx import FakeSdmxClient

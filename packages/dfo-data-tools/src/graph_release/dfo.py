@@ -20,7 +20,7 @@ The builder reads every other party (`base_party_ids`) from the mixer once, with
 (`read_base_parties`), and stores the answer as the `base_parties` part. `export_parties` reads
 the release first and `base_parties` for the rest, so a base party's parent reaches the code
 index (`PartyRow.parent`). Every other block reads the release alone. The base-party read also
-reads the graph's whole entity populations (`graph_release.entities.ENTITY_TYPES`, by
+reads the graph's whole entity populations (`dfo_data_tools.indexes.entity_resolution.pack.entities.ENTITY_TYPES`, by
 `<-typeOf`) and takes every node's `alternateName`, which `entities` reads.
 The export also checks each national-currency indicator-code pin against the place each facet is
 at (`DfoInputs.place_units`) and the currency the graph's `nationalCurrencyOf` arcs name for
@@ -28,7 +28,7 @@ that place. The builder reads those arcs once (`read_national_currency_blob`) an
 them as the `national_currencies` part.
 
 `entities` lists the organisations and DAC aggregates the `dfo_graph` resolver pack names
-(`graph_release.entities`), from the code index's parties and their arcs, read as
+(`dfo_data_tools.indexes.entity_resolution.pack.entities`), from the code index's parties and their arcs, read as
 `export_parties` reads them.
 Every part serialises deterministically, so a rebuild from the stored parts gives the same
 bytes with no mixer call.
@@ -64,13 +64,13 @@ from dfo_data_tools.indexes.code_index.exchange.export import (
     resolve_dataset_members,
 )
 from dfo_data_tools.indexes.code_index.exchange.loader import parse_index
-from graph_release.coverage import coverage_rows, role_map
-from graph_release.declarations import Declarations, Withheld
-from graph_release.entities import ENTITY_TYPES, EntityRefused, entities_json, entity_records
-from graph_release.format import StagedPart, write_blob_part
-from graph_release.platform import PlatformParts, PlatformRefusal
-from materialise.national_currency import NationalCurrencyReader, read_national_currency_codes
-from series_coverage.schema import (
+from dfo_data_tools.indexes.entity_resolution.pack.entities import (
+    ENTITY_TYPES,
+    EntityRefused,
+    entities_json,
+    entity_records,
+)
+from dfo_data_tools.indexes.series_coverage.schema import (
     ABSENT_ENTITY,
     DONOR_COLUMN,
     FACET_COLUMN,
@@ -79,6 +79,11 @@ from series_coverage.schema import (
     RECIPIENT_COLUMN,
     widen_span,
 )
+from graph_release.coverage import coverage_rows, role_map
+from graph_release.declarations import Declarations, Withheld
+from graph_release.format import StagedPart, write_blob_part
+from graph_release.platform import PlatformParts, PlatformRefusal
+from materialise.national_currency import NationalCurrencyReader, read_national_currency_codes
 
 if TYPE_CHECKING:
     from dfo_data_tools.datacommons.graph.client import SubjectPage

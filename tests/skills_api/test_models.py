@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import pytest
 
+from dfo_data_tools.indexes.skills_index.types import SkillIssue
 from skills_api.models import (
     SkillBody,
     SkillSummary,
@@ -15,7 +16,6 @@ from skills_api.models import (
     split_skill_warnings,
 )
 from skills_api.version import served_wire_schemas
-from skills_index.types import SkillIssue
 
 from .conftest import skill_entry
 

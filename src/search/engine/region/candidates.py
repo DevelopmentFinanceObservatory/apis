@@ -14,6 +14,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import NamedTuple
 
+from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 from materialise.errors import DatasetDisagreementError
 from materialise.rate_tables import RateTableCache
 from search.engine.bind import SlotBindingDraft
@@ -83,7 +84,6 @@ from search.models import (
     omitted_observations,
 )
 from search.scope.state import ScopeState
-from series_coverage.shared import CoverageSnapshot
 
 logger = logging.getLogger(__name__)
 

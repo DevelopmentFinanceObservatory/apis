@@ -178,9 +178,9 @@ from search.eval.runner import (
 from search.eval.summary import paired_markdown, single_markdown, single_text
 
 if TYPE_CHECKING:
+    from dfo_data_tools.indexes.series_coverage.shared import ServedCoverage
     from search.engine.clients.sdmx import EngineSdmxClient
     from search.eval.graph import GraphClient
-    from series_coverage.shared import ServedCoverage
 
 type Side = Literal["head", "base"]
 type Round = Literal["head", "base_probe", "base", "confirm_head", "confirm_base"]

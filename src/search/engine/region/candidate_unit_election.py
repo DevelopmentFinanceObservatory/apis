@@ -14,6 +14,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
+from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
 from materialise.errors import (
     DefaultFacetUndefinedError,
     FacetNotAvailableError,
@@ -36,7 +37,6 @@ from search.engine.region.phase_shared import UNIT_CONVERSION_REFUSALS
 from search.engine.retrieval.elected_dataset import NO_DATASETS, ElectedDatasets
 from search.engine.retrieval.read_plan import PlanYears, plan_window
 from search.models import IdentityUnitRequest
-from series_coverage.index import CoverageIndex
 
 # A candidate refused for one of these reasons cannot serve the unit, so the
 # fan-out omits its members and keeps the refusal for the no-survivor answer. Every other

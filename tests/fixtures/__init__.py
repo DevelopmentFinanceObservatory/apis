@@ -16,7 +16,7 @@ from typing import Any, TypeVar
 import pytest
 from pydantic import BaseModel
 
-import entity_resolution.shared as shared_module
+import dfo_data_tools.indexes.entity_resolution.shared as shared_module
 from dfo_data_tools.datacommons.graph.client import (
     DEFAULT_FACET_ARCS,
     UNRESOLVED_NODE,
@@ -29,10 +29,7 @@ from dfo_data_tools.datacommons.graph.client import (
 )
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue, current_unit_hold
 from dfo_data_tools.indexes.code_index.model.shared import get_index
-from dfo_data_tools.indexes.origin_catalogue.serving.graph import held_facets
-from dfo_data_tools.platform.generation.fake import FakeGeneration
-from dfo_data_tools.platform.generation.stamp import GenerationStamp
-from entity_resolution.membership import (
+from dfo_data_tools.indexes.entity_resolution.pack.membership import (
     COUNTRY_CLASS,
     Authority,
     Membership,
@@ -40,9 +37,12 @@ from entity_resolution.membership import (
     Row,
     Sovereignty,
 )
-from entity_resolution.resolver import EntityResolver
-from entity_resolution.shared import acquire_shared, shared_memberships
-from entity_resolution.types import GraphLookup
+from dfo_data_tools.indexes.entity_resolution.resolver import EntityResolver
+from dfo_data_tools.indexes.entity_resolution.shared import acquire_shared, shared_memberships
+from dfo_data_tools.indexes.entity_resolution.types import GraphLookup
+from dfo_data_tools.indexes.origin_catalogue.serving.graph import held_facets
+from dfo_data_tools.platform.generation.fake import FakeGeneration
+from dfo_data_tools.platform.generation.stamp import GenerationStamp
 from search.engine.clients.graph import (
     DetectedSV,
     Detection,
@@ -69,7 +69,7 @@ _FIXTURES_DIR = Path(__file__).parent
 
 def make_resolver(graph: GraphLookup) -> EntityResolver:
     """Build an EntityResolver over `graph` using the session's shared resolver and the code
-    index production Search passes, so a node's kind follows `entity_resolution.kinds.classify`."""
+    index production Search passes, so a node's kind follows `dfo_data_tools.indexes.entity_resolution.kinds.classify`."""
     return EntityResolver(graph=graph, shared=acquire_shared(), code_index=get_index)
 
 

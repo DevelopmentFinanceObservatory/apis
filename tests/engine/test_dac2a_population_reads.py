@@ -25,6 +25,8 @@ from dfo_data_tools.indexes.code_index.model.composites import (
 )
 from dfo_data_tools.indexes.code_index.model.declarations import DAC2A_INCLUSIVE
 from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
+from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata
 from search.engine import identity_edit
 from search.engine.clients.materialise_sdmx_cache import _entities_key
 from search.engine.entry import dataset_entries
@@ -50,8 +52,6 @@ from search.models import (
     ResubmitCandidatesEntry,
     ResubmitIdentityPayload,
 )
-from series_coverage.index import CoverageIndex
-from series_coverage.schema import FacetMetadata
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import FakeCatalogue
 from tests.engine._fake_coverage import FakeCoverageService, patch_coverage
 from tests.engine._harness import offline_resolve

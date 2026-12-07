@@ -229,6 +229,8 @@ from datasets_api.warnings import REPORTER_CODES
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.indexes.binding.release import bound_release_or_none, current_release
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.series_coverage.index import CoverageIndex, Estimate
+from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot, ServedCoverage
 from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
 from dfo_data_tools.platform.wire.problem import Refusal
 from materialise.bundle import ReproducingCall
@@ -267,8 +269,6 @@ from materialise.projection import totals_axes
 from materialise.rate_tables import RateTableCache
 from materialise.statistics import SeriesFigures
 from materialise.trace import StatedFamily, family_stated_at, stated_five_tuples, with_family
-from series_coverage.index import CoverageIndex, Estimate
-from series_coverage.shared import CoverageSnapshot, ServedCoverage
 from spec_registry import SpecRegistry
 from spec_registry.reader import SpecReader, StoredDefinition
 

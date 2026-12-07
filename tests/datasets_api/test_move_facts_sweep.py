@@ -61,7 +61,7 @@ from datasets_api.operations.worker import (
 )
 from datasets_api.store_errors import DatasetsStoreUnavailable
 from datasets_api.version_store import LiveVersionLister
-from series_coverage.coverage_types import Estimate
+from dfo_data_tools.indexes.series_coverage.coverage_types import Estimate
 
 from ._operation_store import FakeOperationDatasetStore
 

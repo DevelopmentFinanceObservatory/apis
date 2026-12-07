@@ -13,6 +13,8 @@ from typing import Any
 
 import pytest
 
+from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
+from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
 from materialise.facet_profile import ProfileBreadth, _profile
 from materialise.facets import (
     FacetBinding,
@@ -31,8 +33,6 @@ from materialise.graph import Facet
 from materialise.group_facets import group_breadth, select_group_facets
 from materialise.pipeline import MaterialisationRequest
 from materialise.window import RequestedWindow
-from series_coverage.index import CoverageIndex
-from series_coverage.schema import FacetMetadata, RoleNames
 from tests.engine._fake_coverage import FakeCoverageService, build_coverage_index
 from tests.materialise._scope_availability import NO_SCOPE_READ
 from tests.materialise.conftest import FakeGraphReader

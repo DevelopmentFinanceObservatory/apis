@@ -3,7 +3,7 @@
 `dc_graph.GraphClient` satisfies it directly. `node_arcs_many` confirms
 nodes. `child_places_batch` expands regions. `resolve_by_arc` and
 `node_names_many` also make the same object satisfy
-`entity_resolution.types.GraphLookup`. `node_subjects` reads a Dataset's
+`dfo_data_tools.indexes.entity_resolution.types.GraphLookup`. `node_subjects` reads a Dataset's
 Provenance children through the reverse `isPartOf` arc. `node_arc_subjects`,
 `node_arc_subjects_many` and `node_arc_targets_many` read subjects and
 targets with their names, types and the provenances that declared each arc,
@@ -67,7 +67,7 @@ class GraphNodeReader(Protocol):
     def node_names_many(
         self, dcids: Sequence[str], *, deadline: float | None = None
     ) -> dict[str, tuple[str, ...]]:
-        """Allow `deps.graph` to satisfy `entity_resolution.types.GraphLookup` structurally."""
+        """Allow `deps.graph` to satisfy `dfo_data_tools.indexes.entity_resolution.types.GraphLookup` structurally."""
         ...
 
     def node_subjects(

@@ -15,6 +15,7 @@ import pytest
 from datasets_api.admission import sync_estimate
 from datasets_api.config import DatasetsBuildSettings
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
+from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
 from materialise.facets import CoverageAdmission, FacetBinding
 from materialise.generation import (
     _MemberFetchPlan,
@@ -27,7 +28,6 @@ from materialise.pipeline import (
     materialise_group,
 )
 from materialise.window import RequestedWindow
-from series_coverage.schema import FacetMetadata, RoleNames
 from tests.engine._fake_coverage import build_coverage_index
 from tests.materialise.conftest import FakeGraphReader
 
