@@ -64,9 +64,9 @@ from unittest import mock
 
 import pytest
 
-import dfo_data_tools.materialise.reads.default_presence
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
 from dfo_data_tools.indexes.series_coverage.schema import RoleNames
+from dfo_data_tools.materialise.reads import default_presence
 from search.engine.clients import materialise_bridge
 from search.engine.concurrency import scoped_concurrency
 from search.engine.conjoin import assemble_region
@@ -347,9 +347,7 @@ def _no_wall_clock_budgets(monkeypatch):
     back when their budget runs out, which a stalled worker can reach.
     """
     monkeypatch.setattr(bound_values, "_ROLE_CLASS_WALK_BUDGET_S", 1e6)
-    monkeypatch.setattr(
-        dfo_data_tools.materialise.reads.default_presence, "EVERY_PLACE_SECONDS", 1e6
-    )
+    monkeypatch.setattr(default_presence, "EVERY_PLACE_SECONDS", 1e6)
 
 
 def _facets(*, count: int = 5, start: str = "2015", end: str = "2022") -> list[dict]:
@@ -1681,11 +1679,9 @@ def test_a_slow_consulted_scope_costs_the_request_one_window(monkeypatch) -> Non
     """The re-elected sibling's availability read runs past every window. Its presence is read
     at the election and topped up by each later read of the request, and the request waits
     its window for that read once, taking its countries thereafter."""
-    monkeypatch.setattr(
-        dfo_data_tools.materialise.reads.default_presence, "EVERY_PLACE_SECONDS", 0.05
-    )
+    monkeypatch.setattr(default_presence, "EVERY_PLACE_SECONDS", 0.05)
     release = threading.Event()
-    every_place = dfo_data_tools.materialise.reads.default_presence._every_place
+    every_place = default_presence._every_place
 
     def slow(stat_var, reader, *, deadline):
         if stat_var == _MORT_EST:
@@ -1693,15 +1689,15 @@ def test_a_slow_consulted_scope_costs_the_request_one_window(monkeypatch) -> Non
         return every_place(stat_var, reader, deadline=deadline)
 
     windows: list[str] = []
-    wait_for = dfo_data_tools.materialise.reads.default_presence._await
+    wait_for = default_presence._await
 
     def counting(waiting, **kwargs):
         outcomes = wait_for(waiting, **kwargs)
         windows.extend(sv for sv, flight in waiting.items() if not flight.done())
         return outcomes
 
-    monkeypatch.setattr(dfo_data_tools.materialise.reads.default_presence, "_every_place", slow)
-    monkeypatch.setattr(dfo_data_tools.materialise.reads.default_presence, "_await", counting)
+    monkeypatch.setattr(default_presence, "_every_place", slow)
+    monkeypatch.setattr(default_presence, "_await", counting)
     try:
         result = _resolve(_SCENARIOS["placeless-reelect-one-of-two-siblings"])
     finally:

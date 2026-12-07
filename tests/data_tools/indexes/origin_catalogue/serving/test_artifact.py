@@ -14,8 +14,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
-import dfo_data_tools.indexes.origin_catalogue.serving.artifact_tables
-from dfo_data_tools.indexes.origin_catalogue.serving import artifact
+from dfo_data_tools.indexes.origin_catalogue.serving import artifact, artifact_tables
 from dfo_data_tools.indexes.origin_catalogue.serving.artifact import (
     encode_build,
     load_catalogue,
@@ -126,10 +125,7 @@ def test_load_reads_every_table_file_side_by_side(tmp_path: Path, monkeypatch) -
     once. The snapshot matches the one the round trip above checks."""
     uri = _uri(tmp_path)
     build = publish_sample(uri, un_mirror=sample_un_mirror())
-    names = {
-        build.manifest.files[logical]
-        for logical in dfo_data_tools.indexes.origin_catalogue.serving.artifact_tables._ALL_FILES
-    }
+    names = {build.manifest.files[logical] for logical in artifact_tables._ALL_FILES}
     barrier = threading.Barrier(len(names), timeout=5)
     read = artifact._read
 
@@ -637,9 +633,7 @@ def test_un_tables_decode_a_batch_at_a_time_and_read_no_file_whole(
     uri, manifest = _publish_with_un_tables(tmp_path)
     whole: list[object] = []
     monkeypatch.setattr(artifact.pq, "read_table", lambda *args, **kwargs: whole.append(args))
-    monkeypatch.setattr(
-        dfo_data_tools.indexes.origin_catalogue.serving.artifact_tables, "_UN_DECODE_ROWS", 1
-    )
+    monkeypatch.setattr(artifact_tables, "_UN_DECODE_ROWS", 1)
 
     mirror = read_un_mirror(uri, manifest)
 
@@ -985,14 +979,10 @@ def test_loading_refuses_a_listed_base_variable_held_empty_in_place_of_its_base_
     for (
         name,
         data,
-    ) in dfo_data_tools.indexes.origin_catalogue.serving.artifact_tables._encode_arc_tables(
-        partial
-    ).items():
+    ) in artifact_tables._encode_arc_tables(partial).items():
         (build / name).write_bytes(data)
     payload = json.loads((build / "manifest.json").read_text())
-    payload["arc_tables"]["row_counts"] = (
-        dfo_data_tools.indexes.origin_catalogue.serving.artifact_tables._arc_row_counts(partial)
-    )
+    payload["arc_tables"]["row_counts"] = artifact_tables._arc_row_counts(partial)
     (build / "manifest.json").write_text(json.dumps(payload))
     _rehash(tmp_path)
 

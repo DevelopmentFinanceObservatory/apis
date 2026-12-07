@@ -14,7 +14,6 @@ from pathlib import Path
 import httpx
 import pytest
 
-import dfo_data_tools.materialise.reads.default_presence
 from dfo_data_tools.datacommons.graph.errors import GraphCapExceededError, GraphReadError
 from dfo_data_tools.datacommons.sdmx.client import EntityFilter, SdmxClient
 from dfo_data_tools.datacommons.sdmx.errors import SdmxHttpError
@@ -34,6 +33,7 @@ from dfo_data_tools.materialise.facets.facet_profile import (
     ProfileUnavailable,
     read_facet_profiles,
 )
+from dfo_data_tools.materialise.reads import default_presence
 from dfo_data_tools.materialise.reads.graph import Facet, FacetDefaultPolicy
 from dfo_data_tools.materialise.run.pipeline import (
     materialise_spec,
@@ -810,10 +810,7 @@ class _TogetherGraph(_ProfileGraph):
 def test_the_widest_default_scope_reads_its_chunks_side_by_side():
     """A variable at `place_scope.MAX_EVERY_PLACE` places reads every `PAIRS_PER_READ` chunk
     at once, so its flight's budget covers one read rather than one per chunk."""
-    places = [
-        f"country/P{n:04}"
-        for n in range(dfo_data_tools.materialise.reads.default_presence.MAX_EVERY_PLACE)
-    ]
+    places = [f"country/P{n:04}" for n in range(default_presence.MAX_EVERY_PLACE)]
     graph = _TogetherGraph(
         reads=-(-len(places) // facet_profile.PAIRS_PER_READ),
         facets={(_POPULATION, place): [_BASE] for place in places},
