@@ -6,6 +6,7 @@ from typing import get_args
 
 import pytest
 
+from dfo_platform.roles import role_axis_for_text
 from search.engine.source_code import SourceCodeRefusal
 from search.engine.source_scope import SourceReference
 from search.models import GraphRef, NoDataReason, ResolvedQualifier
@@ -39,7 +40,8 @@ from search.render.tokens import sentence_from_plan
         ),
         (
             "entity_ambiguous",
-            "An entity named in this query matches more than one entity in the graph.",
+            "A name in this query matches more than one place or organisation. "
+            "Add a detail that tells them apart, such as a country or a full name.",
         ),
         (
             "entity_role_not_admitted",
@@ -167,6 +169,58 @@ def test_no_data_phrase_variable_term_strips_surrounding_whitespace():
 
 
 @pytest.mark.parametrize(
+    ("entity_terms", "expected", "open_role"),
+    [
+        pytest.param(
+            ["all countries"],
+            '"all countries" asks for a whole set of places. Leave it out of entities and add '
+            'the role it plays to open_roles, such as "donor" or "recipient".',
+            None,
+            id="a-set-of-places-names-no-role",
+        ),
+        pytest.param(
+            ["every donor"],
+            '"every donor" asks for every donor. Leave it out of entities and add "donor" to '
+            "open_roles.",
+            "donor",
+            id="a-role-word-is-the-open-role",
+        ),
+        pytest.param(
+            ["all of the recipients"],
+            '"all of the recipients" asks for every recipient. Leave it out of entities and add '
+            '"recipient" to open_roles.',
+            "recipient",
+            id="a-plural-role-word-is-its-singular",
+        ),
+        pytest.param(
+            ["Ruritania", "all creditors"],
+            'Could not use "Ruritania" as a place for this query. Try a different place name. '
+            '"all creditors" asks for every creditor. Leave it out of entities and add '
+            '"creditor" to open_roles.',
+            "creditor",
+            id="beside-a-place-name",
+        ),
+        pytest.param(
+            ["all countries in Africa"],
+            'Could not use "all countries in Africa" as a place for this query. Try a different '
+            "place name.",
+            None,
+            id="a-narrowed-set-is-a-place-name",
+        ),
+    ],
+)
+def test_an_unresolved_whole_set_says_to_ask_for_its_role_in_open_roles(
+    entity_terms: list[str], expected: str, open_role: str | None
+):
+    """Entity text naming a whole set refuses with the way to ask for it: leave it out of
+    entities and name its role in open_roles. A role word the text names is the open_roles
+    value the parsed door maps to a flow axis."""
+    assert no_data_phrase("entity_not_resolved", entity_terms=entity_terms) == expected
+    if open_role is not None:
+        assert role_axis_for_text(open_role) is not None
+
+
+@pytest.mark.parametrize(
     ("reason", "entity_terms", "expected"),
     [
         (
@@ -182,12 +236,14 @@ def test_no_data_phrase_variable_term_strips_surrounding_whitespace():
         (
             "entity_ambiguous",
             ["World Bank"],
-            '"World Bank" matches more than one entity in the graph.',
+            '"World Bank" matches more than one place or organisation. '
+            "Add a detail that tells them apart, such as a country or a full name.",
         ),
         (
             "entity_ambiguous",
             ["World Bank", "IFC"],
-            '"World Bank" and "IFC" match more than one entity in the graph.',
+            '"World Bank" and "IFC" match more than one place or organisation. '
+            "Add a detail that tells them apart, such as a country or a full name.",
         ),
         (
             "entity_role_not_admitted",

@@ -36,7 +36,7 @@ from code_index.types import MeasureIndex, label_for_pairs
 from description.stored import DEFINITION_MAX_LENGTH, clipped
 from dfo_platform.roles import GENERIC_ROLE_WORDING, ROLE_WORDING, FlowFamily, RoleWording
 from unit_words.currency_nouns import CURRENCY_NOUNS, CURRENCY_SINGULAR_NOUNS
-from unit_words.unit_class import classify_unit, is_per_head_denominator
+from unit_words.unit_class import classify_unit, denominator_noun, is_per_head_denominator
 
 COMPOSER_VERSION: Final = "9"
 """The version of how the composer phrases sentences from the same words. Raising it moves
@@ -369,17 +369,29 @@ def _divided(
     words: MeasureWords, *, shape: Mapping[str, str], divides: bool
 ) -> MeasureWords | None:
     """`words` for a measure whose `shape` may name a `measurementDenominator`, which
-    `divides` it when the matched label leaves it unstated (`Vocabulary.measure`)."""
+    `divides` it when the matched label leaves it unstated (`Vocabulary.measure`). A per-head
+    denominator names it "per capita", any other "as a share of" the denominator's noun, as
+    Search's family label does (`code_index.labels`). A denominator with no noun, or a
+    count of persons per head, leaves the measure unnamed."""
     denominator = shape.get(MEASUREMENT_DENOMINATOR)
     if denominator is None or not divides:
         return words
+    if not is_per_head_denominator(denominator):
+        noun = denominator_noun(denominator)
+        if noun is None:
+            return None
+        return MeasureWords(
+            label=f"{words.label} as a share of {noun}",
+            stated=words.stated,
+            definition=words.definition,
+        )
     counts_persons = (
         shape.get("populationType") == "Person" and shape.get("measuredProperty") == "count"
     )
-    if not is_per_head_denominator(denominator) or counts_persons:
+    if counts_persons:
         return None
     return MeasureWords(
-        label=f"{words.label} per capita",
+        label=_per_capita(words.label),
         stated=words.stated,
         definition=_definition(
             f"{words.definition} Per capita figures divide it by the population."
@@ -387,6 +399,13 @@ def _divided(
             else None
         ),
     )
+
+
+def _per_capita(label: str) -> str:
+    """`label` per capita, with a qualifier after a comma kept at the end: "GNI, PPP" reads
+    "GNI per capita, PPP"."""
+    head, comma, qualifier = label.partition(", ")
+    return f"{head} per capita{comma}{qualifier}"
 
 
 def _definition(text: str | None) -> str | None:

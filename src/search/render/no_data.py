@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal
 
 from code_index.types import NationalCurrency
+from dfo_platform.roles import ROLE_PREPOSITIONS, role_axis_for_text
 from materialise.facets import nominal_currency
 from materialise.roles import axis_noun
 from search.models import (
@@ -80,7 +81,8 @@ _NO_DATA_PHRASES: dict[str, str] = {
     ),
     "entity_not_resolved": "Could not use the place named in this query. Try a different place name.",
     "entity_ambiguous": (
-        "An entity named in this query matches more than one entity in the graph."
+        "A name in this query matches more than one place or organisation. "
+        "Add a detail that tells them apart, such as a country or a full name."
     ),
     "entity_role_not_admitted": (
         "An entity named in this query is not the kind of entity this query's data is reported for."
@@ -368,10 +370,7 @@ def no_data_phrase(
             plural = len(terms) != 1
             joined = join_labels([f'"{t}"' for t in terms])
             if reason == "entity_not_resolved":
-                noun = "places" if plural else "a place"
-                return (
-                    f"Could not use {joined} as {noun} for this query. Try a different place name."
-                )
+                return _not_resolved_phrase(terms)
             if reason == "role_not_resolved":
                 places = _untold_places(entity_groups or [[t] for t in terms])
                 place_list = join_labels(places)
@@ -392,6 +391,65 @@ def no_data_phrase(
                 verb = "are" if plural else "is"
                 return f"{joined} {verb} not the kind of entity this query's data is reported for."
     return _NO_DATA_PHRASES.get(reason, _GENERIC_NO_DATA)
+
+
+_WHOLE_SET_QUANTIFIERS: frozenset[str] = frozenset({"all", "every", "each", "any"})
+# Words between a quantifier and its noun: "all of the donors".
+_WHOLE_SET_FILLERS: frozenset[str] = frozenset({"the", "of"})
+# Words that narrow a set to some of its members: "all countries in Africa".
+_NARROWING_PREPOSITIONS: frozenset[str] = ROLE_PREPOSITIONS | {"in", "within", "outside", "at"}
+
+
+def whole_set_role(term: str) -> tuple[bool, str | None]:
+    """Whether entity text `term` names a whole set rather than a place ("all countries",
+    "every donor", "all of the recipients"), and the role word it names, singular, where one
+    of its words is a role word `dfo_platform.roles.role_axis_for_text` maps to a flow axis
+    ("donor" for "all donors"). That word is the `open_roles` value that asks for every
+    member of the role. A text that narrows the set with a preposition ("all countries in
+    Africa") names no whole set."""
+    words = [word.strip(".,;:!?\"'") for word in term.casefold().split()]
+    words = [word for word in words if word]
+    if words and words[0] == "the":
+        words = words[1:]
+    if len(words) < 2 or words[0] not in _WHOLE_SET_QUANTIFIERS:
+        return False, None
+    rest = [word for word in words[1:] if word not in _WHOLE_SET_FILLERS]
+    if any(word in _NARROWING_PREPOSITIONS for word in rest):
+        return False, None
+    for word in rest:
+        for singular in (word, word.removesuffix("s")):
+            if role_axis_for_text(singular) is not None:
+                return True, singular
+    return True, None
+
+
+def _not_resolved_phrase(terms: Sequence[str]) -> str:
+    """The entity_not_resolved phrase: names the query could not use as places, then one
+    sentence per text that names a whole set (`whole_set_role`), which says to leave it out
+    of entities and ask for the role in `open_roles`."""
+    places = [term for term in terms if not whole_set_role(term)[0]]
+    sentences = []
+    if places:
+        noun = "places" if len(places) != 1 else "a place"
+        joined = join_labels([f'"{term}"' for term in places])
+        sentences.append(
+            f"Could not use {joined} as {noun} for this query. Try a different place name."
+        )
+    for term in terms:
+        is_set, role = whole_set_role(term)
+        if not is_set:
+            continue
+        if role is not None:
+            sentences.append(
+                f'"{term}" asks for every {role}. Leave it out of entities and add "{role}" '
+                "to open_roles."
+            )
+        else:
+            sentences.append(
+                f'"{term}" asks for a whole set of places. Leave it out of entities and add '
+                'the role it plays to open_roles, such as "donor" or "recipient".'
+            )
+    return " ".join(sentences)
 
 
 def _held_by_sentences(unbound: Sequence[ResolvedQualifier]) -> list[str]:
@@ -500,7 +558,7 @@ def _ambiguous_tail(
     if named:
         candidate_list = join_labels([f'"{c}"' for c in named])
         return f" {verb} more than one entity: {candidate_list}."
-    return f" {verb} more than one entity in the graph."
+    return f" {verb} more than one place or organisation. Add a detail that tells them apart, such as a country or a full name."
 
 
 def _source_phrase(

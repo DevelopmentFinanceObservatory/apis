@@ -479,8 +479,8 @@ def official_donors_warnings(
     """`official_donors_read` where a request's provider side reads the official providers in place
     of a party it would otherwise read, since its variable counts official finance alone under
     the request's dataset's member provenances (`_left_out_donors`). The message counts the
-    private providers left out, totals aside. None where no request leaves one out other than
-    a total."""
+    private providers left out, totals aside, and states it without a count where only a total
+    is left out. None where no request leaves one out."""
     left_out: set[str] = set()
     for request in requests:
         left_out.update(
@@ -494,8 +494,6 @@ def official_donors_warnings(
         if (party := code_index.parties.get(dcid)) is None or party.kind != "total"
     ]
     count = len(members)
-    if not count:
-        return ()
     _title, _detail, severity = DATASETS_WARNING_CATALOGUE["official_donors_read"]
     return (
         WarningModel(

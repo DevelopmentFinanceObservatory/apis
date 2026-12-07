@@ -66,7 +66,11 @@ from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Any
 
+import httpx
+
+from dc_graph import GraphDeadlineExceededError, GraphReadError
 from dfo_platform.executor import map_in_threads
+from dfo_platform.request_deadline import bounded_deadline, request_deadline
 from materialise.graph import reject_unsafe_property_token
 from skills_index.config import (
     CONSTRAINT_PROPERTIES_ARC,
@@ -94,6 +98,7 @@ from skills_index.config import (
     SKILLS_BREADTH_WARN_STATVARS,
     SKILLS_CORPUS_CONTENT_BUDGET_BYTES,
     SKILLS_GRAPH_READ_ATTEMPTS,
+    SKILLS_GRAPH_READ_RETRY_BUDGET_SECONDS,
     SKILLS_GRAPH_READ_RETRY_INITIAL_SECONDS,
     SKILLS_ROSTER_MAX_RESULTS,
     TUPLE_PROPERTIES,
@@ -750,6 +755,20 @@ def _pause(seconds: float) -> None:
     time.sleep(seconds)
 
 
+def _may_clear_on_retry(exc: Exception) -> bool:
+    """Whether a later try of the read that raised `exc` could succeed: a timeout, a
+    transport error, or an HTTP 5xx or 429 answer. A 4xx answer, a malformed or non-JSON
+    body, and a page that stops advancing fail the same way again."""
+    if not isinstance(exc, GraphReadError):
+        return False
+    if isinstance(exc, GraphDeadlineExceededError):
+        return True
+    status = exc.upstream_status
+    if status is not None:
+        return status >= 500 or status == 429
+    return isinstance(exc.__cause__, httpx.TransportError)
+
+
 class _ReadCountingGraph:
     """A `SkillsGraph` that counts the reads that return and those that raise, and keeps
     the last error raised, so the build can tell a graph outage from a failure confined
@@ -757,9 +776,13 @@ class _ReadCountingGraph:
     identical one is in flight waits for that read and takes its result or error, so the
     pair is one read and counts once.
 
-    A read that raises is tried again, up to `attempts` tries in all, waiting
-    `retry_initial_s` and then twice as long before each further try (`sleep`). Only a read
-    whose every try raised counts as failed and raises."""
+    A read that raises for a cause a later try could clear (`_may_clear_on_retry`) is tried
+    again, up to `attempts` tries in all, waiting `retry_initial_s` and then twice as long
+    before each further try (`sleep`). The waits and further tries end within
+    `retry_budget_s` of the first failed try, read on `clock`: a try starts only when its
+    wait ends inside the budget, and runs under a request deadline at the budget's end. Only
+    a read whose last try raised counts as failed and raises. A read that succeeds after a
+    failed try logs a warning naming the read and the try."""
 
     def __init__(
         self,
@@ -767,26 +790,30 @@ class _ReadCountingGraph:
         *,
         attempts: int,
         retry_initial_s: float,
+        retry_budget_s: float = SKILLS_GRAPH_READ_RETRY_BUDGET_SECONDS,
         sleep: Callable[[float], None],
+        clock: Callable[[], float] = time.monotonic,
     ) -> None:
         self._graph = graph
         self._attempts = attempts
         self._retry_initial_s = retry_initial_s
+        self._retry_budget_s = retry_budget_s
         self._sleep = sleep
+        self._clock = clock
         self._lock = threading.Lock()
         self._in_flight: dict[Hashable, Future[Any]] = {}
         self.succeeded = 0
         self.failed = 0
         self.last_failure: Exception | None = None
 
-    def _counted[T](self, key: Hashable, read: Callable[[], T]) -> T:
+    def _counted[T](self, key: Hashable, label: str, read: Callable[[], T]) -> T:
         own: Future[T] = Future()
         with self._lock:
             flight = self._in_flight.setdefault(key, own)
         if flight is not own:
             return flight.result()
         try:
-            result = self._retried(read)
+            result = self._retried(label, read)
         except BaseException as exc:
             with self._lock:
                 del self._in_flight[key]
@@ -801,16 +828,40 @@ class _ReadCountingGraph:
         own.set_result(result)
         return result
 
-    def _retried[T](self, read: Callable[[], T]) -> T:
-        """`read()`, tried again after an `Exception` until `attempts` tries have raised."""
+    def _retried[T](self, label: str, read: Callable[[], T]) -> T:
+        """`read()`, tried again while its error may clear, tries remain and the next wait
+        ends inside the retry budget. Tries after the first run under the budget's deadline."""
         delay = self._retry_initial_s
-        for _ in range(self._attempts - 1):
+        budget_end: float | None = None
+        attempt = 1
+        while True:
             try:
-                return read()
-            except Exception:
+                if budget_end is None:
+                    result = read()
+                else:
+                    deadline = bounded_deadline(budget_end)
+                    with request_deadline(budget_end if deadline is None else deadline):
+                        result = read()
+            except Exception as exc:
+                if attempt >= self._attempts or not _may_clear_on_retry(exc):
+                    raise
+                now = self._clock()
+                if budget_end is None:
+                    budget_end = now + self._retry_budget_s
+                if now + delay >= budget_end:
+                    raise
                 self._sleep(delay)
                 delay *= 2
-        return read()
+                attempt += 1
+                continue
+            if attempt > 1:
+                logger.warning(
+                    "skills index graph read %s succeeded on try %d of %d",
+                    label,
+                    attempt,
+                    self._attempts,
+                )
+            return result
 
     def node_arcs_many(
         self,
@@ -821,6 +872,7 @@ class _ReadCountingGraph:
     ) -> dict[str, dict[str, tuple[str, ...]] | None]:
         return self._counted(
             ("arcs", tuple(dcids), tuple(properties), deadline),
+            f"node_arcs_many({len(dcids)} nodes, {', '.join(properties)})",
             lambda: self._graph.node_arcs_many(dcids, properties=properties, deadline=deadline),
         )
 
@@ -829,6 +881,7 @@ class _ReadCountingGraph:
     ) -> dict[str, SubjectsPage]:
         return self._counted(
             ("subjects", tuple(dcids), property, max_results),
+            f"node_subjects_many({len(dcids)} nodes, <-{property})",
             lambda: self._graph.node_subjects_many(
                 dcids, property=property, max_results=max_results
             ),
@@ -903,20 +956,25 @@ def build_index(
     read_attempts: int | None = None,
     read_retry_initial_s: float = SKILLS_GRAPH_READ_RETRY_INITIAL_SECONDS,
     sleep: Callable[[float], None] | None = None,
+    clock: Callable[[], float] = time.monotonic,
 ) -> SkillsIndex:
     """Reads the `AgentSkill` roster and builds its `SkillsIndex`.
 
     Expansion uses the supplied depth, node, and per-lead result limits. A graph read that
-    raises is tried again, `read_attempts` tries in all, waiting `read_retry_initial_s` and
-    then twice as long before each further try. The index counts the graph reads whose every
-    try raised (`SkillsIndex.failed_reads`). `read_attempts` is `SKILLS_GRAPH_READ_ATTEMPTS`
-    when `None`, and `sleep` waits between tries, `_pause` when `None`.
+    raises for a cause a later try could clear is tried again, `read_attempts` tries in all,
+    waiting `read_retry_initial_s` and then twice as long before each further try, within
+    `SKILLS_GRAPH_READ_RETRY_BUDGET_SECONDS` of its first failed try (`_ReadCountingGraph`).
+    The index counts the graph reads whose last try raised (`SkillsIndex.failed_reads`).
+    `read_attempts` is `SKILLS_GRAPH_READ_ATTEMPTS` when `None`, `sleep` waits between tries,
+    `_pause` when `None`, and `clock` times the retry budget in the graph client's
+    `time.monotonic` units.
     """
     reads = _ReadCountingGraph(
         graph,
         attempts=read_attempts if read_attempts is not None else SKILLS_GRAPH_READ_ATTEMPTS,
         retry_initial_s=read_retry_initial_s,
         sleep=sleep if sleep is not None else _pause,
+        clock=clock,
     )
     reference_graph = DecodedTextGraph(reads, max_decoded_bytes=SKILL_REFERENCE_MAX_BYTES)
     graph = DecodedTextGraph(reads, max_decoded_bytes=SKILL_BODY_MAX_BYTES)

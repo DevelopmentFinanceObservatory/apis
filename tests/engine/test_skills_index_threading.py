@@ -259,8 +259,11 @@ class TestSkillsIndexIncompleteOnEnvelope:
 
     def test_skill_excluded_by_a_failed_reach_read_matches_nothing_and_warns_nothing(self):
         """A reach read that stops at its page budget excludes the skill under
-        skill_build_unconfirmed and sets the flag, but an excluded skill matches
-        nothing, so the envelope has no matches to qualify."""
+        skill_build_unconfirmed and sets the flag. An excluded skill matches nothing, and
+        the warning qualifies the matches a response returns, so a response with none
+        carries no warning. It stays out of the response cache instead
+        (`test_dispositions.test_an_answer_asking_for_skills_from_an_index_that_may_omit_some_is_not_cached`),
+        so the next build's index answers the repeat."""
         graph = FakeSkillsGraph(
             subjects={
                 ("AgentSkill", "typeOf"): ["skill/skill-a"],

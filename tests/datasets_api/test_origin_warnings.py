@@ -1174,8 +1174,8 @@ def _oda_request(
 
 
 _ONE_LEFT_OUT = (
-    "1 private donor that reports to this table is left out because it reports private "
-    "development finance, which is outside official finance."
+    "One private donor that reports to this table is left out because its flows are private "
+    "development finance."
 )
 
 
@@ -1275,13 +1275,19 @@ class _WithheldTotalOnly:
         return frozenset()
 
 
-def test_a_donor_side_leaving_out_only_a_total_warns_nothing():
-    """`official_donors_read` counts the private donors left out, totals aside, and a count of
-    zero raises no warning."""
+def test_a_donor_side_leaving_out_only_a_total_still_warns_without_a_count():
+    """A side whose coverage build leaves out only the private donors' total still excludes
+    private finance, so `official_donors_read` warns, with no count of donors."""
     warnings = official_donors_warnings(
         [_oda_request({"financingRecipient": (_KEN,)})],
         coverage_index=_WithheldTotalOnly(),  # ty: ignore[invalid-argument-type]
         code_index=get_index(),
     )
 
-    assert warnings == ()
+    assert [(w.code, w.message) for w in warnings] == [
+        (
+            "official_donors_read",
+            "Private donors that report to this table are left out because their flows are "
+            "private development finance.",
+        )
+    ]

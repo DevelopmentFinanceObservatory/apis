@@ -4,13 +4,18 @@ from __future__ import annotations
 
 import dataclasses
 import json
+import logging
 import threading
+from collections.abc import Callable
 from typing import Any
 
+import httpx
 import pytest
 
 import skills_index.build as build_module
 import skills_index.frontmatter as frontmatter_module
+from dc_graph import GraphDeadlineExceededError, GraphReadError
+from dfo_platform.request_deadline import bounded_deadline
 from skills_index.build import build_index
 from skills_index.config import (
     HIERARCHY_PROPERTIES,
@@ -765,58 +770,147 @@ def test_a_failing_chunk_leaves_its_skills_unknown_and_marks_the_index_incomplet
         ("skill_build_unconfirmed", "skill/skill-a")
     ]
     assert index.may_omit_published_skills is True
-    # The failing chunk is tried three times before the build counts it failed.
-    assert [dcids for dcids, _ in graph.arc_calls].count(("skill/skill-a",)) == 3
+    # The fake's error is no timeout, transport error or 5xx, so the chunk is read once.
+    assert [dcids for dcids, _ in graph.arc_calls].count(("skill/skill-a",)) == 1
     assert [dcids for dcids, _ in graph.arc_calls].count(("skill/skill-b",)) == 1
 
 
-class _FailsFirstReads(FakeSkillsGraph):
-    """A `FakeSkillsGraph` whose first `failures` subject reads past the roster raise, as a
-    graph's reads do while an instance's cold start keeps it answering past its timeouts."""
+def _timed_out() -> GraphReadError:
+    """The error a graph client raises for a read whose HTTP request timed out."""
+    error = GraphReadError("graph transport error calling '/v2/node': timed out")
+    error.__cause__ = httpx.ReadTimeout("timed out")
+    return error
 
-    def __init__(self, *, failures: int, **fake: Any) -> None:
+
+class _FailsFirstReads(FakeSkillsGraph):
+    """A `FakeSkillsGraph` whose first `failures` subject reads past the roster raise
+    `error()`, as a graph's reads do while an instance's cold start keeps it answering past
+    its timeouts. Each failed try advances `clock` by `try_seconds`, stopping at a bound
+    request deadline as the graph client does, where it raises the client's deadline error."""
+
+    def __init__(
+        self,
+        *,
+        failures: int,
+        error: Callable[[], Exception] = _timed_out,
+        try_seconds: float = 0.0,
+        **fake: Any,
+    ) -> None:
         super().__init__(**fake)
         self._failures = failures
+        self._error = error
+        self._try_seconds = try_seconds
         self._lock = threading.Lock()
+        self.now = 0.0
+
+    def clock(self) -> float:
+        return self.now
+
+    def sleep(self, seconds: float) -> None:
+        self.now += seconds
 
     def node_subjects_many(self, dcids, *, property, max_results):
         with self._lock:
             if property != "typeOf" and self._failures > 0:
                 self._failures -= 1
-                raise RuntimeError("simulated graph read timeout")
+                deadline = bounded_deadline(None)
+                if deadline is not None and self.now + self._try_seconds >= deadline:
+                    self.now = deadline
+                    raise GraphDeadlineExceededError("graph read deadline exceeded")
+                self.now += self._try_seconds
+                raise self._error()
         return super().node_subjects_many(dcids, property=property, max_results=max_results)
 
 
 @pytest.mark.parametrize(
-    ("failures", "waits", "failed_reads"),
+    ("failures", "error", "try_seconds", "waits", "failed_reads", "ends_at"),
     [
-        pytest.param(0, [], 0, id="control-no-read-fails"),
-        pytest.param(2, [1.0, 2.0], 0, id="the-third-try-reads"),
-        pytest.param(3, [1.0, 2.0], 1, id="past-the-bound-the-read-fails"),
+        pytest.param(0, _timed_out, 0.0, [], 0, 0.0, id="control-no-read-fails"),
+        pytest.param(2, _timed_out, 0.0, [1.0, 2.0], 0, 3.0, id="the-third-try-reads"),
+        pytest.param(3, _timed_out, 0.0, [1.0, 2.0], 1, 3.0, id="past-the-bound-the-read-fails"),
+        pytest.param(
+            1,
+            lambda: GraphReadError("graph returned HTTP 503", upstream_status=503),
+            0.0,
+            [1.0],
+            0,
+            1.0,
+            id="a-5xx-is-tried-again",
+        ),
+        pytest.param(
+            1,
+            lambda: GraphReadError("graph returned HTTP 404", upstream_status=404),
+            0.0,
+            [],
+            1,
+            0.0,
+            id="a-4xx-fails-at-once",
+        ),
+        pytest.param(
+            1,
+            lambda: GraphReadError("graph returned a non-JSON body", upstream_status=200),
+            0.0,
+            [],
+            1,
+            0.0,
+            id="a-parse-error-fails-at-once",
+        ),
+        # The first try times out at 30 s; the retry starts after 1 s and stops at the
+        # budget's deadline 5 s past the first failure, which leaves no room for a third.
+        pytest.param(2, _timed_out, 30.0, [1.0], 1, 35.0, id="a-timing-out-read-is-bounded"),
     ],
 )
-def test_a_graph_read_that_raises_is_tried_again_before_the_build_counts_it_failed(
-    failures: int, waits: list[float], failed_reads: int
+def test_a_graph_read_that_may_clear_is_tried_again_within_its_budget(
+    failures: int,
+    error: Callable[[], Exception],
+    try_seconds: float,
+    waits: list[float],
+    failed_reads: int,
+    ends_at: float,
+    caplog: pytest.LogCaptureFixture,
 ):
-    """The skill's first read past the roster fails `failures` times, as reads do while the
-    graph warms up. Two tries more, after 1 and 2 seconds, serve a complete index with the
-    skill matchable; a third failure counts the read failed, leaves the skill unconfirmed and
-    marks the index incomplete."""
+    """The skill's first read past the roster fails `failures` times. A timeout, transport
+    error or 5xx is tried again after 1 and 2 seconds within `SKILLS_GRAPH_READ_RETRY_BUDGET_SECONDS`
+    of the first failure, and a success on a later try logs a warning naming the read and the
+    try. A 4xx or a parse error fails at once. A read that fails for good counts failed,
+    leaves the skill unconfirmed and marks the index incomplete."""
     graph = _FailsFirstReads(
         failures=failures,
+        error=error,
+        try_seconds=try_seconds,
         subjects={**_roster("skill-a"), ("Person", "populationType"): ["sv-1"]},
         arcs={"skill/skill-a": skill_node("skill-a") | {"skillAppliesTo": ("Person",)}},
     )
     slept: list[float] = []
 
-    index = build_index(graph=graph, sleep=slept.append)
+    def sleep(seconds: float) -> None:
+        slept.append(seconds)
+        graph.sleep(seconds)
+
+    with caplog.at_level(logging.WARNING, logger=build_module.__name__):
+        index = build_index(graph=graph, sleep=sleep, clock=graph.clock)
 
     assert slept == waits
+    assert graph.now == ends_at
     assert (
         index.failed_reads,
         index.may_omit_published_skills,
         index.skills["skill-a"].reach.excluded,
     ) == (failed_reads, bool(failed_reads), bool(failed_reads))
+    recovered = [
+        record.getMessage()
+        for record in caplog.records
+        if record.name == build_module.__name__ and "succeeded on try" in record.getMessage()
+    ]
+    expected_tries = len(waits) + 1 if waits and not failed_reads else None
+    assert recovered == (
+        [
+            f"skills index graph read node_subjects_many(1 nodes, <-constraintProperties) "
+            f"succeeded on try {expected_tries} of 3"
+        ]
+        if expected_tries
+        else []
+    )
 
 
 def test_every_chunk_failing_reraises_instead_of_returning_an_empty_catalogue(monkeypatch):

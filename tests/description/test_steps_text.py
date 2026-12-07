@@ -14,6 +14,7 @@ from pydantic import TypeAdapter
 
 from code_index import CodeIndex, IndexStamp
 from code_index.types import MeasureIndex
+from description.caveats_text import caveat_text
 from description.citation import FIGURE_CHANGING_OPS, FIGURE_PRESERVING_OPS
 from description.facts import ComposedVariable
 from description.steps import (
@@ -256,7 +257,7 @@ def test_rank_counts_shortfall_from_entity_coverage() -> None:
             {"numerator_by": ["financingRecipient"]},
             None,
             "Took each recipient's share of the total of gross ODA disbursements for each year: "
-            "2 recipients kept; left out 1 provider that totals other providers.",
+            "2 recipients kept; left out 1 group total.",
             id="share",
         ),
         pytest.param(
@@ -264,7 +265,7 @@ def test_rank_counts_shortfall_from_entity_coverage() -> None:
             {"group_by": ["financingRecipient"]},
             None,
             "Aggregated gross ODA disbursements, skipping absent values: 2 recipients kept; "
-            "left out 1 provider that totals other providers.",
+            "left out 1 group total.",
             id="aggregate",
         ),
         pytest.param(
@@ -272,16 +273,16 @@ def test_rank_counts_shortfall_from_entity_coverage() -> None:
             {"group_by": ["financingRecipient"]},
             "debt_stock",
             "Aggregated gross ODA disbursements, skipping absent values: 2 debtors kept; "
-            "left out 1 creditor that totals other creditors.",
+            "left out 1 group total.",
             id="aggregate-debt-family",
         ),
     ],
 )
-def test_a_pooled_party_total_is_worded_by_its_role_outside_the_kept_count(
+def test_a_pooled_party_total_reads_as_a_group_total_outside_the_kept_count(
     op: str, params: dict[str, Any], family: str | None, text: str
 ) -> None:
-    """A party total of the pooled role is named by that role's noun and never joins the
-    kept parties' "of N"."""
+    """A party total of the pooled role reads as a group total, the noun dfo-ai's get_data
+    lead gives it, and never joins the kept parties' "of N"."""
     inputs: dict[str, Any] = (
         {"inputs": {"numerator": "s1", "denominator": "s1"}} if op == "share" else {"input": "s1"}
     )
@@ -299,23 +300,130 @@ def test_a_pooled_party_total_is_worded_by_its_role_outside_the_kept_count(
     assert _texts([_retrieve("s1", _ODA), step], grain="year", family=family)[-1] == text
 
 
-def test_a_pooled_count_of_a_role_with_no_noun_reads_parties_with_a_gap() -> None:
+def _ranked_cuts(*cuts: LeftOut) -> Step:
+    """A rank of providers by gross ODA that left out `cuts`."""
+    return Step(
+        id="s2",
+        op="rank",
+        input="s1",
+        params={"rank_by": ["financingProvider"], "limit": 2, "order": "descending"},
+        kept={"entities": 2},
+        left_out=list(cuts),
+    )
+
+
+_TOTALS_CUT = LeftOut(
+    reason="party_total",
+    count=14,
+    of="pooled_entities",
+    role="financingProvider",
+    unranked_members=5,
+)
+_RESIDUALS_CUT = LeftOut(
+    reason="party_residual", count=25, of="pooled_entities", role="financingRecipient"
+)
+
+
+def test_a_pooled_residual_is_counted_in_searchs_words() -> None:
+    """A residual cut reads as Search counts residual members: "25 unallocated amounts" on
+    the destination axis, beside the totals' own reason, with no gap."""
+    described = describe_steps(
+        [_retrieve("s1", _ODA), _ranked_cuts(_TOTALS_CUT, _RESIDUALS_CUT)],
+        _vocabulary(),
+        grain="year",
+    )
+
+    assert described.served is not None
+    assert str(described.served[-1]["text"]).endswith(
+        "left out 14 group totals; left out 25 unallocated amounts."
+    )
+    assert described.gaps == []
+
+
+@pytest.mark.parametrize(
+    ("cuts", "text"),
+    [
+        pytest.param(
+            (_RESIDUALS_CUT,),
+            "25 unallocated amounts were left out of the ranking.",
+            id="residuals",
+        ),
+        pytest.param(
+            (_TOTALS_CUT.model_copy(update={"unranked_members": 0}),),
+            "14 group totals were left out of the ranking.",
+            id="totals-alone",
+        ),
+        pytest.param(
+            (
+                LeftOut(
+                    reason="party_total",
+                    count=1,
+                    of="pooled_entities",
+                    role="financingProvider",
+                    unranked_members=1,
+                ),
+            ),
+            "1 group total was left out of the ranking. Those totals include 1 provider that "
+            "is not ranked, so their amounts appear in no figure here.",
+            id="one-total-one-unranked-member",
+        ),
+        pytest.param(
+            (_TOTALS_CUT, _RESIDUALS_CUT),
+            "14 group totals and 25 unallocated amounts were left out of the ranking. Those "
+            "totals include 5 providers that are not ranked, so their amounts appear in no "
+            "figure here.",
+            id="totals-with-unranked-members-and-residuals",
+        ),
+    ],
+)
+def test_a_rank_coverage_gap_counts_the_pooled_parties_it_left_out(
+    cuts: tuple[LeftOut, ...], text: str
+) -> None:
+    """A ranking's cuts count pooled parties, so its coverage caveat words them as its step
+    sentence does, and states how many members of its left-out totals are not ranked."""
+    steps = [_retrieve("s1", _ODA), _ranked_cuts(*cuts)]
+
+    assert (
+        caveat_text(
+            {"kind": "coverage_gap", "step": "s2"},
+            steps=steps,
+            vocabulary=_vocabulary(),
+            grain="year",
+            family="aid",
+        )
+        == text
+    )
+
+
+@pytest.mark.parametrize(
+    ("reason", "text", "gaps"),
+    [
+        pytest.param(
+            "party_residual",
+            "left out 3 parties that the source publishes for amounts no single party reports.",
+            ["steps.s2.left_out.0.role"],
+            id="residuals-read-parties-with-a-gap",
+        ),
+        pytest.param("party_total", "left out 3 group totals.", [], id="totals-need-no-noun"),
+    ],
+)
+def test_a_pooled_count_of_a_role_with_no_noun(reason: str, text: str, gaps: list[str]) -> None:
+    """On a role no flow axis names, a count the role's noun words reads "parties", with a
+    gap, and group totals read as they do on any role."""
     step = Step(
         id="s2",
         op="aggregate",
         input="s1",
         params={"group_by": ["financingRecipient"]},
         kept={"entities": 2},
-        left_out=[LeftOut(reason="party_total", count=3, of="pooled_entities", role="sector")],
+        left_out=[LeftOut(reason=reason, count=3, of="pooled_entities", role="sector")],
     )
 
     described = describe_steps([_retrieve("s1", _ODA), step], _vocabulary(), grain="year")
 
     assert described.served is not None
-    assert str(described.served[-1]["text"]).endswith(
-        "2 recipients kept; left out 3 parties that total other parties."
-    )
-    assert described.gaps == ["steps.s2.left_out.0.role"]
+    assert str(described.served[-1]["text"]).endswith(f"2 recipients kept; {text}")
+    assert described.gaps == gaps
 
 
 # Labels

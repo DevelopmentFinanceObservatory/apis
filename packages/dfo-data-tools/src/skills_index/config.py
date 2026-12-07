@@ -93,14 +93,25 @@ SKILL_BODY_MAX_BYTES = 256 * 1024
 # This 128 MiB budget reserves an eighth for skill content.
 SKILLS_CORPUS_CONTENT_BUDGET_BYTES = 128 * 1024 * 1024
 
-# A graph read that raises is tried again up to twice inside the build, after 1 and then
+# A graph read that fails for a cause a later try could clear (a timeout, a transport error,
+# or an HTTP 5xx or 429 answer) is tried again up to twice inside the build, after 1 and then
 # 2 seconds, before the build counts it failed and leaves its skill unconfirmed. A build that
 # starts beside an instance's cold start loses reads to a graph answering in tens of
 # seconds; retrying in place keeps those builds from serving an index that may omit skills
-# until the next build. The bound adds at most 3 seconds to each distinct read that fails
-# for good.
+# until the next build. A 4xx answer, a malformed body or a stuck page fails at once.
 SKILLS_GRAPH_READ_ATTEMPTS = 3
 SKILLS_GRAPH_READ_RETRY_INITIAL_SECONDS = 1.0
+
+# The waits and further tries of one read end within 5 seconds of its first failed try: a
+# retry starts only when its wait ends inside the budget, and runs under a request deadline
+# at the budget's end. A read that times out at Search's 30-second graph timeout therefore
+# costs at most 35 seconds, where one try cost 30. The longest serial chain of reads in a
+# build is about 18 reads: the roster, a front-matter chunk, a reference chunk, 6
+# classification probes and 2 type reads, then up to 4 reach hops and 3 count reads per
+# skill. 18 reads x 5 s = 90 s, which fits the 94 s that the 120-second first-build wait
+# (`SKILLS_INDEX_FIRST_BUILD_WAIT_SECONDS`) leaves above the 20-26 s a production first
+# build took.
+SKILLS_GRAPH_READ_RETRY_BUDGET_SECONDS = 5.0
 
 # A failed build, or a build with a failed graph read, retries after 2 seconds. Doors return
 # 503 while `SharedSkillsIndex.index` is `None`; once a generation binds, it keeps serving

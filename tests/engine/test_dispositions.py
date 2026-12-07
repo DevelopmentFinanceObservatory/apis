@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Sequence
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -20,7 +21,7 @@ from entity_resolution import Entity, Group, NotFound, Resolved, shared_membersh
 from entity_resolution import Resolution as EntityResolution
 from entity_resolution.membership import MembershipPolicy
 from entity_resolution.types import GraphLookup
-from search.engine.core import resolve_async, resolve_events
+from search.engine.core import SkillsIndexSource, resolve_async, resolve_events
 from search.engine.events import DoneEvent, Event, ResponseEvent, StepEvent
 from search.engine.extract import Extraction
 from search.engine.response_cache import ResponseCache
@@ -32,9 +33,11 @@ from search.models import (
     ParsedInput,
     ParsedPart,
     Resolution,
+    ResolveOptions,
     ResolveRequest,
     ResubmitParsedEntry,
 )
+from skills_index import SkillsIndex
 from tests.engine._fake_sdmx import FakeSdmxClient
 from tests.engine._harness import EMPTY_SDMX, make_request, parse_sse
 from tests.engine._search_app import search_app
@@ -136,20 +139,27 @@ def _events(
     *,
     graph: Any = None,
     response_cache: ResponseCache | None = None,
+    options: ResolveOptions | None = None,
+    shared_skills_index: SkillsIndexSource | None = None,
 ) -> list[Event]:
-    """Run the raw-text door. With no `resolver`, the engine builds its own entity resolver
-    over `graph`, as it does in service."""
+    """Run the raw-text door, with `options` as the request's response options. With no
+    `resolver`, the engine builds its own entity resolver over `graph`, as it does in
+    service."""
+    request = make_request(query)
+    if options is not None:
+        request = request.model_copy(update={"response_options": options})
 
     async def _collect() -> list[Event]:
         return [
             ev
             async for ev in resolve_events(
-                make_request(query),
+                request,
                 graph=graph if graph is not None else _CountingGraph(),
                 resolver=resolver,
                 llm=llm,
                 sdmx=EMPTY_SDMX,
                 response_cache=response_cache,
+                shared_skills_index=shared_skills_index,
             )
         ]
 
@@ -350,6 +360,34 @@ def test_a_failed_source_scan_keeps_the_answer_out_of_the_cache_without_degradin
     assert _done(first).degraded_leg is False
     repeat = _events("What can I find on Kenya?", llm, _StubResolver(), response_cache=cache)
     assert _shape(repeat) == _SHORT_CIRCUIT_SEQUENCE, "no cache entry was stored"
+
+
+@pytest.mark.parametrize(
+    "may_omit",
+    [pytest.param(False, id="control-complete-index"), pytest.param(True, id="incomplete")],
+)
+def test_an_answer_asking_for_skills_from_an_index_that_may_omit_some_is_not_cached(
+    may_omit: bool,
+):
+    """A request that asks for skills while the index may omit published skills stores no
+    answer, since a skill the index left out might have matched it. The same request against
+    a complete index is stored."""
+    llm = _ExtractOnlyLLM(_extraction("catalogue", entities=["Kenya"]))
+    cache = ResponseCache()
+    index = SkillsIndex(skills={}, node_to_skills={}, issues=(), may_omit_published_skills=may_omit)
+
+    events = _events(
+        "What can I find on Kenya?",
+        llm,
+        _StubResolver(),
+        response_cache=cache,
+        options=ResolveOptions(include_skills=True),
+        shared_skills_index=SimpleNamespace(index=index),
+    )
+
+    assert isinstance(_response(events), CatalogueAnswer)
+    assert _done(events).degraded_leg is False
+    assert cache.stats().entries == (0 if may_omit else 1)
 
 
 def test_a_resolver_timeout_answers_without_a_place(search_settings):

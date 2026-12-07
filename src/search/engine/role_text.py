@@ -10,6 +10,7 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 from typing import Literal, get_args
 
+from dfo_platform.roles import ROLE_PREPOSITIONS, ROLE_TEXT_AXES, role_axis_for_text
 from search.models import ParsedPart, RoleAxis
 
 # Warning for parsed role_text values absent from the lexicon.
@@ -18,43 +19,12 @@ ROLE_TEXT_NOT_RECOGNISED = "role_text_not_recognised"
 
 _DONOR_PREPS: frozenset[str] = frozenset({"from"})
 _RECIPIENT_PREPS: frozenset[str] = frozenset({"to"})
-# The prepositions that state a place's direction ("aid to Kenya", "loans from China").
-ROLE_PREPOSITIONS: frozenset[str] = _DONOR_PREPS | _RECIPIENT_PREPS
+assert _DONOR_PREPS | _RECIPIENT_PREPS == ROLE_PREPOSITIONS
 _TOKEN_RE = re.compile(r"[a-z][a-z'\-]*[a-z]|[a-z]")
 
-# English caller synonyms and declared graph role names map to flow axes.
-# Unknown text stays undirected and receives ROLE_TEXT_NOT_RECOGNISED upstream.
-# Avoid importing materialise.roles: materialise/__init__.py loads graph-read
-# dependencies. test_role_text.py checks this lexicon against _ROLE_AXES.
-_ROLE_TEXT_TO_AXIS: dict[str, RoleAxis] = {
-    "from": "origin",
-    "origin": "origin",
-    "donor": "origin",
-    "provider": "origin",
-    "funder": "origin",
-    "source": "origin",
-    "creditor": "origin",
-    "lender": "origin",
-    "exporter": "origin",
-    "financingprovider": "origin",
-    "financingextender": "origin",
-    "to": "destination",
-    "recipient": "destination",
-    "beneficiary": "destination",
-    "destination": "destination",
-    "debtor": "destination",
-    "borrower": "destination",
-    "importer": "destination",
-    "target": "destination",
-    "financingrecipient": "destination",
-}
-
-
-def role_axis_for_text(role_text: str | None) -> RoleAxis | None:
-    """Map recognised role text to its axis. Unknown text is undirected."""
-    if role_text is None:
-        return None
-    return _ROLE_TEXT_TO_AXIS.get(role_text.casefold())
+# The caller lexicon of role words lives in `dfo_platform.roles`, so render code can read it
+# without loading the engine. test_role_text.py checks it against _ROLE_AXES.
+_ROLE_TEXT_TO_AXIS = ROLE_TEXT_AXES
 
 
 # The parties a place can be in a flow or a debt. Each is a word of the lexicon above. A
