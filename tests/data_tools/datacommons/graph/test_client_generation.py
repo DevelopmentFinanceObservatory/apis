@@ -562,5 +562,5 @@ def test_clear_empties_every_cache_and_the_inflight_registry(monkeypatch) -> Non
     assert stats["observation_properties_inflight"] == 0
     assert stats["earth_countries_entries"] == 0
     assert stats["currency_units_entries"] == 0
-    assert client._earth_countries_cache is None
-    assert client._currency_units_cache is None
+    assert client._walks._earth_countries_cache is None
+    assert client._walks._currency_units_cache is None
