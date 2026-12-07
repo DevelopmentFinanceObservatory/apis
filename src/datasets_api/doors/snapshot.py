@@ -11,9 +11,13 @@ name the path id, so a click honours the revocations the request did (`render.li
 `output_options` uses the current capability document. Each listed file states the move facts
 stored for it (`ArtifactEntryModel.move_facts`), so a reader picks one rendering's facts by
 its digest when the files state different ones and the manifest's shared `move_facts` is
-absent. Working artefacts expire 30 days after `stored_at`. Pinned artefacts are permanent. An
-empty servable listable-artefact set returns `artifact_expired`. Revocation returns
-`snapshot_revoked` before expiry is checked.
+absent. A listed file with no read of its facts stored under the serving key, as after the code
+index or the release coverage moved the facts stamp, states none and has its refill queue
+offered when the door delivers the manifest (`move_facts_refill.deliver_manifest`), which the
+door joins before it answers, for at most `REFILL_OFFER_JOIN_SECONDS`. A reader that reads facts
+here alone gains them once the worker's refill stores them. Working artefacts expire 30 days
+after `stored_at`. Pinned artefacts are permanent. An empty servable listable-artefact set
+returns `artifact_expired`. Revocation returns `snapshot_revoked` before expiry is checked.
 
 Reads run on the surface's read executor (`datasets_api.deps`). Full capacity or
 shutdown returns retryable 503 `SnapshotBackpressure`. A broken executor logs and
@@ -65,7 +69,6 @@ from datasets_api.backpressure import Backpressure
 from datasets_api.capabilities import build_capabilities
 from datasets_api.codes_snapshot import ArtifactExpired, SpecNotFound
 from datasets_api.config import DatasetsBuildSettings
-from datasets_api.delivery import record_manifest
 from datasets_api.deps import DepsCell
 from datasets_api.headers import no_store_headers
 from datasets_api.manifest import (
@@ -83,6 +86,8 @@ from datasets_api.manifest_models import (
 )
 from datasets_api.move_facts import serving_facts_stamp, stored_judged
 from datasets_api.openapi_examples import ContentVersionPath, SpecIdPath
+from datasets_api.operations.move_facts_refill import deliver_manifest
+from datasets_api.operations.task_create_pool import joining_creates
 from datasets_api.output_options import derive_output_options
 from datasets_api.refusals import classify_datasets_refusal
 from datasets_api.render import (
@@ -582,18 +587,20 @@ def build_snapshot_door(*, deps: DepsCell) -> DoorContribution:
             )
 
         with door_call("snapshot", logger=logger, delivers=True) as call:
-            manifest = await current.read_executor.run(
-                functools.partial(
-                    run_with_timings,
-                    read_under_served_id,
-                    call.timings,
-                    id=id,
-                    spec_reader=current.spec_reader,
-                    read=_read,
-                ),
-                refuse=SnapshotBackpressure,
-            )
-            record_manifest(manifest)
+            # The move facts refill create the delivery offers runs before the response.
+            async with joining_creates(call.timings):
+                manifest = await current.read_executor.run(
+                    functools.partial(
+                        run_with_timings,
+                        read_under_served_id,
+                        call.timings,
+                        id=id,
+                        spec_reader=current.spec_reader,
+                        read=_read,
+                    ),
+                    refuse=SnapshotBackpressure,
+                )
+                deliver_manifest(manifest, deps=current)
         return call.delivered(
             JSONResponse(
                 linked_under(manifest, id).model_dump(

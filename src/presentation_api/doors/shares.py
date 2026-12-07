@@ -246,6 +246,7 @@ from datasets_api.allowance import (
 from datasets_api.artifact_delivery import artifact_content_disposition
 from datasets_api.config import DatasetsBuildSettings
 from datasets_api.door_executor import DoorExecutor, build_door_executor
+from datasets_api.operations.task_create_pool import joining_creates
 from datasets_api.principals import (
     Grant,
     Principal,
@@ -266,6 +267,7 @@ from dfo_platform.caller import Caller, CallerHeaderInvalid, CallerUnresolved, r
 from dfo_platform.config import CallerSettings, PublicSiteSettings
 from dfo_platform.doors import DoorContribution
 from dfo_platform.state import StateSlot
+from dfo_platform.timings import PhaseTimings
 from materialise.formats import ExcelIllegalCharacterError
 from presentation_api.config import (
     PRESENTATION_COMPONENTS_MAX_CONCURRENCY,
@@ -810,13 +812,16 @@ def _read_document(share: ShareRecord, *, site: str) -> dict[str, object]:
 
 
 async def _run[R: Response](deps: SharesDeps, job: Callable[[], R], /) -> R:
-    with frame_reads_bounded_by(timeout_seconds=PRESENTATION_COMPONENTS_TIMEOUT_SECONDS):
-        return await asyncio.wait_for(
-            deps.executor.run(
-                job, refuse=SharesUnavailable, wait_seconds=SHARES_ADMISSION_WAIT_SECONDS
-            ),
-            timeout=PRESENTATION_COMPONENTS_TIMEOUT_SECONDS,
-        )
+    # A live slot's newest frame offers the refill queue of any file whose move facts are
+    # unread, which runs before the response.
+    async with joining_creates(PhaseTimings()):
+        with frame_reads_bounded_by(timeout_seconds=PRESENTATION_COMPONENTS_TIMEOUT_SECONDS):
+            return await asyncio.wait_for(
+                deps.executor.run(
+                    job, refuse=SharesUnavailable, wait_seconds=SHARES_ADMISSION_WAIT_SECONDS
+                ),
+                timeout=PRESENTATION_COMPONENTS_TIMEOUT_SECONDS,
+            )
 
 
 def _created(share: ShareRecord, *, token: str, deps: SharesDeps) -> Response:

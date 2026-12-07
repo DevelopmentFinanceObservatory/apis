@@ -445,6 +445,12 @@ class MoveFactsTap:
         self._subject_id = subject_id
         self._entity_columns = tuple(entity_columns)
         self._read_by_roots = default_enrichment_alone
+        # Why no root reads the file, which `facts` logs once.
+        self._unread_by_roots = (
+            None
+            if default_enrichment_alone
+            else "its columns name more than the default enrichment of its roles"
+        )
         self._enrich = enrich
         self._summed_read = summed_read
         self._sum_deferred = sum_deferred
@@ -481,6 +487,8 @@ class MoveFactsTap:
         if STAT_VAR_COLUMN not in group.column_names:
             # A sum that is no grammar frame (`groupby.yields_grammar_frame`), which no root
             # reads as a frame.
+            if self._read_by_roots:
+                self._unread_by_roots = f"it has no {STAT_VAR_COLUMN} column"
             self._read_by_roots = False
         if not self._read_by_roots or self.deferred:
             return
@@ -493,6 +501,7 @@ class MoveFactsTap:
         try:
             self._add_cells(group)
         except Exception:
+            # Logged here, so `facts` logs nothing more.
             logger.exception("%s subject_id=%s", MOVE_FACTS_FAILED_MARKER, self._subject_id)
             self._read_by_roots = False
         finally:
@@ -585,12 +594,31 @@ class MoveFactsTap:
     def facts(self, *, deadline: float) -> MoveFactsModel | None:
         """The move facts of the file, read by `deadline` (`render.move_facts_deadline`), the
         one the summed read's fold and the type read stop at. `None` when the file has
-        no row or states none (see the module docstring), or reading them failed, which is
-        logged. `deferred` is then set when they were left unread for want of a priced summed
-        read (`sum_deferred`), of time, of a fold within the process's ceiling
+        no row or states none (see the module docstring), or reading them failed. Each
+        `None` is logged once, with `MOVE_FACTS_SKIPPED_MARKER` or
+        `MOVE_FACTS_FAILED_MARKER`. `deferred` is then set when they were left unread for
+        want of a priced summed read (`sum_deferred`), of time, of a fold within the process's ceiling
         (`past_fold_ceiling`) or of an enrichment read that failed, which the worker's refill
         may have, so nothing is stored for them (`ArtifactEntryModel.stored_move_facts`)."""
-        if not self._rows or not self._read_by_roots or self.deferred:
+        if not self._rows:
+            logger.info(
+                "%s subject_id=%s: the file has no rows",
+                MOVE_FACTS_SKIPPED_MARKER,
+                self._subject_id,
+            )
+            return None
+        if not self._read_by_roots:
+            if self._unread_by_roots is not None:
+                logger.info(
+                    "%s subject_id=%s rows=%s: no analysis root reads the file, since %s",
+                    MOVE_FACTS_SKIPPED_MARKER,
+                    self._subject_id,
+                    self._rows,
+                    self._unread_by_roots,
+                )
+            return None
+        if self.deferred:
+            # `_deferred` logged why.
             return None
         try:
             return self._facts(deadline)
