@@ -46,17 +46,18 @@ from dfo_data_tools.materialise.run.finish import (
 )
 from dfo_data_tools.materialise.run.generation import (
     AbsentRule,
+    _generate_member,
+    absent_zero_members,
+    dispatched_provenances,
+)
+from dfo_data_tools.materialise.run.group_generation import (
+    _generate_group,
+)
+from dfo_data_tools.materialise.run.preview_generation import (
     SpanRead,
     _finish_preview_member,
-    _flatten_bound_entities,
-    _generate_group,
-    _generate_member,
     _prepare_preview_member,
     _PreviewOutcome,
-    _select_member_facets,
-    absent_zero_members,
-    bare_stat_var_ref,
-    dispatched_provenances,
 )
 from dfo_data_tools.materialise.run.request import (
     DEFAULT_MEMBER_CONCURRENCY,
@@ -64,6 +65,11 @@ from dfo_data_tools.materialise.run.request import (
     MaterialisationResult,
     PreparedPreview,
     PreviewResult,
+)
+from dfo_data_tools.materialise.run.served_rows import (
+    _flatten_bound_entities,
+    _select_member_facets,
+    bare_stat_var_ref,
 )
 from dfo_data_tools.materialise.vocabulary.ceiling import DEFAULT_SYNC_CEILING_ROWS
 from dfo_data_tools.materialise.vocabulary.errors import (

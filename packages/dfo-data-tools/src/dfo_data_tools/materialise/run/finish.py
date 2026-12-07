@@ -28,16 +28,18 @@ from dfo_data_tools.materialise.frames.statistics import (
 )
 from dfo_data_tools.materialise.output.profile import measure_output_profile_from_chunks
 from dfo_data_tools.materialise.run.dependencies import Dependencies
+from dfo_data_tools.materialise.run.preview_generation import (
+    _PreviewOutcome,
+)
+from dfo_data_tools.materialise.run.request import MaterialisationRequest, MaterialisationResult
 
 # `_build_warnings` checks outcome classes at runtime. `generation` imports only the
 # `MaterialisationRequest` annotation under `TYPE_CHECKING`, so these imports do not introduce a cycle.
-from dfo_data_tools.materialise.run.generation import (
+from dfo_data_tools.materialise.run.served_rows import (
     _GroupOutcome,
     _MemberOutcome,
-    _PreviewOutcome,
     bare_stat_var_ref,
 )
-from dfo_data_tools.materialise.run.request import MaterialisationRequest, MaterialisationResult
 from dfo_data_tools.materialise.vocabulary.codes import (
     MATERIALISE_CODE_CATALOGUE,
     CountedEntityYears,

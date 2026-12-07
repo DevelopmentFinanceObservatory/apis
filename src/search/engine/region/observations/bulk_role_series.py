@@ -20,7 +20,7 @@ the year. A member with no point in the year serves nothing. A read none of whos
 has a point in the elected year (`_holds_year`) falls back under `ranked`, which reads
 every member's `LATEST` rows again over the plan's bound roles (`_bound_entities`), the
 pairs the index dates before the year included: it serves the newest period among them, as
-a mint of the group falls back (`dfo_data_tools.materialise.run.generation._GroupRowStreamer`).
+a mint of the group falls back (`dfo_data_tools.materialise.run.group_generation._GroupRowStreamer`).
 Under `fixed` the read has only some pairs, and the newest period can sit at one it did
 not read, so the preview is omitted as `OBSERVATIONS_NO_POINTS`. A dispatched pair left
 with no point counts as not shown in the truncation warning.
@@ -234,7 +234,7 @@ def _served_pairs(
 
     A member in `ranked_by_series`, whose conversion runs arithmetic
     (`BulkConversion.converts_under`), ranks each facet over its points at the pair alone,
-    as a mint ranks within each observation group then (`dfo_data_tools.materialise.run.generation._convert_by_series`).
+    as a mint ranks within each observation group then (`dfo_data_tools.materialise.run.served_rows._convert_by_series`).
     the read has every point of a pair it reads. Any other member ranks each facet over
     the rows a mint of the member keeps of it across all its pairs, counted from coverage
     (`_member_ranks`), so the winner does not depend on which pairs the read fetched. A
@@ -1130,7 +1130,7 @@ def _at_member_latest(
     plan: BulkPlan, pair_points: _PairRows, *, undated: Collection[str] = ()
 ) -> _PairRows:
     """`pair_points` at the read's one period, as a mint of the group keeps every member's
-    rows (`dfo_data_tools.materialise.run.generation._GroupRowStreamer`): the plan fixes the read's year
+    rows (`dfo_data_tools.materialise.run.group_generation._GroupRowStreamer`): the plan fixes the read's year
     (`BulkPlan.member_year`, the year it elected or else the year coverage dates the newest
     period across the read in), and the newest period with points inside that year
     (`dfo_data_tools.materialise.vocabulary.window.latest_period`) is the one served. A member in `undated` offers

@@ -28,9 +28,9 @@ from dfo_data_tools.materialise.facets.selection import (
     select_facet,
 )
 from dfo_data_tools.materialise.reads.graph import Facet, FacetDefaultPolicy
-from dfo_data_tools.materialise.run.generation import _select_member_facets
 from dfo_data_tools.materialise.run.pipeline import materialise_preview
 from dfo_data_tools.materialise.run.request import MaterialisationRequest
+from dfo_data_tools.materialise.run.served_rows import _select_member_facets
 from dfo_data_tools.materialise.vocabulary.window import RequestedWindow
 from tests.data_tools.materialise._group_support import _STAT_VAR_A, _STAT_VAR_B, _request
 from tests.data_tools.materialise.conftest import FakeGraphReader

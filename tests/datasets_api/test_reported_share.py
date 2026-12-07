@@ -32,8 +32,8 @@ from dfo_data_tools.materialise.frames.statistics import (
     StatusFigures,
     compute_series_statistics_table,
 )
-from dfo_data_tools.materialise.run.generation import elected_entities
 from dfo_data_tools.materialise.run.request import MaterialisationResult
+from dfo_data_tools.materialise.run.served_rows import elected_entities
 from dfo_data_tools.materialise.vocabulary.window import RequestedWindow
 from tests._group_order import reverse_group_by
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (

@@ -2233,7 +2233,7 @@ class CoverageIndex:
         variables contribute distinct groups. Return None if no group has a year up
         to `build_year`. A group without a row in the elected year serves nothing.
 
-        Datasets group mints and staleness checks (`dfo_data_tools.materialise.run.generation.family_latest_year`),
+        Datasets group mints and staleness checks (`dfo_data_tools.materialise.run.served_rows.family_latest_year`),
         Search answers (`retrieval.coverage.plan_election`) and sources rows (`family_latest`)
         use this election.
         """

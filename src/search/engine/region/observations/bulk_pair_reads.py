@@ -74,7 +74,7 @@ class PlannedRead:
     each bound role on (`bound`, in the read's role order), the facet ids it may dispatch
     (its planned group), the roles its variable declares, under a `latest` window the year
     its member elected (`elected_year`), and outside one the periods it asks for
-    (`periods`, `dfo_data_tools.materialise.run.generation.SpanRead.fetched_periods`), None for every period."""
+    (`periods`, `dfo_data_tools.materialise.run.preview_generation.SpanRead.fetched_periods`), None for every period."""
 
     variable: str
     bound: _Bound
@@ -93,7 +93,7 @@ class PlannedRead:
     def requests(self, period: _Period) -> bool:
         """Whether materialise's read may ask for `period`. Outside `latest` it asks for its
         `periods`. Under `latest` it asks for `LATEST` or the one year its member elected
-        (`dfo_data_tools.materialise.run.generation._time_period_for_window`)."""
+        (`dfo_data_tools.materialise.run.served_rows._time_period_for_window`)."""
         if not self.latest:
             return period == self.periods
         if period == "LATEST":

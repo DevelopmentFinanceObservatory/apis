@@ -28,9 +28,9 @@ from dfo_data_tools.materialise.facets.group_facets import select_group_facets
 from dfo_data_tools.materialise.facets.selection import joint_dispatch_facet_ids
 from dfo_data_tools.materialise.reads.graph import Facet as MaterialiseFacet
 from dfo_data_tools.materialise.reads.graph import FacetDefaultPolicy
-from dfo_data_tools.materialise.run.generation import _select_member_facets
 from dfo_data_tools.materialise.run.pipeline import materialise_preview
 from dfo_data_tools.materialise.run.request import MaterialisationRequest
+from dfo_data_tools.materialise.run.served_rows import _select_member_facets
 from dfo_data_tools.materialise.vocabulary.window import RequestedWindow
 from search.engine.clients.graph import Facet
 from search.engine.departures import spec_departure_facts

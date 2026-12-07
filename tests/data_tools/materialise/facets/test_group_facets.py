@@ -34,9 +34,11 @@ from dfo_data_tools.materialise.run.generation import (
     _generate_chunk,
     _MemberFetchPlan,
     _plan_collection_chunks,
-    _RawRowBudget,
 )
 from dfo_data_tools.materialise.run.pipeline import materialise_group
+from dfo_data_tools.materialise.run.served_rows import (
+    _RawRowBudget,
+)
 from dfo_data_tools.materialise.vocabulary.errors import (
     DefaultFacetUndefinedError,
     FacetNotAvailableError,
