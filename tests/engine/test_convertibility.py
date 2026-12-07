@@ -12,7 +12,6 @@ from unittest.mock import patch
 
 import pytest
 
-import dfo_data_tools.materialise.reads.default_presence
 from dfo_data_tools.materialise.facets.facets import (
     ElectedDataset,
     FacetBinding,
@@ -23,7 +22,7 @@ from dfo_data_tools.materialise.facets.facets import (
 from dfo_data_tools.materialise.facets.group_facets import group_breadth, select_group_facets
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from dfo_data_tools.materialise.rates.recipes import CONVERSION_NODE_PROPERTIES
-from dfo_data_tools.materialise.reads import place_scope
+from dfo_data_tools.materialise.reads import default_presence, place_scope
 from dfo_data_tools.materialise.reads.graph import SubjectPage
 from dfo_data_tools.materialise.run.request import MaterialisationRequest
 from search.engine.degraded_reads import recording_degraded_reads
@@ -827,7 +826,7 @@ def test_a_decision_over_a_countries_fallback_marks_the_answer_degraded(monkeypa
     )
     materialise_graph._child_places = {("Earth", "Country"): [_ENTITY]}
     monkeypatch.setattr(
-        dfo_data_tools.materialise.reads.default_presence,
+        default_presence,
         "_every_place",
         lambda stat_var, reader, *, deadline: place_scope._Fallback.TRANSIENT,
     )
@@ -860,9 +859,7 @@ def test_a_decision_over_members_whose_scope_reads_are_slow_waits_one_window(mon
     arcs = _materialise_arcs(nominal=True, provenance_declares_recipe={_PROVENANCE: False})
     materialise_graph._arcs = {**arcs, **dict.fromkeys(members, arcs[_SV])}
     materialise_graph._child_places = {("Earth", "Country"): [_ENTITY]}
-    monkeypatch.setattr(
-        dfo_data_tools.materialise.reads.default_presence, "EVERY_PLACE_SECONDS", 0.05
-    )
+    monkeypatch.setattr(default_presence, "EVERY_PLACE_SECONDS", 0.05)
     release = threading.Event()
 
     def slow(stat_var, reader, *, deadline):
@@ -870,7 +867,7 @@ def test_a_decision_over_members_whose_scope_reads_are_slow_waits_one_window(mon
         return place_scope._Fallback.TRANSIENT
 
     windows: list[list[str]] = []
-    wait_for = dfo_data_tools.materialise.reads.default_presence._await
+    wait_for = default_presence._await
 
     def counting(waiting, **kwargs):
         outcomes = wait_for(waiting, **kwargs)
@@ -878,8 +875,8 @@ def test_a_decision_over_members_whose_scope_reads_are_slow_waits_one_window(mon
             windows.append(running)
         return outcomes
 
-    monkeypatch.setattr(dfo_data_tools.materialise.reads.default_presence, "_every_place", slow)
-    monkeypatch.setattr(dfo_data_tools.materialise.reads.default_presence, "_await", counting)
+    monkeypatch.setattr(default_presence, "_every_place", slow)
+    monkeypatch.setattr(default_presence, "_await", counting)
     try:
         with place_scope.waiting_once():
             decide_spec_unit(

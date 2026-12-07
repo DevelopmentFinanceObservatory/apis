@@ -10,10 +10,10 @@ import functools
 
 import pytest
 
-import dfo_data_tools.materialise.reads.default_presence
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
+from dfo_data_tools.materialise.reads import default_presence
 from dfo_data_tools.materialise.reads.graph import GraphReadError, SubjectPage
 from dfo_data_tools.materialise.reads.place_scope import (
     DefaultPlaceScope,
@@ -1155,14 +1155,12 @@ class _PresenceLogGraph(FakeGraph):
 
 def _unsettling(monkeypatch, stat_var: str) -> None:
     """Make every default-scope read leave `stat_var` a countries fallback."""
-    read = dfo_data_tools.materialise.reads.default_presence.read_default_presence
+    read = default_presence.read_default_presence
 
     def unsettled_read(**kwargs):
         return dataclasses.replace(read(**kwargs), unsettled=frozenset({stat_var}))
 
-    monkeypatch.setattr(
-        dfo_data_tools.materialise.reads.default_presence, "read_default_presence", unsettled_read
-    )
+    monkeypatch.setattr(default_presence, "read_default_presence", unsettled_read)
 
 
 @pytest.mark.parametrize("unsettled", [False, True], ids=["settled", "countries-fallback"])

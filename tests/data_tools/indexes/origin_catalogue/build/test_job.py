@@ -16,7 +16,6 @@ from typing import Any, cast
 
 import pytest
 
-import dfo_data_tools.indexes.origin_catalogue.serving.artifact_tables
 from dfo_data_tools.datacommons.graph.client import (
     UNRESOLVED_NODE,
     GraphClient,
@@ -30,6 +29,7 @@ from dfo_data_tools.indexes.origin_catalogue.build.enumerate import EnumerationE
 from dfo_data_tools.indexes.origin_catalogue.build.walk_table import SELECTED_UNLISTED
 from dfo_data_tools.indexes.origin_catalogue.serving import (
     artifact,
+    artifact_tables,
 )
 from dfo_data_tools.indexes.origin_catalogue.serving.artifact import (
     load_catalogue,
@@ -1967,7 +1967,7 @@ def test_a_build_missing_a_un_entry_s_facts_is_refused_from_format_7(
 
     if format_version >= 7:
         with pytest.raises(
-            dfo_data_tools.indexes.origin_catalogue.serving.artifact_tables.CatalogueArtifactError,
+            artifact_tables.CatalogueArtifactError,
             match="dataset_facts",
         ):
             artifact.read_build_un_tables(build.as_uri())
@@ -2000,7 +2000,7 @@ def test_a_format_7_build_whose_un_files_differ_from_the_manifest_checksum_is_re
     facts.write_text(json.dumps(entries))
 
     with pytest.raises(
-        dfo_data_tools.indexes.origin_catalogue.serving.artifact_tables.CatalogueArtifactError,
+        artifact_tables.CatalogueArtifactError,
         match="SHA-256",
     ):
         artifact.read_build_un_tables(build.as_uri())

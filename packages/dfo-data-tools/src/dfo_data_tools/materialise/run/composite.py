@@ -63,7 +63,6 @@ from dfo_frame_grammar import (
 )
 from dfo_frame_grammar.arrow import build_frame_from_arrow
 
-import dfo_data_tools.materialise.run.request
 from dfo_data_tools.indexes.binding.catalogue import pinned_reads
 from dfo_data_tools.indexes.code_index.model.types import (
     ComponentRecipe,
@@ -90,6 +89,7 @@ from dfo_data_tools.materialise.frames.statistics import (
     compute_series_statistics_table,
 )
 from dfo_data_tools.materialise.output.profile import OutputProfileFold
+from dfo_data_tools.materialise.run import request as run_request
 from dfo_data_tools.materialise.run.dependencies import Dependencies, members_digest
 from dfo_data_tools.materialise.run.finish import (
     _clamped_years,
@@ -480,7 +480,7 @@ def compose_components(
     first = components[0].result
     traces = [component.result.trace for component in components]
     all_requests = [request for component in components for request in component.requests]
-    family = dfo_data_tools.materialise.run.request.definition_family(all_requests)
+    family = run_request.definition_family(all_requests)
     trace = ManifestTrace(
         applied_window=coverage.window,
         graph_revision=first.trace.graph_revision,
@@ -511,7 +511,7 @@ def compose_components(
         continuations=_union_entries(trace.continuations for trace in traces),
         components=tuple(summary.as_trace_entry() for summary in summaries),
     )
-    return dfo_data_tools.materialise.run.request.MaterialisationResult(
+    return run_request.MaterialisationResult(
         frame_chunks=frame_chunks,
         frame_sha256=frame_digest,
         content_version=mint_version_from_digest(frame_digest),

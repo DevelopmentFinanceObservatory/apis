@@ -14,7 +14,6 @@ from contextlib import contextmanager
 import httpx
 import pytest
 
-import dfo_data_tools.materialise.reads.default_presence
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue, current_catalogue
 from dfo_data_tools.indexes.binding.release import (
@@ -26,6 +25,7 @@ from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import Catalogue
 from dfo_data_tools.indexes.origin_catalogue.tables.origins import DFO
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
 from dfo_data_tools.materialise.facets.facet_profile import FacetProfile, read_facet_profiles
+from dfo_data_tools.materialise.reads import default_presence
 from dfo_data_tools.materialise.reads.graph import Facet, GraphReadError, SubjectPage
 from dfo_data_tools.materialise.reads.place_scope import (
     DEFAULT_SCOPE_CHILD_TYPE,
@@ -603,7 +603,7 @@ class TestFacetsRelation:
 
     def test_a_countries_only_profile_carries_the_cards_permanent_gap(self, monkeypatch):
         # Past the every-place cap, the default scope falls back to the countries with data.
-        monkeypatch.setattr(dfo_data_tools.materialise.reads.default_presence, "MAX_EVERY_PLACE", 1)
+        monkeypatch.setattr(default_presence, "MAX_EVERY_PLACE", 1)
         with _client() as client:
             card = client.get(f"/api/graph/node/{_GDP}")
             resp = _facets(client)
