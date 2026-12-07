@@ -24,7 +24,7 @@ states. Under `latest` for an answer with roles, the coverage index elects one y
 year. Under `latest`, a place-keyed answer or an answer without an elected year uses the newest
 period any group reaches and serves the groups that reach it. An observation group whose
 stated facets end before the coverage window does also counts the points after its last
-one from the same source's estimates continuing it (``materialise.facets.continuation``),
+one from the same source's estimates continuing it (``dfo_data_tools.materialise.facets.facets.continuation``),
 which the answer serves without stating their method. The statistical variables are those
 the responding app states for the spec (``base.served_stat_vars``). statistical variables and places
 listed twice count once. A non-role answer is counted from ``ctx.graph`` at each `StatVar` and
@@ -75,14 +75,14 @@ from dfo_data_tools.indexes.code_index.views.members import (
 from dfo_data_tools.indexes.series_coverage.coverage_types import BoundRoles, SeriesSelection
 from dfo_data_tools.indexes.series_coverage.coverage_types import Role as CoverageRole
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
-from materialise.facets import (
+from dfo_data_tools.materialise.facets.facets import (
     Cadence,
     at_cadence,
     cadences_by_member,
     continuation,
     read_as_datasets,
 )
-from materialise.window import RequestedWindow, latest_period
+from dfo_data_tools.materialise.vocabulary.window import RequestedWindow, latest_period
 from search.engine.identity_edit import population_members
 from search.engine.region.codes import (
     CURRENCY_UNMAPPED_OMITTED,
@@ -170,7 +170,7 @@ def _stated_groups(
 ) -> dict[_FacetGroup, list[Facet]]:
     """The facets of one observation group that `stated` admits on every axis (`_axis_admits`), by
     group. A group is one cadence of one provenance, measurement method and unit, since a
-    dispatch serves one observation period per group (`materialise.group_facets.group_served`).
+    dispatch serves one observation period per group (`dfo_data_tools.materialise.facets.group_facets.group_served`).
     An observation group whose admitted facets form several groups is one the answer does not pin to a
     single group."""
     (cadence_of,) = cadences_by_member([facets])
@@ -202,10 +202,10 @@ def _series_points(
 ) -> int:
     """The points one observation group serves from `group` (`_group_points`) and from the facets of
     the observation group's `facets` continuing it past its last period inside `window`, chosen as the
-    engine and a mint choose them (`materialise.facets.continuation`, at the cadence of the
+    engine and a mint choose them (`dfo_data_tools.materialise.facets.facets.continuation`, at the cadence of the
     group's lead facet). A continuing facet serves only its dates after the group's last
-    period (`materialise.columnar.continuation_mask`). Both are read as their datasets'
-    (`materialise.facets.read_as_datasets`), so a facet of another member of the group's
+    period (`dfo_data_tools.materialise.frames.columnar.continuation_mask`). Both are read as their datasets'
+    (`dfo_data_tools.materialise.facets.facets.read_as_datasets`), so a facet of another member of the group's
     declared dataset continues it, as in a mint."""
     points = _group_points(group, window=window)
     if window is None or window.end_year is None:
@@ -235,7 +235,7 @@ def _series_points(
 
 
 def _group_latest(group: Sequence[Facet]) -> str | None:
-    """The newest period `group`'s facets state (`materialise.window.latest_period`), which a read of that group alone serves
+    """The newest period `group`'s facets state (`dfo_data_tools.materialise.vocabulary.window.latest_period`), which a read of that group alone serves
     under `latest`."""
     return latest_period(f.latest_date or max(f.dates, default=None) for f in group)
 
@@ -255,7 +255,7 @@ def _latest_totals(series_latest: Sequence[Sequence[str | None]], window: TimeWi
     observation group under its facet selections (`_group_latest`).
 
     The read serves the newest period any group's facets reach, and one point from
-    each observation group whose selected facets reach it (`materialise.window.latest_period`, the rule
+    each observation group whose selected facets reach it (`dfo_data_tools.materialise.vocabulary.window.latest_period`, the rule
     `search.engine.retrieval.read_plan.PairPlan.served` applies). An observation group whose selected facets end
     earlier serves nothing, and a period outside `window` gives nothing. Each period `p` a
     group reaches is a branch: every observation group takes a group ending no later than `p`, and at

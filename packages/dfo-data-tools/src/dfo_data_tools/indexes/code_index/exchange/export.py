@@ -2013,7 +2013,7 @@ _SUBJECT_ROLE = "observationAbout"
 
 def _nominal_currency(ref: str | None) -> str | None:
     """The ISO code of a unit the unit registry reads as money at current or unstated prices,
-    else None. `materialise.facets.nominal_currency` states the rule Search serves a national
+    else None. `dfo_data_tools.materialise.facets.facets.nominal_currency` states the rule Search serves a national
     currency by; this export imports nothing from `materialise`, which reads `dc_graph`."""
     value = parse_unit(ref) if ref is not None else None
     if isinstance(value, UnpricedMoney) or (isinstance(value, Money) and value.prices == "current"):
@@ -2024,7 +2024,7 @@ def _nominal_currency(ref: str | None) -> str | None:
 def _holds_own_currency(unit: str | None, currencies: Collection[str]) -> bool:
     """Whether `unit` is money in a place's currency: the one code `nationalCurrencyOf`
     names for the place (`currencies`). A place naming several has none, as Search and a
-    mint exclude it (`materialise.national_currency`)."""
+    mint exclude it (`dfo_data_tools.materialise.facets.national_currency`)."""
     return len(currencies) == 1 and _nominal_currency(unit) in currencies
 
 

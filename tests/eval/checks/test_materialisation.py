@@ -263,9 +263,9 @@ def test_materialisation_exact_counts_the_other_source_when_stated():
 
 def test_materialisation_exact_counts_a_declared_dataset_over_every_member():
     """An answer states a declared dataset's id, and the graph serves its series under the
-    member provenances (`tests.materialise._ledger`), so the count reads each facet as its
+    member provenances (`tests.data_tools.materialise._ledger`), so the count reads each facet as its
     dataset and sums both members."""
-    from tests.materialise._ledger import LEDGER, NORTH, SOUTH, bound_ledger_index
+    from tests.data_tools.materialise._ledger import LEDGER, NORTH, SOUTH, bound_ledger_index
 
     facets = {
         _ETH: [
@@ -451,7 +451,7 @@ def test_materialisation_exact_counts_another_member_s_estimates_continuing_a_se
     `Estimated` facet runs to 2030. Both read as the Ledger dataset, as in a mint, so the
     estimates continue the series: 2015 to 2027 counts ten reported years and three
     estimated ones."""
-    from tests.materialise._ledger import LEDGER, NORTH, SOUTH, bound_ledger_index
+    from tests.data_tools.materialise._ledger import LEDGER, NORTH, SOUTH, bound_ledger_index
 
     facets = {
         _KEN: [

@@ -14,9 +14,9 @@ from dfo_data_tools.datacommons.graph.errors import (
     GraphReadError,
 )
 from dfo_data_tools.indexes.entity_resolution.types import GraphLookup
+from dfo_data_tools.materialise.reads.place_scope import DefaultScopeUnknownError, earth_countries
 from dfo_data_tools.platform.generation.fake import FakeGeneration
 from dfo_data_tools.platform.generation.stamp import UNKNOWN_STAMP
-from materialise.place_scope import DefaultScopeUnknownError, earth_countries
 
 
 def test_graph_client_satisfies_graph_lookup_protocol() -> None:

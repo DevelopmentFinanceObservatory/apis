@@ -12,8 +12,8 @@ import pytest
 
 from datasets_api import manifest, serve
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
-from materialise.graph import GraphReadError
-from materialise.provenance_doc import (
+from dfo_data_tools.materialise.reads.graph import GraphReadError
+from dfo_data_tools.materialise.reads.provenance_doc import (
     _CITATION_LINKED_PROPERTIES,
     _CITATION_NODE_PROPERTIES,
     _NODE_PROPERTIES,
@@ -199,7 +199,7 @@ def test_a_failed_documentation_read_mints_with_the_citation_and_no_documentatio
         graph=graph, sdmx=sdmx, stat_vars=[stat_var], artifact_store=FakeArtifactStore()
     )
 
-    with caplog.at_level(logging.WARNING, logger="materialise.provenance_doc"):
+    with caplog.at_level(logging.WARNING, logger="dfo_data_tools.materialise.reads.provenance_doc"):
         resp = client.post("/api/datasets", json=_bundled_mint_body(statvars=[stat_var]))
 
     assert resp.status_code == 200, resp.text
@@ -219,8 +219,8 @@ def test_a_failed_documentation_read_mints_with_the_citation_and_no_documentatio
         for record in caplog.records
     ] == [
         # The describe stage's read, then the bundle render's read of the empty fields.
-        ("materialise.provenance_doc", logging.WARNING, GraphReadError),
-        ("materialise.provenance_doc", logging.WARNING, GraphReadError),
+        ("dfo_data_tools.materialise.reads.provenance_doc", logging.WARNING, GraphReadError),
+        ("dfo_data_tools.materialise.reads.provenance_doc", logging.WARNING, GraphReadError),
         ("datasets_api.serve", logging.WARNING, None),
     ]
     assert caplog.records[2].getMessage().startswith(serve.BUNDLE_LINKED_INCOMPLETE_MARKER)

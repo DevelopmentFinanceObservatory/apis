@@ -11,10 +11,10 @@ from collections.abc import Mapping, Sequence
 import pytest
 
 from dfo_data_tools.datacommons.graph.client import ArcTarget
+from dfo_data_tools.materialise.reads.graph import GraphReadError
 from dfo_data_tools.platform.generation.fake import FakeGeneration
 from graph_api.doors import schema_search
 from graph_api.resolve_models import ResolveResponse, ResolveResult
-from materialise.graph import GraphReadError
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import FakeCatalogue
 from tests.graph_release.support import KEYED_ALIKE_CHANGES, release_keyed_alike
 

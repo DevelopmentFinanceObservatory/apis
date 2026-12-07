@@ -17,7 +17,7 @@ import pytest
 from dfo_data_tools.indexes.origin_catalogue.tables.origins import BASE, DFO, UN_SYSTEM
 from dfo_data_tools.indexes.origin_catalogue.tables.un_mirror import UnArc, UnVariable
 from dfo_data_tools.indexes.statvar_members.digest import member_digest
-from materialise import place_scope
+from dfo_data_tools.materialise.reads import place_scope
 from search.engine.bind import SlotBindingDraft
 from search.engine.clients.graph import DetectedSV, DetectLegs, admit_legs
 from search.engine.clients.graph_client import LiveGraphClient

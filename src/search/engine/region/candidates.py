@@ -15,8 +15,8 @@ from dataclasses import dataclass, field
 from typing import NamedTuple
 
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
-from materialise.errors import DatasetDisagreementError
-from materialise.rate_tables import RateTableCache
+from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
+from dfo_data_tools.materialise.vocabulary.errors import DatasetDisagreementError
 from search.engine.bind import SlotBindingDraft
 from search.engine.clients.graph import EngineGraphClient
 from search.engine.clients.sdmx import EngineSdmxClient

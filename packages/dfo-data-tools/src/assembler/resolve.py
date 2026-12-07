@@ -30,8 +30,8 @@ from assembler.limits import (
 from assembler.ports import Continuation, DimensionView, ResolvedFrame, StructuralView
 from assembler.series_id import Coordinates, mint_series_ids
 from dfo_analysis_engine.place_type import is_type_column, levels_of
-from materialise.bundle_columns import MEASUREMENT_METHOD_COLUMN
-from materialise.unit_cells import UnitKeyAmbiguous, bind_unit_key
+from dfo_data_tools.materialise.download.bundle_columns import MEASUREMENT_METHOD_COLUMN
+from dfo_data_tools.materialise.output.unit_cells import UnitKeyAmbiguous, bind_unit_key
 
 __all__ = [
     "ResolvedSeries",

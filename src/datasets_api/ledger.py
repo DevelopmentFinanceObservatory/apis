@@ -91,9 +91,9 @@ from types import TracebackType
 from typing import Self
 
 from datasets_api.doors.mint_errors import MintBackpressure
+from dfo_data_tools.materialise.vocabulary.errors import OverCeilingError
 from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
 from dfo_data_tools.platform.wire.caller import CONVERSATION_KEY_PREFIX, current_delivery_identity
-from materialise.errors import OverCeilingError
 
 logger = logging.getLogger(__name__)
 

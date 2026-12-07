@@ -5,9 +5,9 @@ A composite identity binds a declared composite provenance (`dfo_data_tools.inde
 provider-inclusive total of a provider's bilateral flows and its imputed multilateral share
 (stacked), or the OECD headline, net flows to 2017 and grant equivalents from 2018 (spliced).
 The Datasets mint composes its frame from one read per component, keeping the years a stacked
-composite serves for the frame's places (`materialise.composite.stacked_years`). Search states
+composite serves for the frame's places (`dfo_data_tools.materialise.run.composite.stacked_years`). Search states
 those years by the same rule from the request's coverage snapshot, in memory
-(`materialise.composite.read_component_years`), and counts each component's observation groups
+(`dfo_data_tools.materialise.run.composite.read_component_years`), and counts each component's observation groups
 under the part's places (`component_years`). The mint gets its years from source rows, so it
 can serve newly published years before the snapshot and Search include them.
 
@@ -55,7 +55,8 @@ from dfo_data_tools.indexes.series_coverage.coverage_types import (
 from dfo_data_tools.indexes.series_coverage.coverage_types import Headline as CoverageHeadline
 from dfo_data_tools.indexes.series_coverage.index import CoverageIndex, elected_year
 from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY
-from materialise.composite import (
+from dfo_data_tools.materialise.reads.enrichment import PartySplit, party_split
+from dfo_data_tools.materialise.run.composite import (
     ComponentYears,
     bound_roles,
     component_reads,
@@ -65,7 +66,6 @@ from materialise.composite import (
     stacked_years,
     window_include,
 )
-from materialise.enrichment import PartySplit, party_split
 from search.engine.identity_edit import open_within
 from search.engine.retrieval.bound_values import served_members
 from search.engine.source_scope import read_provenances
@@ -332,7 +332,7 @@ def served_components(
     identity: Mapping[str, object], *, facts: ScopeFacts
 ) -> list[ServedComponent]:
     """Each component of composite `identity` with the years it serves, as the mint composes
-    them (`materialise.composite`). A stacked composite's years follow the mint's rule
+    them (`dfo_data_tools.materialise.run.composite`). A stacked composite's years follow the mint's rule
     (`stacked_years`) over the coverage snapshot: every component's table covers them, and
     every component that treats a missing row as unknown has data for some of its places
     in those years. The mint gets those years from source rows, which may be newer than
@@ -387,7 +387,7 @@ def _in_periods(component: ComponentIdentity, years: frozenset[int]) -> frozense
 
 def _read_years(component: ComponentIdentity, *, facts: ScopeFacts) -> ComponentYears:
     """The years `component` reads in `facts`' coverage snapshot
-    (`materialise.composite.read_component_years`), read once per identity for one
+    (`dfo_data_tools.materialise.run.composite.read_component_years`), read once per identity for one
     `facts`."""
     key = f"years:{component.role}:" + json.dumps(
         component.identity, sort_keys=True, separators=(",", ":")
@@ -415,7 +415,7 @@ def compose_observations(
     served: Sequence[ServedComponent], reads: Sequence[SpecObservations | None]
 ) -> SpecObservations:
     """The composite's observation preview, composed from each component's preview as
-    the mint composes its frame (`materialise.composite`).
+    the mint composes its frame (`dfo_data_tools.materialise.run.composite`).
 
     `reads` has each component's preview in `served`'s order, None for a component with
     no read (one serving no year, no definite answer, a failed resolve, or one past the
@@ -903,7 +903,7 @@ def _with_data(
     item: ServedComponent, bound: BoundRoles, coverage: CoverageIndex, years: Iterable[int]
 ) -> frozenset[str]:
     """The statistical variables of `item` with data for `bound` over the span of `years`.
-    Read only under the provenance pins of its identity (`materialise.composite.component_reads`)."""
+    Read only under the provenance pins of its identity (`dfo_data_tools.materialise.run.composite.component_reads`)."""
     held = sorted(set(years))
     if item.members is None or not held:
         return frozenset()
@@ -965,7 +965,7 @@ def composite_download(
     served: Sequence[ServedComponent], identity: BaseIdentity, *, facts: ScopeFacts
 ) -> DownloadFacts | None:
     """The facts of the default file a Datasets mint of composite `identity` writes, counted
-    from `facts`' coverage snapshot in memory as `materialise.composite` composes the frame.
+    from `facts`' coverage snapshot in memory as `dfo_data_tools.materialise.run.composite` composes the frame.
 
     Each component writes one row per observation group per year it serves within its
     recipe's periods (`ServedComponent.served`). A zero-filling component
@@ -1032,7 +1032,7 @@ def _served_series(
     item: ServedComponent, coverage: CoverageIndex
 ) -> Iterator[tuple[tuple[str, str, str], frozenset[int]]]:
     """Yield each (`StatVar`, recipient, provider) key for `item`'s bound places and the
-    years it serves. Read under only its provenance pins (`materialise.composite.component_reads`)
+    years it serves. Read under only its provenance pins (`dfo_data_tools.materialise.run.composite.component_reads`)
     and omit keys with no served year."""
     if item.members is None or not item.served:
         return

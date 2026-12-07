@@ -81,10 +81,10 @@ from assembler.ports import FRAME_UNAVAILABLE_OUTCOME, FrameRef, FrameUnavailabl
 from datasets_api.app import classify_datasets_exception
 from datasets_api.exports import resolve_endpoint
 from datasets_api.retention import RetentionUnreadable
+from dfo_data_tools.materialise.output.formats import ExcelIllegalCharacterError
 from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
 from dfo_data_tools.platform.wire.codes import bound_registry_endpoint
 from dfo_data_tools.platform.wire.problem import ProblemSpec
-from materialise.formats import ExcelIllegalCharacterError
 from presentation_api import retention as frame_retentions
 from presentation_api.config import PRESENTATION_COMPONENTS_TIMEOUT_SECONDS
 from presentation_api.doors.components import classify_components_exception

@@ -36,9 +36,9 @@ from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.model.types import StatVarRow
 from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
-from materialise.enrichment import EnrichmentLookup
-from materialise.frame_build import Frame
-from materialise.reshape import RollupNotSummableError, Table
+from dfo_data_tools.materialise.frames.frame_build import Frame
+from dfo_data_tools.materialise.output.reshape import RollupNotSummableError, Table
+from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
 from search.engine.retrieval.bound_values import apply_slot_summability
 from search.models import BaseIdentity, ResolvedStatVars
 from search.scope.composite import _stat_vars, served_components

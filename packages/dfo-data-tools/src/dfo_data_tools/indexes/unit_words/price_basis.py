@@ -16,7 +16,7 @@ The price basis follows this precedence:
   its currency noun alone ("US dollars").
 
 A conversion to constant prices also names whose prices deflate the amount
-(`materialise.recipes.deflation_basis`), since two recipes can deflate one currency and
+(`dfo_data_tools.materialise.rates.recipes.deflation_basis`), since two recipes can deflate one currency and
 base year by different parties: `"constant 2024 Nigerian naira, donor prices"` for aid
 converted with the provider's deflator, and "constant 2024 Nigerian naira, recipient prices"
 for debt converted with the recipient's deflator.

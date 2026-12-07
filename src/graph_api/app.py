@@ -4,7 +4,7 @@ The lifespan acquires the graph generation first, then builds one shared graph
 reader keyed on it, which routes `undata/` dcids to the UN System Data Commons
 and reads UN availability from that deployment's SDMX root. It also builds the
 bounded DCP-read executor that refuses a read when every worker is busy. It
-acquires the process's shared facet profile cache (`materialise.shared_profiles`)
+acquires the process's shared facet profile cache (`dfo_data_tools.materialise.facets.shared_profiles`)
 over the same API root for graph reads and the mixer's SDMX availability, which
 Search and Datasets share when mounted beside it and naming the same roots.
 Beside it sit the caches of the national currencies and node facts a variable's
@@ -90,6 +90,22 @@ from dfo_data_tools.indexes.origin_catalogue.serving.graph import (
 )
 from dfo_data_tools.indexes.origin_catalogue.serving.service import get_catalogue_service
 from dfo_data_tools.indexes.series_coverage.shared import ServedCoverage, get_coverage_service
+from dfo_data_tools.materialise.facets.facet_profile import (
+    FLIGHT_TIMEOUT_S,
+    MAX_BYTES,
+    PROFILE_CACHE_MAXSIZE,
+    FacetProfileCache,
+    ProfileGraphReader,
+)
+from dfo_data_tools.materialise.facets.shared_profiles import (
+    FACET_READ_WORKERS,
+    PROFILE_WORKERS,
+    ProfileSource,
+    SharedProfiles,
+    acquire_shared_profiles,
+    release_shared_profiles,
+)
+from dfo_data_tools.materialise.reads.place_scope import AvailabilityReader
 from dfo_data_tools.platform.generation.protocol import (
     GenerationProvider,
 )
@@ -156,22 +172,6 @@ from graph_api.reader import GraphNodeReader
 from graph_api.un_terms import UnTermsReader
 from graph_api.version import GRAPH_CAPABILITY_VERSION
 from graph_release.service import get_release_service
-from materialise.facet_profile import (
-    FLIGHT_TIMEOUT_S,
-    MAX_BYTES,
-    PROFILE_CACHE_MAXSIZE,
-    FacetProfileCache,
-    ProfileGraphReader,
-)
-from materialise.place_scope import AvailabilityReader
-from materialise.shared_profiles import (
-    FACET_READ_WORKERS,
-    PROFILE_WORKERS,
-    ProfileSource,
-    SharedProfiles,
-    acquire_shared_profiles,
-    release_shared_profiles,
-)
 
 logger = logging.getLogger(__name__)
 

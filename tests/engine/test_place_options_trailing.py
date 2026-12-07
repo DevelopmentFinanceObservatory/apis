@@ -14,13 +14,14 @@ from unittest.mock import patch
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from materialise.graph import SubjectPage
+from dfo_data_tools.materialise.reads.graph import SubjectPage
 from search.engine.app import create_app, search_surface
 from search.engine.enrichment import PLACE_OPTIONS_BUDGET_S, _stream_slot_options
 from search.engine.events import PlaceOptionsEvent
 from search.engine.options.options_response_cache import OptionsResponseCache
 from search.engine.region.result import RegionResult
 from search.models import ResubmitIdentityEntry
+from tests.data_tools.materialise.conftest import FakeGraphReader
 from tests.engine._base_identity import make_identity, subject_entity
 from tests.engine._builders import value_slot
 from tests.engine._fake_sdmx import FakeSdmxClient
@@ -28,7 +29,6 @@ from tests.engine._harness import PINNED_DATE
 from tests.engine._search_app import search_app
 from tests.engine.test_option_coverage import _fertility_kenya_materialise
 from tests.fixtures import FakeGraph, FakeLLM, make_resolver
-from tests.materialise.conftest import FakeGraphReader
 
 _QUERY = "fertility rate in Kenya"
 _KENYA = "country/KEN"

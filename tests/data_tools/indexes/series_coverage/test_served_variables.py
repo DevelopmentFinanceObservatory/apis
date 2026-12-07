@@ -47,8 +47,16 @@ from tests.data_tools.indexes.origin_catalogue.support import (
     sample_un_mirror,
 )
 from tests.data_tools.indexes.series_coverage.support import V1, V2, V3, V5, build_test_index
+from tests.data_tools.materialise._ledger import (
+    LEDGER,
+    NORTH,
+    PLAIN,
+    SOLO,
+    SOLO_MEMBER,
+    SOUTH,
+    ledger_index,
+)
 from tests.graph_release.support import origin_release
-from tests.materialise._ledger import LEDGER, NORTH, PLAIN, SOLO, SOLO_MEMBER, SOUTH, ledger_index
 from tests.search_catalogue.support import origin_snapshot
 
 

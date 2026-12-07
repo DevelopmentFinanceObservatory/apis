@@ -39,7 +39,7 @@ from dfo_analysis_engine.calls import CarriedFacts
 from dfo_analysis_engine.frame_ref import FrameRef
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.shared import get_index
-from materialise.frame_build import build_frame
+from dfo_data_tools.materialise.frames.frame_build import build_frame
 from tests.artifact_store.conftest import FakeGCSClient
 
 from ._render_inputs import ENRICHMENT, PREPARED_AT, SITE

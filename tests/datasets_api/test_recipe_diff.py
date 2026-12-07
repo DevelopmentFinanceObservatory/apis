@@ -60,8 +60,12 @@ from datasets_api.store_errors import DatasetsStoreUnavailable
 from datasets_api.version_store import LiveVersionRecordWriter, rendering_key, rendering_key_under
 from datasets_api.versions import RENDER_FORMAT, SUM_RULE, ArtifactRecord
 from dfo_analysis_engine.frame_ref import FrameRef
-from materialise.formats import FRAME1_MEDIA_TYPE, read_canonical_frame, write_frame1
-from materialise.frame_build import build_frame
+from dfo_data_tools.materialise.frames.frame_build import build_frame
+from dfo_data_tools.materialise.output.formats import (
+    FRAME1_MEDIA_TYPE,
+    read_canonical_frame,
+    write_frame1,
+)
 
 from ._analysis_doubles import (
     AID,

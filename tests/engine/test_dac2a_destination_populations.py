@@ -70,6 +70,7 @@ from search.scope import composite as scope_composite
 from search.scope import provider
 from search.scope.tables import ScopeFacts
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import FakeCatalogue, provenance_row
+from tests.data_tools.materialise.conftest import FakeGraphReader
 from tests.engine._fake_coverage import FakeCoverageService, patch_coverage
 from tests.engine._fake_sdmx import FakeSdmxClient
 from tests.engine._harness import (
@@ -90,7 +91,6 @@ from tests.engine.test_whole_total_bind_e2e import (
     _VARIABLE,
     _graph,
 )
-from tests.materialise.conftest import FakeGraphReader
 
 _BILATERAL = "provenance/ONEDAC2aBilateral"
 _AGENCY = "EuropeanCommission"

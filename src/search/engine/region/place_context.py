@@ -18,8 +18,8 @@ from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal, cast
 
+from dfo_data_tools.materialise.reads.place_scope import DefaultPlaceScope
 from dfo_data_tools.platform.vocabulary.declared_roles import axis_noun
-from materialise.place_scope import DefaultPlaceScope
 from search.engine.config import settings
 from search.engine.departures import WarningKey, direction_discarded, warning_key
 from search.engine.errors import DefaultScopeIndexSourcedError

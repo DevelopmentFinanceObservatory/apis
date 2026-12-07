@@ -31,8 +31,8 @@ from dfo_data_tools.indexes.origin_catalogue.serving.unit_hold import (
     UnitHold,
 )
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
-from materialise import place_scope
-from materialise.member_conversion import request_conversion_reader
+from dfo_data_tools.materialise.conversion.member_conversion import request_conversion_reader
+from dfo_data_tools.materialise.reads import place_scope
 from search.catalogue.check import REFUSING_DEPARTURES
 from search.engine.asked import named_measure_values, noted_warnings
 from search.engine.bind import SlotBindingDraft

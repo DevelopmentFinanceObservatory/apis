@@ -9,7 +9,7 @@ from types import MappingProxyType
 
 import pytest
 
-from materialise.facets import FacetSelection, UnitRequest
+from dfo_data_tools.materialise.facets.facets import FacetSelection, UnitRequest
 from search.engine.clients.graph import Facet
 from search.engine.region.convertibility import unit_request_period
 from search.engine.retrieval.facet_policy import NO_DECLARED_POLICIES

@@ -16,8 +16,8 @@ import pytest
 
 from dfo_data_tools.indexes.entity_resolution.admission import Admission
 from dfo_data_tools.indexes.entity_resolution.resolver import EntityResolver
+from dfo_data_tools.materialise.reads.place_scope import DefaultPresence
 from dfo_data_tools.platform.runtime.executor import submit_with_context
-from materialise.place_scope import DefaultPresence
 from search.engine.clients.graph import EngineGraphClient
 from search.engine.clients.sdmx import EngineSdmxClient
 from search.engine.region import phase_place_materialise, pipeline

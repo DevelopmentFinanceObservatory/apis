@@ -62,7 +62,7 @@ from dfo_data_tools.indexes.statvar_members.enumerate import (
 from dfo_data_tools.indexes.statvar_members.types import (
     FiveTuple,
 )
-from materialise.errors import (
+from dfo_data_tools.materialise.vocabulary.errors import (
     DefaultFacetUndefinedError,
     FacetNotAvailableError,
     OverCeilingError,

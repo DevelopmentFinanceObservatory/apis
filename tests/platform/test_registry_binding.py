@@ -21,10 +21,10 @@ from dfo_spec_kit.registry import WARNING_REASONS, load_registry
 
 import datasets_api.codes as datasets_codes
 import datasets_api.warnings as datasets_warnings
+import dfo_data_tools.materialise.download.bundle as materialise_bundle
+import dfo_data_tools.materialise.output.reshape as materialise_reshape
+import dfo_data_tools.materialise.vocabulary.codes as materialise_codes
 import graph_api.codes as graph_codes
-import materialise.bundle as materialise_bundle
-import materialise.codes as materialise_codes
-import materialise.reshape as materialise_reshape
 import presentation_api.codes as presentation_codes
 import search.engine.codes as search_codes
 import search.observations as search_observations

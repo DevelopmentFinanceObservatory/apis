@@ -692,7 +692,7 @@ def _live_engine() -> Generator[tuple[Resolve, PlaceNames]]:
     # The engine's imports are heavy and only a live run needs them.
     from dfo_data_tools.indexes.entity_resolution.resolver import EntityResolver
     from dfo_data_tools.indexes.entity_resolution.shared import acquire_shared, release_shared
-    from materialise.rate_tables import RateTableCache
+    from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
     from search.engine import resolve_async
     from search.engine.clients.graph_client import LiveGraphClient
     from search.engine.clients.materialise_bridge import build_materialise_sdmx_client

@@ -1,7 +1,7 @@
 """Tests manifest `series_count` omission, zero, and round-trip behaviour.
 
 Also checks that the series-statistics Parquet artifact appears on the wire; its bytes are covered
-by `tests/materialise/test_series_statistics.py`.
+by `tests/data_tools/materialise/vocabulary/test_series_statistics.py`.
 """
 
 from __future__ import annotations
@@ -19,15 +19,18 @@ from datasets_api.render import render_and_store_series_statistics
 from datasets_api.version_store import LiveVersionRecordWriter
 from datasets_api.versions import ArtifactRecord
 from dfo_data_tools.indexes.code_index.model.shared import get_index
-from materialise.dependencies import Dependencies
-from materialise.enrichment import EnrichmentLookup
-from materialise.formats import FRAME1_MEDIA_TYPE
-from materialise.frame_build import build_frame
-from materialise.pipeline import MaterialisationResult
-from materialise.profile import compute_output_profile
-from materialise.statistics import SeriesStatisticsSink, compute_series_statistics_table
-from materialise.trace import ManifestTrace
-from materialise.window import Coverage
+from dfo_data_tools.materialise.frames.frame_build import build_frame
+from dfo_data_tools.materialise.frames.statistics import (
+    SeriesStatisticsSink,
+    compute_series_statistics_table,
+)
+from dfo_data_tools.materialise.output.formats import FRAME1_MEDIA_TYPE
+from dfo_data_tools.materialise.output.profile import compute_output_profile
+from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
+from dfo_data_tools.materialise.run.dependencies import Dependencies
+from dfo_data_tools.materialise.run.pipeline import MaterialisationResult
+from dfo_data_tools.materialise.vocabulary.trace import ManifestTrace
+from dfo_data_tools.materialise.vocabulary.window import Coverage
 from spec_registry.reader import StoredDefinition
 
 from ._artifact_doubles import FakeArtifactStore

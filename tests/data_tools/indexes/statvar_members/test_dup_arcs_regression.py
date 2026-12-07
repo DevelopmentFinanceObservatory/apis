@@ -1,6 +1,6 @@
 """Regression for #698. Identical provenance arcs collapse. Distinct values remain multivalued.
 
-Raw wire arcs pass through `materialise.graph.parse_arcs` before the echo-style reader returns them.
+Raw wire arcs pass through `dfo_data_tools.materialise.reads.graph.parse_arcs` before the echo-style reader returns them.
 """
 
 from __future__ import annotations
@@ -12,9 +12,9 @@ from dfo_data_tools.indexes.statvar_members.enumerate import (
     enumerate_members,
 )
 from dfo_data_tools.indexes.statvar_members.types import FiveTuple
-from materialise.graph import UNRESOLVED_NODE, parse_arcs
+from dfo_data_tools.materialise.reads.graph import UNRESOLVED_NODE, parse_arcs
 from tests.data_tools.indexes.statvar_members.conftest import FakeMemberArcReader
-from tests.materialise._dup_arcs_fixtures import doubled_wire_arcs
+from tests.data_tools.materialise._dup_arcs_fixtures import doubled_wire_arcs
 
 _KENYA_FIVE_TUPLE = FiveTuple(
     population_type="Person", measured_property="lifeExpectancy", stat_type="measuredValue"

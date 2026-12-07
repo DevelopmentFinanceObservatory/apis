@@ -33,7 +33,7 @@ declarations refuse the release.
 
 The eval gate copies this file outside its checkouts and runs it as a script in each tree's
 environment (`scripts/stage_eval_data.py`), so it imports only the DFO layer's functions,
-`dc_graph`, `materialise.errors` and `dfo_data_tools.indexes.origin_catalogue.serving.graph`, reads every name a tree may lack
+`dc_graph`, `dfo_data_tools.materialise.vocabulary.errors` and `dfo_data_tools.indexes.origin_catalogue.serving.graph`, reads every name a tree may lack
 with `getattr`, and each app serves the code index its tree builds.
 """
 
@@ -51,6 +51,7 @@ from typing import TYPE_CHECKING, Final, Protocol, TypedDict
 from dfo_data_tools.datacommons.graph.client import GraphClient, SubjectPage
 from dfo_data_tools.datacommons.graph.errors import GraphCapExceededError, GraphReadError
 from dfo_data_tools.indexes.origin_catalogue.serving import graph as origin_graph
+from dfo_data_tools.materialise.vocabulary.errors import UpstreamResponseError
 from graph_release import declarations as declarations_module
 from graph_release import dfo as dfo_module
 from graph_release import format as format_module
@@ -75,7 +76,6 @@ from graph_release.format import (
     pointer_path,
 )
 from graph_release.platform import PlatformParts
-from materialise.errors import UpstreamResponseError
 
 if TYPE_CHECKING:
     from collections.abc import Mapping

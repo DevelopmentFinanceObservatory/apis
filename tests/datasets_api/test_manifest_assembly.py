@@ -70,22 +70,29 @@ from dfo_data_tools.indexes.origin_catalogue.tables.origins import (
 )
 from dfo_data_tools.indexes.origin_catalogue.tables.registry import parse_registry
 from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
-from dfo_data_tools.platform.vocabulary.roles import FlowFamily, role_wording
-from materialise.dependencies import Dependencies
-from materialise.enrichment import (
+from dfo_data_tools.materialise.conversion.series_conversion import SeriesConversion, SeriesKey
+from dfo_data_tools.materialise.frames.frame_build import build_frame
+from dfo_data_tools.materialise.frames.statistics import (
+    SeriesStatisticsSink,
+    compute_series_statistics_table,
+)
+from dfo_data_tools.materialise.output.profile import compute_output_profile
+from dfo_data_tools.materialise.reads.enrichment import (
     EnrichmentLookup,
 )
-from materialise.frame_build import build_frame
-from materialise.graph import Facet
-from materialise.pipeline import (
+from dfo_data_tools.materialise.reads.graph import Facet
+from dfo_data_tools.materialise.reads.provenance_doc import (
+    CoverageFacts,
+    read_provenance_doc,
+    read_source_citations,
+)
+from dfo_data_tools.materialise.run.dependencies import Dependencies
+from dfo_data_tools.materialise.run.pipeline import (
     MaterialisationResult,
 )
-from materialise.profile import compute_output_profile
-from materialise.provenance_doc import CoverageFacts, read_provenance_doc, read_source_citations
-from materialise.series_conversion import SeriesConversion, SeriesKey
-from materialise.statistics import SeriesStatisticsSink, compute_series_statistics_table
-from materialise.trace import ManifestTrace
-from materialise.window import Coverage
+from dfo_data_tools.materialise.vocabulary.trace import ManifestTrace
+from dfo_data_tools.materialise.vocabulary.window import Coverage
+from dfo_data_tools.platform.vocabulary.roles import FlowFamily, role_wording
 from spec_registry import LiveSpecRegistry
 from spec_registry.reader import LiveSpecReader, StoredDefinition
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import restrictive_catalogue

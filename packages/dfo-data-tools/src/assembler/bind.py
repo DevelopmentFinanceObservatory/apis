@@ -34,11 +34,11 @@ from assembler.limits import LABEL_MAX, joined_label
 from assembler.ports import ResolvedFrame
 from assembler.resolve import ResolvedSeries
 from description.steps import Step
+from dfo_data_tools.materialise.output.unit_cells import composed_unit_sides
 from dfo_data_tools.platform.vocabulary.columns import (
     PROVENANCE_COLUMN,
     REPORTING_ORGANISATION_COLUMN,
 )
-from materialise.unit_cells import composed_unit_sides
 
 __all__ = [
     "BoundSeries",

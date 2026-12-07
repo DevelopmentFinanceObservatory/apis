@@ -74,7 +74,7 @@ that `datasets.operation` row and checks it is still `running` at the claim's at
 advance raises `HeadFenceLost` having written nothing, or waits until the advance commits.
 Both writes store the head's `family`, the member family the run or the confirming check stated
 with the confirmation it was stated at and its basis, in one JSON object
-(`materialise.trace.recorded_family_json`).
+(`dfo_data_tools.materialise.vocabulary.trace.recorded_family_json`).
 `confirm_head` updates only `confirmed_at` and `family` while the version matches. `read_head`
 reports no dependencies for a head whose run made another version, as a head another writer
 advanced without naming its run does. The `signal` column keeps its default on every head this
@@ -146,13 +146,13 @@ from datasets_api.versions import (
 )
 from datasets_api.warnings import REPORTER_CODES, with_verdict_in_place
 from description.facts import DescriptionRecord
-from dfo_data_tools.platform.wire.store_errors import extract_sqlstate, safe_diagnostics
-from materialise.trace import (
+from dfo_data_tools.materialise.vocabulary.trace import (
     RecordedFamily,
     StatedFamily,
     parse_recorded_family,
     recorded_family_json,
 )
+from dfo_data_tools.platform.wire.store_errors import extract_sqlstate, safe_diagnostics
 from spec_registry.reader import StoredDefinition, read_stored_definitions
 
 Clock = Callable[[], datetime]

@@ -29,10 +29,10 @@ from datasets_api.version_store import LiveHeadStore, LiveVersionRecordWriter
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
-from materialise.enrichment import EnrichmentLookup
-from materialise.pipeline import MaterialisationRequest
-from materialise.rate_tables import RateTableCache
-from materialise.trace import UNKNOWN_FAMILY
+from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
+from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
+from dfo_data_tools.materialise.run.pipeline import MaterialisationRequest
+from dfo_data_tools.materialise.vocabulary.trace import UNKNOWN_FAMILY
 from spec_registry import LiveSpecRegistry
 from spec_registry.identity import recompute_identity
 from spec_registry.reader import LiveSpecReader, StoredDefinition

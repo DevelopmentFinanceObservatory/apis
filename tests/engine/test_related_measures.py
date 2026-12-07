@@ -54,6 +54,7 @@ from search.models import (
     Spec,
     TimeWindow,
 )
+from tests.data_tools.materialise.conftest import FakeGraphReader
 from tests.datasets_api._graph_doubles import FakeMintGraphReader
 from tests.datasets_api._member_bounds import mint_bounds
 from tests.datasets_api.test_resolve_definition_members_index import _STAMP
@@ -77,7 +78,6 @@ from tests.engine.test_first_answer_place_scenarios import (
     _POOL_MODULES,
 )
 from tests.fixtures import PINNED_DATE, FakeGraph, FakeLLM, _load_json
-from tests.materialise.conftest import FakeGraphReader
 
 _FIXTURE = json.loads(
     (Path(__file__).parents[1] / "fixtures" / "related_measures_pakistan.json").read_text()

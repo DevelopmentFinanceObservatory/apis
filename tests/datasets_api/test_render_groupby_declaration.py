@@ -29,8 +29,8 @@ from dfo_data_tools.indexes.code_index.model.types import (
 )
 from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
-from materialise.enrichment import EnrichmentLookup
-from materialise.reshape import RollupNotSummableError, Table
+from dfo_data_tools.materialise.output.reshape import RollupNotSummableError, Table
+from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
 from search.engine.retrieval.bound_values import apply_slot_summability
 from search.models import BaseIdentity
 from tests.engine._builders import unbound_slot
@@ -271,7 +271,7 @@ def _ledger_index(*, absent_zero: bool = False, reporters: bool = True) -> CodeI
 
 def test_rows_of_two_member_provenances_of_one_dataset_sum_to_one_total():
     """Each member's row carries the dataset's id, as the mint writes it
-    (`materialise.columnar.dataset_cells`), so the sum neither refuses
+    (`dfo_data_tools.materialise.frames.columnar.dataset_cells`), so the sum neither refuses
     `provenance_disagreement` nor `facet_homogeneity`, and the total cites the dataset."""
     table = Table(
         columns=_TABLE_COLUMNS,
@@ -302,7 +302,7 @@ def test_rows_of_two_member_provenances_of_one_dataset_sum_to_one_total():
 
 def _reported(*rows: tuple[str, str, float, str]) -> Table:
     """A Ledger frame of `(StatVar, year, value, reporting organisation)` rows, each from the
-    USA to Kenya, as the mint writes a member's row (`materialise.columnar.dataset_cells`)."""
+    USA to Kenya, as the mint writes a member's row (`dfo_data_tools.materialise.frames.columnar.dataset_cells`)."""
     return Table(
         columns=(*_TABLE_COLUMNS, "reporting_organisation"),
         rows=tuple(

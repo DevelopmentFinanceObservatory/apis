@@ -17,19 +17,23 @@ import pytest
 
 from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
-from materialise import member_conversion
-from materialise.facets import FacetBinding, FacetSelection, UnitRequest
-from materialise.member_conversion import (
+from dfo_data_tools.materialise.conversion import member_conversion
+from dfo_data_tools.materialise.conversion.member_conversion import (
     apply_member_conversion,
     omit_unmapped_rows,
     plan_member_conversion,
     refuse_if_every_row_omitted,
 )
-from materialise.pipeline import MaterialisationRequest, PreviewResult, materialise_preview
-from materialise.rate_tables import RateTableCache, RateTableInvalidError
-from materialise.recipe_bodies import RECIPE_BODIES
-from materialise.recipes import RateCoverageGapError
-from materialise.window import RequestedWindow
+from dfo_data_tools.materialise.facets.facets import FacetBinding, FacetSelection, UnitRequest
+from dfo_data_tools.materialise.rates.rate_tables import RateTableCache, RateTableInvalidError
+from dfo_data_tools.materialise.rates.recipe_bodies import RECIPE_BODIES
+from dfo_data_tools.materialise.rates.recipes import RateCoverageGapError
+from dfo_data_tools.materialise.run.pipeline import (
+    MaterialisationRequest,
+    PreviewResult,
+    materialise_preview,
+)
+from dfo_data_tools.materialise.vocabulary.window import RequestedWindow
 from search.engine.clients.graph import Facet
 from search.engine.clients.sdmx import RoleFacetCandidate
 from search.engine.degraded_reads import recording_degraded_reads
@@ -49,16 +53,16 @@ from search.engine.retrieval.retrieve import Materialised
 from search.engine.retrieval.role_resolve import _role_plan
 from search.engine.unit.conversion_catalogue import ConversionCatalogue
 from search.models import CoverageBare, CoverageExact, TimeWindow
-from tests.engine._fake_coverage import build_coverage_index
-from tests.engine._harness import lead_selected
-from tests.materialise._rate_table_support import (
+from tests.data_tools.materialise._rate_table_support import (
     CONVERTIBLE_STAT_VAR_ARCS,
     RateTableServer,
     conversion_arcs,
     recipe_table_bodies,
 )
-from tests.materialise._table_support import table_from_cells
-from tests.materialise.conftest import FakeGraphReader
+from tests.data_tools.materialise._table_support import table_from_cells
+from tests.data_tools.materialise.conftest import FakeGraphReader
+from tests.engine._fake_coverage import build_coverage_index
+from tests.engine._harness import lead_selected
 
 _RECIPE = "ConversionRecipeDAC"
 _PROVENANCE = "dc/base/Src"

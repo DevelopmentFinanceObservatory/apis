@@ -3,7 +3,7 @@ gave. Search reads it only through the wrapper's noting methods."""
 
 from __future__ import annotations
 
-from materialise.place_scope import DefaultPresence
+from dfo_data_tools.materialise.reads.place_scope import DefaultPresence
 from search.engine.place import ConsultedPresence
 
 

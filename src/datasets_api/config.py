@@ -30,12 +30,12 @@ from dfo_data_tools.indexes.origin_catalogue.serving.graph import (
     GraphClientOptions,
 )
 from dfo_data_tools.indexes.statvar_members.enumerate import DEFAULT_SUBJECT_CEILING
+from dfo_data_tools.materialise.run.pipeline import DEFAULT_MEMBER_CONCURRENCY
 from dfo_data_tools.platform.runtime.config import (
     CallerSettings,
     PublicSiteSettings,
     env_validation_error_message,
 )
-from materialise.pipeline import DEFAULT_MEMBER_CONCURRENCY
 
 # `DATASETS_OPERATION_DEADLINE_SECONDS` where the environment sets none, derived at
 # `DatasetsBuildSettings.operation_deadline_seconds`.
@@ -54,7 +54,7 @@ _BACKGROUND_WORK_SEATS = 2
 STORED_RENDER_BASE_BYTES = 96 * _MIB
 STORED_RENDER_BYTES_PER_ROW = 160
 # Bytes a groupby fold that sums a frame has above the frame it reads
-# (`render._reshape_groupby_collapse`, `materialise.groupby_codes.collapse_codes`), the fold of
+# (`render._reshape_groupby_collapse`, `dfo_data_tools.materialise.output.groupby_codes.collapse_codes`), the fold of
 # a move facts' summed read included (`pricing.facts_fold_bytes`): a share per frame row and a
 # share per group its last sum keeps (`groupby.recorded_fold_groups`). The shares come from 21
 # runs of `scripts/measure_fold_rss.py` on `collapse_codes` in a 6 GiB Cloud Run job with the
@@ -78,7 +78,7 @@ ARROW_FOLD_BYTES_PER_GROUP = 800
 # frame of random values over 4,000 statistical variables, 60 providers, 200 recipients and 55 years used
 # 12.2 to 12.5 bytes a row at 500,000 and 2,000,000 rows; 100 is eight times that.
 REFILL_FILE_BYTES_PER_ROW = 100
-# Peak bytes `materialise.formats.read_frame1` uses per byte of the document it decodes, the
+# Peak bytes `dfo_data_tools.materialise.output.formats.read_frame1` uses per byte of the document it decodes, the
 # document included: 8.8 to 9.3 measured over 300,000-row documents of 68, 124 and 169 bytes a
 # row, and 9.0 to 10.1 on Linux over 250,000 to 1,000,000-row documents of 116, rounded up.
 FRAME1_DECODE_BYTES_PER_BYTE = 10
@@ -528,7 +528,7 @@ class DatasetsBuildSettings(Frame1DecodeSettings):
     # Maximum head age before rebuilding. Catches count- and date-invariant value corrections.
     head_max_age_seconds: int = Field(default=86_400, ge=1)
 
-    # Maximum age of a head keyed on an import (`materialise.dependencies.run_imported_data`),
+    # Maximum age of a head keyed on an import (`dfo_data_tools.materialise.run.dependencies.run_imported_data`),
     # which serves while the bound graph release includes that import and rebuilds once it
     # includes another. Bounds a Spanner edit without an import and a catalogue change
     # outside any import.

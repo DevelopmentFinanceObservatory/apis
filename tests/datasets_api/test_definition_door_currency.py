@@ -47,19 +47,19 @@ from dfo_data_tools.indexes.series_coverage.schema import (
     RoleNames,
 )
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
-from materialise.formats import FRAME1_MEDIA_TYPE
-from materialise.graph import Facet
-from materialise.recipe_bodies import RECIPE_BODIES
-from materialise.trace import RecordedFamily
+from dfo_data_tools.materialise.output.formats import FRAME1_MEDIA_TYPE
+from dfo_data_tools.materialise.rates.recipe_bodies import RECIPE_BODIES
+from dfo_data_tools.materialise.reads.graph import Facet
+from dfo_data_tools.materialise.vocabulary.trace import RecordedFamily
 from spec_registry.identity import recompute_identity
-from tests.engine._fake_coverage import build_coverage_index
-from tests.materialise._rate_table_support import (
+from tests.data_tools.materialise._rate_table_support import (
     CONVERTIBLE_STAT_VAR_ARCS,
     DEFAULT_REFRESH_DATE,
     RateTableServer,
     conversion_arcs,
     recipe_table_bodies,
 )
+from tests.engine._fake_coverage import build_coverage_index
 
 from ._deps_doubles import ledger_of
 from ._frame_doubles import _version_artifact_rows, link_frame1_only

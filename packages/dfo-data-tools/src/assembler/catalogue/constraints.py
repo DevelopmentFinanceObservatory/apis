@@ -12,7 +12,7 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import cast
 
-from materialise.unit_cells import unit_identity
+from dfo_data_tools.materialise.output.unit_cells import unit_identity
 
 
 @dataclass(frozen=True)

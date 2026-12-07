@@ -29,7 +29,7 @@ from dfo_data_tools.indexes.code_index.model.declarations import (
 )
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
-from materialise import composite as composite_module
+from dfo_data_tools.materialise.run import composite as composite_module
 from search.models import BaseIdentity, ResolvedStatVars
 from search.scope.composite import (
     CompositeMint,

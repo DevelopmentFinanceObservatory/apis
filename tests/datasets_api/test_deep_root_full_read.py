@@ -17,8 +17,8 @@ from datasets_api import kinds
 from datasets_api.config import DatasetsBuildSettings
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.indexes.statvar_members.digest import member_digest
-from materialise.graph import Facet
-from materialise.trace import MULTI_VALUED_SHOWN
+from dfo_data_tools.materialise.reads.graph import Facet
+from dfo_data_tools.materialise.vocabulary.trace import MULTI_VALUED_SHOWN
 from spec_registry.identity import recompute_identity
 
 from ._graph_doubles import FirstPageWithholdingGraphReader

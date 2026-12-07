@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import cast
 
-from materialise.recipes import RateCoverageGapError, cause_from_recipe_error
+from dfo_data_tools.materialise.rates.recipes import RateCoverageGapError, cause_from_recipe_error
 from search.engine.departures import window_gap_fact
 from search.engine.envelope import now_ms
 from search.engine.region.bound_unit_gate import bound_unit_gate_reason, unit_served

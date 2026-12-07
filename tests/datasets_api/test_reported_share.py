@@ -1,5 +1,5 @@
 """How much of a partial year an opted-in frame records as reported
-(`IncompleteAfter.reported_share`, `materialise.reported_share`), and the projected and
+(`IncompleteAfter.reported_share`, `dfo_data_tools.materialise.frames.reported_share`), and the projected and
 partial entries a collapse and a composite keep (`manifest.collapsed_incomplete_after`,
 `SeriesStatisticsSink`'s `component_of`)."""
 
@@ -18,23 +18,23 @@ import pytest
 from datasets_api.manifest import collapsed_incomplete_after, incomplete_after
 from dfo_analysis_engine.sums import ExactTotal, summed_total
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
-from materialise.frame_build import build_frame
-from materialise.generation import elected_entities
-from materialise.pipeline import MaterialisationResult
-from materialise.reported_share import (
+from dfo_data_tools.materialise.frames.frame_build import build_frame
+from dfo_data_tools.materialise.frames.reported_share import (
     FoldTooLargeError,
     YearTotals,
     YearTotalsFold,
     fold_observations,
     reported_share,
 )
-from materialise.statistics import (
+from dfo_data_tools.materialise.frames.statistics import (
     SeriesFigures,
     SeriesStatisticsSink,
     StatusFigures,
     compute_series_statistics_table,
 )
-from materialise.window import RequestedWindow
+from dfo_data_tools.materialise.run.generation import elected_entities
+from dfo_data_tools.materialise.run.pipeline import MaterialisationResult
+from dfo_data_tools.materialise.vocabulary.window import RequestedWindow
 from tests._group_order import reverse_group_by
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
     dev_provenance_nodes,
@@ -213,7 +213,7 @@ def test_a_year_total_that_is_nan_states_no_share() -> None:
 
 
 def test_a_table_past_the_exact_sum_bound_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr("materialise.reported_share._MAX_FOLD_ROWS", 2)
+    monkeypatch.setattr("dfo_data_tools.materialise.frames.reported_share._MAX_FOLD_ROWS", 2)
     fold = YearTotalsFold()
     fold.add(build_frame(role_keys=("recipient",), rows=[_row(_AID, "MWI", 2024, 1.0)]).table)
 
@@ -225,7 +225,7 @@ def test_a_table_past_the_exact_sum_bound_is_refused(monkeypatch: pytest.MonkeyP
 def test_observations_past_the_exact_sum_bound_cap_their_pairs(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr("materialise.reported_share._MAX_FOLD_ROWS", 2)
+    monkeypatch.setattr("dfo_data_tools.materialise.frames.reported_share._MAX_FOLD_ROWS", 2)
     rows = pa.table(
         {
             "recipient": ["MWI", "KEN"],

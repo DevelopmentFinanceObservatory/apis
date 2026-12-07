@@ -22,7 +22,7 @@ from pydantic import MISSING
 
 import datasets_api.current as current_module
 import datasets_api.serve as serve_module
-import materialise.generation as generation_module
+import dfo_data_tools.materialise.run.generation as generation_module
 from artifact_store import LiveArtifactInventory
 from datasets_api.description_record import served_record
 from datasets_api.description_store import read_description

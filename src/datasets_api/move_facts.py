@@ -3,7 +3,7 @@ analysis calls over the frame an analysis root reads of it
 (`dfo_analysis_engine.engine.move_facts.MoveFacts`), as `manifest_models.MoveFactsModel`.
 
 The Parquet writer hands `MoveFactsTap.add` the Arrow table of each row group as the file has
-it (`materialise.formats.write_parquet`). The tap keeps the distinct rows of every column but
+it (`dfo_data_tools.materialise.output.formats.write_parquet`). The tap keeps the distinct rows of every column but
 `status`, merged across row groups: its cells, each with its value. A frame has one row per
 cell, and the frame-layout reader drops `status` (`datasets_api.frame_layout`), so the facts
 over the cells are the facts over the file's frame, the growth the facts run over its values
@@ -45,7 +45,7 @@ A root with two or more statistical variables is read summed (`analysis_roots.im
 definition's `StatVar` ref, `dcid:<subject_id>`, and drops the `stat_var_<code system>`
 columns. The facts of a file of several statistical variables describe that read when it sums. Once the file
 is written, the tap runs the read's checks over the frame the file was rendered from
-(`render.check_summed_read`, the fold of `materialise.groupby_codes.collapse_codes`), every
+(`render.check_summed_read`, the fold of `dfo_data_tools.materialise.output.groupby_codes.collapse_codes`), every
 refusal the read makes before or as it folds included, and builds none of its output. When
 the read refuses `rollup_not_summable`, the root reads the file unsummed, and the facts describe
 the file's cells. Otherwise they describe one cell per group the fold keeps, with the
@@ -109,11 +109,11 @@ from dfo_data_tools.indexes.code_index.views.additivity import (
     stat_var_five_tuples,
 )
 from dfo_data_tools.indexes.statvar_members.types import FiveTuple
+from dfo_data_tools.materialise.output.groupby_codes import CodesCollapse
+from dfo_data_tools.materialise.output.reshape import RollupNotSummableError
+from dfo_data_tools.materialise.vocabulary.errors import OverCeilingError
 from graph_release.service import Release
 from graph_release.views import ViewRefused
-from materialise.errors import OverCeilingError
-from materialise.groupby_codes import CodesCollapse
-from materialise.reshape import RollupNotSummableError
 
 __all__ = [
     "MOVE_FACTS_MAX_CELLS",

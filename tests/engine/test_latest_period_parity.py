@@ -4,7 +4,7 @@ series of every StatVar (`dfo_data_tools.indexes.series_coverage.index.CoverageI
 series with no row in that year serves nothing, and the read serves the newest period any
 of its series holds when no row holds that year. A place-keyed read, which the index does
 not hold, serves the newest period any of its series holds
-(`materialise.window.latest_period`).
+(`dfo_data_tools.materialise.vocabulary.window.latest_period`).
 
 Each world holds its StatVars at Aland and Bland, whose series end in different years or
 whose coverage index disagrees with SDMX. Search answers through the first door of the
@@ -25,17 +25,17 @@ import pytest
 from datasets_api.manifest import year_members
 from datasets_api.manifest_models import MissingYearCoverage
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
-from materialise.facets import FacetBinding, UnitRequest
-from materialise.graph import GraphReadError
-from materialise.pipeline import (
+from dfo_data_tools.materialise.facets.facets import FacetBinding, UnitRequest
+from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
+from dfo_data_tools.materialise.rates.recipe_bodies import RECIPE_BODIES
+from dfo_data_tools.materialise.reads.graph import GraphReadError
+from dfo_data_tools.materialise.run.pipeline import (
     MaterialisationRequest,
     MaterialisationResult,
     materialise_group,
     materialise_preview,
 )
-from materialise.rate_tables import RateTableCache
-from materialise.recipe_bodies import RECIPE_BODIES
-from materialise.window import (
+from dfo_data_tools.materialise.vocabulary.window import (
     RequestedWindow,
 )
 from search.engine.concurrency import scoped_concurrency
@@ -47,22 +47,8 @@ from search.engine.region.observations.fetch import _at_latest_periods, _SeriesR
 from search.engine.region.state import EngineOptions
 from search.models import TimeWindow, Warning
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import documenting
-from tests.engine import _answer_invariants_world as world_module
-from tests.engine._answer_invariants_world import (
-    ALAND,
-    BLAND,
-    CREDITOR,
-    DATES,
-    EUR,
-    IDS,
-    USD,
-    Answer,
-    Row,
-    World,
-)
-from tests.engine._fake_coverage import build_coverage_index
-from tests.materialise._rate_table_support import recipe_table_bodies
-from tests.materialise.test_conversion_finish import (
+from tests.data_tools.materialise._rate_table_support import recipe_table_bodies
+from tests.data_tools.materialise.conversion.test_conversion_finish import (
     _BARE_STAT_VAR,
     _BARE_STAT_VAR_B,
     _EXCHANGE_VAR,
@@ -78,6 +64,20 @@ from tests.materialise.test_conversion_finish import (
     _role_row,
     _router_sdmx,
 )
+from tests.engine import _answer_invariants_world as world_module
+from tests.engine._answer_invariants_world import (
+    ALAND,
+    BLAND,
+    CREDITOR,
+    DATES,
+    EUR,
+    IDS,
+    USD,
+    Answer,
+    Row,
+    World,
+)
+from tests.engine._fake_coverage import build_coverage_index
 
 _ALTCRED = "country/ALT"
 _TO_2020, _TO_2022 = tuple(range(2010, 2021)), tuple(range(2012, 2023))

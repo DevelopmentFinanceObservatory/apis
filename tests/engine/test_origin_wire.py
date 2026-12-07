@@ -29,9 +29,9 @@ from dfo_data_tools.indexes.origin_catalogue.tables.origins import (
     UN_SYSTEM,
     OriginId,
 )
+from dfo_data_tools.materialise.reads.provenance_doc import read_source_citations
 from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
 from dfo_data_tools.platform.single_flight_cache import WaitTimeout
-from materialise.provenance_doc import read_source_citations
 from search.engine.clients.sdmx import (
     LiveSdmxClient,
     UpstreamVariableRoutedToSdmx,

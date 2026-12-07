@@ -29,11 +29,11 @@ from datasets_api.shape import StatVarShape
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import DatasetDeclaration, IndexStamp, StatVarRow
 from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
+from dfo_data_tools.materialise.facets.facets import ElectedDataset
+from dfo_data_tools.materialise.facets.group_facets import select_group_facets
+from dfo_data_tools.materialise.reads.graph import Facet
+from dfo_data_tools.materialise.vocabulary.errors import FacetNotAvailableError
 from graph_release.dfo import ReleaseGraphReader
-from materialise.errors import FacetNotAvailableError
-from materialise.facets import ElectedDataset
-from materialise.graph import Facet
-from materialise.group_facets import select_group_facets
 from tests.data_tools.indexes.code_index.aid_identity import (
     AID_TYPE,
     CRS_MEMBER_COUNT,

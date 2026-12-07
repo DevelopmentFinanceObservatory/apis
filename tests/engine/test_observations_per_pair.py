@@ -10,16 +10,16 @@ from unittest.mock import patch
 import pytest
 
 import search.engine.region.observations.fetch as region_fetch
-from materialise.facets import merge_facets
-from materialise.generation import (
+from dfo_data_tools.materialise.facets.facets import merge_facets
+from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
+from dfo_data_tools.materialise.reads.graph import Facet as MaterialiseFacet
+from dfo_data_tools.materialise.run.generation import (
     SpanRead,
 )
-from materialise.graph import Facet as MaterialiseFacet
-from materialise.pipeline import (
+from dfo_data_tools.materialise.run.pipeline import (
     MaterialisationRequest,
 )
-from materialise.rate_tables import RateTableCache
-from materialise.window import RequestedWindow
+from dfo_data_tools.materialise.vocabulary.window import RequestedWindow
 from search.engine import config
 from search.engine.app import create_app, search_surface
 from search.engine.retrieval.facet_policy import NO_DECLARED_POLICIES
@@ -30,6 +30,7 @@ from search.models import (
 )
 from search.observations import OBSERVATIONS_PREVIEW_TOO_LARGE, observation_settings
 from tests._json_fields import json_fields
+from tests.data_tools.materialise.conftest import FakeGraphReader
 from tests.engine._fake_coverage import empty_coverage_snapshot
 from tests.engine._fake_sdmx import FakeSdmxClient
 from tests.engine._harness import (
@@ -41,12 +42,11 @@ from tests.engine._harness import (
     stub_preview_result,
 )
 from tests.fixtures import FakeGraph, FakeLLM
-from tests.materialise.conftest import FakeGraphReader
 
 # ---------------------------------------------------------------------------
 # Per-pair materialise_preview request construction: real materialise_preview
 # (a FakeGraphReader + dc_sdmx.SdmxClient(transport=httpx.MockTransport(...)),
-# the same fixture pattern tests/materialise/test_preview.py uses) or a
+# the same fixture pattern tests/data_tools/materialise/run/test_preview.py uses) or a
 # monkeypatched materialise_preview spy when only _build_observations' own
 # per-pair dispatch/aggregation is under test.
 # ---------------------------------------------------------------------------
@@ -829,7 +829,7 @@ def test_a_span_read_ranks_every_facet_it_dispatches_at_each_series():
     both dispatches both, so Uganda's ranks name "2" too, with no rows, and a row of "2"
     SDMX returns at Uganda never ranks by its rows beside "1" ranked over the window. The
     span opts in to partial years, and the years it fetches keep that opt-in, so the preview
-    masks its rows as the mint does (`materialise.columnar.selected_mask`)."""
+    masks its rows as the mint does (`dfo_data_tools.materialise.frames.columnar.selected_mask`)."""
     first, second = _facet("contested", "1"), _facet("contested", "2")
     uga = (("observationAbout", "country/UGA"),)
     series = (

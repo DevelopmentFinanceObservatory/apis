@@ -6,7 +6,7 @@ A catalogue's `Catalogue.unit_hold` filters the facets its provenance admission 
 coverage and variable election. Variables outside its scope keep all admitted facets.
 The facet filter can select a set of unit dcids
 (`UnitRefHold`), each place's national currency
-(`materialise.national_currency.NationalCurrencyHold`), or one currency whatever its ref
+(`dfo_data_tools.materialise.facets.national_currency.NationalCurrencyHold`), or one currency whatever its ref
 (`search.engine.region.facets.CurrencyHold`).
 """
 

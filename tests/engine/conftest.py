@@ -28,10 +28,10 @@ from tests.fixtures import PINNED_DATE
 def _pin_extract_date():
     """Pin the year extract reads, the one its prompt names and relative dates resolve
     against, and the clock a mint's open-ended election ends at
-    (`materialise.window.current_year`) with it."""
+    (`dfo_data_tools.materialise.vocabulary.window.current_year`) with it."""
     with (
         patch("search.engine.extract.date") as mock_date,
-        patch("materialise.window.date") as election_date,
+        patch("dfo_data_tools.materialise.vocabulary.window.date") as election_date,
     ):
         mock_date.today.return_value = PINNED_DATE
         election_date.today.return_value = PINNED_DATE

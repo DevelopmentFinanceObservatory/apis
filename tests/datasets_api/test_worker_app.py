@@ -43,8 +43,8 @@ from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import Catalogue
 from dfo_data_tools.indexes.origin_catalogue.serving.service import CatalogueService
 from dfo_data_tools.indexes.series_coverage.index import Estimate
 from dfo_data_tools.indexes.series_coverage.shared import ServedCoverage
-from materialise.graph import GraphReader
-from materialise.trace import UNKNOWN_FAMILY
+from dfo_data_tools.materialise.reads.graph import GraphReader
+from dfo_data_tools.materialise.vocabulary.trace import UNKNOWN_FAMILY
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import FakeCatalogue
 
 from ._operation_store import FakeOperationDatasetStore

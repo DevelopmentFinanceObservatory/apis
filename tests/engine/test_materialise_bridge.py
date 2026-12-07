@@ -12,16 +12,16 @@ import pytest
 
 import dfo_data_tools.datacommons.graph.errors
 import search.engine.clients.materialise_bridge as materialise_bridge
+from dfo_data_tools.materialise.reads.graph import Facet as MaterialiseFacet
+from dfo_data_tools.materialise.reads.graph import GraphReadError
 from dfo_data_tools.platform.runtime.request_deadline import request_deadline
-from materialise.graph import Facet as MaterialiseFacet
-from materialise.graph import GraphReadError
 from search.engine.clients.graph_client import LiveGraphClient
 from search.engine.clients.materialise_bridge import (
     build_materialise_sdmx_client,
     observation_facets_via_materialise,
 )
 from search.engine.errors import GraphInfraError
-from tests.materialise.conftest import FakeGraphReader
+from tests.data_tools.materialise.conftest import FakeGraphReader
 
 
 class TestLiveGraphClientFromSearchSettings:
@@ -535,7 +535,7 @@ def test_unwaited_sdmx_gets_cannot_take_the_reserve(total: int, chunk: int) -> N
     """GETs no caller waits on stop a reserve short of the ordinary slots, so the reserve stays
     free, and a GET a caller waits on still gets a slot."""
     from dfo_data_tools.datacommons.sdmx.slots import GetClaim, claiming
-    from materialise.place_scope import AWAITED_RESERVE
+    from dfo_data_tools.materialise.reads.place_scope import AWAITED_RESERVE
     from search.engine.clients.sdmx import total_slots
 
     slots = total_slots(total, chunk)

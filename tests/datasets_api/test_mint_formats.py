@@ -16,8 +16,8 @@ import pyarrow.parquet as pq
 import datasets_api.render as render_module
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
-from materialise.formats import EXCEL_MAX_CELL_CHARS, write_parquet
-from materialise.graph import Facet
+from dfo_data_tools.materialise.output.formats import EXCEL_MAX_CELL_CHARS, write_parquet
+from dfo_data_tools.materialise.reads.graph import Facet
 from spec_registry import LiveSpecRegistry
 from spec_registry.reader import LiveSpecReader
 from tests.engine._fake_coverage import FakeCoverageService, build_coverage_index

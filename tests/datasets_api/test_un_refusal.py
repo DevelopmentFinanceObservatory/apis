@@ -16,24 +16,24 @@ from datasets_api.doors.mint_errors import classify_mint_exception
 from datasets_api.serve import DescribedVersion
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.indexes.origin_catalogue.serving.graph import OriginGraphClient
-from materialise.errors import DefaultFacetUndefinedError
-from materialise.facets import (
+from dfo_data_tools.materialise.facets.facets import (
     CollectionFacetProbe,
     probe_collection_facets,
 )
-from materialise.pipeline import (
+from dfo_data_tools.materialise.reads.place_scope import DefaultPlaceScope
+from dfo_data_tools.materialise.run.pipeline import (
     MaterialisationRequest,
     materialise_preview,
 )
-from materialise.place_scope import DefaultPlaceScope
-from materialise.window import RequestedWindow
-from tests.materialise._scope_availability import ScopeAvailability, ScopeTransport
-from tests.materialise.test_observation_rows import (
+from dfo_data_tools.materialise.vocabulary.errors import DefaultFacetUndefinedError
+from dfo_data_tools.materialise.vocabulary.window import RequestedWindow
+from tests.data_tools.materialise._scope_availability import ScopeAvailability, ScopeTransport
+from tests.data_tools.materialise.frames.test_observation_rows import (
     _sdmx_never_called,
     deployments,  # noqa: F401  (fixture)
     graph,  # noqa: F401  (fixture)
 )
-from tests.materialise.un_deployment import OURS_API, UN_VARIABLE, UnDeployments
+from tests.data_tools.materialise.un_deployment import OURS_API, UN_VARIABLE, UnDeployments
 
 from ._prewrite import prewrite
 

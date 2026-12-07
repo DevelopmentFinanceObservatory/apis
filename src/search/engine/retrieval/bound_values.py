@@ -192,7 +192,7 @@ if TYPE_CHECKING:
     from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
     from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
     from dfo_data_tools.indexes.statvar_members.enumerate import MemberGroup
-    from materialise.graph import GraphReader
+    from dfo_data_tools.materialise.reads.graph import GraphReader
     from search.engine.bind import SlotBindingDraft
     from search.engine.clients.graph import EngineGraphClient
     from search.engine.qualifier_match import QualifierMatch, QualifierTie
@@ -2843,7 +2843,7 @@ def identity_member_facts(shape: ShapeDraft) -> tuple[dict[str, MemberFacts], bo
 
 def _exact_member_facts(shape: ShapeDraft, query: FamilyQuery) -> dict[str, MemberFacts]:
     """An exact member set as it stands, each member that is a row of the family the index
-    elects for `query` including the elected dataset (`materialise.facets.ElectedDataset`, as
+    elects for `query` including the elected dataset (`dfo_data_tools.materialise.facets.facets.ElectedDataset`, as
     `IndexMemberFacts.read_dataset` builds it). A query the index does not decide, or whose
     election refuses, leaves every member without one."""
     exact: dict[str, MemberFacts] = {

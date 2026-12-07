@@ -24,10 +24,10 @@ import pytest
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.datacommons.sdmx.results import observation_schema
 from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
-from materialise.facets import FacetSelection
-from materialise.graph import Facet
-from materialise.rate_tables import RateTableCache
-from materialise.recipe_bodies import RECIPE_BODIES
+from dfo_data_tools.materialise.facets.facets import FacetSelection
+from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
+from dfo_data_tools.materialise.rates.recipe_bodies import RECIPE_BODIES
+from dfo_data_tools.materialise.reads.graph import Facet
 from search.engine.region.codes import OBSERVATIONS_PROBE_FAILED
 from search.engine.region.observations.bulk_pair_reads import BulkPairSdmx, PlannedRead
 from search.engine.region.observations.fetch import _build_observations
@@ -42,6 +42,13 @@ from search.engine.retrieval.read_plan import (
 from search.models import IdentityUnitRequest, SpecObservations, TimeWindow, Warning
 from search.models.identity import IdentityCurrencyRole
 from tests._json_fields import json_fields
+from tests.data_tools.materialise._rate_table_support import (
+    CONVERTIBLE_STAT_VAR_ARCS,
+    RateTableServer,
+    conversion_arcs,
+    recipe_table_bodies,
+)
+from tests.data_tools.materialise.conftest import FakeGraphReader
 from tests.engine._fake_coverage import FakeCoverageService, build_coverage_index
 from tests.engine._harness import (
     _SDMX_CSV_CONTENT_TYPE,
@@ -51,13 +58,6 @@ from tests.engine._harness import (
     _csv_row,
 )
 from tests.fixtures import FakeGraph
-from tests.materialise._rate_table_support import (
-    CONVERTIBLE_STAT_VAR_ARCS,
-    RateTableServer,
-    conversion_arcs,
-    recipe_table_bodies,
-)
-from tests.materialise.conftest import FakeGraphReader
 
 _KEN, _UGA = "country/KEN", "country/UGA"
 _CREDITORS = ("country/FRA", "country/NOR")

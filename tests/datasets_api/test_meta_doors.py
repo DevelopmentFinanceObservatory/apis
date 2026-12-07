@@ -57,11 +57,15 @@ from dfo_data_tools.indexes.binding.release import bound_release, current_releas
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.series_coverage.index import Estimate
 from dfo_data_tools.indexes.statvar_members.digest import MemberFamily
+from dfo_data_tools.materialise.vocabulary.trace import (
+    UNKNOWN_FAMILY,
+    StatedFamily,
+    parse_recorded_family,
+)
 from dfo_data_tools.platform.runtime.build import build_commit
 from dfo_data_tools.platform.runtime.config import CallerSettings, PublicSiteSettings
 from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
 from dfo_data_tools.platform.wire.problem import Alternative, Cause, ProblemIssue, ProblemSpec
-from materialise.trace import UNKNOWN_FAMILY, StatedFamily, parse_recorded_family
 from spec_registry import IdentityQuarantined, LiveSpecRegistry
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
     FakeCatalogue,

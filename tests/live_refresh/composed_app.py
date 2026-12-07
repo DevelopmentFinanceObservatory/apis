@@ -114,11 +114,11 @@ from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
 from dfo_data_tools.indexes.series_coverage.schema import CoverageManifest, FacetMetadata, RoleNames
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
+from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
+from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
+from dfo_data_tools.materialise.reads.graph import Facet
 from dfo_data_tools.platform.web.app import create_app
 from graph_release.service import get_release_service, reset_release_service
-from materialise.enrichment import EnrichmentLookup
-from materialise.graph import Facet
-from materialise.rate_tables import RateTableCache
 from presentation_api.app import presentation_surface
 from presentation_api.config import PRESENTATION_COMPONENTS_TIMEOUT_SECONDS
 from presentation_api.newest_frames import DatasetsNewestFrames

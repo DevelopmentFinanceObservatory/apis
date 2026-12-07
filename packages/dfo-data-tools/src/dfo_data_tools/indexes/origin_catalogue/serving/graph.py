@@ -41,7 +41,7 @@ admits. The others read as with no data there.
 Every facet it returns has passed admission: a facet whose provenance the
 request's catalogue does not admit is dropped (`admit_facets`), and DFO's and
 base facets for one variable and place are kept alike, so the election
-(`materialise.facets.dfo_precedence`) chooses between them. A catalogue under
+(`dfo_data_tools.materialise.facets.facets.dfo_precedence`) chooses between them. A catalogue under
 a source scope (`Catalogue.scope`) drops every provenance outside it first, so
 the election runs among the provenances the request allows. A catalogue with
 an indicator code's unit pin (`Catalogue.unit_hold`) then keeps only the facets the
@@ -620,7 +620,7 @@ class OriginGraphClient:
     every method `search`'s `LiveGraphClient` delegates.
 
     `un_availability` reads the UN deployment's SDMX `/availability`, which places a UN
-    variable for a request that names no place (`materialise.place_scope`). A client built
+    variable for a request that names no place (`dfo_data_tools.materialise.reads.place_scope`). A client built
     without it serves no such request for a UN variable.
 
     Reads raise `CatalogueNotBound` when no catalogue is bound to the

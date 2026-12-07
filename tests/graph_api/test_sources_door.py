@@ -14,15 +14,14 @@ import pytest
 from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import DatasetRef
 from dfo_data_tools.indexes.origin_catalogue.tables.origins import BASE, DFO, UN_SYSTEM
 from dfo_data_tools.indexes.series_coverage.index import ProvenanceShape
-from dfo_data_tools.platform.generation.fake import FakeGeneration
-from graph_api import app as app_module
-from graph_api import deps as deps_module
-from graph_api.config import DCP_QUEUE_WAIT_WARN_SECONDS
-from graph_api.doors import sources as sources_door
-from graph_api.version import GRAPH_CAPABILITY_VERSION
-from materialise import provenance_doc
-from materialise.graph import GraphDeadlineExceededError, GraphReadError, SubjectPage, parse_arcs
-from materialise.provenance_doc import (
+from dfo_data_tools.materialise.reads import provenance_doc
+from dfo_data_tools.materialise.reads.graph import (
+    GraphDeadlineExceededError,
+    GraphReadError,
+    SubjectPage,
+    parse_arcs,
+)
+from dfo_data_tools.materialise.reads.provenance_doc import (
     _DATASET_PROPERTIES,
     _NODE_PROPERTIES,
     _ROLLUP_PROPERTIES,
@@ -32,11 +31,17 @@ from materialise.provenance_doc import (
     SourceDocumentNotFound,
     TooManyChildProvenances,
 )
+from dfo_data_tools.platform.generation.fake import FakeGeneration
+from graph_api import app as app_module
+from graph_api import deps as deps_module
+from graph_api.config import DCP_QUEUE_WAIT_WARN_SECONDS
+from graph_api.doors import sources as sources_door
+from graph_api.version import GRAPH_CAPABILITY_VERSION
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
     provenance_row,
     restrictive_catalogue,
 )
-from tests.materialise._ledger import LEDGER, NORTH, SOUTH
+from tests.data_tools.materialise._ledger import LEDGER, NORTH, SOUTH
 
 from .conftest import FakeGraphNodeReader, make_client, send_past_a_full_pool, wait_until
 

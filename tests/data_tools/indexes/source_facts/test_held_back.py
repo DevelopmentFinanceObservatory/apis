@@ -1,6 +1,6 @@
 """A mint whose window opts in to nothing holds no row of a source's partial period and no
 projected row, so every computation over the frame reads complete, actual years
-(`dfo_data_tools.indexes.source_facts.held_back`, `materialise.columnar.held_back_mask`), and the record of an opted-in
+(`dfo_data_tools.indexes.source_facts.held_back`, `dfo_data_tools.materialise.frames.columnar.held_back_mask`), and the record of an opted-in
 frame names what it holds (`datasets_api.manifest.incomplete_after`).
 
 Two fakes stand for the sources. A CRS-like source, marked partial for 2025 as the dev graph's
@@ -28,17 +28,17 @@ from dfo_analysis_engine.op_spec import RootPopulation
 from dfo_data_tools.indexes.binding import catalogue as catalogue_context
 from dfo_data_tools.indexes.binding.catalogue import CatalogueNotBound, bound_catalogue
 from dfo_data_tools.indexes.source_facts import held_back as held_back_module
-from materialise.facets import FacetBinding, NationalCurrency
-from materialise.graph import Facet
-from materialise.pipeline import MaterialisationResult
-from materialise.window import RequestedWindow, election_window
+from dfo_data_tools.materialise.facets.facets import FacetBinding, NationalCurrency
+from dfo_data_tools.materialise.reads.graph import Facet
+from dfo_data_tools.materialise.run.pipeline import MaterialisationResult
+from dfo_data_tools.materialise.vocabulary.window import RequestedWindow, election_window
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
     dev_provenance_nodes,
     documenting,
 )
-from tests.materialise import _weo_recorded
-from tests.materialise._weo_recorded import Values, mint, mint_group, preview, rows
-from tests.materialise.conftest import only_chunk
+from tests.data_tools.materialise import _weo_recorded
+from tests.data_tools.materialise._weo_recorded import Values, mint, mint_group, preview, rows
+from tests.data_tools.materialise.conftest import only_chunk
 
 _CRS = "provenance/OECDCreditorReportingSystem"
 _IDS = "provenance/WorldBankInternationalDebtStatistics"

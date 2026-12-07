@@ -19,8 +19,8 @@ from dfo_data_tools.indexes.entity_resolution.resolver import EntityResolver
 from dfo_data_tools.indexes.entity_resolution.types import NotFound
 from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import ProvenanceRow, SourceRef
 from dfo_data_tools.indexes.origin_catalogue.tables.origins import DFO
-from materialise.errors import UpstreamVersionChangedError
-from materialise.rate_tables import RateTableInvalidError
+from dfo_data_tools.materialise.rates.rate_tables import RateTableInvalidError
+from dfo_data_tools.materialise.vocabulary.errors import UpstreamVersionChangedError
 from search.engine.config import (
     SEARCH_MAX_CODE_PARTS,
     SEARCH_MAX_PART_ENTITIES,

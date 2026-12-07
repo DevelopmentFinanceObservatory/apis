@@ -21,8 +21,8 @@ from fastapi.routing import APIRoute
 from datasets_api import publish_body
 from datasets_api.doors.publish import _BodyReader, publish_charge
 from datasets_api.publish_models import MAX_ROWS, PublishFrameRequest
+from dfo_data_tools.materialise.vocabulary.errors import OverCeilingError
 from dfo_data_tools.platform.wire.validation import validation_problem
-from materialise.errors import OverCeilingError
 
 _CEILING = 40
 

@@ -50,7 +50,7 @@ eval = [
 api = ["fastapi>=0.165.0,<0.166", "starlette", "uvicorn[standard]"]
 # dc_sdmx's and materialise's own dependency (httpx, pyarrow), with none of
 # engine's other dependencies -- sdmx-live.yml syncs with this extra and
-# `coverage` (no `api`/`engine`) so that dc_sdmx's and materialise.graph's own
+# `coverage` (no `api`/`engine`) so that dc_sdmx's and dfo_data_tools.materialise.reads.graph's own
 # imports work without pulling in FastAPI or the Search engine, which
 # tests/data_tools/datacommons/sdmx/test_independence.py asserts stays true.
 sdmx = ["dfo-data-tools[sdmx]"]
@@ -93,7 +93,7 @@ datasets = [
     # datasets_api mounts a FastAPI door and imports dfo_data_tools.platform.web.app
     # unconditionally at module top level.
     "search[api]",
-    # materialise.formats's spreadsheet/Parquet writers, and the coverage
+    # dfo_data_tools.materialise.output.formats's spreadsheet/Parquet writers, and the coverage
     # artifact datasets_surface() loads at construction, used by
     # datasets_api. `sdmx` is materialise's and dc_sdmx's own dependency
     # (httpx, pyarrow): datasets_api imports both directly. `graph-release`
@@ -156,7 +156,7 @@ typecheck = [
 ]
 test = [
     "pytest>=9.2.0",
-    # tests/materialise/test_bundle.py round-trips a Frictionless Data Package.
+    # tests/data_tools/materialise/download/test_bundle.py round-trips a Frictionless Data Package.
     "frictionless>=5.21.0",
     "pytest-xdist>=3.8.0",
     "pytest-split>=0.10.0",
@@ -406,7 +406,7 @@ dfo-analysis-engine = { workspace = true }
 # forms. Its frame-grammar
 # hashes canonical frame bytes a column at a time, with bytes and digests identical to
 # the per-row path, and exports the canonical slice bound, 16,384 rows
-# (`CANONICAL_SLICE_ROWS`), which `materialise.formats.write_frame1` slices by.
+# (`CANONICAL_SLICE_ROWS`), which `dfo_data_tools.materialise.output.formats.write_frame1` slices by.
 # Its frame grammar is 1.3.0, whose optional `reporting_organisation` column names
 # the member provenance that reported a row of a declared dataset, outside the
 # grain. Its registry holds the `reporters_summed` warning on the Datasets mint,
@@ -469,7 +469,7 @@ python = ".venv"
 # is French for "years" in the relative-date phrases time_bind reads.
 # "exclues" is French query text in tests/engine/test_source_scan.py.
 # geo_names.json is the resolver's export of place names, in several languages.
-skip = "tests/render/heading_words_specs.json,packages/dfo-data-tools/src/dfo_data_tools/indexes/entity_resolution/data/geo_names.json,packages/dfo-data-tools/src/dfo_data_tools/indexes/entity_resolution/data/place_types.json"
+skip = "tests/render/heading_words_specs.json,*/fixtures/*.json,*/data/*.json"
 ignore-words-list = "caf,nam,som,tha,fro,zar,nd,retuned,unparseable,uncomplete,re-use,pre-empt,pre-empting,fo,convertor,convertors,disjointness,meaned,dependant,chanel,ans,exclues"
 
 [tool.ruff]

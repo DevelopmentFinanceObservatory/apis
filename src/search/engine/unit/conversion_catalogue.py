@@ -3,7 +3,7 @@ a unit request shows (`unit.conversion`) read, loaded once.
 
 `ResolvedSpec.unit_conversion` needs four facts that live in the graph and the conversion
 tables: which recipe each provenance converts under (`conversionRecipe`, on the provenance
-or the first of its Datasets declaring one, as `materialise.recipes.elect_recipe` elects
+or the first of its Datasets declaring one, as `dfo_data_tools.materialise.rates.recipes.elect_recipe` elects
 it), the years each currency's exchange rate, each entity's deflator, and the deflator's actual values cover in each
 recipe's tables, the base year the tables declare, and each place's one national currency
 (`nationalCurrencyOf`). Reading them per answer would add network reads to every answer,
@@ -39,27 +39,27 @@ from dfo_data_tools.datacommons.graph.client import label_or_self_name
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.indexes.source_facts.member_folds import dataset_recipe_id
 from dfo_data_tools.indexes.unit_words.currency_codes import ISO_4217_CODES
-from dfo_data_tools.platform.runtime.executor import submit_with_context
-from materialise.convert import converted_facets, deflator_key
-from materialise.errors import UpstreamResponseError
-from materialise.facets import unit_currency_code
-from materialise.graph import GraphReader
-from materialise.national_currency import read_national_currencies
-from materialise.rate_tables import (
+from dfo_data_tools.materialise.conversion.convert import converted_facets, deflator_key
+from dfo_data_tools.materialise.facets.facets import unit_currency_code
+from dfo_data_tools.materialise.facets.national_currency import read_national_currencies
+from dfo_data_tools.materialise.rates.rate_tables import (
     RateTable,
     RateTableCache,
     RateTableInvalidError,
     RateTableKind,
     load_table,
 )
-from materialise.recipe_bodies import RECIPE_BODIES, ConversionRecipe
-from materialise.recipes import (
+from dfo_data_tools.materialise.rates.recipe_bodies import RECIPE_BODIES, ConversionRecipe
+from dfo_data_tools.materialise.rates.recipes import (
     DATASET_RECIPE_PROPERTIES,
     NodeArcs,
     RecipeNotDeclaredError,
     elect_recipe,
     recipe_datasets,
 )
+from dfo_data_tools.materialise.reads.graph import GraphReader
+from dfo_data_tools.materialise.vocabulary.errors import UpstreamResponseError
+from dfo_data_tools.platform.runtime.executor import submit_with_context
 from search.engine.clients.graph import EngineGraphClient
 from search.engine.unit.base_year import declared_base_year
 
@@ -85,7 +85,7 @@ class RecipeTables:
     table has a value the recipe converts with for each entity it has any row for (none
     for an entity whose every row is under a facet the recipe refuses), and the first and
     last years that table has an actual value for. A rate or deflator the recipe converts
-    with is under one of `materialise.convert.converted_facets`."""
+    with is under one of `dfo_data_tools.materialise.conversion.convert.converted_facets`."""
 
     rate_years: Mapping[str, frozenset[int]]
     deflator_years: Mapping[str, frozenset[int]]
@@ -104,7 +104,7 @@ class RecipeTables:
 
     def deflator_years_of(self, entity: str, *, fallback: str | None) -> frozenset[int]:
         """The years a conversion deflates `entity`'s rows in: those of the key a conversion
-        reads for it (`materialise.convert.deflator_key`), the entity's key, or the `fallback` key when the table lacks the entity."""
+        reads for it (`dfo_data_tools.materialise.conversion.convert.deflator_key`), the entity's key, or the `fallback` key when the table lacks the entity."""
         key = deflator_key(entity, fallback_entity=fallback, held=self.deflator_years)
         return self.deflator_years.get(key, frozenset())
 
@@ -134,7 +134,7 @@ class ConversionCatalogue:
 
     def recipe(self, provenance: str) -> ConversionRecipe | None:
         """The recipe `provenance` converts under, as a mint resolves it
-        (`materialise.recipes.resolve_recipe`). For a declared dataset's id or a member's, that
+        (`dfo_data_tools.materialise.rates.recipes.resolve_recipe`). For a declared dataset's id or a member's, that
         is the dataset node's recipe, else the one every member names
         (`dfo_data_tools.indexes.source_facts.member_folds.dataset_recipe_id`). None when it names none."""
         recipe_id = dataset_recipe_id(provenance, recipe_of=self.recipes.get)

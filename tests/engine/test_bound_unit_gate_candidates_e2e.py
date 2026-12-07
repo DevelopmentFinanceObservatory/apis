@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import pytest
 
-from materialise.errors import UpstreamVersionChangedError
+from dfo_data_tools.materialise.vocabulary.errors import UpstreamVersionChangedError
 from search.engine.region import candidate_unit_election as candidate_unit_election_module
 from search.engine.region.observations import dispatch as dispatch_module
 from search.engine.region.observations import fetch as fetch_module

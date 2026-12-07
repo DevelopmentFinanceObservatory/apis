@@ -1379,8 +1379,8 @@ def test_a_code_two_sources_hold_needs_one_named(allowed, outcome):
 
 def _ledger_code_index(rows: list[SourceCodeRow]) -> CodeIndex:
     """`_index` of `rows` declaring the Ledger dataset of its two member provenances
-    (`tests.materialise._ledger`)."""
-    from tests.materialise._ledger import LEDGER, NORTH, SOUTH, ledger_index
+    (`tests.data_tools.materialise._ledger`)."""
+    from tests.data_tools.materialise._ledger import LEDGER, NORTH, SOUTH, ledger_index
 
     return CodeIndex(
         stamp=_STAMP,
@@ -1397,7 +1397,7 @@ def test_a_code_both_members_of_a_dataset_hold_is_one_holder_under_the_dataset(m
     """Both Ledger members file `LEDGER.CD`, so the code compiles under the dataset's id
     with both members' StatVars, the wire names the dataset as its holder, and a Spec
     reading the dataset stands for it. A StatVar one member gives another code shares it."""
-    from tests.materialise._ledger import LEDGER, NORTH, PLAIN, SOUTH
+    from tests.data_tools.materialise._ledger import LEDGER, NORTH, PLAIN, SOUTH
 
     index = _ledger_code_index(
         [
@@ -2773,9 +2773,9 @@ def test_a_national_currency_pin_reads_the_facets_a_mint_of_its_binding_serves(p
     national-currency binding narrows its probe (`narrow_to_currencies`): at Kenya, the
     United States and World the two keep the same facets, which are none at World."""
     from dfo_data_tools.indexes.binding.catalogue import bound_catalogue, unit_held_reads
-    from materialise.facets import NationalCurrency as MintNationalCurrency
-    from materialise.facets import subject_probe
-    from materialise.national_currency import narrow_to_currencies
+    from dfo_data_tools.materialise.facets.facets import NationalCurrency as MintNationalCurrency
+    from dfo_data_tools.materialise.facets.facets import subject_probe
+    from dfo_data_tools.materialise.facets.national_currency import narrow_to_currencies
     from search.engine.source_code import SeriesCodeMembers
     from search.engine.unit.conversion_catalogue import (
         ConversionCatalogue,

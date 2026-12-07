@@ -104,11 +104,7 @@ from dfo_data_tools.indexes.binding.release import current_release
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import StatVarRow
 from dfo_data_tools.indexes.code_index.views.flow_family import flow_family
-from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
-from dfo_data_tools.platform.vocabulary.columns import PROVENANCE_COLUMN
-from dfo_data_tools.platform.vocabulary.roles import FlowFamily, axis_for_role, declared_role_for
-from materialise.continued_series import continued_series_of_entries
-from materialise.statistics import (
+from dfo_data_tools.materialise.frames.statistics import (
     RoleFigure,
     SeriesCounts,
     SeriesFigures,
@@ -117,6 +113,10 @@ from materialise.statistics import (
     fold_series_figures,
     summarise_series,
 )
+from dfo_data_tools.materialise.vocabulary.continued_series import continued_series_of_entries
+from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
+from dfo_data_tools.platform.vocabulary.columns import PROVENANCE_COLUMN
+from dfo_data_tools.platform.vocabulary.roles import FlowFamily, axis_for_role, declared_role_for
 
 logger = logging.getLogger(__name__)
 
@@ -177,7 +177,7 @@ _CONTINUE_SERIES_POLICY = "continue_with_source_estimates"
 _RETRIEVE_OP = "retrieve"
 _COMBINED = "reporters_combined"
 
-# `materialise.facets` names this reason when a deployment's default policy picks one of
+# `dfo_data_tools.materialise.facets.facets` names this reason when a deployment's default policy picks one of
 # several candidates that disagree. An unopposed fallback is no choice.
 _CHOSEN_OVER_DISAGREEMENT = "most_observations_over_disagreement"
 # Conversion gaps a trace minted before conversions counted what they left out names only in
@@ -571,7 +571,7 @@ class PublishedFrameFacts:
     one entry per distinct `(provenance, stat_var)` cell, as the version's `incomplete_after`
     record lists them (`lineage_incomplete.derived_incomplete_after`), and `summary` one entry
     per distinct provenance, unit and method sequence, as its record's `by_source_unit` list
-    does (`materialise.statistics.SeriesSummary`)."""
+    does (`dfo_data_tools.materialise.frames.statistics.SeriesSummary`)."""
 
     frame_sha256: str
     rows: int
@@ -1595,7 +1595,7 @@ def frame_figures(frame: Frame, *, lineage: FrameLineage) -> SeriesFigures:
 
 
 def frame_summary(frame: Frame) -> SeriesSummary:
-    """The summary by observation group for an `ops_` version's frame (`materialise.statistics.SeriesSummary`),
+    """The summary by observation group for an `ops_` version's frame (`dfo_data_tools.materialise.frames.statistics.SeriesSummary`),
     computed over the slices `frame_figures` folds, so `frame_summary(frame).counted(continuing)`
     gives the numbers `frame_figures` gives under the lineage storing those continuations."""
     return summarise_series(

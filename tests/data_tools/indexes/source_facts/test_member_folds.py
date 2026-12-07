@@ -3,7 +3,7 @@ one of its members, as the dataset's members fold it (`dfo_data_tools.indexes.so
 
 `dataset/Ledger` holds its series under `provenance/LedgerNorth` and `provenance/LedgerSouth`,
 `dataset/Solo` under one member, and `provenance/Plain` is its own sole member
-(`tests.materialise._ledger`). Every reader past the read boundary holds the dataset's id, so
+(`tests.data_tools.materialise._ledger`). Every reader past the read boundary holds the dataset's id, so
 each fact is the members' fold, whichever of the two ids a reader holds.
 """
 
@@ -28,26 +28,26 @@ from dfo_data_tools.indexes.source_facts.member_folds import (
     row_licence,
     status_of,
 )
-from materialise.columnar import dataset_cells, held_back_mask
-from materialise.continued_series import ContinuedSeries
-from materialise.facets import (
+from dfo_data_tools.materialise.facets.facets import (
     FacetBinding,
     _probe_provenance_refresh,
     declared_default_policies,
     read_as_datasets,
     select_facet,
 )
-from materialise.graph import Facet, FacetDefaultPolicy
-from materialise.held_runs import read_runs
-from materialise.recipes import RecipeNotDeclaredError, resolve_recipe
-from materialise.reported_share import fold_observations, reported_share
+from dfo_data_tools.materialise.facets.held_runs import read_runs
+from dfo_data_tools.materialise.frames.columnar import dataset_cells, held_back_mask
+from dfo_data_tools.materialise.frames.reported_share import fold_observations, reported_share
+from dfo_data_tools.materialise.rates.recipes import RecipeNotDeclaredError, resolve_recipe
+from dfo_data_tools.materialise.reads.graph import Facet, FacetDefaultPolicy
+from dfo_data_tools.materialise.vocabulary.continued_series import ContinuedSeries
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
     FakeCatalogue,
     dev_provenance_nodes,
     documenting,
     provenance_row,
 )
-from tests.materialise._ledger import (
+from tests.data_tools.materialise._ledger import (
     LEDGER,
     NORTH,
     PLAIN,
@@ -56,7 +56,7 @@ from tests.materialise._ledger import (
     SOUTH,
     bound_ledger_index,
 )
-from tests.materialise.conftest import FakeGraphReader
+from tests.data_tools.materialise.conftest import FakeGraphReader
 
 _STAT_VAR = "dcid:Amount_Ledger"
 _ESTIMATED = "Estimated"

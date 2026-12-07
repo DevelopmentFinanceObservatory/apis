@@ -32,12 +32,12 @@ from fastapi import FastAPI
 from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from dfo_data_tools.platform.runtime.config import parse_cors_origins
 from dfo_data_tools.platform.runtime.flags import lenient_bool
 from dfo_data_tools.platform.telemetry.cloud_logging import log_event
 from dfo_data_tools.platform.web.app import Surface
 from dfo_data_tools.platform.web.app import create_app as platform_create_app
-from materialise.rate_tables import RateTableCache
 from search.engine.app import search_surface
 
 if TYPE_CHECKING:

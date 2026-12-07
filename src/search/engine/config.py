@@ -31,9 +31,11 @@ from dfo_data_tools.indexes.origin_catalogue.tables.topic_walk import (
 )
 from dfo_data_tools.indexes.statvar_members.enumerate import DEFAULT_SUBJECT_CEILING
 from dfo_data_tools.indexes.unit_words.currency_codes import ISO_4217_CODES
+from dfo_data_tools.materialise.rates.recipe_bodies import (
+    RECIPE_CLASSES as _MATERIALISE_RECIPE_CLASSES,
+)
 from dfo_data_tools.platform.runtime.flags import lenient_bool
 from dfo_data_tools.platform.wire.schema_annotations import strip_schema_annotations
-from materialise.recipe_bodies import RECIPE_CLASSES as _MATERIALISE_RECIPE_CLASSES
 from search.engine.extraction_store import is_extraction_store_mode
 from search.observations import observation_settings
 from search.scope_window import scope_window_settings
@@ -103,7 +105,7 @@ SEARCH_UNIT_REF_SOURCE: str = "graph:currency_units"
 SEARCH_UNIT_REF_PRICES_VOCABULARY: tuple[str, ...] = ("current",)
 
 # The conversion recipe members this deployment applies, the sorted keys of
-# materialise.recipe_bodies.RECIPE_BODIES. Published as capabilities' recipe_classes.
+# dfo_data_tools.materialise.rates.recipe_bodies.RECIPE_BODIES. Published as capabilities' recipe_classes.
 SEARCH_RECIPE_CLASSES: tuple[str, ...] = _MATERIALISE_RECIPE_CLASSES
 
 # Cap on NoData.unit_alternatives. The binder's largest candidate set is three, either

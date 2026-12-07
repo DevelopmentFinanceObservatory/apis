@@ -55,10 +55,13 @@ import pytest
 from datasets_api.adapter import to_materialisation_request
 from datasets_api.shape import StatVarShape
 from dfo_data_tools.indexes.code_index.model.shared import get_index
-from materialise.errors import DefaultFacetUndefinedError, MaterialisationError
-from materialise.pipeline import MaterialisationRequest, materialise_preview
-from materialise.rate_tables import RateTableCache
-from materialise.window import RequestedWindow
+from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
+from dfo_data_tools.materialise.run.pipeline import MaterialisationRequest, materialise_preview
+from dfo_data_tools.materialise.vocabulary.errors import (
+    DefaultFacetUndefinedError,
+    MaterialisationError,
+)
+from dfo_data_tools.materialise.vocabulary.window import RequestedWindow
 from search.engine.departures import spec_departure_facts
 from search.engine.region.result import RegionResult
 from search.models import IdentityBindingValue, Spec
@@ -860,10 +863,10 @@ _READS: dict[tuple, tuple[str | None, str | None, int, Years | None] | str] = {}
 def _mint_request(world: World, stat_var: str, identity: dict) -> MaterialisationRequest:
     """The request a mint of an identity with no facet binding makes: its entities under
     the variable's declared roles, and its window, an open end stopping at the clock
-    (`materialise.window.election_window`)."""
+    (`dfo_data_tools.materialise.vocabulary.window.election_window`)."""
     # Imported here: the recorder runs this module on a copy of c669cc874, whose
-    # `materialise.window` holds no `election_window`, and measures no datasets read there.
-    from materialise.window import election_window
+    # `dfo_data_tools.materialise.vocabulary.window` holds no `election_window`, and measures no datasets read there.
+    from dfo_data_tools.materialise.vocabulary.window import election_window
 
     window = identity["requested_window"]
     return MaterialisationRequest(
@@ -893,7 +896,7 @@ def _datasets_read(
 
     The read builds its request from the identity alone
     (`datasets_api.adapter.to_materialisation_request`) and previews it as a mint elects
-    (`materialise.pipeline.materialise_preview`). For an identity with no facet binding the request
+    (`dfo_data_tools.materialise.run.pipeline.materialise_preview`). For an identity with no facet binding the request
     equals the one a mint makes (`_mint_request`)."""
     identity = spec.definition.identity.model_dump(mode="json", exclude_none=True)
     stat_var = spec.resolved.members[0].ref.ref

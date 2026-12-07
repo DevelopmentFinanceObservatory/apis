@@ -18,10 +18,10 @@ from pydantic import TypeAdapter
 
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
 from dfo_data_tools.indexes.binding.read_identity import reader_identity
+from dfo_data_tools.materialise.reads.graph import Facet as MaterialiseFacet
+from dfo_data_tools.materialise.reads.graph import SubjectPage
 from dfo_data_tools.platform.generation.fake import FakeGeneration
 from dfo_data_tools.platform.runtime.build import build_commit
-from materialise.graph import Facet as MaterialiseFacet
-from materialise.graph import SubjectPage
 from search.engine.envelope import now_ms
 from search.engine.errors import EngineInfraError
 from search.engine.events import Event, PlaceOptionsEvent, serialize_sse
@@ -45,10 +45,10 @@ from search.models import (
     SlotOption,
     SlotValue,
 )
+from tests.data_tools.materialise.conftest import FakeGraphReader
 from tests.engine._fake_coverage import empty_coverage_snapshot
 from tests.engine._fake_sdmx import FakeSdmxClient
 from tests.fixtures import FakeGraph
-from tests.materialise.conftest import FakeGraphReader
 
 # ---------------------------------------------------------------------------
 # Population: single-member, subject-only (constraintProperties=()), so it

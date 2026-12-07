@@ -20,7 +20,7 @@ from dfo_data_tools.indexes.code_index.views.members import (
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
 from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
 from dfo_data_tools.indexes.statvar_members.digest import member_digest
-from materialise.errors import FacetNotAvailableError
+from dfo_data_tools.materialise.vocabulary.errors import FacetNotAvailableError
 from search.engine.errors import EngineInputError
 from search.engine.region import promote_ground, resolve_spec_resubmit
 from search.engine.region.result import RegionResult

@@ -44,7 +44,7 @@ from dataset_store.snapshot import ManifestFacts, SnapshotReader, StoredVersion
 from datasets_api.manifest import JudgedIncompleteAfter, provenance_refs_of
 from description.facts import InputVersion
 from dfo_data_tools.indexes.source_facts.partial_period import start_of
-from materialise.generation import bare_stat_var_ref
+from dfo_data_tools.materialise.run.generation import bare_stat_var_ref
 
 __all__ = ["derived_incomplete_after"]
 

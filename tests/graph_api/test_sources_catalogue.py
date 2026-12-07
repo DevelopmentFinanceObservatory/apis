@@ -15,11 +15,11 @@ from dfo_data_tools.indexes.origin_catalogue.build.job import (
 from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import CardFacts, DatasetRef
 from dfo_data_tools.indexes.origin_catalogue.tables.origins import BASE, DFO, UN_SYSTEM
 from dfo_data_tools.indexes.origin_catalogue.tables.registry import load_registry, parse_registry
+from dfo_data_tools.materialise.reads.graph import SubjectPage
+from dfo_data_tools.materialise.reads.provenance_doc import read_provenance_doc
 from graph_api.doors import sources as sources_door
 from graph_api.doors.sources import _to_wire, build_source_catalogue
 from graph_api.source_models import DatasetEntry, SourceCatalogue, SourceDocumentation
-from materialise.graph import SubjectPage
-from materialise.provenance_doc import read_provenance_doc
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
     provenance_row,
     restrictive_catalogue,

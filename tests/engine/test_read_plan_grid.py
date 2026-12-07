@@ -50,6 +50,7 @@ from search.models import (
     TimeWindow,
 )
 from tests._covering_array import Grid, uncovered
+from tests.data_tools.materialise.conftest import FakeGraphReader
 from tests.engine import _grid_cells
 from tests.engine import test_role_bearing_pipeline_e2e as role_bearing
 from tests.engine._fake_coverage import (
@@ -66,7 +67,6 @@ from tests.engine._harness import (
     _csv_row,
 )
 from tests.fixtures import FakeGraph
-from tests.materialise.conftest import FakeGraphReader
 
 _KEN, _NOR = "country/KEN", "country/NOR"
 _NAMES = {"Kenya": _KEN, "Norway": _NOR}
@@ -82,7 +82,7 @@ _FACETS: dict[str, tuple[str, str | None, str]] = {
     "fF": ("dc/base/SourceA", None, "USD"),
 }
 # `fF` shares `fA`'s identity but carries an observation period, which is no facet axis: a
-# series holding both serves one row per date (`materialise.facet_collapse`).
+# series holding both serves one row per date (`dfo_data_tools.materialise.frames.facet_collapse`).
 _PERIODS: dict[str, str] = {"fF": "P1Y"}
 # "gap" is recorded to 2015 and projected from 2027, so its span overlaps every window
 # from 2016 to 2026 while it holds no point in one.
@@ -414,7 +414,7 @@ def _role_fixture(monkeypatch, holdings: _Holdings) -> _RoleFixture:
         ],
         role_names={sv: RoleNames(donor=None, recipient="debtor")},
         # Every DFO import states `P1Y`; a coverage facet stating no period is a cadence of
-        # its own (`materialise.facets.cadences_by_member`).
+        # its own (`dfo_data_tools.materialise.facets.facets.cadences_by_member`).
         facet_metadata={
             facet_id: FacetMetadata(
                 provenance_id=provenance,

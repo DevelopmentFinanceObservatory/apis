@@ -17,7 +17,7 @@ For request-form units, `elected_units` admits only each `StatVar`'s elected
 unit refs. Without that map, `unit_refs.satisfies` tests the request directly, within
 the caller's absolute monotonic `deadline`. An expired deadline raises.
 A national-currency unit admits a facet whose unit represents nominal amounts in a currency
-(`materialise.facets.nominal_currency`). The answer's per-place narrowing decides which
+(`dfo_data_tools.materialise.facets.facets.nominal_currency`). The answer's per-place narrowing decides which
 currency is each place's, and a place without a facet in its currency is a
 coverage gap there.
 """
@@ -27,9 +27,9 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import NamedTuple, get_args
 
+from dfo_data_tools.materialise.facets.facets import nominal_currency, read_as_datasets
 from dfo_data_tools.platform.wire.named import named_capped
 from dfo_data_tools.platform.wire.problem import Alternative
-from materialise.facets import nominal_currency, read_as_datasets
 from search.engine.clients.graph import EngineGraphClient, Facet
 from search.engine.clients.sdmx import RoleFacetIndex
 from search.engine.config import settings
@@ -110,7 +110,7 @@ def _unit_request_admits(
 
 def _national_currency_admits(facet: Facet) -> bool:
     """Whether `facet` can serve a national-currency unit binding: its unit represents nominal
-    amounts in a currency (`materialise.facets.nominal_currency`), the only units the
+    amounts in a currency (`dfo_data_tools.materialise.facets.facets.nominal_currency`), the only units the
     answer's per-place rule serves (`facets.currency_native_matches`), so a constant-price
     unit is excluded. A caller that knows each facet's place narrows it to that place's
     currency first (`option_coverage._observed_facets`, `options.surface._in_national_currency`),

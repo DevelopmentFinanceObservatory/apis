@@ -32,6 +32,7 @@ from search.models import (
     Spec,
     SpecObservations,
 )
+from tests.data_tools.materialise.conftest import FakeGraphReader
 from tests.engine import test_dataset_election_grid as grid
 from tests.engine import test_dataset_resubmit as resubmit
 from tests.engine._fake_coverage import CoverageRow, patch_coverage
@@ -44,7 +45,6 @@ from tests.engine._harness import (
 )
 from tests.engine.test_dataset_election_grid import index  # noqa: F401  (fixture)
 from tests.fixtures import FakeGraph
-from tests.materialise.conftest import FakeGraphReader
 
 type Mode = Literal["buffered", "streamed"]
 

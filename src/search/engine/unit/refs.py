@@ -9,7 +9,7 @@ graph code. Every graph read takes the caller's absolute monotonic `deadline`, a
 expired deadline raises instead of naming no currency. `expressible` asks whether the engine can serve a request at all, which
 conversion widens to every ISO code and role shape at either price basis. Whether
 each `StatVar` can be converted is decided later, per member, by
-`materialise.member_conversion.decide_member_conversion`.
+`dfo_data_tools.materialise.conversion.member_conversion.decide_member_conversion`.
 """
 
 from __future__ import annotations

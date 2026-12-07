@@ -141,13 +141,17 @@ from datasets_api.retention import version_retention
 from datasets_api.timings import door_call, run_with_timings
 from datasets_api.versions import ArtifactRecord
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.materialise.download.bundle_naming import bare_file_name, sources_slug
+from dfo_data_tools.materialise.output.formats import (
+    ExcelIllegalCharacterError,
+    ExcelLimitError,
+    ParquetSizeBoundError,
+)
+from dfo_data_tools.materialise.vocabulary.errors import OverCeilingError
 from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
 from dfo_data_tools.platform.web.compression import COMPRESS_LEVEL, MINIMUM_SIZE
 from dfo_data_tools.platform.web.doors import DoorContribution, path_registry_endpoints
 from dfo_data_tools.platform.web.static_response import accepts_gzip
-from materialise.bundle_naming import bare_file_name, sources_slug
-from materialise.errors import OverCeilingError
-from materialise.formats import ExcelIllegalCharacterError, ExcelLimitError, ParquetSizeBoundError
 
 logger = logging.getLogger(__name__)
 

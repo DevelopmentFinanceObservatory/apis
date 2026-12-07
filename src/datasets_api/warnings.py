@@ -22,14 +22,14 @@ naming the whole frame, with the count the stored warning has
 their reporters gets the warning from `datasets-maintenance backfill-reporters-combined`.
 
 The `materialise` package keeps its warning catalogue independent, except that
-`enrichment_unavailable` takes its title and detail from `materialise.reshape`, which raises it.
+`enrichment_unavailable` takes its title and detail from `dfo_data_tools.materialise.output.reshape`, which raises it.
 """
 
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 
-from materialise.reshape import RESHAPE_CODE_CATALOGUE
+from dfo_data_tools.materialise.output.reshape import RESHAPE_CODE_CATALOGUE
 
 REPORTERS_SUMMED = "reporters_summed"
 """The warning a group-by collapse raises when a total sums rows that two or more reporting

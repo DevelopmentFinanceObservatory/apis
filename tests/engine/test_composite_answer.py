@@ -21,7 +21,7 @@ from dfo_data_tools.indexes.binding.catalogue import current_catalogue, scoped_r
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
-from materialise.held_runs import HeldRun
+from dfo_data_tools.materialise.facets.held_runs import HeldRun
 from search.engine import response_cache_flow, same_shape
 from search.engine.concurrency import scoped_concurrency
 from search.engine.entry import dataset_resubmit

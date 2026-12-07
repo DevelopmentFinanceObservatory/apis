@@ -17,9 +17,9 @@ from dfo_data_tools.datacommons.graph.errors import GraphReadError
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.datacommons.sdmx.errors import SdmxCapExceededError
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
-from materialise.facets import FacetSelection, UnitRequest
-from materialise.graph import GraphReader
-from materialise.rate_tables import RateTableCache
+from dfo_data_tools.materialise.facets.facets import FacetSelection, UnitRequest
+from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
+from dfo_data_tools.materialise.reads.graph import GraphReader
 from search.engine.clients.graph import Facet
 from search.engine.clients.sdmx import official_role_series
 from search.engine.extract import DateRequest
@@ -69,6 +69,7 @@ from search.observations import (
 )
 from tests._json_fields import json_fields
 from tests.data_tools.indexes.series_coverage.support import BUILD_EPOCH_YEAR
+from tests.data_tools.materialise.conftest import FakeGraphReader
 from tests.engine._binders import elected_reply
 from tests.engine._fake_coverage import (
     FIXTURE_PROVENANCE,
@@ -93,7 +94,6 @@ from tests.engine._harness import (
 from tests.engine._quantity import NO_QUANTITY
 from tests.engine._role_candidates import role_candidate
 from tests.fixtures import FakeGraph, make_resolver
-from tests.materialise.conftest import FakeGraphReader
 
 _SV = "TEST/BulkRoleObs_Flow"
 _SV_B = "TEST/BulkRoleObs_FlowB"
@@ -711,7 +711,7 @@ def test_an_index_sourced_bulk_read_serves_each_member_its_own_method_s_facet(
     the method of the facet serving its pair. A pair holding both methods on one date keeps
     both points, as a mint keeps rows of distinct methods, and states no method. A pair
     holding `FM1` and `FM3`, one identity, on one date keeps the best-ranked facet's point
-    alone, as `materialise.facet_collapse` keeps a mint's, and counts its points so: every
+    alone, as `dfo_data_tools.materialise.frames.facet_collapse` keeps a mint's, and counts its points so: every
     pair is read, so `total_obs` is the points served, in a ranked read and in a fixed one
     over the row gate alike. A pair served by an estimated method holds estimates."""
     if order == "fixed":

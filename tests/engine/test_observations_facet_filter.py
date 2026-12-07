@@ -10,7 +10,7 @@ from unittest.mock import patch
 import pytest
 
 import search.engine.region.observations.fetch as region_fetch
-from materialise.graph import Facet as MaterialiseFacet
+from dfo_data_tools.materialise.reads.graph import Facet as MaterialiseFacet
 from search.engine.region.codes import (
     OBSERVATIONS_NO_MATCHING_SOURCE,
     OBSERVATIONS_PROBE_FAILED,
@@ -24,6 +24,7 @@ from search.models import (
     IdentityFacetValueRequest,
     IdentityUnitRequest,
 )
+from tests.data_tools.materialise.conftest import FakeGraphReader
 from tests.engine._fake_coverage import empty_coverage_snapshot
 from tests.engine._harness import (
     build_observations_planned,
@@ -38,7 +39,6 @@ from tests.engine._observations_doubles import (
     _facet_axis_materialise_double,
 )
 from tests.fixtures import FakeGraph
-from tests.materialise.conftest import FakeGraphReader
 
 # ---------------------------------------------------------------------------
 # region/observations/fetch.py: _build_observations -- facet_filter (generalises the old

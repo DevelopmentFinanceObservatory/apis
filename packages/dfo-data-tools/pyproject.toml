@@ -45,7 +45,7 @@ dependencies = [
 # dfo_data_tools.platform.cloud_run_auth, which both clients send requests through, mints
 # Cloud Run ID tokens with google-auth over its requests transport.
 sdmx = ["httpx>=0.28.1", "pyarrow>=26.0.1", "google-auth[requests]>=2.55"]
-# materialise.formats's spreadsheet writer needs openpyxl on top of sdmx's
+# dfo_data_tools.materialise.output.formats's spreadsheet writer needs openpyxl on top of sdmx's
 # own pyarrow (every format writer reads the same pyarrow Table).
 formats = ["dfo-data-tools[sdmx]", "openpyxl>=3.1.5"]
 # 0.139.2 locks the route table an included router builds on its first request.
@@ -106,7 +106,6 @@ build-backend = "uv_build"
 [tool.uv.build-backend]
 module-name = [
     "dfo_data_tools",
-    "materialise",
     "assembler",
     "description",
     "graph_release",

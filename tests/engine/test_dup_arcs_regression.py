@@ -13,7 +13,7 @@ from search.engine.clients.graph_client import LiveGraphClient
 from search.engine.region import detect_set_ref
 from search.engine.region.promote_reread import _family_measurement_qualifier
 from search.engine.retrieval.facts import read_declared_roles
-from tests.materialise._dup_arcs_fixtures import doubled_wire_arcs
+from tests.data_tools.materialise._dup_arcs_fixtures import doubled_wire_arcs
 
 
 def test_dual_provenance_ispartof_still_yields_one_parent_for_set_ref(monkeypatch) -> None:

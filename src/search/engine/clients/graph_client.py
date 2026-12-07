@@ -1,13 +1,13 @@
 """Search adapter over the origin graph client, which routes each read between our mixer and the
 UN System Data Commons and admits every facet against the request's origin catalogue.
 
-The shared client supplies primitive, observation-facet and `materialise.graph` reads. This adapter
+The shared client supplies primitive, observation-facet and `dfo_data_tools.materialise.reads.graph` reads. This adapter
 adds Search's recall over our resolve and the UN's (`detect_svs`), the `force_full_facets` upgrade
 on observation reads, observation counts, subject-page coverage, and the release's code index's
 label override. Search uses one attempt by default and substitutes `GraphReadFailure`,
 `GraphDeadlineFailure` and `GraphCapExceededError`, catchable as both Search and `dc_graph` errors.
 
-The adapter also satisfies `materialise.graph.GraphReader`. Separate node-arc pools keep role
+The adapter also satisfies `dfo_data_tools.materialise.reads.graph.GraphReader`. Separate node-arc pools keep role
 refresh capacity free during large options enumerations. `node_arc_total_concurrency`, configured
 by `SEARCH_NODE_ARC_TOTAL_CONCURRENCY`, bounds role refreshes and `node_arcs_batch`.
 `node_arc_many_total_concurrency` bounds `node_arcs_many` and `node_names_many` at the graph

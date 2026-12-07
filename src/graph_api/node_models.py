@@ -64,7 +64,7 @@ class Freshness(ResponseModel):
     `dc/base/WHO_GHO` neither. Nullability is the contract.
 
     `release_frequency` is the raw `sourceReleaseFrequency` ISO 8601 duration (`P1M`);
-    `release_frequency_label` is `materialise.cadence.cadence_label`'s display label for it
+    `release_frequency_label` is `dfo_data_tools.materialise.reads.cadence.cadence_label`'s display label for it
     (`Monthly`), or the raw token when that module does not recognise it.
 
     `refresh_type` is `automaticRefreshType`'s value: how this deployment refreshes the

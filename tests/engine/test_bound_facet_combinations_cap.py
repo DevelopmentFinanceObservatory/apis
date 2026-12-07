@@ -11,7 +11,7 @@ from unittest.mock import patch
 import pytest
 
 import search.engine.region.observations.fetch as region_fetch
-from materialise.facets import FacetSelection
+from dfo_data_tools.materialise.facets.facets import FacetSelection
 from search.engine.errors import EngineInputError
 from search.engine.region.convertibility import (
     _BOUND_FACET_COMBINATIONS_MAX,
@@ -22,6 +22,7 @@ from search.engine.region.convertibility import (
     decide_spec_unit,
 )
 from search.models import IdentityUnitRequest
+from tests.data_tools.materialise.conftest import FakeGraphReader
 from tests.engine._fake_coverage import build_coverage_index, empty_coverage_snapshot
 from tests.engine._harness import (
     HARNESS_FACET,
@@ -31,7 +32,6 @@ from tests.engine._harness import (
 )
 from tests.engine.test_convertibility import _obs_facet, _resubmit
 from tests.fixtures import FakeGraph
-from tests.materialise.conftest import FakeGraphReader
 
 # These cases raise before reading coverage, so an empty index suffices.
 _UNUSED_COVERAGE = build_coverage_index([], role_names={})

@@ -88,7 +88,7 @@ class MemberArcReader(Protocol):
 
 
 class KeyedArcReader(MemberArcReader, Protocol):
-    """A `MemberArcReader` that names the backends it reads, as `materialise.graph.GraphReader`
+    """A `MemberArcReader` that names the backends it reads, as `dfo_data_tools.materialise.reads.graph.GraphReader`
     does."""
 
     def source_key(self) -> str:

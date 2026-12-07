@@ -42,6 +42,7 @@ from dfo_data_tools.indexes.entity_resolution.types import (
     Resolution,
     Resolved,
 )
+from dfo_data_tools.materialise.reads.graph import GraphDeadlineExceededError, GraphReadError
 from dfo_data_tools.platform.web.doors import DoorContribution, route_registry_endpoints
 from dfo_data_tools.platform.web.refusal import TIMEOUT_DEFAULT
 from dfo_data_tools.platform.wire.problem import ProblemSpec
@@ -59,7 +60,6 @@ from graph_api.resolve_models import (
     ResolveResponse,
     ResolveResult,
 )
-from materialise.graph import GraphDeadlineExceededError, GraphReadError
 
 # The relation in the link for a known group or region, by the kind the policy gives it.
 _RELATION_BY_KIND: dict[str, LinkRelation] = {

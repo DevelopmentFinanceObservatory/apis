@@ -29,6 +29,7 @@ from search.models import (
     Spec,
     TimeWindow,
 )
+from tests.data_tools.materialise.conftest import FakeGraphReader
 from tests.engine._fake_sdmx import FakeSdmxClient
 from tests.engine._harness import (
     _SDMX_CSV_CONTENT_TYPE,
@@ -41,7 +42,6 @@ from tests.engine._harness import (
 )
 from tests.engine._search_app import search_app
 from tests.fixtures import FakeGraph, FakeLLM, _load_json, make_resolver
-from tests.materialise.conftest import FakeGraphReader
 
 _SV = "FertilityRate_Person_Female"
 _KEN = "country/KEN"

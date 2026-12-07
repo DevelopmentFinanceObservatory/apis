@@ -11,8 +11,17 @@ import httpx
 import pytest
 
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
-from materialise import member_conversion as member_conversion_module
-from materialise.errors import (
+from dfo_data_tools.materialise.conversion import member_conversion as member_conversion_module
+from dfo_data_tools.materialise.facets.facets import FacetSelection, subject_probe
+from dfo_data_tools.materialise.facets.national_currency import NationalCurrencyHold
+from dfo_data_tools.materialise.rates.rate_tables import RateTableCache, RateTableInvalidError
+from dfo_data_tools.materialise.rates.recipe_bodies import RECIPE_BODIES
+from dfo_data_tools.materialise.rates.recipes import (
+    NonCurrencyUnitError,
+    RateCoverageGapError,
+    RecipeNotDeclaredError,
+)
+from dfo_data_tools.materialise.vocabulary.errors import (
     DatasetDisagreementError,
     DefaultFacetUndefinedError,
     FacetBindingUnsupportedError,
@@ -21,11 +30,6 @@ from materialise.errors import (
     OverCeilingError,
     UpstreamVersionChangedError,
 )
-from materialise.facets import FacetSelection, subject_probe
-from materialise.national_currency import NationalCurrencyHold
-from materialise.rate_tables import RateTableCache, RateTableInvalidError
-from materialise.recipe_bodies import RECIPE_BODIES
-from materialise.recipes import NonCurrencyUnitError, RateCoverageGapError, RecipeNotDeclaredError
 from search.engine.clients.graph import Facet
 from search.engine.errors import EngineInputError
 from search.engine.quantity_read import QuantityOutput
@@ -50,6 +54,13 @@ from search.models import (
     ResolvedQualifier,
     ResubmitIdentityPayload,
 )
+from tests.data_tools.materialise._rate_table_support import (
+    CONVERTIBLE_STAT_VAR_ARCS,
+    RateTableServer,
+    conversion_arcs,
+    recipe_table_bodies,
+)
+from tests.data_tools.materialise.conftest import FakeGraphReader
 from tests.engine._binders import elected_reply
 from tests.engine._fake_coverage import build_coverage_index, empty_coverage_snapshot
 from tests.engine._fake_sdmx import FakeSdmxClient
@@ -64,13 +75,6 @@ from tests.engine._harness import (
 )
 from tests.engine._quantity import NO_QUANTITY
 from tests.fixtures import FakeGraph, make_resolver
-from tests.materialise._rate_table_support import (
-    CONVERTIBLE_STAT_VAR_ARCS,
-    RateTableServer,
-    conversion_arcs,
-    recipe_table_bodies,
-)
-from tests.materialise.conftest import FakeGraphReader
 
 _SDMX_CSV_CONTENT_TYPE = "application/vnd.sdmx.data+csv;version=2.0.0"
 
@@ -336,7 +340,7 @@ def test_a_literal_only_election_would_have_dropped_the_converting_candidate(mon
 # A search-side Facet (clients.graph.Facet) for each stat_var's candidate,
 # the shape a read plan's probe carries (`read_plan.series_probes`), handed to
 # _candidate_unit_elections as `probes`. facet_id is set, since
-# materialise.facets.select_facet's dispatchable filter excludes any
+# dfo_data_tools.materialise.facets.facets.select_facet's dispatchable filter excludes any
 # candidate whose facet_id is None (this file's `_graph()` obs dicts carry
 # their own "facetId" entries for the same purpose, for the full-resolve
 # path above).

@@ -31,7 +31,7 @@ In the last two a failed re-read is logged and leaves the answer as it was, sinc
 itself was read in full.
 
 A subject-only request that binds no entity covers its default place scope, every place where it
-has data or its countries with data (`materialise.place_scope`). The warning takes those places
+has data or its countries with data (`dfo_data_tools.materialise.reads.place_scope`). The warning takes those places
 from the materialisation's result, which includes the ones its facet probe read. The refusal reads
 the scope again (`_refusal_scopes`) to cover every place a country-only fallback could serve.
 
@@ -65,18 +65,18 @@ from dfo_data_tools.datacommons.sdmx.client import Among, ContainedIn
 from dfo_data_tools.indexes.binding.catalogue import UnBlockedPlaces, current_catalogue
 from dfo_data_tools.indexes.code_index.views.donor_classes import provenance_exclusions
 from dfo_data_tools.indexes.origin_catalogue.serving.graph import is_un_dcid
-from dfo_data_tools.platform.vocabulary.roles import axis_for_role
-from materialise.facets import binds_no_place
-from materialise.finish import MAX_COUNTED_REFS
-from materialise.graph import GraphReader
-from materialise.pipeline import MaterialisationRequest
-from materialise.place_scope import (
+from dfo_data_tools.materialise.facets.facets import binds_no_place
+from dfo_data_tools.materialise.reads.graph import GraphReader
+from dfo_data_tools.materialise.reads.place_scope import (
     DEFAULT_SCOPE_PARENT,
     AvailabilityReader,
     earth_countries,
     read_default_presence,
 )
-from materialise.window import Coverage
+from dfo_data_tools.materialise.run.finish import MAX_COUNTED_REFS
+from dfo_data_tools.materialise.run.pipeline import MaterialisationRequest
+from dfo_data_tools.materialise.vocabulary.window import Coverage
+from dfo_data_tools.platform.vocabulary.roles import axis_for_role
 
 if TYPE_CHECKING:
     from dfo_data_tools.indexes.code_index.model.query import CodeIndex

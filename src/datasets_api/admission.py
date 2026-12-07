@@ -47,7 +47,7 @@ estimate only: requests are priced across all years, as the fetch sends them. `l
 years for row estimates and preserves `c[TIME_PERIOD]=LATEST` for SDMX request-size estimates. It
 also prices one more read at one year of each covered member that can make it, the read a
 member makes when an observation group of it ends after the year it elects
-(`materialise.generation.elected_latest_year`). A member whose observation groups all end in one year, at or before
+(`dfo_data_tools.materialise.run.generation.elected_latest_year`). A member whose observation groups all end in one year, at or before
 the index's build year, makes one read and is priced one (`_members_read_twice`). A
 member that binds no role prices `CoverageIndex.exhaustive_single_axis_filter`, the entity list
 its fetch sends.
@@ -85,16 +85,20 @@ from dfo_data_tools.datacommons.sdmx.client import Among, ContainedIn
 from dfo_data_tools.indexes.binding.release import current_release
 from dfo_data_tools.indexes.code_index.model.types import CompositeDeclaration, PartyRow
 from dfo_data_tools.indexes.series_coverage.index import BoundRoles, CoverageIndex, Estimate, Role
-from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
-from materialise.errors import OverCeilingError
-from materialise.formats import EXCEL_MAX_ROWS, ExcelLimitError, check_excel_rows
-from materialise.generation import (
+from dfo_data_tools.materialise.output.formats import (
+    EXCEL_MAX_ROWS,
+    ExcelLimitError,
+    check_excel_rows,
+)
+from dfo_data_tools.materialise.run.generation import (
     _time_period_for_window,
     dispatch_lanes,
     request_batch_key,
     stat_var_chunk_positions,
 )
-from materialise.pipeline import MaterialisationRequest
+from dfo_data_tools.materialise.run.pipeline import MaterialisationRequest
+from dfo_data_tools.materialise.vocabulary.errors import OverCeilingError
+from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
 
 logger = logging.getLogger(__name__)
 
@@ -514,7 +518,7 @@ def _members_read_twice(
     variables: Sequence[str], *, bound: BoundRoles, index: CoverageIndex
 ) -> frozenset[str]:
     """The `variables` a `latest` read under `bound` can read a second time, at the year
-    the member elected (`materialise.generation._with_elected_year`): those the index has
+    the member elected (`dfo_data_tools.materialise.run.generation._with_elected_year`): those the index has
     an observation group of under `bound` and the source scope in context, unless every such observation group
     ends in one year at or before `CoverageIndex.build_year`.
 
@@ -566,7 +570,7 @@ def sync_estimate(
 
     `composite` is the declaration `requests` compose under, or `None`. Its composed frame
     adds a zero row for each member of a zero-filling component (`ComponentRecipe.zero_absent`)
-    in each covered cell that member has no row in (`materialise.composite`), so the rows
+    in each covered cell that member has no row in (`dfo_data_tools.materialise.run.composite`), so the rows
     count each such member once per cell any of `requests` can contain
     (`CoverageIndex.cell_count`), a bound no composed frame exceeds.
     """

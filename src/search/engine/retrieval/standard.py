@@ -17,7 +17,7 @@ from dfo_data_tools.indexes.statvar_members.enumerate import (
     antichain_minimal_ids,
     dominates_constraint_keys,
 )
-from materialise.place_scope import DefaultPlaceScope
+from dfo_data_tools.materialise.reads.place_scope import DefaultPlaceScope
 from search.engine.clients.materialise_bridge import _FACET_PROBE_MAX_PAIRS_PER_POST
 from search.engine.place import ConsultedPresence, is_worldwide_scope
 from search.engine.reading_coverage import observed_years
@@ -69,7 +69,7 @@ from search.engine.shape import is_role_bearing
 from search.models import SlotOption, SlotOptions, TimeWindow
 
 if TYPE_CHECKING:
-    from materialise.graph import GraphReader
+    from dfo_data_tools.materialise.reads.graph import GraphReader
     from search.engine.bind import SlotBindingDraft
     from search.engine.clients.graph import EngineGraphClient, Facet
     from search.engine.extract import DateRequest

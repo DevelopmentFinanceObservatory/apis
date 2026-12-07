@@ -106,7 +106,7 @@ def test_the_surface_builds_one_client_of_each_kind_across_a_lifespan_serving_se
             client.get(path)
 
     # The second graph client and SDMX pair are the process's shared facet profile cache's
-    # (`materialise.shared_profiles`), which the surface acquires once with its own clients.
+    # (`dfo_data_tools.materialise.facets.shared_profiles`), which the surface acquires once with its own clients.
     assert counts == {
         "LiveArtifactStore": 1,
         "OriginGraphClient": 2,

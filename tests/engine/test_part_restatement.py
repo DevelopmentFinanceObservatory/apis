@@ -12,7 +12,7 @@ import httpx
 import pytest
 
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
-from materialise.rate_tables import RateTableCache
+from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from search.engine.conjoin import BINDING_FOLDED, assemble_region, combine_regions
 from search.engine.entry.parsed import _entity_roles_for_part
 from search.engine.envelope import now_ms
@@ -42,6 +42,12 @@ from search.models import (
     TimeWindow,
     Unsupported,
 )
+from tests.data_tools.materialise._rate_table_support import (
+    CONVERTIBLE_STAT_VAR_ARCS,
+    RateTableServer,
+    conversion_arcs,
+    recipe_table_bodies,
+)
 from tests.engine._builders import conjoin_spec as _spec
 from tests.engine._builders import shape_five_tuple as _shape
 from tests.engine._harness import (
@@ -54,12 +60,6 @@ from tests.engine._harness import (
     offline_resolve,
 )
 from tests.fixtures import FakeGraph, _load_json
-from tests.materialise._rate_table_support import (
-    CONVERTIBLE_STAT_VAR_ARCS,
-    RateTableServer,
-    conversion_arcs,
-    recipe_table_bodies,
-)
 
 _PERSON_SHAPE = _shape("Person", "count")
 

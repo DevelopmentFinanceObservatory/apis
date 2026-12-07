@@ -145,7 +145,7 @@ class SeriesConversionFallbackExample(StrictModel):
 class ObservationSeriesConversion(StrictModel):
     """What produced a converted series' points: the recipe and table
     versions, and the fallback/projected markers a caller reads off them.
-    Modelled on materialise.convert.ConversionRecord, whose own docstring
+    Modelled on dfo_data_tools.materialise.conversion.convert.ConversionRecord, whose own docstring
     this field's members mirror. Omits ConversionRecord.native_currency:
     a caller trusting or reproducing the number needs what recipe and
     tables produced it, not what currency it started from -- facet.unit

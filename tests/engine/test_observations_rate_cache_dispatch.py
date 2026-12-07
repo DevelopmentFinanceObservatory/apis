@@ -9,8 +9,8 @@ import pytest
 
 import search.engine.region.observations.dispatch as region_dispatch
 import search.engine.region.pipeline as region_pipeline
-from materialise.errors import MaterialisationUsageError
-from materialise.rate_tables import RateTableCache
+from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
+from dfo_data_tools.materialise.vocabulary.errors import MaterialisationUsageError
 from search.engine.concurrency import scoped_concurrency
 from search.engine.region.candidates import resolve_candidates
 from search.engine.region.codes import OBSERVATIONS_NOTHING_TO_PROBE
@@ -24,6 +24,7 @@ from search.engine.region.phase_answer import _phase_outcome
 from search.engine.region.state import ResolveState
 from search.engine.region.un_system import NO_LABELS
 from search.models import omitted_observations
+from tests.data_tools.materialise.conftest import FakeGraphReader
 from tests.engine._fake_coverage import empty_coverage_snapshot
 from tests.engine._harness import sdmx_double
 from tests.engine.test_observations_candidates_fanout import (
@@ -32,7 +33,6 @@ from tests.engine.test_observations_candidates_fanout import (
     _run_candidate_unit,
 )
 from tests.fixtures import FakeGraph
-from tests.materialise.conftest import FakeGraphReader
 
 # ---------------------------------------------------------------------------
 # region/observations/dispatch.py: every function that forwards

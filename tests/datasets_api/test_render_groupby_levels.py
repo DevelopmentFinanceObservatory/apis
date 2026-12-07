@@ -26,11 +26,11 @@ from dfo_data_tools.indexes.code_index.model.types import (
     IndexStamp,
     StatVarRow,
 )
+from dfo_data_tools.materialise.frames.content_version import mint_version
+from dfo_data_tools.materialise.frames.frame_build import build_frame
+from dfo_data_tools.materialise.output.reshape import Table
+from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
 from dfo_data_tools.platform.wire.named import named_capped
-from materialise.content_version import mint_version
-from materialise.enrichment import EnrichmentLookup
-from materialise.frame_build import build_frame
-from materialise.reshape import Table
 
 from ._frame_chunks import frame_of_rows
 from ._graph_doubles import FakeMintGraphReader

@@ -104,15 +104,18 @@ from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.model.types import CodeRow, IndexStamp
 from dfo_data_tools.indexes.code_index.views.members import canonical_identity
 from dfo_data_tools.indexes.origin_catalogue.tables.origins import BASE
+from dfo_data_tools.materialise.output.formats import CANONICAL_FRAME_MEDIA_TYPE, read_frame1
+from dfo_data_tools.materialise.reads import provenance_doc
+from dfo_data_tools.materialise.reads.graph import GraphReadError
+from dfo_data_tools.materialise.reads.provenance_doc import (
+    PROVENANCE_NAME_PROPERTIES,
+    SourceDocumentNotFound,
+)
+from dfo_data_tools.materialise.vocabulary.continued_series import ContinuedSeries
 from dfo_data_tools.platform.generation.fake import FakeGeneration
 from dfo_data_tools.platform.generation.stamp import GenerationStamp
 from dfo_data_tools.platform.telemetry.timings import PhaseTimings, collecting
 from dfo_data_tools.platform.wire.caller import Caller
-from materialise import provenance_doc
-from materialise.continued_series import ContinuedSeries
-from materialise.formats import CANONICAL_FRAME_MEDIA_TYPE, read_frame1
-from materialise.graph import GraphReadError
-from materialise.provenance_doc import PROVENANCE_NAME_PROPERTIES, SourceDocumentNotFound
 from presentation_store import frame_store
 from presentation_store.frame_store import (
     FRAME1_MEDIA_TYPE,
@@ -139,13 +142,13 @@ from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
     provenance_row,
 )
 from tests.data_tools.indexes.origin_catalogue.serving import test_graph as origin_graph
-from tests.datasets_api._version_record_store import FakeVersionRecordDatasetStore
-from tests.fixtures.provenance import arc_targets
-from tests.graph_release.support import release_at_revision
-from tests.materialise._canonical_frame import (
+from tests.data_tools.materialise._canonical_frame import (
     canonical_frame_parquet,
     stored_canonical_frame_959f8bc,
 )
+from tests.datasets_api._version_record_store import FakeVersionRecordDatasetStore
+from tests.fixtures.provenance import arc_targets
+from tests.graph_release.support import release_at_revision
 
 _NOW = datetime(2026, 1, 1, tzinfo=UTC)
 
@@ -1215,7 +1218,7 @@ def _a_defect(**_: object) -> Never:
 
 def test_a_value_error_in_the_structural_view_is_a_defect(monkeypatch: pytest.MonkeyPatch):
     """A bare `ValueError` is a defect in the reading code, not malformed content
-    (`materialise.formats.STORED_FRAME_DECODE_ERRORS`). Raised in the structural view, it
+    (`dfo_data_tools.materialise.output.formats.STORED_FRAME_DECODE_ERRORS`). Raised in the structural view, it
     propagates, so the door answers `internal_error` (500) and no share reads the frame as
     gone."""
     snapshots, artifacts, frame_ref, _digest = _happy_path_fixture()

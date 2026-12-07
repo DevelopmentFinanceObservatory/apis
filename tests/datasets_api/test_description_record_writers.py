@@ -33,7 +33,7 @@ from dfo_data_tools.datacommons.graph.errors import (
     GraphCapExceededError,
     GraphDeadlineExceededError,
 )
-from materialise.enrichment import EnrichmentLookup
+from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
 
 from ._description_doubles import (
     DENOMINATOR,

@@ -30,9 +30,9 @@ from dfo_data_tools.indexes.code_index.model.types import (
 )
 from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
 from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
+from dfo_data_tools.materialise.output.profile import ColumnProfile, OutputProfile
+from dfo_data_tools.materialise.output.reshape import RollupNotSummableError, Table
 from dfo_data_tools.platform.vocabulary.declared_roles import KNOWN_ROLE_NAMES
-from materialise.profile import ColumnProfile, OutputProfile
-from materialise.reshape import RollupNotSummableError, Table
 from tests.data_tools.indexes.series_coverage.support import coverage_table
 
 _STAMP = IndexStamp(

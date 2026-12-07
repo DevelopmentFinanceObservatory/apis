@@ -58,21 +58,21 @@ from dfo_data_tools.indexes.origin_catalogue.tables.origins import (
     DFO,
     UN_SYSTEM,
 )
+from dfo_data_tools.materialise.facets.facets import ElectedDataset, FacetBinding
+from dfo_data_tools.materialise.reads.place_scope import PlaceScopeReadError
+from dfo_data_tools.materialise.run.pipeline import MaterialisationRequest
+from dfo_data_tools.materialise.vocabulary.errors import DefaultFacetUndefinedError
+from dfo_data_tools.materialise.vocabulary.window import Coverage, RequestedWindow
 from dfo_data_tools.platform.generation.fake import FakeGeneration
 from dfo_data_tools.platform.generation.stamp import GenerationStamp
-from materialise.errors import DefaultFacetUndefinedError
-from materialise.facets import ElectedDataset, FacetBinding
-from materialise.pipeline import MaterialisationRequest
-from materialise.place_scope import PlaceScopeReadError
-from materialise.window import Coverage, RequestedWindow
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
     provenance_row,
     restrictive_catalogue,
     un_mirror,
     un_variable,
 )
-from tests.materialise._scope_availability import ScopeAvailability
-from tests.materialise.conftest import FakeGraphReader
+from tests.data_tools.materialise._scope_availability import ScopeAvailability
+from tests.data_tools.materialise.conftest import FakeGraphReader
 
 from ._prewrite import prewrite
 

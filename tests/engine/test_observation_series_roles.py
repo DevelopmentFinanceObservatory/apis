@@ -12,7 +12,7 @@ import pydantic
 import pytest
 
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
-from materialise.errors import (
+from dfo_data_tools.materialise.vocabulary.errors import (
     DefaultFacetUndefinedError,
     FacetNotAvailableError,
     UpstreamResponseError,
@@ -32,6 +32,7 @@ from search.models import (
     SeriesEntityRef,
     SeriesStatVarRef,
 )
+from tests.data_tools.materialise.conftest import FakeGraphReader
 from tests.engine._base_identity import make_identity
 from tests.engine._fake_coverage import FakeCoverageService, empty_coverage_snapshot, patch_coverage
 from tests.engine._fake_sdmx import FakeSdmxClient
@@ -46,7 +47,6 @@ from tests.engine._harness import (
 )
 from tests.engine._quantity import NO_QUANTITY
 from tests.fixtures import FakeGraph, make_resolver
-from tests.materialise.conftest import FakeGraphReader
 
 # A subject shape: declared_roles defaults to None (non-declaring), so
 # entities_by_role reads the `subject` argument alone.

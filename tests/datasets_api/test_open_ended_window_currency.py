@@ -1,5 +1,5 @@
 """A definition whose window leaves its end unstated reads to the current year
-(`materialise.window.election_window`), so its stored head is current only while a read would
+(`dfo_data_tools.materialise.vocabulary.window.election_window`), so its stored head is current only while a read would
 end at the same year. Its dependency fingerprint carries the window it read, and past the
 recheck interval a new calendar year re-reads the head on every checked path: a mint, the
 options route, and the worker's check behind a GET (`test_worker_e2e`). Inside the interval the
@@ -11,8 +11,8 @@ from __future__ import annotations
 
 import pytest
 
-from materialise import window as window_module
-from materialise.graph import Facet
+from dfo_data_tools.materialise.reads.graph import Facet
+from dfo_data_tools.materialise.vocabulary import window as window_module
 
 from .test_definition_door import _CSV_HEADER, _RECIPIENT, _SCOPE, _STAT_VAR, _STAT_VAR_REF
 from .test_definition_door_currency import (

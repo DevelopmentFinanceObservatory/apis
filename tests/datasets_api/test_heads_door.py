@@ -35,9 +35,9 @@ from datasets_api.versions import StoredHeadRead
 from dfo_data_tools.indexes.binding.release import current_release
 from dfo_data_tools.indexes.code_index.model.composites import COMPOSITES
 from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.materialise.run.dependencies import DONOR_MEMBERSHIP
+from dfo_data_tools.materialise.vocabulary.trace import UNKNOWN_FAMILY
 from dfo_data_tools.platform.telemetry.timings import count
-from materialise.dependencies import DONOR_MEMBERSHIP
-from materialise.trace import UNKNOWN_FAMILY
 from spec_registry import LiveSpecRegistry, recompute_identity
 from spec_registry.reader import LiveSpecReader, StoredDefinition
 from tests.data_tools.indexes.code_index.aid_identity import CRS_PROVENANCE

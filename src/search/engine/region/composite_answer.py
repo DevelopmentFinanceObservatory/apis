@@ -51,10 +51,10 @@ from dfo_data_tools.indexes.binding.catalogue import bound_catalogue, recording_
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import Catalogue
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
+from dfo_data_tools.materialise.facets.held_runs import HeldRun, merged_runs
+from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
+from dfo_data_tools.materialise.reads.graph import GraphReader
 from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
-from materialise.graph import GraphReader
-from materialise.held_runs import HeldRun, merged_runs
-from materialise.rate_tables import RateTableCache
 from search.engine.clients.graph import EngineGraphClient
 from search.engine.clients.sdmx import EngineSdmxClient
 from search.engine.concurrency import (
@@ -818,7 +818,7 @@ async def with_composite_plans(
     (`CompositeRelaunch.plans`): the answer's plan for a component whose preview
     resolves the read the answer made, a resolve with no preview for each other one. The
     runs are merged per kind and source as the mint of the composite merges its components'
-    runs (`materialise.composite.compose_components`), each served as the composite's window
+    runs (`dfo_data_tools.materialise.run.composite.compose_components`), each served as the composite's window
     serves it (`held_back.window_held_back`). Its relaunch closure is kept, so a streamed or
     embedded preview reads after it and every path states the same runs. A path reading a
     preview passes no `continuation`, since the preview's reads state it

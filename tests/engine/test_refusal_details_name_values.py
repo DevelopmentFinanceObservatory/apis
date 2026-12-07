@@ -27,6 +27,7 @@ from dfo_data_tools.platform.wire.named import MAX_VALUE_CHARS
 from search.engine.options import population
 from search.engine.retrieval import bound_values
 from search.models import OptionsFor, OptionsRequest
+from tests.data_tools.materialise.conftest import FakeGraphReader
 from tests.engine._base_identity import GDP_SHAPE, make_identity, origin_entity, subject_entity
 from tests.engine._builders import value_slot
 from tests.engine._fake_sdmx import FakeSdmxClient
@@ -41,7 +42,6 @@ from tests.engine._refusal_detail import assert_cut, assert_names_plainly
 from tests.engine._search_app import search_app
 from tests.engine.test_app import make_client
 from tests.fixtures import FakeGraph, FakeLLM, make_resolver
-from tests.materialise.conftest import FakeGraphReader
 
 _SEVEN = 7
 _OVERSIZED = "k" * 4000

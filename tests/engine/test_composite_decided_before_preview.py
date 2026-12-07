@@ -13,7 +13,7 @@ from typing import Any
 import pytest
 
 from dfo_data_tools.indexes.code_index.model.composites import CompositeNotServable
-from materialise.rate_tables import RateTableCache
+from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from search.engine import spec_build
 from search.engine.concurrency import scoped_concurrency
 from search.engine.errors import GraphInfraError
