@@ -8,14 +8,14 @@ Construction resolves the pinned catalogue to compute `capability_version` from 
 and loads the origin catalogue, whose snapshot each request binds. With `GRAPH_RELEASE_URI` set,
 each request also binds the release service's served release, and an unreadable release fails
 construction. Live stores and credentials load in door lifespans. The website's proxy answers
-`429` once an IP passes its allowance, 120 calls a minute on `/api/*` by default, counted in a
+`429` once an IP passes its limit, 120 calls a minute on `/api/*` by default, counted in a
 fixed window that every proxy instance shares in Postgres. A call whose count fails goes
 through. The proxy passes `Authorization` upstream unread. A `cmp_`
 or `cps_` id grants read of a draft, and the write token its create returned grants write, so the
-doors take no session. The two render routes of `presentation_api.doors.render` admit the
+doors do not take any session. The two render routes of `presentation_api.doors.render` admit the
 live-refresh principal the composition passes in, and refuse every caller when it passes none.
-A card create or revise names its caller for the card allowance, and the share routes
-(`presentation_api.doors.shares`) for the share allowance. A replace or delete of a share takes
+A card create or revise names its caller for the card limit, and the share routes
+(`presentation_api.doors.shares`) for the share limit. A replace or delete of a share takes
 its write token. The share import route admits the principal the composition's `principals`
 grants `share_import`, and refuses every caller when it passes none.
 
@@ -25,7 +25,7 @@ The surface maps refusals to RFC 9457 problem details through the platform `Enve
 from __future__ import annotations
 
 import logging
-from collections.abc import Iterator
+from collections.abc import Generator
 from contextlib import AsyncExitStack, asynccontextmanager, contextmanager
 
 from fastapi import FastAPI
@@ -98,15 +98,15 @@ def presentation_surface(
     over the code index.
 
     `share_store`, `allowances` and `caller_settings` serve the share routes: the share
-    records, the ledger of each caller's daily allowances, and how a caller is named. The
-    components door spends the same ledger's card allowance when `allowances` is given or no
+    records, the ledger of each caller's daily limits, and how a caller is named. The
+    components door spends the same ledger's card limit when `allowances` is given or no
     `revision_store` is, except for a caller whose principal `principals` grants `publish`
     (`DatasetsBuildSettings`' by default). The share import route admits the caller
     `principals` grants `share_import`, and with no `principals` refuses every caller. The
     shares door mounts with a share store given or with no `revision_store` given, and builds
     whichever of the three is left out. `newest_frames` answers a live share slot's check for
     newer data (`presentation_api.newest_frames`); with none, every live slot serves its card's
-    own frame and states it stale. The frames door's bare `spec_id` route and a component create
+    frame and states it stale. The frames door's bare `spec_id` route and a component create
     whose `frame_ref` names a dataset id alone resolve through it too, and refuse
     `frame_unavailable` without one.
 
@@ -182,7 +182,7 @@ def presentation_surface(
             yield
 
     @contextmanager
-    def request_scope() -> Iterator[None]:
+    def request_scope() -> Generator[None]:
         with bound_catalogue(catalogue.snapshot()), bound_served_release(release_service):
             yield
 

@@ -18,9 +18,8 @@ class SubjectsCoverage(StrEnum):
     Structurally identical to
     `search.engine.clients.graph.SubjectsCoverage` by design -- both
     describe the same wire contract -- but declared independently here
-    rather than imported, per this module's own docstring. A `SubjectsPage`
-    arriving from a real `SkillsGraph` implementation carries that other
-    declaration's member, a distinct class from this one, so every
+    as described in the module docstring. A `SubjectsPage` from the Search
+    implementation uses a member of its separate enum, so every
     comparison against a `SubjectsCoverage` member in this package is by
     value (`==`/`!=`), never by identity (`is`/`is not`).
     """
@@ -64,7 +63,7 @@ class SkillsGraph(Protocol):
         properties: Sequence[str],
         deadline: float | None = None,
     ) -> dict[str, dict[str, tuple[str, ...]] | None]:
-        """Fetch named out-arcs. Missing nodes map to `None`. Held nodes include every
+        """Fetch named out-arcs. Missing nodes map to `None`. Returned nodes include every
         requested property, with `()` for absent arcs."""
         ...
 

@@ -1,5 +1,5 @@
 """The `compare` engine: value comparison between two slices, each a
-`Frame`'s table narrowed to one entity's time series, over the intersection
+`Frame`'s table narrowed to one entity's observations over time, over the intersection
 of the periods each side offers. Periods are intersected, both realised
 coverages are recorded, and the comparison refuses only on an empty
 intersection -- the "proceed" side of `dfo_analysis_engine.engine.common`'s
@@ -15,33 +15,33 @@ different `entity` bindings is two slices of one frame; two different
 
 `delta` (right value minus left value) is a single subtraction, never a
 reduction over rows, so `sums.summed_total` is never used here. Every result row
-carries the caller-supplied `stat_var`, the operation's own ref
+includes the caller-supplied `stat_var`, the operation's ref
 (`dcid:<op_spec_hash>`, which `calls.call_verb` passes in), because a difference
 of two variables is a third variable, as `dfo_analysis_engine.engine.sum_of` treats a sum.
 Two finite doubles of opposite sign and large magnitude can still subtract to
 an infinite result under IEEE-754, so `compare` checks `delta` the same way
-`aggregate` and `growth` check their own results.
+`aggregate` and `growth` check their results.
 
-Each side resolves its own unit independently; subtraction across two
+Each side resolves its unit independently. Subtraction across two
 different units is silently wrong, so `run_compare` refuses
 (`CompareUnitMismatchError`) if the two sides' resolved units differ. One
-side's rows leaving `unit` unbound entirely is a separate case
+side's rows leaving `unit` unbound fully is a separate case
 (`CompareUnitUnboundError`): there is no second unit to compare. Facets are
 checked across the sides too, cell by cell once the periods are aligned:
-when a cell holds one StatVar on both sides, a left slice scoped to
+when a cell has one `StatVar` on both sides, a left slice scoped to
 `provenance=dcid:P1` paired against a right slice scoped to `dcid:P2` refuses
 (`CompareFacetMismatchError`), since that cell is one measure from two
-sources. When every cell pairs two different StatVars the comparison runs with
+sources. When every cell pairs two different statistical variables the comparison runs with
 a warning naming both selections, and the result leaves that axis unbound. The
 unit check does not run when either side's slice is empty, and the facet check
-runs only on aligned cells; `ComparisonPeriodsDisjointError` names an empty
+runs only on aligned cells. `ComparisonPeriodsDisjointError` names an empty
 side once the period intersection is checked.
 
 `slice_pair` (both slices and the unit check) and `align_periods` (the
 period intersection) serve `dfo_analysis_engine.engine.sum_of` as well, which
 pairs its two sides the same way and differs in the value it computes and
 in its facet policy. `slice_pair` and `compare_facets` also serve
-`dfo_analysis_engine.engine.paired`, the form of both verbs whose sides hold many
+`dfo_analysis_engine.engine.paired`, the form of both verbs whose sides include many
 members paired by `on`.
 """
 
@@ -120,7 +120,7 @@ class CompareAmbiguousSliceError(Exception):
 
 
 class ComparisonPeriodsDisjointError(Exception):
-    """The two sides share no overlapping `time_period` at all."""
+    """The two sides do not share any overlapping `time_period` at all."""
 
     def __init__(self, *, left_periods: Sequence[str], right_periods: Sequence[str]) -> None:
         self.left_periods = tuple(left_periods)
@@ -129,10 +129,10 @@ class ComparisonPeriodsDisjointError(Exception):
 
 
 class CompareUnitMismatchError(Exception):
-    """Each side resolved its own single unit, but the two sides' resolved
+    """Each side resolved its single unit, but the two sides' resolved
     units differ from each other -- a USD-denominated left slice and a
     Percent-denominated right slice, say. Distinct from `UnitHeterogeneousError`,
-    which fires when *one* frame carries more than one unit; here each side
+    which fires when *one* frame includes more than one unit. Here each side
     is internally uniform, and it's the pairing across sides that's unsafe.
     """
 
@@ -143,13 +143,13 @@ class CompareUnitMismatchError(Exception):
 
 
 class CompareUnitUnboundError(Exception):
-    """One side's own rows leave `unit` unbound entirely, while the other
+    """One side's rows leave `unit` unbound, while the other
     side resolved to a real declared unit. Distinct from
     `CompareUnitMismatchError`, which fires when both sides resolve to a
     real, differing unit -- here there is no second resolved unit to
-    disagree with, only a fact about `unbound_side`'s own data: none of its
-    own rows ever declared one. Silently inheriting `bound_side`'s own
-    resolved unit would state something `unbound_side`'s own rows never
+    disagree with, only a fact about `unbound_side`'s data: none of its
+    rows ever declared one. Inheriting `bound_side`'s
+    resolved unit would state something `unbound_side`'s rows never
     declared.
     """
 
@@ -164,20 +164,20 @@ class CompareUnitUnboundError(Exception):
 
 
 class CompareFacetMismatchError(Exception):
-    """The two slices resolved their own facet selections independently and
-    disagree on at least one axis, and at least one result cell holds one
+    """The two slices resolved their facet selections independently and
+    disagree on at least one axis, and at least one result cell has one
     `stat_var` on both sides -- a `provenance=dcid:P1` left slice
     compared against a `provenance=dcid:P2` right slice, say. Distinct from
     `dfo_analysis_engine.engine.common.FacetHeterogeneousError`, which fires when
-    *one* slice itself carries more than one declared value on an axis;
-    here each side is internally uniform (or unbound) on its own, and it's
+    *one* slice itself includes more than one declared value on an axis;
+    here each side is internally uniform (or unbound) independently, and it's
     the pairing across sides that's unsafe -- the same "each side resolves
     independently, the pairing is what's checked" shape
     `CompareUnitMismatchError` already applies to `unit`.
 
-    `stat_vars` names the first `NAMED_CAP` StatVars of those cells in sorted
+    `stat_vars` names the first `NAMED_CAP` statistical variables of those cells in sorted
     order and `stat_var_count` counts them all, as the bounded summary names
-    a list, so a refusal over hundreds of StatVars stays small.
+    a list, so a refusal over hundreds of statistical variables stays small.
     """
 
     def __init__(
@@ -208,7 +208,7 @@ class CompareNonFiniteResultError(Exception):
 
 @dataclass(frozen=True, kw_only=True)
 class PeriodComparison:
-    """One intersected period's own two values and their delta, addressed
+    """One intersected period's two values and their delta, addressed
     by `time_period` rather than by position -- the same "never trust row
     order" discipline `dfo_analysis_engine.engine.aggregate.GroupSummary` follows.
     """
@@ -226,11 +226,11 @@ class CompareResult:
     replay; the digest itself renders from `period_comparisons`, never
     `frame.rows`. `stat_var` labels every result row; `left_stat_vars` and
     `right_stat_vars` keep what each side measured, `same_stat_var_cell_count`
-    how many intersected periods carry one StatVar on both sides, and
-    `left_entities` and `right_entities` the entities each side holds
+    how many intersected periods include one `StatVar` on both sides, and
+    `left_entities` and `right_entities` the entities each side has
     (`held_entities`), for the step's `sides` and the digest's label.
-    `reporter_cells` holds, per row of `frame`, its reporter cell, which names the
-    overlapping reporters its value reads (`columnar.reported`) for a next verb; None when no
+    `reporter_cells` contains one reporter cell per row of `frame`, which names the
+    overlapping reporters its value reads (`columnar.reported`) for a next verb. None when no
     cell names any beside the member it shows.
     """
 
@@ -258,8 +258,8 @@ class CompareResult:
 
 def _differing_facet_warning(axis: str, left_ref: str, right_ref: str) -> str:
     """One `cross_side_differing_facet_axes` finding, worded for compare's
-    left/right vocabulary. It reaches a result only when no cell holds one
-    StatVar on both sides, each side read under its own selection, and the result
+    left/right vocabulary. It reaches a result only when no cell has one
+    `StatVar` on both sides, each side read under its selection, and the result
     leaves the axis unbound, as `dfo_analysis_engine.engine.common.agreed_facets`
     does for `sum_of` and `quotient_of`. Short enough to fit
     `dfo_analysis_engine.refusal.MAX_LABEL_CHARS` with refs of 45 characters
@@ -273,9 +273,9 @@ def _differing_facet_warning(axis: str, left_ref: str, right_ref: str) -> str:
 
 def _one_sided_facet_warning(axis: str, left_ref: str | None, right_ref: str | None) -> str:
     """One `cross_side_one_sided_facet_axes` finding, worded for compare's
-    left/right vocabulary. The result carries only the left side's facet
-    selections, so the warning states not just which side left the axis
-    unbound, but whether the other side's value actually reaches the result.
+    left/right vocabulary. The result includes only the left side's facet
+    selections, so the warning states not only which side left the axis
+    unbound, but whether the other side's value reaches the result.
     """
     if left_ref is not None:
         return (
@@ -291,8 +291,8 @@ def _one_sided_facet_warning(axis: str, left_ref: str | None, right_ref: str | N
 
 @dataclass(frozen=True, kw_only=True)
 class SideSlice:
-    """One side narrowed to its own entity's rows, with the unit/facets
-    resolved over exactly that slice. `table` holds one row per period."""
+    """One side narrowed to its entity's rows, with the unit/facets
+    resolved over exactly that slice. `table` has one row per period."""
 
     table: pa.Table
     unit: UnitCell | None
@@ -319,11 +319,11 @@ class SideSlice:
 
 
 def held_entities(frame: Frame, table: pa.Table, *, entity: Mapping[str, str]) -> dict[str, str]:
-    """The entities one side holds, as column to value in `frame`'s column
+    """The entities one side has, as column to value in `frame`'s column
     order. `table` is the side's narrowed slice. A column counts if it is an
     entity column of `frame` (`entity_roles`) or `entity` binds it, and it
-    appears if it holds exactly one value across `table`. A binding narrows
-    its column to one value, so every bound column appears. A column holding
+    appears if it contains exactly one value across `table`. A binding narrows
+    its column to one value, so every bound column appears. A column with
     several values, or a null, is left out.
     """
     columns = set(entity_roles(frame)) | set(entity)
@@ -343,7 +343,7 @@ def _slice(
     pinned_unit: UnitCell | None,
     by: Sequence[str] = (),
 ) -> SideSlice:
-    """Narrow `frame` to `entity`'s own rows and resolve unit/facets over
+    """Narrow `frame` to `entity`'s rows and resolve unit/facets over
     exactly that slice.
 
     Refuses (`UnknownEntityColumnError`) if `entity` or `by` names a column
@@ -353,11 +353,11 @@ def _slice(
     """
     validate_entity_columns(frame, (*entity, *by))
     # `exclude_unitless=True`: a period whose row leaves `unit` unbound is
-    # excluded from this pairing, shrinking this side's own
+    # excluded from this pairing, shrinking this side's
     # `left_periods`/`right_periods` list (and, if it empties the side
-    # entirely, raising `ComparisonPeriodsDisjointError`). This side's own
+    # raising `ComparisonPeriodsDisjointError`). This side's
     # coverage fraction can still read 1.0 after losing a period, if its
-    # shorter list still equals the intersection; the other side's fraction
+    # shorter list still equals the intersection. The other side's fraction
     # drops when the intersection it measures against shrinks.
     table, resolved, exclusions = narrow_and_resolve(
         frame, entity=entity, pinned_unit=pinned_unit, exclude_unitless=True, side=side
@@ -389,7 +389,7 @@ def slice_pair(
     """Both sides' slices, refused (`CompareUnitUnboundError`,
     `CompareUnitMismatchError`) unless their resolved units agree. `left_by`
     and `right_by` name each side's member columns for a call that pairs
-    members by role, each slice holding one row per member and period.
+    members by role, each slice with one row per member and period.
 
     The unit check runs only when both sides have rows. An empty slice
     resolves to `unit=None` with no facet selections
@@ -424,7 +424,7 @@ def slice_pair(
 @dataclass(frozen=True, kw_only=True)
 class PeriodAlignment:
     """Two slices matched on the periods both offer. `left_matched` and
-    `right_matched` hold one row per intersected period, in period order."""
+    `right_matched` have one row per intersected period, in period order."""
 
     left_periods: tuple[str, ...]
     right_periods: tuple[str, ...]
@@ -485,13 +485,13 @@ def align_periods(
 def compare_facets(
     left: SideSlice, right: SideSlice, *, left_rows: pa.Table, right_rows: pa.Table
 ) -> tuple[tuple[FacetSelection, ...], tuple[str, ...]]:
-    """The facet selections a compare result carries and the warnings it
+    """The facet selections a compare result includes and the warnings it
     gives: the left side's selections, less any axis the sides declare to
     different values. `left_rows` and `right_rows` are the two sides' rows
     aligned cell by cell, one row per result cell. Refuses
     (`CompareFacetMismatchError`) when the sides disagree on an axis and some
-    cell holds one StatVar on both sides, naming the StatVars of those cells.
-    A cell pairing two different StatVars refuses nothing.
+    cell has one `StatVar` on both sides, naming the statistical variables of those cells.
+    A cell pairing two different statistical variables refuses nothing.
     """
     same_cell_stat_vars = equal_row_values(left_rows, right_rows, STAT_VAR_COLUMN)
     facet_mismatch = first_cross_side_facet_mismatch(
@@ -507,7 +507,7 @@ def compare_facets(
         )
 
     # An axis both sides declare to different values reaches here only when
-    # no cell holds one StatVar on both sides. The delta belongs to neither
+    # no cell has one `StatVar` on both sides. The delta belongs to neither
     # side's selection, so the result leaves that axis unbound.
     differing = cross_side_differing_facet_axes(left.facet_selections, right.facet_selections)
     differing_axes = {axis for axis, _left_ref, _right_ref in differing}
@@ -515,10 +515,10 @@ def compare_facets(
         selection for selection in left.facet_selections if selection.axis not in differing_axes
     )
     # A one-sided axis (see `cross_side_one_sided_facet_axes`) doesn't
-    # refuse, but still deserves the visibility a single slice's own
+    # refuse, but still deserves the visibility a single slice's
     # auto-selection gives -- worded here, not in the shared helper,
     # since only this verb knows its rule for which side's facets the
-    # result carries (the left side's).
+    # result includes (the left side's).
     cross_side_facet_warnings = (
         *(
             _differing_facet_warning(axis, left_ref, right_ref)
@@ -546,13 +546,13 @@ def run_compare(
     overlapping_reporters: frozenset[str] = frozenset(),
 ) -> CompareResult:
     """Compare `left_frame`'s (narrowed by `left_entity`) and `right_frame`'s
-    (narrowed by `right_entity`) own single-entity time series over their
+    (narrowed by `right_entity`) single-entity observations over their
     intersected periods, labelling every result row `stat_var`. See the
-    module docstring for what a "slice" and "the two sides" mean; see each
-    raised exception's own docstring for its refusal condition.
+    module docstring for what a "slice" and "the two sides" mean. See each
+    raised exception's docstring for its refusal condition.
     `overlapping_reporters` names the member provenances whose accounts overlap. Each row's
-    reporter cell carries on those the left side's row read, the value compared
-    (`columnar.agreed_cells`); a difference adds none.
+    reporter cell continues those the left side's row read, the value compared
+    (`columnar.agreed_cells`). A difference adds none.
     """
     left, right = slice_pair(
         left_frame,
@@ -580,7 +580,7 @@ def run_compare(
         delta = right_value - left_value
         if not math.isfinite(delta):
             raise CompareNonFiniteResultError(time_period=period)
-        # Signed zero is normalized at the engine boundary, the same
+        # Signed zero is normalised at the engine boundary, the same
         # invariant every verb in this toolkit applies (see
         # `engine/growth.py`'s `growth_rate += 0.0`), so a `-0.0` cannot
         # persist into the stored output frame and re-chain to another verb.
@@ -595,10 +595,10 @@ def run_compare(
         )
     period_comparisons = tuple(period_comparisons)
 
-    # The output frame carries `stat_var`, and the left side's unit and facet
+    # The output frame includes `stat_var`, and the left side's unit and facet
     # selections, less any axis the sides declare to different values. The
     # right side's unit/facets are returned above, for the trace and
-    # digest to record in full. Every row of the left slice carries its
+    # digest to record in full. Every row of the left slice includes its
     # resolved unit, so its `unit` column is the output's.
     count = len(period_comparisons)
     output_frame, reporter_cells = reported(

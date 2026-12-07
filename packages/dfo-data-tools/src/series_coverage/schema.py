@@ -6,12 +6,12 @@ Each row represents `(variable, facet_id, donor, recipient)`. Word `w`, bit
 graph property names per variable. A variable that declares one role stores
 its entity in the column of that role's flow axis (`recipient` for a
 destination-axis role, `donor` for an origin-axis one) and `ABSENT_ENTITY` in
-the other, and its `RoleNames` holds `None` for the role it lacks. Each row's
+the other, and its `RoleNames` has `None` for the role it lacks. Each row's
 `n_obs` equals its mask popcount, checked by `series_coverage.loader.checked_index`, so
-it counts the years with data. For an annual series that is its observation count.
+it counts the years with data. For an annual observation group that is its observation count.
 `graph_release.platform.build_platform_parts` makes every row annual. It refuses a facet
 whose `observationPeriod` is not `P1Y` (`graph_release.format.MASK_PERIODS`) and a
-role-bearing series with two observations in one year.
+role-bearing observation group with two observations in one year.
 """
 
 from __future__ import annotations
@@ -26,7 +26,7 @@ from artifact_publication.jobs import Ingestion
 
 MASK_WORD_BITS: Final[int] = 64
 
-# Column order. The first four fields form the series key.
+# Column order. The first four fields form the observation group key.
 # `variable` has 22.5K distinct values across 1.78M rows, so dictionary encoding
 # keeps the most repetitive key column compact.
 VARIABLE_COLUMN: Final[str] = "variable"
@@ -50,7 +50,7 @@ def widen_span(spans: dict[str, tuple[int, int]], provenance: str, first: int, l
 
 
 def year_mask_column(word: int) -> str:
-    """The column holding mask word `word` (years `epoch_year + 64 * word`
+    """The column containing mask word `word` (years `epoch_year + 64 * word`
     onward)."""
     return f"year_mask_{word}"
 
@@ -116,7 +116,7 @@ class YearHorizon:
     def window_masks(self, *, first_year: int | None, last_year: int | None) -> tuple[int, ...]:
         """One mask value per word with every bit in `[first_year,
         last_year]` set, each bound clamped into `[epoch_year, max_year]`
-        (a missing bound reads as that range's own end). An empty overlap
+        (a missing bound reads as that range's end). An empty overlap
         with the horizon returns all-zero masks."""
         lo = self.epoch_year if first_year is None else max(first_year, self.epoch_year)
         hi = self.max_year if last_year is None else min(last_year, self.max_year)
@@ -135,12 +135,12 @@ class YearHorizon:
 
 @dataclass(frozen=True, slots=True)
 class RoleNames:
-    """Graph property names bound to this variable's donor and recipient roles.
+    """Graph property names bound to this variable's provider and recipient roles.
 
-    A variable that declares one role holds `None` for the other: `donor` is
+    A variable that declares one role has `None` for the other: `donor` is
     `None` for a destination-axis role such as `financingRecipient`, and
     `recipient` is `None` for an origin-axis role such as `financingProvider`.
-    Its rows carry `ABSENT_ENTITY` in that role's column. Raises `ValueError`
+    Its rows include `ABSENT_ENTITY` in that role's column. Raises `ValueError`
     when both are `None`.
     """
 
@@ -153,7 +153,7 @@ class RoleNames:
 
     @property
     def declared(self) -> tuple[str, ...]:
-        """The roles this variable declares, donor first."""
+        """The roles this variable declares, provider first."""
         return tuple(role for role in (self.donor, self.recipient) if role is not None)
 
 

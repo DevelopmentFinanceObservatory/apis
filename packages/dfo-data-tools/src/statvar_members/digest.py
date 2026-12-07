@@ -1,4 +1,4 @@
-"""Shared StatVar family digest used by search and datasets APIs."""
+"""Shared `StatVar` family digest used by search and datasets APIs."""
 
 from __future__ import annotations
 

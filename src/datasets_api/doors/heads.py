@@ -9,19 +9,19 @@ one `DatasetHead` per asked spec in query order.
 
 Each spec resolves to its served id as a stored read resolves it
 (`kinds.spec_id.served_spec_id`, the id `resolve_served_definition` gives, computed in memory),
-and the head of that id is judged by the stored read's own rule
+and the head of that id is judged by the stored read's rule
 (`current.stored_head_servable`), so a head past the recheck window and inside
 `head_serve_stale_max_age_seconds` answers its version. `content_version` is null for an
 unregistered or quarantined spec, one whose stored identity a stored read refuses to resolve, a spec with no head, a head keyed on an import the bound
-release no longer carries, a head past that ceiling, and a head whose version has no record or
+release does not include, a head past that ceiling, and a head whose version has no record or
 is revoked, or whose base version is, under the served id or the asked id.
 
 The check reads and writes nothing else: it submits no head check, queues no rebuild, renews
 no file and records no read. One store transaction reads every asked spec's definition,
 bindings, quarantine, head and version state (`HeadReader.read_stored_heads`). The read runs on
 the surface's read executor, and a full executor refuses retryable `service_unavailable` (503).
-The 200 carries `Cache-Control: public, max-age=300`, so an edge cache answers a repeated check
-for up to five minutes. A refusal carries `no-store`.
+The 200 includes `Cache-Control: public, max-age=300`, so an edge cache answers a repeated check
+for up to five minutes. A refusal includes `no-store`.
 
 The door mounts before the definition door, so `heads` never reads as a dataset id
 (`datasets_api.app`).
@@ -47,6 +47,7 @@ from datasets_api.backpressure import Backpressure
 from datasets_api.current import stored_head_servable
 from datasets_api.deps import DepsCell
 from datasets_api.kinds.spec_id import served_spec_id
+from datasets_api.openapi_examples import HEADS_SPEC_ID
 from datasets_api.refusals import classify_datasets_refusal
 from datasets_api.store_errors import DatasetsStoreUnavailable
 from datasets_api.timings import count, door_call, phase, run_with_timings
@@ -149,7 +150,7 @@ def head_content_version(
     recheck_interval: timedelta,
     serve_stale_max_age: timedelta,
 ) -> str | None:
-    """The version a stored read serves from the head `read` holds at `now`, or `None` when
+    """The version a stored read serves from the head `read` has at `now`, or `None` when
     the spec is unregistered or quarantined (`read` is `None`), its head does not serve by the
     stored read's rule (`stored_head_servable`), or the head's version is withdrawn."""
     if read is None or read.withdrawn:
@@ -226,7 +227,8 @@ def build_heads_door(*, deps: DepsCell) -> DoorContribution:
                     "maxItems": HEADS_MAX,
                     "uniqueItems": True,
                     "items": {"type": "string", "pattern": _SPEC_ID_PATTERN},
-                }
+                },
+                openapi_examples=HEADS_SPEC_ID,
             ),
         ] = None,
     ) -> JSONResponse:

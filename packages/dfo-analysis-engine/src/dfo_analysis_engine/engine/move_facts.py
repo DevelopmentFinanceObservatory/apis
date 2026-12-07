@@ -27,7 +27,7 @@ from dfo_analysis_engine.refusal import RefusalCode
 
 @dataclass(frozen=True, kw_only=True)
 class PeriodFacts:
-    """The periods a frame holds: `count` distinct periods, from `first` to `last`, and
+    """The periods a frame has: `count` distinct periods, from `first` to `last`, and
     `complete_through`, the last period before the first one served partly reported or
     projected. `first` and `last` are None for a frame of no rows. `complete_through` is
     None too when the first period is partial, and when nothing states which periods are
@@ -60,7 +60,7 @@ class StatedCall:
     """A call over the frame the engine checked: `verb`, `arguments`, every argument of the
     call but `verb` and its frame slot, and `code`, the refusal the engine gives that exact
     call over the frame, None when it runs. A `rank`'s code is every refusal `call_verb` gives
-    before it reduces and the coverage floor; a `growth`'s is the verb's own run."""
+    before it reduces and the coverage floor. A `growth`'s is the verb's run."""
 
     verb: Literal["rank", "growth"]
     arguments: Mapping[str, str | list[str]]
@@ -69,7 +69,7 @@ class StatedCall:
 
 @dataclass(frozen=True, kw_only=True)
 class SummedRead:
-    """A summed read of a frame's `stat_vars` StatVars, as the analysis runner reads a
+    """A summed read of a frame's `stat_vars` statistical variables, as the analysis runner reads a
     root of several (`{"by": ["time_period"], "op": "sum"}`): `refusal` is the
     `rollup_not_summable` precondition it refuses with, None when it sums."""
 
@@ -82,8 +82,8 @@ class MoveFacts:
     """The facts over one frame that guard the calls a caller offers on it.
 
     `version` is the shape's (`MOVE_FACTS_VERSION`). `rows` is the frame's row count,
-    `units` its distinct declared units and `stat_vars` its distinct StatVars.
-    `facets_uniform` is whether each facet axis holds at most one declared value
+    `units` its distinct declared units and `stat_vars` its distinct statistical variables.
+    `facets_uniform` is whether each facet axis has at most one declared value
     (`common.narrow_and_resolve`'s facet rule). `composed_unit` is whether a declared unit
     is a composed unit. `dimensionless` and `ordinal` are what the caller states. `sum_all`
     is the refusal code of `aggregate` with `group_by=["time_period"]`, None when it passes
@@ -93,7 +93,7 @@ class MoveFacts:
     `calls` are the windowed calls checked over the frame, each ending at
     `periods.complete_through`, and none when that is no calendar year: a `rank` per entity
     role, `rank_by=[R]` and `aggregation="sum"` over that year alone, then at most one
-    `growth` from `periods.first` to it, over every role holding more than one value. The
+    `growth` from `periods.first` to it, over every role with more than one value. The
     growth states the first `change` the verb computes at least one entity for, trying
     `relative` first only when `dimensionless` is False, or the first tried, with its code,
     when neither computes.
@@ -123,7 +123,7 @@ class MoveFacts:
 
 def period_facts(periods: Collection[str], partial: Collection[str] | None) -> PeriodFacts:
     """The `PeriodFacts` of `periods`, of which `partial` are served partly reported or
-    projected; None when nothing states which are, which leaves no period complete."""
+    projected; None when nothing states which are, which does not leave any period complete."""
     ordered = sorted(periods)
     complete_through = None
     if partial is not None:

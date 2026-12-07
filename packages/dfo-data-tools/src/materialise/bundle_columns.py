@@ -1,7 +1,7 @@
 """Column meanings, the codes table and coverage facts for a bundle's data files.
 
 `TableScan` reads a rendered table chunk by chunk as its writer streams it, keeping the row
-count, which columns hold any cell, each coded column's distinct cells and the years
+count, which columns have any cell, each coded column's distinct cells and the years
 `time_period` spans. From one scan per data file:
 
 - `column_docs` gives each column a title and a description, naming roles and reserved columns
@@ -12,11 +12,11 @@ count, which columns hold any cell, each coded column's distinct cells and the y
 
 A column is coded when it is the variable, a role, a decoded axis's code column (`<code_system>` in
 long output, `stat_var_<code_system>` in pivot output), the unit, the measurement method or the
-provenance, holds at least one cell, and every cell is a string a spreadsheet would not read as a
+provenance, has at least one cell, and every cell is a string a spreadsheet would not read as a
 formula. Such a cell is written to the data file
 unchanged, so the codes table can key it by the exact cell text, `dcid:` prefix included, and the
-bundle's foreign keys hold. The name columns beside the codes (`<role>_label`,
-`<code_system>_label`, `unit_label` and the rest) hold words and stay out of the coded set.
+bundle's foreign keys remain valid. The name columns beside the codes (`<role>_label`,
+`<code_system>_label`, `unit_label` and the rest) contain words and stay out of the coded set.
 
 Nothing here reads the graph. `bundle_codes` takes the label read as a callable, so the caller
 decides its client and deadline, and reports whether that read completed.
@@ -186,10 +186,10 @@ _MIDDLE_DOT = "\u00b7"
 class TableScan:
     """Facts about one rendered table, gathered from each chunk as the writer streams it.
 
-    Holds one set of distinct cells per candidate code column and a year window, so its size
+    Has one set of distinct cells per candidate code column and a year window, so its size
     follows the data's distinct values.
 
-    `axis_kinds` maps each axis code column the table may carry (`<code_system>` in long output,
+    `axis_kinds` maps each axis code column the table may include (`<code_system>` in long output,
     `stat_var_<code_system>` in pivot output) to the kind its codes take in the codes table, the
     code system's plain name, such as `sector`.
 
@@ -312,9 +312,9 @@ def _codable(text: str) -> bool:
 
 
 def _frame_distinct(table: pa.Table, column: str) -> list[object]:
-    """A Frame column's distinct cells. The grammar stores `unit` as a struct holding a unit
+    """A Frame column's distinct cells. The grammar stores `unit` as a struct with a unit
     `ref`, a conversion `request`, or a `composed` unit; its refs are its codes, and a request
-    or a composed unit, which carries no code, stands in as one non-string marker."""
+    or a composed unit, which has no code, stands in as one non-string marker."""
     values = table.column(column)
     if not pa.types.is_struct(values.type):
         return pc.unique(values).to_pylist()
@@ -341,10 +341,10 @@ def column_docs(
     `code_system_names` maps a code system to its plain name (`CodeSystemDeclaration.plain_name`,
     such as `sector` for `crsPurpose`), which names the decoded axis columns: the long layout's
     `<code system>` code and `<code system>_label` name, and the `stat_var_<code system>` code
-    column a pivot writes. Each pivot heading holds the values for the entry its heading
+    column a pivot writes. Each pivot heading has the values for the entry its heading
     names. Descriptions leave out "Names are in the codes table" and "Empty", which the README adds
     from `coded` and `empty`. A heading that is a code has no foreign key, because the code is the
-    heading and no cell holds it, so its description points to the codes table itself."""
+    heading and no cell has it, so its description points to the codes table itself."""
     headings = frozenset(scan.headings)
     docs: list[ColumnDoc] = []
     for column in scan.columns:
@@ -454,7 +454,7 @@ def bundle_codes(
     Organization, else a `place`. With `lookup` `None` nothing is read, so codes take
     `known_labels` alone and a role column's code keeps the kind `entity`, since nothing tells
     a place from an organisation. A code neither labels is labelled with itself, so every
-    foreign key holds. The function logs how many.
+    foreign key has. The function logs how many.
 
     A `GraphReadError` from `lookup`, deadline expiry included, is logged and leaves every read
     code labelled with itself and every role code with the kind `entity`, and the result's
@@ -530,8 +530,8 @@ def summary_line(scans: Sequence[TableScan], *, codes: Sequence[CodeEntry]) -> s
     role noun, the year window and the unit, such as
     "1,382 rows · 309 variables · 1 provider, 1 recipient · 1973\u20132024 · Unit: US dollar".
 
-    The unit prints its label from `codes` when the files hold one unit, and a count when they
-    hold several. A fact the files do not carry is left out."""
+    The unit prints its label from `codes` when the files have one unit, and a count when they
+    have several. A fact the files do not include is left out."""
     parts = [_count(sum(scan.rows for scan in scans), "row")]
     variables: set[str] = set()
     by_noun: dict[str, set[str]] = {}

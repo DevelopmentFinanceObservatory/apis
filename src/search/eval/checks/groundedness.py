@@ -3,14 +3,14 @@
 Walks every spec (``specs.response_specs``) and reads, under ``resolved``:
 
 - ``shape.{population_type, measured_property, stat_type, measurement_qualifier,
-  measurement_denominator}.ref``;
-- ``slots[].binding.value.ref.ref`` and ``slots[].binding.values[].ref.ref``;
-- ``entities[].ref`` and ``entities[].entity_type``;
+  measurement_denominator}.ref``.
+- ``slots[].binding.value.ref.ref`` and ``slots[].binding.values[].ref.ref``.
+- ``entities[].ref`` and ``entities[].entity_type``.
 - ``scope.members[].ref`` and ``scope.members[].entity_type``.
 
 A slot bound to a parent code DFO declares in the slot's code system
 (``code_index.declarations.CodeSystemConfig.declared_parents``) names a code the code index
-writes while the graph holds no node of it, so the check takes that value as grounded by its
+writes while the graph has no node of it, so the check takes that value as grounded by its
 declaration and leaves it out of the graph read. The same dcid bound under another property
 is read like any other.
 
@@ -64,7 +64,7 @@ def _entity_refs(
 
 
 def _spec_refs(spec: SpecView, ctx: ScoreContext) -> Iterator[tuple[str | None, str]]:
-    """Each graph reference in ``spec`` with its JSON pointer; absent ones read None."""
+    """Each graph reference in ``spec`` with its JSON pointer. Absent ones read None."""
     resolved_at, resolved = f"{spec.at}.resolved", f"{spec.pointer}/resolved"
     for name in _SHAPE_FIELDS:
         yield spec.read(f"resolved.shape.{name}.ref", ctx), f"{resolved}/shape/{name}/ref"

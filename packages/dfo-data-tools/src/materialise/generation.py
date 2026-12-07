@@ -168,11 +168,11 @@ def bare_stat_var_ref(stat_var: str) -> str:
 
 # Raw SDMX rows are capped at 20 x `ceiling`. All/range reads fetch full
 # histories, so survivor limits cannot bound responses whose filters retain
-# few rows. Latest reads fetch one row per matched series, then reduce again
+# few rows. Latest reads fetch one row per matched observation group, then reduce again
 # to the member's one period. A member read again at the year it elected
-# (`_with_elected_year`) returns at most one row per series the first read held.
+# (`_with_elected_year`) returns at most one row per observation group the first read had.
 #
-# A single-member fetch gets its own 20 x allowance. Group chunks share one
+# A single-member fetch gets its 20 x limit. Group chunks share one
 # 20 x `ceiling` total across workers. The total bounds
 # cumulative rows, not peak memory. Each stream also has `max_rows=total`.
 # Checks run after each batch, so the total can overshoot by one batch per
@@ -216,10 +216,10 @@ def _time_period_for_window(
     `grains`: its four digits, its twelve months, its days.
 
     The client still selects the member's one period because SDMX returns one latest row
-    per matched series. SDMX takes exact period strings alone, so a year is asked for by
+    per matched observation group. SDMX takes exact period strings alone, so a year is asked for by
     its four digits, the period a yearly facet dates it by. A member elects a year only
     when no facet of its states a period finer than a year, so an election reads the year
-    alone. A partial cut reads a sub-annual series' year at its own grain
+    alone. A partial cut reads a sub-annual observation group's year at its grain
     (`_without_held_back`).
     """
     if year is not None:
@@ -250,10 +250,10 @@ year is counted over the series the read keeps."""
 class _ElectedRead:
     """How a `latest` read of one member learns the year it elected (`elect`) and reads the
     member's rows at a year (`read`), which hands them over as the `LATEST` rows arrived:
-    under the member's dispatched facets and the read's own row filters. `counted` gives
-    the entities on a graph role whose series the election counts (`elected_entities`), so
-    a conversion's omissions among them are known before it elects; None for an election
-    that leaves its own omissions out, as Search's plan does."""
+    under the member's dispatched facets and the read's row filters. `counted` gives
+    the entities on a graph role whose observation group the election counts (`elected_entities`), so
+    a conversion's omissions among them are known before it elects. None for an election
+    that leaves its omissions out, as Search's plan does."""
 
     elect: _Election
     read: _YearRead
@@ -268,11 +268,11 @@ def elected_latest_year(
     facet_ids: Sequence[str],
 ) -> int | None:
     """The year a `latest` read of role-bearing `request` alone serves: its family year
-    (`family_latest_year`) as a family of one member, over the series of `facet_ids`, the
+    (`family_latest_year`) as a family of one member, over the observation group of `facet_ids`, the
     facets the read dispatches, less the `omitted` `(graph role, entity)` rows a conversion
     leaves out. None where the family elects none.
 
-    A mint of one StatVar calls it once and records the year with `facet_ids` and `omitted`
+    A mint of one `StatVar` calls it once and records the year with `facet_ids` and `omitted`
     (`window.LatestYear`), so a later call with those arguments tells whether the index
     still elects that year."""
     return family_latest_year([(request, facet_ids, omitted)], coverage=coverage)
@@ -287,23 +287,23 @@ of its series."""
 def family_latest_year(
     members: Iterable[MemberElection], *, coverage: CoverageIndex | None
 ) -> int | None:
-    """The one year a `latest` read of `members` serves every member, elected by the coverage
-    index over the pooled series of every member
-    (`CoverageIndex.elected_family_year`): each member's series of the facets it dispatches,
+    """The year a `latest` read of `members` serves every member, elected by the coverage
+    index over the observation groups for all member indicators
+    (`CoverageIndex.elected_family_year`): each member's observation group of the facets it dispatches,
     under its bound roles and the source scope in context, less the rows a conversion leaves
-    out of it. The years the window holds back unless it opts in to them
-    (`RequestedWindow.include`) elect nothing, as the mint cuts their rows.
+    out of it. The election excludes partial and projected years unless the window opts in
+    (`RequestedWindow.include`). The mint also cuts their rows.
 
-    A member adds no series for a window other than `latest`, a subject-only request (the
-    index holds no StatVar that declares no flow role, `graph_release.coverage.role_map`), a
-    read without coverage or dispatching no facet, and a StatVar the index holds no role
-    names for. None when no member adds a series holding a year up to the index's build
-    year: the read then serves the newest period any of its series holds.
+    A member does not add any observation groups for a window other than `latest`, a subject-only request (the
+    index has no `StatVar` that declares no flow role, `graph_release.coverage.role_map`), a
+    read without coverage or dispatching no facet, and a `StatVar` the index has no role
+    names for. None when no member adds an observation group with a year up to the index's build
+    year: the read then serves the newest period present in any observation group.
 
     A `latest` read serves one period for the whole read: the year the coverage index elects
-    over the pooled series of every member, and a series with no row in that year serves
+    across the observation groups for all member indicators, and an observation group with no row in that year serves
     nothing. A group mint elects through it once, before it dispatches a chunk
-    (`_family_election`), a mint of one StatVar through `elected_latest_year`, and the
+    (`_family_election`), a mint of one `StatVar` through `elected_latest_year`, and the
     staleness recheck (`materialise.dependencies.refreshed_dependencies`) through both."""
     if coverage is None:
         return None
@@ -356,14 +356,14 @@ def elected_entities(
     coverage: CoverageIndex | None,
     facet_ids: Sequence[str],
 ) -> tuple[str, ...]:
-    """The entities on `graph_role` of the series `elected_latest_year` counts for
-    `request` over `facet_ids`, in dcid order, whether or not a row of theirs holds a
+    """The entities on `graph_role` of the observation group `elected_latest_year` counts for
+    `request` over `facet_ids`, in dcid order, whether or not a row of theirs has a
     value. Empty where it elects nothing, and for a role the index does not key."""
     scope = _election_scope(request, coverage=coverage, facet_ids=facet_ids)
     if scope is None:
         return ()
     stat_var, names, bound = scope
-    assert coverage is not None  # `_election_scope` holds none without it
+    assert coverage is not None  # `_election_scope` has none without it
     position = {names.recipient: 1, names.donor: 2}.get(graph_role)
     found = coverage.series_years(
         variables=[stat_var],
@@ -380,9 +380,9 @@ def elected_entities(
 def _election_scope(
     request: MaterialisationRequest, *, coverage: CoverageIndex | None, facet_ids: Sequence[str]
 ) -> tuple[str, RoleNames, BoundRoles] | None:
-    """`request`'s bare StatVar, the index's role names for it and its bound roles, for a
-    `latest` read of a role-bearing request over some dispatched facet of a StatVar the
-    index holds role names for; None otherwise."""
+    """`request`'s bare `StatVar`, the index's role names for it and its bound roles, for a
+    `latest` read of a role-bearing request over some dispatched facet of a `StatVar` the
+    index has role names for. None otherwise."""
     stat_var = bare_stat_var_ref(request.stat_var)
     if (
         request.window.kind != "latest"
@@ -405,7 +405,7 @@ def _omitted_rows(
     also: Collection[str] = (),
 ) -> tuple[tuple[str, str], ...]:
     """The `(graph role, entity)` rows a role-shaped conversion leaves out, in dcid order:
-    the entities `currencies` holds as unmapped (`omit_unmapped_rows`) and `also`, on the
+    the entities in `currencies` marked unmapped by `omit_unmapped_rows` and `also`, on the
     plan's role."""
     if conversion_plan is None or conversion_plan.graph_role is None or currencies is None:
         return ()
@@ -416,9 +416,9 @@ def _omitted_rows(
 def _read_series(
     dispatch_ids: Sequence[str], continuing_ids: Sequence[str], omitted: Sequence[tuple[str, str]]
 ) -> ReadSeries:
-    """The series a member's read holds of its selection: those of `dispatch_ids` less the
+    """The observation group a member's read has of its selection: those of `dispatch_ids` less the
     facets of a method continuing them (`continuing_ids`), less `omitted`. They are the
-    series a `latest` read of the request holds, which no method continues, so a named
+    observation group a `latest` read of the request has, which no method continues, so a named
     year's counts are those a `latest` frame states."""
     continuing = set(continuing_ids)
     return ReadSeries(
@@ -428,9 +428,9 @@ def _read_series(
 
 
 def _served_series(table: pa.Table, roles: Sequence[str]) -> pa.Table:
-    """The series `table`, the rows a `latest` read of one StatVar serves after every
-    filter deciding what it serves, holds: its distinct rows on the columns of `roles` it
-    carries, found in Arrow and decoding no dcid."""
+    """The observation group `table`, the rows a `latest` read of one `StatVar` serves after every
+    filter deciding what it serves, contains: distinct rows on the columns in `roles`,
+    found in Arrow without decoding any dcid."""
     present = [role for role in roles if role in table.column_names]
     keys = table.select(present)
     if not present or keys.num_rows == 0:
@@ -446,8 +446,8 @@ def _latest_years(
     read: ReadSeries,
     served_period: str | None = None,
 ) -> dict[str, LatestYear]:
-    """`request`'s entry of a result's `latest_years`: the year it elected over the series
-    it `read`, and the year its rows hold (`applied_window`) and their newest period,
+    """`request`'s entry of a result's `latest_years`: the year it elected over the observation group
+    it `read`, and the year its rows have (`applied_window`) and their newest period,
     `served_period`. Empty for a window other than `latest`."""
     if request.window.kind != "latest":
         return {}
@@ -469,21 +469,21 @@ class _MemberOutcome:
     `coverage` and `served_entities_by_role` replace the survivor table to
     avoid retaining rows across a group generation. `conversion_record`
     is `None` when no arithmetic ran. `conversion_recipe_id` is `None` for a
-    native or non-request unit; a conversion plan resolves it before fetch.
+    native or non-request unit. A conversion plan resolves it before fetch.
     `default_scope` is the member's default place scope (`MemberProbe.scope`), for a
-    request that binds no entity. `series_conversions` holds each converted series' record
-    (`_convert_by_series`). `probe_empty` is true when the member's probe returned no
-    candidate, and the outcome then holds no row and no selection. `provenance_refresh` holds
+    request that binds no entity. `series_conversions` has each converted observation group's record
+    (`_convert_by_series`). `probe_empty` is true when the member's probe returned zero
+    candidate, and the outcome then has no row and no selection. `provenance_refresh` records
     the dispatched provenance's refresh dates, read before the fetch (`_dispatch_refresh`).
-    `candidate_provenances` holds the provenance of every candidate its election ranked.
-    `coverage_gaps` holds the places a national-currency unit binding serves no row at
-    (`_national_currency_probe`). `latest_years` holds the member's year under a `latest`
-    window (`_latest_years`), and `read_series` the series its read holds under any window.
-    `year_totals` holds the year sums a partial year's reported share is read from
-    (`_share_totals`), whatever the window opts in to. `held_runs` holds the runs of partial
-    and projected years the member's sources hold past its served actual years, whatever its
-    window (`held_runs.read_runs`). `latest_served` holds, under a `latest` window, the
-    series the member's served rows hold (`_served_series`), the cross-section its
+    `candidate_provenances` has the provenance of every candidate its election ranked.
+    `coverage_gaps` has the places a national-currency unit binding serves no row at
+    (`_national_currency_probe`). `latest_years` has the member's year under a `latest`
+    window (`_latest_years`), and `read_series` the observation group its read has under any window.
+    `year_totals` has the year sums a partial year's reported share is read from
+    (`_share_totals`), whatever the window opts in to. `held_runs` lists the runs of partial and projected years the member's sources mark beyond
+    its served actual years, whatever its
+    window (`held_runs.read_runs`). `latest_served` records, under a `latest` window, the
+    observation group in the member's served rows (`_served_series`), the cross-section its
     `missing_year` is counted against (`series_coverage.index.missing_year`), and
     `served_period` their newest period (`columnar.newest_period`).
     """
@@ -516,25 +516,25 @@ class _GroupOutcome:
     The frame is rebuilt on demand from in-memory canonical Parquet, one row
     group at a time. `frame_sha256` and `series_statistics` are computed during
     the fetch pass, avoiding a second read. Pooled coverage and served entities
-    summarise all rows; per-member counts and conversion details remain keyed
+    summarise all rows. Per-member counts and conversion details remain keyed
     by `stat_var` for trace and preview consumers. A conversion record is
-    `None` when no arithmetic ran; recipe IDs are `None` for ref/unbound or
+    `None` when no arithmetic ran. Recipe IDs are `None` for ref/unbound or
     native-satisfied units. `default_scope` is the group's default place
-    scope, for members that bind no entity. `series_conversions` holds every
-    member's converted series' records (`_convert_by_series`). `off_cadence_members`,
+    scope, for members that bind no entity. `series_conversions` has every
+    member's converted observation group's records (`_convert_by_series`). `off_cadence_members`,
     `out_of_window_members` and `unserved_members` are `_GroupPlan`'s. `probe_empty` is true
-    when no member's probe returned a candidate, and the outcome then holds no row and no
+    when no member's probe returned a candidate, and the outcome then has no row and no
     selection. `provenance_refresh` is
     `_MemberOutcome.provenance_refresh` for the group's shared selection, and
-    `candidate_provenances` every member's as `_MemberOutcome.candidate_provenances` holds it. `method_periods`
-    maps each `measurementMethod` the rows name to the earliest and latest period its rows
-    hold (`frame_build.fold_method_periods`). `latest_years` holds each member's year under
-    a `latest` window (`_latest_years`), and `read_series` the series each member's read
-    holds under any window. `year_totals` is every member's `_MemberOutcome.year_totals`, and
+    `candidate_provenances` every member's as `_MemberOutcome.candidate_provenances` has it. `method_periods`
+    maps each `measurementMethod` the rows name to the earliest and latest period in its rows
+    (`frame_build.fold_method_periods`). `latest_years` has each member's year under
+    a `latest` window (`_latest_years`), and `read_series` identifies the observation group each member's read includes
+    under any window. `year_totals` is every member's `_MemberOutcome.year_totals`, and
     `held_runs` every member's `_MemberOutcome.held_runs`, merged per kind and source.
     `member_provenances` maps each member's `stat_var` to the provenances of its probe's
     candidates, which an absent member's zero reads (`absent_zero_members`). A `latest`
-    group states each member's served series in `latest_served`, one row of its role
+    group states each member's served observation group in `latest_served`, one row of its role
     columns each (`_served_series`), for the coverage index to count the rest against
     (`series_coverage.index.missing_year`).
     """
@@ -572,10 +572,10 @@ class _PreviewOutcome:
     """Preview result with a limited frame and full-survivor summary.
 
     `total_rows`, coverage, and served entities describe every survivor.
-    `frame` carries at most `limit` rows, or for a read with `series_roles`
-    at most `series_limit` rows of each series the read returned.
-    `series_total_rows` holds each series' survivors for a read with
-    `series_roles`, keyed by the series' dcids on those roles, and is empty
+    `frame` includes at most `limit` rows, or for a read with `series_roles`
+    at most `series_limit` rows of each observation group the read returned.
+    `series_total_rows` has each observation group's survivors for a read with
+    `series_roles`, keyed by the observation group's dcids on those roles, and is empty
     otherwise. `conversion_record` is `None` when
     no arithmetic ran. `conversion_recipe_id` is `None` for ref/unbound or
     native-satisfied units.
@@ -584,8 +584,8 @@ class _PreviewOutcome:
     hashing a preview's content version. Otherwise it is `None` to avoid a
     second frame build. `default_scope` is `_MemberOutcome.default_scope`.
 
-    `series_conversion_records` holds one record per series of a preview read
-    with `series_roles`, keyed by the series' dcids on those roles, when
+    `series_conversion_records` has one record per observation group of a preview read
+    with `series_roles`, keyed by the observation group's dcids on those roles, when
     conversion ran arithmetic. It is empty otherwise.
     """
 
@@ -612,17 +612,17 @@ class SpanRead:
 
     `served`, a closed range, is the span. The preview keeps the rows in it alone once they
     are masked, collapsed and converted, before it counts, truncates or builds them.
-    `fetched`, a closed range inside the request's window holding `served`, is the years the
+    `fetched`, a closed range inside the request's window with `served`, is the years the
     SDMX read asks for, each by its four digits, the period a yearly facet dates it by; None
-    asks for every period of the window. A series' continuation mask
+    asks for every period of the window. An observation group's continuation mask
     (`columnar.continuation_mask`) reads every selected row at or after the span's first year,
     so a read whose facets a method may continue fetches to the window's end.
 
-    `ranks` holds each series' facet collapse ranks over the whole window
-    (`facet_collapse.facet_rank`), keyed by the series' dcids on the read's `series_roles`, or
+    `ranks` has each observation group's facet collapse ranks over the whole window
+    (`facet_collapse.facet_rank`), keyed by the observation group's dcids on the read's `series_roles`, or
     `()` for a read leaving no role open. A read fetching part of the window ranks the facets
-    two contest by them, since it holds too few of their rows to rank by its own. A series
-    `ranks` lacks, or one holding a facet its ranks lack, ranks every facet by its rows
+    two contest by them, because part of the window can omit rows it needs to rank the facets. An observation group
+    `ranks` lacks, or one with a facet its ranks lack, ranks every facet by its rows
     (`facet_collapse.collapse_duplicate_identity_facets_table`)."""
 
     served: RequestedWindow
@@ -671,7 +671,7 @@ class _PreparedPreview:
     several reads.  It is deliberately kept internal: ``pipeline`` exposes only
     the periods needed for that coordination and finalises it into a PreviewResult.
     `year` is the year a `latest` read elected, None when it elected none. `table` then
-    holds the rows in that year beside each series' latest (`columnar.latest_rows`).
+    has the rows in that year beside each observation group's latest (`columnar.latest_rows`).
     """
 
     request: MaterialisationRequest
@@ -707,7 +707,7 @@ class _PreparedPreview:
 def _admitted(probe: MemberProbe, candidate_filter: Callable[[Facet], bool] | None) -> MemberProbe:
     """`probe` with its candidates read as their datasets' (`facets.read_as_datasets`) and only
     those the request's facet filter admits (`admitted_candidates`), which every election,
-    dispatch and held-run read then takes. Its row admission is kept."""
+    dispatch and the read that accounts for exclusions then takes. Its row admission is kept."""
     candidates = read_as_datasets(probe.candidates)
     return replace(probe, candidates=tuple(admitted_candidates(candidates, candidate_filter)))
 
@@ -719,9 +719,9 @@ def _national_currency_probe(
     graph: GraphReader,
     deadline: float | None,
 ) -> tuple[MemberProbe, tuple[CoverageGap, ...]]:
-    """`probe` narrowed to each place's own-currency facets when the request's unit binds
+    """`probe` narrowed to facets denominated in each place's currency when the request's unit binds
     each place's national currency (`national_currency.narrow_to_national_currency`), with
-    the places it leaves out; otherwise `probe` and no gap."""
+    the places it leaves out. Otherwise `probe` and no gap."""
     binding = request.facet_bindings.get("unit")
     if binding is None or binding.national_currency is None:
         return probe, ()
@@ -739,7 +739,7 @@ def _select_member_facets(
     variable_breadth: VariableBreadth = None,
 ) -> FacetElection:
     """Resolves all facet axes for one member from the probed candidates, ranked with
-    `breadth`, each facet's series count under `request.window` (`MemberProbe.breadth_in`),
+    `breadth`, each facet's observation groups count under `request.window` (`MemberProbe.breadth_in`),
     with `variable_breadth` (`MemberProbe.variable_breadth`) breaking a tie before the unit,
     and the cadence its dispatch serves: the cadence of the facet the same ranking puts first
     among the candidates matching every selected ref (`facets.dispatch_cadence`).
@@ -747,7 +747,7 @@ def _select_member_facets(
     The helper reads no observations, so a group can plan each member
     before fetching them. Its one graph read is each axis's declared default
     (`facets.declared_default_policies`). Declared defaults resolve first, and
-    the deployment-fallback pool keeps the facets that carry them before
+    the deployment-fallback pool keeps the facets that include them before
     `request.window` narrows it to facets overlapping the requested years
     (`facets.fallback_pool`). It evaluates all axes and aggregates
     failures. `DefaultFacetUndefinedError` takes priority over
@@ -756,14 +756,14 @@ def _select_member_facets(
 
     With fewer than two bound axes, the selected refs must match one candidate
     jointly. Otherwise the helper raises `FacetNotAvailableError` with one
-    issue per axis. An unbound method axis whose served series ends before a range window
+    issue per axis. An unbound method axis whose served observation group ends before a range window
     does names the estimated method that continues it (`facets.continued_election`). Two or more explicit bound axes skip this system-coherence
     check, so a valid caller filter that matches no candidate yields an empty
     result.
 
     A member of an index-resolved family selects among the candidates its elected
     dataset publishes (`facets.dataset_candidates`), so the selected provenance is that
-    dataset's. The facets of a declared dataset's member provenances carry its id
+    dataset's. The facets of a declared dataset's member provenances include its id
     (`facets.read_as_datasets`), so they elect as one table under that id.
     """
     # The candidates its dispatch reads, each merged across places with the AND of its
@@ -774,7 +774,7 @@ def _select_member_facets(
     issues: list[MaterialisationIssue] = []
     codes_seen: set[str] = set()
     unit_error: NonCurrencyUnitError | None = None
-    # One policy read per axis, shared so each fallback axis ranks only facets that carry
+    # One policy read per axis, shared so each fallback axis ranks only facets that include
     # the other axes' declared defaults.
     policies = declared_default_policies(
         request.facet_bindings, graph=graph, stat_var=request.stat_var
@@ -862,7 +862,7 @@ def _validate_empty_member_probe(
 ) -> None:
     """Validate explicit facet pins before an empty served role probe returns.
 
-    The served probe respects the active source scope and per-series DFO
+    The served probe respects the active source scope and per-observation group DFO
     precedence.  When that leaves it empty, a bound facet still needs the
     globally-admitted candidate view so an unavailable pin is reported as a
     client-correctable facet refusal.  No bound pin, no coverage index, or no
@@ -908,7 +908,7 @@ def _raw_fetch_guard_error(
 
     The cap applies before window and facet filtering, so `exc.observed`
     describes raw rows or bytes, not surviving coverage. Latest reads return
-    one row per matched series. The exception reports the cap unit and count.
+    one row per matched observation group. The exception reports the cap unit and count.
     """
     observed_unit = "bytes" if exc.cap_kind == "bytes" else "rows"
     return OverCeilingError(
@@ -934,7 +934,7 @@ def _split_by_roles(
     table: pa.Table, roles: Sequence[str]
 ) -> list[tuple[tuple[str, ...], pa.Table]]:
     """`table`'s rows grouped by their dcids on `roles`, in first-seen order: one group per
-    series of a read that leaves those roles open."""
+    observation group of a read that leaves those roles open."""
     columns = [table[role].to_pylist() for role in roles]
     rows_by_key: dict[tuple[str, ...], list[int]] = {}
     for row, key in enumerate(zip(*columns, strict=True)):
@@ -949,15 +949,15 @@ def _convert_by_series(
     request: MaterialisationRequest,
     currencies: EntityCurrencies | None,
 ) -> tuple[pa.Table, ConversionRecord | None, dict[SeriesKey, SeriesConversion]]:
-    """Converts a mint's servable rows in one call that keeps each series apart, as a preview
-    read with `series_roles` converts each series on its own, and returns the converted rows,
-    the member's record, and each series' record keyed by `series_key`.
+    """Converts a mint's servable rows in one call that keeps each observation group apart, as a preview
+    read with `series_roles` converts each observation group independently, and returns the converted rows,
+    the member's record, and each observation group's record keyed by `series_key`.
 
-    A series is one dcid on every declared role. `apply_member_conversion_by_series` ranks
-    facets within each series and splits the conversion's fallback and projection markers by
-    series, so each series' record counts that series' rows alone and the member's record is
+    an observation group is one dcid on every declared role. `apply_member_conversion_by_series` ranks
+    facets within each observation group and splits the conversion's fallback and projection markers by
+    observation group, so each observation group's record counts that observation group's rows alone and the member's record is
     `convert.merged_record` of them. A plan with no arithmetic, or a table with no rows,
-    converts whole and records no series, so an empty converted member keeps its zero-count
+    converts whole and records no observation group, so an empty converted member keeps its zero-count
     record."""
     roles = request.declared_roles
     if plan is None or plan.natively_satisfied or not table.num_rows or not roles:
@@ -991,7 +991,7 @@ def _admitted_series_rows(
 
 def _most_recent_rows(table: pa.Table, limit: int) -> pa.Table:
     """`table`'s `limit` rows with the greatest `TIME_PERIOD` string, in period order, or
-    `table` itself when it holds no more. Null periods sort first, so they are cut first, and
+    `table` itself when it has no more. Null periods sort first, so they are cut first, and
     a tie at the boundary period keeps the later rows in `table`'s order. A row-index column
     and `pc.sort_indices` (`null_placement="at_start"`, ascending on `TIME_PERIOD` then the
     row index) apply that stable-sort-then-tail rule columnwise."""
@@ -1009,15 +1009,14 @@ def _most_recent_rows(table: pa.Table, limit: int) -> pa.Table:
 def _with_elected_year(
     table: pa.Table, *, year: int, admission: RowAdmission, read: _YearRead
 ) -> pa.Table:
-    """`table`, a `LATEST` read's rows of one member, holding every row of the member in
-    `year`, the year it elected.
+    """`table`, the rows a `LATEST` read includes for one member in its elected `year`.
 
-    A `LATEST` read holds each series at its newest period, so a series ending after
-    `year` shows no row in it. When an admitted row is newer than `year`, `read(year)`
-    reads the member at that year, and its rows replace those `table` holds in `year`,
-    which the second read returns again. When no series ends after `year` the first read
-    holds every row in it and no second read is made. A series ending before `year` holds
-    no row in it on either read.
+    A `LATEST` read has each observation group at its newest period, so an observation group ending after
+    `year` does not show any row in it. When an admitted row is newer than `year`, `read(year)`
+    reads the member at that year, and its rows replace those `table` has in `year`,
+    which the second read returns again. When no observation group ends after `year`, the first read contains every row for that year, so no
+    second read is needed. An observation group ending before `year` has no row in that year on either
+    read.
     """
     bounds = columnar.served_year_bounds(
         table.filter(columnar.admission_mask(table, admission=admission))
@@ -1047,7 +1046,7 @@ def _apply_latest_reduction(
     elected, the rows at the newest period in `year` stay beside them, and
     `columnar.elected_rows` chooses between the two once the rows are filtered.
 
-    SDMX's `LATEST` filter returns one row per series. Admission filters
+    SDMX's `LATEST` filter returns one row per observation group. Admission filters
     before the reduction, so a withheld row cannot set the member's latest
     period. Other window kinds arrive pre-filtered and pass through unchanged.
     """
@@ -1068,19 +1067,20 @@ def _without_held_back(
     admission: RowAdmission,
     elected: _ElectedRead | None,
 ) -> tuple[pa.Table, _ElectedRead | None]:
-    """A `latest` read's rows less those its window holds back (`columnar.held_back_mask`), and
-    `elected` with its reads of a year cut alike.
+    """A `latest` read excludes rows the window cuts (`columnar.held_back_mask`). The rows
+    `elected` reads for a year are cut by the same rule.
 
-    A `LATEST` read holds each series at its newest period, so a series whose newest row is
-    held back holds no row of the periods before it. When a served row (one the selection and
-    admission keep) of a source's partial period is held back, the member is read again
+    The initial `LATEST` response contains only the newest row for each observation
+    group. If that row is excluded, the initial response has no earlier row
+    for the same group. When a served row (one the selection
+    and admission keep) in a source's partial period is excluded, the member is read again
     through `elected` at the newest year before that period (`columnar.held_back_through`), at
-    the grains of the held-back rows, and those rows replace the ones `table` holds in that
-    year, so every series reaching it serves it there. A held-back row finer than a year also
-    reads the next year, the mark's own, whose periods before the mark are complete. A
-    projected row is held back with no read again: its method holds no actual year, so its
-    series serves only what other rows hold. With no `elected` the kept rows are served as
-    they are."""
+    the grains of the excluded rows. Those returned rows replace the rows `table` has in that
+    year, so every observation group with a row there serves it. For an excluded row finer than a year,
+    the read also includes the partial period's calendar year, whose periods before the mark are
+    complete. Projected rows are excluded without another read because their method has no
+    actual year. The group serves only rows from other methods. With no `elected`, the
+    kept rows are served as they are."""
 
     def kept(rows: pa.Table) -> pa.Table:
         return rows.filter(pc.invert(columnar.held_back_mask(rows, include=window.include)))
@@ -1129,25 +1129,25 @@ def _servable_rows(
 ) -> tuple[pa.Table, EntityCurrencies | None, int | None, tuple[tuple[str, str], ...]]:
     """Omits the rows of entities no single currency names (`omit_unmapped_rows`), then
     reduces latest-window rows (`_apply_latest_reduction`), so a member's latest period is
-    one a converted row holds, then keeps a continuing method's rows only past each
-    series' last served period (`columnar.continuation_mask`). Returns the rows, the
+    one a converted row has, then keeps a continuing method's rows only past each
+    observation group's last served period (`columnar.continuation_mask`). Returns the rows, the
     currencies `apply_member_conversion` converts them into, the year a `latest` read
     elected, and the `(graph role, entity)` rows the election counted without
     (`_omitted_rows`).
 
     A `latest` read given `elected` asks it for the member's year, counted without the
     omitted entities, and reads the rows in that year a `LATEST` read lacks
-    (`_with_elected_year`). The returned rows then hold the newest period in that year
-    beside the newest period any series holds, and the caller serves the first when a row
-    holds it (`columnar.elected_rows`). A member that elects no year, and a read given no
-    `elected`, keep the newest period any series holds alone.
+    (`_with_elected_year`). The returned rows then have the newest period in that year
+    alongside the latest period available across the member, and the caller serves
+    the first when a row has it (`columnar.elected_rows`). A member without an
+    elected year keeps the latest period present in any of its observation groups.
 
     A latest window's rows arrive unfiltered, so currencies resolve for the rows that pass
-    the facet and admission filters, whatever their value. These are each series' newest
+    the facet and admission filters, whatever their value. These are each observation group's newest
     row, and so every entity the read of the elected year can add a row of. They resolve in
     the same read for the entities the election counts (`_ElectedRead.counted`), and the
     election runs once, before any row's value is read, without the ones no currency names.
-    The returned currencies name as unmapped only the entities a row of either read holds a
+    The returned currencies name as unmapped only the entities a row of either read has a
     value for (`_holding_a_value`), which warnings and the empty result report, and one of
     those the election did not count is logged. Other window kinds arrive filtered. When the currency read fails on a filtered window
     (a `NonCurrencyUnitError`, a graph read or the deadline), `ceiling_check` runs on the
@@ -1156,8 +1156,8 @@ def _servable_rows(
     had no entity been omitted. A latest window converts before its ceiling check, so its
     failure raises as it is.
 
-    A latest window's rows, and those `elected` reads, first lose the rows the window holds
-    back (`_without_held_back`). Other windows' rows arrive without them
+    A latest window's rows, and those `elected` reads, first exclude rows cut by the window
+    (`_without_held_back`). Other windows' rows arrive without them
     (`columnar.selected_mask`).
     """
     if window.kind == "latest":
@@ -1202,8 +1202,8 @@ def _servable_rows(
         if elected.counted is not None and currencies is not None:
             uncounted = sorted(set(currencies.unmapped) - left_out)
             if uncounted:
-                # The election counts the index's series, so an entity the index holds no
-                # series of changes no count. Its rows are left out as any unmapped entity's.
+                # The election counts the index's observation group, so an entity the index has no
+                # observation group of changes no count. Its rows are left out as any unmapped entity's.
                 logger.warning(
                     "latest read omits %d entities no currency names that the coverage "
                     "index holds no series of, so the election did not leave them out: %s",
@@ -1230,7 +1230,7 @@ def _row_pass_mask(
     observed rows that a partial year's reported share is counted over (`_share_mask`), so a
     share is counted whether or not the read serves the year. The second mask is `None` with
     no origin catalogue bound, when no share is counted. Only the first mask's rows are
-    served, counted against the ceiling or warned over; the second's go to their own buffer
+    served, counted against the ceiling or warned over; the second's go to their buffer
     (`_ShareRows`). `observed` is `columnar.observed_mask(table)`, computed here when not
     given."""
     if observed is None:
@@ -1256,7 +1256,7 @@ def _share_mask(table: pa.Table) -> pa.BooleanArray | None:
 
 
 def _window_mask(table: pa.Table, *, window: RequestedWindow) -> pa.BooleanArray:
-    """Which rows `window` serves: those its held-back cut keeps (`columnar.held_back_mask`)
+    """Which rows `window` serves: those left after its exclusion filter (`columnar.held_back_mask`)
     and, for a range, those in its years."""
     mask = pc.invert(columnar.held_back_mask(table, include=window.include))
     if window.kind == "range":
@@ -1267,8 +1267,8 @@ def _window_mask(table: pa.Table, *, window: RequestedWindow) -> pa.BooleanArray
 @dataclass
 class _ShareRows:
     """One member's rows read only to count a partial year's reported share (`_row_pass_mask`),
-    held apart from the rows it serves. It holds at most `cap` rows, the mint's row ceiling.
-    Past it the rows held are let go, and it keeps only the `provenance` cells of every row
+    kept apart from the rows it serves. It has at most `cap` rows, the mint's row ceiling.
+    Past the cutoff it releases the retained rows and keeps only the `provenance` cells of every row
     it was given, `dropped`, whose pairs then state no share (`_share_totals`)."""
 
     cap: int
@@ -1277,7 +1277,7 @@ class _ShareRows:
     dropped: set[str | None] | None = None
 
     def add(self, rows: pa.Table | pa.RecordBatch) -> None:
-        """Holds `rows`, or notes their provenances once past `cap`."""
+        """Has `rows`, or notes their provenances once past `cap`."""
         if rows.num_rows == 0:
             return
         table = rows if isinstance(rows, pa.Table) else pa.Table.from_batches([rows])
@@ -1298,10 +1298,10 @@ _RAW_PROVENANCE_COLUMN: Final = "provenance"
 
 
 def _provenances(rows: pa.Table) -> list[str | None]:
-    return cast("list[str | None]", pc.unique(rows[_RAW_PROVENANCE_COLUMN]).to_pylist())
+    return pc.unique(rows[_RAW_PROVENANCE_COLUMN]).to_pylist()
 
 
-# Keeps every row a held-back cut judges, for rows read only to count a share.
+# Keeps every row the exclusion filter checks, for rows read only to count a share.
 _UNCUT: Final = RequestedWindow(kind="all", include=frozenset({"partial", "projected"}))
 
 
@@ -1309,7 +1309,7 @@ _UNCUT: Final = RequestedWindow(kind="all", include=frozenset({"partial", "proje
 class _ReadLog:
     """A member's read at a year (`_ElectedRead.read`) that keeps the rows each call read, as
     they arrived, by year, so a `latest` read's share counts the year before its partial year
-    from the read its held-back cut made (`_without_held_back`)."""
+    from the read after the exclusion filter (`_without_held_back`)."""
 
     read: _YearRead
     tables: dict[int, pa.Table] = field(default_factory=dict)
@@ -1333,15 +1333,15 @@ def _share_totals(
     (`reported_share.fold_observations`), over the rows a member read of its sources' partial
     years and the years before them (`columnar.share_year_mask`), unconverted and under the
     facet, admission, observed-value and continuing-method rules a served row passes, before
-    any window or held-back cut.
+    any window or exclusion filter.
 
     A range or `all` read's `rows` are the rows its row pass serves, and `share` the rows it
     read only to count the share (`_row_pass_mask`). When `share` let its rows go past the
     mint's row ceiling, each pair of a provenance it let go of is marked `capped`, so it
-    states no share (`reported_share.reported_share`). A `latest` read's `rows` hold each
-    series' newest row, so the year before a partial year comes from `reads`, the member's
-    read of that year: the one its held-back cut made, or, when its window opts in to partial
-    years, one read here. That read replaces the rows `rows` hold in the year, so no series
+    states no share (`reported_share.reported_share`). A `latest` read's `rows` have each
+    observation group's newest row, so the year before a partial year comes from `reads`, the member's
+    read of that year: the one after the exclusion filter, or, when its window opts in to partial
+    years, one read here. That read replaces the rows `rows` have in the year, so no observation group
     counts twice, and states no share when no read of the year was made. Either read counts
     on the value basis where its rows state one currency (`reported_share.reported_share`).
     Empty with no origin catalogue bound."""
@@ -1436,7 +1436,7 @@ def _streaming_ceiling(
 ) -> int | None:
     """The survivor ceiling a member's rows are checked against as they stream: `ceiling`,
     or None for a selection a method continues or a conversion that omits rows. A continuing
-    method's rows serve only past each series' last served period
+    method's rows serve only past each observation group's last served period
     (`columnar.continuation_mask`), known only once every row has arrived, so its rows are
     counted once filtered and before conversion (`_check_servable_ceiling`). A role-shaped
     conversion omits the rows of entities no single currency names (`_servable_rows`), known
@@ -1447,7 +1447,7 @@ def _streaming_ceiling(
     current-price member: a rate or recipe gap, which conversion raises, and a failed
     currency read, before which the rows are counted as they arrived. A constant-price
     member, and a `latest` window, convert before they count, so their conversion refusals
-    precede `over_ceiling`. The raw-fetch guard still bounds what the read holds."""
+    precede `over_ceiling`. The raw-fetch guard still bounds what the read has."""
     if any(selection.continued_by is not None for selection in selections.values()):
         return None
     if conversion_plan is not None and (
@@ -1492,7 +1492,7 @@ def _dispatch_entities_and_roles(
 ) -> tuple[Mapping[str, EntityFilter], tuple[str, ...] | None]:
     """Builds the `entities` and `roles` arguments for a shared-shape fetch.
 
-    Role-bearing requests send `declared_roles`; subject-only requests send
+    Role-bearing requests send `declared_roles`. Subject-only requests send
     `None`. Explicit roles skip SDMX's header pre-scan, reducing a Kenya-scale
     fetch from about 70 requests to 35. A role mismatch raises in the stream.
 
@@ -1544,10 +1544,10 @@ def _fetch_member_batches(
     an exhaustive entity filter for unbound role requests. A subject-only
     request that binds no entity fetches `probe.places`, and rows pass
     `probe.admission`. Non-latest batches
-    are filtered as they arrive; exceeding `streaming_ceiling` (`_streaming_ceiling`) raises
+    are filtered as they arrive. Exceeding `streaming_ceiling` (`_streaming_ceiling`) raises
     `OverCeilingError` with up to one batch of overshoot. Latest reads buffer raw rows for a
     global period reduction, then filter. The raw cap also raises
-    `OverCeilingError`. Progress counts only non-latest survivors; heartbeats
+    `OverCeilingError`. Progress counts only non-latest survivors. Heartbeats
     renew the worker lease independently.
     """
     raw_guard = _RAW_FETCH_ROWS_GUARD_MULTIPLIER * ceiling
@@ -1596,8 +1596,8 @@ def _planning_graph(
     requests: Sequence[MaterialisationRequest], *, graph: GraphReader
 ) -> GraphReader:
     """`graph` itself unless some member binds a unit request. Then a
-    `conversion_graph_reader` over every member's StatVar, so planning reads
-    each StatVar's conversion arcs in one batch and each provenance and
+    `conversion_graph_reader` over every member's `StatVar`, so planning reads
+    each `StatVar`'s conversion arcs in one batch and each provenance and
     currency node once, however many members share them.
     """
     if not any(
@@ -1651,7 +1651,7 @@ def absent_zero_members(
     member_provenances: Mapping[str, AbstractSet[str | None]],
     window: AppliedWindow | None,
 ) -> frozenset[str]:
-    """The members of `member_provenances` holding no observation in the requested years
+    """The members of `member_provenances` with no observation in the requested years
     that go unreported, since each adds zero in every year of `window`.
 
     `selections` must dispatch one dataset, the provenance selection's ref being the dataset's
@@ -1707,8 +1707,8 @@ def _dispatch_refresh(
     graph: GraphReader,
 ) -> dict[str, ProvenanceRefresh]:
     """The refresh dates of the provenances `selections` dispatch, called before the fetch so
-    a run's source tokens are never newer than its rows. Dates `precomputed_probe` holds
-    serve as read; the rest come from one `node_arcs_many`. A declared dataset's id takes the
+    a run's source tokens are never newer than its rows. Dates in `precomputed_probe`
+    serve as read. The rest come from one `node_arcs_many`. A declared dataset's id takes the
     newest of its Dataset node's date and every member's (`facets._probe_provenance_refresh`)."""
     refs = dispatched_provenances(selections)
     known = precomputed_probe.provenance_refresh if precomputed_probe is not None else {}
@@ -1726,11 +1726,11 @@ def _plan_conversion(
     rate_cache: RateTableCache | None,
     deadline: float | None,
 ) -> MemberConversionPlan | None:
-    """Plans unit conversion before fetch when the selection carries a request.
+    """Plans unit conversion before fetch when the selection includes a request.
 
     Ref or unbound units return `None` without touching `rate_cache`. A
     Request-form units need the process-wide cache, which retains tables
-    across calls; a missing cache raises `MaterialisationUsageError`.
+    across calls. A missing cache raises `MaterialisationUsageError`.
     """
     unit = selections.get("unit")
     if unit is None or unit.request is None:
@@ -1765,18 +1765,17 @@ def _generate_member(
     """Probes, selects facets, fetches, and builds one member inside a revision read.
 
     It checks response roles before consuming batches. Rows must match all
-    selected refs together; SDMX facet IDs only narrow the OR-set of joint
+    selected refs together. SDMX facet IDs only narrow the OR-set of joint
     matches. With no joint candidate, it skips the fetch and returns empty.
     Non-latest rows filter batch by batch. Latest rows buffer for a global
     period reduction. `_finish_member_table` applies conversion, collapse,
     coverage, ceiling checks, and frame construction.
 
     A probe with no candidate returns the empty outcome before any selection
-    or conversion plan (`_MemberOutcome.probe_empty`), since the request's places hold
-    no observation of its variable.
+    or conversion plan (`_MemberOutcome.probe_empty`), since the requested places have no observations for its variable.
 
     Conversion plans resolve before fetch. A supplied one-request
-    `precomputed_probe` skips the graph probe; otherwise the function probes
+    `precomputed_probe` skips the graph probe. Otherwise the function probes
     (`_probe_member`). Rows pass the probe's admission as well as the
     selection. `coverage` supplies
     probe counts and fetch filters. `deadline` is an absolute monotonic time
@@ -1971,7 +1970,7 @@ def _collect_surviving_batches(
     to one batch of overshoot, and so stops pulling batches from the read. A `None`
     ceiling keeps every survivor (`_streaming_ceiling`).
     The admitted rows read only to count a partial year's reported share go to `share`,
-    and are dropped with none given; the ceiling and progress never count them.
+    and are dropped with none given. The ceiling and progress never count them.
     Progress, when supplied, counts each batch's surviving rows. Latest windows
     are reduced after buffering the response.
     """
@@ -2008,17 +2007,17 @@ def _finish_member_table(
     year_totals: Mapping[tuple[str | None, str], YearTotals] | None = None,
 ) -> _MemberOutcome:
     """Converts an already-filtered member table (`_servable_rows`) in one batched call that
-    also records each series' conversion (`_convert_by_series`), summarises it, then builds
-    its `Frame`. `year_totals` holds the sums a partial year's reported share is read
+    also records each observation group's conversion (`_convert_by_series`), summarises it, then builds
+    its `Frame`. `year_totals` has the sums a partial year's reported share is read
     from (`_share_totals`), recorded as they are.
 
     Duplicate identity facets collapse before conversion because collapse
     reads `unit` as a string. A missing plan skips arithmetic. Coverage and
-    the ceiling check use the converted rows; the grammar receives `unit`
+    the ceiling check use the converted rows. The grammar receives `unit`
     unchanged, whether it is a native string or converted struct. The servable rows of a
     selection a method continues, and of a role-shaped current-price member, are checked
     against the ceiling before conversion (`_check_servable_ceiling`). A frame whose periods
-    hold more than one grain raises `MixedGrainError` (`frame_build.period_grains`).
+    have more than one grain raises `MixedGrainError` (`frame_build.period_grains`).
     """
     _check_servable_ceiling(
         request, table, selections=selections, conversion_plan=conversion_plan, ceiling=ceiling
@@ -2065,10 +2064,10 @@ def _finish_member_table(
 
 @dataclass(frozen=True)
 class _MemberFetchPlan:
-    """Holds one member's selections, dispatch IDs, admission, and conversion plan.
+    """Has one member's selections, dispatch IDs, admission, and conversion plan.
 
-    Group plans carry the group's shared selections and each member's own admission.
-    `continuing_ids` holds the dispatch IDs of the method continuing the selected series
+    Group plans include the group's shared selections and each member's admission.
+    `continuing_ids` has the dispatch IDs of the method continuing the selected observation group
     (`continuing_facet_ids`). `unserved` marks a group member the election leaves out
     (`group_facets.GroupElection.unserved`): it dispatches no rows and plans no conversion.
     """
@@ -2087,7 +2086,7 @@ def request_batch_key(request: MaterialisationRequest) -> tuple[object, ...]:
 
     UN System Data Commons variables are read from the UN deployment and the
     rest from our SDMX service, so the two never share a fetch. A request
-    carries one `TIME_PERIOD` filter, so latest and other windows cannot
+    includes one `TIME_PERIOD` filter, so latest and other windows cannot
     share. Admission estimates use the same key and `dispatch_lanes`. The roles
     and scope are `facets.request_scope_key`, which also groups the facet probe.
     """
@@ -2102,7 +2101,7 @@ def request_batch_key(request: MaterialisationRequest) -> tuple[object, ...]:
 class _ShapeChunk:
     """Groups members with matching roles, entity scope, and latest-window status.
 
-    Each chunk has distinct bare StatVars, so `index_by_stat_var` routes rows
+    Each chunk has distinct bare statistical variables, so `index_by_stat_var` routes rows
     unambiguously. Member indices retain request order and respect the lane
     target. The shared filters apply to every member in the chunk.
     """
@@ -2122,19 +2121,19 @@ def _plan_collection_chunks(
 ) -> list[_ShapeChunk]:
     """Groups requests by `request_batch_key`, then splits each group into chunks.
 
-    Repeated bare StatVars force a chunk boundary for unambiguous row routing.
-    `lanes` defaults to 1; dispatch callers pass their concurrency. Chunks
+    Repeated bare statistical variables force a chunk boundary for unambiguous row routing.
+    `lanes` defaults to 1. Dispatch callers pass their concurrency. Chunks
     retain input order so singleton fetch failures follow request order.
-    `places` holds, for each request in order, the places its probe resolved
+    `places` lists, for each request in order, the places its probe resolved
     when it is subject-only and binds no entity (`MemberProbe.places`), and is
     empty for the rest. Such requests share a chunk only when their places
-    match, and the chunk carries those places as its entity filter
+    match, and the chunk includes those places as its entity filter
     (`facets.fetch_role_bindings`).
 
-    `idle` holds the positions of requests that dispatch no facet
-    (`_MemberFetchPlan.dispatch_ids` is empty). They form chunks of their own, one per
-    group and split only at a repeated StatVar, which `_generate_chunk` answers with empty
-    tables and no request, so no request names their StatVars and the lane target spreads
+    `idle` has the positions of requests that dispatch no facet
+    (`_MemberFetchPlan.dispatch_ids` is empty). They form separate chunks, one per
+    group and split only at a repeated `StatVar`, which `_generate_chunk` answers with empty
+    tables and no request, so no request names their statistical variables and the lane target spreads
     only the requests that fetch.
     """
     groups: dict[tuple[object, ...], list[int]] = {}
@@ -2161,12 +2160,12 @@ def _plan_collection_chunks(
 def stat_var_chunk_positions(bare_stat_vars: Sequence[str], *, lanes: int) -> list[tuple[int, ...]]:
     """Splits ordered positions into `min(lanes, len(bare_stat_vars))` runs of consecutive
     positions whose sizes differ by at most one, and cuts a run again at a repeated bare
-    StatVar, so each group holds one occurrence of each StatVar.
+    `StatVar`, so each group has one occurrence of each `StatVar`.
 
     Admission estimates use the same rule over a superset of the members a mint fetches
     (`datasets_api.admission.sync_estimate`). Since `dispatch_lanes` never falls as members
     are added, neither does the run count, so the estimate can only overshoot the requests
-    sent. Runs of `ceil(n / lanes)` positions would not hold this: under the lane floor of
+    sent. Runs of `ceil(n / lanes)` positions would not have this: under the lane floor of
     four, five positions make three runs and four make four.
     """
     count = len(bare_stat_vars)
@@ -2207,8 +2206,8 @@ def _build_shape_chunk(
 class _MemberFetchResult:
     """One routed member table, using the chunk header's schema.
 
-    Non-latest tables hold survivors, and `share` the rows read only to count a partial
-    year's reported share (`_row_pass_mask`). Latest tables hold raw rows for later
+    Non-latest tables have survivors, and `share` the rows read only to count a partial
+    year's reported share (`_row_pass_mask`). Latest tables have raw rows for later
     reduction, with no `share`. Members with no rows still receive an empty, typed table.
     `read_year` reads a fetched `latest` member's rows at one year (`_ElectedRead.read`), and
     is None for every other member.
@@ -2233,14 +2232,14 @@ def _generate_chunk(
     year: int | None = None,
     period: str | None = None,
 ) -> dict[int, _MemberFetchResult]:
-    """Fetches a chunk's members in one SDMX request and routes rows by StatVar.
+    """Fetches a chunk's members in one SDMX request and routes rows by `StatVar`.
 
     Header roles are checked before batches are consumed. The shared
     `facetId` filter is the union of member dispatch IDs and only narrows
-    the read; each member's row mask enforces its own selection and
+    the read. Each member's row mask enforces its selection and
     admission. An empty union skips the fetch. Every member keeps only rows
-    under its own dispatch IDs (`columnar.dispatched_rows`), so a member with
-    none, whether its probe found no facet or none at the group's cadence,
+    under its dispatch IDs (`columnar.dispatched_rows`), so a member with
+    none, whether its probe did not find any facet or none at the group's cadence,
     serves nothing. Under place admission a row naming no facet or no place
     still reaches the member's admission mask, which refuses it as malformed;
     a role-bearing member with no dispatch IDs is skipped outright, since its
@@ -2254,7 +2253,7 @@ def _generate_chunk(
     rows after omission (`_streaming_ceiling`). Latest chunks are
     homogeneous. A latest chunk given `year`, the year its read elected for every member
     (`_family_election`), asks SDMX for that year's periods alone, so one request per chunk
-    reads every member at it. Without `year` SDMX returns one row per series at its newest
+    reads every member at it. Without `year` SDMX returns one row per observation group at its newest
     period. The caller's `_servable_rows` then reduces the rows and checks their coverage.
 
     `raw_budget` is shared by every group chunk. Each stream
@@ -2264,10 +2263,10 @@ def _generate_chunk(
     member read again at the year it elected (`_MemberFetchResult.read_year`) is one more
     request naming that member alone, and its rows draw on the same total.
 
-    SDMX rejects a chunk whose StatVars disagree on observation properties. A
-    StatVar with no graph node has none, so one absent member breaks the whole
+    SDMX rejects a chunk whose statistical variables disagree on observation properties. A
+    `StatVar` with no graph node has none, so one absent member breaks the whole
     chunk. On that rejection `_absent_stat_vars` probes the chunk in `graph`:
-    absent StatVars raise `MembersNotHeldError`. A fully held chunk, or a probe
+    absent statistical variables raise `MembersNotHeldError`. A chunk with every member present, or a probe
     that fails, re-raises the SDMX error.
 
     `deadline` is an absolute monotonic time passed to SDMX. Its transport
@@ -2307,9 +2306,9 @@ def _generate_chunk(
         for i in chunk.member_indices
     }
     # Every member in `chunk` shares one `declared_roles` (`_ShapeChunk`'s
-    # own docstring), so `_dispatch_entities_and_roles` needs only the
-    # first member's own copy of it to speak for the whole chunk. See that
-    # function's own docstring for `entities`/`roles`.
+    # docstring), so `_dispatch_entities_and_roles` needs only the
+    # first member's copy of it to speak for the whole chunk. See that
+    # function's docstring for `entities`/`roles`.
     chunk_declared_roles = member_requests[chunk.member_indices[0]].declared_roles
     entities, dispatch_roles = _dispatch_entities_and_roles(
         role_bindings=chunk.role_bindings,
@@ -2362,7 +2361,7 @@ def _generate_chunk(
     )
 
     def read_year(index: int, schema: pa.Schema, year: int, grains: Grains) -> pa.Table:
-        """Member `index`'s rows in `year` at `grains`, under its own dispatch ids."""
+        """Member `index`'s rows in `year` at `grains`, under its dispatch ids."""
         plan = plans[index]
         try:
             with stream(
@@ -2403,7 +2402,7 @@ def _generate_chunk(
                     # bounded by the shared `raw_budget` draw alone.
                     # The caller's `_servable_rows` reduces this buffer
                     # to its single latest period and checks the
-                    # resulting coverage against `ceiling` afterward.
+                    # resulting coverage against `ceiling` afterwards.
                     return
                 for batch in rows.share:
                     shares[index].add(batch)
@@ -2491,14 +2490,14 @@ class _BatchRouter[T]:
 
     `survivors` gives each member's survivors of a batch (`_batch_survivors`), and `admit` adds
     one member's survivors and raises on its streaming ceiling. A run is routed as one batch
-    only while its rows cannot carry a member in `ceilings` past its ceiling, since a member
+    only while its rows cannot include a member in `ceilings` past its ceiling, since a member
     survives at most a run's rows; a batch that could is routed alone, so a ceiling trips at
     the batch and count it trips at batch by batch. Each batch is drawn when its run is routed,
-    so the shared budget holds up to a run of rows a draw has not counted yet. A joined run's
+    so the shared budget has up to a run of rows a draw has not counted yet. A joined run's
     survivors are computed before any of its batches is drawn or admitted, so when the run
     refuses (`SdmxResponseError`), its batches are drawn and routed again one at a time and the
     refusal raised, with its counts, is the first refusing batch's, and no later batch of the
-    run draws. A run holding no row is routed batch by batch. A read error routes the pending
+    run draws. A run with no row is routed batch by batch. A read error routes the pending
     run first, as batch-by-batch routing met that run first."""
 
     def __init__(
@@ -2520,7 +2519,7 @@ class _BatchRouter[T]:
     def route(
         self, batches: Iterable[pa.RecordBatch], *, draw: Callable[[pa.RecordBatch], None]
     ) -> None:
-        """Routes every batch of `batches`, each drawn by `draw` just before it is routed."""
+        """Routes every batch of `batches`, each drawn by `draw` immediately before it is routed."""
         batch_iter = iter(batches)
         while True:
             try:
@@ -2702,9 +2701,9 @@ def _member_survivors(
 def _absent_stat_vars(
     bare_stat_vars: Sequence[str], *, graph: GraphReader, deadline: float | None
 ) -> list[str]:
-    """Returns the StatVars with no graph node.
+    """Returns the statistical variables with no graph node.
 
-    Probes `typeOf`, which every held StatVar carries. A held StatVar may lack
+    Probes `typeOf`, which every `StatVar` present in the graph includes. A `StatVar` in the graph may lack
     `observationProperties`. The budget is unbounded because an unprobed dcid
     reads as absent.
     """
@@ -2744,7 +2743,7 @@ def _raw_guard_message(
     member_requests: Mapping[int, MaterialisationRequest],
     *,
     observed: int,
-    # Availability caps also use `"values"`; this /data path receives only
+    # Availability caps also use `"values"`. This /data path receives only
     # `"rows"` or `"bytes"`. Keep the full union to pass `exc.cap_kind` through.
     cap_kind: Literal["rows", "bytes", "values"],
     raw_budget: _RawRowBudget,
@@ -2754,7 +2753,7 @@ def _raw_guard_message(
 
     `observed` and `cap_kind` describe either the stream cap or the shared
     row-budget breach. Filtering has not run, so surviving coverage remains
-    unknown. Multi-member errors name every member's StatVar because rows
+    unknown. Multi-member errors name every member's `StatVar` because rows
     have not yet been attributed to members.
     """
     observed_unit = "bytes" if cap_kind == "bytes" else "rows"
@@ -2905,7 +2904,7 @@ def _probe_group_members(
     precomputed_probe: CollectionFacetProbe | None,
     deadline: float | None,
 ) -> tuple[MemberProbe, ...]:
-    """Returns every member's probe in request order, each carrying the places a member that
+    """Returns every member's probe in request order, each with the places a member that
     binds no entity is fetched at.
 
     A precomputed probe needs one member probe per request in that order. Otherwise the group
@@ -2933,12 +2932,12 @@ class _GroupPlan:
     """Shared group selections and per-member fetch plans in request order.
     Each member whose probe jointly matches the selections and whom the election did not
     count (`FacetElection.members`) serves nothing, and is named, in request order, in one of
-    two tuples. `off_cadence_members` holds those with a jointly matching facet holding a point
+    two tuples. `off_cadence_members` has those with a jointly matching facet with a point
     in the requested window (`facets.overlaps_window`, every facet under a window that is not
     a range): their observations in those years are at another observation period than the
-    group's, so the frame leaves them out. `out_of_window_members` holds those with no such
-    facet: they hold observations only outside the requested years. `unserved_members` holds,
-    in request order, the populated members the elected group does not hold, with no facet
+    group's, so the frame leaves them out. `out_of_window_members` has those with no such
+    facet: they have observations only outside the requested years. `unserved_members` lists,
+    in request order, the populated members the elected group does not have, with no facet
     jointly matching its selections (`group_facets.GroupElection.unserved`): their
     observations sit under another source, unit or method, so they serve nothing."""
 
@@ -2960,14 +2959,14 @@ def _plan_group_members(
 ) -> _GroupPlan:
     """Resolves one shared facet selection and each member's conversion plan before fetch.
 
-    Each conversion uses the member's StatVar and roles with the shared
+    Each conversion uses the member's `StatVar` and roles with the shared
     selections. A request-form unit with no rate cache raises
-    `MaterialisationUsageError` in request order. Ref and unbound units need
-    no conversion plan.
+    `MaterialisationUsageError` in request order. Ref and unbound units do
+    not need any conversion plan.
 
     Each member dispatches only its facets at the group's one cadence
     (`FacetElection.cadence`, the one serving the most members). A member the election did
-    not count, or that holds no facet of the elected group, serves nothing and is named in
+    not count, or that has no facet of the elected group, serves nothing and is named in
     `off_cadence_members`, `out_of_window_members` or `unserved_members` (`_GroupPlan`), for
     `finish._build_warnings` to report.
     """
@@ -3024,7 +3023,7 @@ def _dispatches_member_provenance(
 ) -> bool:
     """Whether a member dispatches a facet of a declared dataset's member provenance, whose
     rows name that member (`columnar.dataset_cells`). The group's frame is built in chunks
-    that share one column order, so it carries `reporting_organisation` when this holds,
+    that share one column order, so it includes `reporting_organisation` when this condition is met,
     before any chunk is read."""
     return any(
         candidate.provenance_id is not None
@@ -3066,7 +3065,7 @@ def _order_group_by_dcid(
     member_concurrency: int,
     places: Sequence[Sequence[str]],
 ) -> _DcidOrderedGroup:
-    """Orders fetches by dcid for row coalescing; planning errors retain request order.
+    """Orders fetches by dcid for row coalescing. Planning errors retain request order.
 
     Chunks group matching roles, entity scope, and latest-window status, with
     bounded width and one request per chunk. Scope or window differences
@@ -3094,7 +3093,7 @@ def _order_group_by_dcid(
 class _ConvertedMember:
     """One group member's converted rows and records, the `omitted` rows its `latest` read
     counted without (`_omitted_rows`), and its year sums (`_share_totals`), from its chunk's
-    pool worker. A `latest` member read with no family year holds its servable rows
+    pool worker. A `latest` member read with no family year has its servable rows
     unconverted (`deferred`) with the `currencies` their conversion reads, since the period
     it serves is settled only once every chunk lands (`_GroupRowStreamer._settled`)."""
 
@@ -3118,10 +3117,10 @@ class _GroupRowStreamer:
     A `latest` group serves one period for the whole read. `family_year` is the year its
     family election chose before any chunk was dispatched (`_family_election`): every chunk
     reads that year alone and each member serves its rows at the newest period in it, or
-    nothing (`columnar.family_rows`). With no year elected, or with one no member holds a row
-    of, as when the index runs ahead of SDMX, each member reduces its rows to its own newest
-    period, read at `LATEST`, and `stream_rows` holds every member until the last chunk
-    lands, then serves only the rows at the newest period any member holds.
+    nothing (`columnar.family_rows`). With no year elected, or with one no member has a row
+    of, as when the index runs ahead of SDMX, each member reduces its rows to its newest
+    period, read at `LATEST`, and `stream_rows` has every member until the last chunk
+    lands, then serves only the rows at the newest period any member has.
 
     `member_concurrency` bounds in-flight fetches. Results are consumed in
     dcid order, so that order selects the visible fetch error; chunks already
@@ -3151,10 +3150,10 @@ class _GroupRowStreamer:
     ) -> None:
         self._dcid_requests = dcid_requests
         self._family_year = family_year
-        # The year the family elected, recorded for every member even when no member holds
+        # The year the family elected, recorded for every member even when no member has
         # a row of it and the group serves the newest period of the read instead.
         self._elected_year = family_year
-        # The one period a group that elected no year, or whose year no member holds, serves,
+        # The one period a group that elected no year, or whose year no member has, serves,
         # once `stream_rows` has found it: a read then keeps each member's rows at it alone.
         self._served_period: str | None = None
         self._reporting_organisation = reporting_organisation
@@ -3188,19 +3187,19 @@ class _GroupRowStreamer:
         self.year_totals: dict[tuple[str | None, str], YearTotals] = {}
 
     def _generate_one_chunk(self, chunk: _ShapeChunk) -> dict[int, _ConvertedMember]:
-        """Runs entirely inside one pool worker: `_generate_chunk` is this
-        chunk's own shared fetch (one `stream_observation_batches` call
-        naming every member in `chunk` at once), then each member's own
-        servable rows (`_servable_rows`) and per-series unit
+        """Runs fully inside one pool worker: `_generate_chunk` is this
+        chunk's shared fetch (one `stream_observation_batches` call
+        naming every member in `chunk` at once), then each member's
+        servable rows (`_servable_rows`) and per-observation group unit
         conversion (`_convert_by_series`), without a per-member
         `check_ceiling` call (`stream_rows` runs one pooled ceiling check
-        after every row chunk has closed). Keys its own returned dict, and
-        reads `chunk.member_indices` in `dcid_requests`/`dcid_plans`'s own
-        dcid-sorted position space, not `requests`' own.
+        after every row chunk has closed). Keys its returned dict, and
+        reads `chunk.member_indices` in the
+        dcid-sorted position space, rather than the order in `requests`.
 
-        Adds its worker time to the call's timings: `chunk_fetch` for the fetch, which holds
+        Adds its worker time to the call's timings: `chunk_fetch` for the fetch, which includes
         `chunk_route` (routing and masking each SDMX batch), and `chunk_convert` for the
-        per-series conversion. Workers run in parallel, so these sum past wall time.
+        per-observation group conversion. Workers run in parallel, so these sum past wall time.
         """
         with phase("chunk_fetch"):
             fetch_results = _generate_chunk(
@@ -3309,7 +3308,7 @@ class _GroupRowStreamer:
         no row at it converts an empty table, as a member with no row in the family year
         does."""
         rows = member.table
-        # A null period, and every period when no member holds one, keeps no row.
+        # A null period, and every period when no member has one, does not keep any row.
         at_period = pc.equal(rows["TIME_PERIOD"], pa.scalar(period, type=pa.string()))
         request = self._dcid_requests[index][1]
         with phase("chunk_convert"):
@@ -3328,32 +3327,32 @@ class _GroupRowStreamer:
         )
 
     def _close_row_chunk(self, members: list[tuple[MaterialisationRequest, pa.Table]]) -> Frame:
-        """One row chunk's own tail, run once as it closes: builds its
-        `Frame` (`Frame.build`'s own grain-sort and duplicate-grain refusal
-        run here, per chunk; every row still carries exactly one
+        """One row chunk's tail, run once as it closes: builds its
+        `Frame` (`Frame.build`'s grain-sort and duplicate-grain refusal
+        run here, per chunk; every row still includes exactly one
         provenance, since `_generate_group`'s callers dispatch every member
         from the one selection the group shares, so
         `datasets_api.groupby.refuse_provenance_disagreement` never sees
-        two provenances in one chunk this builds; a group both over
-        ceiling and carrying a duplicate grain raises this refusal first,
+        two provenances in one chunk this builds. A group both over
+        ceiling and with a duplicate grain raises this refusal first,
         since a row chunk always closes before `_assemble_group_outcome`'s
         pooled ceiling check runs), refuses with `MixedGrainError` once the
-        chunks closed so far hold periods of two grains (`self.grains`, each
+        the chunks closed so far include periods at two grains (`self.grains`, each
         grain's earliest period), widens each method's period bounds
         (`self.method_periods`), writes that `Frame`'s
-        own canonical Arrow table as one Parquet row group
+        canonical Arrow table as one Parquet row group
         (`self.parquet_sink`), folds it into the group's pooled coverage
-        (`self.totals`), and writes its own statistics table as one row
+        (`self.totals`), and writes its statistics table as one row
         group of the group's statistics Parquet build
         (`self.statistics_sink`, fed
         `statistics.compute_series_statistics_table(frame)`, correct per
-        chunk since a series' key includes `stat_var` and this class's own
-        caller never splits one member across two chunks, so no series'
+        chunk since an observation group's key includes `stat_var` and this class's
+        caller never splits one member across two chunks, so no observation group's
         rows ever span a chunk boundary). Returns the `Frame` for the
         caller to yield onward into the streaming content-version hash.
-        `members`' own tables are never referenced again once this
+        `members`' tables are never referenced again once this
         returns. Increments `self._progress`, when given, by this chunk's
-        own row count, once the chunk's `Frame` is genuinely built.
+        row count after building the chunk's `Frame`.
         """
         frame = build_frame_from_member_tables(
             [(request.stat_var, table) for request, table in members],
@@ -3380,7 +3379,7 @@ class _GroupRowStreamer:
     def _record_member(self, index: int, member: _ConvertedMember) -> pa.Table:
         """Records the member at dcid position `index`'s counts, conversion and read, and
         returns its table. `stream_rows` records members in dcid order, so every mapping
-        this fills holds them in that order whichever chunk served them."""
+        this fills has them in that order whichever chunk served them."""
         request = self._dcid_requests[index][1]
         table = member.table
         self.observation_counts[request.stat_var] = table.num_rows
@@ -3463,7 +3462,7 @@ class _GroupRowStreamer:
         """Reads `chunks` again keeping each member's rows at `period` alone, the one period
         the group serves, and adds each member, yielding every row chunk that closes. The
         read names that exact period, a year, month or day as discovery found it, under a
-        raw-row budget of its own; a member's
+        separate raw-row budget. A member's
         rows at `period` convert as the family-year path converts them."""
         self._served_period = period
         self._family_year = None
@@ -3474,9 +3473,9 @@ class _GroupRowStreamer:
 
     def stream_rows(self) -> Iterator[Frame]:
         """Dispatches `self._chunks` (already `dcid:`-sorted) on a pool kept
-        full: at most `member_concurrency` chunks' own fetches in flight,
+        full: at most `member_concurrency` chunks' fetches in flight,
         and a new chunk submitted, in chunk order, whenever any in-flight
-        chunk completes. A slow chunk therefore holds one worker. Dispatch
+        chunk completes. A slow chunk therefore has one worker. Dispatch
         stays within `_DISPATCH_LOOK_AHEAD_POOLS * member_concurrency`
         chunks of the oldest chunk not yet consumed, so a stalled chunk
         lets the pool run that far ahead and no further. Completed chunks
@@ -3489,42 +3488,41 @@ class _GroupRowStreamer:
         them: once any chunk has failed, no further chunk is submitted, even
         while the head chunk is already waiting in `ready`.
 
-        Each consumed chunk's own member outcomes are put into
+        Each consumed chunk's member outcomes are put into
         `pending_members`, keyed by dcid position, and `cursor` then walks
         forward through however much of that keyspace has become
         contiguous: while `cursor` names a position `pending_members`
-        already carries, that member is recorded (`_record_member`) and
-        folded into the row chunk currently being assembled (closing and
+        already includes, that member is recorded (`_record_member`) and
+        folded into the row chunk being assembled (closing and
         yielding it first, via `_close_row_chunk`, when the next member
-        would put it over `_FRAME_CHUNK_TARGET_ROWS`), and its own table is
+        would put it over `_FRAME_CHUNK_TARGET_ROWS`), and its table is
         dropped from `pending_members` in the same step.
         `_plan_collection_chunks` splits each entity-scope/`"latest"`-ness
         batch into runs of the positions that fetch, puts the positions that
-        fetch nothing in one chunk of their own, and sorts the chunks by
-        first position. In a one-batch group only the chunk consumed just
-        before the idle chunk can hold positions above the idle chunk's
-        first, so `pending_members` holds at most that chunk's members and
+        fetch nothing in a separate chunk, and sorts the chunks by
+        first position. In a one-batch group only the chunk consumed
+        before the idle chunk can contain positions above its
+        first, so `pending_members` has at most that chunk's members and
         the idle members' empty tables. When the group spans several batches
         their positions interleave across chunks, and a consumed chunk's
         members wait in `pending_members` until the chunk of every lower
         position has been consumed.
 
-        Peak memory is the sum of three parts. `ready` holds at most
+        Peak memory is the sum of three parts. `ready` has at most
         `_DISPATCH_LOOK_AHEAD_POOLS * member_concurrency - 1` completed
         chunks ahead of the oldest one not yet consumed. `pending_members`
-        holds, for a one-batch group, the members above, and up to every
+        contains, for a one-batch group, the members above, and up to every
         member of the consumed chunks for a multi-batch group. The third
         part is the one row chunk being assembled. A `latest` group that elected no year,
-        or one whose year no member holds a row of, first reads to find the newest period
-        across the read, keeping of each `latest` member the periods it holds and an empty
-        table, then reads the chunks holding `latest` members again keeping each member's
-        rows at that period alone (`_serve_period`), so it holds no row of another period.
-        Each of those reads runs under a raw-row budget of its own. A group that elected a
-        year holds its members until the first one holding a row of it, and when none does
-        finds the period with a `LATEST` read of the chunks holding `latest` members.
+        or one whose year no member has a row of, first reads to find the newest period
+        across the read, recording each `latest` member's periods and an empty table, then reads the chunks with `latest` members again keeping each member's
+        rows at that period alone (`_serve_period`), so it has no row of another period.
+        Each of those reads runs under a separate raw-row budget. A group that elected a
+        year has its members until the first one with a row of it, and when none does
+        finds the period with a `LATEST` read of the chunks with `latest` members.
 
         `finally: pool.shutdown(wait=True, cancel_futures=True)` blocks for
-        every already-submitted chunk's own fetch to finish, past whichever
+        every already-submitted chunk's fetch to finish, past whichever
         future raised, before this generator re-raises.
         """
         accumulator: list[tuple[MaterialisationRequest, pa.Table]] = []
@@ -3538,8 +3536,8 @@ class _GroupRowStreamer:
             request = self._dcid_requests[index][1]
             table = self._record_member(index, member)
             if self._dcid_plans[index].unserved:
-                # Its table holds no row, and with no conversion planned its `unit`
-                # column stays a string where converted members' hold the struct.
+                # Its table has no row, and with no conversion planned its `unit`
+                # column stays a string where converted members' have the struct.
                 return None
             closed = None
             if accumulator and accumulator_rows + table.num_rows > _FRAME_CHUNK_TARGET_ROWS:
@@ -3553,11 +3551,11 @@ class _GroupRowStreamer:
         def latest(index: int) -> bool:
             return self._dcid_requests[index][1].window.kind == "latest"
 
-        # A group that elected a year holds its `latest` members, unrecorded, until one holds
-        # a row of that year. A group that elected none, or whose year no member holds a row
+        # A group that elected a year has its `latest` members, unrecorded, until one has
+        # a row of that year. A group that elected none, or whose year no member has a row
         # of, serves the newest period across the read: it first reads to find that period,
-        # keeping of each `latest` member the periods it holds and an empty shell, then reads
-        # the period alone (`_serve_period`), so it never holds a row of another period.
+        # keeping of each `latest` member its periods and an empty shell, then reads
+        # the period alone (`_serve_period`), so it never has a row of another period.
         waiting: list[tuple[int, _ConvertedMember]] | None = (
             [] if self._family_year is not None else None
         )
@@ -3591,8 +3589,8 @@ class _GroupRowStreamer:
                     waiting = None
         chunks = [c for c in self._chunks if any(latest(i) for i in c.member_indices)]
         if waiting:
-            # No member holds the elected year, so a read of each series' newest period finds
-            # the one the group serves, under a raw-row budget of its own.
+            # No member has the elected year, so a read of each observation group's newest period finds
+            # the one the group serves, under a separate raw-row budget.
             waiting = None
             self._family_year = None
             self._raw_budget = _RawRowBudget(self._ceiling)
@@ -3601,7 +3599,7 @@ class _GroupRowStreamer:
         if shells:
             period = latest_period(periods)
             if period is None:
-                # No member holds a row: each serves its empty shell.
+                # No member has a row: each serves its empty shell.
                 for index, shell in shells:
                     if (closed := add(index, self._settled(index, shell, period=None))) is not None:
                         yield closed
@@ -3625,31 +3623,31 @@ def _assemble_group_outcome(
     probe_empty: bool = False,
 ) -> _GroupOutcome:
     """Drives `streamer`'s streaming fetch to completion, then assembles
-    the group's own `_GroupOutcome` from what it accumulated.
+    the group's `_GroupOutcome` from what it accumulated.
 
     `stream_frame_sha256` pulls one `Frame` at a time from
     `streamer.stream_rows()` (`dfo_frame_grammar
-    .stream_canonical_frame_bytes`'s own docstring: never more than one
+    .stream_canonical_frame_bytes`'s docstring: never more than one
     chunk's rows, or its serialised bytes, in memory at once), which is
-    what actually drives the fetch/coalesce pass: every chunk's own
-    Parquet write, coverage fold, and series-statistics append
+    what drives the fetch/coalesce pass: every chunk's
+    Parquet write, coverage fold, and observation group-statistics append
     (`streamer._close_row_chunk`) runs as a side effect of this one pull,
     before that chunk's `Frame` is handed to the hasher. This computes
-    only the digest; `materialise.finish._finish_group` mints the token
-    from it afterward (`content_version.mint_version_from_digest`),
+    only the digest. `materialise.finish._finish_group` mints the token
+    from it afterwards (`content_version.mint_version_from_digest`),
     without a second read of these rows. A `materialise_group` call mints
     exactly one `content_version` this way.
 
     The ceiling check runs once, here, after every row chunk has already
-    closed and every member's own conversion has already run, so a
-    member's own `rate_coverage_gap` (or any other conversion refusal)
+    closed and every member's conversion has already run, so a
+    member's `rate_coverage_gap` (or any other conversion refusal)
     always preempts this pooled `OverCeilingError`. Since every row chunk's
-    own bytes are already streamed into the canonical Parquet build by the
+    bytes already stream into the canonical Parquet build by the
     time this check runs, a breach here discards that in-memory build
-    rather than ever exposing it: no artifact is stored anywhere until a
+    rather than ever exposing it: no artefact is stored anywhere until a
     caller downstream of a successful `materialise_group` return writes
-    one. `_generate_chunk`'s own mid-stream abort, inside the fetch itself,
-    fires when one member's own survivors, within its own chunk, exceed
+    one. `_generate_chunk`'s mid-stream abort, inside the fetch itself,
+    fires when one member's survivors, within its chunk, exceed
     `ceiling`; this aggregate check instead catches several members each
     individually under `ceiling` but summing past it.
     """
@@ -3661,7 +3659,7 @@ def _assemble_group_outcome(
     else:
         applied_window = compute_applied_window(requests[0].window, year_bounds)
     # Every member shares one role set (`_check_group_role_agreement`) and one
-    # requested window (the same identity's own scope), so the first
+    # requested window (the same identity's scope), so the first
     # member's copy of each stands in for the whole group here.
     shared_roles = requests[0].declared_roles
     coverage = Coverage(
@@ -3712,9 +3710,9 @@ def _generate_group(
     # Named `coverage_index`, not `coverage`, only in this one function:
     # `_assemble_group_outcome` already binds the local name `coverage` to
     # a `materialise.window.Coverage` (the row/dimension/window report,
-    # `_GroupOutcome.coverage`'s own field), a different type sharing the
+    # `_GroupOutcome.coverage`'s field), a different type sharing the
     # more natural name. Every other function in this module keeps the
-    # shorter `coverage: CoverageIndex | None = None` parameter name; this
+    # shorter `coverage: CoverageIndex | None = None` parameter name. This
     # is the only one with a same-scope collision to avoid.
     coverage_index: CoverageIndex | None = None,
     precomputed_probe: CollectionFacetProbe | None = None,
@@ -3722,31 +3720,31 @@ def _generate_group(
     progress: RowProgress | None = None,
 ) -> _GroupOutcome:
     """Runs once for `len(requests) >= 2` and returns one `_GroupOutcome` for the group, with one
-    facet selection shared by every member, pooled coverage folded from every member's own surviving
+    facet selection shared by every member, pooled coverage folded from every member's surviving
     rows, and exactly one `content_version`-worthy digest bounded by exactly one ceiling check over
     the pooled total.
 
-    Runs in four phases, each of which raises before any later phase's own
-    work is attempted: `_probe_group_members` probes every member's own
-    facet candidates; `_plan_group_members` resolves the group's one shared facet
-    selection and each member's own conversion plan, raising
+    Runs in four phases, each of which raises before the later phases'
+    work is attempted: `_probe_group_members` probes every member's
+    facet candidates. `_plan_group_members` resolves the group's one shared facet
+    selection and each member's conversion plan, raising
     `DefaultFacetUndefinedError`/`FacetNotAvailableError`/
     `MaterialisationUsageError`/`NonCurrencyUnitError` as appropriate, and is
     skipped for `_empty_group_plan` when no member's probe returned a candidate
-    (`_GroupOutcome.probe_empty`);
+    (`_GroupOutcome.probe_empty`).
     `_order_group_by_dcid` reorders the members by bare `stat_var` and
     plans the shared SDMX chunks; and `_assemble_group_outcome` drives
     `_GroupRowStreamer`'s chunked fetch to completion and raises
     `OverCeilingError` on either a raw-fetch guard breach, a mid-stream
     per-chunk breach, or the final pooled-coverage breach. See each
-    function's own docstring for its phase's own rationale.
+    function's docstring for its phase's rationale.
 
     `precomputed_probe`/`coverage_index` are forwarded to
     `_probe_group_members`; `progress` is forwarded to
     `_GroupRowStreamer`, incremented once per closed row chunk by that
-    chunk's own row count. `deadline`, when supplied, is one absolute
-    `time.monotonic()` timestamp forwarded to every phase's own SDMX/graph
-    calls, each of which honours whichever of its own transport timeout
+    chunk's row count. `deadline`, when supplied, is one absolute
+    `time.monotonic()` timestamp forwarded to every phase's SDMX/graph
+    calls, each of which honours whichever of its transport timeout
     and this deadline expires first.
     """
     probed = _probe_group_members(
@@ -3833,12 +3831,12 @@ def _family_election(
     coverage: CoverageIndex | None,
 ) -> int | None:
     """The one year a `latest` group serves every `latest` member (`family_latest_year`),
-    elected before any chunk is dispatched; None for a group with no `latest` member and for
+    elected before any chunk is dispatched. None for a group with no `latest` member and for
     one the index elects no year for.
 
-    Each member counts the series of the facets it dispatches. A member whose role-shaped
+    Each member counts the observation group of the facets it dispatches. A member whose role-shaped
     conversion leaves out the rows of entities no single currency names counts without the
-    series of those its election counts (`elected_entities`), read here in one currency read
+    observation group of those its election counts (`elected_entities`), read here in one currency read
     for every member, as `_servable_rows` leaves them out of the member's rows. A member the
     group's election leaves unserved counts nothing."""
     counted: dict[int, tuple[str, tuple[str, ...]]] = {}
@@ -3888,11 +3886,11 @@ def _merge_latest_windows(windows: Sequence[AppliedWindow | None]) -> AppliedWin
     """Group-level applied window for `window.kind == "latest"`, spanning the earliest
     through the latest year any member served.
 
-    Each entry of `windows` is one member's own applied window, computed by
+    Each entry of `windows` is one member's applied window, computed by
     `_GroupRowStreamer._record_member` from the rows it serves, `None` when it serves none.
     A `latest` group serves one period for the whole read (`_GroupRowStreamer`), so every
     window names the same year and the merge states that year. A stored `latest` frame whose
-    window spans several years refuses a sum across its StatVars
+    window spans several years refuses a sum across its statistical variables
     (`datasets_api.groupby.refuse_mixed_latest_sum`).
     """
     start_years: list[int] = []
@@ -3920,9 +3918,9 @@ def _prepare_preview_member(
     ceiling: int,
     rate_cache: RateTableCache | None = None,
     # Named `coverage_index`, not `coverage`, for the same reason
-    # `_generate_group`'s own parameter is: this function's own tail binds
+    # `_generate_group`'s parameter is: this function's tail binds
     # the local name `coverage` to a `materialise.window.Coverage`
-    # (`_PreviewOutcome.coverage`'s own field), a different type sharing
+    # (`_PreviewOutcome.coverage`'s field), a different type sharing
     # the more natural name.
     coverage_index: CoverageIndex | None = None,
     deadline: float | None = None,
@@ -3946,37 +3944,37 @@ def _prepare_preview_member(
     planned right away (`_plan_conversion`, before any fetch), the same
     splice `_generate_member` runs. `rate_cache=None` with a request-form
     binding raises `MaterialisationUsageError` before any fetch, mirroring
-    `_generate_member`'s own rule. A ref or unbound unit binding plans
+    `_generate_member`'s rule. A ref or unbound unit binding plans
     nothing and passes through unconverted. The plan is applied
     (`member_conversion.apply_member_conversion`, which folds in
     `facet_collapse.collapse_duplicate_identity_facets_table` first) to the
     full survivor table before truncation, so `total_rows`/`coverage` and
     the delivered `frame` alike see converted values, and a preview shows
-    only rows that clear all refusal checks. The member's own
-    `convert.ConversionRecord`, when conversion actually ran arithmetic, is
-    carried on `_PreviewOutcome.conversion_record`.
+    only rows that clear all refusal checks. The member's
+    `convert.ConversionRecord`, when conversion ran arithmetic, is
+    recorded in `_PreviewOutcome.conversion_record`.
 
     `limit` only ever bounds what's delivered (`frame`), never what's read
     or counted (`total_rows`). Every survivor is kept, and `ceiling` sizes
     only the raw-fetch guard. A `"latest"` window fetches with
     `time_period="LATEST"` (`_time_period_for_window`, as `_generate_member`
-    does), which narrows the read server-side to one row per matched series.
+    does), which narrows the read server-side to one row per matched observation group.
     `_servable_rows` then buffers every batch under the raw-fetch guard and
-    filters afterward, since the client-side reduction that picks the single
+    filters afterwards, since the client-side reduction that picks the single
     latest period across the member is a global max over the whole member,
     not decidable per batch. It gets the same true-count-then-truncate
     treatment.
 
     A `"latest"` read elects its year as a mint of the request does
     (`elected_latest_year`) and reads it the same way (`_servable_rows`), one more request
-    under the same guard when a series ends after that year. `elect`, when given, is the
-    election in its place, for a caller reading one StatVar over several previews that
-    elected over all of them. The prepared rows hold the elected year's period beside the newest one
+    under the same guard when an observation group ends after that year. `elect`, when given, is the
+    election in its place, for a caller reading one `StatVar` over several previews that
+    elected over all of them. The prepared rows have the elected year's period beside the newest one
     (`_PreparedPreview.year`), and `_finish_preview_member` serves the first when a row
-    holds it. A read with `series_roles` and no `elect` elects no year.
+    has it. A read with `series_roles` and no `elect` elects no year.
 
     `mint_full_frame`, when true, also builds `_PreviewOutcome.full_frame`
-    over every survivor row. That build is the same one a mint's own
+    over every survivor row. That build is the same one a mint's
     `_finish_member_table` runs, so it is what a caller needs to mint a
     preview's `content_version`. A caller reporting no version (`False`,
     the default) skips it, since the frame is never read.
@@ -3989,22 +3987,22 @@ def _prepare_preview_member(
     never diverge from a real mint's on this account either. A role-bearing request reaching
     `probe_facets` with `coverage=None` raises `MaterialisationUsageError` before any fetch. A
     request that binds no entity previews the scope a mint fetches: the places
-    `place_scope.read_default_presence` returns for a subject-only StatVar, and coverage's
+    `place_scope.read_default_presence` returns for a subject-only `StatVar`, and coverage's
     exhaustive filter for a role-bearing one. `precomputed` candidates skip the probe, admitting
-    rows as the probe would (`facets.probe_from_candidates`). The preview sends no explicit
+    rows as the probe would (`facets.probe_from_candidates`). The preview does not send any explicit
     roles and keeps SDMX's header pre-scan.
 
     `series_roles` names roles the request leaves open whose every dcid is a
-    series of its own. Each series' rows then pass `_servable_rows` on their own, so a
-    `"latest"` window keeps each series' latest period, which a caller reading the
-    StatVar's series over several previews reduces to the StatVar's one latest period
-    (`window.latest_period`) once they all return, and conversion runs per series, so
-    `_PreviewOutcome.series_conversion_records` holds each series' record and
+    separate observation group. `_servable_rows` processes each group's rows independently, so a
+    `"latest"` window keeps each observation group's latest period, which a caller reading the
+    `StatVar`'s observation group over several previews reduces to the `StatVar`'s one latest period
+    (`window.latest_period`) once they all return, and conversion runs per observation group, so
+    `_PreviewOutcome.series_conversion_records` has each observation group's record and
     `conversion_record` their sum (`convert.merged_record`). A gap in any
-    series refuses the whole read, as it does without `series_roles`. Each
-    series keeps its own most recent `series_limit` rows, so a long series
+    observation group refuses the whole read, as it does without `series_roles`. Each
+    observation group keeps its most recent `series_limit` rows, so a long observation group
     cannot crowd out a short or older one, and
-    `_PreviewOutcome.series_total_rows` counts each series' survivors before
+    `_PreviewOutcome.series_total_rows` counts each observation group's survivors before
     that cut. `ceiling` still sizes the raw-fetch guard.
 
     `span`, where its `fetched` years are set, asks SDMX for those years alone and keeps
@@ -4055,7 +4053,7 @@ def _prepare_preview_member(
 
     if dispatch_ids:
         raw_guard = _RAW_FETCH_ROWS_GUARD_MULTIPLIER * ceiling
-        # The entity filter a mint's own fetch sends (`_fetch_member_batches`).
+        # The entity filter a mint's fetch sends (`_fetch_member_batches`).
         entities, _ = _dispatch_entities_and_roles(
             role_bindings=fetch_role_bindings(
                 request.role_bindings, request.declared_roles, places=probe.places
@@ -4082,8 +4080,8 @@ def _prepare_preview_member(
             _check_role_divergence(roles, request)
             schema = observation_schema(roles)
             if request.window.kind == "latest":
-                # The fetch above already carries `time_period="LATEST"`,
-                # so `sdmx_batches` holds one row per matched series. The
+                # The fetch above already includes `time_period="LATEST"`,
+                # so `sdmx_batches` has one row per matched observation group. The
                 # client-side reduction is still a global max over the
                 # whole member. Buffer every batch of this (already
                 # narrowed) response (still bounded by `raw_guard` above)
@@ -4127,7 +4125,7 @@ def _prepare_preview_member(
                 elected_entities, request, coverage=coverage_index, facet_ids=dispatch_ids
             )
     else:
-        # Mirrors `_generate_member`'s own no-dispatch-ids degrade: no
+        # Mirrors `_generate_member`'s no-dispatch-ids degrade: no
         # probed candidate jointly matches all three selected refs at once,
         # so the fetch is skipped and every survivor set below is trivially
         # empty.
@@ -4140,7 +4138,7 @@ def _prepare_preview_member(
     )
     # Resolve role-shaped omissions before choosing latest, but defer all
     # arithmetic.  Search may select an exact global period after its reads
-    # finish; conversion must see only that period.
+    # finish. Conversion must see only that period.
     currencies: EntityCurrencies | None = None
     series_currencies: dict[tuple[str, ...], EntityCurrencies | None] = {}
     year: int | None = None
@@ -4149,8 +4147,8 @@ def _prepare_preview_member(
 
         @cache
         def series_rows_at(year: int, grains: Grains) -> dict[tuple[str, ...], pa.Table]:
-            """Each series' rows in `year` at `grains`, from one read of the member however
-            many series end after it."""
+            """Each observation group's rows in `year` at `grains`, from one read of the member however
+            many observation groups end after it."""
             assert read_year is not None  # a table with rows was fetched
             return dict(_split_by_roles(read_year(year, grains), series_roles))
 
@@ -4211,9 +4209,9 @@ def _finish_preview_member(
 ) -> _PreviewOutcome:
     """Apply conversion to a prepared preview's rows at `time_period`, or with none given
     at the period a mint of the request serves (`columnar.elected_rows`). With `span`, the
-    collapse ranks each series' facets by `SpanRead.ranks` where it holds them, and the
+    collapse ranks each observation group's facets by `SpanRead.ranks` where it has them, and the
     converted rows within `SpanRead.served` alone are kept, before anything is counted,
-    truncated or built. The rows were elected and masked under the request's own window,
+    truncated or built. The rows were elected and masked under the request's window,
     as a mint of it keeps them."""
     ranks = span.ranks if span is not None and span.ranks is not None else {}
     request = prepared.request
@@ -4265,7 +4263,7 @@ def _finish_preview_member(
 
     # Built from `table` before the truncation branch below replaces the
     # name with the delivered subset. `_PreviewOutcome.full_frame` is the
-    # only frame over every survivor; a caller minting `content_version`
+    # only frame over every survivor. A caller minting `content_version`
     # over the full survivor set reads this one, since a mint of the same
     # request hashes every survivor row rather than a `limit`-bounded slice.
     # A caller reporting no `content_version` skips it.
@@ -4328,12 +4326,12 @@ def _finish_preview_member(
 
 def _check_role_divergence(roles: tuple[str, ...], request: MaterialisationRequest) -> None:
     """Raises `UpstreamResponseError` naming both sets when the SDMX
-    response's own header roles disagree with `request.declared_roles` as
-    sets. The two are minted at different times over the same StatVar
+    response's header roles disagree with `request.declared_roles` as
+    sets. The two are minted at different times over the same `StatVar`
     (`declared_roles` at shape resolution, `roles` at this fetch), so a graph
     write landing between them (e.g. an `observationProperties` edit) is the
     reachable cause, not a caller mistake. Comparison ignores order: wire
-    order carries no meaning `Frame.build`'s own `role_keys` depends on.
+    order has no meaning `Frame.build`'s `role_keys` depends on.
     """
     reported = set(roles)
     expected = set(request.declared_roles)
@@ -4347,9 +4345,9 @@ def _check_role_divergence(roles: tuple[str, ...], request: MaterialisationReque
 
 def _flatten_bound_entities(role_bindings: Mapping[str, EntityFilter]) -> tuple[str, ...]:
     """Every plain dcid across every `Sequence[str]`-bound role, deduped
-    (first-seen order). A `ContainedIn`-bound role is skipped entirely (its
+    (first-seen order). A `ContainedIn`-bound role is skipped fully (its
     expansion isn't known upfront), a documented limitation shared with
-    `probe_facets`' own note. An `Among`-bound role is skipped too: its members are a
+    the note in `probe_facets`. An `Among`-bound role is skipped too: its members are a
     population no caller named.
     """
     seen: set[str] = set()

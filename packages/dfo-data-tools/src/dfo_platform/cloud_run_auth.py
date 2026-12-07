@@ -1,19 +1,19 @@
 """Google-signed ID tokens for requests to Cloud Run services.
 
-A Cloud Run service that refuses unauthenticated calls admits a caller holding
+A Cloud Run service that refuses unauthenticated calls admits a caller with
 ``roles/run.invoker`` whose ID token names the service's origin as its audience. Cloud Run
 reads the token from ``X-Serverless-Authorization: Bearer <token>``, checks it, and strips the
 header, so the service's container never sees it.
 
-``IdTokenMinter`` holds one token per audience. ``id_token_minter()`` is the process's one
+``IdTokenMinter`` has one token per audience. ``id_token_minter()`` is the process's one
 minter, shared by ``CloudRunIdTokenAuth`` here and ``search.eval.apis_auth.ApisAuth``. By
 default it mints from Application Default Credentials, by their kind:
 
 - the metadata server (Cloud Run, Compute Engine) answers from its identity endpoint;
-- a service-account key file signs the token request with its key;
+- a service-account key file signs the token request with its key.
 - impersonated-service-account ADC, as ``gcloud auth application-default login
   --impersonate-service-account=<service account>`` writes it, asks the IAM Credentials API
-  for a token of the impersonated account;
+  for a token of the impersonated account.
 - any other ADC that names a service account, such as the external-account file
   ``google-github-actions/auth`` writes for Workload Identity Federation, asks the IAM
   Credentials API for a token of that account acting on itself, which needs
@@ -21,15 +21,15 @@ default it mints from Application Default Credentials, by their kind:
 
 User ADC names no service account and cannot mint. A minted token is cached and replaced once
 less than ``REFRESH_MARGIN_S`` of its lifetime remains. A failed mint is remembered for
-``FAILED_MINT_RETRY_S``, so concurrent reads fail at once, and a held token keeps serving until
-its own ``exp`` while minting fails. Each audience mints under its own lock.
+``FAILED_MINT_RETRY_S``, so concurrent reads fail at once, and the cached token keeps serving until
+its ``exp`` while minting fails. Each audience mints under its lock.
 
 ``CloudRunIdTokenAuth`` adds the header to a request exactly when the request's host ends in
 ``.run.app`` (a trailing dot ignored), with ``https://<host>`` as the audience, and refuses
 such a request over plain ``http``. Every other host (base Data Commons, the UN Data Commons,
-localhost, a test transport's placeholder) gets no header, so the same client reads any of them
-unchanged. A ``.run.app`` request that can get no token raises ``CloudRunAuthError`` before it
-is sent. The error is an ``httpx.RequestError`` carrying the request, so a client retries it
+localhost, a test transport's placeholder) does not get any header, so the same client reads any of them
+unchanged. A ``.run.app`` request that can do not get any token raises ``CloudRunAuthError`` before it
+is sent. The error is an ``httpx.RequestError`` with the request, so a client retries it
 and maps it to its read error as it does a failed connection.
 """
 
@@ -99,7 +99,7 @@ class IdTokenMinter:
         self._locks_lock = threading.Lock()
 
     def fresh(self, audience: str) -> str | None:
-        """The held token for ``audience`` while it needs no refresh. Never blocks."""
+        """The cached token for ``audience`` while it does not need any refresh. Never blocks."""
         held = self._held.get(audience)
         if held is not None and held[1] - self._clock() > REFRESH_MARGIN_S:
             return held[0]
@@ -107,7 +107,7 @@ class IdTokenMinter:
 
     def token(self, audience: str, *, request: httpx.Request) -> str:
         """A token for ``audience``, minted when none is fresh. Raises ``CloudRunAuthError``
-        carrying ``request`` when none can be had."""
+        with ``request`` when none can be had."""
         if (token := self.fresh(audience)) is not None:
             return token
         with self._lock_for(audience):

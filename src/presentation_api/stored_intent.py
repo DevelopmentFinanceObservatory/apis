@@ -12,7 +12,7 @@ the one it wraps and states the `retry_mode` of a refusal of a stored intent
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Generator
 from contextlib import contextmanager
 
 from assembler.errors import AssemblerRefusal
@@ -30,7 +30,7 @@ class StoredIntentRefused(Exception):
 
 
 @contextmanager
-def replaying_stored_intent() -> Iterator[None]:
+def replaying_stored_intent() -> Generator[None]:
     """Re-raises an `AssemblerRefusal` raised inside as `StoredIntentRefused`."""
     try:
         yield

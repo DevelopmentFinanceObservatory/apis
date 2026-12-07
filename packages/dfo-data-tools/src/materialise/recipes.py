@@ -5,18 +5,18 @@ from the first of its Datasets that does, in `isPartOf` order (`elect_recipe`, w
 search engine's conversion catalogue also calls). A declared dataset's id whose node elects
 none takes the recipe every member provenance elects (`member_folds.dataset_recipe_id`).
 `RECIPE_BODIES` supplies the deployment's body. Missing declarations raise
-`RecipeNotDeclaredError`; multiple ids or an id without a body raise
+`RecipeNotDeclaredError`. Multiple ids or an id without a body raise
 `UpstreamResponseError`.
 
-Conversion requires a `CurrencyUnit` facet unit, a `Nominal` StatVar, a
-recipe, and a StatVar population type in the recipe's `flow_population_types`.
+Conversion requires a `CurrencyUnit` facet unit, a `Nominal` `StatVar`, a
+recipe, and a `StatVar` population type in the recipe's `flow_population_types`.
 These checks run over node arcs the caller read once with
 `CONVERSION_NODE_PROPERTIES`; only a provenance that declares no recipe sends
 `resolve_recipe` back to the graph, for its Dataset. `resolve_deflator_role`
 requires exactly one declared role in the recipe's deflator-role set.
-`graph_role_for_spec_role` maps a request's role key to the StatVar's declared graph
+`graph_role_for_spec_role` maps a request's role key to the `StatVar`'s declared graph
 role. An ISO code names `Currency<ISO>`. An entity
-resolves to the one currency whose `nationalCurrencyOf` names it; an entity with
+resolves to the one currency whose `nationalCurrencyOf` names it. An entity with
 anything other than exactly one is unmapped, and the caller decides whether its rows
 are omitted or the request refuses (`currency_unmapped_error`).
 
@@ -43,7 +43,7 @@ from materialise.roles import declared_roles, roles_by_axis
 
 logger = logging.getLogger(__name__)
 
-# Mirrors `search.models.identity._IDENTITY_ENTITY_ROLE_KEYS` (a spec's own
+# Mirrors `search.models.identity._IDENTITY_ENTITY_ROLE_KEYS` (a spec's
 # unit-request role keys), duplicated here rather than imported: materialise
 # stays independent of `search.*` (`tests/materialise/test_independence.py`).
 type SpecRole = Literal["observationAbout", "origin", "destination"]
@@ -143,7 +143,7 @@ class RateCoverageGapError(MaterialisationError):
 
 class NonCurrencyUnitError(MaterialisationError):
     """422 `facet_binding_unsupported` for a noncurrency unit. Only
-    `recipe_not_declared` and `rate_coverage_gap` carry a cause.
+    `recipe_not_declared` and `rate_coverage_gap` include a cause.
     """
 
     code = "facet_binding_unsupported"
@@ -156,7 +156,7 @@ class NonCurrencyUnitError(MaterialisationError):
 
 def cause_from_recipe_error(exc: RecipeNotDeclaredError | RateCoverageGapError) -> Cause:
     """Map `exc.cause` to `Cause.code`. Rate-gap errors also copy their
-    ordered, capped entity list and truncation flag; recipe errors carry no
+    ordered, capped entity list and truncation flag; recipe errors include no
     entities and leave `truncated` false.
     """
     if isinstance(exc, RateCoverageGapError):
@@ -227,7 +227,7 @@ def _elected_recipe(
     provenance_arcs: NodeArcs,
     deadline: float | None,
 ) -> ConversionRecipe:
-    """`elect_recipe` over the node's own arcs and its `isPartOf` Datasets'."""
+    """`elect_recipe` over the node's arcs and its `isPartOf` Datasets'."""
     dataset_ids = recipe_datasets(provenance_arcs)
     dataset_arcs = (
         graph.node_arcs_many(dataset_ids, properties=DATASET_RECIPE_PROPERTIES, deadline=deadline)
@@ -241,7 +241,7 @@ def _elected_recipe(
 
 def recipe_datasets(provenance_arcs: NodeArcs) -> tuple[str, ...]:
     """The Datasets whose arcs `elect_recipe` reads for a Provenance: its `isPartOf`
-    Datasets in the graph's order, or none when it declares its own `conversionRecipe`."""
+    Datasets in the graph's order, or none when it declares its `conversionRecipe`."""
     if _values(provenance_arcs, "conversionRecipe"):
         return ()
     return _values(provenance_arcs, "isPartOf")
@@ -253,7 +253,7 @@ def elect_recipe(
     provenance_arcs: NodeArcs,
     dataset_arcs: Mapping[str, NodeArcs],
 ) -> ConversionRecipe:
-    """The recipe a Provenance converts under: its own `conversionRecipe`, else that of the
+    """The recipe a Provenance converts under: its `conversionRecipe`, else that of the
     first of its `recipe_datasets` that declares one, read from `dataset_arcs` (each read
     with at least `DATASET_RECIPE_PROPERTIES`). No declaration raises
     `RecipeNotDeclaredError(cause="recipe_undeclared")`; the chosen node naming several ids,
@@ -295,7 +295,7 @@ def resolve_convertible_recipe(
     provenance_arcs: NodeArcs,
     deadline: float | None = None,
 ) -> ConversionRecipe:
-    """Return the recipe after checking for a `Nominal` StatVar, a declared recipe, and a
+    """Return the recipe after checking for a `Nominal` `StatVar`, a declared recipe, and a
     population type the recipe converts, over arcs read with
     `CONVERSION_NODE_PROPERTIES`. A missing qualifier, recipe, or convertible population
     type raises `RecipeNotDeclaredError`. `graph` serves only the dataset-level recipe
@@ -311,7 +311,7 @@ def resolve_convertible_recipe(
 
 def check_nominal(stat_var_arcs: NodeArcs, *, stat_var: str) -> None:
     """The converting path requires a positive `Nominal` qualifier on the
-    StatVar. Any other qualifier, or none, raises
+    `StatVar`. Any other qualifier, or none, raises
     `RecipeNotDeclaredError(cause="nominal_undeclared")`. Native satisfaction
     uses `check_nominal_natively_satisfied` instead.
     """
@@ -331,7 +331,7 @@ def check_nominal(stat_var_arcs: NodeArcs, *, stat_var: str) -> None:
 def check_nominal_natively_satisfied(stat_var_arcs: NodeArcs, *, stat_var: str) -> None:
     """Native satisfaction permits `Nominal` or an absent qualifier because
     no arithmetic runs. Any other declared qualifier raises
-    `RecipeNotDeclaredError(cause="nominal_undeclared")`; no provenance-level
+    `RecipeNotDeclaredError(cause="nominal_undeclared")`. No provenance-level
     nominality declaration applies on this path.
     """
     qualifiers = _values(stat_var_arcs, "measurementQualifier")
@@ -347,8 +347,8 @@ def check_flow_population_type(
     stat_var_arcs: NodeArcs, *, stat_var: str, recipe: ConversionRecipe
 ) -> None:
     """Refuse unless `stat_var`'s `populationType` is one the recipe converts.
-    A StatVar with no population type refuses too, since period-average
-    rates are wrong for a stock and the graph gives no other way to tell.
+    A `StatVar` with no population type refuses too, since period-average
+    rates are wrong for a stock and the graph does not give any other way to tell.
     """
     population_types = _values(stat_var_arcs, "populationType")
     if any(population_type in recipe.flow_population_types for population_type in population_types):
@@ -376,7 +376,7 @@ def read_declared_roles(graph: GraphReader, stat_var: str) -> tuple[str, ...]:
 def resolve_deflator_role(recipe: ConversionRecipe, *, declared_roles: tuple[str, ...]) -> str:
     """Return the sole declared role in the recipe's deflator-role set.
     Zero or multiple matches raise `RecipeNotDeclaredError(cause="role_undeclared")`.
-    The role name comes from the graph; the observation row supplies its entity.
+    The role name comes from the graph. The observation row supplies its entity.
     """
     matches = [role for role in declared_roles if role in recipe.deflator_entity_roles]
     if len(matches) != 1:
@@ -392,11 +392,11 @@ def resolve_deflator_role(recipe: ConversionRecipe, *, declared_roles: tuple[str
 def deflation_basis(
     recipe: ConversionRecipe, *, role_sets: Iterable[tuple[str, ...]]
 ) -> DeflationBasis | None:
-    """Whose prices deflate a constant-price conversion under `recipe` of StatVars declaring
-    `role_sets`, one tuple of declared roles per StatVar: the basis of the role
+    """Whose prices deflate a constant-price conversion under `recipe` of statistical variables declaring
+    `role_sets`, one tuple of declared roles per `StatVar`: the basis of the role
     `resolve_deflator_role` settles for each (`ConversionRecipe.deflator_entity_roles`), as the
-    conversion deflates each row. `None` when a StatVar declares no single deflator role or
-    two StatVars deflate on roles of different bases."""
+    conversion deflates each row. `None` when a `StatVar` declares no single deflator role or
+    two statistical variables deflate on roles of different bases."""
     bases: set[DeflationBasis] = set()
     for roles in role_sets:
         try:
@@ -408,8 +408,8 @@ def deflation_basis(
 
 
 class RoleAxisNotDeclaredError(RecipeNotDeclaredError):
-    """Raised when declared roles contain no role on the requested axis.
-    This subclass preserves adapter handling as `request_invalid`; callers
+    """Raised when declared roles have no role on the requested axis.
+    This subclass preserves adapter handling as `request_invalid`. Callers
     can catch it to distinguish it from other `role_undeclared` errors.
     """
 
@@ -423,7 +423,7 @@ class RoleAxisConflictError(RecipeNotDeclaredError):
     """Raised when multiple declared roles map to one requested flow axis.
     This is distinct from `RoleAxisNotDeclaredError`, though both share the
     wire cause `role_undeclared`. It remains a `RecipeNotDeclaredError` so
-    adapters map the refusal to `request_invalid`; callers distinguish it
+    adapters map the refusal to `request_invalid`. Callers distinguish it
     by class.
     """
 
@@ -434,11 +434,11 @@ class RoleAxisConflictError(RecipeNotDeclaredError):
 
 
 def graph_role_for_spec_role(*, spec_role: SpecRole, declared_roles: tuple[str, ...]) -> str:
-    """Map a request role to the StatVar's declared graph role. Check
+    """Map a request role to the `StatVar`'s declared graph role. Check
     `observationAbout` directly and flow axes through `roles_by_axis`.
-    This checks each StatVar even when the whole spec passes role-shape validation.
+    This checks each `StatVar` even when the whole spec passes role-shape validation.
 
-    Missing axes raise `RoleAxisNotDeclaredError`; ambiguous axes raise
+    Missing axes raise `RoleAxisNotDeclaredError`. Ambiguous axes raise
     `RoleAxisConflictError`. Both share cause `role_undeclared` and remain
     `RecipeNotDeclaredError` subclasses for adapter handling. An invalid raw
     `spec_role` raises `ValueError`.
@@ -492,7 +492,7 @@ def resolve_entity_currencies(
     threads under the caller's context and the one absolute `deadline`, so a wide role
     ask costs its reads divided by the pool width in serial time. One node read then types
     every distinct currency found. An entity named by no currency or by more than one, or
-    whose reverse read was truncated, is unmapped: the ontology compiler holds each place
+    whose reverse read was truncated, is unmapped: the ontology compiler has each place
     to one national currency, and the served graph enforces no cardinality, so the read
     checks it again. An entity several currencies name, or whose read was truncated, breaks
     that rule: each is logged at WARNING with the entity, the currencies read and whether the
@@ -524,7 +524,7 @@ def resolve_entity_currencies(
 
 def currency_unmapped_error(entities: Iterable[str]) -> RateCoverageGapError:
     """The `rate_coverage_gap`/`currency_unmapped` refusal of a conversion into each
-    entity's own currency that leaves no row to convert, naming the unmapped `entities`
+    entity's currency that does not leave any row to convert, naming the unmapped `entities`
     in dcid order, capped as `RateCoverageGapError` caps them."""
     named = sorted(set(entities))
     return RateCoverageGapError(
@@ -537,7 +537,7 @@ def currency_unmapped_error(entities: Iterable[str]) -> RateCoverageGapError:
 
 def deflator_missing_error(omitted: Iterable[tuple[str, int]]) -> RateCoverageGapError:
     """The `rate_coverage_gap`/`deflator_missing` refusal of a constant-price conversion
-    that leaves no row to convert because the deflator table lacks every row's value,
+    that does not leave any row to convert because the deflator table lacks every row's value,
     naming each `(entity, year)` as `entity@year`, sorted and capped as
     `RateCoverageGapError` caps them."""
     keys = sorted({f"{entity}@{year}" for entity, year in omitted})

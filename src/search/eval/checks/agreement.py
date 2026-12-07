@@ -5,7 +5,7 @@ A case that sets ``repeat`` takes at least that many samples on each side of the
 vote groups them (``runner.modal_sample``): per part, the status with the spec id, served
 count, member digest and entities of a definite part, the spec ids of candidates, the
 no-data reason or unsupported code, and the operations. The driver scores each sample with
-its run's ``ScoreContext.run_agreement``, so every sample of a run carries the run's verdict.
+its run's ``ScoreContext.run_agreement``, so every sample of a run includes the run's verdict.
 """
 
 from __future__ import annotations

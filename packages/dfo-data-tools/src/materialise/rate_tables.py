@@ -1,7 +1,7 @@
 """Load and cache currency-conversion rate and deflator tables.
 
-A table is everything one StatVar serves under its table provenance. The
-loader lists the StatVar's `observationAbout` entities with one
+A table is everything one `StatVar` serves under its table provenance. The
+loader lists the `StatVar`'s `observationAbout` entities with one
 `/availability` read, then fetches their full history with one `/data` read.
 Exchange-rate rows are about currency nodes (`CurrencyEUR`). Deflator rows
 are about countries and aggregates such as `DACCountriesTotal`.
@@ -16,15 +16,15 @@ one.
 loader reads it before and after both fetches. A mismatch retries once, then
 raises `UpstreamVersionChangedError`. The admitted table's version is a
 SHA-256 digest of its rows, values included, so two loads of the same served
-rows carry the same version whatever the refresh date says. The table also
-carries the refresh date it was admitted under, which head reuse compares with
-the live date. The thread-safe cache keys tables by StatVar, provenance, refresh
+rows include the same version whatever the refresh date says. The table also
+includes the refresh date it was admitted under, which head reuse compares with
+the live date. The thread-safe cache keys tables by `StatVar`, provenance, refresh
 date and the bound graph release's import key (`Release.imported_data`), so
 recipes that read one table share one fetch, and a table re-imported on the day
 of an earlier import, whose refresh date does not move, is fetched again.
 
 `RateTableCache.for_request` returns a `RequestRateTables` view. The view pins
-the first table admitted for each StatVar and provenance, and every later load
+the first table admitted for each `StatVar` and provenance, and every later load
 in that request returns the pinned table without reading the refresh date
 again, so all members of one request cite one version of each table.
 `load_table` is the public entry point.
@@ -54,21 +54,21 @@ from materialise.errors import (
 )
 from materialise.graph import GraphReader
 
-# Requests prefix StatVars with `dcid:`; graph and SDMX reads use bare dcids.
+# Requests prefix statistical variables with `dcid:`. Graph and SDMX reads use bare dcids.
 _STAT_VAR_REF_PREFIX = "dcid:"
 
-# The one role a rate or deflator StatVar declares.
+# The one role a rate or deflator `StatVar` declares.
 _SUBJECT_ROLE = "observationAbout"
 
 # SDMX marks projected rate facets with `measurementMethod="IMFProjection"`.
-# Actual facets carry `None` or another method.
+# Actual facets include `None` or another method.
 _PROJECTION_MEASUREMENT_METHOD = "IMFProjection"
 
 # The one property `load_table` reads off a table provenance to learn whether
 # its rows may have changed.
 _REFRESH_PROPERTY = "lastDataRefreshDate"
 
-# The exchange-rate table's own anchor: `X[USD, t]` is one by definition.
+# The exchange-rate table's anchor: `X[USD, t]` is one by definition.
 # `_validate_table` refuses admission when the loaded table disagrees
 # (subject to `_USD_ANCHOR_RELATIVE_TOLERANCE`, below).
 _USD_ENTITY = "CurrencyUSD"
@@ -103,7 +103,7 @@ class RateTableInvalidError(MaterialisationError):
     duplicate entity-year rows from its provenance, contains a non-finite or
     non-positive value, or an exchange-rate table fails the USD anchor check.
     It is also raised when the provenance has no `lastDataRefreshDate`, when
-    the StatVar serves no entities, or when its entity list cannot fit one
+    the `StatVar` serves no entities, or when its entity list cannot fit one
     `/data` request. Every conversion reading that table then refuses with
     this code.
     """
@@ -148,7 +148,7 @@ class RateTable:
 
     @cached_property
     def entities(self) -> frozenset[str]:
-        """Every entity the table holds a row for."""
+        """Every entity the table has a row for."""
         return frozenset(cast("list[str]", self.table["entity"].to_pylist()))
 
 
@@ -182,7 +182,7 @@ def _bound_import() -> str | None:
 
 
 class RateTableCache:
-    """Thread-safe process-wide cache keyed by StatVar, table provenance,
+    """Thread-safe process-wide cache keyed by `StatVar`, table provenance,
     `lastDataRefreshDate` and the bound release's import key. Admitted tables
     remain cached for the process lifetime. When two loads race on one key, the
     first admitted table wins and both callers receive it.
@@ -193,7 +193,7 @@ class RateTableCache:
         self._entries: dict[tuple[str, str, str, str | None], RateTable] = {}
 
     def pinned(self, *, stat_var: str, provenance_id: str) -> RateTable | None:
-        """The table this request already holds for the pair. The process
+        """The table this request already has for the pair. The process
         cache spans requests and pins nothing, so it returns `None`.
         """
         return None
@@ -204,8 +204,8 @@ class RateTableCache:
             return self._entries.get(key)
 
     def admit(self, table: RateTable) -> RateTable:
-        """Cache `table` under its own refresh date and the bound import unless
-        that key already holds a table, and return the cached one.
+        """Cache `table` under its refresh date and the bound import unless
+        that key already has a table, and return the cached one.
         """
         key = (table.stat_var, table.provenance_id, table.refresh_date, _bound_import())
         with self._lock:
@@ -219,7 +219,7 @@ class RateTableCache:
 class RequestRateTables(RateTableCache):
     """One request's view of a process-wide `RateTableCache`.
 
-    Admission goes through the shared cache, then pins the result by StatVar
+    Admission goes through the shared cache, then pins the result by `StatVar`
     and provenance. The first table pinned for a pair wins, including when
     two members race, so every member of the request converts against the
     same table even if the provenance refreshes mid-request. `for_request`
@@ -273,7 +273,7 @@ def load_table(
 
     A table the request already pinned returns with no read. Otherwise a
     cache hit on the refresh date read before fetching returns without a
-    fetch. On a miss, one `/availability` read lists the StatVar's
+    fetch. On a miss, one `/availability` read lists the `StatVar`'s
     `observationAbout` entities and one `/data` read fetches their full
     history, including any `IMFProjection` facet. Both sit between the two
     refresh-date reads. Every returned table passes through `cache.admit`, so
@@ -317,10 +317,10 @@ def load_table(
 def _read_refresh_date(
     graph: GraphReader, provenance_id: str, *, deadline: float | None
 ) -> str | None:
-    """The provenance's own `lastDataRefreshDate`, or `None` when the graph
-    omits the provenance or it carries no such arc. One `node_arcs_many`
-    call, scoped to just this property. This module reads only
-    `lastDataRefreshDate`; see `facets._probe_provenance_refresh` for
+    """The provenance's `lastDataRefreshDate`, or `None` when the graph
+    omits the provenance or it has no such arc. One `node_arcs_many`
+    call, scoped to only this property. This module reads only
+    `lastDataRefreshDate`. See `facets._probe_provenance_refresh` for
     reading both properties.
     """
     arcs_by_id = graph.node_arcs_many(
@@ -342,7 +342,7 @@ def _admit_with_version_guard(
     deadline: float | None,
 ) -> tuple[tuple[SdmxObservation, ...], str]:
     """Fetch once and compare refresh dates. On a mismatch, fetch once more
-    using the first `after` value as the retry's `before`; a second mismatch
+    using the first `after` value as the retry's `before`. A second mismatch
     raises `UpstreamVersionChangedError`. Matching `None` dates raise
     `RateTableInvalidError` because the table has no cache key.
     """
@@ -367,11 +367,11 @@ def _admit_with_version_guard(
 def _fetch_rows(
     *, sdmx: SdmxClient, stat_var: str, deadline: float | None
 ) -> tuple[SdmxObservation, ...]:
-    """List the StatVar's `observationAbout` entities, then fetch them all in
-    one `sdmx.data` call. Raises `RateTableInvalidError` when the StatVar
+    """List the `StatVar`'s `observationAbout` entities, then fetch them all in
+    one `sdmx.data` call. Raises `RateTableInvalidError` when the `StatVar`
     serves no entity or its entity list overflows the client's URL budget,
     and `UpstreamResponseError` if the response reports a different role
-    shape. A StatVar reachable through financing roles is outside this
+    shape. A `StatVar` reachable through financing roles is outside this
     loader's scope.
     """
     availability = sdmx.availability(
@@ -425,7 +425,7 @@ def _resolve_facet_duplicates(
 ) -> list[_UnionedRow]:
     """Keep rows from this load's provenance and drop stale re-imports, even
     when a stale row has no current replacement. No match means a coverage
-    gap; multiple matches survive for `_validate_table` to reject.
+    gap. Multiple matches survive for `_validate_table` to reject.
     """
     return [row for row in candidates if row.provenance == provenance_id]
 
@@ -433,10 +433,10 @@ def _resolve_facet_duplicates(
 def _union_facets(
     rows: Sequence[SdmxObservation], *, bare_stat_var: str, provenance_id: str
 ) -> list[_UnionedRow]:
-    """Choose actuals over projections for each `(entity, year)`; retain a
+    """Choose actuals over projections for each `(entity, year)`. Retain a
     projected row marked `projected` when no actual exists. Drop missing
     values and stale provenance rows. Unexpected variables or missing
-    `observationAbout` values raise `UpstreamResponseError`; duplicate
+    `observationAbout` values raise `UpstreamResponseError`. Duplicate
     current rows reach `_validate_table` for refusal.
     """
     by_key: dict[tuple[str, int], dict[str, list[_UnionedRow]]] = {}
@@ -480,7 +480,7 @@ def _union_facets(
 def _parse_annual_year(row: SdmxObservation) -> int:
     """Return the year as an `int`. Raise `RateTableInvalidError` unless
     `observationPeriod` is absent or `P1Y` and `TIME_PERIOD` is a bare
-    four-digit year; the period check applies even when the cadence is absent.
+    four-digit year. The period check applies even when the cadence is absent.
     """
     if row.observation_period is not None and row.observation_period != "P1Y":
         raise RateTableInvalidError(

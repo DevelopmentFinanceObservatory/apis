@@ -6,7 +6,7 @@ parties beside their members, so a frame for an open party side mixes members wi
 members. A party role is a role on a flow axis (`materialise.enrichment.is_party_role`). It is
 bound when the served identity's `entities` name an entity on its axis
 (`dfo_platform.roles.role_key_axis`), which a request's `scope.entities` replaces whole
-(`datasets_api.surgery.apply_scope_surgery`); every other party role of the frame is open.
+(`datasets_api.surgery.apply_scope_surgery`). Every other party role of the frame is open.
 
 For each open party role, in column-name order, the rows whose party the code index declares a
 `total` in the row's dataset (`materialise.enrichment.party_kind_of` for the row's `provenance`)
@@ -18,28 +18,28 @@ leaves out the IMF trust funds that DAC2A declares a total, though the CRS decla
 party. Parties of kind `party` or `residual`, and parties the index declares no kind for,
 stay. A bound role is left alone whatever its parties' kinds.
 
-A role decides each cell on its own. A cell is one series of the role, one full `time_period`
-value and one provenance. A series is the value of every other column of the frame's grain, which
+A role decides each cell independently. A cell is one observation group of the role, one full `time_period`
+value and one provenance. An observation group is the value of every other column of the frame's grain, which
 no two rows share (every column but `value` and `status`, `dfo_frame_grammar.columnar`): the
-StatVar, the frame's other role columns, bound or open, `unit` and `measurementMethod`. So Kenya's
-receipts and Ghana's form two series of the provider role, and each keeps its own totals.
+`StatVar`, the frame's other role columns, bound or open, `unit` and `measurementMethod`. So Kenya's
+receipts and Ghana's form two observation groups of the provider role, and each keeps its totals.
 
-A cell in which the role holds another party loses its totals. A cell in which it holds only
+A cell in which the role has another party loses its totals. A cell in which it has only
 totals keeps the totals whose row reads as a whole total (`materialise.enrichment.row_party_cell`
 gives `party_whole` `true`, the cell the analysis engine reads as `{role}_party_whole`), since
-whole totals hold disjoint populations, and loses the rest. A totals-only cell with no whole total
-loses its totals when the role holds another party in that series in any period or provenance,
-and keeps them all when it holds none, since the totals are then the only parties the series has
+whole totals cover disjoint populations, and loses the rest. A totals-only cell with no whole total
+loses its totals when the role has another party in the same group in any period or provenance,
+and keeps them all when it has none, since the totals are then the only parties the observation group has
 (the G7's flows to Kenya). DAC2B publishes India's 1968 receipts only as totals (DAC countries,
-the G7 and official donors), so the cut keeps official donors, the one whole total, for that
+the G7 and `Official Donors, Total`), so the cut keeps `Official Donors, Total`, the one whole total, for that
 year, whether or not later years list members.
 
-The cut reads the frame before any reshape. A series whose cells hold only totals, none of them
+The cut reads the frame before any reshape. An observation group whose cells have only totals, none of them
 whole, keeps them all, so a sum over that role can count a total beside the totals nested in it.
 
-Each pass holds one chunk at a time. A role with no total row reads the frame once and decides
-nothing. A role with one reads again the chunks before its first total row, and holds, as Arrow
-tables, the distinct cells of its total rows and the distinct cells in which it holds another
+Each pass has one chunk at a time. A role with no total row reads the frame once and decides
+nothing. A role with one reads again the chunks before its first total row, and stores as Arrow
+tables the distinct cells of its total rows and the distinct cells in which it has another
 party, which it compares once every chunk is read.
 """
 
@@ -137,7 +137,7 @@ class _EveryProvenance(Enum):
 
 EVERY_PROVENANCE = _EveryProvenance.EVERY
 
-type _Provenance = str | None | _EveryProvenance
+type _Provenance = str | _EveryProvenance | None
 
 type _Series = tuple[tuple[str, str | None], ...]
 """A series of a role: each column of the frame's grain but the role, `time_period` and
@@ -157,7 +157,7 @@ class PartyTotalsCut:
     """The totals a cut leaves out of a frame (`_LeftOut`). The provenance is `None` for the
     rows of a frame without a `provenance` column and the rows whose cell is null, and
     `EVERY_PROVENANCE` for the rows of any provenance, which only a cut rebuilt from a trace
-    entry without a `provenance` holds."""
+    entry without a `provenance` contains."""
 
     left_out: _LeftOut
 
@@ -203,7 +203,7 @@ class PartyTotalsCut:
         first), then kept cells (the refs left out of every cell first, without `kept_in`, then
         by their `kept_in` lists compared item by item), its entities in ref order. A party left
         out of one dataset's rows is named for that dataset alone, so a frame that keeps its
-        rows from another dataset says so. An entry's `kept_in` lists each series in which its
+        rows from another dataset indicates so. An entry's `kept_in` lists each observation group in which its
         refs stayed with the `time_period` values where they stayed (`_kept_in`), so refs that
         stayed in different cells take an entry each. Refs left out of every provenance keep
         the `{role, entities}` entry they were rebuilt from, after the role's other entries."""
@@ -231,7 +231,7 @@ class CutFrame:
     distinct non-null values of each of its role columns and its leading years
     (`YEARS_DIMENSION`), as a materialisation's coverage counts them
     (`materialise.columnar.coverage`).
-    `left_out` holds the cut's trace entries (`PartyTotalsCut.trace_entries`)."""
+    `left_out` has the cut's trace entries (`PartyTotalsCut.trace_entries`)."""
 
     frame_chunks: Callable[[], Iterator[Frame]]
     frame_sha256: str
@@ -285,7 +285,7 @@ def cut_party_totals(
     left_out: dict[str, dict[_Provenance, dict[str, frozenset[_Cell]]]] = {}
     for role in roles:
         if (axis := role_key_axis(role)) is None:
-            continue  # A role on no flow axis holds no party kinds, so no totals to cut.
+            continue  # A role on no flow axis has no party kinds, so no totals to cut.
         cells = _role_cells(frame_chunks, role, axis=axis, parties=parties, left_out=left_out)
         if cells is not None and (cell_cut := _cell_cut(cells, role=role, parties=parties)):
             left_out[role] = cell_cut
@@ -302,8 +302,8 @@ def _role_cells(
 ) -> _RoleCells | None:
     """The cells of `role` in the frame `frame_chunks` passes over, less what `left_out` leaves
     out, or `None` when no row's party is a total, which leaves the role nothing to decide.
-    Cells are read from the chunk of the first total row on; the chunks before it, which hold
-    no total, are then read again for their cells."""
+    Start at the chunk with the first total row, then read the earlier chunks again to
+    collect their cells."""
     is_total: dict[tuple[str, str | None], bool] = {}
     cells: _RoleCells | None = None
     for at, chunk in enumerate(frame_chunks()):
@@ -328,9 +328,9 @@ _REF_KEY = "ref"
 
 @dataclass
 class _RoleCells:
-    """What one role's pass read of a frame whose series columns are `columns`, one Arrow
+    """What one role's pass read of a frame whose observation-group columns are `columns`, one Arrow
     table per chunk, each column text (`_cell_keys`): `totals`, the distinct cells of the total
-    rows, each with its total ref, and `others`, the distinct cells in which the role holds
+    rows, each with its total ref, and `others`, the distinct cells in which the role contains
     another party, a null cell included."""
 
     role: str
@@ -350,7 +350,7 @@ class _RoleCells:
 
 def _cell_keys(table: pa.Table, columns: Sequence[str]) -> pa.Table:
     """The cell of each row of `table`, as text: its `time_period` (null when not text), its
-    provenance (null for a table without the column), and each series column of `columns`
+    provenance (null for a table without the column), and each observation group column of `columns`
     (`_text_column`), named by its index."""
     return pa.table(
         {
@@ -366,7 +366,7 @@ def _cell_keys(table: pa.Table, columns: Sequence[str]) -> pa.Table:
 
 
 def _series_key(at: int) -> str:
-    """The name of a cell's series column `at` in `_cell_keys`."""
+    """The name of observation-group column `at` in `_cell_keys`."""
     return f"series_{at}"
 
 
@@ -384,9 +384,9 @@ def _cell_cut(
     parties: Mapping[str, PartyRow],
 ) -> dict[_Provenance, dict[str, frozenset[_Cell]]]:
     """The refs `role` loses in each provenance and the cells each keeps there, from `cells`.
-    A cell holding another party loses every total. Any other cell keeps its whole totals and
-    loses the rest; when it holds no whole total, it loses every total if the role holds
-    another party in its series in some cell, and keeps them all if not. A ref no cell loses
+    A cell with another party loses every total. Any other cell keeps its whole totals and
+    loses the rest; when it has no whole total, it loses every total if the role contains
+    another party in a different cell of the same group, and keeps them all if not. A ref no cell loses
     is not named, so a cut that loses nothing is empty.
 
     The cells are compared in Arrow. Python reads each distinct (ref, `time_period`,
@@ -444,7 +444,7 @@ def _rows(table: pa.Table) -> Iterator[tuple[Any, ...]]:
 
 
 def _matched(left: pa.Table, right: pa.Table, *, keys: Sequence[str]) -> np.ndarray:
-    """Whether each row of `left` holds the cells of some row of `right` in `keys`, a null
+    """Whether each row of `left` has the cells of some row of `right` in `keys`, a null
     cell matching null (`_join_keys`)."""
     left_keys = _join_keys([left.column(name) for name in keys]).append_column(
         "row", pa.array(np.arange(left.num_rows, dtype=np.int64))
@@ -458,7 +458,7 @@ def _matched(left: pa.Table, right: pa.Table, *, keys: Sequence[str]) -> np.ndar
 
 
 def _series_columns(columns: Sequence[str], role: str) -> tuple[str, ...]:
-    """The columns of a frame of `columns` that name a series of `role`: its grain less `role`,
+    """The columns of a frame of `columns` that name an observation group of `role`: its grain less `role`,
     `time_period` and `provenance`."""
     return tuple(name for name in columns if name != role and name not in _NOT_SERIES)
 
@@ -485,7 +485,7 @@ def _total_rows(
     totals: defaultdict[str | None, list[str]] = defaultdict(list)
     for ref, dataset in zip(refs, datasets, strict=True):
         if not isinstance(ref, str):
-            continue  # A null cell holds no total, so it counts as another party.
+            continue  # A null cell has no total, so it counts as another party.
         if (key := (ref, dataset)) not in is_total:
             is_total[key] = (
                 party_kind_of(
@@ -538,7 +538,7 @@ def _unit_text(cell: UnitCell | None) -> str | None:
     """The JCS text of the JSON form of the `unit` cell `cell` (`unit_cell_to_json`)."""
     if cell is None:
         return None
-    return rfc8785.dumps(unit_cell_to_json(cell)).decode()
+    return rfc8785.dumps(unit_cell_to_json(cell)).decode()  # ty: ignore[invalid-argument-type]  # rfc8785 checks values
 
 
 def _recorded_cells(recorded: Mapping[str, object]) -> Iterator[_Cell]:
@@ -564,7 +564,7 @@ def _recorded_cells(recorded: Mapping[str, object]) -> Iterator[_Cell]:
 
 
 def _kept_in(kept: frozenset[_Cell]) -> list[PartyTotalsKeptSeriesModel]:
-    """`kept` as an entry's `kept_in` items: one per series, with its `series`, each column
+    """`kept` as an entry's `kept_in` items: one per observation group, with its `series`, each column
     mapped to its cell, a `unit` cell in its JSON form and a null cell as null, and the
     `time_periods` in which the entry's refs stayed in it, in `_kept_series` order."""
     return [
@@ -577,7 +577,7 @@ def _kept_in(kept: frozenset[_Cell]) -> list[PartyTotalsKeptSeriesModel]:
 
 
 def _kept_series(kept: frozenset[_Cell]) -> list[tuple[_Series, list[str]]]:
-    """Each series of `kept` with its sorted `time_period` values, sorted by series
+    """Each observation group of `kept` with its sorted `time_period` values, sorted by observation group
     (`_series_order`)."""
     periods: defaultdict[_Series, set[str]] = defaultdict(set)
     for period, series in kept:
@@ -586,7 +586,7 @@ def _kept_series(kept: frozenset[_Cell]) -> list[tuple[_Series, list[str]]]:
 
 
 def _series_value(name: str, text: str | None) -> str | dict[str, JsonValue] | None:
-    """The JSON value of a series cell held as text (`_text_column`): a unit cell's JSON form,
+    """The JSON value of an observation group cell stored as text (`_text_column`): a unit cell's JSON form,
     a ref or an object, and any other cell as it is."""
     if text is None or name != UNIT_COLUMN:
         return text
@@ -601,7 +601,7 @@ def _series_order(series: _Series) -> tuple[object, ...]:
 
 
 def _value_order(name: str, text: str | None) -> tuple[int, str]:
-    """The order of one series cell (`_series_order`)."""
+    """The order of one observation-group cell (`_series_order`)."""
     value = _series_value(name, text)
     if value is None:
         return 0, ""
@@ -613,7 +613,7 @@ def _value_order(name: str, text: str | None) -> tuple[int, str]:
 def _kept_order(kept: frozenset[_Cell]) -> tuple[object, ...]:
     """The order of a group of refs kept in `kept` among a role's entries of one provenance:
     the refs kept in no cell first, then by their `kept_in` items, item by item, each by its
-    series and then its `time_periods`."""
+    observation-group key and then its `time_periods`."""
     return tuple((_series_order(series), periods) for series, periods in _kept_series(kept))
 
 
@@ -667,10 +667,10 @@ def _kept_rows(
     table: pa.Table, role: str, by_ref: Mapping[str, frozenset[_Cell]], *, rows: np.ndarray
 ) -> np.ndarray:
     """The indices of the rows of `table` among `rows` whose `role` party lies in a cell
-    `by_ref` names it kept in: its `time_period` and each column the cell's series names hold
-    that cell's values, a null cell matching null. One semi join per set of series columns,
+    `by_ref` names it kept in: its `time_period` and each column of the observation group's key contain
+    that cell's values, a null cell matching null. One semi join per set of observation groups columns,
     of which a cut's cells name one, matches the rows against every (ref, cell) pair. A cell
-    naming a column `table` lacks holds no row."""
+    naming a column `table` lacks has no row."""
     by_columns: defaultdict[tuple[str, ...], list[tuple[str | None, ...]]] = defaultdict(list)
     for ref, cells in by_ref.items():
         for period, series in cells:
@@ -715,7 +715,7 @@ def _party_rows(
     table: pa.Table, role: str, dataset: _Provenance, refs: Sequence[str]
 ) -> pa.ChunkedArray | None:
     """The mask of `table`'s rows of `dataset` whose `role` party is one of `refs`, or `None`
-    when `table` holds no row of `dataset`."""
+    when `table` has no row of `dataset`."""
     match = pc.is_in(_text(table.column(role)), value_set=pa.array(refs, pa.string()))
     if dataset is not EVERY_PROVENANCE and PROVENANCE_COLUMN in table.column_names:
         # A `None` dataset matches the null cells, and a named one no null cell.
@@ -725,7 +725,7 @@ def _party_rows(
         match = pc.and_(match, in_dataset)
     elif dataset is not None and dataset is not EVERY_PROVENANCE:
         return None
-    # Two column operands give a column; the stubs widen it to a scalar too.
+    # Two column operands give a column. The stubs widen it to a scalar too.
     return cast("pa.ChunkedArray", match)
 
 

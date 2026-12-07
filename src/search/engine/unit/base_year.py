@@ -1,17 +1,17 @@
 """Read the deflator base year the live conversion tables declare.
 
 A constant-price ask that names no year completes to the year in which every
-conversion table's deflator series equals 100. Each table provenance named by
+conversion table's deflator value is 100. Each table provenance named by
 `RECIPE_BODIES[*].table_provenance` declares it in `deflatorBaseYear`, and one
 `node_arcs_many` read fetches it from all of them with their
 `lastDataRefreshDate`.
 
 A provenance qualifies under the same rule the rate-table loader applies: it
-must exist and carry `lastDataRefreshDate`, since a table without one cannot
+must exist and include `lastDataRefreshDate`, since a table without one cannot
 load. It must also declare exactly one base year, and every provenance must
 declare the same one. Any other state raises `TableBaseYearError`, which Search
 serves as 501 `capability_unavailable`. A transport failure raises the graph
-client's own error.
+client's error.
 
 The first year read is kept for the life of the graph client, which is the
 life of the process in production. A failed read is not kept, so the next ask
@@ -46,7 +46,7 @@ _YEAR_TEXT_RE = re.compile(r"[0-9]{4}")
 
 class TableBaseYearError(RateTableInvalidError):
     """501 `capability_unavailable` when the conversion-table provenances do not
-    establish one base year: a provenance is absent, carries no
+    establish one base year: a provenance is absent, includes no
     `lastDataRefreshDate`, declares no base year, several, or one that is not a
     four-digit year in range, or two provenances declare different years.
     """

@@ -116,7 +116,7 @@ class TimeWindow(StrictModel):
 
     @property
     def opt_in(self) -> frozenset[HeldKind]:
-        """The kinds of held-back years this window serves (`include`)."""
+        """The kinds of excluded years this window serves (`include`)."""
         return frozenset(self.include or ())
 
 
@@ -181,9 +181,7 @@ class SlotKey(StrictModel):
         return f"{self.axis}:{self.property.ref if self.property else ''}"
 
 
-# ---------------------------------------------------------------------------
 # The four Binding arms
-# ---------------------------------------------------------------------------
 
 
 class BindingValue(StrictModel):
@@ -402,9 +400,7 @@ class Shape(StrictModel):
     )
 
 
-# ---------------------------------------------------------------------------
 # SentenceToken: the ordered token plan the confirmation sentence is built from
-# ---------------------------------------------------------------------------
 
 
 class SentenceToken(StrictModel):

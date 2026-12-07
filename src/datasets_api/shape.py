@@ -1,10 +1,10 @@
-"""Resolve a `dcid:` StatVar's roles, constraint bindings, measured property,
+"""Resolve a `dcid:` `StatVar`'s roles, constraint bindings, measured property,
 population type, `statType` and `measurementDenominator` for materialisation and role
 validation.
 
 `observationProperties` declares entity roles. Absent and empty arcs both
 read as `()` and default to `observationAbout`. `constraintProperties`
-names fixed values on the StatVar itself. The two sets are independent,
+names fixed values on the `StatVar` itself. The two sets are independent,
 and `slots` contains only constraint bindings. Other arcs, including
 `statType` and `measurementQualifier`, also distinguish quantities.
 
@@ -14,7 +14,7 @@ wrongly typed node or a constraint with multiple values, and refuses a declared
 optional because `node_arcs` cannot distinguish an absent node from an
 absent arc.
 
-Materialisation and role validation use the returned shape. Minted identities carry the
+Materialisation and role validation use the returned shape. Minted identities include the
 caller's dcid, and those operations re-read the graph when they run.
 """
 
@@ -49,15 +49,15 @@ class StatVarShape:
     `dataset` is the dataset elected for a family the code index resolved, and `None` for a
     shape read from the graph. `family` is the whole population the identity the shape was
     resolved for admits, and `None` when member resolution could not state it.
-    `stub_candidates` holds the `dcid:` refs the graph walk left out of that family because
-    a trusted read of each carries no definition arc or finds no node, and no read showed one
-    (`MemberGroup.stub_candidates`). `multi_valued_candidates` holds those it left out of
-    that family because a constraint arc of each carries two values
+    `stub_candidates` has the `dcid:` refs the graph walk left out of that family because
+    a trusted read of each has no definition arc or does not find any node, and no read showed one
+    (`MemberGroup.stub_candidates`). `multi_valued_candidates` has those it left out of
+    that family because a constraint arc of each includes two values
     (`MemberGroup.multi_valued_candidates`), empty when `family` is `None`. Its entries keep
     batch-read standing: their `typeOf` is unchecked.
     `component` is the component of a composite identity the shape was resolved for
     (`code_index.composites.component_identities`), and `None` for a plain identity's shape.
-    `stat_type` and `measurement_denominator` are the StatVar's arcs as `resolve_shape` reads
+    `stat_type` and `measurement_denominator` are the `StatVar`'s arcs as `resolve_shape` reads
     them, which the trace states for the move facts (`code_index.additivity`); `None` on a
     shape member resolution builds, whose arcs the identity or the code index states.
     """
@@ -114,7 +114,7 @@ def resolve_shape(stat_var: str, *, graph: GraphReader) -> StatVarShape:
     for prop in constraint_properties:
         values = constraint_values.get(prop, ())
         if len(values) > 1:
-            # A first-value choice would hide data. `issue["member"]` names the StatVar.
+            # A first-value choice would hide data. `issue["member"]` names the `StatVar`.
             raise MemberNotResolvable(members=(stat_var,)) from ValueError(
                 f"constraint property {prop!r} on {stat_var!r} carries {len(values)} "
                 f"bound values, not one: {values!r}"

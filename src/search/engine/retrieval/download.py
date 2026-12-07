@@ -9,23 +9,23 @@ reads `BulkPlan.served_years` under `latest`, one year, and the counts ignore it
 - A role-bearing plan counts from the coverage index (`CoverageIndex.served_extent`): the
   rows it counts (`coverage.counted_rows`) less the rows a conversion leaves out, the rows
   its headline counts in one year.
-- A standard plan, which binds no roles, counts from facet metadata: each served series' points
+- A standard plan, which binds no roles, counts from facet metadata: each served observation group's points
   (`read_plan.series_points`) and dates (`read_plan.series_dates`), as coverage does.
 
-Under a unit request each series counts only the years its conversion keeps
-(`unit.conversion.CountedConversion`): at constant prices those its entity's deflator
-holds, none for an entity whose deflator lacks the base year, and none for an entity no
-currency names under a conversion into each entity's own currency. The rates leave no row
-out, since the period a unit request shows already holds them.
+Under a unit request each observation group counts only the years its conversion keeps
+(`unit.conversion.CountedConversion`): at constant prices, count only years with a deflator for
+that entity. Skip an entity if its deflator lacks the base year or if a
+conversion to each entity's currency cannot identify its currency. The rates do not leave any row
+out, since the period a unit request shows already has them.
 
 Rows are null when a member the plan reads is missing from the release's coverage view, since
 the mint reads it and the count would understate. They are an upper bound (`rows_exact`
 false) under a conversion the count cannot follow in memory
-(`unit.conversion.counted_exact`), and when a series' facets carry no complete date list
+(`unit.conversion.counted_exact`), and when an observation group's facets have no complete date list
 and their observation counts can overlap or run past the range (`_points_exact`), or a
-conversion keeps only some of the years they span. The window is null when a counted series' facets leave its first or
+conversion keeps only some of the years they span. The window is null when a counted observation group's facets leave its first or
 last year unknown, since the file's years could then run past either bound. The licence is
-the one served provenance's source-index entry's, as the origin catalogue holds it
+the one served provenance's source-index entry's, as the origin catalogue contains it
 (`origin_catalogue.CardFacts`), and a declared dataset's the one its members' entries share
 (`materialise.member_folds.entry_licence`), so stating it reads nothing over the network.
 """
@@ -69,7 +69,7 @@ if TYPE_CHECKING:
 
 @dataclass(frozen=True)
 class Extent:
-    """The rows, series and years a read serves, and whether `rows` is exact or an upper
+    """The rows, observation groups and years a read serves, and whether `rows` is exact or an upper
     bound."""
 
     rows: int
@@ -92,7 +92,7 @@ def download_facts(
         plan: The answer's read plan, the plan its coverage and headline count.
         coverage_index: The request's coverage index, which a role-bearing plan counts from.
         requested_window: The identity's window: None for every year, `"latest"`, or a
-            range, whose bounds the plan's years carry.
+            range, whose bounds the plan's years include.
         conversion: How the identity's unit request changes the rows
             (`unit.conversion.counted_conversion`).
         provenance: The one provenance the answer serves, or None when it serves several.
@@ -123,8 +123,8 @@ def download_facts(
 def pair_extent(
     plan: PairPlan, years: PlanYears, conversion: CountedConversion | None = None
 ) -> Extent:
-    """A standard plan's rows, series and years from its served series' facet metadata,
-    read under `years`, each series keeping the years `conversion` keeps. The coverage
+    """A standard plan's rows, groups and years from its served groups' facet metadata,
+    read under `years`, each observation group keeping the years `conversion` keeps. The coverage
     probe counts a slot option's plan here too (`standard.standard_option_coverage`)."""
     rows = series = 0
     exact = True
@@ -138,7 +138,7 @@ def pair_extent(
             continue
         rows += points
         series += 1
-        # Each facet's own bounds, since a series' hull drops a bound one facet leaves unknown.
+        # Each facet's bounds, since an observation group's hull drops a bound one facet leaves unknown.
         spans = (
             [series_dates(s, years)]
             if years == "latest"
@@ -157,11 +157,10 @@ def pair_extent(
 def series_rows(
     series: PlanSeries, years: PlanYears, kept: frozenset[int] | None = None
 ) -> tuple[int, bool]:
-    """The rows one served series of a standard plan writes under `years`, in the years
+    """The rows one served observation group of a standard plan writes under `years`, in the years
     `kept` names (every year when None), and whether the count is exact: its latest point
-    alone under `latest`, else its points (`series_points`), exact when `_points_exact`
-    holds. A series without a complete date list counts every point it holds, exact only
-    when `kept` holds every year of its span."""
+    alone under `latest`, else its points (`series_points`), exact when `_points_exact` is true. An observation group without a complete date list counts every point it contains, exact only
+    when `kept` has every year of its span."""
     if years == "latest":
         latest = series_dates(series, years)
         held = latest is not None and (kept is None or year_of(latest[0]) in kept)
@@ -205,8 +204,8 @@ def _coverage_extent(
     years: PlanYears,
     conversion: CountedConversion | None,
 ) -> Extent | None:
-    """A role-bearing plan's rows, series and years from the coverage index, each series
-    keeping the years `conversion` keeps; None when the index lacks a member the plan
+    """A role-bearing plan's rows, groups and years from the coverage index, each observation group
+    keeping the years `conversion` keeps. None when the index lacks a member the plan
     reads."""
     if plan.roles is None or not all(index.covers(sv) for sv in plan.members):
         return None
@@ -239,7 +238,7 @@ def _coverage_extent(
 
 @dataclass(frozen=True)
 class EntityYears:
-    """The years an entity's served rows hold that a conversion leaves out (`lost`) and
+    """The years an entity's served rows have that a conversion leaves out (`lost`) and
     keeps (`kept`)."""
 
     lost: frozenset[int]
@@ -251,7 +250,7 @@ def deflator_omissions(
 ) -> dict[str, EntityYears]:
     """Each entity on `conversion`'s deflator role whose rows `plan` serves and the
     conversion leaves out for a missing deflator, with the years of those rows and of the
-    rows it keeps, from the counts' own series years: a role-bearing plan's from the
+    rows it keeps, from the counts' observation-group years: a role-bearing plan's from the
     coverage index (`CoverageIndex.series_years`), a standard plan's from its facets' dates,
     or every year of their span without a complete date list. Empty at current prices."""
     role = conversion.deflator_role
@@ -271,7 +270,7 @@ def deflator_omissions(
 def _served_entity_years(
     plan: ReadPlan, index: CoverageIndex | None, role: str
 ) -> Iterator[tuple[str, frozenset[int]]]:
-    """Each served series' entity on graph role `role` with the years it serves."""
+    """Each served observation group's entity on graph role `role` with the years it serves."""
     years: PlanYears = plan.years
     if isinstance(plan, PairPlan) and plan.roles is None:
         for s in plan.served:
@@ -306,8 +305,8 @@ def _served_entity_years(
 
 
 def _series_years(series: PlanSeries, years: PlanYears) -> frozenset[int]:
-    """The years a standard series serves under `years`: its kept dates' years when its
-    facets carry them all (`series_point_dates`), else every year of its span."""
+    """The years a standard observation group serves under `years`: its kept dates' years when its
+    facets include them all (`series_point_dates`), else every year of its span."""
     if years != "latest" and not dated_without_complete_dates(series.group):
         read = years if isinstance(years, TimeWindow) else None
         return frozenset(
@@ -323,7 +322,7 @@ def _series_years(series: PlanSeries, years: PlanYears) -> frozenset[int]:
 def coverage_kept_years(
     conversion: CountedConversion, role_names: Mapping[CoverageRole, str]
 ) -> KeptYears:
-    """`conversion`'s kept years for a coverage series, given its recipient and donor,
+    """`conversion`'s kept years for a coverage observation group, given its recipient and provider,
     each placed on the graph role `role_names` names for it."""
     recipient_role = role_names.get("recipient")
     donor_role = role_names.get("donor")
@@ -342,7 +341,7 @@ def coverage_kept_years(
 def provenance_licence(provenance: str) -> DownloadLicence | None:
     """The licence of `provenance`'s source-index entry (`origin_catalogue.entry_ref`), or for
     a declared dataset's id the licence its members' entries share
-    (`materialise.member_folds.entry_licence`). None when the catalogue lists no member, the
+    (`materialise.member_folds.entry_licence`). None when the catalogue does not list any member, the
     entries state none, or the members' entries name different ones."""
     label = entry_licence(provenance, catalogue=current_catalogue())
     return None if label is None else DownloadLicence(label=label)

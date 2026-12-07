@@ -3,7 +3,7 @@
 `results` is index-aligned with `texts`, and every result has one shape whatever its status.
 The four statuses are outcomes in HTTP 200 responses: `resolved` names one entity, `ambiguous`
 lists the candidates the text names, `not_found` means no candidate of the requested kinds
-matched, and `not_held` means the resolver named a real entity this graph holds no node for.
+matched, and `not_held` means the resolver named a real entity this graph has no node for.
 Infrastructure failures raise refusals.
 
 A group or a region resolves like any entity, with its kind (`group`, `continent` or
@@ -73,8 +73,8 @@ class ResolveRequest(BaseModel):
     @field_validator("code_system")
     @classmethod
     def _code_system_needs_code(cls, value: str | None, info: ValidationInfo) -> str | None:
-        # `kinds` is absent from `info.data` when it failed its own validation, which already
-        # reports the request; this check then stays silent.
+        # `kinds` is absent from `info.data` when it failed its validation, which already
+        # reports the request. This check then stays silent.
         kinds = info.data.get("kinds")
         if value is not None and kinds is not None and "code" not in kinds:
             raise ValueError("code_system narrows the code kind, which kinds does not include")

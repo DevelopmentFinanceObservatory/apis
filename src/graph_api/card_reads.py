@@ -11,33 +11,33 @@ Two caches on `GraphDeps.card_reads` supply the rest, each keyed by graph genera
 read in flight per key, and each running its reads on the DCP-read executor:
 
 - each place's national currency (`materialise.national_currency.read_national_currencies`),
-  read once per generation;
+  read once per generation.
 - each unit's, method's and place's `name` and `typeOf`, cached per dcid and shared by every
   variable, and per bound release's content key too, as the release answers a DFO variable's
-  (`graph_release.context.served_content_key`). A place counts under the kind its own
+  (`graph_release.context.served_content_key`). A place counts under the kind its
   node reports (`graph_api.kinds.classify`).
 
-Both reads outlive the request that starts them. The request waits until its deadline; the
+Both reads outlive the request that starts them. The request waits until its deadline. The
 reads run on to a detached bound and fill the caches when they land, so a later request finds
-them. The national currencies are one read. The node facts the cache holds are served in the
+them. The national currencies are one read. The node facts the cache has are served in the
 caller's thread. The rest are read in chunks, the unit and method names first, by a driver on a
-pool of its own that reads the chunks one after another, each chunk only for the dcids the cache
+pool of its that reads the chunks one after another, each chunk only for the dcids the cache
 misses and each filling the cache as it lands, so a scope of thousands of places converges
 across requests. A read that fails stores nothing.
 
-The pool holds `drivers` threads and admits as many drivers, so no driver waits in its queue. A
-caller waits on the event loop for a free driver slot until its own deadline and starts none
-after it: a burst of cold cards then holds no queued dcid lists, and no driver starts DCP reads
-for a caller that has gone. A driver also starts no chunk past its own stop. Every wait a card
+The pool has `drivers` threads and admits as many drivers, so no driver waits in its queue. A
+caller waits on the event loop for a free driver slot until its deadline and starts none
+after it: a burst of cold cards then has no queued dcid lists, and no driver starts DCP reads
+for a caller that has gone. A driver also starts no chunk past its stop. Every wait a card
 takes, for a slot, a driver, the national currencies or a profile, is awaited on the event
-loop, so no thread is held by a caller waiting.
+loop, so no thread is stored by a caller waiting.
 
 The `facets` relation learns whether its node is a variable from one node's facts
 (`CardReadCaches.node_facts_of`), read on the DCP-read executor without a driver.
 
 A card waits for neither past its deadline. Without its national currencies, whether the read
 failed or the DCP-read executor refused it, it folds none; without its names it leaves those
-labels null; without every place's kind it leaves `summary.places` and each `sources[].places`
+labels null. Without every place's kind it leaves `summary.places` and each `sources[].places`
 null. Each is a transient gap.
 """
 
@@ -110,7 +110,7 @@ _READ_FAILURES = (
 
 @dataclass(frozen=True, slots=True)
 class NodeFacts:
-    """A node's `dc_graph.display_name`, and its types. A node the graph does not hold
+    """A node's `dc_graph.display_name`, and its types. A node the graph does not have
     has neither."""
 
     name: str | None
@@ -134,7 +134,7 @@ class CardReadCaches:
 
     The national-currency flight ends at `detached_timeout_s` from its start. A facts driver
     reads `chunk_size` dcids per flight, each flight ending at `chunk_timeout_s`, and starts no
-    chunk past `detached_timeout_s` from its submission. A caller's wait ends at its own
+    chunk past `detached_timeout_s` from its submission. A caller's wait ends at its
     deadline, and the reads run on."""
 
     def __init__(
@@ -292,7 +292,7 @@ async def read_profiles(
     deps: GraphDeps, stat_vars: Collection[str], *, deadline: float
 ) -> ProfileRead | None:
     """Every one of `stat_vars`' profile in one call, awaited on the event loop, and each
-    profiled variable's admitted facets; `None` when the surface has no profile cache."""
+    profiled variable's admitted facets. `None` when the surface has no profile cache."""
     if deps.profile_cache is None or deps.card_reads is None:
         return None
     catalogue = current_catalogue()

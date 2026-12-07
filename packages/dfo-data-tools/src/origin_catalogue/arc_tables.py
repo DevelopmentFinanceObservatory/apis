@@ -1,34 +1,34 @@
 """The `->*` arcs of DFO variables, base variables and the schema nodes they name.
 
-A build holds three tables of arcs, each mapping a node to its arcs as shared
+A build has three tables of arcs, each mapping a node to its arcs as shared
 `UnArc` rows, the shape the UN tables use:
 
 - `dfo`: every DFO variable the build lists in `dfo_variables` whose node
-  is DFO's, and, held empty, every other subject of our resolver index the
-  graph has no node for;
+  is DFO's, and an empty entry for every other subject of our resolver index the
+  graph has no node for.
 - `base`: every base variable it lists in `base_variables`, every DFO
   variable whose node is base Data Commons', such as `Count_Person`, and
-  every base node a resolver index names that admission can admit;
-- `schema`: the nodes outside both lists that a held node's arcs depend on:
-  a `measurementDenominator` StatVar neither list holds, each role property
+  every base node a resolver index names that admission can admit.
+- `schema`: the nodes outside both lists that a stored node's arcs depend on:
+  a `measurementDenominator` `StatVar` absent from both lists, each role property
   with its `rangeIncludes`, and each type they range over with its
   `subClassOf` chain.
 
-A fourth table, `walk`, holds the subjects of the member walk's largest base
-families that none of the three holds, withheld variables included, with the
-`measurementDenominator` StatVars their arcs name
+A fourth table, `walk`, has the subjects of the member walk's largest base
+families absent from all three, withheld variables included, with the
+`measurementDenominator` statistical variables their arcs name
 (`origin_catalogue.walk_table`). It stays apart from the three: `ArcTables.arcs`
 reads only them, so the family summaries, `Catalogue.held_arcs` and every
 reader of a listed variable see the same tables with or without it.
-`WalkPages` holds the ordered first page of each of those families' reverse
+`WalkPages` has the ordered first page of each of those families' reverse
 reads.
 
-A held node with no arcs is held and empty: the graph has no node for it, a
-confirmed absence. A node none of the tables holds is out of their scope and
+A node with no arcs has an empty entry: the graph has no node for it, a
+confirmed absence. A node none of the tables has is out of their scope and
 reads from the graph.
 
 Each node an arc names also has a label, the answer `GraphClient.node_label`
-gives for it, read apart from its arcs. An arc carries the name the graph's
+gives for it, read apart from its arcs. An arc includes the name the graph's
 `->*` read gives the node, which is its first name, or its dcid when it has
 none, and `node_label` gives its last name, or none. Search reads both.
 
@@ -79,18 +79,18 @@ class ArcTables:
 
     `labels` maps each node some arc names to its label, `None` for a node
     with no name. `targets` maps each node an arc of `dfo`, `base` or
-    `schema` names to one arc row naming it, which carries the node's name
+    `schema` names to one arc row naming it, which includes the node's name
     and types as the graph gave them on that arc: a row with a name where one
     exists, else the first. `walk_targets` does the same for the nodes only
     `walk` rows name, so a reader of `targets` sees the three tables alone.
     Both are derived on construction and counted in the tables' resident
     size.
 
-    Construction refuses a node held by two tables, a `DENOMINATOR_PROPERTY`
-    target no table holds, a `SCHEMA_CLOSED_PROPERTIES` target of a schema
-    node no table holds, and `labels` that leave out a node an arc names or
+    Construction refuses a node listed in two tables, a `DENOMINATOR_PROPERTY`
+    target no table has, a `SCHEMA_CLOSED_PROPERTIES` target of a schema
+    node no table has, and `labels` that leave out a node an arc names or
     label one no arc names. A `DENOMINATOR_PROPERTY` target of a `dfo`,
-    `base` or `schema` node must be held by one of those three.
+    `base` or `schema` node must appear in one of those three.
     """
 
     dfo: Mapping[str, tuple[UnArc, ...]]
@@ -162,8 +162,8 @@ class ArcTables:
         object.__setattr__(self, "walk_targets", walk_targets)
 
     def arcs(self, dcid: str) -> tuple[UnArc, ...] | None:
-        """`dcid`'s arcs, empty for a node held and empty, `None` for one
-        `dfo`, `base` and `schema` do not hold. The `walk` table is read by
+        """The arcs for `dcid`, empty when a table records the node as absent. Return
+        `None` when the node has no entry in `dfo`, `base` or `schema`. The `walk` table is read by
         `walk_arcs` alone."""
         for table in (self.dfo, self.base, self.schema):
             arcs = table.get(dcid)
@@ -172,8 +172,8 @@ class ArcTables:
         return None
 
     def walk_arcs(self, dcid: str) -> tuple[UnArc, ...] | None:
-        """`dcid`'s arcs from the `walk` table, empty for a node held and
-        empty, `None` for one it does not hold."""
+        """The arcs for `dcid` from `walk`, empty for an empty entry and `None`
+        for a node without an entry."""
         return self.walk.get(dcid)
 
 
@@ -190,7 +190,7 @@ class ArcTablesBuilder:
 
     Each node's `->*` answer becomes rows as it is added, with one string
     per distinct value and one `UnArc` per distinct row across the tables,
-    so a build holds the rows of the nodes added so far and drops each
+    so a build has the rows of the nodes added so far and drops each
     answer once it is added. `build` orders each table by node, so the
     tables are the same whatever order the nodes came in.
     """
@@ -206,13 +206,13 @@ class ArcTablesBuilder:
         }
 
     def string(self, value: str) -> str:
-        """`value`, shared with every equal string the tables hold."""
+        """`value`, shared with every equal string the tables have."""
         return self._strings.setdefault(value, value)
 
     def add(self, table: ArcTableName, node: str, arcs: WireArcs | None) -> None:
-        """Holds `node` in `table` with `arcs`, rows ordered by property. A
+        """Has `node` in `table` with `arcs`, rows ordered by property. A
         target another provenance repeats is kept once, by its `dcid` or
-        `value`, as `dc_graph` keeps it. `None` or no arcs holds the node
+        `value`, as `dc_graph` keeps it. `None` or no arcs has the node
         empty, as `node_arcs_batch` answers a node the graph does not have."""
         arcs = arcs or {}
         rows: dict[UnArc, None] = {}
@@ -226,7 +226,7 @@ class ArcTablesBuilder:
         self._tables[table][self.string(node)] = tuple(rows)
 
     def add_rows(self, table: ArcTableName, node: str, rows: Iterable[UnArc]) -> None:
-        """Holds `node` in `table` with `rows`, rows an earlier build holds,
+        """Has `node` in `table` with `rows`, rows from an earlier build,
         taken as they are and shared with equal rows."""
         self._tables[table][self.string(node)] = tuple(
             self._arcs.setdefault(arc, arc) for arc in rows
@@ -234,15 +234,15 @@ class ArcTablesBuilder:
 
     def remove(self, table: ArcTableName, node: str) -> None:
         """Lets go of `node` in `table`. Its rows stay shared with any other
-        node holding them."""
+        node with them."""
         del self._tables[table][node]
 
     def table(self, table: ArcTableName) -> Mapping[str, tuple[UnArc, ...]]:
-        """The nodes `table` holds so far, with their rows."""
+        """The nodes `table` has so far, with their rows."""
         return self._tables[table]
 
     def targets(self) -> list[str]:
-        """Every node an arc held so far names, sorted."""
+        """Every node named by the arcs stored so far, sorted."""
         return sorted(
             {
                 arc.dcid
@@ -339,10 +339,10 @@ def spanner_wire_target(object_id: str, node: SpannerNode | None) -> dict[str, A
     answers it.
 
     An entity's `Node` row has types and `value` equal to its id, and the
-    target carries its `dcid`, `name` and `types`. A literal's row, with an
-    id of the form `<prefix>:<hash>`, has no types and holds the literal in
-    `value`, and the target carries the `value`. A target with no `Node` row
-    is a node of base Data Commons and carries its `dcid` alone. Raises
+    target includes its `dcid`, `name` and `types`. A literal's row, with an
+    id of the form `<prefix>:<hash>`, has no types and has the literal in
+    `value`, and the target includes the `value`. A target with no `Node` row
+    is a node of base Data Commons and includes its `dcid` alone. Raises
     `ArcTablesError` for a row that is neither."""
     if node is None:
         return {"dcid": object_id}

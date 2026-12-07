@@ -13,22 +13,22 @@
   stored answer without it, and `manifest`, the derived manifest of the answer's pair read now
   (`doors.derived.derived_manifest_model`), when it names that, whose `move_facts` reads the
   record on the frame file's link the answer's summary states, so the body states one set of
-  facts. A request naming neither gets the body it always has;
+  facts. A request naming neither gets the body it always has.
 - 202 `AnalysisPendingBody` with `Retry-After`, when a root's dataset is still building, or
   under `latest: "stored"` has no servable head and its rebuild is queued, or a newest root's
-  head is still unsettled where it is read;
-- 500 `internal_error` when the pair the run computed already holds a different recipe or frame
+  head is still unsettled where it is read.
+- 500 `internal_error` when the pair the run computed already has a different recipe or frame
   (`analysis.AnalysisStoreDiverges`), a fault this service logs with both identities, or when
   the recipe store refuses the recipe the run built (`analysis.AnalysisRecipeInvalid`), logged
   with its faults, or when the run's warnings break the bounds of a warning row
-  (`recipe_store.RunWarningsRefused`);
+  (`recipe_store.RunWarningsRefused`).
 - a problem document otherwise. An engine refusal, `several_members`, `over_ceiling` and a root
   the runner cannot read (`snapshot_not_found`, `artifact_expired`, `recipe_not_found`,
-  `rendering_not_recorded`) carry `retry_mode` and `fix` beside the code, as the engine's
+  `rendering_not_recorded`) include `retry_mode` and `fix` beside the code, as the engine's
   refusal body (`dfo_analysis_engine.refusal.Refusal.as_json`) does. `snapshot_not_found` and
   `artifact_expired` name `latest: true` as their fix, except for a root that pins a file
   (`artifact_digest`), whose fix is a `fetch` naming its `advice`: `same_version` when the
-  link of the version the root posts moved, `newest` when the pin held and the read failed or
+  link of the version the root posts moved, `newest` when the pin succeeded and the read failed or
   the root read the version its dataset resolved to (`analysis.FrameUnavailable.pin_advice`);
   `recipe_not_found` and `rendering_not_recorded`, which no version clears, name no fix and
   `do_not_retry` (`analysis.FrameUnavailable.latest_clears`), and `rendering_not_recorded`
@@ -41,7 +41,7 @@
   (422) with `retry_mode` `do_not_retry` and no fix (`analysis.RecipeFrozen`).
 
 `POST /api/datasets/analysis/anchor` takes roots and the populations a rolling step counts over
-(`analysis.AnchorRequest`) and answers the latest period, its rule and the series it leaves out,
+(`analysis.AnchorRequest`) and answers the latest period, its rule and the observation groups it leaves out,
 storing nothing.
 
 A request with `verify` set computes the tree again at the versions its roots name and
@@ -51,51 +51,51 @@ output digest, the pair compared with and the `cv_` of the frame stored there, t
 frame's output digest when the two `cv_`s differ, the execution identity that computed it and
 the one the stored recipe records, the refusal the computation met (`refusal_code`,
 `refusal_reason`), `unavailable_roots`, and `unproven_roots`. An answer reproduces when the
-`cv_`s or the output digests match and no expanded recipe marks a root `rendering_shared`;
+`cv_`s or the output digests match and no expanded recipe marks a root `rendering_shared`.
 with such a root they answer `rendering_unproven`, naming its dataset pair in `unproven_roots`,
 since its recorded options may be another request's and which rendering the stored frame was
 computed from cannot be proved. An engine refusal or a cap the computation meets answers `different` when a
 frame is stored under the pair compared with. `unavailable_roots` names every root that cannot
 be read at its version, up to the root-row bound (`over_ceiling` then), with its code:
 `artifact_expired` once its stored frame has aged out, `snapshot_revoked` once its version is
-taken down. A root that pins a file carries its refusal's `fix` too, `newest` for a version
+taken down. A root that pins a file includes its refusal's `fix` too, `newest` for a version
 taken down, and is named apart from the same root unpinned. A root whose rendering's file has
 aged out is rendered in memory from its stored frame, unless it pins that file, which then
-refuses `artifact_expired`. A verification holds at most one ledger reservation at a time and
+refuses `artifact_expired`. A verification has at most one ledger reservation at a time and
 nothing between them:
 one per `stat_var` column it reads, one for its in-memory renderings, root reads and
 computation, and one for a stored frame it reads to compare with (`analysis.verify_analysis`). A
 verification reads no stored answer and writes nothing: no frame, recipe, answer, version
-record or rendering, and it pins nothing. It admits the caller holding the `verify`
+record or rendering, and it pins nothing. It admits the caller with the `verify`
 grant (`datasets_api.principals`, `VERIFY_PRINCIPAL`) alone and refuses any other
 `verify_not_permitted` (403). It takes an analysis thread only while another stays free for
 runs and anchors, waiting for one as a run waits, and reserves as the outside class
 (`ledger.CallerClass.outside`) without waiting the price a run of its tree would take, each
-root it renders in memory at its own charge (`verification_charge`), refusing `over_ceiling`
+root it renders in memory at its charge (`verification_charge`), refusing `over_ceiling`
 past the class's cap before any read, else refuses retryable
-`service_unavailable` (503), so verifications never hold the last analysis thread or the bytes
-Studio keeps, and never take bytes ahead of a caller waiting for them. They share no cap with
-background mints, which hold the background cap for a whole SDMX fetch. Settings that grant
-`verify` need two analysis threads (`DatasetsBuildSettings`). It takes no thread of the
+`service_unavailable` (503), so verifications never have the last analysis thread or the bytes
+Studio keeps, and never take bytes ahead of a caller waiting for them. They do not share any cap with
+background mints, which have the background cap for a whole SDMX fetch. Settings that grant
+`verify` need two analysis threads (`DatasetsBuildSettings`). It does not take any thread of the
 analysis key executor. It logs no `datasets.delivery` line, since it serves no frame. A
 `verify` request that also sets `latest`, `true` or `"stored"`, or names a Spec root, refuses
 `request_invalid` (400), since neither names a version, and so does one that sets `include`.
 
-Both routes spend no allowance. The caller is resolved once per request
+Both routes spend no limit. The caller is resolved once per request
 (`dfo_platform.caller.resolve_caller`), for the call's log line and for its share of the door, and
 a caller this service cannot name logs as unresolved, a malformed `x-dfo-caller` of a vouched
-request included. Each caller holds a share of each stage on this instance: requests waiting for
-or holding a keying thread (`DATASETS_ANALYSIS_KEY_MAX_PER_CALLER`), and runs, anchors and
-verifications waiting for or holding an analysis thread (`DATASETS_ANALYSIS_MAX_PER_CALLER`).
+request included. Each caller has a share of each stage on this instance: requests waiting for
+or with a keying thread (`DATASETS_ANALYSIS_KEY_MAX_PER_CALLER`), and runs, anchors and
+verifications waiting for or with an analysis thread (`DATASETS_ANALYSIS_MAX_PER_CALLER`).
 Unset, each share is half its stage's in-flight bound, at least 1: 10 of the 20 keying requests
 and 5 of the 10 analysis requests at the default pool sizes, so one caller never fills a stage
 and a browser's two requests at a time fit. A request past its caller's share refuses retryable
 `caller_over_share` (429) with `Retry-After` 2 at once, while other callers are still admitted,
 and its `Server-Timing` header and `datasets.timings` line count `caller_over_share`, the line
 naming the stage as `over_share_stage`. Every caller this service cannot name shares one share.
-A count is taken before the stage's own bound is checked and released when the request leaves
+A count is taken before the stage's bound is checked and released when the request leaves
 the stage, however it leaves it, a timeout included, so a stored answer releases its keying count
-and takes no analysis count. Counts are kept per process. Every Datasets code the routes answer
+and does not take any analysis count. Counts are kept per process. Every Datasets code the routes answer
 goes out at the status the code registry maps on `datasets.analysis`.
 
 A run is keyed first (`analysis.prepare_analysis`), on a thread of the analysis key executor
@@ -105,7 +105,7 @@ bound, when `_KEY_QUEUE_PER_THREAD` requests per thread already wait, or as soon
 replaces the graph release it bound (`admission.bound_release_served`), as a request waiting for
 a ledger reservation does. Keying resolves every request's roots from records alone
 (`LiveRootSource(defer_renders=True)`): it renders nothing, reads no frame and no graph, and
-takes no ledger reservation, so every refusal the records decide, and the pending body of a
+does not take any ledger reservation, so every refusal the records decide, and the pending body of a
 `latest: "stored"` root still building, answers from it. A newest root (a Spec root, or a
 dataset root under `latest: true`) reads the version its dataset's head records serve. When a
 head's records cannot serve it, keying names every such dataset across the request's roots,
@@ -114,9 +114,9 @@ judged as the definition door judges it, and the first
 `DATASETS_ANALYSIS_SETTLE_INLINE_REBUILDS` stale heads rebuilt inline within the sync budget
 once every other stale head's rebuild is submitted as an operation, one 202 naming every
 rebuild past the budget or past that count. At most `DATASETS_ANALYSIS_SETTLE_MAX_CONCURRENCY`
-settle jobs run at once on an instance; a request finding every place held waits up to
+settle jobs run at once on an instance; a request finding every place occupied waits up to
 `_SETTLE_WAIT_SECONDS` for one, then refuses a retryable 503. The request is then keyed once
-more over the versions settled. The caller holds one of its keying share across keying and
+more over the versions settled. The caller has one of its keying share across keying and
 settling. A run or anchor that finds the stored frame of a newest root's version linked and
 servable but its bytes gone (`analysis.HeadFrameUnreadable`) settles that head again with the
 frame named, which rebuilds it, and runs once more; a second such refusal answers
@@ -124,18 +124,18 @@ frame named, which rebuilds it, and runs once more; a second such refusal answer
 its analysis thread, its newest roots reading the versions keying read, so no analysis thread
 reads a head. Keying never waits on the ledger: a ledger slot entered on a keying thread
 raises at once (`admission.keying_holds_no_bytes`), and the run is keyed on its analysis
-thread, where the slot may wait, so a full ledger never holds a keying thread. That thread records on the
-version's records the StatVars it counts from a stored frame for a trace that counts none, and
+thread, where the slot may wait, so a full ledger never has a keying thread. That thread records on the
+version's records the statistical variables it counts from a stored frame for a trace that counts none, and
 a sum the datasets door refuses, so keying reads both from records from then on. An anchor with a newest root is
 resolved and settled the same way (`_anchor_key_job`) before it takes an analysis thread. A
 head still unsettled where a root reads it, after the second key or on an analysis thread, as
 when a registry change moves a posted id to another served definition between stages, answers
 the pending body with no operations and `Retry-After` 5 and logs one
-`datasets_analysis_heads_unsettled` line. A key that holds a stored answer whose frame
+`datasets_analysis_heads_unsettled` line. A key that has a stored answer whose frame
 file is still served answers that body there (`analysis.stored_answer`), taking no analysis
 thread and no ledger reservation, so stored answers keep answering while every analysis thread
 computes. Any other run then waits for a thread of the analysis executor
-(`DATASETS_ANALYSIS_MAX_CONCURRENCY`) as keying waits for its own, up to `_RUN_WAIT_SECONDS`
+(`DATASETS_ANALYSIS_MAX_CONCURRENCY`) as keying waits for a slot, up to `_RUN_WAIT_SECONDS`
 or its deadline with `_RUN_QUEUE_PER_THREAD` runs waiting per thread, refusing retryable
 `service_unavailable` (503) at either bound or on a release swap, and computes the key it was
 given, keying nothing again. An anchor and a verification wait for a thread under the same
@@ -143,9 +143,9 @@ bounds and queue, and while one waits every waiting run leaves free the threads 
 (`_Reservations`), so runs queued for every thread never starve it. A key another request of
 this process is computing answers the pending body, 202
 with `Retry-After` 5 and no operations, so a retry after a timeout joins the one run and later
-finds its answer stored. A run that holds its key reads the stored answer again before it
+finds its answer stored. A run that has its key reads the stored answer again before it
 computes, so an answer another request stored after this one keyed answers as stored. The key is
-released when the run ends, whether it succeeds or fails. The run holds one ledger reservation
+released when the run ends, whether it succeeds or fails. The run has one ledger reservation
 for its frames, priced from its roots' records and its verbs before it reads any
 (`pricing.analysis`): a price past the cap of the caller's class refuses `over_ceiling`
 (`bytes`) before any wait. The request answers timeout (504) after
@@ -153,7 +153,7 @@ for its frames, priced from its roots' records and its verbs before it reads any
 leaves its thread running on to store the frame and answer. A timeout while it keys stores
 nothing, since the run never reaches an analysis thread, and a retry keys it again.
 
-A run's `Server-Timing` header and `datasets.timings` line carry phases whose sum covers
+A run's `Server-Timing` header and `datasets.timings` line include phases whose sum covers
 `total`: `queue`, from the request's wait for an executor thread to the job's start, and
 `handoff`, from the job's end back to the event loop, summed over the keying, settling and
 analysis hops;
@@ -180,13 +180,13 @@ import functools
 import logging
 import threading
 import time
-from collections.abc import Awaitable, Callable, Iterator, Mapping
+from collections.abc import Awaitable, Callable, Generator, Mapping
 from contextlib import AbstractContextManager, contextmanager
 from dataclasses import dataclass, field, replace
 from types import MappingProxyType
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Body, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, JsonValue
 
@@ -261,6 +261,7 @@ from datasets_api.headers import NO_STORE_HEADERS
 from datasets_api.ledger import CallerClass, admitting_as
 from datasets_api.manifest_models import WarningModel
 from datasets_api.move_facts import serving_facts_stamp
+from datasets_api.openapi_examples import ANALYSIS_BODY, ANCHOR_BODY
 from datasets_api.operations.renewal import renew_on_hit
 from datasets_api.operations.task_create_pool import joining_creates
 from datasets_api.pricing import Price, class_cap
@@ -298,12 +299,12 @@ class AnalysisBackpressure(Backpressure):
 
 
 # The `Retry-After` of a request past its caller's share. A share frees as one of the caller's
-# own requests ends, and a stored answer keys in well under a second.
+# requests ends, and a stored answer keys in well under a second.
 _OVER_SHARE_RETRY_AFTER_S = 2
 
 
 class CallerOverShare(Refusal):
-    """The caller already holds its share of one stage of the door on this instance. Maps to
+    """The caller already has its share of one stage of the door on this instance. Maps to
     retryable `caller_over_share` (429) with `Retry-After`."""
 
     code = "caller_over_share"
@@ -603,7 +604,7 @@ def _caller_share_key(request: Request, deps: Deps, *, route: str) -> str:
 
 
 def classify_analysis_exception(exc: BaseException) -> ProblemSpec | None:
-    """An analysis refusal raised outside the routes' own handling, at its status, else the
+    """An analysis refusal raised outside the routes' refusal handling, at its status, else the
     Datasets refusals."""
     if isinstance(exc, AnalysisRefused):
         return ProblemSpec(
@@ -651,8 +652,8 @@ def analysis_bounds(current: Deps) -> AnalysisBounds:
 
 
 def analysis_permit(current: Deps, deps: DefinitionDeps) -> Permit:
-    """The ledger reservation a run holds while it reads its root frames, computes and
-    stores: the price it is given (`analysis.run_price`), which refuses past the caller's
+    """Reserve bytes while a run reads its root frames, computes and stores its result.
+    Use the supplied price (`analysis.run_price`), which refuses past the caller's
     class cap before it gets here."""
 
     def permit(price: Price) -> AbstractContextManager[object]:
@@ -669,9 +670,9 @@ def analysis_permit(current: Deps, deps: DefinitionDeps) -> Permit:
 def verification_charge(current: Deps, deps: DefinitionDeps) -> VerificationCharge:
     """How a verification run by the caller in context reserves (`analysis.verify_analysis`):
     its price, through a run's permit (`analysis_permit`), within the cap of the caller's
-    class, a background caller held to the outside class's cap (`pricing.class_cap`). The
+    class, a background caller limited to the outside class's cap (`pricing.class_cap`). The
     verification job reserves inside `admission.refusing_materialise_waits`, so it never
-    waits. A background caller whose price passes its own cap declines at the reservation
+    waits. A background caller whose price passes its cap declines at the reservation
     (`admission.bounded_materialise_slot`)."""
     ledger = current.materialise_ledger
     if ledger is None:
@@ -696,11 +697,11 @@ class RunningAnalyses:
         self._keys: set[str] = set()
 
     @contextmanager
-    def claim(self, key: str) -> Iterator[None]:
-        """Hold `key` while the block runs, and release it however the block ends.
+    def claim(self, key: str) -> Generator[None]:
+        """Have `key` while the block runs, and release it however the block ends.
 
         Raises:
-            AnalysisPending: Another request holds `key`, with no operations and
+            AnalysisPending: Another request has `key`, with no operations and
                 `_JOIN_RETRY_AFTER_S`.
         """
         with self._lock:
@@ -753,7 +754,7 @@ def _verify_job(
 
 
 def _admit_verify(request: Request, settings: DatasetsBuildSettings) -> None:
-    """Admit a `verify` request from the caller holding the `verify` grant alone.
+    """Admit a `verify` request from the caller with the `verify` grant alone.
 
     Raises:
         VerifyNotPermitted: The caller lacks the grant.
@@ -765,7 +766,7 @@ def _admit_verify(request: Request, settings: DatasetsBuildSettings) -> None:
 class _Keyed:
     """A run keyed on the analysis key executor: the source that resolved its roots, which
     the run reads them through, and the prepared run, or the stored answer of its key. A run
-    whose roots cannot be keyed from records holds neither: `unsettled` names the newest
+    whose roots cannot be keyed from records has neither: `unsettled` names the newest
     datasets whose heads need settling first (`HeadsUnsettled`), and with none a root needs
     a frame read to be keyed (`RenderNeeded`), so the run is prepared on its analysis thread.
     `versions` is the dataset version each newest dataset the key read, by its served id,
@@ -780,7 +781,7 @@ class _Keyed:
 
 
 def _wants_summary(body: AnalysisRequest) -> bool:
-    """Whether `body`'s 200 carries `summary`: always without `include`, else when named."""
+    """Whether `body`'s 200 includes `summary`: always without `include`, else when named."""
     return body.include is None or "summary" in body.include
 
 
@@ -793,7 +794,7 @@ def _ready(
     code_index: CodeIndex,
 ) -> dict[str, Any]:
     """The 200 of `body` from the stored or computed `answer`: `summary` only when the request
-    asks for it, `resolved_roots` for a `latest: "stored"` request, composed from the heads its
+    includes it, `resolved_roots` for a `latest: "stored"` request, composed from the heads its
     roots resolved to, and the derived manifest of the answer's pair read now when `include`
     names it, stating the record of move facts the summary states (`Answered.record`), so one
     response states one record whatever a concurrent run wrote since it was read, under the
@@ -842,14 +843,14 @@ def _key_job(
     """Key `body` (`analysis.prepare_analysis`) from records alone and read the answer stored
     under its key. Its roots resolve with renders deferred (`LiveRootSource` `defer_renders`),
     and a newest root reads the version `settled` names for its dataset, else the one its
-    head's records serve, so keying renders nothing, reads no frame and no graph, takes no
-    ledger reservation and writes nothing a version state holds (it writes a head read mark and
+    head's records serve, so keying renders nothing, reads no frame and no graph, does not use a
+    ledger reservation and changes no version state (it writes a head read mark and
     may queue renewals and head checks). A head the records cannot serve is named in
     `_Keyed.unsettled`, every one across the roots, for the settle stage. A `latest:
     "stored"` request's reads share each version's record, state and locations
     (`SharedVersionReads`): the roots' resolution, the stored answer's file check and the
     derived manifest of a hit read each once for each set of revoking ids. The sharing ends
-    with this job. The source it hands a run that misses, and that run's own reads on its
+    with this job. The source it hands a run that misses, and that run's reads on its
     analysis thread, read the stores as they stand then, so a version revoked or renewed since
     keying is judged anew. Any ledger slot keying reaches raises at once
     (`admission.keying_holds_no_bytes`), and the run is keyed on its analysis thread, as one
@@ -952,7 +953,7 @@ def _analysis_job(
     with a root that pins a file is prepared here again even when keying prepared it, so each
     pin is judged against the link the run reads (`LiveRootSource._pinned_link`) and a link
     replaced since keying refuses (`PinnedFileReplaced`). It reads the versions keying read
-    and the StatVars any earlier source of the request read (`RequestFacts.stat_vars`), so
+    and the statistical variables any earlier source of the request read (`RequestFacts.stat_vars`), so
     its unpinned roots read no head and no stored frame again."""
     stores = analysis_stores(current, deps=deps)
     body, source, prepared = keyed.body, keyed.source, keyed.prepared
@@ -1099,7 +1100,7 @@ async def _once_more_if_unreadable(
 
 
 # The longest a request waits for a thread of the analysis key executor, as the shares door waits
-# for its own. Warm keys take well under a second, so a burst of stored answers queues within it.
+# for a slot. Warm keys take well under a second, so a burst of stored answers queues within it.
 _KEY_WAIT_SECONDS = 5.0
 # The requests that may wait for each thread of the analysis key executor. One more refuses 503
 # at once, so the waits polling the executor's semaphore stay few.
@@ -1117,7 +1118,7 @@ _SETTLE_POLL_SECONDS = 0.02
 
 
 class _SettlePlaces:
-    """The settle places held on an instance. A request takes one on the event loop, and the
+    """The settle places in use on an instance. A request takes one on the event loop, and the
     executor future's done callback gives it back, on the worker thread or the event loop."""
 
     def __init__(self) -> None:
@@ -1125,7 +1126,7 @@ class _SettlePlaces:
         self._lock = threading.Lock()
 
     def take(self, limit: int) -> bool:
-        """Take a place while fewer than `limit` are held, and return whether it did."""
+        """Take a place if fewer than `limit` are in use. Return whether it was taken."""
         with self._lock:
             if self._held >= limit:
                 return False
@@ -1140,21 +1141,21 @@ class _SettlePlaces:
 
 
 class _CallerShares:
-    """The requests each caller has in one stage of the door, waiting for or holding a thread.
-    Read and written on the event loop alone, as the stage's own count is. A caller holding
-    none has no entry, so the map holds only callers with requests in flight."""
+    """The requests each caller has in one stage of the door, waiting for or with a thread.
+    Read and written on the event loop alone, as the stage's count is. A caller with
+    none has no entry, so the map has only callers with requests in flight."""
 
     def __init__(self, stage: Literal["keying", "computing"]) -> None:
         self._stage: Literal["keying", "computing"] = stage
         self._held: dict[str, int] = {}
 
     @contextmanager
-    def hold(self, caller: str, *, share: int, timings: PhaseTimings) -> Iterator[None]:
+    def hold(self, caller: str, *, share: int, timings: PhaseTimings) -> Generator[None]:
         """Count one request of `caller` while the block runs, and release it however the
         block ends.
 
         Raises:
-            CallerOverShare: `caller` already holds `share`, counted on `timings` as
+            CallerOverShare: `caller` already has `share`, counted on `timings` as
                 `caller_over_share`.
         """
         held = self._held.get(caller, 0)
@@ -1219,12 +1220,12 @@ class _AnalysisRoutes:
     def __init__(self, cell: DepsCell, *, running: RunningAnalyses) -> None:
         self._cell = cell
         self._analysis_job = functools.partial(_analysis_job, running=running)
-        # The requests waiting for or holding a thread of the analysis key executor, and of the
+        # The requests waiting for or with a thread of the analysis key executor, and of the
         # analysis executor for a run, an anchor or a verification. Read and written on the
         # event loop alone.
         self._keying = 0
         self._running = 0
-        # The places settle jobs hold on the work executor (`analysis_settle_max_concurrency`).
+        # The places available to settle jobs on the work executor (`analysis_settle_max_concurrency`).
         self._settling = _SettlePlaces()
         # The same requests counted by caller, each caller to its share of the stage.
         self._keying_shares = _CallerShares("keying")
@@ -1282,14 +1283,14 @@ class _AnalysisRoutes:
         """Run `job` on a thread of the analysis executor, waiting for one up to
         `_RUN_WAIT_SECONDS` or the deadline, with `_RUN_QUEUE_PER_THREAD` requests waiting per
         thread, and refusing 503 past either bound or once a swap replaces the release the
-        request bound. `caller` waits or holds one of its share of the stage meanwhile. `headroom`
+        request bound. `caller` waits or has one of its share of the stage meanwhile. `headroom`
         is the threads that must stay free after `job` takes one. A
-        `reserve` job, an anchor or a verification, holds the threads it needs while it waits,
+        `reserve` job, an anchor or a verification, has the threads it needs while it waits,
         and a run waiting beside it leaves them free (`_Reservations`), so runs queued for
         every thread never starve it.
 
         Raises:
-            CallerOverShare: `caller` already holds its share of the stage.
+            CallerOverShare: `caller` already has its share of the stage.
             AnalysisBackpressure: As above.
         """
         assert deps.deadline is not None
@@ -1367,7 +1368,7 @@ class _AnalysisRoutes:
     ) -> K:
         """Key `body` on a thread of the analysis key executor (`_key_job`, or
         `_anchor_key_job` for an anchor), waiting for one as the module docstring says. The
-        caller holds its keying share.
+        caller has its keying share.
 
         Raises:
             AnalysisBackpressure: As above.
@@ -1414,10 +1415,10 @@ class _AnalysisRoutes:
         versions settled. `unusable` maps a served id to a stored frame of its head's version a
         run found unreadable (`HeadFrameUnreadable`), and those heads are settled too, the
         frame named, whatever keying named. Both keyings mark their reads in the request's
-        `carried`. The caller holds one of its keying share across the three stages.
+        `carried`. The caller has one of its keying share across the three stages.
 
         Raises:
-            CallerOverShare: `caller` already holds its keying share.
+            CallerOverShare: `caller` already has its keying share.
             AnalysisBackpressure: An executor stays full, or the settle places do, as the
                 module docstring says.
             AnalysisPending: A rebuild runs past the inline budget, every one named.
@@ -1467,10 +1468,10 @@ class _AnalysisRoutes:
         unusable: Mapping[str, str],
     ) -> dict[str, str]:
         """Settle `heads` in one job on the work executor (`analysis_roots.settle_heads`),
-        holding one of the `analysis_settle_max_concurrency` settle places from before the job
+        with one of the `analysis_settle_max_concurrency` settle places from before the job
         waits for a thread until it ends. The executor future's completion gives the place
         back, so a job still running after its request timed out keeps it, and a job never
-        submitted gives it back at once. A request finding every place held polls for one, on
+        submitted gives it back at once. A request finding every place occupied polls for one, on
         the event loop, for at most `_SETTLE_WAIT_SECONDS` and the request's deadline.
 
         Raises:
@@ -1506,9 +1507,9 @@ class _AnalysisRoutes:
         newest heads keying names on the work executor in between, then compute any other run
         on the analysis executor. A run that finds a newest root's stored frame unreadable
         (`HeadFrameUnreadable`) settles that head again, the frame named, and runs once more;
-        meeting it again, it refuses `artifact_expired`. The caller holds one of its keying
+        meeting it again, it refuses `artifact_expired`. The caller has one of its keying
         share across keying and settling, and one of its computing share while it waits for or
-        holds an analysis thread."""
+        has an analysis thread."""
 
         async def answering(
             current: Deps, deps: DefinitionDeps, timings: PhaseTimings, caller: str
@@ -1547,7 +1548,11 @@ class _AnalysisRoutes:
 
         return answering
 
-    async def post_analysis(self, body: AnalysisRequest, request: Request) -> JSONResponse:
+    async def post_analysis(
+        self,
+        body: Annotated[AnalysisRequest, Body(openapi_examples=ANALYSIS_BODY)],
+        request: Request,
+    ) -> JSONResponse:
         """Compute a recipe tree and store its frame. Answers the stored frame's format 2 ref,
         `pending` while a root builds, or the refusal with its fix. With `verify`, compute it
         again at the versions its roots name, storing nothing, for the `verify` grant's holder."""
@@ -1609,14 +1614,18 @@ class _AnalysisRoutes:
 
         return answering
 
-    async def post_anchor(self, body: AnchorRequest, request: Request) -> JSONResponse:
+    async def post_anchor(
+        self,
+        body: Annotated[AnchorRequest, Body(openapi_examples=ANCHOR_BODY)],
+        request: Request,
+    ) -> JSONResponse:
         """The latest period of the roots over the populations, and the series it leaves
         out. Stores nothing."""
         return await self._run(self._anchored(body), name="analysis_anchor", request=request)
 
 
 def build_analysis_door(*, deps: DepsCell, running: RunningAnalyses) -> DoorContribution:
-    """Build the analysis door over the surface's dependency cell. `running` holds the keys
+    """Build the analysis door over the surface's dependency cell. `running` has the keys
     the process computes, shared with every other caller that runs a keyed analysis."""
     routes = _AnalysisRoutes(deps, running=running)
     router = APIRouter()

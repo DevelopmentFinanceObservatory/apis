@@ -53,14 +53,14 @@ def build_part_scope(
     declares for its part (`AxisTable.conflicts`). What compiles is
     `entries`, the entries posted for the part (a dataset_resubmit's `scope_entries`, a
     same-shape merge's members' entries), and the entry each binder applied
-    (`AxisRecord.entry`) while its axis's table holds the option the record settled
+    (`AxisRecord.entry`) while its axis's table has the option the record settled
     (`AxisTable.held`), or the explicit entry on a partial option the record settled, which
-    compile applies over the option's own window (`_compiles_over_window`). An entry posted with no concept on an axis whose table was asked for
+    compile applies over the option's window (`_compiles_over_window`). An entry posted with no concept on an axis whose table was asked for
     one takes the table's concept, so the entry the scope echoes attaches only to parts of
     that concept. `read` are the entries a fresh search read for the part
-    (`ScopeState.attached`): none of them compiles of its own, so the choices state only
+    (`ScopeState.attached`): none of them compiles alone, so the choices state only
     what the answer serves, and each no record applied is reported in `dropped_entries`
-    (a stated entry as `stated_choice_not_applied`, a carried one as
+    (a stated entry as `stated_choice_not_applied`, a included one as
     `carried_choice_not_applied`) with the cause `_not_served` gives. With
     `refuse` false an entry compile refuses is dropped and reported the same way with the
     refusal's cause, and the rest compile without it, so the result is always a
@@ -72,7 +72,7 @@ def build_part_scope(
     scope's base is the identity the answer serves.
     A composite asking for the latest year compiles to the one year its tables both cover
     (`provider.elect_latest_window`), while the base keeps the `latest` window. The scope's
-    id is the base identity's spec_id. The server keeps no ledger, so the scope's is []."""
+    id is the base identity's spec_id. The server does not keep any ledger, so the scope's is []."""
     rules = scope_rules.AXIS_RULES if rules is None else rules
     conflicts = scope_rules.CONFLICTS if conflicts is None else conflicts
     tables = _tables(base, records, facts, rules)
@@ -170,7 +170,7 @@ def _requested_tables(
     with the edits of the explicit entries on the other axes applied, so each requested
     option is judged on the identity the other requested edits produce, and several edits
     in one request compile as they do one after the other. An entry edits `base` where its
-    axis's table offers its option, `base` does not hold it, it is not unavailable, and it
+    axis's table offers its option, `base` does not contain it, it is not unavailable, and it
     conflicts with no other explicit entry's option (`conflicts`), so compile's conflict
     rule decides such a pair on the tables of `base`. An axis whose rule reads no table off
     the edited identity keeps the table of `base`."""
@@ -207,16 +207,16 @@ def _with_recorded_composites(
     records: Mapping[ScopeAxis, AxisRecord],
     tables: Mapping[ScopeAxis, AxisTable],
 ) -> tuple[BaseIdentity, dict[ScopeAxis, AxisRecord]]:
-    """`base` with the source each option a binder settled over it and `base` does not
-    hold yet sets (`edits.applies_in_pass`): the inclusive or bilateral provider scope
+    """`base` with the source set by each option the binder settled that has yet
+    to be applied (`edits.applies_in_pass`): the inclusive or bilateral provider scope
     (`provider.settle_provider`), or the OECD headline per year
-    (`phase_election._record_basis`), with the records it then holds. The base keeps its
-    own window: an option's window is applied when the scope compiles
+    (`phase_election._record_basis`), with the records it then contains. The base keeps its
+    window: an option's window is applied when the scope compiles
     (`provider.elect_latest_window`). A partial option an explicit entry asked for is left
-    to compile, which applies it over its own window (`_compiles_over_window`), so the base
+    to compile, which applies it over its window (`_compiles_over_window`), so the base
     keeps the years the part asked for. Any other option the part cannot serve
     (`OptionAvailability.status` not `available`) is not applied. Its axis keeps the option
-    the base holds, settled by default, under that option's own rule (`AxisTable.rule_of`),
+    selected by `base`, settled by default, under that option's rule (`AxisTable.rule_of`),
     or `SERVED_DIFFERS_RULE` on the measure basis, since the served basis is then not the
     convention's. The scope's base is then the identity whose options the answer serves, so
     a resubmit of it keeps them."""

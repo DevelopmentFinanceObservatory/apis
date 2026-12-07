@@ -31,15 +31,15 @@ malformed id reserves `heads`, so `GET /api/datasets/heads` never reads `heads` 
 problem details.
 
 Callers reach the API through the website's proxy, which answers `429` once an IP passes its
-allowance, 120 calls a minute on `/api/*` by default, counted in a fixed window that every proxy
+limit, 120 calls a minute on `/api/*` by default, counted in a fixed window that every proxy
 instance shares in Postgres. A call whose count fails goes through. The proxy passes
-`Authorization` upstream unread. The deployment bounds request bodies, and publish also checks its
-own `Content-Length` ceiling at admission, before it reads the body.
+`Authorization` upstream unread. The deployment bounds request bodies. Publish checks
+its `Content-Length` ceiling at admission, before reading the body.
 """
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Generator
 from contextlib import asynccontextmanager, contextmanager
 
 from fastapi import FastAPI
@@ -114,7 +114,7 @@ from spec_registry import SpecRegistry
 from spec_registry.errors import SpecRegistryStoreError
 from spec_registry.reader import SpecReader
 
-# Classifiers depend only on exception types, so the module-level combination needs no Surface.
+# Classifiers depend only on exception types, so the module-level combination does not need any Surface.
 # Store and operation-store exceptions span multiple doors and join the door classifiers here.
 classify_datasets_exception = combine_classifiers(
     classify_meta_exception,
@@ -210,7 +210,7 @@ def datasets_surface(
 
     `settings` defaults to `DatasetsBuildSettings.from_env()` and sizes the read and work
     executors and the byte ledger. Each dependency keyword replaces the live one the
-    lifespan would build (`datasets_api.deps.open_deps`); the caller owns what it passes. A
+    lifespan would build (`datasets_api.deps.open_deps`). The caller owns what it passes. A
     store left out is built over one `dataset_store` pool borrow shared by every omitted store.
     `head_writer` is the head store. `task_creates` defaults to a `TaskCreatePool` the lifespan
     builds and drains. `now` is the clock every door reads.
@@ -219,7 +219,7 @@ def datasets_surface(
     which can change between requests. The index is read here, under the served release as a
     request reads it, so a release without one fails construction. `coverage` defaults to the
     bound release's coverage (`series_coverage.shared.ReleaseCoverage`).
-    `rate_cache` defaults to a cache of this surface's own; pass Search's when composing both.
+    `rate_cache` defaults to a separate cache. Pass Search's when composing both.
 
     `pin_allowed_principals` and `publish_allowed_principals` set separate allowlists,
     defaulting to `DATASETS_PIN_FIRST_PARTY_PRINCIPAL` and `DATASETS_FIRST_PARTY_PRINCIPAL`.
@@ -233,7 +233,7 @@ def datasets_surface(
     the lifespan acquires the process-wide graph generation the live graph client keys its
     caches on, and registers the default-scope memo on it.
 
-    Each request also binds `release`'s served release, and a swap holds the whole
+    Each request also binds `release`'s served release, and a swap has the whole
     ledger. `release` defaults to the process-wide service, so an unset `GRAPH_RELEASE_URI` or
     an unreadable release fails startup.
 
@@ -241,7 +241,7 @@ def datasets_surface(
     surface reads them too (`dfo_apis.app` gives Presentation's live share slots the same cell).
     `running_analyses` is the analysis keys the process is computing, given with `deps_cell` so
     the live share slots and `POST /api/datasets/analysis` compute one key once. Left out, the
-    analysis door holds a set of its own.
+    analysis door has a separate set.
 
     Raises:
         LookupError: A door's exemplars do not cover the endpoints it binds and the types it
@@ -305,7 +305,7 @@ def datasets_surface(
     router.routes.extend(build_id_grammar_refusal_router().routes)
 
     @contextmanager
-    def request_scope() -> Iterator[None]:
+    def request_scope() -> Generator[None]:
         with bound_catalogue(_catalogue.snapshot()), bound_served_release(_release):
             yield
 

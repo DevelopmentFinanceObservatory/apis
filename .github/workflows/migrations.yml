@@ -98,7 +98,10 @@ jobs:
     runs-on: ubuntu-latest
     services:
       postgres:
-        image: postgres:18
+        # The multi-arch index digest of postgres:18. Dependabot updates
+        # `uses:` lines only, so refresh this by hand from
+        # `docker buildx imagetools inspect postgres:18`.
+        image: postgres:18@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
         env:
           POSTGRES_USER: dataset_store_migrator
           POSTGRES_PASSWORD: ci-throwaway
@@ -117,11 +120,14 @@ jobs:
       DATASET_STORE_WORKER_DB_USER: worker-placeholder@ci.dev
       PGPASSWORD: ci-throwaway
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Install uv
-        uses: astral-sh/setup-uv@v9.0.0
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
+          version: "0.13.13"
           enable-cache: true
           cache-dependency-glob: uv.lock
 
@@ -313,7 +319,10 @@ jobs:
     runs-on: ubuntu-latest
     services:
       postgres:
-        image: postgres:18
+        # The multi-arch index digest of postgres:18. Dependabot updates
+        # `uses:` lines only, so refresh this by hand from
+        # `docker buildx imagetools inspect postgres:18`.
+        image: postgres:18@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
         env:
           POSTGRES_USER: presentation_store_migrator
           POSTGRES_PASSWORD: ci-throwaway
@@ -331,11 +340,14 @@ jobs:
       PRESENTATION_STORE_RUNTIME_DB_USER: presentation-runtime-placeholder@ci.dev
       PGPASSWORD: ci-throwaway
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Install uv
-        uses: astral-sh/setup-uv@v9.0.0
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
+          version: "0.13.13"
           enable-cache: true
           cache-dependency-glob: uv.lock
 

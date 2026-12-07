@@ -173,7 +173,7 @@ def axis_ref(prop_dcid: str, slots: Sequence[Slot]) -> str:
 
 def token_states(text: str, binding_ref: str | None, also: Sequence[str] = ()) -> list[str]:
     """What a token states (`SentenceToken.states`): nothing when its text is empty,
-    else its own ``binding_ref`` and then each ref in ``also``, once each, in order."""
+    else its ``binding_ref`` and then each ref in ``also``, once each, in order."""
     if not text:
         return []
     refs = [binding_ref] if binding_ref is not None else []
@@ -192,7 +192,7 @@ def _slot_token(
 
     ``binding_ref`` joins the token to SlotOptions. ``role`` marks a where
     fallback resolved from a directional scope. Place defaults leave it unset.
-    ``states`` are the refs the token states besides its own (`token_states`).
+    ``states`` are the refs the token states besides its primary refs (`token_states`).
     """
     if slot is None:
         return SentenceToken(
@@ -221,10 +221,10 @@ def _entity_token(
     """Build an origin or destination token with entity dcids in display order.
 
     Destination tokens use the where axis and retain ``where_slot``'s property
-    when supplied. Origin tokens have no slot axis. Both carry the role's
+    when supplied. Origin tokens have no slot axis. Both include the role's
     ``binding_ref`` (`role_ref`: "where:" for the destination, "origin:" for the
     origin) and all ``entity_dcids`` as ``entity_refs`` so clients need not parse the
-    joined text. A destination backed by ``where_slot`` carries that slot's own key
+    joined text. A destination backed by ``where_slot`` includes that slot's key
     instead, which reads "where:" whenever the slot names no property. An empty
     ``entity_dcids`` gives a role-only token: text that names an open role ("162
     recipients", "all creditors") and no entity refs.
@@ -266,14 +266,14 @@ def _is_region(dcid: str | None) -> bool:
     (`MembershipPolicy.holds_region`), whatever its graph type. The places inside one are said
     to be in it."""
     # Imported here: Datasets imports `search.render` through `search.models` without the
-    # engine extra, which carries resolvekit.
+    # engine extra, which includes resolvekit.
     from entity_resolution import shared_membership_policy
 
     return dcid is not None and shared_membership_policy().holds_region(dcid)
 
 
 def group_members_text(dcid: str | None) -> str:
-    """Refer back to the members of a group just named, whose node is `dcid`: "its members",
+    """Refer back to the members of a group named immediately before, whose node is `dcid`: "its members",
     and for a region (`_is_region`) "the countries in it"."""
     if _is_region(dcid):
         return "the countries in it"
@@ -285,15 +285,14 @@ def group_text(count: int, group: EntityGroup) -> str:
     Union members").
 
     A group whose node is a region (`EntityGroup.ref`, `_is_region`) reads as the countries
-    the membership policy holds for it: "the 54 countries in Africa".
+    the membership policy applies for it: "the 54 countries in Africa".
 
-    A label whose last word already names the members keeps its own noun ("the 32 DAC
-    donors", "the 27 EU member states"). That word is one of `_MEMBER_NOUNS`, compared as
+    A label whose last word already names the members keeps its noun (`"the 32 DAC donors"`, "the 27 EU member states"). That word is one of `_MEMBER_NOUNS`, compared as
     text. The heading and the `entity_unavailable` and `group_read_as_members` departures
     all read this.
 
     A side read as its whole population (`EntityGroup.whole_of`) names it by its label
-    alone: "all donors including private" holds two published totals, not two members.
+    alone: `"all donors including private"` has two published totals, not two members.
     """
     if group.whole_of:
         return group.label

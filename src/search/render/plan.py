@@ -1,6 +1,6 @@
 """A resolved Spec's confirmation sentence plan: its heading and byline as tokens.
 
-`render.heading` decides what the heading and byline state; `render.tokens` lays them
+`render.heading` decides what the heading and byline state. `render.tokens` lays them
 out. The flat sentence joins the plan's token text.
 """
 

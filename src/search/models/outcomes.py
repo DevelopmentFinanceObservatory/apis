@@ -30,9 +30,7 @@ _UNGATED_FLAGGED_MATCH_REASONS: frozenset[NoDataReason] = frozenset(
     {"role_incompatible", "qualifier_not_bound", "denominator_not_available"}
 )
 
-# ---------------------------------------------------------------------------
 # CandidateSet and NoData
-# ---------------------------------------------------------------------------
 
 
 class CandidateSet(StrictModel):

@@ -10,6 +10,7 @@ import threading
 from types import SimpleNamespace
 
 import httpx
+import pytest
 
 from dc_graph import GraphClient
 from dc_graph.read_tally import set_read_phase, tallying_reads
@@ -71,3 +72,109 @@ def test_a_walk_on_the_walk_pool_tallies_every_request_its_transport_sees(monkey
     # Three chunk reads and two probes.
     assert len(sent) == 5
     assert counted == {"place_bindings": len(sent)}
+
+
+def test_an_inner_tally_counts_a_lone_group_retry_as_a_probe_and_adds_to_the_outer() -> None:
+    """A batch read with a probe budget whose answer leaves one dcid empty reads that dcid
+    again alone as its group retry, which counts as a probe; a tally bound inside another adds
+    its requests and probes to the outer one too."""
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        nodes = json.loads(request.content)["nodes"]
+        data = {
+            dcid: {} if dcid in _EMPTY else {"arcs": {"p": {"nodes": [{"dcid": f"v/{dcid}"}]}}}
+            for dcid in nodes
+        }
+        return httpx.Response(200, json={"data": data})
+
+    graph = GraphClient(
+        base_url="http://graph.test", transport=httpx.MockTransport(answer), max_attempts=1
+    )
+
+    def read() -> list[tuple[int, int]]:
+        with tallying_reads() as outer, tallying_reads() as inner:
+            graph.node_arcs_many(["sv/1", "sv/2"], properties=["p"], individual_probe_budget=5)
+        return [
+            (sum(reads.requests for reads in tally.by_phase().values()), tally.probes)
+            for tally in (inner, outer)
+        ]
+
+    inner, outer = contextvars.copy_context().run(read)
+
+    # The batch and the group retry of the one empty dcid.
+    assert inner == (2, 1)
+    assert outer == inner
+
+
+@pytest.mark.parametrize(
+    ("dcids", "budget", "unread"),
+    [
+        # The batch's empty and omitted dcids are left unconfirmed.
+        (["sv/1", "sv/2", "sv/gone"], 0, {"sv/2", "sv/gone"}),
+        # A single dcid's empty answer is confirmed; an omitted one is not.
+        (["sv/2"], 0, set()),
+        (["sv/gone"], 0, {"sv/gone"}),
+        # The group retry leaves three dcids empty, the first is probed and the others are left
+        # unprobed.
+        (["sv/1", "sv/2", "sv/7", "sv/12"], 1, {"sv/7", "sv/12"}),
+        (["sv/1", "sv/2", "sv/7", "sv/12"], 3, set()),
+        (["sv/1", "sv/2", "sv/7", "sv/12"], None, set()),
+    ],
+)
+def test_a_read_holds_the_dcids_it_answers_none_unconfirmed_as_unread(
+    dcids: list[str], budget: int | None, unread: set[str]
+) -> None:
+    """A read holds on the bound tally each dcid it maps to `None` without reading it alone:
+    with a budget of 0 every empty or omitted dcid of a batch, and past a positive budget each
+    dcid left unprobed. A dcid read alone, whose empty answer stands, is not held."""
+    empty = {"sv/2", "sv/7", "sv/12"}
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        nodes = json.loads(request.content)["nodes"]
+        data = {
+            dcid: {} if dcid in empty else {"arcs": {"p": {"nodes": [{"dcid": f"v/{dcid}"}]}}}
+            for dcid in nodes
+            if dcid != "sv/gone"
+        }
+        return httpx.Response(200, json={"data": data})
+
+    graph = GraphClient(
+        base_url="http://graph.test", transport=httpx.MockTransport(answer), max_attempts=1
+    )
+
+    def read() -> frozenset[str]:
+        with tallying_reads() as tally:
+            graph.node_arcs_many(dcids, properties=["p"], individual_probe_budget=budget)
+        return tally.unread
+
+    assert contextvars.copy_context().run(read) == unread
+
+
+def test_only_the_innermost_tally_holds_the_dcids_a_read_left_unread() -> None:
+    """The unread dcids a read leaves are held by the tally bound around it, which asks for
+    them, and not added to an outer tally, which counts its requests all the same."""
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        nodes = json.loads(request.content)["nodes"]
+        data = {
+            dcid: {} if dcid in _EMPTY else {"arcs": {"p": {"nodes": [{"dcid": f"v/{dcid}"}]}}}
+            for dcid in nodes
+        }
+        return httpx.Response(200, json={"data": data})
+
+    graph = GraphClient(
+        base_url="http://graph.test", transport=httpx.MockTransport(answer), max_attempts=1
+    )
+
+    def read() -> list[tuple[int, frozenset[str]]]:
+        with tallying_reads() as outer, tallying_reads() as inner:
+            graph.node_arcs_many(["sv/1", "sv/2"], properties=["p"], individual_probe_budget=0)
+        return [
+            (sum(reads.requests for reads in tally.by_phase().values()), tally.unread)
+            for tally in (inner, outer)
+        ]
+
+    inner, outer = contextvars.copy_context().run(read)
+
+    assert inner == (1, frozenset({"sv/2"}))
+    assert outer == (1, frozenset())

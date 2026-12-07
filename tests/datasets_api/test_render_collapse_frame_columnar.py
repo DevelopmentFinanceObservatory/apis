@@ -262,7 +262,7 @@ def _options(
             _options("parquet", ["crsPurpose", "time_period"], layout="frame"),
             36,
             "5cfad56debc4042b61a0d657272f7d9aba87cbfb448bbe1546206d42f11cfb6c",
-            "6f24e830a87eb40091d27e0c81af9bfe6ab560619fb19aa0aca6b68bf01c4c75",
+            "3b6849f26728736028e87f53a6e5a4c8be05c121d907fa2c1a0d590411dd98ac",
             id="kept-axis-frame-parquet",
         ),
         pytest.param(
@@ -294,7 +294,7 @@ def _options(
             _options("parquet", ["time_period"], cut=True),
             4,
             "8e082630e3c19e15a6c33128577a6bb133935cab4c7a79c2b908fa503dad9f36",
-            "e6d93d6bf0179b4f75babec2bc65a39c0741ab9b50346640ed1608cf9b8e0314",
+            "33c78007d26c594999855008aba42122d60013daad6ba0272da3d4a6e5ecfcc2",
             id="totals-only-cut-parquet",
         ),
     ],

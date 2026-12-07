@@ -9,7 +9,7 @@ catalogue job computes each entry's `CardFacts` at build time, and
 page with the same functions, so a card agrees with its page for one graph.
 
 A Dataset's children are the admitted provenances that name it anywhere in
-`isPartOf` and are typed `Provenance`. An orphan is its own sole child.
+`isPartOf` and are typed `Provenance`. An orphan is its sole child.
 
 - `description` is the sole child's `description`, `None` for several children.
 - `license_type` and `update_cadence` come from the value every child
@@ -100,7 +100,7 @@ def without_unresolved(
 
 def node_label(arcs: Arcs | None, dcid: str) -> str | None:
     """The `display_name` of node `dcid` among its arcs `arcs`, `None` for a node
-    the graph does not hold."""
+    the graph does not have."""
     return None if arcs is None else display_name(arcs.get("name", ()), dcid)
 
 
@@ -108,7 +108,7 @@ def first_dataset_parent[A: Arcs](
     parents: Sequence[str], parent_arcs: Mapping[str, A | None]
 ) -> tuple[str | None, A | None]:
     """The first of `parents` whose arcs type it `Dataset`, with those arcs. A
-    parent the graph does not hold, or holds as another type (a Source, a
+    parent absent from the graph or listed as another type (a Source, a
     `ProvisionalNode`), is not a parent Dataset, so a provenance with no
     such parent is an orphan."""
     for parent in parents:
@@ -152,7 +152,7 @@ def agreed_child_value(children: ChildArcs, prop: str) -> str | None:
 
 def licence_labels_of(licence_arcs: Mapping[str, Arcs | None]) -> dict[str, str]:
     """Each `licenseType` node's label: its `name` (`node_label`), else its
-    dcid when the graph holds no name for it."""
+    dcid when the graph has no name for it."""
     return {dcid: node_label(arcs, dcid) or dcid for dcid, arcs in licence_arcs.items()}
 
 
@@ -180,7 +180,7 @@ def years_covered_of(children: ChildArcs) -> str | None:
 
 def source_url_of(dataset_arcs: Arcs | None, sole_child_arcs: Arcs | None) -> str | None:
     """The Dataset's `url`, else the sole child's. An orphan has no Dataset
-    and is its own sole child."""
+    and is its sole child."""
     dataset_url = _first(dataset_arcs.get("url", ())) if dataset_arcs is not None else None
     if dataset_url is not None:
         return dataset_url
@@ -191,7 +191,7 @@ def card_facts_of(
     dataset_arcs: Arcs | None, children: ChildArcs, licence_labels: Mapping[str, str]
 ) -> CardFacts:
     """The facts of the entry whose Dataset has `dataset_arcs` (`None` for an
-    orphan) and whose children have `children`. `licence_labels` holds the
+    orphan) and whose children have `children`. `licence_labels` has the
     label of each `licenseType` node the children name (`licence_labels_of`)."""
     sole_child = next(iter(children.values())) if len(children) == 1 else None
     licence = agreed_child_value(children, "licenseType")
@@ -218,7 +218,7 @@ def licence_of(arcs: Arcs | None, licence_labels: Mapping[str, str]) -> Licence:
 
 def publisher_node_of(dataset_arcs: Arcs | None, node_arcs: Arcs) -> str | None:
     """The Source whose `name` is a documentation's publisher: the Dataset's
-    first `isPartOf`, or for an orphan (`dataset_arcs` is `None`) its own
+    first `isPartOf`. For an orphan (`dataset_arcs` is `None`), use the node's
     first `source`."""
     if dataset_arcs is not None:
         return _first(dataset_arcs.get("isPartOf", ()))
@@ -227,7 +227,7 @@ def publisher_node_of(dataset_arcs: Arcs | None, node_arcs: Arcs) -> str | None:
 
 def source_documentation_of(children: ChildArcs, publisher: str | None) -> SourceDocumentation:
     """The documentation facts of the entry whose children have `children`,
-    which must carry `DOCUMENTATION_CHILD_PROPERTIES` and, for a sole child,
+    which must include `DOCUMENTATION_CHILD_PROPERTIES` and, for a sole child,
     `DOCUMENT_PROPERTIES`. `provenances` is every child. `publisher` is the
     publisher Source's label (`publisher_node_of`, `node_label`). ISO 8601
     dates sort chronologically as strings."""
@@ -242,7 +242,7 @@ def source_documentation_of(children: ChildArcs, publisher: str | None) -> Sourc
         license_url=agreed_child_value(children, "license"),
         last_update=max(last_dates) if last_dates else None,
         next_expected_update=min(next_dates) if next_dates else None,
-        # A child stating several marks holds only part of its data from the earliest. An ISO
+        # A child stating several marks has only part of its data from the earliest. An ISO
         # 8601 point or an interval's start orders by when it starts as a string: `2025` before
         # `2025-06`.
         partial_periods={

@@ -1,18 +1,18 @@
 """The rule that gives a node its kind, which resolve and the Graph API's node route both call,
 so a node has one kind on every route.
 
-`classify` reads, in order, and the first that holds wins:
+`classify` checks these rules in order and returns the first matching kind:
 
-1. the membership policy: a group it holds is `group`, whatever the graph says of the id;
+1. the membership policy: an id classified as a group is `group`, whatever the graph indicates;
 2. `typeOf`: `StatisticalVariable` is `stat_var`; `Provenance`, `Source` and `Dataset` are
    `provenance`, `source` and `dataset`;
 3. the code index: a code system's graph id is `code_system`, and a code row's dcid is `code`;
-4. the membership policy: a region it holds is `continent` when its authority classes it a
+4. the membership policy: an id classified as a region is `continent` when its authority classes it a
    continent, else `subregion`, whatever its types (`MembershipPolicy.kind_of`);
-5. `typeOf`: a unit or currency type is `unit`;
+5. `typeOf`: a unit or currency type is `unit`.
 6. the code index's parties: a party whose kind is `total` or `residual`, by its row or by the
    kind its types give, is `aggregate`;
-7. the place and organisation kind of its types (`types.entity_kind`); a node no step classes
+7. the place and organisation kind of its types (`types.entity_kind`). A node no step classes
    is `other`.
 """
 

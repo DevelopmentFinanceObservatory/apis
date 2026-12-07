@@ -15,13 +15,13 @@ spec role. `R` is the entity in the recipe's deflator role, or `fallback_entity`
 no row in the deflator table. It appears only in the deflator terms. A fallback applies
 only when the entity is absent for every year (`deflator_key`). A missing year for a present
 entity is a gap. `row_terms` lists the terms a row reads at each price basis and
-`converted_facets` the facets a recipe converts with; the search engine's conversion offers
+`converted_facets` the facets a recipe converts with. The search engine's conversion offers
 read both, so they state only years a conversion accepts.
 
 Missing rates raise `RateCoverageGapError` with sorted, capped `key@year` keys. A missing
 deflator leaves out the row that reads it: an entity whose deflator the table lacks in a
 row's year loses that row, and one whose deflator it lacks in the base year loses every
-row, and the record names each entity with the years it lost
+row, and the record identifies each entity with the years it lost
 (`ConversionRecord.deflator_omitted`). A row with no entity on the deflator role names
 nothing the record could list, so it refuses with `deflator_missing` (`None@year`). Whether
 a request left with no row refuses is the caller's decision across its members
@@ -99,7 +99,7 @@ entity on the recipe's deflator role (`deflator_key`)."""
 
 @dataclass(frozen=True, slots=True)
 class RowTerm:
-    """One term of the formula: the value `table` holds for the row's `key`, in the base
+    """One term of the formula: the value `table` has for the row's `key`, in the base
     year when `at_base_year`, else in the row's year. `name` is the formula's symbol."""
 
     name: Literal["x_source_t", "x_target_t", "d_r_b", "d_r_t", "x_target_b"]
@@ -136,8 +136,8 @@ def converted_facets(forecast_policy: str) -> frozenset[str]:
 
 def deflator_key(entity: str, *, fallback_entity: str | None, held: Container[str]) -> str:
     """The deflator table key a row of `entity` reads: `entity` itself, or `fallback_entity`
-    when the table, whose keys are `held`, holds no row for `entity` in any year. A missing
-    year for a held entity is a gap, never a fallback."""
+    when the table's key set `held` has no row for `entity` in any year. A missing
+    year for an entity with a table row is a gap, never a fallback."""
     if fallback_entity is not None and entity not in held:
         return fallback_entity
     return entity
@@ -189,10 +189,10 @@ class ConversionRecord:
     `currency@year` or `entity@year`. Markers use keys because frame sorting changes row
     positions. `native_currency` is the `Currency<ISO>` rate key the rows convert from.
     `native_unit_ref` is the member's native facet unit, which can be a twin of that key
-    (`USDollar` for `CurrencyUSD`); manifest provenance names this ref. `omitted_entities`
-    holds every entity, sorted and uncapped, whose rows a conversion into each entity's own
+    (`USDollar` for `CurrencyUSD`). Manifest provenance identifies this ref. `omitted_entities`
+    has every entity, sorted and uncapped, whose rows a conversion into that entity's
     currency left out because no single currency names it (`currency_unmapped_omitted`).
-    `deflator_omitted` holds every entity, sorted, whose rows a constant-price conversion
+    `deflator_omitted` has every entity, sorted, whose rows a constant-price conversion
     left out because the deflator table lacks its value, each with the years of those rows,
     sorted and uncapped (`deflator_missing_omitted`). No other conversion omits a row."""
 
@@ -224,7 +224,7 @@ def _omitted_years(
 @dataclass(frozen=True)
 class RowMarkers:
     """Which rows of one `convert_member_marked` output read a fallback deflator entity or a
-    projected term, by row index. `fallback` holds one `(row, (entity, fallback entity))` per
+    projected term, by row index. `fallback` has one `(row, (entity, fallback entity))` per
     substituted row, and `projected` one `(row, key)` per projected term a row read."""
 
     fallback: tuple[tuple[int, tuple[str, str]], ...]
@@ -251,8 +251,8 @@ def _marked_record(
 def split_record[K](
     record: ConversionRecord, markers: RowMarkers, *, row_keys: Sequence[K]
 ) -> dict[K, ConversionRecord]:
-    """`record` split over the series `row_keys` names for each converted row: one record per
-    distinct key, in first-seen order, counting and naming that series' markers alone. Every
+    """`record` split over the observation group `row_keys` names for each converted row: one record per
+    distinct key, in first-seen order, counting and naming that observation group's markers alone. Every
     other field is the member's, so `merged_record` of the parts is `record`."""
     fallback: dict[K, list[tuple[int, tuple[str, str]]]] = {key: [] for key in row_keys}
     projected: dict[K, list[tuple[int, str]]] = {key: [] for key in row_keys}
@@ -348,7 +348,7 @@ def _distinct_codes(values: pa.Array) -> tuple[pa.Array, list[object]]:
     distinct values in order of first appearance."""
     encoded = array_kernel("dictionary_encode", values, null_encoding="encode")
     assert isinstance(encoded, pa.DictionaryArray)
-    return encoded.indices.cast(pa.int64()), encoded.dictionary.to_pylist()  # ty: ignore[invalid-argument-type]  # pyarrow-stubs
+    return encoded.indices.cast(pa.int64()), encoded.dictionary.to_pylist()
 
 
 def _rows_where(mask: pa.Array) -> list[int]:
@@ -571,7 +571,7 @@ def _term_outcome(
 
 
 def _raise_if_gaps(gaps: Mapping[str, set[str]], *, causes: Sequence[str] = _GAP_PRIORITY) -> None:
-    """Raise the gap of the first of `causes`, in priority order, that `gaps` holds."""
+    """Raise the gap of the first cause in `causes` order that appears in `gaps`."""
     for cause in causes:
         entities = gaps.get(cause)
         if entities:
@@ -694,7 +694,7 @@ def require_conversion_coverage(
     exchange_rate_table: RateTable,
     deflator_table: RateTable | None = None,
 ) -> frozenset[int]:
-    """Raise the `RateCoverageGapError` `convert_member_marked` raises for rows holding these
+    """Raise the `RateCoverageGapError` `convert_member_marked` raises for rows with these
     terms, without rows, or return the rows it leaves out for a missing deflator: row `i`
     converts from `native_currency` to `target_currencies[i]` in `years[i]`, deflated
     through `deflator_entities[i]` at constant prices. A caller that knows the years and
@@ -815,15 +815,15 @@ def convert_member_marked(
 ) -> tuple[pa.Table, ConversionRecord, RowMarkers]:
     """Converts one member's observation table using supplied rate tables, and returns the
     rows each fallback and projection marker came from (`RowMarkers`), from which the
-    record's counts and examples derive (`split_record` for each series' share).
+    record's counts and examples derive (`split_record` for each observation group's share).
 
     `native_currency` is the `Currency<ISO>` rate key of the member's native facet unit, and
-    `native_unit_ref` is that facet unit's own dcid, recorded for provenance.
+    `native_unit_ref` is that facet unit's dcid, recorded for provenance.
     Raises `MaterialisationUsageError` when constant prices lack a deflator table or base
     year, or a role-shaped target omits a bound entity. An unknown forecast policy raises
     `UpstreamResponseError`. Missing or refused rates, and a projected base-year term under
     `RefuseProjected`, raise `RateCoverageGapError`. A row missing a deflator is left out
-    and named in the record's `deflator_omitted`; markers index the rows kept."""
+    and named in the record's `deflator_omitted`. Markers index the rows kept."""
     rows, gathered, omitted = _gather_kept(
         rows,
         _MemberInputs(

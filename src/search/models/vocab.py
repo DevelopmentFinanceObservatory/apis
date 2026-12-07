@@ -29,7 +29,7 @@ BindingKind = Literal["value", "set", "unbound"]
 Axis = Literal["what", "how", "where", "when", "source"]
 # SentenceAxis is the axis a sentence token fills: every request-slot axis plus
 # "unit", the byline's unit of measure, and "method", the byline's measurement method,
-# which no request slot carries.
+# which no request slot includes.
 SentenceAxis = Literal[Axis, "unit", "method"]
 SentenceSegment = Literal["coverage", "heading", "byline", "departure", "assumption"]
 CoverageKind = Literal["exact", "breadth", "bare"]
@@ -47,10 +47,8 @@ BindingProvenance = Literal[
     "binder", "text_recognized", "measure_elected", "declared_default", "declared_grouping"
 ]
 
-# ---------------------------------------------------------------------------
 # FacetAxis describes observation facets. Axis describes request slots.
 # Keep them separate: measurementMethod and unit have no request-slot axis.
-# ---------------------------------------------------------------------------
 FacetAxis = Literal["provenance", "measurementMethod", "unit"]
 
 _FACET_AXIS_SCHEMA_VERSION: dict[str, int] = {
@@ -314,7 +312,7 @@ def elect_no_data_reason(reasons: Iterable[NoDataReason]) -> NoDataReason:
     changes it.
 
     Raises:
-        ValueError: `reasons` is empty, or holds a string outside the order.
+        ValueError: `reasons` is empty, or has a string outside the order.
     """
     return min(reasons, key=NO_DATA_RESOLUTION_ORDER.index)
 

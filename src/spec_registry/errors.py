@@ -61,7 +61,7 @@ class IdentityQuarantined(SpecRegistryError, Refusal):
 class SpecRegistryStoreError(SpecRegistryError):
     """Registry store failure with safe diagnostics only.
 
-    Store-error text carries safe diagnostics without driver messages or exception context.
+    Store-error text includes safe diagnostics without driver messages or exception context.
     Logs include the exception class and SQLSTATE when available.
     """
 

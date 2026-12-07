@@ -1,0 +1,17 @@
+name: Prose
+
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened, ready_for_review]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pull-requests: write
+  checks: write
+
+jobs:
+  prose:
+    uses: ONEcampaign/ci-tools/.github/workflows/prose.yml@abcbb7fc60062afc7aebaa6bdd0571b603043310 # frozen: prose-v0.3.2
+    with:
+      mode: ${{ github.event_name == 'workflow_dispatch' && 'report' || 'review' }}

@@ -3,7 +3,7 @@
 A streamed definite part ships before its observations are read, so when the read changes
 its departures, its complete list (`late_departures`) travels on `done` beside the trailing
 warnings. A folded part shares its representative's Spec and read, but its list is rebuilt
-from its own inputs, so each part's late list follows the rules its buffered list did.
+from its inputs, so each part's late list follows the rules its buffered list did.
 """
 
 from __future__ import annotations
@@ -81,7 +81,7 @@ def _launch_trailing_tasks(
     """Launch available trailing tasks on the event loop, preserving live handles.
 
     Resubmit regions defer task creation because resolution runs in a worker
-    thread. Parsed regions may carry live tasks. Reuse their handles and launch
+    thread. Parsed regions may include live tasks. Reuse their handles and launch
     only missing tasks. Place-options use the slot-options coverage gate.
     """
     if (
@@ -140,17 +140,17 @@ async def _stream_slot_options(
     through a timeout or a graph failure, or whose preview swallowed a read
     (`ObservationsEvent.degraded`), appends its kind to `incomplete_out`. The caller
     reports it to the response cache, which then stores no bundle. A place-options task
-    appends nothing, since the bundle holds no place options. The list stays inside the
+    appends nothing, since the bundle has no place options. The list stays inside the
     process.
 
     The `finally` cancels and awaits unfinished tasks, including on client disconnect.
     Executor work already running may continue, but its events are dropped. Probe
     warnings are appended to `warnings_out`, and the complete departures of each definite
     part of `response` a finished observations read changes (`late_departures`) to
-    `late_departures_out`, for the caller to include in `done`. `answered` holds the
+    `late_departures_out`, for the caller to include in `done`. `answered` has the
     region each part of `response` was built from, in part order; a `None` response
     (a caller with no parts to restate) collects no late departures. A provenance
-    facet_options event carries the complete `sources` of each part answering with its Spec,
+    facet_options event includes the complete `sources` of each part answering with its Spec,
     minted against `coverage`, the request's snapshot (`_with_part_sources`).
     """
     task_kind, task_deadline = _place_options_task_kind_deadlines(
@@ -344,11 +344,11 @@ def _with_part_sources(
     answered: Sequence[RegionResult],
     coverage: CoverageSnapshot | None,
 ) -> FacetOptionsEvent:
-    """`event`, a provenance facet_options event, carrying the complete `sources` of each
+    """`event`, a provenance facet_options event, including the complete `sources` of each
     definite part of `response` answering with its Spec, rebuilt with the event's options on
     that Spec (`sources.wire.sources_of`) from what each part's region gives
     (`sources.wire.part_readings`), each read with the streamed options, so a part that is
-    its own origin carries them as its origin's publishers. Unchanged without a response
+    its origin includes them as its origin's publishers. Unchanged without a response
     or coverage, and where no
     part answers with the Spec. The time the rebuild took is logged under `sources`."""
     if response is None or coverage is None or len(answered) != len(response.parts):
@@ -394,7 +394,7 @@ def _with_part_sources(
 @dataclass(frozen=True)
 class PartSource:
     """A definite part of a response with the inputs its departures were built from that
-    the part does not carry: the region it was built from (`region`, its own raised facts
+    the part does not include: the region it was built from (`region`, its raised facts
     and entity words), the region whose Spec it answers with (`representative`, whose
     observations task reads it, and whose raised facts join the part's as
     `conjoin._build_part` joins them) and the response's envelope warnings."""
@@ -450,14 +450,13 @@ def late_departures(
     observations read is known, the `events` and `warnings` its representative's task
     returned, or `None` when they equal the list the part shipped.
 
-    The list is built as the part built its own (`assemble.definite_departures`), from its
-    own heading words, warnings and operations, the facts raised beside the warnings the
-    part, its envelope or its region's unapplied qualifiers hold, and the facts no warning
-    discloses (`RegionResult.inferred_facts`, `unpublished_whole_facts`), so a folded part
-    keeps the list of a folded part. The read's observations join the Spec, so `modelled_values` reads
-    modelled and projected series, and places the UN front door refused during the read join
-    as raised `entity_unavailable` facts (`un_system.refused_places_fact`), merged into one
-    per role with those the part states. A client replaces the part's list with it."""
+    Rebuild the part's list with `assemble.definite_departures`, using its heading,
+    operations and warnings, facts raised with part, envelope or unapplied qualifier
+    warnings, and facts without warnings (`RegionResult.inferred_facts`,
+    `unpublished_whole_facts`). Folded parts retain their folded context.
+    Add the streamed observations to the Spec so `modelled_values` can see projections
+    and modelled data. Merge UN-refused places into the part's `entity_unavailable` facts,
+    one per role (`un_system.refused_places_fact`). The client replaces the list."""
     part = source.part
     spec = part.spec
     observed = next(

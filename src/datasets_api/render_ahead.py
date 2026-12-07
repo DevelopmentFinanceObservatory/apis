@@ -22,7 +22,7 @@ second run renders nothing. Of the links under a version whose profile's labels 
 the run renders one again, so the version's record reads them, and counts the rest as recorded,
 whether that render reads the labels or not. It renders as a root does (`current.head_rendering`), under a ledger reservation, so the render writes the link and
 its head row with the serving stamp and the first reader of that head reads it with no render. The render leaves the new row's `read_at`
-unset, so a rendering nobody reads ages out of the window and is no longer rendered ahead. A
+unset, so a rendering nobody reads ages out of the window and is excluded from render-ahead. A
 rendering that mints nothing, as a sum that leaves the frame as it is, is linked under the head
 itself with no head row, and a root reads it from that link (`render_ahead` skips it once
 linked). Only bare frame-layout Parquet renderings are marked, since an analysis root reads no
@@ -32,7 +32,7 @@ Two callers run it, neither on a request thread:
 
 - The datasets worker, after an operation whose run materialised a raw version, renders ahead
   from that version under the worker's one-build ledger reservation, after the operation
-  completes, so the caller polling it is not held by renders of other roots
+  completes, so the caller polling it does not wait on renders of other roots
   (`operations.worker.run_operation`). A rebuild on a request thread queues a render-ahead
   operation for the worker instead (`operations.render_ahead_queue`), one per dataset and head.
   `DATASETS_RENDER_AHEAD_PER_HEAD` caps each, and the run's work deadline bounds it.
@@ -41,7 +41,7 @@ Two callers run it, neither on a request thread:
   `versions.RENDER_FORMAT`, capped per head and in total (`DATASETS_RENDER_AHEAD_MAX`).
 
 Each run first reads the dataset's head and renders nothing when the version it was asked to
-render from is no longer the head.
+render from is not the head.
 
 A rendering whose render fails is logged and passed over, and the next run tries it again.
 """
@@ -98,7 +98,7 @@ def mark_root_read(
     """Record `now` as the last read of the file `manifest` lists, a rendering an analysis root
     read as made from `head_content_version`, unless its head row records a read within
     `READ_MARK_INTERVAL`. A manifest of the head itself, which a rendering that minted nothing
-    serves, records nothing, since its link holds no head row. A store failure is logged, and the
+    serves, records nothing, since its link has no head row. A store failure is logged, and the
     read goes on."""
     artifact = next(
         (a for a in manifest.artifacts if not is_statistics_rendering(a.rendering)), None
@@ -235,8 +235,8 @@ def _recorded_from(
 def _due(
     read: Sequence[ReadRendering], *, recorded: _Recorded, deps: DefinitionDeps
 ) -> list[tuple[ReadRendering, Mapping[str, object]]]:
-    """Each of `read` this build renders as minting options, with the complete rendering it
-    renders, that `recorded` does not hold, in the order of `read`. Of the renderings linked
+    """Return renderings of minting options from `read` that are absent from `recorded`, in
+    input order and with their complete rendering definitions. Of the renderings linked
     under a version whose labels were not read, the first renders again and the rest count as
     recorded, so a run renders one per such version whatever that render reads."""
     due: list[tuple[ReadRendering, Mapping[str, object]]] = []

@@ -4,8 +4,8 @@
 
 Presentation groups, lists and selects a unit by `unit_key_text`. `shared_unit_key` finds the
 one case in which two different cells share that text. `unit_cell_text` is the text a tabular
-writer gives a `Frame` cell that holds a converted or composed unit. `unit_identity` is what
-two series' units are compared by on a card, and `composed_unit_words` is a composed unit's two
+writer gives a `Frame` cell that has a converted or composed unit. `unit_identity` is what
+two observation groups' units are compared by on a card, and `composed_unit_words` is a composed unit's two
 sides as display text. `bind_unit_key` binds a unit key that names no deflation basis to the
 cell of the frame being drawn that differs from it only by its basis.
 """
@@ -46,7 +46,7 @@ def composed_unit_words(unit: object) -> tuple[str, str] | None:
     """Returns the numerator's and the denominator's words for a composed unit in its payload
     form, `None` for any other unit.
 
-    A string side reads as it is, a unit's label. A StatVar side reads as its `label`. A
+    A string side reads as it is, a unit's label. A `StatVar` side reads as its `label`. A
     converted side reads as `unit_key_text` gives it,
     `currency/prices[/base_year][/deflation_basis]`. The words are for display, and a unit is
     matched and selected by its key text."""
@@ -65,7 +65,7 @@ def _side_words(side: object) -> str:
 
 
 def unit_cell_text(cell: UnitRequest | ComposedUnit) -> str:
-    """Returns the JCS serialisation of the cell's `as_json`, the same object frame1 carries,
+    """Returns the JCS serialisation of the cell's `as_json`, the same object frame1 includes,
     for example `{"base_year":2024,"currency":"EUR","prices":"constant"}`."""
     return canonicalize(cell.as_json()).decode("utf-8")
 
@@ -89,7 +89,7 @@ def shared_unit_key(*, cells: Sequence[object]) -> str | None:
     `cells`, or `None` when every cell keys apart. `"USD/current"` beside
     `{"currency": "USD", "prices": "current"}` is such a pair.
 
-    Grouping by key text would put the two cells in one series, so a frame's structural view
+    Grouping by key text would put the two cells in one observation group, so a frame's structural view
     refuses such a frame and the publish door does not store one."""
     refs = {cell for cell in cells if isinstance(cell, str)}
     if not refs:
@@ -106,7 +106,7 @@ _DEFLATION_BASES: frozenset[str] = frozenset(get_args(DeflationBasis))
 
 
 class UnitKeyAmbiguous(ValueError):
-    """A unit key naming no deflation basis meets a frame holding that unit under more than
+    """A unit key naming no deflation basis meets a frame with that unit under more than
     one basis. `cells` are those cells' key texts, sorted."""
 
     def __init__(self, key: str, *, cells: Sequence[str]) -> None:
@@ -124,18 +124,18 @@ def bind_unit_key(key: str, *, held: Collection[str]) -> str:
 
     A key `held` contains binds itself, so a key that names its basis matches exactly. A key
     naming a constant-price converted unit without its basis, as `USD/constant/2024`, binds
-    the frame's cell for that currency, prices and base year when the frame holds it under
+    the frame's cell for that currency, prices and base year when the frame has it under
     exactly one basis, as `USD/constant/2024/donor`, and is returned as it is when the frame
-    holds it under none. A composed unit's key binds by the same rule on each converted side,
+    has it under none. A composed unit's key binds by the same rule on each converted side,
     so a key whose sides name no basis binds the one composed cell that differs from it only
-    by its sides' bases. This binds the one cell the frame holds for the fields a key names,
+    by its sides' bases. This binds the one cell the frame has for the fields a key names,
     as a stored select's facet binds a frame's one value (`assembler.rolling.StoredSelect`).
-    It applies alike to select values and to stored series coordinates: select matching
+    It applies alike to select values and to stored observation group coordinates: select matching
     (`assembler.resolve`) and export coordinate matching
     (`assembler.pipeline.export_component`) both call it.
 
     Raises:
-        UnitKeyAmbiguous: the frame holds the unit under more than one basis.
+        UnitKeyAmbiguous: the frame has the unit under more than one basis.
     """
     if key in held:
         return key
@@ -174,12 +174,12 @@ def _side_without_basis(side: object) -> object:
 def unit_identity(
     *, series_id: object, payload_unit: object, frame_unit_keys: Mapping[str, object] | None
 ) -> tuple[str, object]:
-    """Returns the value two series' units are compared by on a card.
+    """Returns the value two observation groups' units are compared by on a card.
 
-    A series whose id `frame_unit_keys` holds compares by that key, the text its frame `unit`
+    an observation group whose id is in `frame_unit_keys` compares by that key, the text its frame `unit`
     cell is grouped by. A payload unit is a label, and two units can share a graph name or the
-    same first 200 characters, so equal labels do not make equal units. A series with no frame
-    key, in a revision stored without series coordinates or a catalogue fixture, compares by
+    same first 200 characters, so equal labels do not make equal units. an observation group with no frame
+    key, in a revision stored without observation group coordinates or a catalogue fixture, compares by
     the canonical JSON of its payload unit."""
     if frame_unit_keys is not None and series_id in frame_unit_keys:
         return "frame", frame_unit_keys[cast("str", series_id)]
@@ -192,7 +192,7 @@ def units_by_identity(
     frame_unit_keys: Mapping[str, object] | None,
 ) -> dict[tuple[str, object], object]:
     """Returns each distinct unit among `entries`, a `(series_id, payload_unit)` pair per
-    series or row, keyed by `unit_identity`. More than one key means the units differ."""
+    observation group or row, keyed by `unit_identity`. More than one key means the units differ."""
     return {
         unit_identity(
             series_id=series_id, payload_unit=payload_unit, frame_unit_keys=frame_unit_keys

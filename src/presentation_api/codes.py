@@ -5,7 +5,7 @@ and uses the platform registry for shared codes. Unknown component types map to
 
 Malformed requests use `request_invalid` with `retryable=False`. An unknown `schema_version`
 uses platform code `unsupported_schema_version` (422) with `retryable=False`, outside
-`CODE_RETRY_MODE`. Schema, binding, and constraint refusals carry correction details.
+`CODE_RETRY_MODE`. Schema, binding, and constraint refusals include correction details.
 `schema_invalid` and `frame_unavailable` vary by cause. Each response's `retryable` value is
 authoritative. `request_invalid` has a retryable headline mode but always returns false.
 
@@ -26,15 +26,14 @@ retries a retryable refusal unchanged. Conflicts and some frame refusals need a 
 Transient release, service, and timeout failures retry after a delay. `not_found`,
 `write_refused`, `refresh_not_permitted`, `render_target_mismatch`, and `internal_error` use
 `do_not_retry`. `resource_exhausted` uses `correct_and_retry`, since every limit a drawing crosses
-grows with the request's own select, window or intent, so a changed request fits.
-`CODE_RETRY_MODE` mirrors the release manifest. Each problem body states the mode for its own
+grows with the request's select, window or intent, so a changed request fits.
+`CODE_RETRY_MODE` mirrors the release manifest. Each problem body states the mode for its
 occurrence as `retry_mode` (`presentation_api.refusals.retry_mode`).
 
 The shares door (`presentation_api.doors.shares`) serves `SHARE_CODE_CATALOGUE` beside these:
 `write_token_required`, `write_token_invalid` and `share_import_not_permitted` at 403,
 `share_not_replaceable` and `share_id_taken` at 409, `payload_too_large` at 413, and on a slot read
-naming a frame `frame_not_served` at 404, which also answers a read naming a card the slot no longer
-holds, and `frame_expired` at 410, none retryable. A card create or revise and a share create refuse
+naming a frame `frame_not_served` at 404, which also answers a read naming a card removed from the slot, and `frame_expired` at 410, none retryable. A card create or revise and a share create refuse
 the platform's `allowance_exhausted`, not retryable either, with `Retry-After` naming the reset, and
 the share sample refuses a caller without the verify principal the platform's `verify_not_permitted`
 (403) (`WRITE_SERVED_PLATFORM_CODES`). The component catalogue's release manifest lists none of
@@ -105,7 +104,7 @@ PRESENTATION_CODE_CATALOGUE: dict[str, tuple[str, str]] = {
     ),
 }
 
-# The shares door's own codes.
+# The shares door's codes.
 SHARE_CODE_CATALOGUE: dict[str, tuple[str, str]] = {
     "write_token_required": (
         "Write Token Required",
@@ -188,7 +187,7 @@ PRESENTATION_SERVED_PLATFORM_CODES: frozenset[str] = frozenset(
 )
 
 # Platform codes the card and share routes render that the component catalogue's manifest
-# does not list: the daily allowance's refusal, and the share sample's caller refusal, shared
+# does not list: the daily limit's refusal, and the share sample's caller refusal, shared
 # with the Datasets analysis route's `verify` mode.
 WRITE_SERVED_PLATFORM_CODES: frozenset[str] = frozenset(
     {"allowance_exhausted", "verify_not_permitted"}
@@ -238,7 +237,7 @@ def retryable_for(code: str) -> bool:
 
 def replay_retryable(code: str, *, retryable: bool) -> bool:
     """Return `retryable` as a caller that cannot change its request reads it: the
-    occurrence's own value when `code`'s mode is in `UNCHANGED_RETRY_MODES`, else false.
+    occurrence's value when `code`'s mode is in `UNCHANGED_RETRY_MODES`, else false.
     """
     return retryable and CODE_RETRY_MODE.get(code) in UNCHANGED_RETRY_MODES
 

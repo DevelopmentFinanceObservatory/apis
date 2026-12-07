@@ -1,16 +1,13 @@
-"""The series a frame's estimates continue, and the one rule that groups a continuing row
-with the series it continues.
+"""Track when an estimated method continues earlier rows.
 
-A dataset version records its continuation in its trace: `trace.continuations` names the
-estimated method continuing the elected series (`facets.FacetSelection.continued_by`), and
-`trace.facets` names the selections that series was held under. `continued_series_of_trace`
-reads both as `ContinuedSeries`. A computed version stores the entries of the versions it was
-computed from (`ContinuedSeries.as_entry`, `datasets_api.lineage_continuations`), which
-`continued_series_of_entries` reads back.
+A dataset version records the estimated method in `trace.continuations`
+(`facets.FacetSelection.continued_by`) and the selected facet in `trace.facets`.
+`continued_series_of_trace` reads both as `ContinuedSeries`. A computed version
+stores the entries for its input versions (`ContinuedSeries.as_entry`,
+`datasets_api.lineage_continuations`). `continued_series_of_entries` reads them back.
 
-`continuation_leads` is the grouping every series counter applies: Presentation's
-`assembler.frame_view.series_keys` and the statistics fold
-(`statistics.SeriesStatisticsSink`), so a card and a description count the same series.
+`continuation_leads` applies the matching rule shared by Presentation's
+`assembler.frame_view.series_keys` and the statistics fold (`statistics.SeriesStatisticsSink`).
 """
 
 from __future__ import annotations
@@ -32,16 +29,18 @@ _PROVENANCE_AXIS = "provenance"
 
 @dataclass(frozen=True)
 class ContinuedSeries:
-    """Rows under `method` continue the series held under the measurement method `continues`
-    (`None` for a null method) from the source `provenance`. `provenance` is `None` when the
-    root version selected no single source, and then scopes nothing."""
+    """Describe rows under `method` that continue rows under `continues` for `provenance`.
+
+    `provenance=None` applies regardless of source. `continues=None` represents a null
+    `measurementMethod`.
+    """
 
     method: str
     continues: str | None
     provenance: str | None
 
     def as_entry(self) -> dict[str, object]:
-        """The stored form a computed version's `continuations` holds."""
+        """The form stored in a computed version's `continuations`."""
         return {
             "axis": _METHOD_AXIS,
             "method": self.method,
@@ -76,7 +75,7 @@ def continued_series_of_trace(trace: Mapping[str, object]) -> tuple[ContinuedSer
 
 
 def continued_series_of_entries(entries: object) -> tuple[ContinuedSeries, ...]:
-    """The `ContinuedSeries` a computed version's stored `continuations` hold. An entry not in
+    """The `ContinuedSeries` from a computed version's stored `continuations`. An entry not in
     the `as_entry` shape is skipped, so no stored value fails a read."""
     return tuple(
         dict.fromkeys(
@@ -97,14 +96,13 @@ def continuation_leads(
     methods: Sequence[object],
     provenances: Sequence[object] | None,
 ) -> list[int | None]:
-    """For each row, the index of the row whose series it continues, or `None` when it
-    continues none.
+    """For each row, return the index of the row it continues, or `None` when it has no match.
 
-    `identities` holds each row's series identity without its method. A row that one of
-    `continued` admits (`ContinuedSeries.admits`) continues the first row of its identity that
-    no entry admits and that is held under that entry's `continues` method; with no such row
-    it is a series of its own. `provenances` is `None` for rows that carry no source, which
-    then scope nothing."""
+    `identities` gives each row's grouping key without its method. A row admitted by a
+    continuation entry matches the first row with the same key and the entry's `continues`
+    method that no continuation entry admits. Without a match, the row counts as a separate
+    group. `provenances=None` leaves the match unrestricted by source.
+    """
     admitting = [
         [
             series

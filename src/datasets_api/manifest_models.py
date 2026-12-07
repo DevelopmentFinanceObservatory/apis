@@ -81,7 +81,8 @@ def year_coverage_counted(coverage: Mapping[str, object]) -> bool:
 
     That mint names the members of every dimension on a flow axis (`CoverageDimension.noun`)
     in the same assembly, so a flow dimension with no noun marks a coverage stored before
-    versions held either. A coverage with no flow dimension has no year members to count and
+    versions recorded year members or flow-dimension nouns. A coverage with no flow dimension
+    has no year members to count and
     reads as counted.
     """
     dimensions = coverage.get("dimensions")
@@ -380,8 +381,8 @@ class CitationSource(BaseModel):
     @model_validator(mode="before")
     @classmethod
     def _older_spelling(cls, data: Any) -> Any:
-        """A served body's `licence*` members as the `license*` fields that hold them, so a
-        served citation validates. A body carrying both spellings of a member must give them
+        """A served body's `licence*` members as the `license*` fields that have them, so a
+        served citation validates. A body with both spellings of a member must give them
         the same value, null included. Differing values refuse `licence_spellings_differ`,
         naming the `licence*` member."""
         if not isinstance(data, Mapping) or not LICENCE_SPELLINGS.keys() & data.keys():
@@ -665,7 +666,7 @@ class DiagnosticModel(BaseModel):
 
 # The move facts models. A null states a fact, so every member is sent and the published
 # schema requires each one: a member that admits null defaults to None, as the datasets
-# response rule asks of a field that admits None, and the serialization schema still lists it
+# response rule asks of a field that admits None, and the serialisation schema still lists it
 # as required.
 _MOVE_FACTS_CONFIG = ConfigDict(extra="forbid", json_schema_serialization_defaults_required=True)
 
@@ -884,7 +885,7 @@ class ArtifactEntryModel(BaseModel):
     # stamp of the code index they were read under (`move_facts.facts_stamp`), and
     # `move_facts_judged`, the digest of the version's judged inputs they read
     # (`move_facts.judged_digest`). The manifest states them (`Manifest.move_facts`). A stamp
-    # beside no facts says the file states none under that key; no stamp says they are unread
+    # beside no facts says the file states none under that key. No stamp says they are unread
     # under it. `move_facts_judged` is set on every file that states move facts whose version's
     # judged record is known, read or not, so an unread file's refill reads under it
     # (`operations.move_facts_refill`).
@@ -959,7 +960,7 @@ def facts_row_under(
 
 
 def _nested_model(annotation: object) -> type[BaseModel] | None:
-    """The model `annotation` holds, alone, optional or as list items, else `None`."""
+    """The model `annotation` contains, alone, optional or as list items, else `None`."""
     if isinstance(annotation, type) and issubclass(annotation, BaseModel):
         return annotation
     for arg in get_args(annotation):
@@ -1042,7 +1043,7 @@ def derived_frame_facts(
     artifact_digest: str,
     written: bool = False,
 ) -> RecordRead | None:
-    """The record a derived frame's file holds under the serving stamp
+    """The record a derived frame's file has under the serving stamp
     (`VersionRecordWriter.read_derived_facts`), which the run that computed the frame wrote
     (`analysis.derived_facts_stamp`): a read of the facts, a read of none, or `None` for no
     record. A record whose facts this build cannot read (`stored_move_facts`) reads as one of
@@ -1358,7 +1359,7 @@ class Manifest(BaseModel):
     instant.
     """
 
-    # `move_facts` is computed and left out when None, so the serialization schema keeps it
+    # `move_facts` is computed and left out when None, so the serialisation schema keeps it
     # out of `required`.
     model_config = ConfigDict(extra="forbid", json_schema_extra=optional_in_schema("move_facts"))
     schema_version: int = 1
@@ -1417,7 +1418,7 @@ class Manifest(BaseModel):
     def move_facts(self) -> MoveFactsWire | None:
         """The move facts every listed bare frame-layout Parquet file states, the files whose
         rendering states them (`render.states_move_facts`), `None` when none is listed, one
-        states none or two differ, so the facts hold for whichever of them a reader takes."""
+        states none or two differ. The facts therefore apply to any of the listed files."""
         return shared_move_facts((a.rendering, a.move_facts) for a in self.artifacts)
 
 

@@ -45,7 +45,7 @@ _TRAILING_COLUMNS = frozenset(_REQUIRED_TRAILING_COLUMNS + _OPTIONAL_TRAILING_CO
 VARIABLE_COLUMN = "variableMeasured"
 
 # Dimension and role columns map `NotApplicable` or an absent column to null. An empty role
-# cell names no entity and maps to null too; other empty cells remain `""`. Role columns vary
+# cell names no entity and maps to null too. Other empty cells remain `""`. Role columns vary
 # by response.
 DIMENSION_COLUMNS = ("unit", "measurementMethod", "observationPeriod", "provenance", "TIME_PERIOD")
 
@@ -57,7 +57,7 @@ ATTRIBUTE_COLUMNS = ("scalingFactor", "facetId")
 
 # The member provenance a row of a declared dataset was reported under, which the read
 # writes once it reads the row's `provenance` as its dataset
-# (`materialise.columnar.dataset_cells`). The wire never carries it, so a parsed row holds
+# (`materialise.columnar.dataset_cells`). The wire never includes it, so a parsed row has
 # null here, as a plain table's row does after the read.
 REPORTING_ORGANISATION_COLUMN = "reporting_organisation"
 
@@ -80,8 +80,8 @@ def observation_schema(roles: Sequence[str]) -> pa.Schema:
 
 
 def observed_value(cell: str | None) -> float | None:
-    """The observation an `OBS_VALUE` cell holds: the float it parses as, or `None` for an
-    absent, empty or unparseable cell, which holds none. NaN and the infinities parse, so
+    """The observation an `OBS_VALUE` cell has: the float it parses as, or `None` for an
+    absent, empty or unparseable cell, which has none. NaN and the infinities parse, so
     they are observations. Every reader of a value takes this rule: a row parsed here
     (`SdmxObservation.value_as_float`), a column of cells
     (`materialise.columnar.observed_values`) and a parsed point (`is_observed`)."""
@@ -94,7 +94,7 @@ def observed_value(cell: str | None) -> float | None:
 
 
 def is_observed(value: float | None) -> bool:
-    """Whether `value`, a cell parsed by `observed_value`, holds an observation."""
+    """Whether `value`, a cell parsed by `observed_value`, has an observation."""
     return value is not None
 
 
@@ -120,7 +120,7 @@ class SdmxObservation:
     facet_id: str | None
 
     def value_as_float(self) -> float | None:
-        """The observation `value` holds (`observed_value`), or `None` if it holds none."""
+        """The observation `value` has (`observed_value`), or `None` if it has none."""
         return observed_value(self.value)
 
 
@@ -130,7 +130,7 @@ class SdmxFacetAggregate:
 
     `periods` contains sorted, non-empty row periods. `row_count` includes
     rows without a period. For a `LATEST` read, each period is one entity's
-    latest point and `row_count` counts series. Full-history reads count observation rows.
+    latest point and `row_count` counts indicator. Full-history reads count observation rows.
     """
 
     facet_id: str | None
@@ -173,7 +173,7 @@ def aggregate_observations_by_facet(
 
 
 def _check_facet_consistency(facet_id: str | None, rows: list[SdmxObservation]) -> None:
-    """Raise `SdmxResponseError` if rows sharing a facet disagree on series metadata."""
+    """Raise `SdmxResponseError` if rows sharing a facet disagree on indicator metadata."""
     for field_name in ("unit", "measurement_method", "provenance", "scaling_factor"):
         values = {getattr(row, field_name) for row in rows}
         if len(values) > 1:
@@ -196,7 +196,7 @@ class SdmxAvailabilityResult:
     """A parsed `/availability` response.
 
     `components` maps each component id to the first-seen, deduplicated union
-    of member values. No cube regions yields an empty mapping. `raw` holds the
+    of member values. No cube regions yields an empty mapping. `raw` has the
     decoded body for one request and `{}` for merged chunks, which have no
     single response body.
     """
@@ -409,7 +409,7 @@ def _reject_empty_records(batch: pa.RecordBatch, *, rows_yielded: int) -> None:
 def _batch_error_message(message: str, *, rows_yielded: int) -> str:
     """Map Arrow errors to SDMX parser messages.
 
-    Malformed UTF-8 has its own message. Column-count errors name the batch
+    Malformed UTF-8 has its message. Column-count errors name the batch
     after `rows_yielded` because PyArrow supplies no row number.
     """
     if _MALFORMED_UTF8_MARKER in message:

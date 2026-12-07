@@ -1,4 +1,4 @@
-"""The content words of a text, those that carry its meaning, for comparing two phrasings."""
+"""The content words of a text, those that include its meaning, for comparing two phrasings."""
 
 from __future__ import annotations
 

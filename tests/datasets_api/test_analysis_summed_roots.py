@@ -31,6 +31,7 @@ from datasets_api import (
     ledger,
     maintenance,
     pricing,
+    recipe_store,
     store_errors,
 )
 from datasets_api import render as render_module
@@ -521,6 +522,56 @@ def test_two_request_roots_reading_one_version_stay_two_roots() -> None:
         f"/api/datasets/derived/{member['spec']['spec_id']}/{member['content_version']}"
     ).json()
     assert len(derived["recipe"]["roots"]) == 2
+
+
+def _one_root_named_once(node: dict) -> dict:
+    """`node` with every root numbered 0."""
+    if "root" in node:
+        return {**node, "root": 0}
+    inputs = {slot: _one_root_named_once(child) for slot, child in node["inputs"].items()}
+    return {**node, "inputs": inputs}
+
+
+def test_a_stored_row_listing_two_request_roots_reading_one_version_once_answers_a_rerun() -> None:
+    """A row storing a Spec root and the dataset root of the version it reads as one root, as
+    a runner that makes roots holding one record one stores it, names the recipe a run of the
+    same tree computes with two roots, so the run answers the stored frame."""
+    client, store, root = _rig(sole=True)
+    spec_root = {"spec_id": root["spec_id"], "rendering": root["rendering"]}
+    tree = {
+        "verb": "share_of",
+        "arguments": {"on": ["recipient"]},
+        "inputs": {
+            "data": _aggregate(spec_root, group_by=["recipient", "time_period"]),
+            "other": root,
+        },
+    }
+    first = _post(client, tree)
+    assert first.status_code == 200, first.text
+    (member,) = first.json()["ref"]["members"]
+    pair = (member["spec"]["spec_id"], member["content_version"])
+    recipe = LiveRecipeStore(store=store).read_recipe(spec_id=pair[0], content_version=pair[1])
+    assert recipe is not None
+    held, again = recipe.body["roots"]
+    assert held == again
+    merged = recipe_store.canonical_recipe(
+        {**recipe.body, "tree": _one_root_named_once(recipe.body["tree"]), "roots": [held]}
+    )
+    hashes = recipe_store.recipe_hashes(merged)
+    assert hashes != (recipe.normal_form_hash, recipe.replay_key)
+    with store.transaction() as tx:
+        tx.execute(
+            "UPDATE datasets.frame_recipe SET recipe = %s, normal_form_hash = %s, replay_key = %s "
+            "WHERE subject_id = %s AND content_version = %s",
+            (json.dumps(merged), *hashes, *pair),
+        )
+
+    rerun = _post(client, tree)
+
+    assert rerun.status_code == 200, rerun.text
+    (answered,) = rerun.json()["ref"]["members"]
+    assert (answered["spec"]["spec_id"], answered["content_version"]) == pair
+    assert answered["spec"]["recipe"]["replay_key"] == hashes[1]
 
 
 def test_a_root_merged_under_two_word_sets_keeps_the_refused_sum() -> None:

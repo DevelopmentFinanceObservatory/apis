@@ -65,7 +65,7 @@ def held_value_labels(state: ResolveState, values: Sequence[str]) -> dict[str, s
 
 def _menu_labels(state: ResolveState, values: Sequence[str]) -> dict[str, str]:
     """The label of each of `values` a menu shape (`ShapeDraft.value_labels`) or the code
-    index holds."""
+    index contains."""
     index = get_index()
     labels: dict[str, str] = {}
     for shape in state.capped_shapes:
@@ -99,13 +99,12 @@ def named_values(
 ) -> tuple[str, ...]:
     """The `values` on `prop` the question names for one shape, in order: a value a match on
     `prop` covers (`bound_values.applies_value`), among the qualifier matches the shape's
-    own settling (`settled`) admits and its menu choices, or a value one of whose names
+    separate settling (`settled`) admits and its menu choices, or a value one of whose names
     (`value_names`, under its label in `labels`) is a run of the question's texts
     (`_worded_values`). A menu choice names its code although no label of the code is a run
     of the words, since the phrase it reads chose it.
 
-    This is the one test of a named value, used for an alternate's drafted value its shape
-    does not hold (`phase_place_materialise._named_unheld`), a stray value
+    This is the one test of a named value, used for an alternate's drafted value absent from its shape (`phase_place_materialise._named_unheld`), a stray value
     (`phase_rank_bind._stray_requirements`), a value an unbinding drops
     (`unrealisable.unbind_unrealisable`) and a drafted value a candidate leaves unmet
     (`candidate_collapse._record_unheld_values`). A named value refuses or drops. Any other
@@ -129,7 +128,7 @@ def _worded_values(
     dropped qualifier phrase or the single-variable query, each read separately. A name of
     the query naming only some of the words of a place the part names, or all of the words
     of a provider it names, is the place's word (`place_spans`), in a variable or dropped
-    phrase that is the query's own text as well."""
+    phrase that is the query's text as well."""
     query_text = state.query_text
     texts = [
         state.variable,

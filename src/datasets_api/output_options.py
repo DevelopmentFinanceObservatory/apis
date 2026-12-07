@@ -64,9 +64,9 @@ def derive_output_options(
     `long_layout_totals` names the roles whose total rows a long CSV or XLSX can move out of
     its main table (`movable_totals_roles`, the rule the render splits by), from `identity`, the
     code index's `parties` and the provenances the definition read, `datasets`. `groupby` lists
-    the summable axes among `code_systems`, the code systems the frame's StatVars carry
-    (`frame_code_systems`), so a CRS frame offers no IATI transaction type. `None`, for a
-    trace that records no StatVars or none the index holds, lists every summable axis.
+    the summable axes among `code_systems`, the code systems the frame's statistical variables include
+    (`frame_code_systems`), so a CRS frame does not offer any IATI transaction type. `None`, for a
+    trace that records no statistical variables or none the index has, lists every summable axis.
     """
     role_columns = [column.name for column in profile.columns if column.kind == "role"]
     long_layout_tokens = long_layout_written_tokens(
@@ -112,7 +112,7 @@ def movable_totals_roles(
     parties: Mapping[str, PartyRow],
     datasets: Collection[str],
 ) -> tuple[str, ...]:
-    """The roles of `materialise.projection.totals_roles` that can hold a total, and so the
+    """The roles of `materialise.projection.totals_roles` that can have a total, and so the
     roles whose total rows a long CSV or XLSX moves out of its main table. The options
     document's `long_layout_totals` and the render's split (`render._TotalRows`) both read this
     function, so a render drops rows only on a role the options document names.
@@ -125,7 +125,7 @@ def movable_totals_roles(
     one of them there (`PartyRow.publishes`, `PartyRow.kinds_over`), or any total some dataset
     publishes on its axis when `datasets` is empty, as for a definition whose read selected no
     provenance. The index builds those rows from the coverage that lists each provenance's parties,
-    so a total an open role can hold in a covered provenance is one this rule names."""
+    so a total an open role can include in a covered provenance is one this rule names."""
     axes = totals_axes(identity)
     read = set(datasets)
     publishing = read or ANY_DATASET

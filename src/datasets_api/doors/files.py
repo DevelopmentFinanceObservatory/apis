@@ -1,5 +1,5 @@
 """The files door serves `GET /api/datasets/{id}/{content_version}/files/{digest}`, the stable
-download link every manifest lists for each artifact (`artifact_delivery.artifact_download_path`).
+download link every manifest lists for each artefact (`artifact_delivery.artifact_download_path`).
 
 The link resolves at the click. The path id resolves to the served ids the registry binds to
 it, and a version, or a digest, recorded under the posted id itself resolves too
@@ -7,7 +7,7 @@ it, and a version, or a digest, recorded under the posted id itself resolves too
 it, and a link naming a posted id honours revocations under the posted id and every served id
 bound to it. A quarantined path id, or a quarantined served id bound to it, refuses
 `identity_quarantined` and signs nothing. A
-manifest names its links under the id its request named (`render.linked_under`): the snapshot
+manifest identifies its links under the id its request named (`render.linked_under`): the snapshot
 door, a definition GET and a mint that posts a `spec_id` name the requested id, while a mint
 that posts a definition or a scope, and an operation poll, name the served id. Revocations are
 written by operators in SQL, and a version revoked under its served id is taken down
@@ -15,10 +15,10 @@ everywhere.
 
 One `read_servable_version` transaction checks that the version exists, that neither it nor
 its base version is revoked under those ids, and that the digest is linked to it, so a revoked
-version refuses `snapshot_revoked` and signs nothing. A digest the version no longer links
+version refuses `snapshot_revoked` and signs nothing. A digest the version does not link
 refuses `artifact_expired` when this deployment stored its bytes, since a re-render replaced
 it, and `artifact_not_found` otherwise. A servable location is signed in hand for
-`DOWNLOAD_SIGNED_URL_TTL` and answered 302, which carries `x-dfo-artifact-tier` (`pinned` or
+`DOWNLOAD_SIGNED_URL_TTL` and answered 302, which includes `x-dfo-artifact-tier` (`pinned` or
 `working`) for the website gateway to choose a cache lifetime.
 
 A digest whose working location is past retention renews on the work executor under the
@@ -38,7 +38,7 @@ the version and answers 302 to it, signed as a link is. The query takes the clos
 namespace's `format`, `bundle` and `layout` (`layout` takes only `frame`), with the defaults
 of the definition GET, and any other key refuses `request_invalid` before the version is read. The
 version reads under the same served-id, quarantine and revocation rules as a link. Its options
-are the requested ones laid over the version's own minting options
+are the requested ones laid over the version's minting options
 (`recorded_rendering.recorded_minting`), so a derived version renders as itself, and a derived
 version whose files record none refuses `artifact_expired`. A file the version's snapshot lists
 under that rendering, linked under a key current for the serving code index's
@@ -107,6 +107,7 @@ from datasets_api.headers import ARTIFACT_TIER_HEADER, no_store_headers
 from datasets_api.manifest import stored_manifest, stored_manifest_facts
 from datasets_api.manifest_models import CitationModel, Manifest
 from datasets_api.mint_models import MintOptions
+from datasets_api.openapi_examples import ContentVersionPath, DigestPath, SpecIdPath
 from datasets_api.operations.renewal import renew_if_expiring
 from datasets_api.party_totals import PartyTotalsCut
 from datasets_api.query_options import QueryOptionsInvalid, parse_query_options, pointer_for_key
@@ -128,6 +129,7 @@ from datasets_api.timings import door_call, phase, run_with_timings
 from datasets_api.version_store import current_rendering_keys, rendering_key
 from dfo_platform import ProblemSpec
 from dfo_platform.doors import DoorContribution, route_registry_endpoints
+from dfo_platform.examples import openapi_example
 from materialise.errors import OverCeilingError
 from materialise.formats import ExcelIllegalCharacterError, ExcelLimitError, ParquetSizeBoundError
 from materialise.reshape import RollupNotSummableError
@@ -195,7 +197,7 @@ def signed_download_url(
     file_name: str,
     artifact_store: ArtifactStore,
 ) -> str:
-    """A URL signed for `DOWNLOAD_SIGNED_URL_TTL` over a location the caller holds, naming the
+    """A URL signed for `DOWNLOAD_SIGNED_URL_TTL` over a location the caller has, naming the
     download `file_name`. Raises `SnapshotSigningFailed` when signing fails."""
     try:
         with phase("sign"):
@@ -263,7 +265,7 @@ def _read(
     """The version the link names, the ids whose revocation withdraws it, and the digest's
     servable location, `None` when every location of it is past retention.
 
-    A digest the version no longer links, though this deployment stored its bytes, is one a
+    A digest the version does not link, though this deployment stored its bytes, is one a
     re-render replaced, and refuses `ArtifactExpired`. A digest it never stored refuses
     `ArtifactNotFound`."""
     try:
@@ -300,7 +302,7 @@ def resolve_link(*, id: str, content_version: str, digest: str, deps: Deps) -> R
 def _renew(location: StoredArtifactLocation, *, deps: DefinitionDeps) -> bool:
     """Renew `location`, past working retention, under a new object name by a server-side copy
     of its object (`artifact_store.RenewingArtifactStore.renew`), and return whether it
-    renewed. No byte of the object enters the process, so the renewal holds no ledger
+    renewed. No byte of the object enters the process, so the renewal has no ledger
     reservation. The lifecycle rule deletes aged objects at no fixed time, so the object may
     still be present. An object that is gone or disagrees with its record, and a store that
     cannot copy server-side, renew nothing."""
@@ -316,9 +318,9 @@ def _renew(location: StoredArtifactLocation, *, deps: DefinitionDeps) -> bool:
 
 def _renewed_bytes(location: StoredArtifactLocation, *, deps: DefinitionDeps) -> bytes | None:
     """The bytes of `location`'s renewed object (`_renew`), or `None` when they are gone or
-    corrupt. `get` verifies the bytes against the digest. The caller holds a ledger reservation
+    corrupt. `get` verifies the bytes against the digest. The caller has a ledger reservation
     priced for the read from before this call until it has dropped the bytes, since they are
-    held whole (`current.render_frame_read`)."""
+    loaded wholly in memory (`current.render_frame_read`)."""
     try:
         return deps.artifact_store.get(artifact_digest=location.artifact_digest, tier=Tier.working)
     except (ArtifactNotFoundError, ArtifactIntegrityError):
@@ -338,12 +340,12 @@ def _render_from_stored_frame(
     when no frame bytes of `source` are left to render from or its frame renders nothing
     (`current.StoredRenderPlan.frame_mode` `None`, or a render that gives another version).
 
-    A servable frame renders first, read by the head path under its own slot. Only when the
+    A servable frame renders first, read by the head path under its slot. Only when the
     version lists none, or it renders nothing (its object gone, or a frame1 document a
     party-totals cut cannot read), does a frame past retention renew (`_renew`) and the
     render read the renewed object's bytes (`_renewed_bytes`, `current.read_located_frame`,
     which drops the bytes once decoded), reading the frame once (`current.render_frame_read`).
-    The renewal and the coverage snapshot come before the ledger reservation, which holds from
+    The renewal and the coverage snapshot come before the ledger reservation, which applies from
     before the read to the end of the render's store write, so the holder waits only on the
     store I/O of the bytes it prices. Bytes that are gone render nothing and return `None`.
     Before an aged frame renews, `plan_stored_render` decides from the version's record the
@@ -421,9 +423,9 @@ def render_version_from_frame(
     render here.
 
     A derived version (`base_content_version` set: a groupby collapse or a party-totals cut)
-    stored its own frame when it was minted, and renders from it first when its record says
-    what that frame holds, so the render reads only what the version pinned. `options` carry
-    the derived version's own minting options, which name the rendering. With no bytes of
+    stored its frame when it was minted, and renders from it first when its record indicates
+    what that frame has, so the render reads only what the version pinned. `options` include
+    the derived version's minting options, which name the rendering. With no bytes of
     that frame left, or a frame that renders nothing, the derived version renders from its
     base version's frame, as its mint did, read under `subject_ids`, so a revoked base
     refuses `snapshot_revoked`. That render replays the party-totals cut the version's trace
@@ -465,7 +467,7 @@ def renew_and_resolve(
 ) -> ResolvedLink:
     """Renew the digest's object, then resolve the link as `resolve_link` does.
 
-    The clicked digest's own object renews when still present (`_renew`). Otherwise its
+    The clicked digest's object renews when still present (`_renew`). Otherwise its
     rendering renders again from the stored frame (`render_version_from_frame`) under the
     options of its complete form (`render.complete_rendering`), so an incomplete rendering
     renders as the complete one its request named and the head path links the result under
@@ -509,7 +511,7 @@ SELECTOR_QUERY_KEYS = frozenset({"format", "bundle", "layout"})
 serves."""
 
 # The rendering refusals a render from the stored frame can raise for a format, a bundle, a
-# layout and a derived version's own minting options. `OverCeilingError` is a stored frame1
+# layout and a derived version's minting options. `OverCeilingError` is a stored frame1
 # document past the decode bound or a fold past its row ceiling.
 SELECTOR_RENDERING_EXCEPTION_TYPES: tuple[type[Exception], ...] = (
     StoredTraceMissingResolvedStatVars,
@@ -595,7 +597,7 @@ def listed_file_location(
     """The servable location of the file the version `stored` links under the rendering
     `requested` names, or `None` when its snapshot lists none. The version's listable files are
     the ones its snapshot lists (`doors.snapshot.servable_listable_locations`), and a file
-    holding party cells is the one linked under a key current for `enrichment_digest`, the
+    containing party cells is the one linked under a key current for `enrichment_digest`, the
     serving code index's. A derived version whose files record no minting options refuses
     `ArtifactExpired` naming `id`, the id the request named."""
     keys = artifact_rendering_keys(
@@ -617,7 +619,7 @@ def select_file(
     *, id: str, content_version: str, requested: MintOptions, enrichment_digest: str, deps: Deps
 ) -> str | None:
     """The signed URL of the file the version links under the rendering `requested` names
-    (`listed_file_location`), or `None` when the version lists no servable file of that
+    (`listed_file_location`), or `None` when the version does not list any servable file of that
     rendering and it must render first (`render_and_select`).
 
     Raises `SpecNotFound`, `IdentityQuarantined`, `SnapshotNotFound`, `SnapshotRevoked` or
@@ -639,7 +641,7 @@ def _render_digest(
     rendering: Mapping[str, object],
     deps: DefinitionDeps,
 ) -> str | None:
-    """The digest of the artifact whose complete rendering is `rendering` in the manifest a
+    """The digest of the artefact whose complete rendering is `rendering` in the manifest a
     render of `options` from the version's stored frame gives (`render_version_from_frame`), or
     `None` when no frame bytes are left or the render gives another version."""
     manifest = render_version_from_frame(
@@ -666,13 +668,13 @@ def render_file_location(
     requested: MintOptions,
     deps: DefinitionDeps,
 ) -> tuple[ServableVersion, StoredArtifactLocation]:
-    """Serve the rendering `requested` names of the version `stored`, which lists no servable
+    """Serve the rendering `requested` names of the version `stored`, which does not list any servable
     file of it, and return the version as read again and the servable location of the file
     served.
 
     A file of that rendering past working retention whose bytes survive renews (`_renew`), as
     its download link's renewal does. Otherwise the version renders from its stored frame
-    (`render_version_from_frame`), and the file served is the manifest's artifact whose
+    (`render_version_from_frame`), and the file served is the manifest's artefact whose
     complete rendering (`render.complete_rendering`) is the requested one, named by digest, so
     a render linked as incomplete (`render.incomplete_rendering`) is served too. A version with
     no frame bytes left, or a render that gives another version, refuses `ArtifactExpired`
@@ -680,7 +682,7 @@ def render_file_location(
     content_version = stored.version.content_version
     options = _version_options(stored, requested, id=id)
     rendering = artifact_rendering(options, site=deps.settings.site)
-    # A file linked under an earlier code index's digest holds stale party cells, so only a
+    # A file linked under an earlier code index's digest contains stale party cells, so only a
     # file under a current key renews.
     keys = current_rendering_keys(rendering, deps.code_index.enrichment_digest)
     aged = next((loc for loc in stored.aged_out if loc.rendering_key in keys), None)
@@ -713,7 +715,7 @@ def render_file_location(
 def render_and_select(
     *, id: str, content_version: str, requested: MintOptions, deps: DefinitionDeps
 ) -> str:
-    """Serve the rendering `requested` names of the version, which lists no servable file of
+    """Serve the rendering `requested` names of the version, which does not list any servable file of
     it (`render_file_location`), and return the signed URL of the file served."""
     stored, subject_ids = read_version(id=id, content_version=content_version, deps=deps)
     rendered, location = render_file_location(
@@ -743,6 +745,7 @@ SELECTOR_QUERY_PARAMETERS: list[dict[str, object]] = [
         "required": False,
         "description": "the file format; csv when absent",
         "schema": _option_query_schema("format"),
+        "examples": openapi_example("Parquet", "parquet"),
     },
     {
         "name": "bundle",
@@ -750,6 +753,7 @@ SELECTOR_QUERY_PARAMETERS: list[dict[str, object]] = [
         "required": False,
         "description": "true for a zip bundle with its documentation; true when absent",
         "schema": _option_query_schema("bundle"),
+        "examples": openapi_example("The bare file", False),
     },
     {
         "name": "layout",
@@ -757,6 +761,7 @@ SELECTOR_QUERY_PARAMETERS: list[dict[str, object]] = [
         "required": False,
         "description": "frame for a bare parquet file in the frame layout; needs format=parquet and bundle=false",
         "schema": _option_query_schema("layout"),
+        "examples": openapi_example("The frame layout", "frame"),
     },
 ]
 
@@ -782,7 +787,9 @@ def build_files_door(*, deps: DepsCell) -> DoorContribution:
         response_class=RedirectResponse,
         responses={302: REDIRECT_RESPONSE},
     )
-    async def get_file(id: str, content_version: str, digest: str) -> RedirectResponse:
+    async def get_file(
+        id: SpecIdPath, content_version: ContentVersionPath, digest: DigestPath
+    ) -> RedirectResponse:
         current = deps.get()
         with door_call("files", logger=logger, delivers=True) as call:
             link = await current.read_executor.run(
@@ -826,7 +833,9 @@ def build_files_door(*, deps: DepsCell) -> DoorContribution:
         responses={302: REDIRECT_RESPONSE},
         openapi_extra={"parameters": SELECTOR_QUERY_PARAMETERS},
     )
-    async def get_version_file(id: str, content_version: str, request: Request) -> RedirectResponse:
+    async def get_version_file(
+        id: SpecIdPath, content_version: ContentVersionPath, request: Request
+    ) -> RedirectResponse:
         """Redirect to the version's file in the format, bundle and layout the query names,
         renewing an aged copy whose bytes survive, else rendering it from the version's stored
         frame."""

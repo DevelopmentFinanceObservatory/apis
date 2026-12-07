@@ -1,4 +1,4 @@
-"""Apply `presentation_store` migrations with its own settings and bookkeeping table."""
+"""Apply `presentation_store` migrations with its settings and bookkeeping table."""
 
 from __future__ import annotations
 

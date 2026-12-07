@@ -1,6 +1,6 @@
 """Entry point for standard identity resubmission.
 
-Reject pinned StatVar identities, then delegate to `_resolve_standard_promote`,
+Reject pinned `StatVar` identities, then delegate to `_resolve_standard_promote`,
 which elects the identity's members and rebuilds the shape from their arcs.
 """
 
@@ -101,9 +101,9 @@ def resolve_spec_resubmit(
     Elect the identity's members as the Datasets mint does, re-read their arcs and
     rebuild the shape. Graph labels replace posted labels. A bound `facets.provenance`
     scopes every read to its refs before DFO precedence (`pinned_provenance_scope`), and a
-    literal unit, a set of them or the national-currency form holds every read of the
+    literal unit, a set of them or the national-currency form has every read of the
     elected members to that unit (`resubmit_request.identity_unit_held_reads`), as the
-    Datasets mint reads them. A unit hold that empties every place the read resolved raises
+    Datasets mint reads them. A unit have that empties every place the read resolved raises
     `facet_not_available` (422) (`resubmit_request.emptied_unit_refusal`).
     `full_read_deadline` bounds a member walk's full read of a deep-root family and every
     phase after it (`_resolve_standard_promote`).
@@ -113,14 +113,14 @@ def resolve_spec_resubmit(
     it, and its role-scope discovery reads only those members
     (`role_scope.discover_role_scope`).
 
-    Pinned StatVar identities and composite identities (`identity_edit.check_not_composite`)
+    Pinned `StatVar` identities and composite identities (`identity_edit.check_not_composite`)
     raise `request_invalid` (400). Missing graph
     nodes produce `no_data`, except absent observationAbout role refs, which
-    raise `invalid_role_ref` (422). An identity binding more places than a Spec holds
+    raise `invalid_role_ref` (422). An identity binding more places than a Spec permits
     raises `request_invalid` (400) in validation. Origin refs require a role-bearing shape.
-    `coverage` and `options` carry request-scoped enrichment inputs. `options=None` uses
+    `coverage` and `options` include request-scoped enrichment inputs. `options=None` uses
     the un-enriched baseline. The result is `degraded` when the promote swallowed a read
-    (`degraded_reads`). Its members are elected under the identity's own window, and its
+    (`degraded_reads`). Its members are elected under the identity's window, and its
     preview reads rows in `options.preview_years` alone, where set
     (`fetch._build_observations`).
 

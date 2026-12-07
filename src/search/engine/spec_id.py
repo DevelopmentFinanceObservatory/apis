@@ -38,8 +38,7 @@ kind, and a ``TimeWindow`` maps to a range with its bounds. Empty ranges raise
 
 Every identity built here is canonical (`code_index.members.canonical_identity`): each
 slot an invariant of the dataset the identity names fixes binds the invariant's value, so an
-answer, an alternate candidate and a suggestion naming one dataset mint one spec_id whichever
-invariants their bindings hold. The module
+answer, an alternate candidate and a suggestion naming one dataset mint one spec_id regardless of which invariants their bindings include. The module
 reads the release's code index for that election and is otherwise pure apart from the
 identity package call.
 
@@ -200,7 +199,7 @@ def bound_facet_axes(
 
 
 def _requested_window_member(requested_window: RequestedWindow | None) -> dict:
-    """The identity core's `requested_window` tagged union. A range carries its opt-in
+    """The identity core's `requested_window` tagged union. A range includes its opt-in
     (`TimeWindow.include`) in normal form, and no `include` key when it has none."""
     if requested_window is None:
         return {"kind": "all"}
@@ -327,11 +326,10 @@ def build_spec_identity(
 
 
 def slots_in_identity_order(slots: list[Slot], identity_doc: BaseIdentity) -> list[Slot]:
-    """``slots`` with each set binding's values in the order ``identity_doc`` holds its
+    """``slots`` with each set binding's values in the order ``identity_doc`` has its
     refs. The identity core sorts a set's refs, and a resubmit rebuilds the set from
     them, so a Spec built from the request states its set in the order its resubmit
-    will. A value the identity does not hold, such as a literal, keeps its place after
-    those it does."""
+    will. Values outside the identity, such as literals, keep their order after its refs."""
     set_refs = {
         slot.property: slot.binding.refs
         for slot in identity_doc.slots

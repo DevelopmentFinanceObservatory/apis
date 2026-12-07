@@ -1,17 +1,17 @@
 """`LivePresentationStore` implements `RevisionStore` over the `presentation` database.
 The runtime role's `search_path` omits `presentation`, so every query qualifies the schema.
 
-A `cmp_` or `cps_` id grants read of that draft to anyone holding it. Each component and
+A `cmp_` or `cps_` id grants read of that draft to anyone with the id. Each component and
 composition row also stores the SHA-256 digest of its write token, written once at create;
 `write_token_digest()` returns it for the pipeline to compare, and the store checks no caller.
 An unknown id raises `DraftNotFound`. A component's write-token digest is unique, and its create
-may also store the SHA-256 of the create request; `prior_create()` finds a component by digest.
+may also store the SHA-256 of the create request. `prior_create()` finds a component by digest.
 
 `allocate_component_id()` mints an ID without I/O or locking, before `begin_write()` opens
-its transaction. `begin_write` holds one transaction across
+its transaction. `begin_write` has one transaction across
 composition locking, component checks, append, and commit. It locks compositions before
 components, making component and composition writes atomic. A create whose write-token
-digest another component stores becomes `WriteTokenInUse`; Postgres holds the insert until a
+digest another component stores becomes `WriteTokenInUse`. Postgres has the insert until a
 concurrent create with the same digest commits or rolls back. Other generated-ID collisions
 (SQLSTATE 23505) become `GeneratedIdCollision`. Revision-key collisions (SQLSTATE 23505)
 become `EditConflict`. A revised component whose stored composition row is missing also
@@ -20,7 +20,7 @@ records whether the driver failure meant a dead connection so the presentation p
 
 `count_drawing_cards` counts the cards drawing one frame, for `datasets-maintenance
 normalise-recipes`.
-`described_heads` lists the head revisions that carry a description, for
+`described_heads` lists the head revisions that include a description, for
 `datasets-maintenance remint-card-descriptions`, and `frame_heads` the head revisions that draw a
 frame, for `datasets-maintenance list-frame-references`, which reads them in `read_snapshot`.
 """
@@ -463,7 +463,7 @@ def count_drawing_cards(store: DatasetStore, *, spec_id: str, content_version: s
 
 @dataclass(frozen=True)
 class DescribedHead:
-    """A component's head revision that carries a description, and the frame it draws."""
+    """A component's head revision that includes a description, and the frame it draws."""
 
     component_id: str
     revision: int
@@ -473,7 +473,7 @@ class DescribedHead:
 
 
 def described_heads(store: DatasetStore, *, page_size: int = 500) -> Iterator[DescribedHead]:
-    """Each component's head revision that carries a description and draws a frame, in
+    """Each component's head revision that includes a description and draws a frame, in
     component id order, read `page_size` components to a transaction. A head without a
     description, such as a note or a card minted before descriptions, is left out."""
     for row in _head_rows(store, page_size=page_size):
@@ -533,7 +533,7 @@ def frame_heads(tx: Transaction, *, page_size: int = 500) -> Iterator[FrameHead]
 
 def _head_rows(store: DatasetStore, *, page_size: int) -> Iterator[Mapping[str, object]]:
     """Each component's head revision, in component id order, `page_size` components to a
-    transaction, with its `frame_ref`, `created_at` and whether it carries a description."""
+    transaction, with its `frame_ref`, `created_at` and whether it includes a description."""
     after = ""
     while True:
         with store.transaction() as tx:

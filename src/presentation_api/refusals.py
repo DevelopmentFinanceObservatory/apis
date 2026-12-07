@@ -33,16 +33,16 @@ __all__ = [
 ]
 
 # The modes of the codes `CODE_RETRY_MODE` does not name: the shares door's codes, the daily
-# allowance, and the platform's own refusals. Every code the surface can answer is named here
+# limit, and the platform's refusals. Every code the surface can answer is named here
 # or there, and none in both (`tests/presentation_api/test_refusal_registry.py`).
 _STATED_MODES: Mapping[str, RetryMode] = MappingProxyType(
     {
         "payload_too_large": "correct_and_retry",
         # A replace or delete sent without its write token succeeds with the header.
         "write_token_required": "correct_and_retry",
-        # A body carrying a top-level `schema_version` succeeds without it.
+        # A body with a top-level `schema_version` succeeds without it.
         "unsupported_schema_version": "correct_and_retry",
-        # The allowance resets at the time the response's `Retry-After` names.
+        # The limit resets at the time the response's `Retry-After` names.
         "allowance_exhausted": "retry_after_delay",
         "write_token_invalid": "do_not_retry",
         "share_not_replaceable": "do_not_retry",
@@ -64,7 +64,7 @@ def retry_mode(spec: ProblemSpec, *, stored_intent: bool) -> RetryMode:
     (`presentation_api.stored_intent.StoredIntentRefused`).
 
     A code states its headline mode (`CODE_RETRY_MODE`), or the mode `_STATED_MODES` gives a
-    code outside it. A headline mode that repeats the request unchanged holds only where
+    code outside it. A mode that repeats the request unchanged applies only when
     the occurrence is `retryable`, since `frame_unavailable` varies by cause. A replaying caller
     cannot change the stored intent it replays, so a refusal of that intent states
     `do_not_retry` where it would correct. Every refusal of a request itself, a render's body,
@@ -144,7 +144,7 @@ def binding_invalid_spec(exc: BindingInvalid) -> ProblemSpec:
 
 
 # The reasons that name a fault to look into: every one that is no frame state but `busy`, which
-# is ordinary load, and a stored artifact failing its digest. The frame store logs
+# is ordinary load, and a stored artefact failing its digest. The frame store logs
 # `missing_rendering` where bytes do not decode.
 _LOGGED_REASONS: frozenset[str] = (
     frozenset(

@@ -1,6 +1,6 @@
 """Merge grounded regions that share a shape.
 
-The merge itself makes no LLM read. The caller injects the two graph readers a merge can
+The merge itself does not make any LLM read. The caller injects the two graph readers a merge can
 need: `set_ref_for` names a merged value set, and `facet_options_for` judges the merged spec's
 facet options over its merged `FacetProbe`. A merged answer's preview reads its merged
 identity, a composite's components, the merged read plan where the merge rebuilds it, or else
@@ -126,7 +126,7 @@ def five_tuple_key(
     The five dimensions are population type, measured property, stat type,
     qualifier, and denominator. The sixth component distinguishes dangling
     arcs from resolved targets with the same dcid. Each may be ``None`` when
-    the StatVar does not assert it.
+    the `StatVar` does not assert it.
     """
     sh = spec.resolved.shape
     return (
@@ -143,7 +143,7 @@ def fold_key(region: RegionResult) -> tuple[object, ...]:
     """Return the key that decides which definite regions fold into one answer.
 
     Regions fold when they share a five-tuple (`five_tuple_key`). A region compared with
-    the others (`RegionResult.separate`) keys on its own position, so it never folds and
+    the others (`RegionResult.separate`) keys on its position, so it never folds and
     no other region folds into it. A region whose part excludes sources
     (`RegionResult.excluded_sources`) folds only with regions excluding the same ones, since a
     merged scope reads one set of exclusions (`PartFacts.excluded`), and a part that excludes
@@ -188,7 +188,7 @@ def _union_slot_options(
     Member-specific options can include resolved recipients, so taking only the
     first member would omit values in a merged BindingSet. A menu the unioned facts do not
     cover loses its members' counts, which overlapping populations cannot sum. The union is
-    capped at ``max_options``; ``truncated`` combines member flags and overflow. First-seen
+    capped at ``max_options``. ``truncated`` combines member flags and overflow. First-seen
     order and source are retained. Returns the menus and the facts they were counted from.
     """
     by_key: dict[tuple[str, str | None], SlotOptions] = {}
@@ -242,7 +242,7 @@ def _union_slot_options(
 
 
 def _union_option_axis_facts(group: list[RegionResult]) -> tuple[OptionServedFact, ...]:
-    """Union each property's counting fact across the group, option by option, so a series
+    """Union each property's counting fact across regions, option by option, so an observation group
     several members serve counts once, its year masks ORed (`bound_values.union_served`).
     A property some member has no fact for is left out: that member's menu was not
     counted, so the union cannot be."""
@@ -270,10 +270,10 @@ def _merge_facet_options(
 ) -> tuple[Spec, FacetProbe | None, Warning | None]:
     """Judge the merged spec's facet options over the members' merged probe.
 
-    The merged probe covers every member's StatVars and entities, the merged spec's preview
+    The merged probe covers every member's statistical variables and entities, the merged spec's preview
     window and the shared pins, so an offered value is one a pin on the merged spec serves.
-    A value every merged StatVar carries is offered by at least one member, so a group whose
-    members offer nothing offers nothing and needs no read. Returns the spec with its
+    A value every merged `StatVar` includes is offered by at least one member, so a group whose
+    members offer nothing. No read is needed. Returns the spec with its
     options, the merged probe, and the read's warning. A group that offers options without
     a probe on every member, or without `facet_options_for`, is a caller error.
     """
@@ -303,7 +303,7 @@ def _merge_facet_options(
 def _union_equivalent_readings(group: list[RegionResult]) -> list[Spec] | None:
     """Union member twins by ``spec_id`` in group order, or return ``None``.
 
-    The merged spec spans every member's StatVars, so it needs each member's twins.
+    The merged spec spans every member's statistical variables, so it needs each member's twins.
     """
     seen: set[str] = set()
     merged: list[Spec] = []
@@ -340,8 +340,8 @@ def _simplify_merged_union(refs: list[GraphRef]) -> list[GraphRef]:
 
     A fold reads its members as a union, as the bind of one part reads codes a union
     connective joins (`phase_rank_bind._combine_matches`): HIV/AIDS (13040) folded with
-    reproductive health (130) binds 130, since 130 already holds 13040. Codes that do not
-    nest keep their own values, so health (120) and HIV/AIDS (13040) stay a set.
+    reproductive health (130) binds 130, since 130 already includes 13040. Codes that do not
+    nest keep their values, so health (120) and HIV/AIDS (13040) stay a set.
     """
     index = get_index()
     nested = {
@@ -356,9 +356,9 @@ def _simplify_merged_union(refs: list[GraphRef]) -> list[GraphRef]:
 def _union_open_axis_facts(group: list[RegionResult]) -> tuple[OpenAxisFact, ...]:
     """Union each property's per-member values across the group.
 
-    A where-axis merge can serve one StatVar in several members, so the union is keyed
-    by member dcid and counts each served StatVar once. A member with no fact for a
-    property serves no StatVar asserting it, so its served StatVars count as undeclared
+    A where-axis merge can serve one `StatVar` in several members, so the union is keyed
+    by member dcid and counts each served `StatVar` once. A member with no fact for a
+    property serves no `StatVar` asserting it, so its served statistical variables count as undeclared
     there. Properties keep first-seen group order.
     """
     order: list[str] = []
@@ -384,7 +384,7 @@ def _union_open_axis_facts(group: list[RegionResult]) -> tuple[OpenAxisFact, ...
 
 
 def _served_member_dcids(region: RegionResult) -> list[str]:
-    """The StatVars ``region`` serves.
+    """The statistical variables ``region`` serves.
 
     Every open-axis fact keys all served members. A region with no fact reads its
     Spec's members.
@@ -419,7 +419,7 @@ def _union_role_axis_facts(
     full. Otherwise they are withheld as a single answer withholds them
     (`option_coverage._entity_options_count_only`): an empty list, truncated unless the
     merged population is known to be empty. Entity options without role facts are
-    bound-axis seed lists; union and cap them without creating a role fact.
+    bound-axis seed lists. Union and cap them without creating a role fact.
 
     Returns one role-fact input and matching option entry per named role, in
     first-seen group order.
@@ -559,8 +559,8 @@ def _merged_prices(
     facets: Sequence[ResolvedFacet], *, every_member: bool
 ) -> tuple[list[PricesKind] | None, list[PricesKind] | None]:
     """The price bases a merged unit facet states: `ResolvedFacet.prices`, the union of
-    `facets`' own, current before constant, and `ResolvedFacet.stated_prices`, those of them
-    no facet infers. Both None where a member carries no unit facet (`every_member` false)
+    prices in `facets`, current before constant, and `ResolvedFacet.stated_prices`, those that
+    no facet infers. Both None where a member has no unit facet (`every_member` false)
     or some facet states none."""
     if not every_member or any(f.prices is None for f in facets):
         return None, None
@@ -591,7 +591,7 @@ def _union_entities(group: list[RegionResult]) -> list[Entity]:
 
 def _union_sources(group: list[RegionResult]) -> list[ProvenanceRef]:
     """Union the members' cited sources by dcid in group order. Each member cites the
-    sources its own read plan serves, and the merged answer serves every member's."""
+    sources its read plan serves, and the merged answer serves every member's."""
     sources: dict[str, ProvenanceRef] = {}
     for r in group:
         for source in r.spec.resolved.trace.resolved_sources:
@@ -677,8 +677,8 @@ def collapse_same_shape(
     - No binding differs and at least one unbound slot appears in only some
       members. Union the slot rosters without adding a ``BindingSet``.
     - Exactly one slot differs, every member binds it to a value or, off the where axis,
-      a set (a value reads as a set of one), members binding different sets share no
-      ref, the union holds at least two distinct refs, and entity buckets meet the
+      a set (a value reads as a set of one), different sets are disjoint, the union has
+      at least two distinct refs, and entity buckets meet the
       dimensionality rule. The refs drop each one nested under another
       (`_simplify_merged_union`), and one ref left binds a value.
 
@@ -687,7 +687,7 @@ def collapse_same_shape(
     Spec answers the figure its identity names (`_build_merged_slots`).
 
     A ``where`` difference may widen one identity-entity bucket. Roster-only
-    and other slot merges require identical buckets; otherwise the merge would
+    and other slot merges require identical buckets. Otherwise the merge would
     claim combinations no member resolved. Differing resolved facets merge as
     ``per_series`` when members select different values. Failed gates, exact duplicates, or
     multiple differing slots keep the first region and return the rest as
@@ -704,7 +704,7 @@ def collapse_same_shape(
     merged identity through ``preview_reads`` (`_with_merged_preview`). The merged regions
     whose members embed their previews read theirs together in the calling thread
     (`_read_merged_previews`). Returns
-    effective regions and residual ``(variable_text, earliest_index)`` pairs;
+    effective regions and residual ``(variable_text, earliest_index)`` pairs.
     ``variable_text`` may be ``None`` for dataset-resubmit entries.
     """
     if not definite:
@@ -745,7 +745,7 @@ def _collapse_group(
     preview_reads: ComponentReads | None,
 ) -> tuple[list[RegionResult], list[tuple[str | None, int]]]:
     """Merge one group; keep the first member and residualise the rest on refusal, so each
-    member answers its own Spec. A group of composite answers, which merges into the
+    member answers its Spec. A group of composite answers, which merges into the
     composite over the merged identity (`_with_merged_preview`), refuses without
     `preview_reads`. The merged region states the scope `scope_for` builds over its
     identity, none without it.
@@ -782,7 +782,7 @@ def _check_merge_gates(group: list[RegionResult], base_spec: Spec) -> None:
 
     These fields become group-wide after merging, so a difference would be lost. The
     windows are compared without their opt-in (`TimeWindow.include`), which each member
-    settles from the runs its own read holds, and which the merge settles again for the
+    settles from runs in its read, and which the merge settles again for the
     union (`_merged_window`).
     """
     base_window = _without_opt_in(base_spec.resolved.trace.requested_window)
@@ -866,7 +866,7 @@ def _build_merged_slots(
 
     A ``None`` key unions unbound slots after the base roster. Otherwise every
     member must bind the differing slot to graph refs, a value as a set of one and a set
-    only off the where axis. Members binding different sets must share no ref, and the
+    only off the where axis. Different sets must be disjoint, and the
     sets must union to at least two distinct refs. Each ref nested under another drops
     (`_simplify_merged_union`), except that a member answering a posted identity
     (`RegionResult.posted_identity`) refuses a merge that would drop one of its codes. One
@@ -956,14 +956,14 @@ def _merge_stat_vars(
     is_where: bool,
     diff_key: tuple[str, str | None] | None,
 ) -> tuple[list[StatVar], int, bool]:
-    """Union the members' served StatVars by ref and derive the merged population count.
+    """Union the members' served statistical variables by ref and derive the merged population count.
 
     Where merges can overlap, the larger of the union size and
     ``max(member_count)`` is a lower bound. Roster-only merges share
     one identity, so the maximum is exact when any member's count is exact. Other
-    slot differences can also overlap when a StatVar omits that constraint. Their
+    slot differences can also overlap when a `StatVar` omits that constraint. Their
     union count is exact only when every member count is exact and the member serves
-    that many StatVars; otherwise use the larger of the union size and the largest
+    that many statistical variables. Otherwise use the larger of the union size and the largest
     member count as a lower bound.
     """
     all_stat_vars: list[StatVar] = []
@@ -1035,12 +1035,12 @@ def _merge_shape(group: list[RegionResult], base_spec: Spec, is_where: bool):
 
 
 def _merged_walked(group: list[RegionResult]) -> WalkedMembers | None:
-    """What the mint states of the members every merged Spec holds, when each states the
+    """The mint's statement about the members of every merged Spec when each states the
     same served count and family digest for the same walk (`walk_key`). A where-axis merge
     binds one identity's members at more places, so `build_spec` keeps the statement.
     It states none for a merge whose identity the parts' walk does not resolve
     (`stated_members`). A Spec stating a digest counts that family as its
-    `shape.member_count`, which the statement carries as its family count."""
+    `shape.member_count`, which the statement includes as its family count."""
     statements = {
         (
             r.spec.resolved.stat_vars.served_count,
@@ -1072,7 +1072,7 @@ def _merge_slot_flags(
 ) -> tuple[list[str], list[str]]:
     """Return the merged spec's (inapplicable_slots, unresolved_slots), sorted.
 
-    Inapplicable properties intersect across members; unresolved properties
+    Inapplicable properties intersect across members. Unresolved properties
     union, then exclude properties bound in the merged slots.
     """
     merged_inapplicable = set(group[0].spec.resolved.inapplicable_slots)
@@ -1114,7 +1114,7 @@ def _read_members(
     """The members whose plans a resolve of the merged identity reads: every member, save one
     binding the differing slot only to codes nested under another member's, which the merged
     identity drops (`_simplify_merged_union`). None where a member binds both a code the
-    identity keeps and one it drops, since its plan reads the dropped code's series too."""
+    identity keeps and one it drops, since its plan reads the observations for both."""
     if diff_key is None:
         return group
     (merged,) = (slot for slot in merged_slots if _slot_key_t(slot) == diff_key)
@@ -1147,9 +1147,9 @@ def _without_opt_in(window: RequestedWindow | None) -> RequestedWindow | None:
 
 def _merged_window(group: list[RegionResult]) -> RequestedWindow | None:
     """The window the merged answer of `group` requests: the years every member asks for,
-    which the merge gate holds them to (`_check_merge_gates`), opting in to each kind some
+    which the merge gate contains them to (`_check_merge_gates`), opting in to each kind some
     member's window opts in to. Each member settled its opt-in as the kinds of the runs its
-    read holds inside the window that the request may serve (`facets.settled_opt_in`), so
+    read includes inside the window that the request may serve (`facets.settled_opt_in`), so
     their union is the opt-in the union of the members' runs settles."""
     window = group[0].spec.resolved.trace.requested_window
     if not isinstance(window, TimeWindow):
@@ -1166,8 +1166,8 @@ def _merged_window(group: list[RegionResult]) -> RequestedWindow | None:
 def _with_merged_held_back(spec: Spec, group: list[RegionResult]) -> Spec:
     """`spec`, the merged answer of `group` with no merged read plan, stating the runs its
     members state (`Coverage.held_back`), merged per kind and source and each served as the
-    merged identity's window serves it (`held_back.merged_held_back`): the runs the union of
-    the members' reads holds, as a composite's runs merge its components'."""
+    merged identity's window serves it (`held_back.merged_held_back`). The result combines
+    runs across member reads the same way a composite combines its components' runs."""
     stated = [held for region in group for held in region.spec.resolved.coverage.held_back or ()]
     if not stated:
         return spec
@@ -1191,29 +1191,28 @@ def _merged_counts(
     coverage and headline a single answer states from its plan
     (`coverage.answer_coverage` in the members' `RegionResult.coverage_form`,
     `coverage.answer_headline`), so `build_spec` states the merged answer's download from it
-    too. A merge that differs in no slot reads one identity, whose plan every member holds,
-    so it reads the base's plan alone.
+    too. With identical slots, members have one identity. Use the base's plan alone.
 
     A member's plan narrowed to its twin cluster's currency (`facets.cluster_currency_filter`)
     is narrowed as the merged one is: that narrowing binds the identity's unit to the units it
-    keeps (`facets.cluster_currency_binding`), the merge gate holds every member to one
-    identity facet binding, and a resolve of the merged identity keeps a facet by that
+    keeps (`facets.cluster_currency_binding`), the merge gate requires the same identity
+    facet binding for every member, and a resolve of the merged identity keeps a facet by that
     binding, which keeps exactly the facets each member's narrowing kept.
 
     The plans are read under `window`, the merged answer's (`_merged_window`), whose opt-in
     each states (`read_plan.opted_in`).
 
-    The result is None, and the merged spec states the coverage, held-back runs, unserved
+    The result is None, and the merged spec states the coverage, excluded runs, unserved
     entities and members, data years and continuation the members state (`_merge_coverage`,
     `_with_merged_held_back`, `_merged_unserved`) and no download, where
 
     - `reads`, the request's clients, is absent;
     - the merge is a composite, which states its components' download and years
-      (`_merged_composite`);
-    - a member's plan was narrowed to the units a unit request elected over that member's own
+      (`_merged_composite`).
+    - a member's plan was narrowed to the units a unit request elected over that member's
       group (`RegionResult.units_elected`), which a resolve of the merged identity elects over
-      the merged group;
-    - a member holds no single plan, or the members state coverage in different forms;
+      the merged group.
+    - a member has no single plan, or the members state coverage in different forms;
     - `merged_read_plan` cannot rebuild the plan without a read."""
     if (
         reads is None
@@ -1229,8 +1228,8 @@ def _merged_counts(
         return None
     read = group if diff_key is not None else group[:1]
     coverage_index = reads.coverage.index
-    # Each member's plan was read under every held-back kind its request may serve and states
-    # the opt-in its own runs settle, so it states the merged window's alike.
+    # Each member's plan includes every excluded kind its request may opt into and states
+    # the opt-in its runs settle, so it states the merged window's alike.
     include = (window.include or ()) if isinstance(window, TimeWindow) else ()
     plan = merged_read_plan(
         [opted_in(region.served_plans[0], include) for region in read],
@@ -1256,11 +1255,11 @@ def _merged_counts(
 def _merged_preview_read(group: list[RegionResult], plan: ReadPlan) -> PreviewRead | None:
     """What a read of the merged answer's read plan `plan` (`_merged_counts`) previews, built
     from what each member of `group` previews (`RegionResult.preview_read`): the members'
-    StatVars and member facts unioned, and their entities unioned by role, each in group
-    order. The preview reads the members `plan` holds among those StatVars
+    statistical variables and member facts unioned, and their entities unioned by role, each in group
+    order. The preview reads the variables `plan` serves from that union
     (`fetch._build_observations`). The facet filter, the places a scope-defaulted bulk read
-    names, the request-form unit and the elected unit selections hold for the whole merged
-    identity, so the members must agree on each. The result is None where a member holds no
+    names, the request-form unit and the elected unit selections apply to the whole merged
+    identity, so the members must agree on each. The result is None where a member has no
     preview read, the members name different roles, or they disagree on any of those four."""
     reads = [region.preview_read for region in group]
     if any(read is None for read in reads):
@@ -1299,7 +1298,7 @@ def _merge_coverage(group: list[RegionResult], base_spec: Spec):
     """Downgrade exact coverage because its count covers only the base member, for a merge
     whose plan `_merged_counts` does not rebuild.
 
-    Preserve positive ``has_data`` from any member; this pure merge cannot
+    Preserve positive ``has_data`` from any member. This pure merge cannot
     recount observations over the union.
     """
     from search.models import CoverageBare, CoverageBreadth
@@ -1321,12 +1320,12 @@ def _merge_slot_filter_properties(
     """Union slot-filter properties by provenance across the group: the text-recognised,
     the grouped, the measure-elected and the defaulted.
 
-    Query-recognized properties outrank measure elections, which outrank
+    Query-recognised properties outrank measure elections, which outrank
     defaults. Subtraction keeps each property in one set, as ``build_spec``
     requires. A property every member that names it binds by a sector concept's declared
     grouping is grouped on the merge, and text-recognised too, as ``build_spec`` requires.
     A slot filter states one provenance, so a property one member grouped and another
-    named by its code ("health and education") is text-recognised alone, which holds for
+    named by its code ("health and education") is only text-recognised, which applies to
     every value it binds.
     """
     grouped_somewhere = frozenset(
@@ -1383,7 +1382,7 @@ def _merge_measure_partition(
 def _dedupe_merged_warnings(warnings: Sequence[Warning]) -> tuple[Warning, ...]:
     """Keep one warning per (code, severity, message, spec_id), in first-seen key order.
 
-    Members' ``elected_shape_no_data`` warnings share a key but name their own readings,
+    Members' ``elected_shape_no_data`` warnings share a key but name their readings,
     so the kept warning's ``no_data`` and ``elected`` become the first-seen unions.
     """
     merged: dict[tuple[str, str, str, str | None], Warning] = {}
@@ -1486,7 +1485,7 @@ def _finalize_merged_region(
         # The merged answer states every member's notes, so its `asked` records each word.
         noted_words=tuple(dict.fromkeys(word for r in group for word in r.noted_words)),
         noted_warnings=_dedupe_merged_warnings([w for r in group for w in r.noted_warnings]),
-        # A fact survives with its warning, so every member's facts carry over.
+        # A fact survives with its warning, so every member's facts retain.
         departure_facts={key: fact for r in group for key, fact in r.departure_facts.items()},
         measure_partition=measure_partition,
         measure_siblings=measure_siblings,
@@ -1521,20 +1520,20 @@ def _with_merged_preview(
     composite: CompositeMint | None = None,
 ) -> RegionResult:
     """`merged`, the region `group` merged into, with the relaunch that previews it when the
-    members preview. The merged identity's composite binding (`_binds_composite`, which the
-    merge gate holds every member to) chooses the relaunch. A group of composite answers
+    members preview. The shared composite binding (`_binds_composite`) chooses the relaunch.
+    A group of composite answers
     merges into the composite over the merged identity, minted as `composite`
     (`_merged_composite`), whose `CompositeRelaunch` reads the components it serves to the
     later of the deadline of `reads` and the latest any member's reads ran to
     (`RegionResult.reads_deadline`), and whose `role_scope_defaulted` warnings count the
     composite's parties (`CompositeMint.role_scope_warnings`). Its trailing slot and place
-    options read the one table the merge resolved, so it carries none. With `preview_read`,
+    options read the one table the merge resolved, so it includes none. With `preview_read`,
     what a read of the merged read plan the merge rebuilt previews
     (`_merged_preview_read`), any other merge reads that, as one answer reads its preview,
     and states it as its `preview_read` (`composite_answer.PlanPreview`), so its preview and
     its download come from one plan. Without it, it previews by one resubmit of its identity
     (`composite_answer.IdentityPreview`). Each reads through `reads`, the request's clients.
-    The members' own preview warnings leave the merged answer, which states its own read's.
+    Replace member preview warnings with the merged preview's warnings.
     Where the members do not preview, the merged region reads no preview.
 
     Where the members stream their previews, `enrichment._reconcile_after_collapse` launches
@@ -1616,13 +1615,13 @@ def _read_merged_previews(pending: Sequence[RegionResult]) -> list[RegionResult]
     preview its relaunch reads (`_with_merged_preview`), as one answer's buffered preview is
     (`dispatch._attach_observations`), with its relaunch dropped.
 
-    The reads run together on an event loop of their own in the calling thread, a worker
-    thread off the request's loop (`combine_regions`), which takes no permit of the request
-    semaphore, since that belongs to the request's loop. The loop's tasks copy the thread's
+    The reads run together on an event loop in the calling thread, a worker
+    thread off the request's loop (`combine_regions`), without taking a permit from the request
+    semaphore, which belongs to the request's loop. The loop's tasks copy the thread's
     context, so the request deadline, the catalogue and the bound below reach every read.
-    A merged preview is its answer's own preview, a full observation read, so like a single
-    answer's buffered preview it reads to the deadline and takes no fail-open budget: the
-    latest of the reads' own deadlines (`ComponentReads.deadline`) less `_COMBINE_TAIL_S`,
+    A merged preview is its answer's preview, a full observation read, so like a single
+    answer's buffered preview it reads to the deadline without using the fail-open budget: the
+    latest read deadline (`ComponentReads.deadline`) less `_COMBINE_TAIL_S`,
     so the reads end before the door's bound on the combine. A read still running at that
     bound is cut: it previews its omission (`cut_merged_preview`) and notes a degraded
     read, as does a read that swallowed one, so no cache stores its region. Abandoned
@@ -1642,7 +1641,7 @@ def _read_merged_previews(pending: Sequence[RegionResult]) -> list[RegionResult]
         assert isinstance(relaunch, CompositeRelaunch | IdentityPreview | PlanPreview)
         relaunches.append(relaunch)
     # A composite's reads run to its latest member's (`_with_merged_preview`), which may pass
-    # the request clients' own.
+    # the deadline in the request's client configuration.
     deadlines = [r.reads.deadline for r in relaunches if r.reads.deadline is not None]
     bound = bounded_deadline(max(deadlines) - _COMBINE_TAIL_S if deadlines else None)
     with request_deadline(bound) if bound is not None else nullcontext():
@@ -1688,7 +1687,7 @@ def _run_together(
     """Each of `relaunches` read (`read`), with whether it swallowed a read, all together on
     a new event loop run in the calling thread until `deadline` (to the end with none), and
     None for a read still running then, which is cancelled. The loop is closed without
-    waiting for the worker threads its reads started, so a stalled thread holds nothing past
+    waiting for the worker threads its reads started, so a stalled thread has nothing past
     `deadline`."""
 
     async def one(relaunch: CompositeRelaunch | IdentityPreview | PlanPreview) -> _MergedRead:
@@ -1716,9 +1715,8 @@ def _run_together(
 def _merged_unserved(group: list[RegionResult], merged_spec: Spec) -> tuple[tuple[str, str], ...]:
     """The merged Spec's `unserved_entities`: the `(role, dcid)` pairs some member's read
     plan serves no point at (`ResolvedSpec.unserved_entities`) and no member serves, in the
-    merged Spec's entity order. A member serves each of its role entities outside its own
-    unserved ones, so a place one part's series holds data for on a role is served there
-    by the merged answer."""
+    merged Spec's entity order. A member serves its listed role entities except those it
+    lists as unserved. A place served by any member on a role is served by the merge."""
     unserved = {pair for region in group for pair in region.spec.resolved.unserved_entities}
     served = {
         (entity.role, entity.ref)
@@ -1734,8 +1732,8 @@ def _merged_unserved(group: list[RegionResult], merged_spec: Spec) -> tuple[tupl
 
 
 def _merged_unserved_members(group: list[RegionResult]) -> tuple[GraphRef, ...]:
-    """The merged Spec's `unserved_members`: each member's own (`ResolvedSpec.unserved_members`)
-    that no member's answer serves, in group order, once each."""
+    """The merged Spec's `unserved_members`: refs from `ResolvedSpec.unserved_members`
+    that no answer in the group serves, in group order, once each."""
     served = {
         member.ref.ref
         for region in group
@@ -1752,7 +1750,7 @@ def _merged_unserved_members(group: list[RegionResult]) -> tuple[GraphRef, ...]:
 
 def _merged_data_years(group: list[RegionResult]) -> tuple[int, int] | None:
     """The merged Spec's `data_years`: the earliest first and latest last year over the
-    members' own (`ResolvedSpec.data_years`), `None` when no member states them."""
+    members' spans (`ResolvedSpec.data_years`), or `None` if none states a span."""
     spans = [years for region in group if (years := region.spec.resolved.data_years)]
     if not spans:
         return None
@@ -1764,7 +1762,7 @@ def _merged_composite(
 ) -> CompositeMint:
     """The composite a merge of composite answers mints its Spec as
     (`spec_build.build_spec(composite=)`): `identity`, the merged table identity, binding
-    `member`'s facets, the composite provenance among them, which the merge gate holds every
+    `member`'s facets, the composite provenance among them, which the merge gate has every
     member to, with the components it serves read through `reads`, the request's clients
     (`composite_answer.composite_served`). The merge rebuilds its Spec from its members'
     slots, which bind no composite, so the identity it mints is the table identity over
@@ -1804,7 +1802,7 @@ def _merge_group(
     diff_key = _resolve_diff_key(group, base_slots)
 
     # Identity slots omit where, so entity differences need a separate gate.
-    # Only a where merge may widen one entity bucket; other merges require none.
+    # Only a where merge may widen one entity bucket. Other merges require none.
     diff_buckets = _identity_entity_bucket_diff(group)
     is_where = diff_key is not None and diff_key[0] == "where"
     merge_allowed = len(diff_buckets) <= 1 if is_where else len(diff_buckets) == 0
@@ -1842,10 +1840,10 @@ def _merge_group(
     served_plans = tuple(plan for r in group for plan in r.served_plans)
 
     entities = _union_entities(group)
-    # Identity slots omit where; its entity buckets define the merged identity.
+    # Identity slots omit where. Its entity buckets define the merged identity.
     # Use each member's hashed buckets, not its displayed entity projection.
     identity_entities = _union_identity_entities(group)
-    # The merge gate holds every member to the base's open roles.
+    # The merge gate requires all members to use the base's open roles.
     open_roles = base_spec.definition.identity.open_roles or ()
     # Shared identity facets pass through. build_spec derives provenance from merged slots.
     facet_bindings = base_spec.definition.identity.facets
@@ -1876,7 +1874,7 @@ def _merge_group(
     )
     headline = counted.headline if counted is not None else None
     if composite is not None and headline is None:
-        # The composite's headline names the request's window, which the gate holds every
+        # The composite's headline names the request's window, which the gate has every
         # member to.
         headline = base_spec.resolved.headline
 

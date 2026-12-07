@@ -1,8 +1,8 @@
 """Wire model for one node's view of the graph: the node and its schema neighbours.
 
-`SchemaNodeView` holds `generation`, the graph generation token the view was read from, null
+`SchemaNodeView` has `generation`, the graph generation token the view was read from, null
 where it is unknown; `centre`, the node as a full `SchemaNode`; `nodes`, its neighbours, each a
-`SchemaNode` carrying its `label`, its `types` and the arcs that tie it to the centre, to the
+`SchemaNode` with its `label`, its `types` and the arcs that tie it to the centre, to the
 centre's `subClassOf` chain or to the classes below the centre, sorted by `ref`, with the
 provenances and origin of the arcs read from it; and `capped`, each listing the view cut, as a
 `CappedListing` naming the node listed and the property, sorted. `{generation, nodes}` has the shape of a

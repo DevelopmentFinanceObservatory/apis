@@ -2,14 +2,14 @@
 
 The models follow dfo-spec-kit's `steps.schema.json` (`dfo_descriptions`) for
 every member this toolkit writes: an id, the operation, its inputs by role, the
-operation's one fixed policy, the caller's own choices, what it kept, the data
+operation's one fixed policy, the caller's choices, what it kept, the data
 gaps it left out by reason, per-period or per-entity coverage, the unit
 it produces, the new variable it writes its rows under, and the entities each
-of its inputs holds. A member the schema makes optional is absent until set,
-and a model dumps only the members it holds. A unit is `None` only where the data
+of its inputs contains. A member the schema makes optional is absent until set,
+and a model dumps only the set members. A unit is `None` only where the data
 declares none and the values are no ratio.
 
-Each verb tool builds its own step where its engine result meets its `Trace`,
+Each verb tool builds its step where its engine result meets its `Trace`,
 naming each input by the frame pair it read (`VersionRef`).
 dfo-ai's `assemble_steps` turns the steps along a frame's ancestry into one
 list whose inputs name earlier steps. The reason names in `left_out` follow the
@@ -32,6 +32,7 @@ from dfo_frame_grammar.grammar import (
     UnitRequest,
 )
 from pydantic import (
+    MISSING,
     AfterValidator,
     BaseModel,
     ConfigDict,
@@ -40,7 +41,6 @@ from pydantic import (
     StringConstraints,
     model_validator,
 )
-from pydantic.experimental.missing_sentinel import MISSING
 
 from dfo_analysis_engine.engine.common import ExclusionReason, Exclusions
 from dfo_analysis_engine.frame_ref import FrameRef
@@ -55,7 +55,7 @@ class _Record(Protocol):
 
 
 class Trace(Protocol):
-    """What `build_step` reads of a result's trace. The tool layer's own trace model
+    """What `build_step` reads of a result's trace. The tool layer's trace model
     satisfies it."""
 
     @property
@@ -229,7 +229,7 @@ def _representable(names: Sequence[str], *, max_length: int) -> bool:
 def _sides_representable(sides: Mapping[str, Mapping[str, str]]) -> bool:
     """Whether every side of `sides` fits its step: at most `SIDE_MAX_COLUMNS`
     columns, each named in 1 to `ENTITY_COLUMN_MAX_LENGTH` characters and
-    holding a value of 1 to `TEXT_MAX_LENGTH`."""
+    with a value of 1 to `TEXT_MAX_LENGTH`."""
     return all(
         len(held) <= SIDE_MAX_COLUMNS
         and all(
@@ -375,8 +375,8 @@ def build_step(
     entity_coverage: Iterable[tuple[str, int, int]] | None = None,
     sides: Mapping[str, Mapping[str, str]] | None = None,
 ) -> Step:
-    """The step a verb's own operation `op` records on `trace`, the result's
-    own trace.
+    """The step a verb's operation `op` records on `trace`, the result's
+    trace.
 
     The step's id is the result's `op_spec_hash`, until
     dfo-ai's `assemble_steps` renumbers it. Its policy is the trace's
@@ -392,16 +392,16 @@ def build_step(
             `input` is the step's single `input`.
         kept: What the step kept, by count name; a `None` count is left out.
         left_out: The data gaps the step left out.
-        unit: The unit the step produces, or `MISSING` when its rows hold
+        unit: The unit the step produces, or `MISSING` when its rows have
             several units or none, so no one unit names it.
         params: The caller's choices under the names the kit's step vectors
             give them, for a verb whose op-spec names them otherwise.
         period_entities: Each result period with how many entities its total
             covers, for an operation that records coverage.
         entity_coverage: Each ranked entity's ref (`entity_ref`) with how
-            many of the window's periods it holds and the window's period
+            many of the window's periods are present and the window's period
             count, for rank.
-        sides: The entities each input role holds (`EntitiesHeld`), for
+        sides: The entities in each input role (`EntitiesHeld`), for
             compare.
 
     A `sides` with any side over its bounds (`_sides_representable`) is
@@ -457,7 +457,7 @@ def build_step(
 
 
 def left_out_keys(dropped: Iterable[tuple[ExclusionReason, Sized]]) -> list[LeftOut]:
-    """The numerator keys a two-sided result holds no row for, counted as
+    """The numerator keys a two-sided result has no row for, counted as
     entities: one count for each `(reason, keys)` of `dropped` that has
     keys, in the order given."""
     return [
@@ -465,8 +465,8 @@ def left_out_keys(dropped: Iterable[tuple[ExclusionReason, Sized]]) -> list[Left
     ]
 
 
-# The reasons that count rows a verb's inputs held and the step left out as
-# data gaps, read from the engine's exclusion records. The caller's own
+# The reasons that count input rows omitted by the step as
+# data gaps, read from the engine's exclusion records. The caller's
 # selections (`entity_not_selected`, `unit_not_selected`) are parameters.
 _ROW_REASONS: tuple[ExclusionReason, ...] = ("unit_unbound", "period_unmatched")
 # The reasons that leave out flow parties, counted as the distinct parties of each role.

@@ -23,8 +23,8 @@ class FacetCandidate:
     """Coverage counts and optional metadata for one facet.
 
     Coverage guarantees `facet_id`, `n_obs`, `first_year`, and `last_year`; `years` lists the
-    years with data, from the rows' year masks, and is empty when the coverage carries no
-    per-year counts. `first_series_end` is the year its first series to end ends
+    years with data, from the rows' year masks, and is empty when the coverage includes no
+    per-year counts. `first_series_end` is the year its first observation group to end ends
     (`FacetCoverage.first_series_end`). Metadata may be absent when the caller's map lacks
     that facet.
     """

@@ -3,7 +3,7 @@
 `LiveVersionRecordWriter` and `LiveArtifactReferenceWriter` wrap driver
 errors as `DatasetsStoreUnavailable`. SQLSTATE class determines whether a
 failure is permanent. Transient writes retry safely because version inserts
-and artifact-reference upserts are idempotent. Permanent errors map to
+and artefact-reference upserts are idempotent. Permanent errors map to
 non-retryable 500 responses. Other failures map to retryable 503 responses.
 
 A spec registry read or write that fails in its store raises
@@ -17,7 +17,7 @@ through `stored_frame_rows`, or one column's distinct cells through `stored_fram
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Generator, Iterator
 from contextlib import contextmanager
 
 import pyarrow as pa
@@ -52,7 +52,7 @@ class DatasetsStoreUnavailable(Exception):
 
 
 class StoredFrameUnreadable(Exception):
-    """A stored frame artifact does not read as a frame (`read_stored_frame`), a stored-artifact
+    """A stored frame artefact does not read as a frame (`read_stored_frame`), a stored-artefact
     fault. It is classified by no door, so it answers `internal_error` as a stored canonical
     frame that does not decode does, and its message names only the digest."""
 
@@ -62,7 +62,7 @@ class StoredFrameUnreadable(Exception):
 
 
 @contextmanager
-def _decoding(digest: str) -> Iterator[None]:
+def _decoding(digest: str) -> Generator[None]:
     """Refuse a failure of the block to decode the stored frame at `digest` as
     `StoredFrameUnreadable`. `MemoryError`, which `pa.ArrowMemoryError` subclasses, says nothing
     about the bytes and propagates."""
@@ -77,7 +77,7 @@ def _decoding(digest: str) -> Iterator[None]:
 def read_stored_frame(data: bytes, *, media_type: str, digest: str) -> Frame:
     """A version's stored frame `data`, at `digest`, as a `Frame`: its frame1 document when
     `media_type` names one, read by `read_frame1`, else its canonical frame. The one way a
-    Datasets reader reads a stored frame, so every door refuses the same artifact alike.
+    Datasets reader reads a stored frame, so every door refuses the same artefact alike.
 
     Raises:
         StoredFrameUnreadable: The bytes do not decode as a stored frame (`_decoding`).

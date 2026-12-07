@@ -21,7 +21,7 @@ import pyarrow.parquet as pq
 import pytest
 from dfo_frame_grammar import Frame, build_frame_from_arrow
 from dfo_frame_grammar.grammar import REPORTING_ORGANISATION_COLUMN
-from pydantic.experimental.missing_sentinel import MISSING
+from pydantic import MISSING
 
 from artifact_store import LiveArtifactInventory
 from code_index import CodeIndex

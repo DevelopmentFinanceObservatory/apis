@@ -2,7 +2,7 @@
 
 The shared resolver handles matching, the listed-name gate, the `kinds` filter, codes, group
 membership and graph confirmation. A group comes from the membership registry, which confirms
-the group and its members without a graph read; its count and inline members are the
+the group and its members without a graph read. Its count and inline members are the
 resolver's answer under the `countries` projection. A continent or subregion, and a group
 resolved as a single node beside other candidates, takes its count, link and inline members
 from the membership policy the surface publishes (`NODE_MEMBERSHIP_SLOT`), never from graph
@@ -19,8 +19,9 @@ from __future__ import annotations
 
 import asyncio
 import time
+from typing import Annotated
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Body, Request
 from fastapi.responses import JSONResponse
 
 from dfo_platform import ProblemSpec
@@ -46,6 +47,7 @@ from graph_api.config import GRAPH_RESOLVE_TIMEOUT_SECONDS
 from graph_api.deps import GraphDeps, GraphDepsDep
 from graph_api.doors.node import published_membership
 from graph_api.node_models import LinkRelation, members_link
+from graph_api.openapi_examples import RESOLVE_BODY
 from graph_api.refs import NodeRef
 from graph_api.resolve_models import (
     MAX_INLINE_MEMBERS,
@@ -57,7 +59,7 @@ from graph_api.resolve_models import (
 )
 from materialise.graph import GraphDeadlineExceededError, GraphReadError
 
-# The relation a held group's or region's link names, by the kind the policy gives it.
+# The relation in the link for a known group or region, by the kind the policy gives it.
 _RELATION_BY_KIND: dict[str, LinkRelation] = {
     "group": "members",
     "continent": "countries",
@@ -84,7 +86,7 @@ def _near_matches(resolution: NotFound) -> list[EntityRef]:
 
 
 def _held_relation(entity: Entity, policy: MembershipPolicy | None) -> LinkRelation | None:
-    """The relation of the group or region `entity` names when the policy holds it, else
+    """The relation of the group or region `entity` names when the policy has it, else
     `None`."""
     if policy is None or entity.dcid not in policy:
         return None
@@ -233,7 +235,11 @@ def classify_resolve_exception(exc: BaseException) -> ProblemSpec | None:
     return None
 
 
-async def resolve(body: ResolveRequest, deps: GraphDepsDep, request: Request) -> JSONResponse:
+async def resolve(
+    body: Annotated[ResolveRequest, Body(openapi_examples=RESOLVE_BODY)],
+    deps: GraphDepsDep,
+    request: Request,
+) -> JSONResponse:
     response = await asyncio.wait_for(
         run_resolve(deps, body, policy=published_membership(request)),
         timeout=GRAPH_RESOLVE_TIMEOUT_SECONDS,

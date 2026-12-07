@@ -1,13 +1,25 @@
-"""Validates minted components and envelopes against catalogue JSON Schemas."""
+"""Validates minted components and envelopes against catalogue JSON Schemas.
+
+A refusal points into the envelope a write or render mints, from the envelope's root. A
+pointer with a segment below `/component`, `/description` or `/provenance`
+(`/component/title/text`) names a member of minted output, since intent validation refuses an
+unknown intent key at the key itself. A bare `/component`, `/description` or `/provenance`, an
+envelope scalar such as `/revision`, or `/` (the envelope's root, for a missing or extra
+envelope field) can come from either the intent or the minted envelope.
+"""
 
 from __future__ import annotations
 
 from collections.abc import Mapping
+from typing import Final
 
 import jsonschema
 
 from assembler.catalogue import CatalogueRelease
 from assembler.errors import SchemaInvalid, pointer_from_path
+
+COMPONENT_PATH: Final[tuple[str, ...]] = ("component",)
+"""The path of a minted component in the envelope, which roots every pointer into it."""
 
 
 def component_registry(release: CatalogueRelease):
@@ -33,11 +45,15 @@ def _validate(
     *,
     schema: Mapping[str, object],
     instance: Mapping[str, object],
+    at: tuple[str, ...],
     legal_fields: tuple[str, ...],
     registry: object | None = None,
 ) -> None:
-    """Validates minted output. Failures carry schema field names because the payload
-    has no submitted-intent field for a precise pointer."""
+    """Validates minted output. `at` is the path of `instance` in the envelope: `("component",)`
+    for a minted component, `()` for the envelope itself. A failure's pointer is the failing
+    member's path from the envelope's root, `/` for a failure at that root. Failures include the
+    schema's field names as `legal_fields` because the payload has no submitted-intent field
+    for a precise pointer."""
     validator = (
         jsonschema.Draft202012Validator(schema, registry=registry)
         if registry is not None
@@ -48,7 +64,7 @@ def _validate(
         return
     error = errors[0]
     raise SchemaInvalid(
-        pointer=pointer_from_path(error.absolute_path),
+        pointer=pointer_from_path((*at, *error.absolute_path)),
         detail=f"resolved payload failed structural validation: {error.message}",
         legal_fields=legal_fields,
     )

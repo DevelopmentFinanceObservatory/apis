@@ -1,12 +1,12 @@
 """Build one node's view of the graph from live reads: the node and its schema neighbours.
 
-`build_node_view` serves any node the graph holds, base, UN or DFO, and raises
+`build_node_view` serves any node the graph has, base, UN or DFO, and raises
 `NodeNotHeldError` for a dcid the graph answers with no arc. Every arc in the view is one the
 graph answered.
 
 Every read runs on the executor `build_node_view` is given, under a copy of the caller's
 context, so a reader that needs the bound origin catalogue, as the UN deployment's client does
-for its cache generation, finds it on the worker. Each read carries the view's deadline and
+for its cache generation, finds it on the worker. Each read includes the view's deadline and
 caps each decoded response at `NODE_VIEW_MAX_BYTES`. The pages of the centre's `->*` share one
 cap, `CENTRE_MAX_BYTES`. An in-arc walk with a page past its cap marks its listing capped and the
 view builds without it. Any other read past its cap fails the view. A read the graph answers
@@ -21,8 +21,8 @@ centre's in-arcs under `subClassOf`, `subPropertyOf`, `specializationOf`, `range
 `->subClassOf+` closure (`node_closure`). The centre is a full `SchemaNode` built as the schema
 document builds its nodes, with `declared_by` from `schema_document.declared_by`. Each node
 target of the centre's arcs is a neighbour: those of `typeOf` and the five schema arcs, and
-those `other_properties` keeps, such as a UN series' `unConcept`. Each in-arc subject is a
-neighbour carrying the one arc that ties it to the centre. A property of the centre whose
+those `other_properties` keeps, such as `unConcept` on a UN observation group. Each in-arc subject is a
+neighbour with the one arc that ties it to the centre. A property of the centre whose
 targets are all literals and total more than `LARGE_LITERAL_BYTES` (`_literal_bytes`), such as a
 country's `geoJsonCoordinates`, is left out of the centre and named in `capped`.
 
@@ -32,28 +32,28 @@ it in the view, so a walk down `sub_class_of` from the centre reaches each. Each
 stops at the room left under `DESCENDANT_CAP` summed over the level's classes. The walk stops
 at `DESCENDANT_CAP` classes or `DESCENDANT_LEVELS` levels, and then reads at most one subject
 below its last level to tell whether any class lies below it. The UN deployment answers
-`<-subClassOf+` without its own classes, which this walk reads.
+`<-subClassOf+` without its classes, which this walk reads.
 
-A Class whose closure holds `Enumeration` is a value list. Its round two lists its `<-typeOf`
+A Class whose closure has `Enumeration` is a value list. Its round two lists its `<-typeOf`
 members, capped at `MEMBER_CAP`, and each member joins as a neighbour. When `Enumeration` is
 not a direct parent it also reads the direct `subClassOf` edges of the closure, each empty
 answer read again alone, so the chain from the centre to `Enumeration` in the view is the
-graph's. The centre's `instances` holds the members and is complete only when the listing read
+graph's. The centre's `instances` has the members and is complete only when the listing read
 every one and the centre has no narrower class, since a narrower class's members are left
 unlisted. Each class below the centre and each chain parent that reaches `Enumeration` gets
 `instances: {refs: [], complete: false}`. Only a value list's centre has its `<-typeOf` read,
-so a class such as `Place` lists no members.
+so a class such as `Place` does not list any members.
 
 A Property reads in round two the `->subClassOf+` closure of each of its first
 `RANGE_CLASS_CAP` range classes other than `Thing`, sorted, one read each, and a range class
-whose closure holds `Enumeration` gets `instances: {refs: [], complete: false}`, so a range
+whose closure has `Enumeration` gets `instances: {refs: [], complete: false}`, so a range
 class the schema document lacks still reads as a value list. A Property with more range
 classes names `(centre, RANGE_CLASS_LISTS)` in `capped`.
 
 A value, a node typed neither Class nor Property, reads in round two the `<-rangeIncludes`
 subjects of its first `VALUE_TYPE_CAP` type classes other than `Thing`, sorted, in one read,
 and the `->subClassOf+` closure of each, one read each. Each `rangeIncludes` subject joins as a
-neighbour. A type class whose closure holds `Enumeration` is the value's list: round three
+neighbour. A type class whose closure has `Enumeration` is the value's list: round three
 reads the direct `subClassOf` edges of every such class and its closure in one batch, and the
 class gets `instances: {refs: [centre], complete: false}`. A value with more type classes
 names `(centre, VALUE_TYPE_LISTS)` in `capped`.
@@ -62,7 +62,7 @@ A neighbour's `provenances` are those of the arcs the view read from it: a membe
 an in-arc subject's arc to the centre or to a type class, a class's `subClassOf` edge below
 the centre, and a chain class's `subClassOf` edges. Its `declared_by` follows from them by
 `schema_document.declared_by`, and is null for a neighbour the view read no arc from, such as
-an out-arc target of the centre, since the arc the centre holds to it names the centre's
+an out-arc target of the centre, since the centre's outgoing arc names its
 declarer. `capped` names each listing the view cut by the node listed and the property: an
 in-arc listing at its cap or past the byte cap (the centre's schema arcs and members, and a
 value's type classes under `rangeIncludes`), a literal property of the centre past
@@ -247,7 +247,7 @@ class NodeViewReader(Protocol):
 
 
 class NodeNotHeldError(LookupError):
-    """The graph answers the dcid with no arc, so it holds no such node."""
+    """The graph answers the dcid with no arc, so it has no such node."""
 
     def __init__(self, dcid: str) -> None:
         super().__init__(f"the graph holds no node {dcid!r}")
@@ -349,7 +349,7 @@ class _Reads:
 
     def edges(self, dcids: Sequence[str]) -> Future[_Targets]:
         """The direct `subClassOf` targets of each of `dcids`, each empty answer read again
-        alone, so a batch's spurious empty answer leaves no class of the chain without its
+        alone, so a batch's spurious empty answer does not leave any class of the chain without its
         edges."""
         if not dcids:
             return _done({})
@@ -425,7 +425,7 @@ class _Neighbours:
         neighbour.provenances.update(provenances)
 
     def add_target(self, target: ArcTarget) -> None:
-        """Add a node target with the name and types the answer carries, and none of its
+        """Add a node target with the name and types the answer includes, and none of its
         provenances, which name the declarer of the arc to it. A literal and an unresolved
         target are left out."""
         if target.literal or target.value == UNRESOLVED_NODE:
@@ -596,7 +596,7 @@ def _read_descendants(
     """The classes below Class `dcid`, from its narrower `children` down, one `<-subClassOf`
     read per level, each joining as a neighbour with its `subClassOf` edges to the classes
     above it in the view. Returns them. A level's read stops at the room left under
-    `DESCENDANT_CAP` summed over the level's classes. Once the walk holds `DESCENDANT_CAP`
+    `DESCENDANT_CAP` summed over the level's classes. Once the walk has `DESCENDANT_CAP`
     classes or `DESCENDANT_LEVELS` levels, one more read of at most one subject over the last
     level tells whether any class lies below it. A walk that stops with a class below it unread,
     or after a capped listing, names `(dcid, "subClassOf+")` in `capped`."""

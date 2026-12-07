@@ -3,19 +3,19 @@ question asks, D(x) under the status rule (`region.status_rule`).
 
 A part that names places reads D at them: a subject-only reading from the observations at
 the named countries, the nodes of the sets the part names and their members, within the
-requested years where the probe states them; a role-bearing reading from the coverage
+requested years where the probe states them. A role-bearing reading from the coverage
 snapshot, on the roles the places bind (`series_at_places`). A part that names no place
 reads D in the default scope each subject-only reading declares, from the default-scope
 presence read (`place.read_default_presence`): data anywhere in that scope. A role-bearing
-reading with no place leaves D unknown, and its own read decides.
+reading with no place leaves D unknown, and its read decides.
 
-Derive reads the named countries for every recalled StatVar (`ShapeDraft.place_available`),
-so a part naming only countries makes no further read for D. A part naming a set makes one
+Derive reads the named countries for every recalled `StatVar` (`ShapeDraft.place_available`),
+so a part naming only countries does not make any further read for D. A part naming a set makes one
 more at every place the part names (`read_menu_availability`), over the menu's subject-only
-StatVars. That read covers every member of every set: a sample can show data present but
+statistical variables. That read covers every member of every set: a sample can show data present but
 never absent. The request deadline and a response byte cap bound it.
 Each read stamps the places it covered on the shape (`ShapeDraft.availability_places`), and
-a read that found no data settles D as absent only when it covered every place the part
+a read that did not find any data settles D as absent only when it covered every place the part
 names (`asked_places`). A failed read, a slow or oversized one among them, leaves D unknown,
 which is no evidence either way, and so does a read of fewer places than the part names.
 
@@ -62,7 +62,7 @@ type _ShapeGroupKey = tuple[str, str, str, str, str | None, str | None, bool, fr
 
 def _shape_group_key(shape: ShapeDraft) -> _ShapeGroupKey:
     """Return a collision-free key for one derived shape group. Each copy of a shape
-    narrowed to another breakdown (`ShapeDraft.omitted_slots`) is a group of its own."""
+    narrowed to another breakdown (`ShapeDraft.omitted_slots`) is a separate group."""
     return (
         shape.shape_id,
         shape.pop_type_dcid,
@@ -104,7 +104,7 @@ def read_menu_availability(
 ) -> tuple[list[ShapeDraft], bool]:
     """`shapes` with each subject-only one's coverage at `places`
     (`ShapeDraft.named_place_coverage`) and those places (`ShapeDraft.availability_places`),
-    from one batched facet read over their StatVars, and whether that read failed.
+    from one batched facet read over their statistical variables, and whether that read failed.
 
     The read is bounded by `deadline`, the request's monotonic deadline, by the
     fail-open budget (`read_coverage`) and by the response byte cap
@@ -112,7 +112,7 @@ def read_menu_availability(
     them, is noted as lost (`degraded_reads.note_degraded_read`) and leaves every shape as
     it was. Derive's read covers fewer places than `places`, so an absence it found settles
     nothing there (`_subject_has_data`) and D stays unknown. Role-bearing shapes are left as
-    they are: the subject facets this read sees do not hold their observations. Derive's
+    they are: the subject facets this read sees do not have their observations. Derive's
     availability at the named countries (`ShapeDraft.place_available`), which the slot
     defaults read, stays as derive read it."""
     subject = [shape for shape in shapes if not is_role_bearing(shape)]
@@ -147,7 +147,7 @@ def read_coverage(
     read: str,
 ) -> dict[str, ReadingCoverage] | None:
     """The places among `places` at which each of `stat_vars` has observations, each with
-    the years its facets there hold (`reading_coverage.observed_years`), from batched facet
+    the years its facets contain (`reading_coverage.observed_years`), from batched facet
     reads in the chunks standard retrieval reads (`standard._facet_reads`), each bounded by
     `deadline`, the fail-open budget from the first read on, shared by every chunk
     (`degraded_reads.fail_open_reads`), and the response byte
@@ -184,7 +184,7 @@ def read_coverage(
 
 
 class SeriesReader(Protocol):
-    """Reads whether a role-bearing shape holds a series at the part's places
+    """Reads whether a role-bearing shape has observations at the part's places
     (`series_at_places`)."""
 
     def __call__(
@@ -199,10 +199,10 @@ class SeriesReader(Protocol):
 
 def series_at_places(state: ResolveState) -> SeriesReader:
     """Whether each role-bearing shape's family, less the members asserting a value
-    `bindings` does not bind, holds a series at the places the part names, on the roles an
+    `bindings` does not bind, has observations at the places the part names, on the roles an
     assignment binds them to, else on those `bind_place_roles` gives
     (`coverage_series.holds_series`). `None` when the shape is subject-only, refuses the
-    places, binds none, or has no member the coverage index holds."""
+    places, binds none, or has no member in the coverage index."""
 
     def read(
         shape: ShapeDraft,
@@ -245,7 +245,7 @@ def undirected_series(
     """What the coverage read finds on each flow axis with the place the part names without
     a direction on it, the read `undirected.settle_undirected_axis` settles the axis from.
     A shape reads each axis it can place the place on (`place_roles.undirected_readings`):
-    `True` where that reading holds a series at the places, `False` where it holds none,
+    `True` where that reading has observations at the places, `False` where it has none,
     `None` where the read cannot tell (`series_at_places`). An axis no shape can place the
     place on is absent. The read uses the in-process coverage snapshot alone."""
     series = series_at_places(state)
@@ -257,7 +257,7 @@ def undirected_series(
 
 
 def _in_window(coverage: Mapping[str, ReadingCoverage], window: TimeWindow) -> bool:
-    """Whether some member holds a point at some place inside `window`, or may: a span the
+    """Whether some member has a point at some place inside `window`, or may: a span the
     probe states without its years counts when it overlaps the window."""
     return any(holds_in(by_place, window) for by_place in coverage.values())
 
@@ -266,15 +266,15 @@ def _subject_has_data(
     shape: ShapeDraft, date_request: DateRequest | None, *, asked: Collection[str]
 ) -> bool | None:
     """D at `asked`, the places the part names, for a subject-only shape: whether a member
-    holds data at a place the probe read, inside the requested years when the probe states
+    contains data at a place the probe read, inside the requested years when the probe states
     them.
 
     The menu read over every place the part names (`ShapeDraft.named_place_coverage`)
     settles D where it ran, else derive's read at the named countries. Both reads cover the
     shape's recalled members and state each facet's first and last years. A read that found
     nothing, or nothing inside the requested years, settles D as absent only where it
-    covered every asked place (`ShapeDraft.availability_places`); else D stays unknown. So
-    does a read that found nothing for a shape the code index carries, whose family holds
+    covered every asked place (`ShapeDraft.availability_places`). Else D stays unknown. So
+    does a read that found nothing for a shape the code index includes, whose family contains
     members recall did not return."""
     if shape.named_place_coverage is not None:
         coverage: Mapping[str, ReadingCoverage] | None = shape.named_place_coverage
@@ -295,7 +295,7 @@ def _subject_has_data(
 
 def _default_scope_has_data(shape: ShapeDraft, presence: ConsultedPresence | None) -> bool | None:
     """D in the default scope a subject-only shape declares: whether a member's default
-    scope holds a place. Unknown when the presence read does not cover every member."""
+    scope has a place. Unknown when the presence read does not cover every member."""
     members = list(shape.sv_arc_facts or ())
     if presence is None or not members or not all(presence.covers(sv) for sv in members):
         return None

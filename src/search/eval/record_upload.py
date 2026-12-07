@@ -7,10 +7,9 @@
 The nightly's writer account may only create objects under ``apis-search/``, so each object
 goes up with ``if_generation_match=0``: Cloud Storage creates it when no object of that name
 exists and refuses otherwise, without the account reading anything. ``gcloud storage cp``
-reads the destination before it writes, which that account may not do. An object the bucket
-already holds stops the upload with an error: the writer cannot read it to check it is the
+reads the destination before it writes, which that account may not do. An existing destination object stops the upload with an error: the writer cannot read it to check it is the
 same run, and a manifest written beside another run's results would join two runs into one.
-Run ids carry their start time to the second, so a conflict means a run id was reused, or a
+Run ids include the start time to the second, so a conflict means a run id was reused, or a
 create whose response was lost and that the client retried.
 """
 
@@ -33,7 +32,7 @@ _ABSENT: Final = 0
 # The order a run's files go up in: the manifest last, so a reader never sees a manifest
 # without its results.
 _UPLOAD_ORDER: Final = (RESULTS_FILE, MANIFEST_FILE)
-# What an object the bucket already holds means, by file. The results go first, so the
+# What an existing bucket object indicates, by file. The results go first, so the
 # file that collided decides the case.
 _COLLISION_MEANING: Final = {
     RESULTS_FILE: (
@@ -52,7 +51,7 @@ logger = logging.getLogger(__name__)
 
 
 class ObjectExistsError(RuntimeError):
-    """The bucket already holds an object an upload would create."""
+    """The bucket already has an object an upload would create."""
 
 
 class Blob(Protocol):
@@ -81,7 +80,7 @@ def upload_runs(*, bucket: Bucket, root: Path) -> list[str]:
 
     Raises:
         FileNotFoundError: ``root/apis-search`` does not exist.
-        ObjectExistsError: The bucket already holds an object the upload would create. The
+        ObjectExistsError: The bucket already has an object the upload would create. The
             run's later files, its manifest among them, are not uploaded.
     """
     created = []
@@ -106,7 +105,7 @@ def upload_runs(*, bucket: Bucket, root: Path) -> list[str]:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    """Upload the run records the arguments name and return 0; any error raises."""
+    """Upload the run records the arguments name and return 0. Any error raises."""
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--bucket", required=True, help="the eval runs bucket's name")
     parser.add_argument("root", type=Path, help="the records root (the nightly's --records)")

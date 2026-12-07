@@ -1,5 +1,5 @@
 """`narrow_and_resolve`: unit refusal/pin, facet auto-select vs. refusal,
-entity narrowing; `record_exclusion`'s entity cap."""
+entity narrowing. `record_exclusion`'s entity cap."""
 
 from __future__ import annotations
 
@@ -149,7 +149,7 @@ def test_facet_axis_uniformly_declared_selects_silently() -> None:
 
 
 def test_facet_axis_partially_bound_selects_with_a_warning() -> None:
-    """One row declares the axis, another leaves it unbound -- clearly
+    """One row declares the axis, another leaves it unbound --
     selectable."""
     frame = _frame([_row(provenance="dcid:OECD_DAC2A"), _row(reporter="dcid:GBR")])
     resolved = _resolved(frame)
@@ -177,7 +177,7 @@ def test_facet_axis_with_two_distinct_values_refuses() -> None:
 def test_record_exclusion_caps_entities_at_twenty_and_sets_truncated() -> None:
     """More than 20 distinct values on one role column: `entities` lists
     only the first 20 (sorted), `entities_truncated` is set, and `row_count`
-    still names the true total dropped -- the excess values are just not
+    still names the true total dropped -- the excess values are only not
     listed, not lost from the count."""
     rows = [_row(reporter=f"dcid:R{i:02d}") for i in range(25)]
     frame = _frame(rows)
@@ -215,7 +215,7 @@ def test_smallest_distinct_matches_sorting_the_distinct_values() -> None:
 
 def test_entity_narrowing_records_the_dropped_rows_as_an_exclusion() -> None:
     """An `entity` binding that narrows a frame to one reporter must account
-    for every other reporter's own rows it drops, not just silently narrow
+    for every other reporter's rows it drops, not only silently narrow
     past them."""
     frame = _frame(
         [
@@ -239,7 +239,7 @@ def test_entity_narrowing_records_the_dropped_rows_as_an_exclusion() -> None:
 
 def test_entity_narrowing_that_drops_every_row_still_records_the_exclusion() -> None:
     """An `entity` binding matching nothing returns immediately with
-    `unit=None` (see `narrow_and_resolve`'s own docstring), but the rows it
+    `unit=None` (see `narrow_and_resolve`'s docstring), but the rows it
     narrowed away before hitting the empty slice must still be accounted
     for -- the early return must not discard them."""
     frame = _frame([_row(reporter="dcid:USA"), _row(reporter="dcid:GBR")])

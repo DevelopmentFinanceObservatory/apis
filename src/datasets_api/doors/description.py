@@ -5,7 +5,7 @@ Routes:
 - `GET /api/datasets/{id}/{content_version}/description` answers the version's description
   (`description.compose.describe_version`) in the `spec-kit` repository's description schema.
 - `GET /api/datasets/{id}/{content_version}/description/values?property=&limit=&cursor=` pages
-  the values the version's record holds for one open dimension, with their variable counts.
+  the values the version's record has for one open dimension, with their variable counts.
 
 `id` is a `spec_` id with a `cv_` content version, or an `ops_` id with an `ocv_` one; one
 `dfo_version_subject_id` converter routes both. A `spec_` path id resolves to the served ids the
@@ -17,7 +17,7 @@ refused `request_invalid` at `/id` or `/content_version`.
 Each request reads the version's state and revocation in one transaction
 (`read_servable_version`), then its record. A version that it or its base is revoked under
 refuses `snapshot_revoked` (410) before `If-None-Match` is compared, so a 304 never outlives a
-revocation. An unknown version, and a version that holds no record, refuse
+revocation. An unknown version, and a version that has no record, refuse
 `snapshot_not_found` (404); an unregistered `spec_` id refuses `spec_not_found` (404).
 
 A version's `reporters_combined` verdict is the one the warnings its manifest serves give
@@ -38,18 +38,18 @@ Each input is named by its title (`description.compose.version_title`). Both rea
 from the start of the first. A failed, expired or size-capped graph read leaves the words at the labels the record kept at mint
 (`at_mint`) and the dates it could not read as gaps, and that render answers `no-store`. Any
 other render answers an `ETag` over its body and `Cache-Control: max-age=60, must-revalidate`.
-The body carries no signed URL; its data link is `/api/datasets/{id}/{content_version}`.
+The body has no signed URL. Its data link is `/api/datasets/{id}/{content_version}`.
 
 A values page reads the record and the code index alone, and answers with the description's
-cache policy. Values are ordered by the variables holding each, most first, with the value's
+cache policy. Values are ordered by the variables associated with each, most first, with the value's
 dcid breaking ties, an order the stored record fixes. `limit` runs from 1 to `VALUES_PAGE_MAX`.
-The cursor holds the last value's count and dcid, and the next page starts after that key; it
+The cursor has the last value's count and dcid, and the next page starts after that key; it
 is bound to the subject, content version and property, and one that does not decode or was
 issued for another refuses `request_invalid` at `/cursor`. `complete` is true on the page that
-reaches the end of the list. A property the record does not hold open, or holds with
+reaches the end of the list. A property the record does not list, or lists with
 unknown values, refuses `request_invalid` at `/property`.
 
-Reads run on the surface's read executor; a full executor refuses retryable
+Reads run on the surface's read executor. A full executor refuses retryable
 `service_unavailable` (503).
 """
 
@@ -84,9 +84,15 @@ from datasets_api import routing  # noqa: F401 -- registers the route converter
 from datasets_api.codes_snapshot import SpecNotFound
 from datasets_api.deps import Deps, DepsCell
 from datasets_api.derived import served_run_warnings
-from datasets_api.description_record import named_refs, served_record, title_named, unlabelled
+from datasets_api.description_record import graph_named_refs, served_record
 from datasets_api.doors.snapshot import read_under_served_id
 from datasets_api.headers import no_store_headers
+from datasets_api.openapi_examples import (
+    VALUES_LIMIT,
+    VALUES_PROPERTY,
+    DescribedContentVersionPath,
+    DescribedIdPath,
+)
 from datasets_api.publish_models import OcvContentVersion, OpsSpecId
 from datasets_api.refusals import classify_datasets_refusal
 from datasets_api.schema import (
@@ -175,14 +181,14 @@ class Described:
 
 
 def read_described(*, id: str, content_version: str, deps: Deps) -> Described:
-    """The record of a servable version: under a served id for a `spec_` id, or the frame's own
+    """The record of a servable version: under a served id for a `spec_` id, or under its frame
     for an `ops_` id, with what its version row marks partial, read in the same state read.
 
     Raises:
         DescriptionRequestInvalid: An `ops_` id or its version is malformed.
         SpecNotFound: A `spec_` id is unregistered.
         IdentityQuarantined: A `spec_` id, or a served id bound to it, is quarantined.
-        SnapshotNotFound: The version is unknown or holds no record.
+        SnapshotNotFound: The version is unknown or has no record.
         SnapshotRevoked: The version or its base is revoked.
     """
     if id.startswith("ops_"):
@@ -282,7 +288,7 @@ def _vocabulary(
     index: CodeIndex,
 ) -> tuple[Vocabulary, bool]:
     """Today's words for `record`, and whether a graph read failed. A failed read leaves its
-    labels or source documents out, so the composer falls back to the record's own. Each of
+    labels or source documents out, so the composer falls back to the record's labels. Each of
     `inputs`, the records of the versions `record` was computed from, is labelled by its title
     (`version_title`), worded from the same label read. The vocabulary's revision names the
     graph generation stamped as the reads start and the build of the catalogue the request is
@@ -292,11 +298,7 @@ def _vocabulary(
     degraded = False
     labels: dict[str, str] = {}
     indexed = _record_vocabulary(index)
-    named = sorted(
-        _graph_named(record, index=index, indexed=indexed).union(
-            *(title_named(held, index=index, indexed=indexed) for held in inputs)
-        )
-    )
+    named = sorted(graph_named_refs(record, inputs=inputs, index=index, indexed=indexed))
     if named:
         try:
             fields = enrichment.lookup(named, deadline=deadline)
@@ -353,22 +355,6 @@ def _vocabulary(
     return vocabulary, degraded
 
 
-def _graph_named(record: DescriptionRecord, *, index: CodeIndex, indexed: Vocabulary) -> set[str]:
-    """The dcids the record names whose label the code index does not give (`named_refs`):
-    places, organisations and variables. A fixed or open property is read too when no role,
-    code system or measure axis (`indexed`) names it (`unlabelled`)."""
-    variables = record.variables
-    properties = (
-        []
-        if variables is None
-        else [
-            *(fixed.property for fixed in variables.fixed),
-            *(dimension.property for dimension in variables.dimensions or []),
-        ]
-    )
-    return unlabelled(named_refs(record), properties, index=index, indexed=indexed)
-
-
 def read_values_page(
     *,
     id: str,
@@ -378,11 +364,11 @@ def read_values_page(
     cursor: str | None,
     deps: Deps,
 ) -> DescriptionValuesPage:
-    """One page of the values the version's record holds for the open dimension `prop`.
+    """One page of the values the version's record has for the open dimension `prop`.
 
     Raises:
         DescriptionRequestInvalid: `limit` is out of range, `prop` is not a dimension the
-            record holds open with known values, or `cursor` does not decode or belongs to
+            record has open with known values, or `cursor` does not decode or belongs to
             another list.
         Otherwise the refusals of `read_record`.
     """
@@ -428,7 +414,7 @@ def _open_dimension(record: DescriptionRecord, prop: str) -> list[DimensionValue
 
 def _record_vocabulary(index: CodeIndex) -> Vocabulary:
     """The words the code index gives, with no graph read: a values page words its values by
-    their code labels, else the labels the record kept. A values page carries no `built_from`,
+    their code labels, else the labels the record kept. A values page has no `built_from`,
     so no graph generation or catalogue build joins the revision."""
     return build_vocabulary(
         index=index,
@@ -497,7 +483,9 @@ def build_description_door(*, deps: DepsCell) -> DoorContribution:
             }
         },
     )
-    async def get_description(id: str, content_version: str, request: Request) -> Response:
+    async def get_description(
+        id: DescribedIdPath, content_version: DescribedContentVersionPath, request: Request
+    ) -> Response:
         current = deps.get()
         with door_call("description", logger=logger) as call:
             rendered = await current.read_executor.run(
@@ -519,11 +507,11 @@ def build_description_door(*, deps: DepsCell) -> DoorContribution:
 
     @router.get(_VALUES_PATH, response_model=DescriptionValuesPage)
     async def get_description_values(
-        id: str,
-        content_version: str,
+        id: DescribedIdPath,
+        content_version: DescribedContentVersionPath,
         request: Request,
-        prop: Annotated[str, Query(alias="property")],
-        limit: int = VALUES_PAGE_DEFAULT,
+        prop: Annotated[str, Query(alias="property", openapi_examples=VALUES_PROPERTY)],
+        limit: Annotated[int, Query(openapi_examples=VALUES_LIMIT)] = VALUES_PAGE_DEFAULT,
         cursor: str | None = None,
     ) -> Response:
         current = deps.get()

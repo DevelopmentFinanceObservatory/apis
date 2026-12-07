@@ -9,7 +9,7 @@ saturation, and population collisions drop affected events.
 A pool built with the app's `OptionsResponseCache` reads each scope through it, under
 the key `POST /api/search/options` uses (`options_response_cache_key`), so either path
 fills the entry the other reads. Target resolution takes a permit first, so a full pool
-skips even scopes that are stored. A stored scope then takes no further permit. The
+skips even scopes that are stored. A stored scope then does not take any further permit. The
 scopes not stored run on the pool under the same admission as without the cache, and the
 job that computes each one offers it to the cache (`OptionsResponseCache.offer`) under the
 generation stamp read before submission. A compute that outlives the stream's budget
@@ -112,7 +112,7 @@ class PlaceOptionsPool:
 
 
 async def _submit_admitted[T](pool: PlaceOptionsPool, fn: Callable[[], T | None]) -> T | None:
-    """Submit a job whose admission permit is already held.
+    """Submit a job whose admission permit is already granted.
 
     The job's completion callback releases the permit, including on failure or
     cancellation before start. A shutdown race releases the permit and returns
@@ -143,8 +143,7 @@ async def _run_scope_stage[T](
     """Run `scopes`, using a permit each in parallel or one permit for all in sequence.
 
     Acquire every permit before submitting anything: two independent acquires would race,
-    and at `SEARCH_PLACE_OPTIONS_WORKERS=1` drop the second scope. Skip the stage when all
-    permits are held. Scopes whose result is `None` are left out.
+    and at `SEARCH_PLACE_OPTIONS_WORKERS=1` drop the second scope. Skip the stage when no permit is available. Scopes whose result is `None` are left out.
     """
     if not pool.admission.acquire(blocking=False):
         logger.info("place_options: scope stage skipped, no admission permit free")
@@ -314,7 +313,7 @@ async def _through_cache(
     """Return each scope's result. Stored ones come from `cache` with no permit, the rest
     from the scope stage as the uncached path runs it.
 
-    Each job offers its own result to `cache` under the generation stamp read before
+    Each job offers its result to `cache` under the generation stamp read before
     submission, so a result computed while the generation moves is not stored under the
     newer stamp, and a job still running when the caller is cancelled stores what it
     computed. The offer neither joins nor waits on an options request computing the same
@@ -351,7 +350,7 @@ def place_options_task(
     coverage: CoverageSnapshot,
     population_memo: OptionsPopulationMemo | None,
 ) -> asyncio.Task[list[PlaceOptionsEvent]]:
-    """The place-options task for `spec`, on the event loop: its events carry the spec id
+    """The place-options task for `spec`, on the event loop: its events include the spec id
     and read the identity `spec` states (`Spec.definition.identity`). A fresh run and a
     response cache hit both launch through here, so a Spec built by a same-shape merge reads
     the merged identity on either path."""
@@ -393,9 +392,9 @@ def replayed_place_options(
     materialise graph or pool.
 
     A fresh run launches one task per definite Spec (`place_options_task`), which the
-    response's part carries, and none for a Spec that answers a composite, whose place
+    response's part includes, and none for a Spec that answers a composite, whose place
     options would read its table under the composite's spec_id. Parts folded into one Spec
-    share its task. The tasks read `coverage`, the hit's own snapshot, which the bundle's key holds."""
+    share its task. The tasks read `coverage`, the hit's snapshot, which the bundle's key stores."""
     if not stream or materialise_graph is None or pool is None:
         return None
     # Bound once narrowed, so the closure reads them as present.
