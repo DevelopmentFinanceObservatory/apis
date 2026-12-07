@@ -67,16 +67,22 @@ def _is_in(column: pa.ChunkedArray, values: Iterable[str]) -> pa.ChunkedArray:
     return pc.is_in(column, value_set=pa.array(list(values), type=pa.string()))
 
 
-def _reference_member_rows(
-    index: CoverageIndex, *, variables: Sequence[str], bound: BoundRoles
-) -> pa.Table:
-    """`_member_rows` computed by masking every row of the table."""
-    table = index._table
-    mask = _is_in(table["variable"], variables)
-    for role in ("donor", "recipient"):
-        if role in bound:
-            mask = pc.and_(mask, _is_in(table[role], bound[role]))
-    return table.filter(mask)
+class _ReferenceMemberRows:
+    """`_member_rows` computed by masking every row of the table, counting
+    its calls so a test can show the reference index reads through it."""
+
+    def __init__(self, index: CoverageIndex) -> None:
+        self._index = index
+        self.calls = 0
+
+    def __call__(self, *, variables: Sequence[str], bound: BoundRoles) -> pa.Table:
+        self.calls += 1
+        table = self._index._table
+        mask = _is_in(table["variable"], variables)
+        for role in ("donor", "recipient"):
+            if role in bound:
+                mask = pc.and_(mask, _is_in(table[role], bound[role]))
+        return table.filter(mask)
 
 
 @pytest.fixture(scope="module", params=["plain", "repeated-dictionaries"])
@@ -88,9 +94,7 @@ def indexes(request: pytest.FixtureRequest) -> tuple[CoverageIndex, CoverageInde
     source = table if request.param == "plain" else with_repeated_dictionaries(table, chunks=1)
     index = CoverageIndex(source, _ROLE_NAMES, horizon=horizon)
     reference = CoverageIndex(table, _ROLE_NAMES, horizon=horizon)
-    reference._member_rows = lambda *, variables, bound: _reference_member_rows(
-        reference, variables=variables, bound=bound
-    )
+    reference._member_rows = _ReferenceMemberRows(reference)
     assert horizon.mask_words == 2
     return index, reference
 
@@ -158,13 +162,20 @@ def test_the_generated_cases_reach_every_branch(
 ) -> None:
     """Guards the equivalence test against vacuous cases: some requests
     return rows and some none, and the requests include an empty variable
-    list, unknown variables, and a role bound to an empty set."""
-    index, _reference = indexes
+    list, unknown variables, and a role bound to an empty set. The
+    reference index reads its rows through the whole-table override."""
+    index, reference = indexes
     requests = [_request(case) for case in range(300)]
     sizes = [
         index._filtered(variables=v, bound=b, first_year=f, last_year=la).num_rows
         for v, b, f, la in requests
     ]
+    override = reference._member_rows
+    assert isinstance(override, _ReferenceMemberRows)
+    calls = override.calls
+    for v, b, f, la in requests:
+        reference._filtered(variables=v, bound=b, first_year=f, last_year=la)
+    assert override.calls > calls
     assert sum(size > 0 for size in sizes) > 100
     assert sum(size == 0 for size in sizes) > 20
     assert any(not v for v, *_ in requests)

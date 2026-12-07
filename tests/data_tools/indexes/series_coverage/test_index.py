@@ -3,10 +3,13 @@
 from __future__ import annotations
 
 import gc
+import importlib
 import logging
+import pkgutil
 import tracemalloc
 import weakref
 from collections.abc import Mapping, Sequence
+from types import ModuleType
 from typing import Any, cast
 
 import numpy as np
@@ -1815,7 +1818,7 @@ def test_group_reads_miss_cleanly() -> None:
 
 
 class _ArraySizeSpy:
-    """Stands in for `np`, `pa` or `pc` inside `dfo_data_tools.indexes.series_coverage.index`,
+    """Stands in for `np`, `pa` or `pc` inside a `dfo_data_tools.indexes.series_coverage` module,
     recording per function the length of the largest array (or sequence
     of arrays) any call passed it. Types and ufuncs pass through unwrapped."""
 
@@ -1845,6 +1848,50 @@ class _ArraySizeSpy:
             return attr(*args, **kwargs)
 
         return spied
+
+
+def _coverage_modules() -> list[ModuleType]:
+    """Every module of the `series_coverage` package, imported."""
+    package = importlib.import_module("dfo_data_tools.indexes.series_coverage")
+    names = [package.__name__] + [
+        info.name for info in pkgutil.walk_packages(package.__path__, f"{package.__name__}.")
+    ]
+    return [importlib.import_module(name) for name in names]
+
+
+def _spy_on_kernels(monkeypatch: pytest.MonkeyPatch) -> dict[str, int]:
+    """Installs `_ArraySizeSpy` for `np`, `pa` and `pc` on every module of the
+    `series_coverage` package that binds them, so a kernel is watched in
+    whichever module defines it. Returns the shared `largest` record."""
+    largest: dict[str, int] = {}
+    for module in _coverage_modules():
+        for name, library in (("np", np), ("pa", pa), ("pc", pc)):
+            if getattr(module, name, None) is library:
+                monkeypatch.setattr(module, name, _ArraySizeSpy(library, largest))
+    return largest
+
+
+def _spy_on_decode(monkeypatch: pytest.MonkeyPatch) -> list[int]:
+    """Replaces the `_decode` kernel in every module of the `series_coverage`
+    package that binds it, recording how many codes each call converts."""
+    modules = _coverage_modules()
+    (decode,) = {
+        module._decode
+        for module in modules
+        if getattr(module, "_decode", None) is not None
+        and module._decode.__module__ == module.__name__
+    }
+    decoded: list[int] = []
+
+    def spied_decode(dictionary: pa.Array, codes: np.ndarray) -> list[str]:
+        decoded.append(len(codes))
+        return decode(dictionary, codes)
+
+    bound = [module for module in modules if getattr(module, "_decode", None) is decode]
+    assert bound
+    for module in bound:
+        monkeypatch.setattr(module, "_decode", spied_decode)
+    return decoded
 
 
 _MANY_VARIABLES = [f"sv/{v:04d}" for v in range(4000)]
@@ -1913,10 +1960,7 @@ def test_one_group_read_passes_only_that_groups_rows_to_any_kernel(
 ) -> None:
     """Group reads pass only group-sized arrays to kernels.
     Binary searches may read the full code column."""
-    largest: dict[str, int] = {}
-    for name in ("np", "pa", "pc"):
-        module = getattr(coverage_index_module, name)
-        monkeypatch.setattr(coverage_index_module, name, _ArraySizeSpy(module, largest))
+    largest = _spy_on_kernels(monkeypatch)
     _read_one_group(many_groups)
     monkeypatch.undo()
 
@@ -1958,18 +2002,8 @@ def test_lookups_pass_only_the_requested_variables_rows_to_any_kernel(
     idx = many_groups_index
     variables = ["sv/0007", "sv/1234", "sv/3999"]
     bound: BoundRoles = {"donor": frozenset({"donor/1", "donor/3"})}
-    largest: dict[str, int] = {}
-    for name in ("np", "pa", "pc"):
-        module = getattr(coverage_index_module, name)
-        monkeypatch.setattr(coverage_index_module, name, _ArraySizeSpy(module, largest))
-    decoded: list[int] = []
-    decode = coverage_index_module._decode
-
-    def spied_decode(dictionary: pa.Array, codes: np.ndarray) -> list[str]:
-        decoded.append(len(codes))
-        return decode(dictionary, codes)
-
-    monkeypatch.setattr(coverage_index_module, "_decode", spied_decode)
+    largest = _spy_on_kernels(monkeypatch)
+    decoded = _spy_on_decode(monkeypatch)
     for first_year, last_year in ((None, None), (2001, 2012)):
         window = {"first_year": first_year, "last_year": last_year}
         assert len(idx.filter_candidates(variables=variables, bound=bound, **window)) == 3
