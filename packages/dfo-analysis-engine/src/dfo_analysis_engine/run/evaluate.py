@@ -48,7 +48,7 @@ from pydantic import TypeAdapter, ValidationError
 from dfo_analysis_engine.identity.execution_identity import ExecutionIdentity
 from dfo_analysis_engine.identity.identity import OpSpecVariant
 from dfo_analysis_engine.kernel.columnar import no_sets
-from dfo_analysis_engine.refusal import AnalysisRefused, CompositeComponent, Refusal
+from dfo_analysis_engine.refusal import AnalysisRefused, Refusal
 from dfo_analysis_engine.run.anchor import ResolvedPeriods, latest_period
 from dfo_analysis_engine.run.artifact import Exclusion
 from dfo_analysis_engine.run.calls import (
@@ -66,6 +66,7 @@ from dfo_analysis_engine.run.calls import (
     carry,
     refused_parameter,
 )
+from dfo_analysis_engine.run.engine_refusals import CompositeComponent
 from dfo_analysis_engine.run.result import VerbResult
 from dfo_analysis_engine.spec.frame_ref import FrameRef
 from dfo_analysis_engine.spec.op_spec import (

@@ -132,14 +132,16 @@ from dfo_analysis_engine.paired_verbs.quotient_of import run_quotient_of
 from dfo_analysis_engine.paired_verbs.share_of import run_share_of
 from dfo_analysis_engine.refusal import (
     AnalysisRefused,
-    CompositeComponent,
     Refusal,
     RefusalCode,
-    composite_refusal,
-    refusal_for_engine_error,
 )
 from dfo_analysis_engine.run.artifact import Exclusion, Interval, Observation, Time
 from dfo_analysis_engine.run.call_steps import call_step
+from dfo_analysis_engine.run.engine_refusals import (
+    CompositeComponent,
+    composite_refusal,
+    refusal_for_engine_error,
+)
 from dfo_analysis_engine.run.move_facts import (
     MoveFacts,
     PeriodFacts,

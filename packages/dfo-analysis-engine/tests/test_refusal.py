@@ -13,10 +13,12 @@ from dfo_analysis_engine.paired_verbs.paired import (
 )
 from dfo_analysis_engine.paired_verbs.two_sided import NonFiniteCellError
 from dfo_analysis_engine.refusal import (
-    CompositeComponent,
     Refusal,
     RefusalCode,
     _deflated_apart,
+)
+from dfo_analysis_engine.run.engine_refusals import (
+    CompositeComponent,
     composite_refusal,
     refusal_for_engine_error,
 )
