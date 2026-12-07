@@ -21,7 +21,8 @@ from frame_fixtures import (
 )
 
 from dfo_analysis_engine.kernel.common import FacetSelection, UnitHeterogeneousError
-from dfo_analysis_engine.refusal import RefusalCode, refusal_for_engine_error
+from dfo_analysis_engine.refusal import RefusalCode
+from dfo_analysis_engine.run.engine_refusals import refusal_for_engine_error
 from dfo_analysis_engine.verbs.compare import (
     CompareAmbiguousSliceError,
     CompareFacetMismatchError,

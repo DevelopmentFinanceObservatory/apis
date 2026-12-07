@@ -40,7 +40,7 @@ warning -- unit safety is load-bearing, so it is checked first, not folded
 into the reduction loop.
 
 Every function here raises a typed exception on refusal rather than
-returning one. `dfo_analysis_engine.refusal.refusal_for_engine_error` maps
+returning one. `dfo_analysis_engine.run.engine_refusals.refusal_for_engine_error` maps
 them to a `Refusal` once, at the top.
 """
 
