@@ -21,7 +21,7 @@ import httpx
 import pyarrow as pa
 import pytest
 
-from dfo_data_tools.datacommons.sdmx import SdmxClient
+from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.datacommons.sdmx.results import observation_schema
 from materialise.facets import FacetSelection
 from materialise.graph import Facet

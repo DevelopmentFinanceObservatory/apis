@@ -43,12 +43,14 @@ from typing import Literal
 import pyarrow as pa
 import pyarrow.compute as pc
 
-from dfo_data_tools.datacommons.sdmx import (
+from dfo_data_tools.datacommons.sdmx.client import (
     Among,
     ContainedIn,
     EntityFilter,
-    SdmxCapExceededError,
     SdmxClient,
+)
+from dfo_data_tools.datacommons.sdmx.errors import (
+    SdmxCapExceededError,
     SdmxClientError,
 )
 from dfo_data_tools.datacommons.sdmx.results import VARIABLE_COLUMN, observation_schema
@@ -70,7 +72,7 @@ class PlannedRead:
     each bound role on (`bound`, in the read's role order), the facet ids it may dispatch
     (its planned group), the roles its variable declares, under a `latest` window the year
     its member elected (`elected_year`), and outside one the periods it asks for
-    (`periods`, `materialise.SpanRead.fetched_periods`), None for every period."""
+    (`periods`, `materialise.generation.SpanRead.fetched_periods`), None for every period."""
 
     variable: str
     bound: _Bound

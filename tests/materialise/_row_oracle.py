@@ -12,7 +12,7 @@ import unicodedata
 from collections.abc import Sequence
 from typing import NamedTuple
 
-from dfo_data_tools.datacommons.sdmx import SdmxObservation
+from dfo_data_tools.datacommons.sdmx.results import SdmxObservation
 
 _STAT_VAR_REF_PREFIX = "dcid:"
 

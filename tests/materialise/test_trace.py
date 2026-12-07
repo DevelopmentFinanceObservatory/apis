@@ -8,7 +8,7 @@ from datetime import UTC, datetime
 import pytest
 from dfo_frame_grammar import FRAME_GRAMMAR_VERSION
 
-from dfo_data_tools.indexes.statvar_members import MemberFamily
+from dfo_data_tools.indexes.statvar_members.digest import MemberFamily
 from materialise.trace import (
     MULTI_VALUED_SHOWN,
     UNKNOWN_FAMILY,

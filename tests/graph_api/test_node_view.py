@@ -9,13 +9,15 @@ from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
-from dfo_data_tools.datacommons.graph import (
+from dfo_data_tools.datacommons.graph.client import (
     ArcTarget,
-    GraphCapExceededError,
     GraphClient,
-    GraphReadError,
     InArcs,
     InArcSubject,
+)
+from dfo_data_tools.datacommons.graph.errors import (
+    GraphCapExceededError,
+    GraphReadError,
 )
 from graph_api import node_view, schema_document
 from graph_api.node_view import NodeNotHeldError, NodeViewReader, build_node_view

@@ -18,16 +18,19 @@ from concurrent.futures import Executor, Future, ThreadPoolExecutor, wait
 import httpx
 import pytest
 
-from dfo_data_tools.datacommons.graph import GraphDeadlineExceededError, GraphReadError
-from dfo_data_tools.datacommons.sdmx import (
+from dfo_data_tools.datacommons.graph.errors import GraphDeadlineExceededError, GraphReadError
+from dfo_data_tools.datacommons.sdmx.client import (
     EntityFilter,
-    SdmxCapExceededError,
     SdmxClient,
+)
+from dfo_data_tools.datacommons.sdmx.errors import (
+    SdmxCapExceededError,
     SdmxHttpError,
     SdmxTransportError,
 )
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue, current_catalogue
-from dfo_data_tools.platform.generation import FakeGeneration, GenerationStamp
+from dfo_data_tools.platform.generation.fake import FakeGeneration
+from dfo_data_tools.platform.generation.stamp import GenerationStamp
 from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline, request_deadline
 from materialise import place_scope
 from materialise.errors import MaterialisationUsageError

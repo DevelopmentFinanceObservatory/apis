@@ -13,7 +13,8 @@ import pytest
 from dfo_frame_grammar import Frame
 from dfo_frame_grammar.grammar import UnitRequest
 
-from code_index import CodeIndex, CodeRow, CodeSystemDeclaration
+from code_index.query import CodeIndex
+from code_index.types import CodeRow, CodeSystemDeclaration
 from datasets_api import render
 from datasets_api.move_facts import serving_facts_stamp
 from materialise.enrichment import EnrichmentLookup

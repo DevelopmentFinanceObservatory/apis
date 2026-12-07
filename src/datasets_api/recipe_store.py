@@ -126,9 +126,8 @@ from dfo_analysis_engine.recipe import (
     root_identity,
 )
 from dfo_analysis_engine.rolling import anchor_roots_of
-from dfo_data_tools.platform import ProblemSpec
 from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
-from dfo_data_tools.platform.wire.problem import Refusal
+from dfo_data_tools.platform.wire.problem import ProblemSpec, Refusal
 from dfo_data_tools.platform.wire.store_errors import extract_sqlstate, safe_diagnostics
 from spec_registry import LiveSpecReader
 

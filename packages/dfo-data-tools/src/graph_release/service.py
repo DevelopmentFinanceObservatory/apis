@@ -59,7 +59,7 @@ member groups of every other content key once the service swaps
 
 Callbacks registered with `before_serve` run with each new release after its views build and
 before the flip, so what they build for it (the resolver pack of its entity records,
-`entity_resolution.follow_swaps`) is ready for its first request; one that raises fails the
+`entity_resolution.shared.follow_swaps`) is ready for its first request; one that raises fails the
 recheck.
 
 A `Release` the service opened knows whether the service still serves it (`Release.served`),
@@ -814,7 +814,7 @@ def _build() -> ReleaseService:
     # On Cloud Run the temporary directory is the in-memory filesystem.
     service = ReleaseService(uri=uri, local_dir=Path(tempfile.mkdtemp(prefix="graph-release-")))
     # The process's member groups key on the release. A swap drops the replaced release's.
-    from dfo_data_tools.indexes.statvar_members import shared_enumerator
+    from dfo_data_tools.indexes.statvar_members.cache import shared_enumerator
 
     shared_enumerator().follow_swaps(service)
     return service
@@ -823,7 +823,7 @@ def _build() -> ReleaseService:
 def _close(service: ReleaseService) -> None:
     """Ends the subscription `_build` took out, so the last lease's release leaves nothing
     with `service`."""
-    from dfo_data_tools.indexes.statvar_members import shared_enumerator
+    from dfo_data_tools.indexes.statvar_members.cache import shared_enumerator
 
     shared_enumerator().unfollow(service)
 

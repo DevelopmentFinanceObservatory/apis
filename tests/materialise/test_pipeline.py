@@ -13,14 +13,9 @@ import httpx
 import pyarrow.parquet as pq
 import pytest
 
-from dfo_data_tools.datacommons.sdmx import SdmxClient, SdmxResponseError
+from dfo_data_tools.datacommons.sdmx.client import SdmxClient
+from dfo_data_tools.datacommons.sdmx.errors import SdmxResponseError
 from dfo_data_tools.platform.wire.problem import Alternative
-from materialise import (
-    MaterialisationCancelled,
-    MaterialisationRequest,
-    RowProgress,
-    materialise_spec,
-)
 from materialise import finish as finish_module
 from materialise.codes import (
     CountedEntityYears,
@@ -45,7 +40,15 @@ from materialise.facets import (
 )
 from materialise.graph import Facet
 from materialise.group_facets import _as_issue
+from materialise.pipeline import (
+    MaterialisationRequest,
+    materialise_spec,
+)
 from materialise.place_scope import MAX_EVERY_PLACE, DefaultPlaceScope
+from materialise.progress import (
+    MaterialisationCancelled,
+    RowProgress,
+)
 from materialise.window import AppliedWindow, Coverage, RequestedWindow
 from series_coverage.index import CoverageIndex
 from series_coverage.schema import FacetMetadata, RoleNames

@@ -53,7 +53,7 @@ from code_index.types import (
     party_ancestors,
     party_kind,
 )
-from dfo_data_tools.indexes.statvar_members import FiveTuple
+from dfo_data_tools.indexes.statvar_members.types import FiveTuple
 from dfo_data_tools.platform.vocabulary.columns import UNKNOWN_ROLE_NOUN, role_noun
 from dfo_data_tools.platform.vocabulary.roles import RoleAxis, axis_for_role
 

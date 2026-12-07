@@ -31,7 +31,7 @@ from skills_api.doors.health import build_health_door
 from skills_api.doors.list import build_list_door
 from skills_api.doors.resource import build_resource_door
 from skills_api.version import SKILLS_CAPABILITY_VERSION
-from skills_index import SharedSkillsIndex, acquire_shared_index, release_shared_index
+from skills_index.shared import SharedSkillsIndex, acquire_shared_index, release_shared_index
 
 
 def skills_surface(

@@ -18,7 +18,7 @@ from unittest.mock import patch
 import httpx
 import pytest
 
-from dfo_data_tools.datacommons.sdmx import SdmxClient as MaterialiseSdmxClient
+from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from materialise.rate_tables import RateTableCache
 from search.engine.concurrency import scoped_concurrency
 from search.engine.region import promote_ground, resolve_spec_resubmit

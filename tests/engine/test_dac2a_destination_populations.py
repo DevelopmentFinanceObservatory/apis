@@ -17,11 +17,11 @@ from typing import Any
 
 import pytest
 
-import dfo_data_tools.datacommons.graph as dc_graph
+import dfo_data_tools.datacommons.graph.errors
 from code_index.composites import CompositeNotServable, destination_population
 from code_index.declarations import DAC2A_INCLUSIVE
 from code_index.shared import get_index
-from dfo_data_tools.datacommons.sdmx import SdmxClient as MaterialiseSdmxClient
+from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from origin_catalogue.origins import DFO
 from search.engine.clients.graph import Facet
 from search.engine.errors import EngineInputError
@@ -721,8 +721,13 @@ def test_a_composite_whose_population_holds_no_row_answers_no_data_with_the_requ
 @pytest.mark.parametrize(
     "error",
     [
-        pytest.param(dc_graph.GraphDeadlineExceededError("deadline"), id="deadline"),
-        pytest.param(dc_graph.GraphReadError("lost"), id="lost-read"),
+        pytest.param(
+            dfo_data_tools.datacommons.graph.errors.GraphDeadlineExceededError("deadline"),
+            id="deadline",
+        ),
+        pytest.param(
+            dfo_data_tools.datacommons.graph.errors.GraphReadError("lost"), id="lost-read"
+        ),
     ],
 )
 def test_a_read_within_the_population_that_raises_is_handled_as_any_table_read(

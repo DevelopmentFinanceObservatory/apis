@@ -14,7 +14,6 @@ from typing import NamedTuple
 
 import pytest
 
-from materialise import materialise_group
 from materialise.errors import (
     DefaultFacetUndefinedError,
     FacetNotAvailableError,
@@ -33,6 +32,7 @@ from materialise.generation import (
 )
 from materialise.graph import Facet, FacetDefaultPolicy
 from materialise.group_facets import _group_pool, elect_group, select_group_facets
+from materialise.pipeline import materialise_group
 from materialise.window import RequestedWindow
 from series_coverage.index import CoverageIndex
 from series_coverage.schema import FacetMetadata, RoleNames

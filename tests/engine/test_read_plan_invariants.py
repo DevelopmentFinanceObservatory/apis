@@ -19,9 +19,9 @@ import search.engine.region.observations.fetch as region_fetch
 import search.engine.region.phase_answer as phase_answer
 import search.engine.retrieval.read_plan as read_plan
 import search.engine.retrieval.role_resolve as role_resolve
-from dfo_data_tools.datacommons.sdmx import SdmxClient as MaterialiseSdmxClient
-from materialise import MaterialisationRequest
+from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from materialise.generation import _select_member_facets
+from materialise.pipeline import MaterialisationRequest
 from materialise.window import RequestedWindow
 from search.engine.clients.graph import Facet
 from search.engine.extract import DateRequest

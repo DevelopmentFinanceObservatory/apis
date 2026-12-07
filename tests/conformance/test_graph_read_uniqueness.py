@@ -11,7 +11,7 @@ from collections.abc import Callable, Sequence
 import httpx
 import pytest
 
-import dfo_data_tools.datacommons.graph as dc_graph
+import dfo_data_tools.datacommons.graph.client
 from dfo_data_tools.indexes.statvar_members.types import MemberArcReader
 from entity_resolution.types import GraphLookup
 from graph_api.reader import GraphNodeReader
@@ -52,8 +52,8 @@ def _replay(body: dict) -> httpx.MockTransport:
     return httpx.MockTransport(handler)
 
 
-def _reader(body: dict) -> dc_graph.GraphClient:
-    return dc_graph.GraphClient(
+def _reader(body: dict) -> dfo_data_tools.datacommons.graph.client.GraphClient:
+    return dfo_data_tools.datacommons.graph.client.GraphClient(
         base_url="https://graph.example.org/core/api", transport=_replay(body)
     )
 

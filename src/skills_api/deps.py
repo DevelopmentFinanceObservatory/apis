@@ -9,12 +9,13 @@ from typing import Annotated
 
 from fastapi import Depends
 
-from dfo_data_tools.platform import ProblemSpec, refused
 from dfo_data_tools.platform.web.state import StateSlot
+from dfo_data_tools.platform.wire.problem import ProblemSpec, refused
 from skills_api.doors._response_cache import GenerationBodyCache
 from skills_api.routing import SKILL_ID_MAX_LENGTH
-from skills_index import SharedSkillsIndex, SkillsIndex
 from skills_index.config import SKILLS_INDEX_REQUEST_WAIT_SECONDS
+from skills_index.shared import SharedSkillsIndex
+from skills_index.types import SkillsIndex
 
 
 class SkillsIndexNotBuilt(Exception):

@@ -13,15 +13,12 @@ import threading
 import httpx
 import pytest
 
-from dfo_data_tools.datacommons.sdmx import SdmxClient
+from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.indexes.binding.release import current_release
+from materialise import facets as facets_module
 from materialise import (
-    MaterialisationRequest,
-    materialise_group,
-    materialise_spec,
     place_scope,
 )
-from materialise import facets as facets_module
 from materialise.errors import MaterialisationUsageError
 from materialise.facets import (
     CoverageAdmission,
@@ -32,7 +29,12 @@ from materialise.facets import (
     probe_facets,
 )
 from materialise.generation import _plan_collection_chunks
-from materialise.pipeline import ConcatenatedFrameChunks
+from materialise.pipeline import (
+    ConcatenatedFrameChunks,
+    MaterialisationRequest,
+    materialise_group,
+    materialise_spec,
+)
 from materialise.window import RequestedWindow
 from origin_catalogue.origins import DFO
 from tests.materialise._group_support import (

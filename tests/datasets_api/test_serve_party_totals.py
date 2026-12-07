@@ -11,8 +11,8 @@ from __future__ import annotations
 import httpx
 
 from artifact_store import LiveArtifactInventory
-from code_index import CodeIndex, IndexStamp
-from code_index.types import PartyRow, StatVarRow
+from code_index.query import CodeIndex
+from code_index.types import IndexStamp, PartyRow, StatVarRow
 from datasets_api.recorded_rendering import MintingOptions, recorded_mintings
 from series_coverage.schema import FacetMetadata, RoleNames
 from spec_registry.identity import recompute_identity

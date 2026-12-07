@@ -23,7 +23,7 @@ from code_index.loader import parse_index
 from code_index.scope_conventions import BILATERAL_SOURCES, destination_side
 from code_index.shared import get_index
 from datasets_api.adapter import composite_components
-from dfo_data_tools.datacommons.sdmx import SdmxClient
+from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from materialise.errors import DestinationUnclassifiedError, FacetNotAvailableError
 from series_coverage.schema import FacetMetadata, RoleNames
 from spec_registry import recompute_identity

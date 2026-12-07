@@ -87,12 +87,12 @@ from pydantic import ConfigDict, Field, TypeAdapter, ValidationError
 from code_index.query import CodeIndex, code_order
 from code_index.shared import get_index
 from code_index.types import CodeRow
-from dfo_data_tools.datacommons.graph import display_name
+from dfo_data_tools.datacommons.graph.client import display_name
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
-from dfo_data_tools.platform import ProblemSpec
 from dfo_data_tools.platform.web.doors import DoorContribution, path_registry_endpoints
 from dfo_data_tools.platform.web.examples import openapi_example
 from dfo_data_tools.platform.web.static_response import gapped_public_json
+from dfo_data_tools.platform.wire.problem import ProblemSpec
 from dfo_data_tools.platform.wire.response_model import ResponseModel
 from entity_resolution.membership import (
     DEFAULT_PROJECTION,

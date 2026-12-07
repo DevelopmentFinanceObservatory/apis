@@ -7,12 +7,14 @@ from __future__ import annotations
 
 import pytest
 
-from code_index import (
-    Bound,
+from code_index.query import (
     CodeIndex,
+    CrossSystemParent,
+)
+from code_index.types import (
+    Bound,
     CodeRow,
     CodeSystemDeclaration,
-    CrossSystemParent,
     IndexStamp,
     StatVarRow,
 )

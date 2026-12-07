@@ -20,12 +20,16 @@ from concurrent.futures import Executor
 from cachetools import TLRUCache
 
 from dfo_data_tools.datacommons.graph.errors import GraphDeadlineExceededError
-from dfo_data_tools.platform.generation import (
-    UNKNOWN_GENERATION,
+from dfo_data_tools.platform.generation.protocol import (
     GenerationProvider,
-    GenerationStamp,
 )
-from dfo_data_tools.platform.generation.stamp import ttu_from_stamp_key
+from dfo_data_tools.platform.generation.provider import (
+    UNKNOWN_GENERATION,
+)
+from dfo_data_tools.platform.generation.stamp import (
+    GenerationStamp,
+    ttu_from_stamp_key,
+)
 from dfo_data_tools.platform.runtime.executor import run_in_executor_with_context
 from entity_resolution.types import GraphLookup
 

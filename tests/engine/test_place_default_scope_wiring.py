@@ -11,13 +11,16 @@ from concurrent.futures import wait
 import pytest
 
 from datasets_api.doors.mint_errors import classify_mint_exception
-from dfo_data_tools.datacommons.sdmx import (
-    SdmxCapExceededError,
+from dfo_data_tools.datacommons.sdmx.client import (
     SdmxClient,
+)
+from dfo_data_tools.datacommons.sdmx.errors import (
+    SdmxCapExceededError,
     SdmxHttpError,
     SdmxTransportError,
 )
-from dfo_data_tools.platform.generation import UNKNOWN_GENERATION, GenerationStamp
+from dfo_data_tools.platform.generation.provider import UNKNOWN_GENERATION
+from dfo_data_tools.platform.generation.stamp import GenerationStamp
 from materialise import place_scope
 from materialise.place_scope import (
     DefaultPlaceScope,

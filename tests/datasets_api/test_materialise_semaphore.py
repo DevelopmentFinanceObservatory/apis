@@ -41,7 +41,7 @@ from datasets_api.ledger import ByteLedger, CallerClass, Reservation
 from datasets_api.operation_store import NullOperationStore
 from datasets_api.operations.task_client import NullTaskClient
 from datasets_api.versions import NullHeadWriter, SubjectHead
-from dfo_data_tools.datacommons.sdmx import SdmxClient
+from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.indexes.binding.release import bound_release, current_release
 from dfo_data_tools.platform.web.app import create_app
 from graph_release.service import Release, ReleaseService, ReleaseViews

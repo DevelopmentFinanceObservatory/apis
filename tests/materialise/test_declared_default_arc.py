@@ -13,7 +13,7 @@ import logging
 
 import pytest
 
-from dfo_data_tools.datacommons.graph import GraphClient
+from dfo_data_tools.datacommons.graph.client import GraphClient
 from dfo_data_tools.platform.runtime.lru_memo import LruMemo
 from materialise import facets
 from materialise.facets import (

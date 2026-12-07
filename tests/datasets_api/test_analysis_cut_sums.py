@@ -13,8 +13,8 @@ import httpx
 import pytest
 
 from artifact_store.errors import ArtifactNotFoundError
-from code_index import CodeIndex, CodeRow, CodeSystemDeclaration, IndexStamp
-from code_index.types import PartyRow, StatVarRow
+from code_index.query import CodeIndex
+from code_index.types import CodeRow, CodeSystemDeclaration, IndexStamp, PartyRow, StatVarRow
 from dataset_store.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
 from datasets_api.recipe_store import LiveRecipeStore
 from datasets_api.version_store import LiveVersionLister

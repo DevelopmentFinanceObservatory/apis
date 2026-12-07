@@ -5,11 +5,11 @@ The frame-level assertion protects the groupby consumer from mixed provenances.
 
 from __future__ import annotations
 
-from materialise import materialise_group
 from materialise.ceiling import DEFAULT_SYNC_CEILING_ROWS
 from materialise.facets import FacetBinding
 from materialise.generation import _generate_group
 from materialise.graph import Facet
+from materialise.pipeline import materialise_group
 from tests.materialise._group_support import (
     _BARE_A,
     _BARE_B,

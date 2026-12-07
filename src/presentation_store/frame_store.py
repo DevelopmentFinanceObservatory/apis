@@ -78,7 +78,7 @@ mint.
 A version's warnings identify the bound entities and group members with no data,
 the entities omitted during conversion, and the observation groups and provenances
 the registry withheld. A stored warning's message may name
-none of them (`assembler.mint.warned_refs`, `assembler.mint.warned_provenance_refs`). The
+none of them (`assembler.mint.provenance.warned_refs`, `assembler.mint.provenance.warned_provenance_refs`). The
 entities, members and observation groups have no row, so their refs join the frame's label read ahead of
 its refs. A provenance is named as a source citation names it (`read_source_citations`):
 use its catalogue row, its parent Dataset's name or the provenance's name, in that order. A card names them all by
@@ -202,7 +202,7 @@ from assembler.frame_view import (
     frame_continuation,
 )
 from assembler.limits import LABEL_MAX, joined_label
-from assembler.mint import warned_provenance_refs, warned_refs
+from assembler.mint.provenance import warned_provenance_refs, warned_refs
 from assembler.ports import (
     TRANSIENT_FRAME_REASONS,
     Continuation,
@@ -270,10 +270,10 @@ from description.steps import Step
 from description.steps_text import bound_entities, composed_names, step_output_names
 from description.vocabulary import SourceDocumentFacts, Vocabulary, build_vocabulary
 from description.world_bank import WORLD_BANK_NAMESPACE
-from dfo_data_tools.datacommons.graph import label_or_self_name
+from dfo_data_tools.datacommons.graph.client import label_or_self_name
 from dfo_data_tools.datacommons.graph.read_tally import tallying_reads
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue, current_words_build
-from dfo_data_tools.platform.generation import GenerationStamp
+from dfo_data_tools.platform.generation.stamp import GenerationStamp
 from dfo_data_tools.platform.runtime.executor import submit_with_context
 from dfo_data_tools.platform.telemetry.timings import phase
 from dfo_data_tools.platform.vocabulary.columns import (
@@ -2237,7 +2237,7 @@ class LiveFrameStore:
         deadline: float,
     ) -> _Words:
         """Resolve the frame's ref labels (`_resolve_ref_labels`), with the entities, group
-        members and observation groups counted in its version's warnings (`warned`, `assembler.mint.warned_refs`)
+        members and observation groups counted in its version's warnings (`warned`, `assembler.mint.provenance.warned_refs`)
         under their `dcid:` refs, since what served nothing, was left out or was withheld has no
         row, the provenances they count (`warned_provenances`), and the refs
         each of `inputs` names in its title (`datasets_api.description_record.title_named`) and the

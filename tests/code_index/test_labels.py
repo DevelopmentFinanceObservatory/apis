@@ -8,9 +8,9 @@ import sys
 
 import pytest
 
-from code_index import CodeIndex
 from code_index.declarations import MEASURE_PARTITION_LABELS
 from code_index.labels import held_codes, normalize_label
+from code_index.query import CodeIndex
 from code_index.types import CodeRow, CodeSystemDeclaration, IndexStamp, label_for_pairs
 
 _OBJECTIVE = "climatePolicyObjective"

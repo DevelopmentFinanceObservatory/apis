@@ -274,7 +274,6 @@ from datasets_api.version import DATASETS_CAPABILITY_VERSION
 from dfo_analysis_engine.refusal import AnalysisRefused, RefusalCode, RetryMode
 from dfo_analysis_engine.refusal import Refusal as EngineRefusal
 from dfo_analysis_engine.result import StatVarsSummed
-from dfo_data_tools.platform import ProblemSpec
 from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
 from dfo_data_tools.platform.telemetry.trace import get_trace_id
 from dfo_data_tools.platform.web.doors import DoorContribution, route_registry_endpoints
@@ -283,7 +282,7 @@ from dfo_data_tools.platform.wire.caller import (
     CallerUnresolved,
     resolve_caller,
 )
-from dfo_data_tools.platform.wire.problem import Envelope, Refusal, log_problem
+from dfo_data_tools.platform.wire.problem import Envelope, ProblemSpec, Refusal, log_problem
 from dfo_data_tools.platform.wire.response_model import is_none
 
 logger = logging.getLogger(__name__)

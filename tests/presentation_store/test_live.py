@@ -16,7 +16,7 @@ import pytest
 
 from assembler.catalogue import BakedReleaseRegistry
 from assembler.fakes import FakeFrameStore
-from assembler.pipeline import write_component
+from assembler.pipeline.write import write_component
 from assembler.ports import (
     DraftNotFound,
     EditConflict,

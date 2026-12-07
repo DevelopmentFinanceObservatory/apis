@@ -13,8 +13,9 @@ import pytest
 
 import search.engine.region.observations.bulk_conversion as bulk_conversion
 import search.engine.region.observations.fetch as region_fetch
-from dfo_data_tools.datacommons.graph import GraphReadError
-from dfo_data_tools.datacommons.sdmx import SdmxCapExceededError, SdmxObservation
+from dfo_data_tools.datacommons.graph.errors import GraphReadError
+from dfo_data_tools.datacommons.sdmx.errors import SdmxCapExceededError
+from dfo_data_tools.datacommons.sdmx.results import SdmxObservation
 from materialise.facets import FacetSelection, UnitRequest
 from materialise.rate_tables import RateTableCache
 from search.engine.clients.graph import Facet

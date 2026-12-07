@@ -14,7 +14,7 @@ from skills_api.codes import (
     SKILLS_CODE_CATALOGUE,
     SKILLS_WARNING_CATALOGUE,
 )
-from skills_index import SKILL_ISSUE_SEVERITY, SkillIssueCode
+from skills_index.types import SKILL_ISSUE_SEVERITY, SkillIssueCode
 
 _WIRE_SEVERITY = {"rejection": "degraded", "warning": "warn"}
 
@@ -47,7 +47,7 @@ def test_import_time_assertion_fires_when_a_code_is_not_platform_owned(monkeypat
 
 
 def test_warning_catalogue_key_set_matches_skill_issue_code_exactly():
-    """A code added to `skills_index.SkillIssueCode` and not to this
+    """A code added to `skills_index.types.SkillIssueCode` and not to this
     catalogue (or vice versa) must fail here -- asserted against the
     `Literal`'s own `get_args`, never a hand-typed list that could drift
     from it independently.

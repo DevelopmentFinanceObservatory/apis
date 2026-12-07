@@ -17,11 +17,7 @@ from collections.abc import Sequence
 import httpx
 import pytest
 
-from dfo_data_tools.datacommons.sdmx import SdmxClient
-from materialise import (
-    MaterialisationRequest,
-    materialise_group,
-)
+from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from materialise import facets as facets_module
 from materialise.errors import CollectionProbeCeilingExceededError
 from materialise.facets import (
@@ -33,6 +29,10 @@ from materialise.facets import (
     probe_collection_facets,
 )
 from materialise.graph import Facet
+from materialise.pipeline import (
+    MaterialisationRequest,
+    materialise_group,
+)
 from materialise.window import RequestedWindow
 from tests.materialise._group_support import (
     _BARE_A,

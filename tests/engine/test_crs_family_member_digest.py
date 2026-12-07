@@ -11,7 +11,8 @@ import hashlib
 import rfc8785
 
 from code_index.shared import get_index
-from dfo_data_tools.indexes.statvar_members import FiveTuple, enumerate_members
+from dfo_data_tools.indexes.statvar_members.enumerate import enumerate_members
+from dfo_data_tools.indexes.statvar_members.types import FiveTuple
 from search.engine.bind import SlotBindingDraft
 from search.engine.clients.graph import Facet
 from search.engine.quantity_read import QuantityOutput

@@ -11,11 +11,7 @@ from typing import TYPE_CHECKING, Protocol
 from dfo_frame_grammar import FRAME_GRAMMAR_VERSION, frame_sha256
 
 from code_index.types import PartyRow
-from dfo_data_tools.datacommons.sdmx import Among, ContainedIn, EntityFilter
-
-# `pipeline` imports this module during initialisation. `MaterialisationResult` resolves when
-# `_finish_member` runs, after `pipeline` has loaded.
-from materialise import pipeline
+from dfo_data_tools.datacommons.sdmx.client import Among, ContainedIn, EntityFilter
 from materialise.codes import (
     MATERIALISE_CODE_CATALOGUE,
     CountedEntityYears,
@@ -50,6 +46,7 @@ from materialise.window import (
 )
 
 if TYPE_CHECKING:
+    from materialise import pipeline
     from materialise.pipeline import MaterialisationRequest
 
 # Each conversion trace entry caps its members' merged examples at the per-member limit, 10.
@@ -262,7 +259,10 @@ def _finish_member(
         coverage_gaps=tuple(gap.as_trace_entry() for gap in outcome.coverage_gaps),
     )
 
-    return pipeline.MaterialisationResult(
+    # `pipeline` imports this module during initialisation, so it loads here, when a result is built.
+    from materialise.pipeline import MaterialisationResult
+
+    return MaterialisationResult(
         frame_chunks=lambda: iter((outcome.frame,)),
         frame_sha256=frame_digest,
         content_version=content_version,
@@ -384,7 +384,10 @@ def _finish_group(
         multi_valued_candidates=requests[0].multi_valued_candidates,
     )
 
-    return pipeline.MaterialisationResult(
+    # `pipeline` imports this module during initialisation, so it loads here, when a result is built.
+    from materialise.pipeline import MaterialisationResult
+
+    return MaterialisationResult(
         frame_chunks=outcome.frame_chunks,
         frame_sha256=outcome.frame_sha256,
         content_version=content_version,

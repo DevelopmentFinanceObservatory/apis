@@ -24,8 +24,9 @@ import cachetools
 import httpx
 import pyarrow as pa
 
-from dfo_data_tools.datacommons.sdmx import Among, ContainedIn, EntityFilter, SdmxClient
-from dfo_data_tools.platform.generation import UNKNOWN_GENERATION, GenerationProvider
+from dfo_data_tools.datacommons.sdmx.client import Among, ContainedIn, EntityFilter, SdmxClient
+from dfo_data_tools.platform.generation.protocol import GenerationProvider
+from dfo_data_tools.platform.generation.provider import UNKNOWN_GENERATION
 from dfo_data_tools.platform.generation.stamp import ttu_from_stamp_key
 from search.engine.heap_weight import heap_bytes
 

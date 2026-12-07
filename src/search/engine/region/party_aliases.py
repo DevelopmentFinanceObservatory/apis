@@ -13,7 +13,6 @@ from typing import Final
 
 from code_index.shared import get_index, get_measure_index
 from code_index.tokens import Token, tokenize
-from entity_resolution import Group, Resolution, Resolved
 from entity_resolution.pack import (
     geo_name_forms,
     geo_names,
@@ -21,6 +20,7 @@ from entity_resolution.pack import (
     longest_stored_name_tokens,
     stored_name_forms,
 )
+from entity_resolution.types import Group, Resolution, Resolved
 from search.engine.extract import _span_occurrences
 from search.engine.function_words import FUNCTION_WORDS
 from search.engine.qualifier_match import read_qualifiers

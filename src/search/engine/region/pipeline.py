@@ -11,12 +11,12 @@ from collections.abc import Awaitable, Callable, Iterable, Mapping, Sequence
 from contextlib import ExitStack
 from typing import Final
 
-import dfo_data_tools.datacommons.graph as dc_graph
+import dfo_data_tools.datacommons.graph.errors
 from code_index.composites import binds_composite
 from code_index.query import IndexFamily
 from code_index.shared import get_index
 from code_index.types import PartyWord
-from dfo_data_tools.datacommons.sdmx import SdmxCapExceededError
+from dfo_data_tools.datacommons.sdmx.errors import SdmxCapExceededError
 from dfo_data_tools.indexes.binding.catalogue import (
     current_catalogue,
     note_un_unserved,
@@ -24,7 +24,9 @@ from dfo_data_tools.indexes.binding.catalogue import (
     scoped_reads,
     unit_held_reads,
 )
-from entity_resolution import Admission, EntityResolver, Resolution
+from entity_resolution.admission import Admission
+from entity_resolution.resolver import EntityResolver
+from entity_resolution.types import Resolution
 from materialise import place_scope
 from materialise.member_conversion import request_conversion_reader
 from origin_catalogue.unit_hold import (
@@ -211,8 +213,8 @@ _UN_PASS_RESERVE_S: Final = 3.0
 _UPSTREAM_FAILURES: Final = (
     EngineInfraError,
     TimeoutError,
-    dc_graph.GraphReadError,
-    dc_graph.GraphCapExceededError,
+    dfo_data_tools.datacommons.graph.errors.GraphReadError,
+    dfo_data_tools.datacommons.graph.errors.GraphCapExceededError,
     SdmxCapExceededError,
 )
 

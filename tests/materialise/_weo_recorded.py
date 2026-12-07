@@ -16,17 +16,18 @@ from typing import Any
 
 import httpx
 
-from dfo_data_tools.datacommons.sdmx import SdmxClient
-from materialise import (
+from dfo_data_tools.datacommons.sdmx.client import SdmxClient
+from materialise.ceiling import DEFAULT_SYNC_CEILING_ROWS
+from materialise.facets import FacetBinding
+from materialise.graph import Facet
+from materialise.pipeline import (
     MaterialisationRequest,
+    MaterialisationResult,
+    PreviewResult,
     materialise_group,
     materialise_preview,
     materialise_spec,
 )
-from materialise.ceiling import DEFAULT_SYNC_CEILING_ROWS
-from materialise.facets import FacetBinding
-from materialise.graph import Facet
-from materialise.pipeline import MaterialisationResult, PreviewResult
 from materialise.rate_tables import RateTableCache
 from materialise.window import RequestedWindow
 from tests.materialise._rate_table_support import (

@@ -18,7 +18,7 @@ from pydantic import TypeAdapter
 
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
 from dfo_data_tools.indexes.binding.read_identity import reader_identity
-from dfo_data_tools.platform.generation import FakeGeneration
+from dfo_data_tools.platform.generation.fake import FakeGeneration
 from dfo_data_tools.platform.runtime.build import build_commit
 from materialise.graph import Facet as MaterialiseFacet
 from materialise.graph import SubjectPage

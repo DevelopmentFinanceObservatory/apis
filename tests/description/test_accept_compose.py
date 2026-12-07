@@ -26,8 +26,11 @@ import pytest
 from dfo_descriptions import check_description, operations
 from dfo_frame_grammar import STAT_VAR_COLUMN
 
-from code_index import CodeIndex, CodeRow, CodeSystemDeclaration, IndexStamp
+from code_index.query import CodeIndex
 from code_index.types import (
+    CodeRow,
+    CodeSystemDeclaration,
+    IndexStamp,
     MeasureAxis,
     MeasureIndex,
     MeasurePartitionLabel,

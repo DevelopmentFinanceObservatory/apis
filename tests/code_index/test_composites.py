@@ -10,7 +10,7 @@ import json
 import pytest
 
 import code_index.composites as composites_module
-from code_index import IndexFormatError, scope_conventions
+from code_index import scope_conventions
 from code_index.composites import (
     CompositeNotServable,
     CompositeProvenanceRead,
@@ -24,7 +24,12 @@ from code_index.declarations import COMPOSITES
 from code_index.loader import ServedCompositeUndeclared, parse_index
 from code_index.members import pinned_refs
 from code_index.query import CodeIndex
-from code_index.types import CompositeReadUndeclared, YearPeriod, declared_composite_reads
+from code_index.types import (
+    CompositeReadUndeclared,
+    IndexFormatError,
+    YearPeriod,
+    declared_composite_reads,
+)
 from tests.code_index.aid_identity import (
     AID_TYPE,
     CRS_PROVENANCE,

@@ -18,13 +18,13 @@ import pytest
 from fastapi.exceptions import RequestValidationError
 from fastapi.testclient import TestClient
 
-import dfo_data_tools.datacommons.graph as dc_graph
+import dfo_data_tools.datacommons.graph.client
 import search.engine.app as app_module
 from code_index.shared import get_index
-from dfo_data_tools.platform import Cause, ProblemSpec
 from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
 from dfo_data_tools.platform.web import refusal
-from entity_resolution import NotFound
+from dfo_data_tools.platform.wire.problem import Cause, ProblemSpec
+from entity_resolution.types import NotFound
 from search.engine.app import _ENVELOPE, classify_search_exception
 from search.engine.bind import _UniversalBindOutput
 from search.engine.clients.graph_client import LiveGraphClient
@@ -327,7 +327,7 @@ def test_shape_event_option_labels_come_from_the_code_index_not_the_raw_graph_na
             }
         }
 
-    monkeypatch.setattr(dc_graph.GraphClient, "post", fake_post)
+    monkeypatch.setattr(dfo_data_tools.datacommons.graph.client.GraphClient, "post", fake_post)
     graph = LiveGraphClient(base="http://fake")
 
     event = _run(_build_shape_event(shape_draft, variable_index=0, graph=graph))
@@ -1670,7 +1670,7 @@ def test_parsed_door_entity_pre_resolution_deadline_exceeded_yields_sse_terminal
     search_settings(request_timeout_s=0.02, finalise_grace_s=DEADLINE_TIMEOUT_S)
 
     fake_graph = FakeGraph()
-    monkeypatch.setattr("entity_resolution.EntityResolver.resolve", _slow_resolver_resolve)
+    monkeypatch.setattr("entity_resolution.resolver.EntityResolver.resolve", _slow_resolver_resolve)
 
     app = _fake_app(graph=fake_graph)
     client = TestClient(app, raise_server_exceptions=False)
@@ -1701,7 +1701,7 @@ def test_parsed_door_entity_pre_resolution_deadline_exceeded_returns_504_on_buff
     search_settings(request_timeout_s=0.02)
 
     fake_graph = FakeGraph()
-    monkeypatch.setattr("entity_resolution.EntityResolver.resolve", _slow_resolver_resolve)
+    monkeypatch.setattr("entity_resolution.resolver.EntityResolver.resolve", _slow_resolver_resolve)
 
     app = _fake_app(graph=fake_graph)
     client = TestClient(app, raise_server_exceptions=False)
@@ -1732,7 +1732,7 @@ def test_parsed_door_entity_pre_resolution_deadline_leaves_no_orphaned_tasks(
     search_settings(request_timeout_s=0.02)
 
     fake_graph = FakeGraph()
-    monkeypatch.setattr("entity_resolution.EntityResolver.resolve", _slow_resolver_resolve)
+    monkeypatch.setattr("entity_resolution.resolver.EntityResolver.resolve", _slow_resolver_resolve)
 
     request = _slow_two_part_parsed_request()
 
@@ -1761,7 +1761,7 @@ def test_raw_text_entity_pre_resolution_deadline_exceeded_yields_sse_terminal_er
     )
 
     fake_graph = FakeGraph()
-    monkeypatch.setattr("entity_resolution.EntityResolver.resolve", _slow_resolver_resolve)
+    monkeypatch.setattr("entity_resolution.resolver.EntityResolver.resolve", _slow_resolver_resolve)
 
     app = _fake_app(graph=fake_graph)
     client = TestClient(app, raise_server_exceptions=False)
@@ -1788,7 +1788,7 @@ def test_raw_text_entity_pre_resolution_deadline_exceeded_returns_504_on_buffere
     )
 
     fake_graph = FakeGraph()
-    monkeypatch.setattr("entity_resolution.EntityResolver.resolve", _slow_resolver_resolve)
+    monkeypatch.setattr("entity_resolution.resolver.EntityResolver.resolve", _slow_resolver_resolve)
 
     app = _fake_app(graph=fake_graph)
     client = TestClient(app, raise_server_exceptions=False)
@@ -1817,7 +1817,7 @@ def test_raw_text_single_variable_entity_resolution_deadline_times_out_softly(
     async def _hung_resolve(self, texts, **kwargs):
         await asyncio.Event().wait()
 
-    monkeypatch.setattr("entity_resolution.EntityResolver.resolve", _hung_resolve)
+    monkeypatch.setattr("entity_resolution.resolver.EntityResolver.resolve", _hung_resolve)
 
     async def _body():
         events = await _collect(
@@ -1849,7 +1849,7 @@ def test_raw_text_entity_pre_resolution_deadline_leaves_no_orphaned_tasks(
     )
 
     fake_graph = FakeGraph()
-    monkeypatch.setattr("entity_resolution.EntityResolver.resolve", _slow_resolver_resolve)
+    monkeypatch.setattr("entity_resolution.resolver.EntityResolver.resolve", _slow_resolver_resolve)
 
     request = make_request("test raw_text entity deadline orphaned tasks")
 
@@ -1904,7 +1904,7 @@ def test_the_interpretation_event_restates_a_trailing_span_as_its_calendar_years
     calendar years its words cover, with no count of newest years, the event's wire shape."""
     frozen_monotonic_clock(monkeypatch)
     search_settings(request_timeout_s=0.02, finalise_grace_s=DEADLINE_TIMEOUT_S)
-    monkeypatch.setattr("entity_resolution.EntityResolver.resolve", _slow_resolver_resolve)
+    monkeypatch.setattr("entity_resolution.resolver.EntityResolver.resolve", _slow_resolver_resolve)
     monkeypatch.setattr("search.engine.entry.parsed.current_year", lambda: 2026)
     client = TestClient(_fake_app(graph=FakeGraph()), raise_server_exceptions=False)
 

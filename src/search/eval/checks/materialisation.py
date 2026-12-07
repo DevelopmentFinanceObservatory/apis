@@ -66,7 +66,7 @@ from code_index.composites import (
 )
 from code_index.members import SourceNotInFamily, identity_family_query, index_family
 from code_index.shared import get_index
-from dfo_data_tools.datacommons.graph import Facet
+from dfo_data_tools.datacommons.graph.client import Facet
 from dfo_data_tools.indexes.binding.release import ReleaseNotBound
 from materialise.facets import (
     Cadence,

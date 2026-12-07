@@ -10,12 +10,14 @@ from unittest.mock import patch
 import pytest
 
 import search.engine.region.observations.fetch as region_fetch
-from materialise import (
-    MaterialisationRequest,
+from materialise.facets import merge_facets
+from materialise.generation import (
     SpanRead,
 )
-from materialise.facets import merge_facets
 from materialise.graph import Facet as MaterialiseFacet
+from materialise.pipeline import (
+    MaterialisationRequest,
+)
 from materialise.rate_tables import RateTableCache
 from materialise.window import RequestedWindow
 from search.engine import config

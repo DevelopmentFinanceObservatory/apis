@@ -14,10 +14,9 @@ from concurrent.futures import ThreadPoolExecutor
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Final
 
-from code_index import LevelOption
 from code_index.members import offers_slot
 from code_index.shared import get_index
-from code_index.types import ANY_AXIS
+from code_index.types import ANY_AXIS, LevelOption
 from dfo_data_tools.platform.runtime.executor import submit_with_context
 from dfo_data_tools.platform.vocabulary.columns import plural_noun, role_noun
 from dfo_data_tools.platform.vocabulary.declared_roles import axis_noun, roles_by_axis
@@ -26,8 +25,8 @@ from dfo_data_tools.platform.vocabulary.roles import (
     residual_members_text,
     role_key_axis,
 )
-from materialise import GraphReader
 from materialise.enrichment import PartySplit, party_split
+from materialise.graph import GraphReader
 from search.engine.bind import SlotBindingDraft, sole_option_properties
 from search.engine.clients.graph import EngineGraphClient
 from search.engine.clients.sdmx import EngineSdmxClient

@@ -40,7 +40,8 @@ from datasets_api.config import DatasetsBuildSettings
 from datasets_api.groupby import refuse_provenance_disagreement, refuse_stat_var_collision
 from datasets_api.manifest import version_document
 from datasets_api.version_store import LiveHeadStore
-from dfo_data_tools.indexes.statvar_members import MemberEnumerator, MemberFamily
+from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
+from dfo_data_tools.indexes.statvar_members.digest import MemberFamily
 from materialise.reshape import RollupNotSummableError, Table
 from materialise.trace import RecordedFamily, StatedFamily, recorded_family_json
 from series_coverage.schema import FacetMetadata, RoleNames

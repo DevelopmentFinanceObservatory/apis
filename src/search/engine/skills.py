@@ -10,7 +10,8 @@ from typing import TYPE_CHECKING
 
 from code_index.composites import provenance_datasets
 from search.models import BindingSet, BindingValue
-from skills_index import SkillsIndex, match_dcids
+from skills_index.match import match_dcids
+from skills_index.types import SkillsIndex
 
 if TYPE_CHECKING:
     from search.models import Axis, Spec

@@ -21,12 +21,12 @@ from unittest.mock import patch
 import httpx
 from dfo_frame_grammar import Frame
 
-from dfo_data_tools.datacommons.sdmx import SdmxClient as MaterialiseSdmxClient
-from dfo_data_tools.platform.generation import GenerationStamp
-from materialise import GraphReader, PreviewResult
+from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
+from dfo_data_tools.platform.generation.stamp import GenerationStamp
 from materialise.facets import FacetSelection, probe_facets
 from materialise.graph import Facet as MaterialiseFacet
-from materialise.graph import SubjectPage
+from materialise.graph import GraphReader, SubjectPage
+from materialise.pipeline import PreviewResult
 from materialise.rate_tables import RateTableCache
 from materialise.window import Coverage as MaterialisePreviewCoverage
 from search.engine import config

@@ -12,8 +12,8 @@ import json
 import pytest
 from dfo_spec_kit.identity import spec_id_from_value
 
-from entity_resolution import Ambiguous, Entity, Group, Resolved
 from entity_resolution.shared import shared_membership_policy
+from entity_resolution.types import Ambiguous, Entity, Group, Resolved
 from search.engine.clients.graph import Facet
 from search.engine.config import settings
 from search.engine.core import resolve_async

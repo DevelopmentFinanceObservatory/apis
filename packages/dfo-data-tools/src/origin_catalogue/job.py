@@ -132,12 +132,14 @@ from urllib.parse import urlsplit
 from pydantic import Field, field_validator, model_validator
 from pydantic_settings import SettingsConfigDict
 
-from dfo_data_tools.datacommons.graph import (
+from dfo_data_tools.datacommons.graph.client import (
     UNRESOLVED_NODE,
     Facet,
     GraphClient,
-    GraphReadError,
     SubjectPage,
+)
+from dfo_data_tools.datacommons.graph.errors import (
+    GraphReadError,
 )
 from dfo_data_tools.platform.publication.jobs import (
     AliasOnlySettings,

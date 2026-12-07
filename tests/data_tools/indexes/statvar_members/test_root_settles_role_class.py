@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import pytest
 
-from dfo_data_tools.indexes.statvar_members import (
+from dfo_data_tools.indexes.statvar_members.enumerate import (
     MemberGroup,
     MemberRoleDisagreement,
     enumerate_members,

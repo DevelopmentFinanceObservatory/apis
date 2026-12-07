@@ -6,7 +6,6 @@ from __future__ import annotations
 
 import pytest
 
-from materialise import MaterialisationRequest
 from materialise.errors import FacetNotAvailableError
 from materialise.facets import (
     FacetBinding,
@@ -15,6 +14,7 @@ from materialise.facets import (
 )
 from materialise.generation import _select_member_facets
 from materialise.graph import Facet
+from materialise.pipeline import MaterialisationRequest
 from materialise.window import RequestedWindow
 from tests.materialise._group_support import served_alone
 from tests.materialise.conftest import FakeGraphReader

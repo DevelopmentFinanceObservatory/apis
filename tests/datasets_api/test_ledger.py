@@ -45,7 +45,7 @@ from datasets_api.ledger import (
 from datasets_api.operation_store import NullOperationStore
 from datasets_api.pricing import Price, PriceKind
 from datasets_api.version_store import LiveHeadStore
-from dfo_data_tools.datacommons.sdmx import SdmxClient
+from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
 from dfo_data_tools.platform.wire.caller import (
     UNRESOLVED_IDENTITY,

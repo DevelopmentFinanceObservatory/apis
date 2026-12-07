@@ -10,8 +10,8 @@ import functools
 from collections.abc import Callable, Sequence
 from typing import cast
 
-from materialise import GraphReader
 from materialise.facets import nominal_currency
+from materialise.graph import GraphReader
 from materialise.rate_tables import RateTableCache
 from search.engine.bind import SlotBindingDraft
 from search.engine.binders.election import mentioned_drafts

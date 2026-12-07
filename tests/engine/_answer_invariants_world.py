@@ -32,8 +32,8 @@ from typing import Any
 import httpx
 import pytest
 
-from dfo_data_tools.datacommons.sdmx import SdmxClient as MaterialiseSdmxClient
-from dfo_data_tools.indexes.statvar_members import shared_enumerator
+from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
+from dfo_data_tools.indexes.statvar_members.cache import shared_enumerator
 from dfo_data_tools.platform.runtime import executor as platform_executor
 from materialise.graph import Facet as MaterialiseFacet
 from materialise.graph import GraphReadError, SubjectPage

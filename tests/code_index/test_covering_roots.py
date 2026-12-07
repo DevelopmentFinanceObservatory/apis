@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import pytest
 
-from code_index import CodeIndex, CodeRow, CodeSystemDeclaration, IndexStamp
+from code_index.query import CodeIndex
+from code_index.types import CodeRow, CodeSystemDeclaration, IndexStamp
 
 _STAMP = IndexStamp(
     graph_endpoint="test",

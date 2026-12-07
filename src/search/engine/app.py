@@ -51,14 +51,13 @@ import dfo_data_tools.platform.generation.config as generation_config
 import search.engine.clients.llm as _llm_mod
 from code_index.query import CodeIndex
 from code_index.shared import get_index, per_index_read
-from dfo_data_tools.datacommons.sdmx import SdmxClient as MaterialiseSdmxClient
+from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue, current_catalogue
 from dfo_data_tools.indexes.binding.read_identity import reader_identity
 from dfo_data_tools.indexes.binding.release import bound_release, bound_served_release
-from dfo_data_tools.platform import Envelope, HealthResponse, ProblemSpec, health_response
-from dfo_data_tools.platform.generation import GenerationProvider
-from dfo_data_tools.platform.generation import acquire_shared as acquire_shared_generation
-from dfo_data_tools.platform.generation import release_shared as release_shared_generation
+from dfo_data_tools.platform.generation.protocol import GenerationProvider
+from dfo_data_tools.platform.generation.shared import acquire_shared as acquire_shared_generation
+from dfo_data_tools.platform.generation.shared import release_shared as release_shared_generation
 from dfo_data_tools.platform.runtime.build import build_commit
 from dfo_data_tools.platform.runtime.config import parse_cors_origins
 from dfo_data_tools.platform.runtime.request_deadline import request_deadline
@@ -70,11 +69,16 @@ from dfo_data_tools.platform.web.app import create_app as platform_create_app
 from dfo_data_tools.platform.web.doors import path_registry_endpoints
 from dfo_data_tools.platform.web.static_response import FrozenJSON, freeze_public_json
 from dfo_data_tools.platform.wire.caller import USER_KEY_PREFIX, current_delivery_identity
+from dfo_data_tools.platform.wire.health import HealthResponse, health_response
 from dfo_data_tools.platform.wire.named import cut
-from dfo_data_tools.platform.wire.problem import log_problem
-from entity_resolution import (
+from dfo_data_tools.platform.wire.problem import Envelope, ProblemSpec, log_problem
+from entity_resolution.admission import (
     Admission,
+)
+from entity_resolution.resolver import (
     EntityResolver,
+)
+from entity_resolution.shared import (
     SharedResolver,
     acquire_shared,
     follow_swaps,
@@ -86,9 +90,10 @@ from graph_release.service import (
     get_release_service,
     release_release_service,
 )
-from materialise import GraphReader, place_scope
+from materialise import place_scope
 from materialise.errors import UpstreamVersionChangedError
 from materialise.facets import VariableBreadthReader, bound_variable_breadth
+from materialise.graph import GraphReader
 from materialise.rate_tables import RateTableCache, RateTableInvalidError
 from materialise.shared_profiles import (
     ProfileSource,
@@ -190,7 +195,7 @@ from search.models import (
     TextOrigin,
 )
 from series_coverage.shared import get_coverage_service
-from skills_index import SharedSkillsIndex, acquire_shared_index, release_shared_index
+from skills_index.shared import SharedSkillsIndex, acquire_shared_index, release_shared_index
 
 logger = logging.getLogger(__name__)
 

@@ -3,7 +3,7 @@
 import pytest
 
 import dfo_data_tools.datacommons.graph.client as client_module
-from dfo_data_tools.datacommons.graph import ArcSubject, GraphClient
+from dfo_data_tools.datacommons.graph.client import ArcSubject, GraphClient
 
 
 def _subject_dcids(client: GraphClient, dcids: list[str], **kwargs) -> dict:

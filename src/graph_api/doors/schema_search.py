@@ -67,14 +67,14 @@ from fastapi import APIRouter, Query, Request
 from fastapi.responses import JSONResponse
 from pydantic import StringConstraints
 
-from dfo_data_tools.datacommons.graph import ArcTarget, display_name
+from dfo_data_tools.datacommons.graph.client import ArcTarget, display_name
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
 from dfo_data_tools.indexes.binding.release import served_content_key
-from dfo_data_tools.platform import ProblemSpec
-from dfo_data_tools.platform.generation import UNKNOWN_GENERATION, GenerationProvider
+from dfo_data_tools.platform.generation.protocol import GenerationProvider
+from dfo_data_tools.platform.generation.provider import UNKNOWN_GENERATION
 from dfo_data_tools.platform.generation.stamp import ttu_from_stamp_key
 from dfo_data_tools.platform.web.doors import DoorContribution, route_registry_endpoints
-from dfo_data_tools.platform.wire.problem import Cause
+from dfo_data_tools.platform.wire.problem import Cause, ProblemSpec
 from graph_api.deps import (
     DcpExecutorSaturated,
     DcpReadExecutor,

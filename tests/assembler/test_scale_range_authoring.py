@@ -7,7 +7,7 @@ import pytest
 
 from assembler.errors import ConstraintViolation
 from assembler.mint.validate import component_registry
-from assembler.pipeline import write_component
+from assembler.pipeline.write import write_component
 from assembler.ports import FrameRef
 from assembler.testing import build_resolved_frame
 from tests.assembler._pipeline_support import _bar_chart_intent, _malaria_intent

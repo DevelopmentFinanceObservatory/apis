@@ -9,10 +9,14 @@ from unittest.mock import patch
 
 import pytest
 
-from dfo_data_tools.platform.generation import (
-    UNKNOWN_GENERATION,
+from dfo_data_tools.platform.generation.fake import (
     FakeGeneration,
+)
+from dfo_data_tools.platform.generation.protocol import (
     GenerationProvider,
+)
+from dfo_data_tools.platform.generation.provider import (
+    UNKNOWN_GENERATION,
 )
 from search.engine import binders, response_cache_flow
 from search.engine.bind import _UniversalBindOutput

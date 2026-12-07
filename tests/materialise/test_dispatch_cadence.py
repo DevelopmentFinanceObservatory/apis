@@ -18,8 +18,8 @@ import pytest
 from dfo_frame_grammar import count_periods
 
 from assembler.frame_view import compute_structural_view
-from dfo_data_tools.datacommons.sdmx import SdmxClient
-from materialise import MaterialisationRequest, generation, materialise_group
+from dfo_data_tools.datacommons.sdmx.client import SdmxClient
+from materialise import generation
 from materialise.codes import MaterialisationWarning
 from materialise.errors import MixedGrainError
 from materialise.facets import (
@@ -39,6 +39,7 @@ from materialise.generation import (
 )
 from materialise.graph import Facet, FacetDefaultPolicy
 from materialise.group_facets import select_group_facets
+from materialise.pipeline import MaterialisationRequest, materialise_group
 from materialise.window import RequestedWindow
 from tests.materialise._group_support import served_alone
 from tests.materialise.conftest import FakeGraphReader, only_chunk

@@ -17,8 +17,8 @@ import datasets_api.doors.definition as definition_module
 from dataset_store.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
 from datasets_api.config import DatasetsBuildSettings
 from datasets_api.store_errors import DatasetsStoreUnavailable
-from dfo_data_tools.datacommons.sdmx import SdmxClient
-from dfo_data_tools.platform.generation import FakeGeneration
+from dfo_data_tools.datacommons.sdmx.client import SdmxClient
+from dfo_data_tools.platform.generation.fake import FakeGeneration
 from materialise.graph import Facet
 from series_coverage.index import CoverageIndex
 from series_coverage.schema import ABSENT_ENTITY, CoverageManifest, FacetMetadata, RoleNames

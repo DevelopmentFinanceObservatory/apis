@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from code_index import CodeIndex
+from code_index.query import CodeIndex
 from code_index.shared import get_index
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
 from dfo_data_tools.indexes.binding.release import bound_release

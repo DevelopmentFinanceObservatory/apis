@@ -47,11 +47,15 @@ import pytest
 
 from code_index.types import StatVarRow
 from datasets_api.adapter import resolve_definition_members
-from dfo_data_tools.indexes.statvar_members import (
+from dfo_data_tools.indexes.statvar_members.cache import (
     MemberEnumerator,
+)
+from dfo_data_tools.indexes.statvar_members.digest import (
+    member_digest,
+)
+from dfo_data_tools.indexes.statvar_members.enumerate import (
     MemberRoleDisagreement,
     enumerate_members,
-    member_digest,
 )
 from dfo_data_tools.platform.vocabulary.roles import ROLE_AXES
 from search.engine.bind import SlotBindingDraft

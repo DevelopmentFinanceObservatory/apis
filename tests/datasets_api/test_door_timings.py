@@ -22,7 +22,7 @@ from datasets_api.kinds import spec_id as spec_id_kind
 from datasets_api.operation_store import LiveOperationStore
 from datasets_api.operations.task_client import FakeTaskClient
 from datasets_api.versions import NullHeadWriter
-from dfo_data_tools.datacommons.sdmx import SdmxClient
+from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from materialise import finish as finish_module
 from spec_registry import LiveSpecRegistry
 from spec_registry.identity import recompute_identity

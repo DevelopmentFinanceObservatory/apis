@@ -16,7 +16,7 @@ from unittest.mock import patch
 
 import pytest
 
-from entity_resolution import Admission
+from entity_resolution.admission import Admission
 from search.engine.binders import GeminiBinder
 from search.engine.concurrency import scoped_concurrency
 from search.engine.config import settings

@@ -10,14 +10,16 @@ from collections.abc import Sequence
 import httpx
 import pytest
 
-from dfo_data_tools.datacommons.graph import (
+from dfo_data_tools.datacommons.graph.client import (
     ArcTarget,
-    GraphCapExceededError,
     GraphClient,
+)
+from dfo_data_tools.datacommons.graph.errors import (
+    GraphCapExceededError,
     GraphNotAdvancingError,
     GraphReadError,
 )
-from dfo_data_tools.platform.generation import FakeGeneration
+from dfo_data_tools.platform.generation.fake import FakeGeneration
 from graph_api import app as graph_app
 from graph_api import node_view
 from graph_api.deps import DcpExecutorSaturated

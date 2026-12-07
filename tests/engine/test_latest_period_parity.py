@@ -24,17 +24,19 @@ import pytest
 
 from datasets_api.manifest import year_members
 from datasets_api.manifest_models import MissingYearCoverage
-from materialise import (
+from materialise.facets import FacetBinding, UnitRequest
+from materialise.graph import GraphReadError
+from materialise.pipeline import (
     MaterialisationRequest,
     MaterialisationResult,
-    RequestedWindow,
     materialise_group,
     materialise_preview,
 )
-from materialise.facets import FacetBinding, UnitRequest
-from materialise.graph import GraphReadError
 from materialise.rate_tables import RateTableCache
 from materialise.recipe_bodies import RECIPE_BODIES
+from materialise.window import (
+    RequestedWindow,
+)
 from search.engine.concurrency import scoped_concurrency
 from search.engine.events import ObservationsEvent
 from search.engine.region.codes import OBSERVATIONS_PROBE_FAILED

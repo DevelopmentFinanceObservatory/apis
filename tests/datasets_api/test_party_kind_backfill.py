@@ -10,7 +10,7 @@ from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass, replace
 from typing import Any
 
-from code_index import CodeIndex
+from code_index.query import CodeIndex
 from datasets_api import maintenance
 from datasets_api.maintenance import run_backfill_party_kind_coverage
 

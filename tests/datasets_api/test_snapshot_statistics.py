@@ -19,10 +19,11 @@ from datasets_api.manifest_models import ArtifactEntryModel
 from datasets_api.render import render_and_store_series_statistics
 from datasets_api.version_store import LiveVersionRecordWriter
 from datasets_api.versions import ArtifactRecord
-from materialise import EnrichmentLookup, MaterialisationResult
 from materialise.dependencies import Dependencies
+from materialise.enrichment import EnrichmentLookup
 from materialise.formats import FRAME1_MEDIA_TYPE
 from materialise.frame_build import build_frame
+from materialise.pipeline import MaterialisationResult
 from materialise.profile import compute_output_profile
 from materialise.statistics import SeriesStatisticsSink, compute_series_statistics_table
 from materialise.trace import ManifestTrace

@@ -16,7 +16,7 @@ select changes when it differs from the stored one in canonical form
 the stored select, and a render, draw a line chart stored over that cap as written.
 
 A candidate built with a `DescribedRevision` includes the card revision's description when its
-frame's version has a description record (`assembler.mint.with_card_description`).
+frame's version has a description record (`assembler.mint.card_description.with_card_description`).
 
 An intent's relative periods are resolved on the frame by `assembler.rolling` before the
 window is completed, and the component is built from the resolved periods. The candidate's
@@ -73,13 +73,17 @@ from assembler.limits import (
     table_rows_limit,
 )
 from assembler.merge import merge_intent
-from assembler.mint import (
-    DescribedRevision,
-    MintedComponent,
+from assembler.mint.builders import (
     complete_window,
     default_window,
-    mint_component,
+)
+from assembler.mint.card_description import (
+    DescribedRevision,
     with_card_description,
+)
+from assembler.mint.dispatch import (
+    MintedComponent,
+    mint_component,
 )
 from assembler.mint.provenance import (
     LeftOut,

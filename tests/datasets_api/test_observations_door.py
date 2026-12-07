@@ -17,8 +17,8 @@ import search.engine.region.observations.bulk_role_series
 import search.observations
 import tests.fixtures
 from artifact_store import Tier
-from code_index import CodeIndex, CodeRow, IndexStamp, StatVarRow
-from code_index.types import PartyRow
+from code_index.query import CodeIndex
+from code_index.types import CodeRow, IndexStamp, PartyRow, StatVarRow
 from dataset_store.snapshot import (
     WORKING_TIER_RETENTION,
     ManifestFacts,

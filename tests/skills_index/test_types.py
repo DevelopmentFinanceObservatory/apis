@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import get_args
 
-from skills_index import SKILL_ISSUE_SEVERITY, SkillIssue, SkillIssueCode
+from skills_index.types import SKILL_ISSUE_SEVERITY, SkillIssue, SkillIssueCode
 
 
 def test_skill_issue_severity_is_total_over_skill_issue_code():

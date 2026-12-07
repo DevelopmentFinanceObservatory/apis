@@ -5,7 +5,8 @@ from __future__ import annotations
 
 import pytest
 
-from code_index import CodeIndex, IndexStamp, StatVarRow
+from code_index.query import CodeIndex
+from code_index.types import IndexStamp, StatVarRow
 from search.engine.bind import SlotBindingDraft
 from search.engine.clients.graph import Facet
 from search.engine.errors import GraphInfraError

@@ -18,18 +18,19 @@ from pydantic import BaseModel
 
 import entity_resolution.shared as shared_module
 from code_index.shared import get_index
-from dfo_data_tools.datacommons.graph import (
+from dfo_data_tools.datacommons.graph.client import (
     DEFAULT_FACET_ARCS,
+    UNRESOLVED_NODE,
     ArcTarget,
     FacetDefaultPolicy,
+    _dedup_wire_arcs,
     declared_facet_policies,
     declared_facet_policy,
     parse_arcs,
 )
-from dfo_data_tools.datacommons.graph.client import UNRESOLVED_NODE, _dedup_wire_arcs
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue, current_unit_hold
-from dfo_data_tools.platform.generation import FakeGeneration, GenerationStamp
-from entity_resolution import EntityResolver, GraphLookup, acquire_shared
+from dfo_data_tools.platform.generation.fake import FakeGeneration
+from dfo_data_tools.platform.generation.stamp import GenerationStamp
 from entity_resolution.membership import (
     COUNTRY_CLASS,
     Authority,
@@ -38,7 +39,9 @@ from entity_resolution.membership import (
     Row,
     Sovereignty,
 )
-from entity_resolution.shared import shared_memberships
+from entity_resolution.resolver import EntityResolver
+from entity_resolution.shared import acquire_shared, shared_memberships
+from entity_resolution.types import GraphLookup
 from origin_catalogue.graph import held_facets
 from search.engine.clients.graph import (
     DetectedSV,

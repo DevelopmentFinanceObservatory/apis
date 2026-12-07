@@ -18,20 +18,22 @@ import entity_resolution.resolver as resolver_module
 import entity_resolution.shared as shared_module
 from code_index.shared import get_index
 from dfo_data_tools.datacommons.graph.errors import GraphDeadlineExceededError
-from entity_resolution import (
+from entity_resolution.membership import DEFAULT_PROJECTION, MembershipPolicy
+from entity_resolution.resolver import (
+    EntityResolver,
+)
+from entity_resolution.shared import shared_memberships
+from entity_resolution.types import (
+    DEFAULT_KINDS,
     Ambiguous,
     CodeHit,
     Entity,
-    EntityResolver,
     Group,
     Matched,
     NotFound,
     NotHeld,
     Resolved,
 )
-from entity_resolution.membership import DEFAULT_PROJECTION, MembershipPolicy
-from entity_resolution.shared import shared_memberships
-from entity_resolution.types import DEFAULT_KINDS
 from tests.entity_resolution.conftest import FakeGraphLookup
 
 _LAST_RUNG_ARC = "<-description->dcid"

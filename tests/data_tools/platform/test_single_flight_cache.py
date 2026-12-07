@@ -13,7 +13,8 @@ from typing import Any
 
 import pytest
 
-from dfo_data_tools.platform.generation import FakeGeneration, GenerationStamp
+from dfo_data_tools.platform.generation.fake import FakeGeneration
+from dfo_data_tools.platform.generation.stamp import GenerationStamp
 from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline, request_deadline
 from dfo_data_tools.platform.single_flight_cache import (
     AlreadyInFlight,

@@ -25,26 +25,3 @@ pins nothing, and appends no revision.
 `note_narration` has no frame. `source_card` reads frame provenance without
 selecting or binding observation group. HTTP doors wrap these library operations.
 """
-
-from __future__ import annotations
-
-from assembler.pipeline.describe_component import get_component
-from assembler.pipeline.describe_frame import get_frame_view
-from assembler.pipeline.render import ComponentHoldsNoFrame, render_component
-from assembler.pipeline.write import (
-    BARE_SPEC_ID,
-    bare_frame_ref,
-    remint_component,
-    write_component,
-)
-
-__all__ = [
-    "BARE_SPEC_ID",
-    "ComponentHoldsNoFrame",
-    "bare_frame_ref",
-    "get_component",
-    "get_frame_view",
-    "remint_component",
-    "render_component",
-    "write_component",
-]

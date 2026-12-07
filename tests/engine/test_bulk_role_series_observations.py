@@ -13,11 +13,11 @@ from typing import cast
 
 import pytest
 
-from dfo_data_tools.datacommons.graph import GraphReadError
-from dfo_data_tools.datacommons.sdmx import SdmxCapExceededError
-from dfo_data_tools.datacommons.sdmx import SdmxClient as MaterialiseSdmxClient
-from materialise import GraphReader
+from dfo_data_tools.datacommons.graph.errors import GraphReadError
+from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
+from dfo_data_tools.datacommons.sdmx.errors import SdmxCapExceededError
 from materialise.facets import FacetSelection, UnitRequest
+from materialise.graph import GraphReader
 from materialise.rate_tables import RateTableCache
 from search.engine.clients.graph import Facet
 from search.engine.clients.sdmx import official_role_series

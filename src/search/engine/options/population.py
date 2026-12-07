@@ -35,21 +35,27 @@ from typing import Literal, cast
 from code_index.members import FamilyQuery, listed_group
 from code_index.query import dedupe_first_seen
 from code_index.shared import get_index
-from dfo_data_tools.indexes.statvar_members import (
-    AbsentReading,
+from dfo_data_tools.indexes.statvar_members.cache import (
+    shared_enumerator,
+)
+from dfo_data_tools.indexes.statvar_members.enumerate import (
     DegenerateObservationProperties,
     MemberEnumerationTooLarge,
-    MemberQueryUnanchored,
     MemberRoleDisagreement,
     MultiValuedConstraint,
     NotAStatisticalVariable,
-    SlotBinding,
-    shared_enumerator,
 )
-from dfo_data_tools.indexes.statvar_members import FiveTuple as MemberFiveTuple
+from dfo_data_tools.indexes.statvar_members.reverse import (
+    MemberQueryUnanchored,
+    SlotBinding,
+)
+from dfo_data_tools.indexes.statvar_members.types import (
+    AbsentReading,
+)
+from dfo_data_tools.indexes.statvar_members.types import FiveTuple as MemberFiveTuple
 from dfo_data_tools.platform.wire.named import named_capped
-from materialise import GraphReader
 from materialise.facets import ElectedDataset
+from materialise.graph import GraphReader
 from search.engine.config import settings
 from search.engine.errors import EngineInputError, RoleSignatureError
 from search.engine.retrieval.bound_values import (

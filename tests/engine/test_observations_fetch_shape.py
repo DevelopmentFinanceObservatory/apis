@@ -9,7 +9,7 @@ from unittest.mock import patch
 import pytest
 
 import search.engine.region.observations.fetch as region_fetch
-from materialise import UpstreamResponseError
+from materialise.errors import UpstreamResponseError
 from search.engine.clients.graph import Facet
 from search.engine.region.codes import (
     OBSERVATIONS_NOTHING_TO_PROBE,

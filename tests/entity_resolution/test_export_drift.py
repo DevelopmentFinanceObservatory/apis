@@ -11,7 +11,7 @@ import os
 
 import pytest
 
-from dfo_data_tools.datacommons.graph import GraphClient
+from dfo_data_tools.datacommons.graph.client import GraphClient
 from entity_resolution import pack
 from entity_resolution.types import PLACE_TYPES
 from scripts.export_graph_entities import export_place_types, export_regions

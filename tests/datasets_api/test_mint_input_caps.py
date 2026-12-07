@@ -40,7 +40,7 @@ def _refusing_transport() -> httpx.MockTransport:
 
 
 def _client(*, graph_arcs: dict | None = None) -> object:
-    from dfo_data_tools.datacommons.sdmx import SdmxClient
+    from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 
     store = FakeDatasetStore()
     return make_client(

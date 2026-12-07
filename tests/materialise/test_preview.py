@@ -8,14 +8,8 @@ import unicodedata
 import httpx
 import pytest
 
-from dfo_data_tools.datacommons.sdmx import SdmxCapExceededError, SdmxClient
-from materialise import (
-    MaterialisationRequest,
-    finish_materialise_preview,
-    materialise_preview,
-    materialise_spec,
-    prepare_materialise_preview,
-)
+from dfo_data_tools.datacommons.sdmx.client import SdmxClient
+from dfo_data_tools.datacommons.sdmx.errors import SdmxCapExceededError
 from materialise.errors import (
     DefaultFacetUndefinedError,
     FacetNotAvailableError,
@@ -24,6 +18,13 @@ from materialise.errors import (
 )
 from materialise.facets import FacetBinding, UnitRequest
 from materialise.graph import Facet
+from materialise.pipeline import (
+    MaterialisationRequest,
+    finish_materialise_preview,
+    materialise_preview,
+    materialise_spec,
+    prepare_materialise_preview,
+)
 from materialise.rate_tables import RateTableCache
 from materialise.recipe_bodies import RECIPE_BODIES
 from materialise.recipes import RateCoverageGapError

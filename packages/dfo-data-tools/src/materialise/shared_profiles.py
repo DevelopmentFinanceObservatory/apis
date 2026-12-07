@@ -31,8 +31,8 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
-from dfo_data_tools.datacommons.sdmx import SdmxClient
-from dfo_data_tools.platform.generation import GenerationProvider
+from dfo_data_tools.datacommons.sdmx.client import SdmxClient
+from dfo_data_tools.platform.generation.protocol import GenerationProvider
 from materialise.facet_profile import (
     FLIGHT_TIMEOUT_S,
     MAX_BYTES,

@@ -8,7 +8,7 @@ so the refusal has no pointer.
 
 from __future__ import annotations
 
-from dfo_data_tools.platform import ProblemSpec
+from dfo_data_tools.platform.wire.problem import ProblemSpec
 from materialise.rate_tables import RateTableInvalidError
 from materialise.recipes import (
     NonCurrencyUnitError,

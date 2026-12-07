@@ -25,7 +25,7 @@ from collections.abc import Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 
-from dfo_data_tools.datacommons.graph import Facet
+from dfo_data_tools.datacommons.graph.client import Facet
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
 from dfo_data_tools.platform.runtime.executor import submit_with_context
 from search.engine.clients.graph import EngineGraphClient, SubjectsCoverage

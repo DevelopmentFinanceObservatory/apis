@@ -12,21 +12,24 @@ import httpx
 import pytest
 
 import dfo_data_tools.datacommons.graph.client as graph_module
-from dfo_data_tools.datacommons.graph import (
+from dfo_data_tools.datacommons.graph.client import (
     UNRESOLVED_NODE,
     ArcSubject,
     ArcSubjectPage,
     ArcTarget,
     Facet,
-    GraphCapExceededError,
     GraphClient,
+    GraphOmittedDcidsError,
+    SubjectPage,
+    _arc_spec,
+    parse_arc_targets,
+)
+from dfo_data_tools.datacommons.graph.errors import (
+    GraphCapExceededError,
     GraphDeadlineExceededError,
     GraphNotAdvancingError,
     GraphReadError,
-    SubjectPage,
-    parse_arc_targets,
 )
-from dfo_data_tools.datacommons.graph.client import GraphOmittedDcidsError, _arc_spec
 from tests.data_tools.datacommons.graph.conftest import read_fixture_text
 from tests.data_tools.datacommons.graph.lone_name_mixer import wire_nodes
 

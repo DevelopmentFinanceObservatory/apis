@@ -40,7 +40,7 @@ not the frame the card revision is stored on. `format=json` turns the unbundled 
 into a JSON document of rows, and `csv`, `xlsx` and `parquet` serve the export's bytes, as a
 bundle when asked. An `xlsx` refusal of a cell's characters is the request's, so it answers as
 it is and leaves the slot's check alone. The card (`serve_slot_card`) is the components door's read
-of the card revision, drawn on the served frame (`assembler.pipeline.render_component`) when it
+of the card revision, drawn on the served frame (`assembler.pipeline.render.render_component`) when it
 is not the frame the revision is stored on, with that frame's retention and the freshness
 beside it, and the frame it is drawn on as `frame`. A note draws no frame, so its card is its
 stored read, `current`, with `frame` null. Every read of a slot's frame records the frame it
@@ -69,20 +69,21 @@ from typing import TYPE_CHECKING, Literal
 
 import pyarrow.parquet as pq
 
-from assembler.pipeline import get_component, render_component
+from assembler.pipeline.describe_component import get_component
 from assembler.pipeline.export_component import (
     ComponentExportFile,
     ComponentHoldsNoData,
     export_component_data,
 )
+from assembler.pipeline.render import render_component
 from assembler.pipeline.stored_revision import read_stored_revision
 from assembler.ports import FRAME_UNAVAILABLE_OUTCOME, FrameRef, FrameUnavailable, RevisionRecord
 from datasets_api.app import classify_datasets_exception
 from datasets_api.exports import resolve_endpoint
 from datasets_api.retention import RetentionUnreadable
-from dfo_data_tools.platform import ProblemSpec
 from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
 from dfo_data_tools.platform.wire.codes import bound_registry_endpoint
+from dfo_data_tools.platform.wire.problem import ProblemSpec
 from materialise.formats import ExcelIllegalCharacterError
 from presentation_api import retention as frame_retentions
 from presentation_api.config import PRESENTATION_COMPONENTS_TIMEOUT_SECONDS

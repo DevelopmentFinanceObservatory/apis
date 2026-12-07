@@ -18,7 +18,7 @@ from dfo_frame_grammar import UNIT_COLUMN, frame_sha256
 import datasets_api.current as current_module
 import datasets_api.render as render_module
 from artifact_store import LiveArtifactInventory, Tier
-from code_index import CodeIndex
+from code_index.query import CodeIndex
 from datasets_api.background_admission import BACKGROUND_HEADER
 from datasets_api.config import (
     DEFAULT_FRAME1_DECODE_MAX_BYTES,

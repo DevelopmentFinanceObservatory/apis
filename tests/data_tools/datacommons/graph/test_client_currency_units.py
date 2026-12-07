@@ -8,14 +8,16 @@ from types import SimpleNamespace
 import httpx
 import pytest
 
-from dfo_data_tools.datacommons.graph import (
+from dfo_data_tools.datacommons.graph import client as client_module
+from dfo_data_tools.datacommons.graph.client import (
     CURRENCY_UNIT_OF_MEASURE_ISO_CODES,
     GraphClient,
+)
+from dfo_data_tools.datacommons.graph.errors import (
     GraphDeadlineExceededError,
     GraphNotAdvancingError,
     GraphReadError,
 )
-from dfo_data_tools.datacommons.graph import client as client_module
 
 
 def _typeof_body(member_dcids: list[str], currency_dcids: tuple[str, ...] = ()) -> dict:

@@ -264,7 +264,7 @@ class IndexStampLike(Protocol):
 
 class KindIndex(Protocol):
     """The code index's facts the kind rule reads (`kinds.classify`), and its stamp, which the
-    resolver keys its cache on. `code_index.CodeIndex` serves them."""
+    resolver keys its cache on. `code_index.query.CodeIndex` serves them."""
 
     @property
     def stamp(self) -> IndexStampLike:

@@ -14,7 +14,8 @@ from typing import get_args
 import httpx
 import pytest
 
-from dfo_data_tools.datacommons.graph import ArcTarget, GraphDeadlineExceededError, GraphReadError
+from dfo_data_tools.datacommons.graph.client import ArcTarget
+from dfo_data_tools.datacommons.graph.errors import GraphDeadlineExceededError, GraphReadError
 from dfo_data_tools.indexes.binding.catalogue import (
     UnBlockedPlaces,
     UnReadFailure,

@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import asyncio
 
-from dfo_data_tools.platform.generation import UNKNOWN_GENERATION
+from dfo_data_tools.platform.generation.provider import UNKNOWN_GENERATION
 
 
 def test_stamp_is_always_unknown() -> None:

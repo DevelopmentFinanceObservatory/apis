@@ -30,7 +30,7 @@ def constraint_value_fault(types: Collection[str] | None) -> ConstraintValueFaul
         resolved `typeOf`, `"provisional"` when its only type is `ProvisionalNode`, and `None`
         otherwise. A `ProvisionalNode` type beside a real type is resolved.
     """
-    from dfo_data_tools.datacommons.graph import UNRESOLVED_NODE
+    from dfo_data_tools.datacommons.graph.client import UNRESOLVED_NODE
 
     if types is None:
         return "not_held"

@@ -4,16 +4,18 @@ import httpx
 import pytest
 
 import dfo_data_tools.datacommons.graph.client as graph_module
-from dfo_data_tools.datacommons.graph import (
+from dfo_data_tools.datacommons.graph.client import (
+    UNRESOLVED_NODE,
     GraphClient,
+)
+from dfo_data_tools.datacommons.graph.errors import (
     GraphNotAdvancingError,
     GraphOmittedDcidsError,
     GraphReadError,
 )
-from dfo_data_tools.datacommons.graph.client import UNRESOLVED_NODE
-from dfo_data_tools.platform.generation import FakeGeneration
+from dfo_data_tools.platform.generation.fake import FakeGeneration
 from dfo_data_tools.platform.generation.stamp import UNKNOWN_STAMP
-from entity_resolution import GraphLookup
+from entity_resolution.types import GraphLookup
 from materialise.place_scope import DefaultScopeUnknownError, earth_countries
 
 

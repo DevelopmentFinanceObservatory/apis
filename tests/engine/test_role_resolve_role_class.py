@@ -11,8 +11,8 @@ from __future__ import annotations
 
 import pytest
 
-from dfo_data_tools.indexes.statvar_members import UNRESOLVED_NODE, enumerate_members
-from dfo_data_tools.indexes.statvar_members.types import FiveTuple
+from dfo_data_tools.indexes.statvar_members.enumerate import enumerate_members
+from dfo_data_tools.indexes.statvar_members.types import UNRESOLVED_NODE, FiveTuple
 from search.engine.retrieval.member_facts import ArcsMemberFacts
 from search.engine.retrieval.role_resolve import role_members_served
 from tests.data_tools.indexes.statvar_members.conftest import FakeMemberArcReader

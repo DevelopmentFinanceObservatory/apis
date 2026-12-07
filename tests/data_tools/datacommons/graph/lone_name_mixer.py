@@ -14,7 +14,7 @@ from collections.abc import Collection, Mapping, Sequence
 
 import httpx
 
-from dfo_data_tools.datacommons.graph import GraphClient
+from dfo_data_tools.datacommons.graph.client import GraphClient
 
 
 def _requested(spec: str) -> tuple[str, ...]:

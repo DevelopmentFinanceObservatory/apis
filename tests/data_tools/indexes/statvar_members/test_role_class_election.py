@@ -23,10 +23,15 @@ from collections.abc import Mapping
 import pytest
 
 import dfo_data_tools.indexes.statvar_members.enumerate as enumerate_module
-from dfo_data_tools.indexes.statvar_members import (
+from dfo_data_tools.indexes.statvar_members.enumerate import (
+    _ROLE_PROBE_BUDGET,
+    _SINGLE_READ_CONCURRENCY,
     CANDIDATE_CAP,
-    AbsentReading,
+    Member,
     MemberRoleDisagreement,
+    _Confirmer,
+    _settle_role_absence,
+    _SingleReads,
     antichain_minimal_ids,
     covers_role_keys,
     elect_role_class,
@@ -35,15 +40,10 @@ from dfo_data_tools.indexes.statvar_members import (
     enumerate_members,
     role_class_facts,
 )
-from dfo_data_tools.indexes.statvar_members.enumerate import (
-    _ROLE_PROBE_BUDGET,
-    _SINGLE_READ_CONCURRENCY,
-    Member,
-    _Confirmer,
-    _settle_role_absence,
-    _SingleReads,
+from dfo_data_tools.indexes.statvar_members.types import (
+    AbsentReading,
+    FiveTuple,
 )
-from dfo_data_tools.indexes.statvar_members.types import FiveTuple
 from tests.data_tools.indexes.statvar_members.conftest import (
     FakeMemberArcReader,
     FlakyMemberArcReader,

@@ -47,7 +47,7 @@ estimate only: requests are priced across all years, as the fetch sends them. `l
 years for row estimates and preserves `c[TIME_PERIOD]=LATEST` for SDMX request-size estimates. It
 also prices one more read at one year of each covered member that can make it, the read a
 member makes when an observation group of it ends after the year it elects
-(`materialise.elected_latest_year`). A member whose observation groups all end in one year, at or before
+(`materialise.generation.elected_latest_year`). A member whose observation groups all end in one year, at or before
 the index's build year, makes one read and is priced one (`_members_read_twice`). A
 member that binds no role prices `CoverageIndex.exhaustive_single_axis_filter`, the entity list
 its fetch sends.
@@ -82,7 +82,7 @@ from datasets_api.mint_models import MintOptions
 from datasets_api.output_options import movable_totals_roles
 from datasets_api.pricing import Price
 from datasets_api.timings import count, label, phase
-from dfo_data_tools.datacommons.sdmx import Among, ContainedIn
+from dfo_data_tools.datacommons.sdmx.client import Among, ContainedIn
 from dfo_data_tools.indexes.binding.release import current_release
 from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
 from materialise.errors import OverCeilingError

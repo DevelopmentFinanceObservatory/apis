@@ -127,7 +127,6 @@ from datasets_api.retention_admission import (
 )
 from datasets_api.store_errors import DatasetsStoreUnavailable
 from datasets_api.timings import door_call, phase, run_with_timings
-from dfo_data_tools.platform import ProblemSpec
 from dfo_data_tools.platform.web.doors import DoorContribution, route_registry_endpoints
 from dfo_data_tools.platform.wire.caller import (
     Caller,
@@ -135,6 +134,7 @@ from dfo_data_tools.platform.wire.caller import (
     CallerUnresolved,
     resolve_caller,
 )
+from dfo_data_tools.platform.wire.problem import ProblemSpec
 from spec_registry import IdentityQuarantined
 from spec_registry.reader import SpecReader
 

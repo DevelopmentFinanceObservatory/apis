@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import pytest
 
-from code_index import CodeIndex, CodeRow, CodeSystemDeclaration, IndexStamp
-from code_index.types import StatVarRow
+from code_index.query import CodeIndex
+from code_index.types import CodeRow, CodeSystemDeclaration, IndexStamp, StatVarRow
 from datasets_api.mint_models import MintOptions
 from datasets_api.render import _RenderReads, _reshape
 from materialise.enrichment import EnrichmentLookup

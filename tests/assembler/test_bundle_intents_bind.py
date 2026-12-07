@@ -16,7 +16,7 @@ import pytest
 from assembler.catalogue import load_release
 from assembler.errors import BindingInvalid
 from assembler.fakes import FakeFrameStore, FakeReleaseRegistry, FakeRevisionStore
-from assembler.pipeline import write_component
+from assembler.pipeline.write import write_component
 from assembler.testing import malaria_ethiopia_resolved_frame
 
 _SELECT_MEMBERS = ("line_chart", "bar_chart", "table", "stat_card")

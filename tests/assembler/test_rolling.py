@@ -12,8 +12,9 @@ import pytest
 from assembler.errors import BindingInvalid
 from assembler.mint.provenance import _with_left_out_warning
 from assembler.mint.validate import component_registry
-from assembler.pipeline import render_component, write_component
 from assembler.pipeline.export_component import export_component_data
+from assembler.pipeline.render import render_component
+from assembler.pipeline.write import write_component
 from assembler.ports import (
     FrameRef,
     FrameUnavailable,

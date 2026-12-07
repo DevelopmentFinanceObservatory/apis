@@ -5,10 +5,12 @@ from __future__ import annotations
 import random
 import time
 
-from dfo_data_tools.indexes.statvar_members import (
-    AbsentReading,
+from dfo_data_tools.indexes.statvar_members.enumerate import (
     antichain_minimal_ids,
     dominates_constraint_keys,
+)
+from dfo_data_tools.indexes.statvar_members.types import (
+    AbsentReading,
 )
 
 

@@ -102,7 +102,7 @@ from datasets_api.versions import (
     SubjectHead,
     VersionRecord,
 )
-from dfo_data_tools.indexes.statvar_members import MemberFamily
+from dfo_data_tools.indexes.statvar_members.digest import MemberFamily
 from dfo_data_tools.platform.wire.caller import Caller
 from materialise.trace import UNKNOWN_FAMILY, RecordedFamily, StatedFamily
 from series_coverage.index import Estimate

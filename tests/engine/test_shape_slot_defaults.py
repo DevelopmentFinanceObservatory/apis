@@ -7,7 +7,7 @@ import asyncio
 import logging
 
 from code_index.shared import get_index
-from materialise import GraphReader
+from materialise.graph import GraphReader
 from search.engine.bind import (
     DraftBindingEvidence,
     DraftBindingKind,

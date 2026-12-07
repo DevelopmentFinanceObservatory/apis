@@ -6,9 +6,11 @@ import httpx
 import pytest
 
 import dfo_data_tools.datacommons.graph.client as graph_client_module
-from dfo_data_tools.datacommons.graph import (
-    GraphCapExceededError,
+from dfo_data_tools.datacommons.graph.client import (
     GraphClient,
+)
+from dfo_data_tools.datacommons.graph.errors import (
+    GraphCapExceededError,
     GraphDeadlineExceededError,
     GraphReadError,
 )

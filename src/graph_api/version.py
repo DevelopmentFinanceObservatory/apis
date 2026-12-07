@@ -27,8 +27,9 @@ import hashlib
 import json
 from collections.abc import Mapping
 
-from dfo_data_tools.platform import Alternative, CodeCatalogue, Envelope, ProblemIssue
 from dfo_data_tools.platform.telemetry.trace import set_trace_id
+from dfo_data_tools.platform.wire.codes import CodeCatalogue
+from dfo_data_tools.platform.wire.problem import Alternative, Envelope, ProblemIssue
 from dfo_data_tools.platform.wire.schema_annotations import strip_schema_annotations
 from graph_api.capabilities import DataBuilds, build_capabilities
 from graph_api.codes import GRAPH_CODE_CATALOGUE

@@ -29,8 +29,11 @@ from datasets_api.ledger import Reservation, held_reservation
 from datasets_api.version_descriptions import MintDescriber, PublishDescriber
 from datasets_api.versions import DESCRIPTION_BUILD_FAILED_MARKER
 from description.facts import SCHEMA_VERSION, ComposedVariable
-from dfo_data_tools.datacommons.graph import GraphCapExceededError, GraphDeadlineExceededError
-from materialise import EnrichmentLookup
+from dfo_data_tools.datacommons.graph.errors import (
+    GraphCapExceededError,
+    GraphDeadlineExceededError,
+)
+from materialise.enrichment import EnrichmentLookup
 
 from ._description_doubles import (
     DENOMINATOR,

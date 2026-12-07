@@ -18,12 +18,13 @@ import pytest
 
 from assembler.errors import BindingInvalid, ReleaseMismatch, SchemaInvalid
 from assembler.fakes import FakeReleaseRegistry
-from assembler.mint import MintedComponent, stamp_envelope
+from assembler.mint.dispatch import MintedComponent, stamp_envelope
 from assembler.mint.validate import component_registry
-from assembler.pipeline import get_component, write_component
+from assembler.pipeline.describe_component import get_component
 from assembler.pipeline.write import (
     _series_coordinates_equal,
     _series_coordinates_for_storage,
+    write_component,
 )
 from assembler.reply import format_value
 from assembler.resolve import ResolvedSeries

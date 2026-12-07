@@ -20,7 +20,8 @@ from search.engine.clients.graph_client import LiveGraphClient
 from search.engine.clients.sdmx import LiveSdmxClient
 from search.engine.config import settings
 from series_coverage.shared import ServedCoverage, get_coverage_service
-from skills_index import SkillsIndex, build_index
+from skills_index.build import build_index
+from skills_index.types import SkillsIndex
 
 
 def bind_run_catalogue() -> None:

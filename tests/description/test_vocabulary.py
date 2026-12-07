@@ -11,9 +11,17 @@ from types import MappingProxyType
 
 import pytest
 
-from code_index import CodeIndex, CodeRow, CodeSystemDeclaration, IndexStamp
 from code_index.labels import HOW_CONNECTIVES, ROLE_CLASS_PROPERTIES
-from code_index.types import MeasureAxis, MeasureIndex, MeasurePartitionLabel, MeasureValueRow
+from code_index.query import CodeIndex
+from code_index.types import (
+    CodeRow,
+    CodeSystemDeclaration,
+    IndexStamp,
+    MeasureAxis,
+    MeasureIndex,
+    MeasurePartitionLabel,
+    MeasureValueRow,
+)
 from description import vocabulary
 from description.vocabulary import (
     MeasureWords,

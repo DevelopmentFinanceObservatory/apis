@@ -12,13 +12,15 @@ from typing import Annotated, NamedTuple
 from fastapi import Depends
 
 from code_index.query import CodeIndex
-from dfo_data_tools.datacommons.sdmx import SdmxClient as MaterialiseSdmxClient
-from dfo_data_tools.platform.generation import UNKNOWN_GENERATION, GenerationProvider
+from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
+from dfo_data_tools.platform.generation.protocol import GenerationProvider
+from dfo_data_tools.platform.generation.provider import UNKNOWN_GENERATION
 from dfo_data_tools.platform.web.state import StateSlot
 from dfo_data_tools.platform.web.static_response import FrozenJSON
-from entity_resolution import Admission, EntityResolver
-from materialise import GraphReader
+from entity_resolution.admission import Admission
+from entity_resolution.resolver import EntityResolver
 from materialise.facets import VariableBreadthReader
+from materialise.graph import GraphReader
 from materialise.rate_tables import RateTableCache
 from search.catalogue.service import SearchCatalogueService
 from search.engine.clients.graph import EngineGraphClient
@@ -30,7 +32,7 @@ from search.engine.options.population_memo import OptionsPopulationMemo
 from search.engine.region.place_options import PlaceOptionsPool
 from search.engine.response_cache import ResponseCache
 from search.engine.response_cache_memo import PartMemo
-from skills_index import SharedSkillsIndex
+from skills_index.shared import SharedSkillsIndex
 
 
 class SearchDepsNotSet(EngineInfraError):

@@ -8,9 +8,9 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 
-import dfo_data_tools.datacommons.graph as dc_graph
-from entity_resolution import Group, Resolution, Resolved
+import dfo_data_tools.datacommons.graph.client
 from entity_resolution.membership import MembershipPolicy
+from entity_resolution.types import Group, Resolution, Resolved
 from search.engine.clients.graph_client import LiveGraphClient
 from search.engine.core import resolve_async
 from search.engine.degraded_reads import recording_degraded_reads
@@ -98,7 +98,7 @@ class TestLiveResolveEmptyCandidatesReachesEntityNotResolved:
                 return {"data": {dcid: {} for dcid in payload["nodes"]}}
             return {"entities": [{"node": name, "candidates": []} for name in payload["nodes"]]}
 
-        monkeypatch.setattr(dc_graph.GraphClient, "post", fake_post)
+        monkeypatch.setattr(dfo_data_tools.datacommons.graph.client.GraphClient, "post", fake_post)
         graph = LiveGraphClient(base="http://fake")
 
         result = _resolve("health ODA grants from USA to Atlantis", graph=graph)

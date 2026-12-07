@@ -14,12 +14,14 @@ import pytest
 from fastapi.testclient import TestClient
 
 from code_index.members import SourceNotInFamily
-from dfo_data_tools.indexes.statvar_members import (
+from dfo_data_tools.indexes.statvar_members.enumerate import (
     DEFAULT_MEMBER_CAP,
-    FiveTuple,
     MemberRoleDisagreement,
     MultiValuedConstraint,
     NotAStatisticalVariable,
+)
+from dfo_data_tools.indexes.statvar_members.types import (
+    FiveTuple,
 )
 from dfo_data_tools.platform.wire.named import MAX_VALUE_CHARS
 from search.engine.options import population

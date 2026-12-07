@@ -23,7 +23,7 @@ from typing import cast
 
 import pytest
 
-from materialise import OverCeilingError
+from materialise.errors import OverCeilingError
 from materialise.facets import FacetBinding, UnitRequest
 from materialise.graph import Facet
 from materialise.recipes import RateCoverageGapError

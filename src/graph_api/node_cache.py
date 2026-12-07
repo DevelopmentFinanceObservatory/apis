@@ -24,7 +24,8 @@ from typing import NamedTuple
 
 from cachetools import TLRUCache
 
-from dfo_data_tools.platform.generation import UNKNOWN_GENERATION, GenerationProvider
+from dfo_data_tools.platform.generation.protocol import GenerationProvider
+from dfo_data_tools.platform.generation.provider import UNKNOWN_GENERATION
 from dfo_data_tools.platform.generation.stamp import ttu_from_stamp_key
 from graph_api.config import GRAPH_NODE_ENTRY_CACHE_SIZE
 from graph_api.node_models import NodeResponse

@@ -236,7 +236,7 @@ Each finished chunk adds to the running total in memory
 no record. A writer thread, started before the build and stopped after it, writes `rows_written`
 at once after a change and then at most every `PROGRESS_WRITE_SECONDS` (1.5 s, the shortest poll
 interval), and writes the final total after the build. A write the fence refuses cancels the run's
-`materialise.RowProgress`. The next finished chunk raises, so the run stops within the interval
+`materialise.progress.RowProgress`. The next finished chunk raises, so the run stops within the interval
 and one chunk, writes nothing more, and the route answers 200 `superseded`. The head advance includes the claim as a
 `HeadFence`: `LiveHeadStore.advance_head` locks the operation row in the head's transaction
 and, when another attempt has claimed it, raises `HeadFenceLost` with the head and the

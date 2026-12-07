@@ -12,7 +12,7 @@ import pytest
 
 import search.engine.region.candidate_options as candidate_options_module
 import search.engine.region.observations.dispatch as region_dispatch
-from materialise import (
+from materialise.graph import (
     GraphReader,
 )
 from materialise.rate_tables import RateTableCache

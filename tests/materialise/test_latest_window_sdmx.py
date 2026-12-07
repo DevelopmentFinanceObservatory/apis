@@ -14,16 +14,16 @@ import pyarrow as pa
 import pytest
 
 import materialise.generation as generation_module
-from dfo_data_tools.datacommons.sdmx import SdmxClient
-from materialise import (
+from dfo_data_tools.datacommons.sdmx.client import SdmxClient
+from materialise.facets import FacetBinding
+from materialise.graph import Facet
+from materialise.pipeline import (
     MaterialisationRequest,
     MaterialisationResult,
     materialise_group,
     materialise_preview,
     materialise_spec,
 )
-from materialise.facets import FacetBinding
-from materialise.graph import Facet
 from materialise.window import RequestedWindow
 from series_coverage.index import CoverageIndex
 from series_coverage.schema import FacetMetadata, RoleNames

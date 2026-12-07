@@ -27,8 +27,8 @@ from datasets_api.operations.dispatch import ENQUEUE_RECOVERY_SECONDS
 from datasets_api.operations.head_check import head_check_state
 from datasets_api.operations.lease import LEASE_SECONDS
 from datasets_api.operations.task_client import DISPATCH_DEADLINE_SECONDS, FakeTaskClient
-from dfo_data_tools.indexes.statvar_members import MemberFamily
-from dfo_data_tools.platform import Alternative, ProblemIssue, ProblemSpec
+from dfo_data_tools.indexes.statvar_members.digest import MemberFamily
+from dfo_data_tools.platform.wire.problem import Alternative, ProblemIssue, ProblemSpec
 from materialise.trace import UNKNOWN_FAMILY, RecordedFamily, StatedFamily
 from series_coverage.index import Estimate
 

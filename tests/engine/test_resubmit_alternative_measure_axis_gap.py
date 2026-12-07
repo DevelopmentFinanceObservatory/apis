@@ -12,8 +12,8 @@ from __future__ import annotations
 
 import dataclasses
 
-from code_index import CodeIndex
 from code_index.members import index_family
+from code_index.query import CodeIndex
 from code_index.shared import get_index, get_measure_index
 from search.engine.clients.graph import Facet
 from search.engine.region import resolve_spec_resubmit

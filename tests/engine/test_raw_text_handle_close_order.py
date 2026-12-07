@@ -6,7 +6,7 @@ import asyncio
 import time
 from unittest.mock import patch
 
-from entity_resolution import Admission
+from entity_resolution.admission import Admission
 from search.engine.binders import GeminiBinder
 from search.engine.concurrency import scoped_concurrency
 from search.engine.entry import raw_text

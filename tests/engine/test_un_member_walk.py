@@ -15,11 +15,17 @@ import pytest
 
 from code_index.members import FamilyQuery, absent_readings
 from code_index.shared import get_index
-from dfo_data_tools.indexes.statvar_members import (
-    DEFAULT_SUBJECT_CEILING,
-    FiveTuple,
+from dfo_data_tools.indexes.statvar_members.cache import (
     MemberEnumerator,
+)
+from dfo_data_tools.indexes.statvar_members.enumerate import (
+    DEFAULT_SUBJECT_CEILING,
+)
+from dfo_data_tools.indexes.statvar_members.reverse import (
     SlotBinding,
+)
+from dfo_data_tools.indexes.statvar_members.types import (
+    FiveTuple,
 )
 from origin_catalogue.catalogue import CatalogueSnapshot
 from origin_catalogue.graph import OriginGraphClient, build_graph_client

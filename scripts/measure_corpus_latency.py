@@ -36,13 +36,13 @@ from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from entity_resolution import acquire_shared, release_shared
+from entity_resolution.shared import acquire_shared, release_shared
 from search.eval.cases import Case, load_cases
 from search.eval.runner import build_request
 from search.models import ResolveRequest
 
 if TYPE_CHECKING:
-    from entity_resolution import SharedResolver
+    from entity_resolution.shared import SharedResolver
     from search.models import ResolveResponse
 
     ResolveCallable = Callable[[ResolveRequest], Awaitable[ResolveResponse]]

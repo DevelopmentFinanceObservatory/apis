@@ -15,7 +15,7 @@ from types import MappingProxyType
 import httpx
 import pytest
 
-from materialise import materialise_preview, member_conversion
+from materialise import member_conversion
 from materialise.facets import FacetBinding, FacetSelection, UnitRequest
 from materialise.member_conversion import (
     apply_member_conversion,
@@ -23,7 +23,7 @@ from materialise.member_conversion import (
     plan_member_conversion,
     refuse_if_every_row_omitted,
 )
-from materialise.pipeline import MaterialisationRequest, PreviewResult
+from materialise.pipeline import MaterialisationRequest, PreviewResult, materialise_preview
 from materialise.rate_tables import RateTableCache, RateTableInvalidError
 from materialise.recipe_bodies import RECIPE_BODIES
 from materialise.recipes import RateCoverageGapError

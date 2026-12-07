@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import pytest
 
-from dfo_data_tools.platform import HealthResponse, health_response
 from dfo_data_tools.platform.runtime.build import build_commit
+from dfo_data_tools.platform.wire.health import HealthResponse, health_response
 
 
 def test_health_response_reads_build_from_the_env_var(monkeypatch: pytest.MonkeyPatch):

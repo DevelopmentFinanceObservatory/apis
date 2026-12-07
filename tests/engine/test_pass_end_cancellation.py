@@ -15,7 +15,8 @@ from typing import Any, cast, override
 import pytest
 
 from dfo_data_tools.platform.runtime.executor import submit_with_context
-from entity_resolution import Admission, EntityResolver
+from entity_resolution.admission import Admission
+from entity_resolution.resolver import EntityResolver
 from materialise.place_scope import DefaultPresence
 from search.engine.clients.graph import EngineGraphClient
 from search.engine.clients.sdmx import EngineSdmxClient

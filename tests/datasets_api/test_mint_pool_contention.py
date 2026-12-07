@@ -28,7 +28,7 @@ from dataset_store import ConnectionPool, LiveDatasetStore
 from dataset_store.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
 from datasets_api.operation_store import NullOperationStore
 from datasets_api.version_store import LiveHeadStore, LiveVersionRecordWriter
-from dfo_data_tools.datacommons.sdmx import SdmxClient
+from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from materialise.graph import Facet
 from series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
 from spec_registry import LiveSpecRegistry

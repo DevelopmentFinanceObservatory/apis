@@ -14,10 +14,10 @@ from pathlib import Path
 import frictionless
 import pytest
 
-from code_index import CodeIndex, CodeRow, CodeSystemDeclaration, IndexStamp
 from code_index.declarations import CRS_INCLUSIVE
+from code_index.query import CodeIndex
 from code_index.shared import get_index
-from code_index.types import StatVarRow
+from code_index.types import CodeRow, CodeSystemDeclaration, IndexStamp, StatVarRow
 from datasets_api.manifest_models import (
     CitationSource,
     CitedDocumentation,

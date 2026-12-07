@@ -18,7 +18,8 @@ from assembler.errors import (
     WriteRefused,
 )
 from assembler.limits import MAX_INTENT_BYTES
-from assembler.mint import DescribedRevision, stamp_envelope
+from assembler.mint.card_description import DescribedRevision
+from assembler.mint.dispatch import stamp_envelope
 from assembler.pipeline.candidate import _build_candidate
 from assembler.ports import (
     CompositionAppend,

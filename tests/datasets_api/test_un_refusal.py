@@ -14,14 +14,16 @@ import pytest
 from datasets_api.codes_materialise import UnSystemUnavailable
 from datasets_api.doors.mint_errors import classify_mint_exception
 from datasets_api.serve import DescribedVersion
-from dfo_data_tools.datacommons.sdmx import SdmxClient
-from materialise import (
+from dfo_data_tools.datacommons.sdmx.client import SdmxClient
+from materialise.errors import DefaultFacetUndefinedError
+from materialise.facets import (
     CollectionFacetProbe,
-    MaterialisationRequest,
-    materialise_preview,
     probe_collection_facets,
 )
-from materialise.errors import DefaultFacetUndefinedError
+from materialise.pipeline import (
+    MaterialisationRequest,
+    materialise_preview,
+)
 from materialise.place_scope import DefaultPlaceScope
 from materialise.window import RequestedWindow
 from origin_catalogue.graph import OriginGraphClient

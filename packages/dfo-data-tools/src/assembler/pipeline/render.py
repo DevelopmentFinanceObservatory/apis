@@ -32,7 +32,8 @@ from dataclasses import dataclass
 from typing import cast
 
 from assembler.catalogue import CatalogueRelease
-from assembler.mint import DescribedRevision, MintedComponent, stamp_envelope
+from assembler.mint.card_description import DescribedRevision
+from assembler.mint.dispatch import MintedComponent, stamp_envelope
 from assembler.mint.provenance import _refreshed_provenance
 from assembler.pipeline.candidate import _build_candidate, _check_envelope_size
 from assembler.pipeline.stored_revision import read_stored_revision

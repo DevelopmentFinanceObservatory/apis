@@ -21,28 +21,20 @@ from resolvekit.core.model.result import CandidateSummary
 
 from code_index.shared import get_index
 from dfo_data_tools.indexes.binding.release import bound_release, current_release, current_views
-from dfo_data_tools.platform.generation import FakeGeneration
 from dfo_data_tools.platform.generation.config import (
     GRAPH_CACHE_MAX_AGE_SECONDS,
     GRAPH_CACHE_UNKNOWN_GENERATION_MAX_AGE_SECONDS,
 )
+from dfo_data_tools.platform.generation.fake import FakeGeneration
 from dfo_data_tools.platform.generation.stamp import UNKNOWN_KEY
 from entity_resolution import (
-    ADMITTED_TYPES,
-    DEFAULT_KINDS,
-    Ambiguous,
-    EntityResolver,
-    Group,
-    Matched,
-    NotFound,
-    NotHeld,
-    Resolved,
     pack,
 )
 from entity_resolution.membership import UnknownMembership
 from entity_resolution.regions import identity_to_dcid
 from entity_resolution.resolver import (
     _QUERY_ALIASES,
+    EntityResolver,
     _GateOutcome,
     _normalize_key,
     _resolve_batch_job,
@@ -50,7 +42,17 @@ from entity_resolution.resolver import (
     _without_article_and_punctuation,
 )
 from entity_resolution.shared import SharedResolver
-from entity_resolution.types import KindIndex
+from entity_resolution.types import (
+    ADMITTED_TYPES,
+    DEFAULT_KINDS,
+    Ambiguous,
+    Group,
+    KindIndex,
+    Matched,
+    NotFound,
+    NotHeld,
+    Resolved,
+)
 from graph_release.entities import ReleaseEntities
 from tests.entity_resolution.conftest import FakeGraphLookup
 

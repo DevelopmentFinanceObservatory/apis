@@ -16,7 +16,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Protocol
 
-from dfo_data_tools.datacommons.graph import Facet
+from dfo_data_tools.datacommons.graph.client import Facet
 
 
 class UnitHold(Protocol):

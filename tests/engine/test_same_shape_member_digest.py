@@ -13,7 +13,7 @@ import dataclasses
 
 import pytest
 
-from dfo_data_tools.indexes.statvar_members import member_digest
+from dfo_data_tools.indexes.statvar_members.digest import member_digest
 from search.engine.retrieval.retrieve import MemberPopulation
 from search.engine.same_shape import collapse_same_shape
 from search.models import Spec

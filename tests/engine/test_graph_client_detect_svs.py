@@ -3,7 +3,7 @@ resolve. The UN origin is off here; test_detect_two_resolves.py covers the UN re
 
 import pytest
 
-import dfo_data_tools.datacommons.graph as dc_graph
+import dfo_data_tools.datacommons.graph.client
 from code_index.query import CodeIndex
 from code_index.types import IndexStamp
 from search.engine.clients.graph_client import LiveGraphClient
@@ -39,7 +39,7 @@ def test_detect_svs_cache_hit_skips_network(monkeypatch) -> None:
             ]
         }
 
-    monkeypatch.setattr(dc_graph.GraphClient, "post", fake_post)
+    monkeypatch.setattr(dfo_data_tools.datacommons.graph.client.GraphClient, "post", fake_post)
     client = LiveGraphClient(base="http://fake")
 
     r1 = client.detect_svs("test query")
@@ -68,7 +68,7 @@ def test_the_served_code_index_keys_a_detection(monkeypatch) -> None:
         call_count[0] += 1
         return {"entities": []}
 
-    monkeypatch.setattr(dc_graph.GraphClient, "post", fake_post)
+    monkeypatch.setattr(dfo_data_tools.datacommons.graph.client.GraphClient, "post", fake_post)
     client = LiveGraphClient(base="http://fake")
     first, second = _index("index-1"), _index("index-2")
 
@@ -85,7 +85,7 @@ def test_detect_svs_cache_error_does_not_cache(monkeypatch) -> None:
     def fake_post(self, path, payload, *, deadline=None):
         raise GraphInfraError("simulated 503", upstream_status=503)
 
-    monkeypatch.setattr(dc_graph.GraphClient, "post", fake_post)
+    monkeypatch.setattr(dfo_data_tools.datacommons.graph.client.GraphClient, "post", fake_post)
     client = LiveGraphClient(base="http://fake")
 
     with pytest.raises(GraphInfraError):
@@ -105,7 +105,7 @@ def test_detect_svs_non2xx_sets_upstream_status(monkeypatch) -> None:
     def fake_post(self, path, payload, *, deadline=None):
         raise GraphInfraError("simulated 502", upstream_status=502)
 
-    monkeypatch.setattr(dc_graph.GraphClient, "post", fake_post)
+    monkeypatch.setattr(dfo_data_tools.datacommons.graph.client.GraphClient, "post", fake_post)
     client = LiveGraphClient(base="http://fake")
 
     with pytest.raises(GraphInfraError) as exc_info:
@@ -137,7 +137,7 @@ def test_detect_svs_missing_score_raises_graph_infra_error(monkeypatch) -> None:
             ]
         }
 
-    monkeypatch.setattr(dc_graph.GraphClient, "post", fake_post)
+    monkeypatch.setattr(dfo_data_tools.datacommons.graph.client.GraphClient, "post", fake_post)
     client = LiveGraphClient(base="http://fake")
 
     with pytest.raises(GraphInfraError):
@@ -162,7 +162,7 @@ def test_detect_svs_non_numeric_score_raises_graph_infra_error(monkeypatch) -> N
             ]
         }
 
-    monkeypatch.setattr(dc_graph.GraphClient, "post", fake_post)
+    monkeypatch.setattr(dfo_data_tools.datacommons.graph.client.GraphClient, "post", fake_post)
     client = LiveGraphClient(base="http://fake")
 
     with pytest.raises(GraphInfraError):
@@ -175,7 +175,7 @@ def test_detect_svs_malformed_candidates_raises_graph_infra_error(monkeypatch) -
     def fake_post(self, path, payload, *, deadline=None):
         return {"entities": [{"candidates": "not-a-list"}]}
 
-    monkeypatch.setattr(dc_graph.GraphClient, "post", fake_post)
+    monkeypatch.setattr(dfo_data_tools.datacommons.graph.client.GraphClient, "post", fake_post)
     client = LiveGraphClient(base="http://fake")
 
     with pytest.raises(GraphInfraError):
@@ -202,7 +202,7 @@ def test_detect_svs_infinite_score_raises_graph_infra_error(monkeypatch) -> None
             ]
         }
 
-    monkeypatch.setattr(dc_graph.GraphClient, "post", fake_post)
+    monkeypatch.setattr(dfo_data_tools.datacommons.graph.client.GraphClient, "post", fake_post)
     client = LiveGraphClient(base="http://fake")
 
     with pytest.raises(GraphInfraError):
@@ -228,7 +228,7 @@ def test_detect_svs_nan_score_raises_graph_infra_error(monkeypatch) -> None:
             ]
         }
 
-    monkeypatch.setattr(dc_graph.GraphClient, "post", fake_post)
+    monkeypatch.setattr(dfo_data_tools.datacommons.graph.client.GraphClient, "post", fake_post)
     client = LiveGraphClient(base="http://fake")
 
     with pytest.raises(GraphInfraError):
@@ -255,7 +255,7 @@ def test_detect_svs_non_string_dcid_raises_graph_infra_error(monkeypatch) -> Non
             ]
         }
 
-    monkeypatch.setattr(dc_graph.GraphClient, "post", fake_post)
+    monkeypatch.setattr(dfo_data_tools.datacommons.graph.client.GraphClient, "post", fake_post)
     client = LiveGraphClient(base="http://fake")
 
     with pytest.raises(GraphInfraError):

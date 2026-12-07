@@ -10,11 +10,13 @@ from dataclasses import dataclass, field, replace
 
 import pytest
 
-from dfo_data_tools.datacommons.graph import (
+from dfo_data_tools.datacommons.graph.client import (
+    SubjectPage,
+)
+from dfo_data_tools.datacommons.graph.errors import (
     GraphCapExceededError,
     GraphDeadlineExceededError,
     GraphReadError,
-    SubjectPage,
 )
 from origin_catalogue.catalogue import BaseVariable, ProvenanceRow, SourceRef
 from origin_catalogue.enumerate import (

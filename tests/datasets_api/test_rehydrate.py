@@ -15,7 +15,7 @@ from datasets_api.codes_materialise import (
 )
 from datasets_api.mint_models import Scope
 from datasets_api.shape import resolve_shape
-from dfo_data_tools.indexes.statvar_members import MemberEnumerator
+from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
 from spec_registry import LiveSpecRegistry
 from spec_registry.identity import recompute_identity
 from spec_registry.reader import LiveSpecReader, StoredDefinition

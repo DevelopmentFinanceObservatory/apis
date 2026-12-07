@@ -36,11 +36,11 @@ from typing import TYPE_CHECKING, Annotated, Any, override
 
 from fastapi import Depends
 
-from dfo_data_tools.platform.generation import GenerationProvider
+from dfo_data_tools.platform.generation.protocol import GenerationProvider
 from dfo_data_tools.platform.runtime.executor import SaturationTrackingExecutor, submit_with_context
 from dfo_data_tools.platform.single_flight_cache import SingleFlightCache
 from dfo_data_tools.platform.web.state import StateSlot
-from entity_resolution import EntityResolver
+from entity_resolution.resolver import EntityResolver
 from graph_api.config import (
     DCP_QUEUE_WAIT_WARN_SECONDS,
     GRAPH_SCHEMA_CHECK_CONCURRENCY,

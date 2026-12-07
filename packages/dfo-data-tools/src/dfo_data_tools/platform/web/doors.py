@@ -9,8 +9,8 @@ from dataclasses import dataclass, field
 from fastapi import APIRouter, FastAPI, Request
 from fastapi.routing import APIRoute
 
-from dfo_data_tools.platform import ProblemSpec
 from dfo_data_tools.platform.wire.codes import bound_endpoint, bound_registry_endpoint
+from dfo_data_tools.platform.wire.problem import ProblemSpec
 
 # A route as `registry_endpoints` names it: its method, and its path as the router declares it.
 type RouteKey = tuple[str, str]

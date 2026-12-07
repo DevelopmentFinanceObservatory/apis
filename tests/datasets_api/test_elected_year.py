@@ -36,11 +36,12 @@ from datasets_api.mint_models import MintOptions, Scope
 from datasets_api.shape import resolve_shape
 from datasets_api.version_store import LiveHeadStore, LiveVersionRecordWriter
 from datasets_api.versions import Trigger, VersionRecord
-from dfo_data_tools.datacommons.sdmx import SdmxClient
-from dfo_data_tools.indexes.statvar_members import MemberEnumerator
+from dfo_data_tools.datacommons.sdmx.client import SdmxClient
+from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
 from dfo_data_tools.platform.telemetry.timings import PhaseTimings, collecting
-from materialise import EnrichmentLookup, MaterialisationRequest, MaterialisationResult
+from materialise.enrichment import EnrichmentLookup
 from materialise.graph import Facet
+from materialise.pipeline import MaterialisationRequest, MaterialisationResult
 from materialise.rate_tables import RateTableCache
 from materialise.window import LatestYear, ReadSeries, RequestedWindow
 from series_coverage.index import CoverageIndex

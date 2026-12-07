@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from pydantic import Field
 
-from dfo_data_tools.platform import WarningSeverity
+from dfo_data_tools.platform.wire.diagnostics import WarningSeverity
 
 from .base import StrictModel
 from .vocab import EntryPath

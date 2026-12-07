@@ -34,7 +34,7 @@ from code_index.export import (
 )
 from code_index.loader import content_hash, parse_index
 from code_index.types import NationalCurrency
-from dfo_data_tools.datacommons.graph import GraphClient, SubjectPage, parse_arcs
+from dfo_data_tools.datacommons.graph.client import GraphClient, SubjectPage, parse_arcs
 from graph_release import declarations as release_declarations
 from graph_release.coverage import role_map
 from graph_release.declarations import DECLARATIONS, Declarations

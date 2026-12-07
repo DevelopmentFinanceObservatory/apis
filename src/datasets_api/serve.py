@@ -169,24 +169,16 @@ from datasets_api.versions import (
     link_digest,
 )
 from datasets_api.warnings import REPORTER_CODES, with_verdict_in_place
-from dfo_data_tools.datacommons.graph import (
+from dfo_data_tools.datacommons.graph.errors import (
     GraphCapExceededError,
     GraphDeadlineExceededError,
     GraphReadError,
 )
-from dfo_data_tools.datacommons.sdmx import SdmxClient
+from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.indexes.binding.catalogue import (
     UnBlockedPlaces,
     current_catalogue,
     recording_un_blocked_places,
-)
-from materialise import (
-    CollectionFacetProbe,
-    EnrichmentLookup,
-    MaterialisationRequest,
-    MaterialisationResult,
-    RowProgress,
-    materialise_group,
 )
 from materialise.ceiling import check_ceiling
 from materialise.codes import MaterialisationWarning
@@ -200,18 +192,32 @@ from materialise.composite import (
 )
 from materialise.continued_series import ContinuedSeries
 from materialise.dependencies import Dependencies
+from materialise.enrichment import (
+    EnrichmentLookup,
+)
 from materialise.errors import (
     DefaultFacetUndefinedError,
     DestinationUnclassifiedError,
     MaterialisationUsageError,
 )
+from materialise.facets import (
+    CollectionFacetProbe,
+)
 from materialise.formats import Frame
 from materialise.graph import GraphReader
 from materialise.held_runs import HeldRun
+from materialise.pipeline import (
+    MaterialisationRequest,
+    MaterialisationResult,
+    materialise_group,
+)
 from materialise.profile import (
     MeasuredProfile,
     OutputProfile,
     measure_output_profile_from_chunks,
+)
+from materialise.progress import (
+    RowProgress,
 )
 from materialise.provenance_doc import (
     SourceCitation,

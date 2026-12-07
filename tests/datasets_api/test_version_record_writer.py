@@ -184,7 +184,7 @@ def _coverage_service() -> FakeCoverageService:
 
 
 def _client(*, version_writer):
-    from dfo_data_tools.datacommons.sdmx import SdmxClient
+    from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 
     store = FakeDatasetStore()
     graph = FakeMintGraphReader(

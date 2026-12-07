@@ -13,7 +13,8 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import cast
 
-from dfo_data_tools.indexes.statvar_members import FiveTuple, MemberFamily
+from dfo_data_tools.indexes.statvar_members.digest import MemberFamily
+from dfo_data_tools.indexes.statvar_members.types import FiveTuple
 
 logger = logging.getLogger(__name__)
 

@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING
 from code_index.labels import PRICE_BASIS_AXIS
 from code_index.shared import get_index, get_measure_index
 from dfo_data_tools.indexes.unit_words.unit_class import classify_unit
-from dfo_data_tools.platform import Cause
+from dfo_data_tools.platform.wire.problem import Cause
 from materialise.errors import FacetBindingUnsupportedError, FacetNotAvailableError
 from materialise.recipes import (
     NonCurrencyUnitError,

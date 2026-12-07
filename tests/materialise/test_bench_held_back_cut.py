@@ -27,9 +27,9 @@ from collections.abc import Callable
 import pytest
 
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
-from materialise import materialise_group, materialise_spec
 from materialise.enrichment import EnrichmentLookup
 from materialise.facets import FacetBinding
+from materialise.pipeline import materialise_group, materialise_spec
 from materialise.rate_tables import RateTableCache
 from materialise.window import RequestedWindow
 from series_coverage.schema import FacetMetadata, RoleNames

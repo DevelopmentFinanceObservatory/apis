@@ -45,7 +45,8 @@ from code_index.types import (
     IndexStamp,
     StatVarRow,
 )
-from dfo_data_tools.indexes.statvar_members import FiveTuple, SlotBinding
+from dfo_data_tools.indexes.statvar_members.reverse import SlotBinding
+from dfo_data_tools.indexes.statvar_members.types import FiveTuple
 from spec_registry import recompute_identity
 from tests.code_index.aid_identity import (
     AID_TYPE,

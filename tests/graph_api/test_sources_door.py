@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from dfo_data_tools.platform.generation import FakeGeneration
+from dfo_data_tools.platform.generation.fake import FakeGeneration
 from graph_api import app as app_module
 from graph_api import deps as deps_module
 from graph_api.config import DCP_QUEUE_WAIT_WARN_SECONDS

@@ -7,10 +7,12 @@ from collections.abc import Sequence
 from code_index.shared import get_index
 from datasets_api.config import DatasetsBuildSettings
 from datasets_api.serve import DescribedVersion, ServeDeps, build_version, describe_version
-from dfo_data_tools.datacommons.sdmx import SdmxClient
-from materialise import CollectionFacetProbe, EnrichmentLookup, MaterialisationRequest
+from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from materialise.ceiling import DEFAULT_SYNC_CEILING_ROWS
+from materialise.enrichment import EnrichmentLookup
+from materialise.facets import CollectionFacetProbe
 from materialise.graph import GraphReader
+from materialise.pipeline import MaterialisationRequest
 from materialise.rate_tables import RateTableCache
 from spec_registry.reader import StoredDefinition
 

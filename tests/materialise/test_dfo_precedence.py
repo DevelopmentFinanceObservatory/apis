@@ -13,13 +13,8 @@ from urllib.parse import unquote
 import httpx
 import pytest
 
-from dfo_data_tools.datacommons.sdmx import SdmxClient
+from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.datacommons.sdmx.errors import SdmxResponseError
-from materialise import (
-    MaterialisationRequest,
-    materialise_group,
-    materialise_preview,
-)
 from materialise.facets import (
     FacetBinding,
     UnitRequest,
@@ -33,6 +28,11 @@ from materialise.facets import (
 from materialise.generation import _select_member_facets
 from materialise.graph import Facet
 from materialise.group_facets import select_group_facets
+from materialise.pipeline import (
+    MaterialisationRequest,
+    materialise_group,
+    materialise_preview,
+)
 from materialise.window import RequestedWindow
 from origin_catalogue.catalogue import Catalogue
 from origin_catalogue.origins import BASE, DFO

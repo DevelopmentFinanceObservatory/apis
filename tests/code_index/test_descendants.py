@@ -6,7 +6,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
-from code_index import CodeIndex
+from code_index.query import CodeIndex
 from tests.code_index.support import INDEX_FIXTURE, load_index
 
 

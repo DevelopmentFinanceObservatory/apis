@@ -5,8 +5,8 @@ Synthetic axes cover constraint/basis behavior absent from the deployed CRS decl
 
 from __future__ import annotations
 
-from code_index import CodeIndex, IndexStamp, StatVarRow
-from code_index.types import MeasureAxis
+from code_index.query import CodeIndex
+from code_index.types import IndexStamp, MeasureAxis, StatVarRow
 from search.engine.retrieval.bound_values import elect_measure_family
 from search.engine.shape import ShapeDraft, SlotKeyDraft
 from tests.engine._index_slots import crs_flow_slot_keys, query_for

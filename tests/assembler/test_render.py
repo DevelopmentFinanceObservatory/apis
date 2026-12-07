@@ -9,10 +9,14 @@ import pytest
 
 from assembler.errors import BindingInvalid, ReleaseMismatch, RevisionNotFound
 from assembler.fakes import FakeReleaseRegistry
-from assembler.pipeline import (
-    ComponentHoldsNoFrame,
+from assembler.pipeline.describe_component import (
     get_component,
+)
+from assembler.pipeline.render import (
+    ComponentHoldsNoFrame,
     render_component,
+)
+from assembler.pipeline.write import (
     write_component,
 )
 from assembler.ports import FrameRef, FrameUnavailable

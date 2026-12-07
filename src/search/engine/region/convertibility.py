@@ -16,15 +16,21 @@ from functools import partial
 from itertools import product
 from typing import TYPE_CHECKING, Protocol
 
-from dfo_data_tools.datacommons.sdmx import EntityFilter
-from dfo_data_tools.datacommons.sdmx import SdmxClient as MaterialiseSdmxClient
-from materialise import FacetBinding, GraphReader, MaterialisationRequest, decide_group_unit
+from dfo_data_tools.datacommons.sdmx.client import EntityFilter
+from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from materialise.errors import DefaultFacetUndefinedError, FacetNotAvailableError
-from materialise.facets import FacetSelection, MemberProbe, UnitRequest, nominal_currency
+from materialise.facets import (
+    FacetBinding,
+    FacetSelection,
+    MemberProbe,
+    UnitRequest,
+    nominal_currency,
+)
 from materialise.finish import (
     currency_unmapped_omitted_warning,
     deflator_missing_omitted_warning,
 )
+from materialise.graph import GraphReader
 from materialise.member_conversion import (
     MemberConversionDecision,
     ServedBlock,
@@ -33,6 +39,7 @@ from materialise.member_conversion import (
     require_decision_coverage,
     served_block,
 )
+from materialise.pipeline import MaterialisationRequest, decide_group_unit
 from materialise.rate_tables import RateTableCache
 from materialise.recipes import (
     NonCurrencyUnitError,

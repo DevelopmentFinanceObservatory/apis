@@ -32,8 +32,10 @@ from code_index.query import CodeIndex, row_five_tuple
 from code_index.shared import get_index
 from code_index.types import DatasetDeclaration
 from datasets_api.adapter import resolve_definition_members
-from dfo_data_tools.indexes.statvar_members import MemberEnumerator, member_digest
-from entity_resolution import EntityResolutionError, EntityResolver
+from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
+from dfo_data_tools.indexes.statvar_members.digest import member_digest
+from entity_resolution.group_wordings import EntityResolutionError
+from entity_resolution.resolver import EntityResolver
 from materialise.errors import UpstreamVersionChangedError
 from materialise.rate_tables import RateTableInvalidError
 from origin_catalogue.catalogue import Catalogue, ProvenanceRow, SourceRef
@@ -2166,7 +2168,7 @@ def test_a_raw_text_part_its_source_words_leave_no_source_calls_no_resolver(
         async def _resolver_down(self, texts, **kwargs):
             raise EntityResolutionError("resolver down")
 
-        monkeypatch.setattr("entity_resolution.EntityResolver.resolve", _resolver_down)
+        monkeypatch.setattr("entity_resolution.resolver.EntityResolver.resolve", _resolver_down)
     llm = _ScriptedLLM("aid")
 
     response = _resolve_scripted(

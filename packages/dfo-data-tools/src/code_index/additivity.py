@@ -19,8 +19,8 @@ from dfo_frame_grammar.grammar import ComposedUnit, UnitCell, UnitRequest
 from dfo_spec_kit.units import Count, parse_unit
 
 from code_index.query import CodeIndex, row_five_tuple
-from dfo_data_tools.indexes.statvar_members import FiveTuple
 from dfo_data_tools.indexes.statvar_members.enumerate import five_tuple_from_identity
+from dfo_data_tools.indexes.statvar_members.types import FiveTuple
 from dfo_data_tools.indexes.unit_words.unit_class import RATIO_KINDS, classify_unit
 
 __all__ = ["additive_across_entities", "dimensionless", "stat_var_five_tuples"]

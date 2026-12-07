@@ -18,12 +18,12 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from code_index import CodeIndex
+from code_index.query import CodeIndex
 from code_index.shared import get_index
 from dfo_data_tools.indexes.binding.catalogue import (
     bound_catalogue,
 )
-from dfo_data_tools.platform.generation import UNKNOWN_GENERATION
+from dfo_data_tools.platform.generation.provider import UNKNOWN_GENERATION
 from dfo_data_tools.platform.web.app import Surface, create_app
 from dfo_data_tools.platform.web.doors import combine_classifiers, flatten
 from entity_resolution.membership import (

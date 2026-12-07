@@ -81,7 +81,7 @@ from series_coverage.schema import (
 )
 
 if TYPE_CHECKING:
-    from dfo_data_tools.datacommons.graph import SubjectPage
+    from dfo_data_tools.datacommons.graph.client import SubjectPage
     from dfo_data_tools.platform.vocabulary.roles import RoleAxis
 
 GRAPH_ENDPOINT: Final[str] = "graph_release"
@@ -917,7 +917,7 @@ class ReleaseGraphReader:
         max_results: int,
         deadline: float | None = None,
     ) -> SubjectPage:
-        from dfo_data_tools.datacommons.graph import SubjectPage
+        from dfo_data_tools.datacommons.graph.client import SubjectPage
 
         subjects = np.unique(self._subjects(property, dcid))
         for key, value in sorted((filters or {}).items()):

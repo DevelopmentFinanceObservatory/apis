@@ -9,7 +9,7 @@ import pickle
 
 import pytest
 
-from dfo_data_tools.datacommons.graph import IMPORT_ADDED_CONSTRAINT_PROPERTIES
+from dfo_data_tools.datacommons.graph.visible_arcs import IMPORT_ADDED_CONSTRAINT_PROPERTIES
 from origin_catalogue import frozen_arcs
 from origin_catalogue.frozen_arcs import ArcAnswers, FrozenArcs, served_arcs, serves_arcs
 from origin_catalogue.un_mirror import UnArc, wire_arcs

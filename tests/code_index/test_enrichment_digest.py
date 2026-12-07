@@ -10,7 +10,9 @@ from typing import Any
 
 import pytest
 
-from code_index import CodeIndex, parse_index, query
+from code_index import query
+from code_index.loader import parse_index
+from code_index.query import CodeIndex
 from tests.code_index.conftest import FIXTURE_PATH
 
 _DAC2A = "provenance/OECD_DAC2A"

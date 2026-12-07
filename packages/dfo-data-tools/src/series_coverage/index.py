@@ -31,7 +31,7 @@ from dfo_frame_grammar.rolling import ANCHOR_SHARE
 
 from code_index.query import CodeIndex
 from code_index.shared import get_index
-from dfo_data_tools.datacommons.sdmx import DEFAULT_PLANNING_LANES, plan_request_chunks
+from dfo_data_tools.datacommons.sdmx.client import DEFAULT_PLANNING_LANES, plan_request_chunks
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue, current_source_scope
 from dfo_data_tools.indexes.source_facts.held_back import (
     HELD_KINDS,

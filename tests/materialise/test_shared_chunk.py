@@ -11,13 +11,13 @@ import httpx
 import pyarrow as pa
 import pytest
 
-from dfo_data_tools.datacommons.sdmx import SdmxClient, SdmxIncompatibleVariablesError
-from dfo_data_tools.datacommons.sdmx.errors import SdmxResponseError
-from materialise import MaterialisationRequest, materialise_group
+from dfo_data_tools.datacommons.sdmx.client import SdmxClient
+from dfo_data_tools.datacommons.sdmx.errors import SdmxIncompatibleVariablesError, SdmxResponseError
 from materialise import generation as generation_module
 from materialise.errors import MembersNotHeldError, OverCeilingError
 from materialise.facets import CoverageAdmission, FacetBinding, FacetSelection
 from materialise.graph import Facet, GraphReadError
+from materialise.pipeline import MaterialisationRequest, materialise_group
 from materialise.window import RequestedWindow
 from series_coverage.index import CoverageIndex
 from series_coverage.schema import FacetMetadata, RoleNames

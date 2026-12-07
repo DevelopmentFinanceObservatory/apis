@@ -46,7 +46,8 @@ import time
 from collections.abc import Collection, Iterator
 from typing import Final, Protocol
 
-from dfo_data_tools.datacommons.graph import ArcSubject, GraphNotAdvancingError, GraphReadError
+from dfo_data_tools.datacommons.graph.client import ArcSubject
+from dfo_data_tools.datacommons.graph.errors import GraphNotAdvancingError, GraphReadError
 from graph_api.schema_document import (
     TERM_LISTING_CAP,
     SchemaListingTruncatedError,
