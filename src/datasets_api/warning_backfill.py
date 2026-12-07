@@ -55,7 +55,7 @@ the selection cannot be rebuilt. A permanent refusal follows from the stored row
 answer and this image, so every run refuses it again, and its failed line includes a `reason`
 code an operator filters by. Any other graph or SDMX read failure, in transport, by timeout or
 with a 5xx, a 3xx, an unreadable 2xx or a status among `TRANSIENT_CLIENT_ERRORS`, a UN read
-recorded as failed beside ours (`origin_catalogue.UnBlockedPlaces.failures`), or a member whose
+recorded as failed beside ours (`dfo_data_tools.indexes.binding.catalogue.UnBlockedPlaces.failures`), or a member whose
 default place scope is not settled leaves the row for the next run (`transient`). The places
 the UN front door refuses do not: it refused them at the mint too. An update the store fails as
 an outage does (`clears_on_retry`) stops the run, and the rows not yet tried count as
@@ -136,6 +136,7 @@ from dfo_data_tools.datacommons.sdmx import (
     SdmxTransportError,
 )
 from dfo_data_tools.datacommons.sdmx.client import TRANSIENT_CLIENT_ERRORS
+from dfo_data_tools.indexes.binding.catalogue import recording_un_blocked_places
 from dfo_data_tools.platform.publication.jobs import emit
 from materialise.codes import MATERIALISE_CODE_CATALOGUE, MemberFields
 from materialise.continued_series import continued_series_of_trace
@@ -176,7 +177,6 @@ from materialise.group_facets import (
 from materialise.pipeline import MaterialisationRequest
 from materialise.place_scope import AvailabilityReader, PlaceScopeReadError
 from materialise.window import AppliedWindow, RequestedWindow
-from origin_catalogue import recording_un_blocked_places
 from series_coverage.index import CoverageIndex
 
 # The most seconds one row's probe may read for.

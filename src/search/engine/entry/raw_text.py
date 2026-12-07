@@ -22,13 +22,14 @@ from contextlib import aclosing
 from code_index.shared import get_index
 from code_index.tokens import word_tokens
 from dfo_data_tools.datacommons.sdmx import SdmxClient as MaterialiseSdmxClient
+from dfo_data_tools.indexes.binding.catalogue import current_catalogue
 from dfo_data_tools.platform.runtime.build import build_commit
 from dfo_data_tools.platform.telemetry.trace import get_trace_id
 from entity_resolution import Admission, EntityResolver, Resolved
 from entity_resolution.pack import organisations_named
 from materialise import GraphReader
 from materialise.rate_tables import RateTableCache
-from origin_catalogue import Catalogue, current_catalogue
+from origin_catalogue.catalogue import Catalogue
 from search.engine.assemble import (
     _surviving_qualifier_warnings,
     build_no_data_part,

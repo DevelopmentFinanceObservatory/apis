@@ -54,13 +54,13 @@ from description.steps import (
 )
 from description.stored import LONG_TEXT_MAX_LENGTH, clipped
 from description.vocabulary import UNIT_PLURALS, Vocabulary
+from dfo_data_tools.indexes.unit_words.currency_nouns import CURRENCY_NOUNS
 from dfo_data_tools.platform.vocabulary.roles import (
     FlowFamily,
     RoleNoun,
     residual_members_text,
     role_key_axis,
 )
-from unit_words.currency_nouns import CURRENCY_NOUNS
 
 type _Json = dict[str, Any]
 """A step record's JSON as `model_dump(mode="json")` writes it."""
@@ -1030,7 +1030,7 @@ def _state_unit(words: _Words) -> str:
 
 def _continue_series(words: _Words) -> str:
     """The values read as estimated: the operation continues an observation group only with a method
-    `materialise.method_status` classes as estimated, so the sentence takes the word from the
+    `dfo_data_tools.indexes.source_facts.method_status` classes as estimated, so the sentence takes the word from the
     operation and leaves the method's code in `params`."""
     periods = _params(words.step).get("periods")
     head = "Took the same source's estimated values"

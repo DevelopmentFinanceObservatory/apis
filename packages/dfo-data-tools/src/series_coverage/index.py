@@ -32,18 +32,18 @@ from dfo_frame_grammar.rolling import ANCHOR_SHARE
 from code_index.query import CodeIndex
 from code_index.shared import get_index
 from dfo_data_tools.datacommons.sdmx import DEFAULT_PLANNING_LANES, plan_request_chunks
-from dfo_data_tools.platform.runtime.lru_memo import LruMemo
-from dfo_data_tools.platform.vocabulary.declared_roles import axis_for_role
-from dfo_data_tools.platform.vocabulary.roles import RoleAxis
-from materialise.held_back import (
+from dfo_data_tools.indexes.binding.catalogue import current_catalogue, current_source_scope
+from dfo_data_tools.indexes.source_facts.held_back import (
     HELD_KINDS,
     cut_catalogue,
     held_back,
     judge,
     last_period_before,
 )
-from materialise.member_folds import is_projection
-from origin_catalogue.context import current_catalogue, current_source_scope
+from dfo_data_tools.indexes.source_facts.member_folds import is_projection
+from dfo_data_tools.platform.runtime.lru_memo import LruMemo
+from dfo_data_tools.platform.vocabulary.declared_roles import axis_for_role
+from dfo_data_tools.platform.vocabulary.roles import RoleAxis
 from series_coverage._bits import bit_length64, lowest_set_bit_index64, popcount64
 from series_coverage.coverage_types import (
     COVERAGE_ROLE_AXES,
@@ -143,7 +143,7 @@ def served_until(
 ) -> str | None:
     """The newest period a read opting in to `include` serves of a facet of `source` under
     `method` whose newest period is `newest`, at `newest`'s grain, by the judge a mint
-    cuts its rows with (`materialise.held_back.judge`): `newest` when the read excludes no periods, the period before the one with its source's partial
+    cuts its rows with (`dfo_data_tools.indexes.source_facts.held_back.judge`): `newest` when the read excludes no periods, the period before the one with its source's partial
     mark when that mark reaches `newest` (`held_back.last_period_before`: a `2025-06` mark serves a monthly facet
     through `2025-05` and an annual one through `2024`), and None for a projection pair,
     whose every period is projected. The partial mark is the bound origin catalogue's, read
@@ -1162,7 +1162,7 @@ class CoverageIndex:
     def _held_facets(self) -> _HeldFacets:
         """What the exclusion cut reads of each facet of `_facet_ids` under the bound
         release's code index (`code_index.shared.get_index`), built once per code index.
-        Raises `graph_release.context.ReleaseNotBound` when no release is bound."""
+        Raises `dfo_data_tools.indexes.binding.release.ReleaseNotBound` when no release is bound."""
         index = get_index()
         found = self._held_facets_by_index.get(index)
         if found is None:

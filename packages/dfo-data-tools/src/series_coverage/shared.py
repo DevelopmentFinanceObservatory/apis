@@ -14,8 +14,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Protocol
 
+from dfo_data_tools.indexes.binding.release import current_release
 from dfo_data_tools.platform.publication.jobs import Ingestion
-from graph_release.context import current_release
 from series_coverage.index import CoverageIndex
 from series_coverage.schema import CoverageManifest
 
@@ -61,7 +61,7 @@ class ReleaseCoverage:
     serves the new one. Has no index, so a swapped-out release dies with the last request that
     bound it.
 
-    Every read raises `graph_release.context.ReleaseNotBound` when no release is bound.
+    Every read raises `dfo_data_tools.indexes.binding.release.ReleaseNotBound` when no release is bound.
     """
 
     def current(self) -> CoverageIndex:

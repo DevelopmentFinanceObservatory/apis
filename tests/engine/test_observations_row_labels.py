@@ -3,10 +3,11 @@ paths."""
 
 from __future__ import annotations
 
-import statvar_members
+import dfo_data_tools.indexes.statvar_members as statvar_members
 from dfo_data_tools.datacommons.sdmx import SdmxObservation
-from origin_catalogue import BASE, ProvenanceRow, SourceRef
+from origin_catalogue.catalogue import ProvenanceRow, SourceRef
 from origin_catalogue.graph import admit_facets
+from origin_catalogue.origins import BASE
 from search.engine.clients.graph import Facet
 from search.engine.region.resubmit_request import posted_facet_filter
 from search.engine.retrieval.member_facts import ArcsMemberFacts

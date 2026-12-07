@@ -272,6 +272,7 @@ from description.vocabulary import SourceDocumentFacts, Vocabulary, build_vocabu
 from description.world_bank import WORLD_BANK_NAMESPACE
 from dfo_data_tools.datacommons.graph import label_or_self_name
 from dfo_data_tools.datacommons.graph.read_tally import tallying_reads
+from dfo_data_tools.indexes.binding.catalogue import current_catalogue, current_words_build
 from dfo_data_tools.platform.generation import GenerationStamp
 from dfo_data_tools.platform.runtime.executor import submit_with_context
 from dfo_data_tools.platform.telemetry.timings import phase
@@ -295,8 +296,6 @@ from materialise.provenance_doc import (
     unnamed_provenances,
 )
 from materialise.unit_cells import composed_unit_sides
-from origin_catalogue import current_catalogue
-from origin_catalogue.context import current_words_build
 from spec_registry.errors import (
     IdentityQuarantined,
     SpecRegistryStoreError,

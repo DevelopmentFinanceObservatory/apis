@@ -16,8 +16,9 @@ from typing import Any, cast
 import pytest
 
 from dfo_data_tools.datacommons.graph import GraphDeadlineExceededError, GraphReadError
-from origin_catalogue import BASE, Catalogue
+from origin_catalogue.catalogue import Catalogue
 from origin_catalogue.families import FamilyKey
+from origin_catalogue.origins import BASE
 from search.engine import bind as bind_module
 from search.engine.bind import SlotBindingDraft
 from search.engine.clients.graph import EngineGraphClient

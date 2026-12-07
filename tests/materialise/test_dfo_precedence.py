@@ -34,7 +34,8 @@ from materialise.generation import _select_member_facets
 from materialise.graph import Facet
 from materialise.group_facets import select_group_facets
 from materialise.window import RequestedWindow
-from origin_catalogue import BASE, DFO, Catalogue
+from origin_catalogue.catalogue import Catalogue
+from origin_catalogue.origins import BASE, DFO
 from tests.materialise._scope_availability import NO_SCOPE_READ
 from tests.materialise.conftest import FakeGraphReader, only_chunk
 from tests.origin_catalogue.fake_catalogue import provenance_row, restrictive_catalogue

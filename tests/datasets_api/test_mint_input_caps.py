@@ -12,7 +12,7 @@ from datasets_api.capabilities import build_capabilities
 from datasets_api.config import DatasetsBuildSettings
 from datasets_api.mint_models import StatVarSetInput
 from datasets_api.schema import build_schema_document
-from graph_release.context import current_release
+from dfo_data_tools.indexes.binding.release import current_release
 from spec_registry import LiveSpecRegistry
 from spec_registry.reader import LiveSpecReader
 

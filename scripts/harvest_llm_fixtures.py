@@ -365,7 +365,7 @@ def _direction_corpus_collect(*, harvest_path: Path) -> None:
     system prompt template, with its year left as `[[YEAR]]`, so the collector needs no
     pinned date.
     """
-    from graph_release.context import bound_served_release
+    from dfo_data_tools.indexes.binding.release import bound_served_release
     from graph_release.service import ReleaseService
     from search.engine.extract import extract as _extract
     from tests.fixtures import FakeLLM

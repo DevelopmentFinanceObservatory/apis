@@ -27,8 +27,8 @@ from unittest.mock import patch
 import pytest
 from fastapi.testclient import TestClient
 
+from dfo_data_tools.indexes.binding.catalogue import note_un_blocked_places
 from materialise.rate_tables import RateTableCache
-from origin_catalogue import note_un_blocked_places
 from search.engine import enrichment, response_cache_flow
 from search.engine.app import create_app
 from search.engine.degraded_reads import DegradedReads, fail_open_reads, note_degraded_read
@@ -266,7 +266,7 @@ _KENYA_MATERIALISE: dict[str, Any] = {}
 def _one_kenya_materialise() -> Iterator[None]:
     """One materialise reader and SDMX client for every Kenya run of a test, as a surface holds
     one: each `FakeGraphReader` reports a generation of its own, which the options caches key
-    on (`origin_catalogue.read_identity`), so a reader per run would key every run apart."""
+    on (`dfo_data_tools.indexes.binding.read_identity`), so a reader per run would key every run apart."""
     _KENYA_MATERIALISE["pair"] = _fertility_kenya_materialise_with_population()
     yield
     _KENYA_MATERIALISE.clear()

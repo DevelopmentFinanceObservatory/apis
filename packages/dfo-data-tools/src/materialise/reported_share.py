@@ -47,6 +47,8 @@ from dfo_spec_kit.units import Money, UnpricedMoney, parse_unit
 
 from dfo_analysis_engine.sums import ExactTotal
 from dfo_data_tools.datacommons.sdmx.results import VALUE_COLUMN as RAW_VALUE_COLUMN
+from dfo_data_tools.indexes.source_facts.held_back import source_of
+from dfo_data_tools.indexes.source_facts.member_folds import is_projection
 from dfo_data_tools.platform.vocabulary.columns import PROVENANCE_COLUMN
 from materialise.columnar import (
     distinct_combinations,
@@ -54,8 +56,6 @@ from materialise.columnar import (
     observed_values,
     row_positions,
 )
-from materialise.held_back import source_of
-from materialise.member_folds import is_projection
 
 __all__ = [
     "Basis",

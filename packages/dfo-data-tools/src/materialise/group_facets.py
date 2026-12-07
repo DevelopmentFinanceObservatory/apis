@@ -14,6 +14,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal, Protocol
 
+from dfo_data_tools.indexes.source_facts.member_folds import dataset_policy
 from materialise.errors import (
     DefaultFacetUndefinedError,
     FacetNotAvailableError,
@@ -65,7 +66,6 @@ from materialise.facets import (
     summed_counts,
 )
 from materialise.graph import Facet, FacetDefaultPolicy, GraphReader
-from materialise.member_folds import dataset_policy
 from materialise.window import RequestedWindow
 
 if TYPE_CHECKING:

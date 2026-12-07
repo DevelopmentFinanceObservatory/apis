@@ -33,12 +33,13 @@ from datasets_api.doors.observations import build_observations_door, observation
 from datasets_api.doors.pin import pin_artifact
 from datasets_api.ledger import ByteLedger, CallerClass
 from datasets_api.version import DATASETS_CAPABILITY_VERSION
+from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
 from dfo_data_tools.platform.web.app import Surface, create_app
 from dfo_data_tools.platform.web.doors import endpoint_exemplars
 from materialise.formats import CANONICAL_FRAME_MEDIA_TYPE, FRAME1_MEDIA_TYPE
 from materialise.graph import GraphReadError
 from materialise.series_conversion import SeriesConversion, encode_series_conversions
-from origin_catalogue import DFO, bound_catalogue
+from origin_catalogue.origins import DFO
 from search.engine.clients.graph import Facet
 from search.engine.retrieval.member_facts import ArcsMemberFacts, IndexMemberFacts
 from search.models import TimeWindow

@@ -712,7 +712,7 @@ class VersionLister(Protocol):
         with the mint options whose RFC 8785 JSON hashes to `options_sha256` met under
         `rendered_under` (`rendering_stamp`), the fold `fold_version`
         (`materialise.reshape.SUM_FOLD_VERSION`) and the measurement-method classification
-        `method_status` (`materialise.method_status.method_status_classes_digest`), or `None`
+        `method_status` (`dfo_data_tools.indexes.source_facts.method_status.method_status_classes_digest`), or `None`
         when none is recorded."""
         ...
 

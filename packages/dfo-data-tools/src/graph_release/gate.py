@@ -34,6 +34,13 @@ from dfo_data_tools.datacommons.graph.errors import GraphCapExceededError, Graph
 from dfo_data_tools.datacommons.graph.visible_arcs import mixer_target, visible_mask
 from dfo_data_tools.datacommons.sdmx.errors import SdmxClientError, SdmxQueryError
 from dfo_data_tools.datacommons.sdmx.results import SdmxDataResult
+from dfo_data_tools.indexes.statvar_members import (
+    DEFAULT_SUBJECT_CEILING,
+    FiveTuple,
+    SubjectPage,
+    five_tuple_arcs_match,
+    five_tuple_reverse_filters,
+)
 from dfo_data_tools.platform.vocabulary.roles import RoleAxis
 from entity_resolution.shared import PackRefused, check_pack
 from graph_release.coverage import coverage_rows, role_map
@@ -54,13 +61,6 @@ from graph_release.views import (
 )
 from origin_catalogue.arc_reads import DFO_VARIABLE_TYPE
 from series_coverage.schema import VARIABLE_COLUMN
-from statvar_members import (
-    DEFAULT_SUBJECT_CEILING,
-    FiveTuple,
-    SubjectPage,
-    five_tuple_arcs_match,
-    five_tuple_reverse_filters,
-)
 
 MIXER_CHANGED_CAP: Final[int] = 500
 """The most variables whose arcs changed since the previous release the mixer differential

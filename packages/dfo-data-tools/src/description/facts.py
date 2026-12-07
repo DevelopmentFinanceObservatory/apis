@@ -537,7 +537,7 @@ class Coordinate(Stored):
 
 class ReportedValue(Stored):
     """A drawn series' latest reported value inside the card's window: the last point with a
-    value that is no projection (`materialise.member_folds.is_projection`), its period, and
+    value that is no projection (`dfo_data_tools.indexes.source_facts.member_folds.is_projection`), its period, and
     whether a partial period the version recorded for that row's source and variable reaches
     it (`assembler.mint.provenance.drawn_partial_entries`)."""
 

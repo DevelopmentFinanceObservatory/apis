@@ -16,7 +16,6 @@ from dfo_data_tools.datacommons.graph import (
     GraphReadError,
     SubjectPage,
 )
-from origin_catalogue import BASE, DFO, ScanLevel
 from origin_catalogue.catalogue import BaseVariable, ProvenanceRow, SourceRef
 from origin_catalogue.enumerate import (
     OBSERVATION_PATH,
@@ -24,7 +23,9 @@ from origin_catalogue.enumerate import (
     EnumerationSettings,
     build_base_tables,
 )
+from origin_catalogue.origins import BASE, DFO
 from origin_catalogue.registry import Registry, parse_registry
+from origin_catalogue.schema import ScanLevel
 from origin_catalogue.topic_walk import walk_topics
 
 WDI = "dc/base/WorldDevelopmentIndicators"

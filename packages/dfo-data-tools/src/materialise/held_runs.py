@@ -2,7 +2,7 @@
 the same runs regardless of the read window.
 
 A read excludes two kinds of years unless its window's `include` names them
-(`materialise.held_back`):
+(`dfo_data_tools.indexes.source_facts.held_back`):
 
 - `partial`: a source's partly reported period (`origin_catalogue.partial_period_of`). The
   run starts at that period's year and ends at the newest year of any served actual facet of the source (`Facet.latest_date`).
@@ -38,13 +38,12 @@ from functools import partial
 from typing import Protocol
 
 from code_index.shared import dataset_of
+from dfo_data_tools.indexes.source_facts.held_back import HeldKind, cut_catalogue, partial_mark
+from dfo_data_tools.indexes.source_facts.member_folds import is_projection
+from dfo_data_tools.indexes.source_facts.partial_period import start_of
 from materialise.facets import at_cadence, cadences_by_member, continues_series, read_as_datasets
 from materialise.graph import Facet
-from materialise.held_back import HeldKind, cut_catalogue, partial_mark
-from materialise.member_folds import is_projection
-from materialise.partial_period import start_of
-from origin_catalogue import Catalogue
-from origin_catalogue.catalogue import Undocumented
+from origin_catalogue.catalogue import Catalogue, Undocumented
 
 __all__ = [
     "DatedFacet",

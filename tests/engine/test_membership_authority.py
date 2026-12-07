@@ -24,8 +24,16 @@ from fastapi.testclient import TestClient
 from code_index.shared import get_index
 from datasets_api.adapter import resolve_definition_members
 from dfo_data_tools.datacommons.graph import GraphDeadlineExceededError, GraphReadError
+from dfo_data_tools.indexes.statvar_members import (
+    DEFAULT_MEMBER_CAP,
+    Member,
+    MemberEnumerator,
+    MemberGroup,
+    five_tuple_from_identity,
+    member_digest,
+)
 from dfo_data_tools.platform.runtime.request_deadline import request_deadline
-from origin_catalogue import BASE
+from origin_catalogue.origins import BASE
 from search.engine.degraded_reads import fail_open_reads, recording_degraded_reads
 from search.engine.errors import GraphInfraError
 from search.engine.region import promote_reread, resolve_spec_resubmit, resolve_variable
@@ -50,14 +58,6 @@ from search.engine.role_text import DoorRole
 from search.engine.shape import ShapeDraft
 from search.models import BaseIdentity, EntityGroup, ResubmitIdentityPayload
 from series_coverage.shared import CoverageSnapshot
-from statvar_members import (
-    DEFAULT_MEMBER_CAP,
-    Member,
-    MemberEnumerator,
-    MemberGroup,
-    five_tuple_from_identity,
-    member_digest,
-)
 from tests.datasets_api._graph_doubles import FakeMintGraphReader, _FakeSubjectPage
 from tests.datasets_api._member_bounds import mint_bounds
 from tests.engine._builders import bound_place_context, materialise_alternates, subject_place_roles
@@ -511,8 +511,12 @@ def test_a_resubmit_whose_walk_leaves_a_candidate_undismissed_refuses_as_the_min
     (`test_a_resubmit_whose_walk_fails_fails_retryably`)."""
     identity = _run([_TOTAL], member_graph=_walk_reader(_DEBT_NODES)).specs[0].definition.identity
     if budget is not None:
-        monkeypatch.setattr("statvar_members.enumerate._REPROBE_BUDGET", budget)
-        monkeypatch.setattr("statvar_members.enumerate._TWIN_PROBE_BUDGET", budget)
+        monkeypatch.setattr(
+            "dfo_data_tools.indexes.statvar_members.enumerate._REPROBE_BUDGET", budget
+        )
+        monkeypatch.setattr(
+            "dfo_data_tools.indexes.statvar_members.enumerate._TWIN_PROBE_BUDGET", budget
+        )
 
     if budget is not None:
         with pytest.raises(GraphInfraError):

@@ -37,6 +37,7 @@ from typing import NamedTuple
 
 from code_index.shared import get_index
 from dfo_data_tools.datacommons.sdmx import SdmxCapExceededError, is_observed
+from dfo_data_tools.indexes.source_facts.member_folds import status_of
 from materialise.facet_collapse import (
     CollapseCell,
     FacetRank,
@@ -44,7 +45,6 @@ from materialise.facet_collapse import (
     facet_rank,
     keep_mask,
 )
-from materialise.member_folds import status_of
 from materialise.window import latest_period
 from search.engine.clients.graph import EngineGraphClient, Facet
 from search.engine.clients.sdmx import (

@@ -29,12 +29,12 @@ from datasets_api.codes_materialise import (
 from datasets_api.mint_models import FacetRefBinding, Scope, WindowAll, WindowLatest, WindowRange
 from datasets_api.shape import StatVarShape, resolve_shape
 from datasets_api.surgery import apply_scope_surgery
+from dfo_data_tools.indexes.statvar_members import MemberEnumerator
 from materialise.facets import ElectedDataset
 from materialise.recipes import RoleAxisConflictError
 from search.engine.region.observations import fetch
 from search.engine.retrieval.member_facts import ArcsMemberFacts
 from spec_registry.identity import recompute_identity
-from statvar_members import MemberEnumerator
 from tests.code_index.conftest import FIXTURE_PATH
 
 from ._graph_doubles import FakeMintGraphReader

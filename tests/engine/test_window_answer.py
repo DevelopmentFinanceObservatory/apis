@@ -16,7 +16,7 @@ import pytest
 import search.engine.region.related_read as related_read_module
 import search.engine.region.trailing as trailing_module
 import search.scope_window
-from origin_catalogue import bound_catalogue
+from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
 from search.engine.binders import Binder
 from search.engine.clients.graph import Facet
 from search.engine.conjoin import _build_part

@@ -15,10 +15,16 @@ import pytest
 
 from code_index.members import FamilyQuery, absent_readings
 from code_index.shared import get_index
-from origin_catalogue import UN_SYSTEM, CatalogueSnapshot
+from dfo_data_tools.indexes.statvar_members import (
+    DEFAULT_SUBJECT_CEILING,
+    FiveTuple,
+    MemberEnumerator,
+    SlotBinding,
+)
+from origin_catalogue.catalogue import CatalogueSnapshot
 from origin_catalogue.graph import OriginGraphClient, build_graph_client
+from origin_catalogue.origins import UN_SYSTEM
 from search.engine.retrieval.bound_values import MembershipAuthority, RoleClassWalks
-from statvar_members import DEFAULT_SUBJECT_CEILING, FiveTuple, MemberEnumerator, SlotBinding
 from tests.origin_catalogue.fake_catalogue import (
     provenance_row,
     restrictive_catalogue,
@@ -42,7 +48,7 @@ _OCCUPATION = "undataOccupation"
 _TEACHERS = "undata/ilo/EMP_TEMP_NB.OCCUPATION--ISCO08_23"
 _NURSES = "undata/ilo/EMP_TEMP_NB.OCCUPATION--ISCO08_222"
 # More siblings lacking the occupation constraint than the walk re-reads for a dropped arc
-# (`statvar_members.enumerate._REPROBE_BUDGET`).
+# (`dfo_data_tools.indexes.statvar_members.enumerate._REPROBE_BUDGET`).
 _AGE_SIBLINGS = 40
 
 _TOTAL = "undata/who/MORT_U5_RATE"

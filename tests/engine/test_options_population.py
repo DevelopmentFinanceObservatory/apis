@@ -11,6 +11,18 @@ import pytest
 from code_index.query import CodeIndex
 from code_index.shared import get_index
 from code_index.types import IndexStamp, StatVarRow
+from dfo_data_tools.indexes.statvar_members import (
+    DEFAULT_MEMBER_CAP,
+    MemberGroup,
+    MemberReadDeadline,
+)
+from dfo_data_tools.indexes.statvar_members.enumerate import (
+    DegenerateObservationProperties,
+    Member,
+    MultiValuedConstraint,
+    NotAStatisticalVariable,
+)
+from dfo_data_tools.indexes.statvar_members.types import UNRESOLVED_NODE, FiveTuple
 from search.engine.errors import EngineInputError, classify_refusal
 from search.engine.options import population as population_module
 from search.engine.options.population import options_population
@@ -26,22 +38,14 @@ from search.models import (
     IdentityWindowAll,
     RoleAxis,
 )
-from statvar_members import DEFAULT_MEMBER_CAP, MemberGroup, MemberReadDeadline
-from statvar_members.enumerate import (
-    DegenerateObservationProperties,
-    Member,
-    MultiValuedConstraint,
-    NotAStatisticalVariable,
-)
-from statvar_members.types import UNRESOLVED_NODE, FiveTuple
-from tests.datasets_api._graph_doubles import FirstPageWithholdingGraphReader
-from tests.statvar_members.conftest import (
+from tests.data_tools.indexes.statvar_members.conftest import (
     _KENYA_LIFE_EXPECTANCY_ARCS,
     FakeMemberArcReader,
     FlakyMemberArcReader,
     kenya_reader,
     male_female_only_reader,
 )
+from tests.datasets_api._graph_doubles import FirstPageWithholdingGraphReader
 
 # The CRS index has 3,013 members for this five-tuple, above the graph cap of 700.
 _CRS_SHAPE = IdentityShapeSchema(

@@ -26,9 +26,9 @@ from starlette.responses import JSONResponse
 from starlette.routing import Route
 
 import scripts.eval_paired as m
-from graph_release.context import bound_release_or_none
+from dfo_data_tools.indexes.binding.catalogue import current_catalogue
+from dfo_data_tools.indexes.binding.release import bound_release_or_none
 from graph_release.service import ReleaseService, get_release_service
-from origin_catalogue import current_catalogue
 from search.engine.errors import GraphReadFailure
 from search.eval.cases import Case, asserted_checks, load_cases
 from search.eval.checks import ANSWER, Result, Verdict, answer_result

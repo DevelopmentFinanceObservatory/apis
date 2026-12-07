@@ -10,8 +10,7 @@ from pydantic import ValidationError
 from code_index import declarations as code_index_declarations
 from code_index import scope_conventions
 from code_index.shared import get_index
-from origin_catalogue import scoped_reads
-from origin_catalogue.context import current_source_scope
+from dfo_data_tools.indexes.binding.catalogue import current_source_scope, scoped_reads
 from search.engine.region.scope_decision import stated_scope_warnings
 from search.engine.spec_id import identity_spec_id
 from search.models import SCOPE_OPTION_ID_PATTERN, Entry, PartScope, TextOrigin

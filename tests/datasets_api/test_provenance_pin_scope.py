@@ -18,8 +18,8 @@ from materialise import FacetBinding, MaterialisationRequest, probe_collection_f
 from materialise.facets import joint_dispatch_facet_ids
 from materialise.generation import _select_member_facets
 from materialise.window import RequestedWindow
-from origin_catalogue import BASE, DFO
 from origin_catalogue.graph import build_graph_client
+from origin_catalogue.origins import BASE, DFO
 from tests.materialise._ledger import LEDGER, NORTH, PLAIN, SOLO, SOLO_MEMBER, SOUTH, ledger_index
 from tests.origin_catalogue.fake_catalogue import provenance_row, restrictive_catalogue
 

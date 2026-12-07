@@ -82,9 +82,9 @@ from code_index.scope_conventions import (
     PublishedProviderScope,
     destination_side,
 )
+from dfo_data_tools.indexes.binding.catalogue import pinned_reads
 from dfo_data_tools.platform.vocabulary.roles import RoleAxis, role_key_axis
 from materialise.composite import spans
-from origin_catalogue import pinned_reads
 from search.catalogue.counts import COUNTRY_PREFIX
 from search.engine.spec_id import identity_spec_id
 from search.models import (
@@ -1011,7 +1011,7 @@ def _tables(
     """The identity of each table `identity` reads, its components on the OECD headline
     (`component_identities`), itself otherwise, and the scope they read under: no source
     scope but each component's pin for a composite's components
-    (`origin_catalogue.pinned_reads`), as a mint of it reads them, and the caller's
+    (`dfo_data_tools.indexes.binding.catalogue.pinned_reads`), as a mint of it reads them, and the caller's
     otherwise."""
     document = identity.model_dump(mode="json", exclude_none=True)
     components = component_identities(facts.index, document)

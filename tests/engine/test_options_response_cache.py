@@ -16,13 +16,13 @@ import pytest
 from fastapi.testclient import TestClient
 
 import origin_catalogue.service as catalogue_service_module
+from dfo_data_tools.indexes.binding.catalogue import note_un_blocked_places, record_un_read_failure
+from dfo_data_tools.indexes.binding.read_identity import ReadIdentity
+from dfo_data_tools.indexes.binding.release import bound_release
 from dfo_data_tools.platform.generation import FakeGeneration, GenerationStamp
-from graph_release.context import bound_release
 from materialise.facets import bound_variable_breadth
 from materialise.graph import Facet as MaterialiseFacet
 from materialise.graph import GraphReadError
-from origin_catalogue import note_un_blocked_places, record_un_read_failure
-from origin_catalogue.read_identity import ReadIdentity
 from search.engine import config
 from search.engine.degraded_reads import fail_open_reads, note_degraded_read
 from search.engine.options import surface

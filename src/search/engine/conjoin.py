@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING
 
 from pydantic import ValidationError
 
-from origin_catalogue import current_catalogue
+from dfo_data_tools.indexes.binding.catalogue import current_catalogue
 from search.engine.asked import QuestionInputs
 from search.engine.assemble import (
     build_candidates_part,

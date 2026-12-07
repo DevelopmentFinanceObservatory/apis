@@ -14,7 +14,7 @@ from dataclasses import replace
 import pytest
 
 from code_index.shared import get_index
-from graph_release.context import bound_release
+from dfo_data_tools.indexes.binding.release import bound_release
 from materialise.facets import unit_currency_code
 from materialise.rate_tables import RateTableCache
 from search.engine.bind import SlotBindingDraft

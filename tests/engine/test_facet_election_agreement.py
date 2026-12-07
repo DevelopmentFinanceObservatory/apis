@@ -26,7 +26,8 @@ from materialise.graph import Facet as MaterialiseFacet
 from materialise.graph import FacetDefaultPolicy
 from materialise.group_facets import select_group_facets
 from materialise.window import RequestedWindow
-from origin_catalogue import BASE, DFO, Catalogue
+from origin_catalogue.catalogue import Catalogue
+from origin_catalogue.origins import BASE, DFO
 from search.engine.clients.graph import Facet
 from search.engine.departures import spec_departure_facts
 from search.engine.extract import DateRequest
@@ -1088,7 +1089,7 @@ def test_a_plan_and_a_mint_continue_a_series_with_its_estimates_alike(
     (`member_folds.projection_methods`), which a read opting in to nothing holds back, so
     then neither continues with it. A window whose `include` names `"projected"` continues
     with it on both."""
-    from materialise import member_folds
+    from dfo_data_tools.indexes.source_facts import member_folds
     from tests.materialise import _weo_recorded as weo
 
     if not declared:
@@ -1233,7 +1234,7 @@ def test_a_plan_continues_the_whole_selection_a_mint_serves(
     own or one facet serves the whole scope. WEO's `Estimated` is a declared projection pair
     (`member_folds.projection_methods`), which a read opting in to nothing holds back, so
     neither the plan nor the mint continues with it. Undeclared, it continues as estimates."""
-    from materialise import member_folds
+    from dfo_data_tools.indexes.source_facts import member_folds
     from tests.materialise import _weo_recorded as weo
 
     if not declared:

@@ -24,13 +24,13 @@ from dataclasses import dataclass, field
 
 from code_index.composites import ComponentIdentity
 from datasets_api.codes_materialise import MemberNotResolvable
+from dfo_data_tools.indexes.statvar_members import MemberFamily
 from dfo_data_tools.platform.vocabulary.declared_roles import DegenerateObservationProperties
 from dfo_data_tools.platform.vocabulary.declared_roles import (
     declared_roles as derive_declared_roles,
 )
 from materialise.facets import ElectedDataset
 from materialise.graph import GraphReader
-from statvar_members import MemberFamily
 
 _STAT_VAR_PREFIX = "dcid:"
 

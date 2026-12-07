@@ -122,9 +122,10 @@ import httpx
 from dfo_evals.records import write_run
 from pydantic_evals.reporting import EvaluationReport
 
-from graph_release.context import bound_served_release
+from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
+from dfo_data_tools.indexes.binding.release import bound_served_release
 from graph_release.service import ReleaseService, get_release_service
-from origin_catalogue import Catalogue, bound_catalogue
+from origin_catalogue.catalogue import Catalogue
 from origin_catalogue.service import get_catalogue_service
 from search.eval.apis_auth import apis_auth
 from search.eval.cases import (

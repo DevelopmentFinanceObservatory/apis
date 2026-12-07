@@ -40,6 +40,7 @@ from typing import TYPE_CHECKING, Protocol, Self, cast
 from code_index.shared import get_index
 from dfo_data_tools.datacommons.sdmx import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.datacommons.sdmx import SdmxClientError
+from dfo_data_tools.indexes.source_facts.member_folds import status_of
 from dfo_data_tools.platform.runtime.executor import submit_with_context
 from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
 from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
@@ -62,7 +63,6 @@ from materialise import (
 from materialise.convert import ConversionRecord
 from materialise.facet_collapse import FacetRank, FacetRankStats, facet_rank
 from materialise.facets import FacetSelection, UnitRequest, merge_facets_by_series
-from materialise.member_folds import status_of
 from materialise.rate_tables import RateTableCache
 from materialise.recipes import (
     NonCurrencyUnitError,
@@ -833,7 +833,7 @@ def _estimated_dates(
 ) -> frozenset[str]:
     """The dates of the rows of `rows` including a measurement method the measurement-method
     classification classes estimated under the row's provenance
-    (`materialise.member_folds.status_of`), as the rows of a continuation
+    (`dfo_data_tools.indexes.source_facts.member_folds.status_of`), as the rows of a continuation
     (`materialise.facets.FacetSelection.continued_by`) do."""
     date = columns.index("time_period")
     method, provenance = columns.index("measurementMethod"), columns.index("provenance")

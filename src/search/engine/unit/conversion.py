@@ -51,6 +51,7 @@ from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import Final, Literal, Self
 
+from dfo_data_tools.indexes.unit_words.currency_nouns import currency_noun
 from materialise.convert import TermKey, row_terms
 from materialise.facets import nominal_currency
 from materialise.recipe_bodies import ConversionRecipe, DeflationBasis
@@ -88,7 +89,6 @@ from search.models import (
     UnitConversion,
     Warning,
 )
-from unit_words.currency_nouns import currency_noun
 
 type PriceBasis = Literal["current", "constant"]
 type YearRun = tuple[int, int]

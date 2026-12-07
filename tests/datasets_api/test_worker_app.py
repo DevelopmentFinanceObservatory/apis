@@ -39,9 +39,10 @@ from datasets_api.publish_models import MAX_ROWS as _MATERIALISE_RAW_FETCH_GUARD
 from datasets_api.version import DATASETS_CAPABILITY_VERSION
 from datasets_api.versions import NullVersionRecordWriter
 from dfo_data_tools.datacommons.sdmx import SdmxClient
+from dfo_data_tools.indexes.binding.catalogue import current_catalogue
 from materialise.graph import GraphReader
 from materialise.trace import UNKNOWN_FAMILY
-from origin_catalogue import Catalogue, current_catalogue
+from origin_catalogue.catalogue import Catalogue
 from origin_catalogue.service import CatalogueService
 from series_coverage.index import Estimate
 from series_coverage.shared import ServedCoverage

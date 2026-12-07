@@ -19,7 +19,7 @@ from collections.abc import Iterable, Mapping
 from types import MappingProxyType
 from typing import TYPE_CHECKING
 
-from materialise.member_folds import dataset_policy
+from dfo_data_tools.indexes.source_facts.member_folds import dataset_policy
 
 if TYPE_CHECKING:
     from materialise.graph import FacetDefaultPolicy
@@ -41,7 +41,7 @@ def read_declared_policies(
     (`EngineGraphClient.default_facet_policies`). The origin client uses catalogue arc rows for mirrored variables
     and reads the rest in one batch, by `deadline` and the
     request deadline bound to the context. A provenance default naming a member provenance
-    reads as its dataset (`materialise.member_folds.dataset_policy`), as a mint reads it.
+    reads as its dataset (`dfo_data_tools.indexes.source_facts.member_folds.dataset_policy`), as a mint reads it.
 
     Raises:
         GraphInfraError: the graph failed the read. No ranking stands in for the

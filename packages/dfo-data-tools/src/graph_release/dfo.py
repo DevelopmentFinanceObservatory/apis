@@ -832,7 +832,7 @@ class ReleaseGraphReader:
     authors. Values come distinct and sorted. Raises `PlatformRefusal` with code
     `dangling_edge` for an edge whose subject or object has no `nodes` row.
 
-    It is also the `statvar_members.types.MemberArcReader` a member walk reads for a family the
+    It is also the `dfo_data_tools.indexes.statvar_members.types.MemberArcReader` a member walk reads for a family the
     release contains (`graph_release.origin.ReleaseOrigin.reader`). Reads are in memory, so the
     walk's `deadline` and `individual_probe_budget` are accepted and ignored.
     """

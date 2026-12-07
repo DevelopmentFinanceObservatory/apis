@@ -20,6 +20,7 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, computed_field
 
+from dfo_data_tools.indexes.unit_words.unit_class import UnitKind
 from dfo_data_tools.platform.wire.response_model import ResponseModel, optional_in_schema
 from entity_resolution.membership import DEFAULT_PROJECTION, Projection
 from graph_api import routing
@@ -27,7 +28,6 @@ from graph_api.availability import Availability
 from graph_api.card_definition import VariableDefinition
 from graph_api.origin_models import DataCommonsRef
 from graph_api.refs import NodeRef
-from unit_words.unit_class import UnitKind
 
 NODES_MAX_DCIDS = 50
 """The most dcids one `POST /api/graph/nodes` request names. Above it the request refuses

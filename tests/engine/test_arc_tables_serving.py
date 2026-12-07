@@ -22,17 +22,18 @@ import httpx
 import pytest
 
 from code_index.tokens import tokenize
+from dfo_data_tools.indexes.binding.release import ReleaseNotBound, bound_release
+from dfo_data_tools.indexes.statvar_members import MultiValuedConstraint
 from entity_resolution import Admission, EntityResolver
-from graph_release.context import ReleaseNotBound, bound_release
 from graph_release.service import Release, ReleaseService
 from materialise.place_scope import DefaultPlaceScope, DefaultPresence
-from origin_catalogue import BASE, UN_SYSTEM, Catalogue
 from origin_catalogue.arc_tables import ArcTablesBuilder
 from origin_catalogue.artifact import load_catalogue
-from origin_catalogue.catalogue import CatalogueSnapshot
+from origin_catalogue.catalogue import Catalogue, CatalogueSnapshot
 from origin_catalogue.families import FamilyKey, FamilySummary, family_tables, summarise_table
 from origin_catalogue.frozen_arcs import served_arcs
 from origin_catalogue.graph import _table_arcs
+from origin_catalogue.origins import BASE, UN_SYSTEM
 from origin_catalogue.un_mirror import EMPTY_UN_MIRROR, UnArc, UnVariable
 from scripts.stage_origin_catalogue_fixture import stage_fixture
 from search.engine.bind import PopulationKind, SlotBindingDraft, population_kind
@@ -114,7 +115,6 @@ from search.engine.retrieval.standard import (
 from search.engine.shape import ShapeDraft
 from search.models import GraphRef
 from search.scope.state import ScopeState
-from statvar_members import MultiValuedConstraint
 from tests.engine._binders import elected_reply
 from tests.engine._builders import subject_place_roles
 from tests.engine._fake_coverage import empty_coverage_snapshot

@@ -5,9 +5,9 @@ from __future__ import annotations
 import dataclasses
 from collections.abc import Sequence
 
+from dfo_data_tools.indexes.binding.catalogue import unit_lifted_reads
 from dfo_data_tools.platform.vocabulary.declared_roles import axis_noun
 from materialise.facets import role_bearing_facet_candidates_of
-from origin_catalogue import unit_lifted_reads
 from search.engine.bind import SlotBindingDraft
 from search.engine.clients.graph import Facet
 from search.engine.envelope import now_ms
@@ -56,7 +56,7 @@ def _raise_candidate_facet_refusal(state: _PromoteState, draft: NoDataDraft) -> 
     against globally admitted candidate facets at the same role tuples, so
     an unavailable pin remains a client-correctable ``facet_not_available``.
     The judgement reads with the identity's unit constraint lifted
-    (`origin_catalogue.unit_lifted_reads`), as a first answer reads it.
+    (`dfo_data_tools.indexes.binding.catalogue.unit_lifted_reads`), as a first answer reads it.
     """
     if (
         draft.reason != "no_observations"

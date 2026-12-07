@@ -15,20 +15,22 @@ import httpx
 import pytest
 
 from dfo_data_tools.datacommons.graph import ArcTarget, GraphDeadlineExceededError, GraphReadError
-from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
-from dfo_data_tools.platform.single_flight_cache import WaitTimeout
-from materialise.provenance_doc import read_source_citations
-from origin_catalogue import (
-    BASE,
-    UN_SYSTEM,
-    OriginId,
+from dfo_data_tools.indexes.binding.catalogue import (
     UnBlockedPlaces,
     UnReadFailure,
     current_catalogue,
     note_un_blocked_places,
     recording_un_blocked_places,
+    un_unavailability_record,
 )
-from origin_catalogue.context import un_unavailability_record
+from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
+from dfo_data_tools.platform.single_flight_cache import WaitTimeout
+from materialise.provenance_doc import read_source_citations
+from origin_catalogue.origins import (
+    BASE,
+    UN_SYSTEM,
+    OriginId,
+)
 from search.engine.clients.sdmx import (
     LiveSdmxClient,
     UpstreamVariableRoutedToSdmx,

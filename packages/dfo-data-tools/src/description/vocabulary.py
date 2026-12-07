@@ -34,14 +34,18 @@ from code_index.labels import (
 from code_index.query import CodeIndex
 from code_index.types import MeasureIndex, label_for_pairs
 from description.stored import DEFINITION_MAX_LENGTH, clipped
+from dfo_data_tools.indexes.unit_words.currency_nouns import CURRENCY_NOUNS, CURRENCY_SINGULAR_NOUNS
+from dfo_data_tools.indexes.unit_words.unit_class import (
+    classify_unit,
+    denominator_noun,
+    is_per_head_denominator,
+)
 from dfo_data_tools.platform.vocabulary.roles import (
     GENERIC_ROLE_WORDING,
     ROLE_WORDING,
     FlowFamily,
     RoleWording,
 )
-from unit_words.currency_nouns import CURRENCY_NOUNS, CURRENCY_SINGULAR_NOUNS
-from unit_words.unit_class import classify_unit, denominator_noun, is_per_head_denominator
 
 COMPOSER_VERSION: Final = "9"
 """The version of how the composer phrases sentences from the same words. Raising it moves
@@ -160,7 +164,7 @@ class Vocabulary:
         matched label's or noun's.
 
         A `measurementDenominator` in `shape` that the matched label or noun does not key on
-        divides the measure: a per-head one (`unit_words.unit_class.is_per_head_denominator`)
+        divides the measure: a per-head one (`dfo_data_tools.indexes.unit_words.unit_class.is_per_head_denominator`)
         over anything but a count of persons, which is a share of the population, names it
         "per capita" ("GDP per capita"). Any other leaves the measure unnamed.
         """
@@ -239,7 +243,7 @@ def vocabulary_revision(
         graph_generation: the graph generation token the labels were read at, or `None` when
             unknown.
         catalogue_build: the origin catalogue build id joined to the bound release
-            (`origin_catalogue.context.current_words_build`), or `None` when none is served.
+            (`dfo_data_tools.indexes.binding.catalogue.current_words_build`), or `None` when none is served.
 
     The digest of the packaged word tables (`packaged_words_digest`) and `COMPOSER_VERSION`
     join them, so the same inputs, tables and composer give the same revision, and an edit to
@@ -328,7 +332,7 @@ def build_vocabulary(
         sources: each source's document facts, by provenance or dataset dcid.
         graph_generation: the graph generation token the labels were read at.
         catalogue_build: the origin catalogue build id joined to the bound release
-            (`origin_catalogue.context.current_words_build`).
+            (`dfo_data_tools.indexes.binding.catalogue.current_words_build`).
         definitions: the definitions the caller read, by dcid. A code's or measure value's
             index definition takes precedence (`Vocabulary.definition`).
 

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from origin_catalogue import current_catalogue
+from dfo_data_tools.indexes.binding.catalogue import current_catalogue
 from origin_catalogue.topic_walk import walk_topics
 from search.engine.clients.graph import EngineGraphClient, stand_in
 from search.engine.config import settings

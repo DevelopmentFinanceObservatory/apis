@@ -70,6 +70,20 @@ from datasets_api.mint_models import (
 from datasets_api.models import CanonicalDefinition
 from datasets_api.shape import StatVarShape, resolve_shape
 from dfo_data_tools.datacommons.sdmx import Among, EntityFilter
+from dfo_data_tools.indexes.binding.catalogue import current_build_id, scoped_reads
+from dfo_data_tools.indexes.binding.release import bound_release_or_none
+from dfo_data_tools.indexes.statvar_members import (
+    AbsentReading,
+    DegenerateObservationProperties,
+    MemberEnumerationTooLarge,
+    MemberEnumerator,
+    MemberFamily,
+    MemberQueryUnanchored,
+    MemberRoleDisagreement,
+    MultiValuedConstraint,
+    NotAStatisticalVariable,
+    member_family_of,
+)
 from dfo_data_tools.platform.vocabulary.declared_roles import (
     axis_ambiguous_for,
     axis_for_role,
@@ -77,7 +91,6 @@ from dfo_data_tools.platform.vocabulary.declared_roles import (
 )
 from dfo_data_tools.platform.wire.named import cut
 from dfo_data_tools.platform.wire.problem import Alternative, ProblemIssue
-from graph_release.context import bound_release_or_none
 from materialise import MaterialisationRequest
 from materialise.errors import (
     DestinationUnclassifiedError,
@@ -94,23 +107,9 @@ from materialise.recipes import (
 )
 from materialise.stated_unit import stated_unit_of
 from materialise.window import RequestedWindow, election_window
-from origin_catalogue import scoped_reads
-from origin_catalogue.context import current_build_id
 from origin_catalogue.stat_type_units import unit_for_stat_type
 from spec_registry import SpecIdMismatch, recompute_identity
 from spec_registry.reader import StoredDefinition
-from statvar_members import (
-    AbsentReading,
-    DegenerateObservationProperties,
-    MemberEnumerationTooLarge,
-    MemberEnumerator,
-    MemberFamily,
-    MemberQueryUnanchored,
-    MemberRoleDisagreement,
-    MultiValuedConstraint,
-    NotAStatisticalVariable,
-    member_family_of,
-)
 
 # Identity documents store bare dcids. Shapes include the `dcid:` prefix.
 _STAT_VAR_PREFIX = "dcid:"
@@ -534,7 +533,7 @@ def pinned_provenance_scope(
     identity: Mapping[str, object], *, code_index: CodeIndex
 ) -> AbstractContextManager[object]:
     """Bind the request's catalogue narrowed to `identity`'s pinned provenances
-    (`provenance_pin`, `origin_catalogue.scoped_reads`) for every read of a mint of it, so
+    (`provenance_pin`, `dfo_data_tools.indexes.binding.catalogue.scoped_reads`) for every read of a mint of it, so
     a pinned source is admitted before DFO precedence and a base pin serves at a place
     where a DFO table also has data. A declared dataset's id binds its member provenances,
     so the pin admits each member, and a member's id admits that member alone. Binds
@@ -696,7 +695,7 @@ def family_basis(deps: BasisDeps) -> str:
     """The inputs a definition's member family is resolved from, as one comparable text: the
     code index's content hash (`IndexStamp.content_hash`), which decides an index-sourced family
     (`code_index.members.identity_family_query`); the bound graph release's id, which a member
-    walk keys its cached group on (`statvar_members.cache`). The bound origin catalogue's build
+    walk keys its cached group on (`dfo_data_tools.indexes.statvar_members.cache`). The bound origin catalogue's build
     id, which decides whether the walk reads the release's graph
     (`ReleaseOrigin.holds_family`); and `deps.materialiser_build`, the image that resolves it. `-`
     stands for a release or catalogue that is not bound. All four are fixed for a request's

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-import statvar_members
+import dfo_data_tools.indexes.statvar_members as statvar_members
 from search.engine.retrieval.member_facts import ArcsMemberFacts
 from tests.engine._fake_coverage import empty_coverage_snapshot
 from tests.engine._harness import build_observations_planned, materialise_double_from_obs

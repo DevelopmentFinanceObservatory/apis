@@ -5,7 +5,7 @@ from __future__ import annotations
 import pyarrow as pa
 import pytest
 
-from graph_release.context import bound_release
+from dfo_data_tools.indexes.binding.release import bound_release
 from materialise.errors import UpstreamResponseError, UpstreamVersionChangedError
 from materialise.rate_tables import (
     RateTable,

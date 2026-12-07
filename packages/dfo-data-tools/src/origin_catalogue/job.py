@@ -558,7 +558,9 @@ def walk_code() -> str:
     return identity_key(
         {
             "walk": source_digest(WALK_MODULES),
-            "walk_request": source_digest(WALK_REQUEST_MODULES, "statvar_members"),
+            "walk_request": source_digest(
+                WALK_REQUEST_MODULES, "dfo_data_tools.indexes.statvar_members"
+            ),
         }
     )
 

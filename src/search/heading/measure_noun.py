@@ -1,5 +1,5 @@
 """Measure nouns for IDS and WEO indicators. The nouns for the denominators their ratios use
-are `unit_words.unit_class.denominator_noun`.
+are `dfo_data_tools.indexes.unit_words.unit_class.denominator_noun`.
 
 OECD CRS and ONE imputed partitions take their partition label
 (`measure_label_for_partition`). Other indicators take the code index's measure nouns
@@ -8,7 +8,7 @@ OECD CRS and ONE imputed partitions take their partition label
 includes the unit inside it: "Debt service on external debt (current US$)", "Gross
 domestic product (GDP), Per capita, purchasing power parity (PPP) international dollar,
 ICP benchmarks 2017-2021". `measure_noun` gives "external debt service" and "GDP"
-instead. The unit (`unit_words.unit_class`) includes "per capita", "PPP
+instead. The unit (`dfo_data_tools.indexes.unit_words.unit_class`) includes "per capita", "PPP
 international dollars" and the share base.
 """
 

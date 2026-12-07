@@ -21,15 +21,16 @@ from unittest.mock import patch
 import httpx
 import pytest
 
+import dfo_data_tools.indexes.binding.release as release_context_module
 import dfo_data_tools.platform.runtime.heap as heap_module
-import graph_release.context as release_context_module
 import origin_catalogue.service as catalogue_service_module
-from graph_release.context import URI_ENV_VAR, bound_release, bound_served_release
+from dfo_data_tools.indexes.binding.catalogue import bind_catalogue as _bind
+from dfo_data_tools.indexes.binding.catalogue import bound_catalogue, unbind_catalogue
+from dfo_data_tools.indexes.binding.release import URI_ENV_VAR, bound_release, bound_served_release
+from dfo_data_tools.indexes.statvar_members import shared_enumerator
 from graph_release.service import Release, get_release_service, reset_release_service
 from materialise import place_scope
-from origin_catalogue import Catalogue, bound_catalogue, unbind_catalogue
-from origin_catalogue import bind_catalogue as _bind
-from statvar_members import shared_enumerator
+from origin_catalogue.catalogue import Catalogue
 from tests.file_shards import (  # noqa: F401  (hooks pytest collects here)
     pytest_addoption,
     pytest_collect_file,

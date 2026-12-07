@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import dataclasses
 
-from origin_catalogue import BASE, DFO, UN_SYSTEM, ProvenanceRow, SourceRef
+from origin_catalogue.catalogue import ProvenanceRow, SourceRef
+from origin_catalogue.origins import BASE, DFO, UN_SYSTEM
 from search.engine.retrieval.derive import upstream_source
 from search.engine.shape import UpstreamSource
 from tests.origin_catalogue.fake_catalogue import (

@@ -8,12 +8,12 @@ from collections.abc import Iterator
 
 import pytest
 
+from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
 from materialise import MaterialisationResult, materialise_group, materialise_spec
 from materialise.facets import FacetBinding, UnitRequest
 from materialise.rate_tables import RateTableCache
 from materialise.reported_share import reported_share
 from materialise.window import RequestedWindow
-from origin_catalogue import bound_catalogue
 from tests.materialise.test_conversion_finish import (
     _BARE_STAT_VAR,
     _EXCHANGE_VAR,

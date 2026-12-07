@@ -145,9 +145,14 @@ from datasets_api.render import (
 )
 from datasets_api.version_store import current_rendering_keys, enriched_rendering_key
 from datasets_api.versions import ArtifactRecord, VersionLister
+from dfo_data_tools.indexes.binding.catalogue import (
+    CatalogueNotBound,
+    bound_catalogue,
+    current_catalogue,
+)
 from materialise.formats import FRAME1_MEDIA_TYPE
 from materialise.trace import stated_five_tuples
-from origin_catalogue import Catalogue, CatalogueNotBound, bound_catalogue, current_catalogue
+from origin_catalogue.catalogue import Catalogue
 from series_coverage.index import Estimate
 from series_coverage.shared import get_coverage_service
 

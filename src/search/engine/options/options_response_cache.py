@@ -39,7 +39,7 @@ the conversion catalogue the request bound (`ConversionCatalogue.revision`), who
 currency map decides which facets each place offers (`options.surface._in_national_currency`),
 so a reload that changes the map never serves options built under the old one.
 The key has the read identity of the population's reader too
-(`origin_catalogue.read_identity.ReadIdentity`), as the options population memo's key does:
+(`dfo_data_tools.indexes.binding.read_identity.ReadIdentity`), as the options population memo's key does:
 a release serving the same views from another import keeps the coverage cache key and can
 turn the catalogue's walk table off, which changes the members a walk finds.
 
@@ -82,11 +82,11 @@ from typing import cast
 import rfc8785
 
 import search.engine.config as config  # module-attribute access for runtime-resolved values
+from dfo_data_tools.indexes.binding.read_identity import ReadIdentity
 from dfo_data_tools.platform.generation import UNKNOWN_GENERATION, GenerationProvider
 from dfo_data_tools.platform.single_flight_cache import SingleFlightCache
 from dfo_data_tools.platform.vocabulary.declared_roles import RoleAxis
-from origin_catalogue import Catalogue
-from origin_catalogue.read_identity import ReadIdentity
+from origin_catalogue.catalogue import Catalogue
 from search.engine.degraded_reads import recording_degraded_reads
 from search.engine.options.population_memo import _population_key
 from search.engine.options.resolve import ResolvedOptionsTarget

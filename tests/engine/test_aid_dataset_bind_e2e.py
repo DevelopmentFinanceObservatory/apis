@@ -32,10 +32,12 @@ from code_index.query import CodeIndex, row_five_tuple
 from code_index.shared import get_index
 from code_index.types import DatasetDeclaration
 from datasets_api.adapter import resolve_definition_members
+from dfo_data_tools.indexes.statvar_members import MemberEnumerator, member_digest
 from entity_resolution import EntityResolutionError, EntityResolver
 from materialise.errors import UpstreamVersionChangedError
 from materialise.rate_tables import RateTableInvalidError
-from origin_catalogue import DFO, Catalogue, ProvenanceRow, SourceRef
+from origin_catalogue.catalogue import Catalogue, ProvenanceRow, SourceRef
+from origin_catalogue.origins import DFO
 from search.engine import degraded_reads as degraded_reads_module
 from search.engine import exclusion_read
 from search.engine.bind import ShapeRating, SlotBindingDraft, _UniversalBindOutput
@@ -76,7 +78,6 @@ from search.models import (
 from search.models.response import Part
 from series_coverage.index import ABSENT_ENTITY
 from series_coverage.schema import FacetMetadata, RoleNames
-from statvar_members import MemberEnumerator, member_digest
 from tests.code_index.aid_identity import (
     AID_TYPE,
     CRS_MEMBER_COUNT,

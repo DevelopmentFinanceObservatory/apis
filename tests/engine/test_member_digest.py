@@ -14,6 +14,7 @@ import pytest
 import rfc8785
 
 from code_index.members import FamilyQuery
+from dfo_data_tools.indexes.statvar_members import FiveTuple, Member, MemberFamily, MemberGroup
 from search.engine.retrieval.bound_values import (
     StatedMembers,
     WalkedMembers,
@@ -22,7 +23,6 @@ from search.engine.retrieval.bound_values import (
     walk_key,
 )
 from search.engine.spec_id import mint_identity
-from statvar_members import FiveTuple, Member, MemberFamily, MemberGroup
 from tests.code_index.aid_identity import education_aid_identity
 
 _FIVE_TUPLE = FiveTuple(population_type="Person", measured_property="count")

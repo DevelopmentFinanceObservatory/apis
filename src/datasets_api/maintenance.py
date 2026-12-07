@@ -970,12 +970,13 @@ from dfo_analysis_engine.recipe import check_rolling_entries, derived_nodes
 from dfo_analysis_engine.refusal import AnalysisRefused
 from dfo_analysis_engine.rolling import rolling_roots
 from dfo_data_tools.datacommons.sdmx import SdmxClient
+from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
+from dfo_data_tools.indexes.binding.release import bound_served_release
 from dfo_data_tools.platform.publication.jobs import emit
 from dfo_data_tools.platform.vocabulary.columns import REPORTING_ORGANISATION_COLUMN
 from dfo_data_tools.platform.vocabulary.roles import AXIS_LABELS, ROLE_AXES
 from dfo_data_tools.platform.wire.caller import CALLER_KEY_DIGEST_LENGTH, CALLER_KEY_PREFIXES
 from dfo_data_tools.platform.wire.store_errors import extract_sqlstate, store_failure_is_permanent
-from graph_release.context import bound_served_release
 from graph_release.service import get_release_service
 from materialise.codes import MaterialisationWarning
 from materialise.content_version import mint_version_from_digest
@@ -997,7 +998,6 @@ from materialise.statistics import (
     SeriesFigures,
     SeriesStatisticsSink,
 )
-from origin_catalogue import bound_catalogue
 from origin_catalogue.graph import build_graph_client
 from origin_catalogue.service import get_catalogue_service
 from series_coverage.shared import get_coverage_service

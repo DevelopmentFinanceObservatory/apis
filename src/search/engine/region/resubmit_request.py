@@ -12,6 +12,12 @@ from code_index.members import pinned_refs
 from code_index.query import CodeIndex
 from code_index.shared import get_index
 from code_index.types import ANY_DATASET
+from dfo_data_tools.indexes.binding.catalogue import (
+    UnitEmptied,
+    scoped_reads,
+    unit_emptied_record,
+    unit_held_reads,
+)
 from dfo_data_tools.platform.runtime.executor import submit_with_context
 from dfo_data_tools.platform.vocabulary.roles import role_key_axis
 from entity_resolution import shared_membership_policy
@@ -19,12 +25,6 @@ from entity_resolution.membership import Membership, MembershipPolicy, UnknownMe
 from entity_resolution.regions import replacing_group_id
 from entity_resolution.shared import shared_memberships
 from materialise import facet_axis_value
-from origin_catalogue import (
-    UnitEmptied,
-    scoped_reads,
-    unit_emptied_record,
-    unit_held_reads,
-)
 from search.engine.axis import classify_axis
 from search.engine.clients.graph import EngineGraphClient, SubjectsCoverage
 from search.engine.config import settings
@@ -199,7 +199,7 @@ def pinned_provenance_scope(
     """Bind the request's catalogue narrowed to the provenances the posted
     `facets.provenance` refs name under `code_index` (`source_scope.read_provenances`, every
     member provenance of a dataset's id and a member's id alone;
-    `origin_catalogue.scoped_reads`), so a pinned source is admitted before DFO precedence and a base pin serves at a place where a DFO table also contains data. Binds nothing when
+    `dfo_data_tools.indexes.binding.catalogue.scoped_reads`), so a pinned source is admitted before DFO precedence and a base pin serves at a place where a DFO table also contains data. Binds nothing when
     provenance is unbound, or binds a declared composite, whose reads are those of the
     identity its option was set on (`code_index.composites.table_identity`), which pins no
     provenance."""
@@ -215,7 +215,7 @@ def identity_unit_held_reads(
 ) -> AbstractContextManager[UnitEmptied | None]:
     """Bind a resubmit's reads of its elected `members` to the identity's literal unit, set
     of units or national-currency form, applied at facet admission
-    (`facets.identity_unit_hold`, `origin_catalogue.unit_held_reads`), as a Datasets mint
+    (`facets.identity_unit_hold`, `dfo_data_tools.indexes.binding.catalogue.unit_held_reads`), as a Datasets mint
     of the identity serves them: availability, window gaps, year spans and the election of
     `members` see only the bound unit's facets, and any other `StatVar` read under it, a
     related measure's among them, keeps every unit. Yields the record of the (`StatVar`,

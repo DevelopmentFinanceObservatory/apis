@@ -88,6 +88,7 @@ from code_index.query import CodeIndex, code_order
 from code_index.shared import get_index
 from code_index.types import CodeRow
 from dfo_data_tools.datacommons.graph import display_name
+from dfo_data_tools.indexes.binding.catalogue import current_catalogue
 from dfo_data_tools.platform import ProblemSpec
 from dfo_data_tools.platform.web.doors import DoorContribution, path_registry_endpoints
 from dfo_data_tools.platform.web.examples import openapi_example
@@ -126,7 +127,8 @@ from graph_api.node_models import BuiltFromTable
 from graph_api.openapi_examples import AS_OF, MEMBERS_DCID, MEMBERS_PROJECTION, MEMBERS_RELATION
 from graph_api.reader import GraphNodeReader
 from materialise.graph import GraphDeadlineExceededError, GraphReadError
-from origin_catalogue import Catalogue, current_catalogue, load_registry
+from origin_catalogue.catalogue import Catalogue
+from origin_catalogue.registry import load_registry
 from series_coverage.served_variables import split_dataset
 
 logger = logging.getLogger(__name__)

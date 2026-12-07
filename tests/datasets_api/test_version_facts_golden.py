@@ -38,7 +38,7 @@ from datasets_api.manifest import (
 from datasets_api.manifest_models import ArtifactEntryModel, Manifest, WarningModel
 from datasets_api.render import DerivedVersion
 from datasets_api.versions import VersionRecord
-from graph_release.context import bound_release, current_release
+from dfo_data_tools.indexes.binding.release import bound_release, current_release
 from graph_release.service import Release
 from materialise.series_conversion import encode_series_conversions
 from tests.datasets_api._legacy_conversion_trace import MIGRATED_CONVERSION

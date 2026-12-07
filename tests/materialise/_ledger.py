@@ -16,7 +16,7 @@ from dataclasses import replace
 
 from code_index.query import CodeIndex
 from code_index.types import AbsentObservation, DatasetDeclaration, IndexStamp
-from graph_release.context import bound_release, current_release
+from dfo_data_tools.indexes.binding.release import bound_release, current_release
 
 LEDGER = "dataset/Ledger"
 NORTH = "provenance/LedgerNorth"

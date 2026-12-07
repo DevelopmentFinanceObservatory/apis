@@ -33,12 +33,13 @@ import httpx
 import pytest
 
 from dfo_data_tools.datacommons.sdmx import SdmxClient as MaterialiseSdmxClient
+from dfo_data_tools.indexes.statvar_members import shared_enumerator
 from dfo_data_tools.platform.runtime import executor as platform_executor
 from materialise.graph import Facet as MaterialiseFacet
 from materialise.graph import GraphReadError, SubjectPage
 from materialise.rate_tables import RateTableCache
 from materialise.recipe_bodies import RECIPE_BODIES
-from origin_catalogue import BASE, DFO
+from origin_catalogue.origins import BASE, DFO
 from search.engine.bind import SlotBindingDraft
 from search.engine.clients.graph import Facet
 from search.engine.conjoin import assemble_region
@@ -64,7 +65,6 @@ from search.models.response import CandidatesPart, DefinitePart, NoDataPart, Par
 from series_coverage.index import CoverageIndex
 from series_coverage.schema import FacetMetadata, RoleNames
 from series_coverage.shared import CoverageSnapshot
-from statvar_members import shared_enumerator
 from tests.engine._binders import elected_reply
 from tests.engine._facet_option_builds import wrap_facet_option_builds
 from tests.engine._fake_coverage import FakeCoverageService, build_coverage_index

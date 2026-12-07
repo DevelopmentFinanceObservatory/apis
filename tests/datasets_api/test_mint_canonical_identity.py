@@ -21,8 +21,8 @@ from dataset_store.snapshot import VERSION_FACT_COLUMNS
 from datasets_api.adapter import resolve_definition_members
 from datasets_api.config import DatasetsBuildSettings
 from datasets_api.version_store import LiveHeadStore
+from dfo_data_tools.indexes.statvar_members import MemberEnumerator
 from spec_registry import LiveSpecRegistry, recompute_identity
-from statvar_members import MemberEnumerator
 from tests.code_index.aid_identity import (
     AID_TYPE,
     IMPUTED_MEMBER_COUNT,

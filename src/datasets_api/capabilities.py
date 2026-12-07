@@ -23,9 +23,9 @@ from code_index.types import CodeSystemDeclaration, IndexStamp, level_axes, summ
 from dataset_store.snapshot import WORKING_TIER_RETENTION
 from datasets_api.config import DatasetsBuildSettings
 from dfo_analysis_engine.execution_identity import current_execution_identity
+from dfo_data_tools.indexes.statvar_members.enumerate import CANDIDATE_CAP
 from materialise.facets import DEPLOYMENT_FACET_POLICY, DEPLOYMENT_FACET_POLICY_VERSION
 from materialise.recipe_bodies import RECIPE_CLASSES
-from statvar_members.enumerate import CANDIDATE_CAP
 
 # The two `kind`s the mint request's tagged union accepts
 # (datasets_api.mint_models.MintInput), and whether each is

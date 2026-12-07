@@ -10,7 +10,7 @@ import pytest
 
 from code_index.shared import get_index
 from entity_resolution import Admission, EntityResolver
-from origin_catalogue import BASE, UN_SYSTEM
+from origin_catalogue.origins import BASE, UN_SYSTEM
 from search.engine.clients.graph import EngineGraphClient
 from search.engine.clients.sdmx import EngineSdmxClient
 from search.engine.config import settings

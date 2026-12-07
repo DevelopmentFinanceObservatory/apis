@@ -52,11 +52,12 @@ from typing import Literal, NamedTuple
 
 from code_index import StatVarRow
 from dfo_data_tools.datacommons.graph import display_name
+from dfo_data_tools.indexes.binding.catalogue import current_catalogue
 from dfo_data_tools.platform.generation import GenerationStamp, RegistrationHandle
 from dfo_data_tools.platform.generation.registry import CacheRegistry
 from graph_api.dataset_usage import count_constraint_values, empty_facets, group_patterns
 from graph_api.schema_models import DatasetUsage, ProvenanceUsage, UsageTerm
-from origin_catalogue import CatalogueSnapshot, current_catalogue, entry_ref
+from origin_catalogue.catalogue import CatalogueSnapshot, entry_ref
 from origin_catalogue.families import VariableArcs
 from origin_catalogue.origins import UN_ID_PREFIX
 from origin_catalogue.un_mirror import UnArc
@@ -67,7 +68,7 @@ type UsageOrigin = Literal["base", "un_system"]
 
 class OriginUsageKey(NamedTuple):
     """The origin of a usage body and the content key of the graph release it read
-    (`graph_release.context.served_content_key`). The cache stamps it with the catalogue
+    (`dfo_data_tools.indexes.binding.release.served_content_key`). The cache stamps it with the catalogue
     build."""
 
     origin: UsageOrigin
@@ -254,7 +255,7 @@ def _terms(
 def build_origin_usage(catalogue: CatalogueSnapshot, origin: UsageOrigin) -> DatasetUsage:
     """How each admitted provenance of `origin` in `catalogue` uses the model, one entry per
     provenance with at least one admitted variable, sorted by ref, and the terms they name.
-    Reads the bound graph release, and raises `graph_release.context.ReleaseNotBound` with none
+    Reads the bound graph release, and raises `dfo_data_tools.indexes.binding.release.ReleaseNotBound` with none
     bound."""
     grouped = _group_base(catalogue) if origin == "base" else _group_un(catalogue)
     provenances: list[ProvenanceUsage] = []

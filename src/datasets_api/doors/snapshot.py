@@ -107,9 +107,9 @@ from datasets_api.retention import with_retention
 from datasets_api.subject_ids import served_subject_ids
 from datasets_api.timings import door_call, run_with_timings
 from datasets_api.version import DATASETS_CAPABILITY_VERSION
+from dfo_data_tools.indexes.binding.release import current_release
 from dfo_data_tools.platform.runtime.build import build_commit
 from dfo_data_tools.platform.web.doors import DoorContribution, route_registry_endpoints
-from graph_release.context import current_release
 from spec_registry import IdentityQuarantined
 from spec_registry.reader import SpecReader
 

@@ -19,7 +19,7 @@ import pytest
 
 from code_index.composites import destination_population
 from code_index.shared import get_index
-from origin_catalogue import current_catalogue, scoped_reads
+from dfo_data_tools.indexes.binding.catalogue import current_catalogue, scoped_reads
 from search.engine.events import ResponseEvent
 from search.engine.region import (
     RegionResult,

@@ -18,8 +18,8 @@ import pytest
 import dfo_data_tools.datacommons.graph as dc_graph
 from code_index.shared import get_index
 from datasets_api.adapter import composite_components
+from dfo_data_tools.indexes.binding.catalogue import current_catalogue, scoped_reads
 from materialise.held_runs import HeldRun
-from origin_catalogue import current_catalogue, scoped_reads
 from search.engine import response_cache_flow, same_shape
 from search.engine.concurrency import scoped_concurrency
 from search.engine.entry import dataset_resubmit

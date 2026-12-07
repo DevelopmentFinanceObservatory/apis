@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING
 
 from dfo_spec_kit.identity import IdentityError
 
-from origin_catalogue import UnitEmptied
+from dfo_data_tools.indexes.binding.catalogue import UnitEmptied
 from search.engine.clients.graph import EngineGraphClient
 from search.engine.clients.sdmx import EngineSdmxClient
 from search.engine.config import settings

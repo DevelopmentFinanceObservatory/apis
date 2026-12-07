@@ -47,10 +47,10 @@ from dfo_frame_grammar import (
 )
 
 from dfo_analysis_engine.sums import summed_total
+from dfo_data_tools.indexes.source_facts.method_status import method_status_classes
 from materialise.codes import MaterialisationWarning
 from materialise.errors import MaterialisationUsageError
 from materialise.formats import canonical_frame_rows
-from materialise.method_status import method_status_classes
 from materialise.reshape import (
     _MEASUREMENT_METHOD_COLUMN,
     _STAT_VAR_COLUMN,

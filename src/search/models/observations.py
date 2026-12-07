@@ -246,7 +246,7 @@ class ObservationSeries(StrictModel):
         ),
     )
     # Whether the observations include a measurement method classed estimated
-    # (`materialise.member_folds.status_of`), such as estimates continuing a reported observation group
+    # (`dfo_data_tools.indexes.source_facts.member_folds.status_of`), such as estimates continuing a reported observation group
     # past its last period. The part states it in a `modelled_values` departure
     # (`engine.departures`), so it reaches the wire there alone, and observations read back from
     # the cache does not contain it. Equality compares the wire state (`__eq__`).

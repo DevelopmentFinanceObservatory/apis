@@ -18,7 +18,7 @@ from code_index.shared import get_index
 from materialise.errors import FacetBindingUnsupportedError
 from materialise.facets import nominal_currency
 from materialise.national_currency import NationalCurrencyHold
-from origin_catalogue import UnitHold, UnitRefHold
+from origin_catalogue.unit_hold import UnitHold, UnitRefHold
 from search.engine.clients.graph import Facet
 from search.engine.errors import EngineInfraError
 from search.engine.extract import DateRequest

@@ -32,6 +32,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
 from dfo_data_tools.platform.generation import UNKNOWN_GENERATION
 from dfo_data_tools.platform.web.app import Surface, create_app
 from dfo_data_tools.platform.web.doors import combine_classifiers, flatten
@@ -43,8 +44,7 @@ from graph_api.doors.schema import new_schema_cache
 from graph_api.doors.sources import new_provenance_doc_cache
 from graph_api.doors.variables import VariablesPage, build_variables_door, warm_variables
 from graph_api.version import GRAPH_CAPABILITY_VERSION
-from origin_catalogue import Catalogue, CatalogueSnapshot, bound_catalogue
-from origin_catalogue.catalogue import UnTables, entry_ref
+from origin_catalogue.catalogue import Catalogue, CatalogueSnapshot, UnTables, entry_ref
 from search.catalogue.counts import catalogue_counts
 from series_coverage.index import CoverageIndex
 from series_coverage.schema import CoverageManifest
@@ -604,7 +604,7 @@ class _Config:
 
 session.pytest_configure(_Config())
 from graph_api.doors import variables
-from origin_catalogue import bound_catalogue
+from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
 from origin_catalogue.catalogue import UnTables
 from tests.graph_api.test_variables_door import _StaticCoverage
 from tests.origin_catalogue.support import sample_un_mirror

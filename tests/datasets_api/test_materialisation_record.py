@@ -28,13 +28,13 @@ from datasets_api.shape import resolve_shape
 from datasets_api.store_errors import DatasetsStoreUnavailable
 from datasets_api.version_store import LiveHeadStore, LiveVersionRecordWriter
 from dfo_data_tools.datacommons.sdmx import SdmxClient
+from dfo_data_tools.indexes.statvar_members import MemberEnumerator
 from materialise import EnrichmentLookup, MaterialisationRequest
 from materialise.rate_tables import RateTableCache
 from materialise.trace import UNKNOWN_FAMILY
 from spec_registry import LiveSpecRegistry
 from spec_registry.identity import recompute_identity
 from spec_registry.reader import LiveSpecReader, StoredDefinition
-from statvar_members import MemberEnumerator
 
 from ._graph_doubles import FakeMintGraphReader
 from ._version_record_store import (

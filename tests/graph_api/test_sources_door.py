@@ -29,7 +29,8 @@ from materialise.provenance_doc import (
     SourceDocumentNotFound,
     TooManyChildProvenances,
 )
-from origin_catalogue import BASE, DFO, UN_SYSTEM, DatasetRef
+from origin_catalogue.catalogue import DatasetRef
+from origin_catalogue.origins import BASE, DFO, UN_SYSTEM
 from series_coverage.index import ProvenanceShape
 from tests.materialise._ledger import LEDGER, NORTH, SOUTH
 from tests.origin_catalogue.fake_catalogue import provenance_row, restrictive_catalogue

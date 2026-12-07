@@ -25,10 +25,10 @@ from description.vocabulary import (
     publisher_names,
     vocabulary_revision,
 )
+from dfo_data_tools.indexes.unit_words.currency_nouns import CURRENCY_NOUNS, CURRENCY_SINGULAR_NOUNS
 from dfo_data_tools.platform.vocabulary.roles import GENERIC_ROLE_WORDING, ROLE_WORDING
 from origin_catalogue.registry import load_registry
 from tests.code_index.support import INDEX_FIXTURE, load_index, load_measure_axes
-from unit_words.currency_nouns import CURRENCY_NOUNS, CURRENCY_SINGULAR_NOUNS
 
 _CRS = "provenance/OECDCreditorReportingSystem"
 _OECD = "dc/s/OrganisationForEconomicCo-operationAndDevelopmentOecd"

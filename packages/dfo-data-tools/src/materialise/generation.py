@@ -35,6 +35,7 @@ from dfo_data_tools.datacommons.sdmx import (
     observation_schema,
 )
 from dfo_data_tools.datacommons.sdmx.errors import SdmxResponseError
+from dfo_data_tools.indexes.binding.catalogue import CatalogueNotBound, current_catalogue
 from dfo_data_tools.platform.runtime.executor import submit_with_context
 from dfo_data_tools.platform.telemetry.timings import phase, record_elapsed
 from materialise import columnar
@@ -138,7 +139,6 @@ from materialise.window import (
     compute_applied_window,
     latest_period,
 )
-from origin_catalogue import CatalogueNotBound, current_catalogue
 from origin_catalogue.graph import is_un_dcid
 from origin_catalogue.stat_type_units import with_stated_unit
 from series_coverage.coverage_types import SeriesSelection

@@ -13,10 +13,10 @@ import dataclasses
 
 import pytest
 
+from dfo_data_tools.indexes.statvar_members import member_digest
 from search.engine.retrieval.retrieve import MemberPopulation
 from search.engine.same_shape import collapse_same_shape
 from search.models import Spec
-from statvar_members import member_digest
 from tests.engine._builders import conjoin_spec as _spec
 from tests.engine._conjoin_fixtures import _PERSON_SHAPE, _region
 from tests.engine.test_same_shape import (

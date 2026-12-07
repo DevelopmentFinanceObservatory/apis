@@ -2212,7 +2212,7 @@ _FOLD_FINGERPRINTS = {
     6: "a4d92287a1936bf4af275423d3c69e4f9a4ade201f5fa196d62addb2e047b0ed",
     7: "0d117ff38f3231356ca68af9edb9ca4dcee484e06abaffed608901bb36b79787",
     8: "7359c4d08fb64007bf5998ab4fbe3e41e6f71ce82d94cd07c49bf03c425b482b",
-    9: "18e4cd234df3b565408c79a35e7d1c124c7bb22e1f145a1616d5a5cf2c59dc33",
+    9: "fec434e248644e81fc79e668b8142d1c17da7fe93075638b1f9f73776acdc12e",
 }
 
 # The checkout's root, whose source files outside `.venv` hold the repository's own modules.

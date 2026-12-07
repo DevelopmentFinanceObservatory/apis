@@ -19,9 +19,9 @@ import pyarrow.parquet as pq
 import graph_release.service as service_module
 from code_index.query import CodeIndex
 from code_index.types import MeasureIndex
+from dfo_data_tools.indexes.binding.release import bound_release, current_release
 from dfo_data_tools.platform.publication.uri import read_uri_bytes_and_generation
 from graph_release.authored import literal_id
-from graph_release.context import bound_release, current_release
 from graph_release.declarations import DECLARATIONS
 from graph_release.format import (
     MASK_EPOCH,

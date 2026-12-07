@@ -22,10 +22,11 @@ from code_index.members import (
     option_families,
 )
 from code_index.shared import get_index
+from dfo_data_tools.indexes.binding.catalogue import recording_un_blocked_places, unit_lifted_reads
+from dfo_data_tools.indexes.statvar_members import covers_role_keys
 from materialise import GraphReader, facet_axis_value
 from materialise.enrichment import read_party_kinds
 from materialise.facets import currency_native_matches, role_bearing_facet_candidates_of
-from origin_catalogue import recording_un_blocked_places, unit_lifted_reads
 from search.engine.bind import SlotBindingDraft
 from search.engine.clients.graph import EngineGraphClient, Facet
 from search.engine.clients.sdmx import EngineSdmxClient
@@ -116,7 +117,6 @@ from search.observations import facet_value_label
 from series_coverage.coverage_types import BoundRoles, Role, SeriesSelection
 from series_coverage.index import CoverageIndex
 from series_coverage.schema import RoleNames
-from statvar_members import covers_role_keys
 
 logger = logging.getLogger(__name__)
 
@@ -1361,7 +1361,7 @@ def _observed_facets(
     windowed: list[tuple[str, Facet, int]] = []
     if subject:
         # The unit menu lists every currency the scope admits. Lift the publisher code's
-        # unit filter (`origin_catalogue.unit_lifted_reads`) and apply the identity's unit below.
+        # unit filter (`dfo_data_tools.indexes.binding.catalogue.unit_lifted_reads`) and apply the identity's unit below.
         with unit_lifted_reads():
             facets_batch = graph.observation_facets_batch(list(sv_dcids), subject, needs_dates=True)
         for sv in sv_dcids:

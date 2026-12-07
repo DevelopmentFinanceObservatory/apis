@@ -8,20 +8,25 @@ from typing import Any
 
 import pytest
 
-from graph_release.context import bound_release
-from origin_catalogue import (
-    BASE,
-    DFO,
-    UN_SYSTEM,
-    CatalogueManifest,
+from dfo_data_tools.indexes.binding.release import bound_release
+from origin_catalogue.catalogue import (
+    BaseVariable,
+    CardFacts,
     CatalogueSnapshot,
     CatalogueTableError,
     CatalogueTables,
     SeriesAdmission,
     UnTables,
 )
-from origin_catalogue.catalogue import BaseVariable, CardFacts
 from origin_catalogue.families import FamilyKey, FamilySummary
+from origin_catalogue.origins import (
+    BASE,
+    DFO,
+    UN_SYSTEM,
+)
+from origin_catalogue.schema import (
+    CatalogueManifest,
+)
 from origin_catalogue.topic_walk import TOPIC_EXPAND_MAX_MEMBERS
 from tests.graph_release.support import origin_release
 from tests.origin_catalogue.fake_catalogue import (

@@ -13,7 +13,8 @@ from concurrent.futures import Future
 
 import pytest
 
-from origin_catalogue import BASE, UN_SYSTEM, CatalogueSnapshot
+from origin_catalogue.catalogue import CatalogueSnapshot
+from origin_catalogue.origins import BASE, UN_SYSTEM
 from search.engine.clients.graph import DetectedSV, Detection, admit_candidates, standing_dcid
 from search.engine.quantity_read import QuantityOutput
 from search.engine.region import phase_intake

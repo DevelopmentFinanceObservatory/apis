@@ -13,6 +13,7 @@ from pathlib import Path
 import pytest
 
 import entity_resolution.shared as shared_module
+from dfo_data_tools.indexes.binding.release import bound_release, current_release
 from entity_resolution.groups import build_group_registry
 from entity_resolution.membership import Projection, build_policy
 from entity_resolution.shared import (
@@ -22,7 +23,6 @@ from entity_resolution.shared import (
     shared_membership_policy,
     shared_memberships,
 )
-from graph_release.context import bound_release, current_release
 from graph_release.entities import ReleaseEntities
 from graph_release.service import Release
 

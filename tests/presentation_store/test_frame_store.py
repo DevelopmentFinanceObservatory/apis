@@ -101,16 +101,17 @@ from description.facts import (
 from description.steps import Step
 from description.vocabulary import SourceDocumentFacts
 from dfo_data_tools.datacommons.graph.read_tally import note_unread
+from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
+from dfo_data_tools.indexes.binding.release import bound_release, current_release
 from dfo_data_tools.platform.generation import FakeGeneration, GenerationStamp
 from dfo_data_tools.platform.telemetry.timings import PhaseTimings, collecting
 from dfo_data_tools.platform.wire.caller import Caller
-from graph_release.context import bound_release, current_release
 from materialise import provenance_doc
 from materialise.continued_series import ContinuedSeries
 from materialise.formats import CANONICAL_FRAME_MEDIA_TYPE, read_frame1
 from materialise.graph import GraphReadError
 from materialise.provenance_doc import PROVENANCE_NAME_PROPERTIES, SourceDocumentNotFound
-from origin_catalogue import BASE, bound_catalogue
+from origin_catalogue.origins import BASE
 from presentation_store import frame_store
 from presentation_store.frame_store import (
     FRAME1_MEDIA_TYPE,

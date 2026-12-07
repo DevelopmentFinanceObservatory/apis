@@ -48,11 +48,12 @@ from typing import TYPE_CHECKING, cast
 import dfo_data_tools.datacommons.graph as dc_graph
 from code_index.shared import get_index
 from dfo_data_tools.datacommons.sdmx import SdmxClient as MaterialiseSdmxClient
+from dfo_data_tools.indexes.binding.catalogue import bound_catalogue, recording_un_blocked_places
 from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
 from materialise import GraphReader
 from materialise.held_runs import HeldRun, merged_runs
 from materialise.rate_tables import RateTableCache
-from origin_catalogue import Catalogue, bound_catalogue, recording_un_blocked_places
+from origin_catalogue.catalogue import Catalogue
 from search.engine.clients.graph import EngineGraphClient
 from search.engine.clients.sdmx import EngineSdmxClient
 from search.engine.concurrency import (
@@ -165,7 +166,7 @@ class ComponentReads:
     merge's read. No memoised result contains them.
 
     `catalogue` is the request's catalogue before any part narrows it to its source scope
-    (`origin_catalogue.scoped_reads`). The composite's served years (`composite_served`) and
+    (`dfo_data_tools.indexes.binding.catalogue.scoped_reads`). The composite's served years (`composite_served`) and
     its component reads read through it, so a component's pin
     (`resubmit_request.pinned_provenance_scope`) is the only scope its reads take."""
 

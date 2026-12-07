@@ -26,6 +26,7 @@ from dfo_data_tools.datacommons.sdmx import (
     SdmxHttpError,
     SdmxTransportError,
 )
+from dfo_data_tools.indexes.binding.catalogue import bound_catalogue, current_catalogue
 from dfo_data_tools.platform.generation import FakeGeneration, GenerationStamp
 from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline, request_deadline
 from materialise import place_scope
@@ -51,7 +52,6 @@ from materialise.place_scope import (
     scope_of_places,
     scope_places,
 )
-from origin_catalogue import bound_catalogue, current_catalogue
 from search.engine.clients import sdmx as sdmx_clients
 from tests.materialise._scope_availability import ScopeAvailability
 
@@ -391,10 +391,10 @@ def test_a_source_scope_reads_and_memoises_apart_from_the_unscoped_request():
 
 def test_a_unit_hold_is_lifted_for_the_scope_read_and_shares_its_memo():
     """A Datasets mint reads a default scope with no unit hold, so a Search read under one
-    (`origin_catalogue.unit_held_reads`) counts every unit too: the countries fallback reads
+    (`dfo_data_tools.indexes.binding.catalogue.unit_held_reads`) counts every unit too: the countries fallback reads
     with the hold lifted, and the scope it memoises answers the unheld request."""
-    from origin_catalogue import UnitRefHold, unit_held_reads
-    from origin_catalogue.context import current_unit_hold
+    from dfo_data_tools.indexes.binding.catalogue import current_unit_hold, unit_held_reads
+    from origin_catalogue.unit_hold import UnitRefHold
 
     holds = []
 

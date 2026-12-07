@@ -92,6 +92,26 @@ from code_index.types import (
     summable_axes,
 )
 from dfo_data_tools.datacommons.graph import GraphDeadlineExceededError, GraphReadError, parse_arcs
+from dfo_data_tools.indexes.binding.catalogue import current_catalogue, current_source_scope
+from dfo_data_tools.indexes.binding.release import served_content_key
+from dfo_data_tools.indexes.statvar_members import (
+    DegenerateObservationProperties as MemberDegenerateObservationProperties,
+)
+from dfo_data_tools.indexes.statvar_members import FiveTuple as MemberFiveTuple
+from dfo_data_tools.indexes.statvar_members import (
+    MemberEnumerationTooLarge,
+    MemberFamily,
+    MemberQueryUnanchored,
+    MemberRoleDisagreement,
+    MultiValuedConstraint,
+    NotAStatisticalVariable,
+    RoleClassElection,
+    SlotBinding,
+    elect_role_class,
+    group_of_arcs,
+    member_family_of,
+    shared_enumerator,
+)
 from dfo_data_tools.platform.runtime.lru_memo import LruMemo
 from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
 from dfo_data_tools.platform.vocabulary.declared_roles import (
@@ -100,9 +120,6 @@ from dfo_data_tools.platform.vocabulary.declared_roles import (
     declared_role_for,
 )
 from dfo_data_tools.platform.wire.named import cut, named_capped
-from graph_release.context import served_content_key
-from origin_catalogue import current_catalogue
-from origin_catalogue.context import current_source_scope
 from origin_catalogue.families import FamilyKey
 from origin_catalogue.graph import mirrored_arcs
 from origin_catalogue.origins import UN_ID_PREFIX
@@ -150,28 +167,11 @@ from search.models import (
     IdentityShapeSchema,
     RoleAxis,
 )
-from statvar_members import (
-    DegenerateObservationProperties as MemberDegenerateObservationProperties,
-)
-from statvar_members import FiveTuple as MemberFiveTuple
-from statvar_members import (
-    MemberEnumerationTooLarge,
-    MemberFamily,
-    MemberQueryUnanchored,
-    MemberRoleDisagreement,
-    MultiValuedConstraint,
-    NotAStatisticalVariable,
-    RoleClassElection,
-    SlotBinding,
-    elect_role_class,
-    group_of_arcs,
-    member_family_of,
-    shared_enumerator,
-)
 
 if TYPE_CHECKING:
     from code_index import CodeIndex
     from code_index.types import MeasureIndex, StatVarRow
+    from dfo_data_tools.indexes.statvar_members import MemberEnumerator, MemberGroup
     from materialise.graph import GraphReader
     from origin_catalogue.catalogue import Catalogue
     from origin_catalogue.families import FamilySummary
@@ -181,7 +181,6 @@ if TYPE_CHECKING:
     from search.models import Slot, Spec, TimeWindow
     from series_coverage.coverage_types import BoundRoles
     from series_coverage.index import CoverageIndex
-    from statvar_members import MemberEnumerator, MemberGroup
 
 logger = logging.getLogger(__name__)
 
@@ -2702,7 +2701,7 @@ def _plan_filers(
 def _admitted_members(index: CodeIndex, dataset: str | None) -> tuple[str, ...]:
     """The member provenances of `dataset` the bound source scope admits, every member under
     no scope and under a scope admitting none, as a mint reads them
-    (``materialise.member_folds.admitted_members``)."""
+    (``dfo_data_tools.indexes.source_facts.member_folds.admitted_members``)."""
     if dataset is None:
         return ()
     members = tuple(index.provenances_of(dataset))
@@ -3211,7 +3210,7 @@ def query_members(shape: ShapeDraft, query: FamilyQuery) -> tuple[dict[str, Memb
 def _matches_query_slots(member: MemberFacts, slots: Mapping[str, SlotBinding]) -> bool:
     """Whether `member` is one the graph walk confirms for `slots`: every constraint it
     asserts has a slot key specifying an allowed value, and it asserts every bound slot
-    (`statvar_members.enumerate._confirm_member`)."""
+    (`dfo_data_tools.indexes.statvar_members.enumerate._confirm_member`)."""
     asserted = asserted_constraint_properties(member)
     if asserted is None or not asserted <= slots.keys():
         return False

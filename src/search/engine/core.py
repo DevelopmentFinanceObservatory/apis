@@ -25,6 +25,7 @@ import search.engine.config as config  # module-attribute access: SEARCH_ENGINE_
 from code_index.shared import get_index
 from dfo_data_tools.datacommons.graph.read_tally import ReadTally, tallying_reads
 from dfo_data_tools.datacommons.sdmx import SdmxClient as MaterialiseSdmxClient
+from dfo_data_tools.indexes.binding.catalogue import current_catalogue
 from dfo_data_tools.platform.generation import UNKNOWN_GENERATION, GenerationProvider
 from dfo_data_tools.platform.runtime.build import build_commit
 from dfo_data_tools.platform.runtime.executor import submit_with_context
@@ -41,7 +42,7 @@ from dfo_data_tools.platform.wire.caller import DeliveryIdentity, current_delive
 from entity_resolution import Admission, EntityResolver, acquire_shared, release_shared
 from materialise import GraphReader, place_scope
 from materialise.rate_tables import RateTableCache
-from origin_catalogue import STALE_AFTER, current_catalogue
+from origin_catalogue.catalogue import STALE_AFTER
 from origin_catalogue.service import CatalogueSettings
 from search.engine.artifact_checks import index_drift_warning, pair_stale_warning, with_warning
 from search.engine.asked import noting_left_out_once

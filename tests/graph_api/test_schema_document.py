@@ -27,8 +27,8 @@ from graph_api.schema_document import (
     declared_by,
 )
 from graph_api.schema_models import SchemaLiteral, SchemaNode, SchemaNodeReference
-from origin_catalogue import BASE, UN_SYSTEM
-from origin_catalogue import DFO as DFO_ORIGIN
+from origin_catalogue.origins import BASE, UN_SYSTEM
+from origin_catalogue.origins import DFO as DFO_ORIGIN
 from tests.origin_catalogue.fake_catalogue import FakeCatalogue, provenance_row
 
 from .conftest import FakeGraphNodeReader

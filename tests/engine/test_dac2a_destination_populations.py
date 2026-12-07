@@ -22,7 +22,7 @@ from code_index.composites import CompositeNotServable, destination_population
 from code_index.declarations import DAC2A_INCLUSIVE
 from code_index.shared import get_index
 from dfo_data_tools.datacommons.sdmx import SdmxClient as MaterialiseSdmxClient
-from origin_catalogue import DFO
+from origin_catalogue.origins import DFO
 from search.engine.clients.graph import Facet
 from search.engine.errors import EngineInputError
 from search.engine.events import ObservationsEvent

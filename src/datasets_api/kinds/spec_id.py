@@ -80,6 +80,7 @@ from datasets_api.render import linked_under
 from datasets_api.shape import StatVarShape
 from datasets_api.surgery import apply_scope_surgery, open_roles_left_open
 from datasets_api.timings import phase
+from dfo_data_tools.indexes.statvar_members import MemberEnumerator
 from dfo_data_tools.platform.wire.problem import Refusal
 from materialise import MaterialisationRequest
 from materialise.errors import FacetNotAvailableError
@@ -91,7 +92,6 @@ from series_coverage.schema import YearHorizon
 from series_coverage.shared import ServedCoverage
 from spec_registry import RecomputedIdentity, SpecIdMismatch, SpecRegistry, recompute_identity
 from spec_registry.reader import SpecReader, StoredDefinition
-from statvar_members import MemberEnumerator
 
 _POINTER = "/input/spec_id"
 _STAT_VAR_PREFIX = "dcid:"

@@ -32,8 +32,10 @@ from code_index.types import (
     StatedWord,
     StatVarRow,
 )
+from dfo_data_tools.indexes.binding.catalogue import current_catalogue
+from dfo_data_tools.indexes.statvar_members import FiveTuple
+from dfo_data_tools.indexes.unit_words.unit_class import denominator_noun
 from dfo_data_tools.platform.telemetry.timings import PhaseTimings
-from origin_catalogue import current_catalogue
 from search.engine.bind import (
     CandidateMenu,
     SlotBindingDraft,
@@ -288,8 +290,6 @@ from search.models import (
 )
 from search.render.labels import _humanize_ref
 from search.scope.basis import entry_measure
-from statvar_members import FiveTuple
-from unit_words.unit_class import denominator_noun
 
 logger = logging.getLogger(__name__)
 
@@ -2209,7 +2209,7 @@ def _in_scope(shape: ShapeDraft, scope: ProvenanceScope, index: CodeIndex) -> bo
     (`shape_listed_rows`) stays when a listed row's dataset is one the scope allows.
     Any other shape, a table the index does not declare, stays when the scope allows a
     dataset the index does not declare, and the read applies the scope's member
-    provenances to it (`SourceScope.provenances`, `origin_catalogue.Catalogue.scoped`): a
+    provenances to it (`SourceScope.provenances`, `origin_catalogue.catalogue.Catalogue.scoped`): a
     provenance the part excludes serves none of its data, and the availability read sees
     none of it. A declared dataset publishes only the index's rows, so a scope of declared
     datasets alone contains none of its data. A UN

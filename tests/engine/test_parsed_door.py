@@ -18,7 +18,8 @@ from code_index.types import DatasetDeclaration
 from entity_resolution import EntityResolver, NotFound
 from materialise.errors import UpstreamVersionChangedError
 from materialise.rate_tables import RateTableInvalidError
-from origin_catalogue import DFO, ProvenanceRow, SourceRef
+from origin_catalogue.catalogue import ProvenanceRow, SourceRef
+from origin_catalogue.origins import DFO
 from search.engine.config import (
     SEARCH_MAX_CODE_PARTS,
     SEARCH_MAX_PART_ENTITIES,

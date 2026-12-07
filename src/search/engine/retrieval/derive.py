@@ -36,6 +36,10 @@ from typing import TYPE_CHECKING
 from code_index.labels import index_family_label
 from code_index.query import IndexFamily
 from code_index.shared import get_index, get_measure_index
+from dfo_data_tools.indexes.binding.catalogue import (
+    current_catalogue,
+)
+from dfo_data_tools.indexes.unit_words.unit_class import denominator_noun
 from dfo_data_tools.platform.telemetry.timings import phase
 from dfo_data_tools.platform.vocabulary.declared_roles import (
     DegenerateObservationProperties,
@@ -43,14 +47,15 @@ from dfo_data_tools.platform.vocabulary.declared_roles import (
 )
 from materialise.facets import role_bearing_facet_candidates_by_donor
 from materialise.recipe_bodies import RECIPE_BODIES
-from origin_catalogue import (
-    DFO,
-    DataCommons,
+from origin_catalogue.catalogue import (
     SourceRef,
-    current_catalogue,
 )
 from origin_catalogue.families import FamilyKey, FamilySummary
 from origin_catalogue.graph import arcs_mirrored
+from origin_catalogue.origins import (
+    DFO,
+    DataCommons,
+)
 from search.engine.clients.graph import EngineGraphClient, force_full_facets, stand_in
 from search.engine.config import settings
 from search.engine.degraded_reads import fail_open_reads, note_lost_read
@@ -86,7 +91,6 @@ from search.engine.shape import (
     is_role_bearing,
     shape_draft_from,
 )
-from unit_words.unit_class import denominator_noun
 
 if TYPE_CHECKING:
     from code_index.ratio_twins import RatioTwins

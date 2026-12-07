@@ -20,6 +20,7 @@ from resolvekit import ResolutionContext, ResolutionStatus
 from resolvekit.core.model.result import CandidateSummary
 
 from code_index.shared import get_index
+from dfo_data_tools.indexes.binding.release import bound_release, current_release, current_views
 from dfo_data_tools.platform.generation import FakeGeneration
 from dfo_data_tools.platform.generation.config import (
     GRAPH_CACHE_MAX_AGE_SECONDS,
@@ -50,7 +51,6 @@ from entity_resolution.resolver import (
 )
 from entity_resolution.shared import SharedResolver
 from entity_resolution.types import KindIndex
-from graph_release.context import bound_release, current_release, current_views
 from graph_release.entities import ReleaseEntities
 from tests.entity_resolution.conftest import FakeGraphLookup
 

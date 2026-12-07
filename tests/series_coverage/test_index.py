@@ -16,7 +16,7 @@ import pyarrow.parquet as pq
 import pytest
 
 import series_coverage.index as coverage_index_module
-from origin_catalogue import bound_catalogue
+from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
 from series_coverage.coverage_types import MissingYear, SeriesSelection, ServedExtent
 from series_coverage.index import (
     BoundRoles,
@@ -931,7 +931,7 @@ def test_a_read_holds_back_partial_and_projected_years_unless_it_opts_in() -> No
 def test_a_declared_dataset_holds_back_each_member_from_its_earliest_member_mark() -> None:
     """`dataset/Ledger` holds one variable under North, which marks 2025 partial, and another
     under South, which marks none. A mint's rows carry the dataset's id and are cut at its
-    earliest member mark (`materialise.member_folds.partial_mark`), so the index holds back
+    earliest member mark (`dfo_data_tools.indexes.source_facts.member_folds.partial_mark`), so the index holds back
     South's 2025 too, and both variables hold what the mint serves."""
     from tests.materialise._ledger import NORTH, SOUTH, bound_ledger_index
 

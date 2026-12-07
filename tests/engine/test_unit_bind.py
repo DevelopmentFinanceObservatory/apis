@@ -11,6 +11,8 @@ import random
 import pytest
 from dfo_spec_kit import identity
 
+from dfo_data_tools.indexes.unit_words.currency_codes import ISO_4217_CODES
+from dfo_data_tools.indexes.unit_words.currency_nouns import CURRENCY_NOUNS, CURRENCY_SINGULAR_NOUNS
 from search.engine.unit.bind import (
     BoundUnitRequest,
     CurrencyAlternative,
@@ -40,8 +42,6 @@ from search.engine.unit.lexicon import (
 )
 from search.models import IdentityCurrencyRole
 from tests.engine._assemble_fixtures import _make_spec
-from unit_words.currency_codes import ISO_4217_CODES
-from unit_words.currency_nouns import CURRENCY_NOUNS, CURRENCY_SINGULAR_NOUNS
 
 # The base year the conversion tables declare in these tests.
 _DECLARED_BASE_YEAR = 2024

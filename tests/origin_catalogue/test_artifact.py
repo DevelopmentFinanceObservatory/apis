@@ -16,7 +16,7 @@ import pytest
 
 from dfo_data_tools.platform.publication.jobs import Ingestion
 from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
-from origin_catalogue import UN_SYSTEM, CataloguePointer, artifact
+from origin_catalogue import artifact
 from origin_catalogue.arc_tables import EMPTY_ARC_TABLES, ArcTables, WalkPage, WalkPages
 from origin_catalogue.artifact import (
     CatalogueArtifactError,
@@ -31,6 +31,7 @@ from origin_catalogue.artifact import (
 )
 from origin_catalogue.card_facts import source_documentation_of
 from origin_catalogue.families import FamilyKey, family_tables, summarise_table
+from origin_catalogue.origins import UN_SYSTEM
 from origin_catalogue.schema import (
     ARC_TARGETS_FILE,
     BASE_ARCS_FILE,
@@ -41,6 +42,7 @@ from origin_catalogue.schema import (
     SCHEMA_ARCS_FILE,
     UN_TOPICS_FILE,
     CatalogueManifest,
+    CataloguePointer,
     UnCarryForward,
     WalkRequest,
     WalkSelection,

@@ -11,7 +11,8 @@ from typing import Literal
 from pydantic import ConfigDict
 
 from dfo_data_tools.platform.wire.response_model import ResponseModel
-from origin_catalogue import DataCommons, SourceRef
+from origin_catalogue.catalogue import SourceRef
+from origin_catalogue.origins import DataCommons
 
 
 class DataCommonsRef(ResponseModel):

@@ -46,6 +46,7 @@ from dfo_data_tools.datacommons.sdmx import (
     SdmxTransportError,
     SdmxUnsupportedFilterError,
 )
+from dfo_data_tools.indexes.statvar_members import FiveTuple, MemberReadDeadline
 from dfo_data_tools.platform.wire.problem import Refusal
 from materialise.errors import (
     CollectionProbeCeilingExceededError,
@@ -78,7 +79,6 @@ from search.models import TimeWindow
 from search.role_kinds import RoleKindRefused
 from search.scope_window import WindowTooLong
 from spec_registry import SpecIdMismatch
-from statvar_members import FiveTuple, MemberReadDeadline
 
 MINT_EXCEPTION_TYPES: tuple[type[Exception], ...] = (
     # Every door renders any refusal (`datasets_api.refusals`).

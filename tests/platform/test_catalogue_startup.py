@@ -9,7 +9,8 @@ from pathlib import Path
 import pytest
 
 import origin_catalogue.service as catalogue_service_module
-from origin_catalogue import CatalogueArtifactError, CatalogueUriMissingError
+from origin_catalogue.artifact import CatalogueArtifactError
+from origin_catalogue.service import CatalogueUriMissingError
 
 
 def _search() -> object:

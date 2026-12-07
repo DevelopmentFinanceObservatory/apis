@@ -68,6 +68,8 @@ from fastapi.responses import JSONResponse
 from pydantic import StringConstraints
 
 from dfo_data_tools.datacommons.graph import ArcTarget, display_name
+from dfo_data_tools.indexes.binding.catalogue import current_catalogue
+from dfo_data_tools.indexes.binding.release import served_content_key
 from dfo_data_tools.platform import ProblemSpec
 from dfo_data_tools.platform.generation import UNKNOWN_GENERATION, GenerationProvider
 from dfo_data_tools.platform.generation.stamp import ttu_from_stamp_key
@@ -96,9 +98,8 @@ from graph_api.schema_models import (
     SchemaSearchHit,
     SearchSource,
 )
-from graph_release.context import served_content_key
 from materialise.graph import GraphReadError
-from origin_catalogue import Catalogue, current_catalogue
+from origin_catalogue.catalogue import Catalogue
 from origin_catalogue.graph import IndicatorCandidate, is_un_dcid, parse_indicator_candidates
 
 logger = logging.getLogger(__name__)

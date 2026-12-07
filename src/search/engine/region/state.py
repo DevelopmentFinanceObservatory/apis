@@ -25,12 +25,13 @@ from code_index.shared import get_index, get_measure_index
 from code_index.tokens import word_tokens
 from code_index.types import BroadReading, summable_axes
 from dfo_data_tools.datacommons.sdmx import SdmxClient as MaterialiseSdmxClient
+from dfo_data_tools.indexes.binding.catalogue import UnUnserved, unit_emptied_record
 from dfo_data_tools.platform import Cause
 from entity_resolution import Admission, EntityResolver, Resolution
 from materialise import GraphReader
 from materialise.facets import FacetSelection
 from materialise.rate_tables import RateTableCache
-from origin_catalogue import Catalogue, UnUnserved, unit_emptied_record
+from origin_catalogue.catalogue import Catalogue
 from search.engine.bind import SlotBindingDraft, _UniversalBindOutput
 from search.engine.binders import Binder, BindResult, GeminiBinder
 from search.engine.clients.graph import EngineGraphClient
@@ -2186,7 +2187,7 @@ class ResolveState:
     def emptied_by_unit_pin(self, candidate: _Candidate | None = None) -> bool:
         """Whether the publisher code's unit pin (`pipeline._unit_hold`) left every place the
         part reads, or `candidate` reads, without the facets present for the code's statistical variables there
-        (`origin_catalogue.unit_emptied_record`). False for a part reading no place or
+        (`dfo_data_tools.indexes.binding.catalogue.unit_emptied_record`). False for a part reading no place or
         under no pin."""
         record = unit_emptied_record()
         place = self.place if candidate is None else candidate.place

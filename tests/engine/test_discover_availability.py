@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import pytest
 
+from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
 from dfo_data_tools.platform.telemetry.timings import PhaseTimings, collecting
-from origin_catalogue import bound_catalogue
 from search.engine.errors import GraphInfraError
 from search.engine.reading_coverage import ObservedYears
 from search.engine.retrieval.derive import derive_shapes

@@ -9,8 +9,8 @@ from unittest.mock import patch
 
 import pytest
 
-from origin_catalogue import CatalogueSnapshot
 from origin_catalogue.artifact import load_catalogue
+from origin_catalogue.catalogue import CatalogueSnapshot
 from origin_catalogue.registry import Alias
 from scripts.stage_origin_catalogue_fixture import stage_fixture
 from search.engine import source_scope

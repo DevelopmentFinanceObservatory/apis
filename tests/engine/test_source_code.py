@@ -22,9 +22,12 @@ from code_index.ratio_twins import ratio_twins
 from code_index.shared import get_index
 from code_index.types import IndexStamp, NationalCurrency, SourceCodeRow, StatVarRow
 from datasets_api.adapter import resolve_definition_members
-from origin_catalogue import DFO, ProvenanceRow, SourceRef, current_catalogue
+from dfo_data_tools.indexes.binding.catalogue import current_catalogue
+from dfo_data_tools.indexes.statvar_members import MemberEnumerator
+from origin_catalogue.catalogue import ProvenanceRow, SourceRef
 from origin_catalogue.families import FamilyKey
 from origin_catalogue.graph import admit_facets
+from origin_catalogue.origins import DFO
 from search.engine import fanout, interpret
 from search.engine.bind import CandidateMenu, ShapeRating, SlotBindingDraft, _UniversalBindOutput
 from search.engine.binders import (
@@ -90,7 +93,6 @@ from search.models import (
 )
 from search.models.identity import IdentityBindingSet
 from series_coverage.schema import FacetMetadata, RoleNames
-from statvar_members import MemberEnumerator
 from tests.code_index.support import INDEX_FIXTURE, load_index
 from tests.datasets_api._graph_doubles import FakeMintGraphReader
 from tests.datasets_api._member_bounds import mint_bounds
@@ -2765,10 +2767,10 @@ def test_a_national_currency_pin_reads_the_facets_a_mint_of_its_binding_serves(p
     (`pipeline._unit_hold`, `admit_facets`), and a Datasets mint of the identity's
     national-currency binding narrows its probe (`narrow_to_currencies`): at Kenya, the
     United States and World the two keep the same facets, which are none at World."""
+    from dfo_data_tools.indexes.binding.catalogue import bound_catalogue, unit_held_reads
     from materialise.facets import NationalCurrency as MintNationalCurrency
     from materialise.facets import subject_probe
     from materialise.national_currency import narrow_to_currencies
-    from origin_catalogue import bound_catalogue, unit_held_reads
     from search.engine.source_code import SeriesCodeMembers
     from search.engine.unit.conversion_catalogue import (
         ConversionCatalogue,
@@ -2965,8 +2967,11 @@ def test_a_unit_pin_judges_emptied_places_by_the_candidate_it_answers_for(
     every place it reads (`ResolveState.emptied_by_unit_pin`), and for a candidate those are
     the candidate's places: the hold emptied Ghana and kept Kenya, the elected shape reads
     Kenya, and a candidate reading Ghana alone was emptied."""
-    from origin_catalogue import bound_catalogue, unit_held_reads
-    from origin_catalogue.context import note_unit_emptied
+    from dfo_data_tools.indexes.binding.catalogue import (
+        bound_catalogue,
+        note_unit_emptied,
+        unit_held_reads,
+    )
     from origin_catalogue.unit_hold import UnitRefHold
     from tests.origin_catalogue.fake_catalogue import FakeCatalogue
 

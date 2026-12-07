@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from origin_catalogue import BASE
+from origin_catalogue.origins import BASE
 from search.engine.region import related_read, resolve_spec_resubmit
 from search.engine.region.state import EngineOptions
 from search.engine.related import NO_RELATED

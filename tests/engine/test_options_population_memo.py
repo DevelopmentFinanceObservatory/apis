@@ -10,11 +10,13 @@ import time
 
 import pytest
 
+from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
+from dfo_data_tools.indexes.binding.release import bound_release, current_release
+from dfo_data_tools.indexes.statvar_members import MemberEnumerator
 from dfo_data_tools.platform.generation import FakeGeneration, GenerationStamp
 from dfo_data_tools.platform.publication.jobs import Ingestion
-from graph_release.context import bound_release, current_release
-from origin_catalogue import CatalogueSnapshot, bound_catalogue
 from origin_catalogue.arc_tables import WalkPages
+from origin_catalogue.catalogue import CatalogueSnapshot
 from search.engine.errors import EngineInputError
 from search.engine.options import population as population_module
 from search.engine.options.population import OptionsPopulation
@@ -34,12 +36,16 @@ from search.models import (
     OptionsFor,
     OptionsRequest,
 )
-from statvar_members import MemberEnumerator
 from tests.code_index.aid_identity import (
     AID_TYPE,
     IMPUTED_MEMBER_COUNT,
     IMPUTED_PROVENANCE,
     imputed_education_aid_identity,
+)
+from tests.data_tools.indexes.statvar_members.conftest import (
+    _KENYA_LIFE_EXPECTANCY_ARCS,
+    FakeMemberArcReader,
+    kenya_reader,
 )
 from tests.fixtures import FakeGraph
 from tests.graph_release.support import (
@@ -48,11 +54,6 @@ from tests.graph_release.support import (
     release_of_import,
 )
 from tests.origin_catalogue.fake_catalogue import restrictive_catalogue
-from tests.statvar_members.conftest import (
-    _KENYA_LIFE_EXPECTANCY_ARCS,
-    FakeMemberArcReader,
-    kenya_reader,
-)
 
 
 @pytest.fixture(autouse=True)

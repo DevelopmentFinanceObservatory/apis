@@ -42,22 +42,24 @@ from dfo_data_tools.datacommons.sdmx import (
     SdmxClient,
     SdmxTransportError,
 )
+from dfo_data_tools.indexes.binding.catalogue import (
+    UnReadFailure,
+    note_un_blocked_places,
+    recording_un_blocked_places,
+    un_unavailability_record,
+)
 from dfo_data_tools.platform.generation import FakeGeneration, GenerationStamp
 from materialise import FacetBinding, MaterialisationRequest
 from materialise.errors import DefaultFacetUndefinedError
 from materialise.facets import ElectedDataset
 from materialise.place_scope import PlaceScopeReadError
 from materialise.window import Coverage, RequestedWindow
-from origin_catalogue import (
+from origin_catalogue.graph import build_graph_client
+from origin_catalogue.origins import (
     BASE,
     DFO,
     UN_SYSTEM,
-    UnReadFailure,
-    note_un_blocked_places,
-    recording_un_blocked_places,
 )
-from origin_catalogue.context import un_unavailability_record
-from origin_catalogue.graph import build_graph_client
 from tests.materialise._scope_availability import ScopeAvailability
 from tests.materialise.conftest import FakeGraphReader
 from tests.origin_catalogue.fake_catalogue import (

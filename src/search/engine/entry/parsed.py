@@ -20,13 +20,13 @@ from pydantic import ValidationError
 
 from code_index.shared import get_index
 from dfo_data_tools.datacommons.sdmx import SdmxClient as MaterialiseSdmxClient
+from dfo_data_tools.indexes.binding.catalogue import current_catalogue
 from dfo_data_tools.platform.runtime.build import build_commit
 from dfo_data_tools.platform.telemetry.trace import get_trace_id
 from entity_resolution import Admission, Entity, EntityResolver, Resolution
 from entity_resolution.types import entity_kind
 from materialise import GraphReader
 from materialise.rate_tables import RateTableCache
-from origin_catalogue import current_catalogue
 from search.engine.clients.graph import EngineGraphClient
 from search.engine.clients.llm import SupportsLLM
 from search.engine.clients.sdmx import EngineSdmxClient

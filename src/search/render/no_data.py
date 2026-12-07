@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal
 
 from code_index.types import NationalCurrency
+from dfo_data_tools.indexes.unit_words.currency_nouns import currency_noun
 from dfo_data_tools.platform.vocabulary.declared_roles import axis_noun
 from dfo_data_tools.platform.vocabulary.roles import ROLE_PREPOSITIONS, role_axis_for_text
 from materialise.facets import nominal_currency
@@ -24,7 +25,6 @@ from search.models import (
     SentenceToken,
     Spec,
 )
-from unit_words.currency_nouns import currency_noun
 
 from .departures import departure_tokens
 from .heading import Heading, heading_for, sibling_how_properties

@@ -32,13 +32,14 @@ from code_index.query import CodeIndex
 from code_index.shared import get_index
 from code_index.types import CompositeDeclaration
 from description.blocks import documentation_link
+from dfo_data_tools.indexes.binding.catalogue import current_catalogue
+from dfo_data_tools.indexes.source_facts.member_folds import dataset_origin
 from dfo_data_tools.platform.vocabulary.declared_roles import axis_for_role
 from materialise.bundle_sources import composite_bundle_label
 from materialise.enrichment import read_party_kinds
-from materialise.member_folds import dataset_origin
 from materialise.provenance_doc import ProvenanceNameReader, provenance_names
 from materialise.series_conversion import SeriesConversion, SeriesKey
-from origin_catalogue import ProvenanceRow, current_catalogue
+from origin_catalogue.catalogue import ProvenanceRow
 from search.models import (
     DataCommonsRef,
     EntityRoleKey,
@@ -143,7 +144,7 @@ def _dataset_citation(
     """The name, source and Data Commons of `dcid` when it is a declared dataset with member
     provenances (`CodeIndex.provenances_of` differs from `(dcid,)`), else None. The name is
     `labels`', else the declared label. The source and Data Commons are those every member's
-    catalogue row shares (`materialise.member_folds.dataset_origin`, which the mint's
+    catalogue row shares (`dfo_data_tools.indexes.source_facts.member_folds.dataset_origin`, which the mint's
     citation reads too), and None where the members name different ones or none has a row."""
     index = get_index()
     members = index.provenances_of(dcid)
@@ -490,7 +491,7 @@ class SeriesRead:
     limit. Fewer points means the read was cut. `facets` maps each declared axis of the
     elected facet (`provenance`, `measurementMethod`, `unit`) to its ref. After `conversion`,
     that facet still records the native `unit`. `holds_estimates` is true if any point uses an
-    estimated method (`materialise.member_folds.status_of`), including continuation points.
+    estimated method (`dfo_data_tools.indexes.source_facts.member_folds.status_of`), including continuation points.
     `reporting_organisation` is the member provenance that reported every point in a
     declared dataset (`shared_reporter`). It is `None` for a plain table.
     """

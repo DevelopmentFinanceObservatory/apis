@@ -15,13 +15,13 @@ import pytest
 from pydantic import BaseModel
 
 import search.engine.clients.llm as llm_module
+from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
 from dfo_data_tools.platform.generation import (
     UNKNOWN_GENERATION,
     FakeGeneration,
     GenerationProvider,
 )
 from dfo_data_tools.platform.telemetry.cloud_logging import JsonFormatter
-from origin_catalogue import bound_catalogue
 from search.engine import config, response_cache_flow
 from search.engine.binders import Binder, Fallbacks, configured_binder
 from search.engine.clients.llm import (

@@ -69,6 +69,7 @@ from code_index.types import (
 )
 from datasets_api.adapter import resolve_definition_members
 from datasets_api.codes_materialise import RoleSignatureIncompatible
+from dfo_data_tools.indexes.statvar_members import FiveTuple, MemberEnumerator, member_digest
 from dfo_data_tools.platform.vocabulary.roles import RoleAxis
 from entity_resolution import Admission, EntityResolver
 from materialise.facets import ElectedDataset
@@ -207,7 +208,7 @@ from search.models import (
 from search.models.entity import EntityRoleDirectional
 from search.models.spec import Spec
 from series_coverage.schema import FacetMetadata, RoleNames
-from statvar_members import FiveTuple, MemberEnumerator, member_digest
+from tests.data_tools.indexes.statvar_members.conftest import FakeMemberArcReader
 from tests.datasets_api._graph_doubles import FakeMintGraphReader
 from tests.datasets_api._member_bounds import mint_bounds
 from tests.engine._binders import as_bound
@@ -219,7 +220,6 @@ from tests.engine._quantity import QuantityReadOnlyLLM
 from tests.engine._source_scopes import part_scope
 from tests.fixtures import FakeGraph
 from tests.materialise.conftest import FakeGraphReader
-from tests.statvar_members.conftest import FakeMemberArcReader
 
 _BROAD = "provenance/BroadLedger"
 _DETAIL = "provenance/DetailLedger"

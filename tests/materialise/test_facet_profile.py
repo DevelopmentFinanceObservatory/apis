@@ -16,8 +16,9 @@ import pytest
 
 from dfo_data_tools.datacommons.graph import GraphCapExceededError, GraphReadError
 from dfo_data_tools.datacommons.sdmx import EntityFilter, SdmxClient, SdmxHttpError
+from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
+from dfo_data_tools.indexes.binding.release import bound_release, bound_release_or_none
 from dfo_data_tools.platform.generation import FakeGeneration
-from graph_release.context import bound_release, bound_release_or_none
 from graph_release.service import ReleaseService
 from materialise import (
     MaterialisationRequest,
@@ -34,7 +35,8 @@ from materialise.facet_profile import (
 )
 from materialise.graph import Facet, FacetDefaultPolicy
 from materialise.window import RequestedWindow
-from origin_catalogue import BASE, DFO, Catalogue, bound_catalogue
+from origin_catalogue.catalogue import Catalogue
+from origin_catalogue.origins import BASE, DFO
 from series_coverage.schema import FacetMetadata, RoleNames
 from series_coverage.shared import CoverageSnapshot, get_coverage_service
 from tests.engine._fake_coverage import FakeCoverageService, build_coverage_index

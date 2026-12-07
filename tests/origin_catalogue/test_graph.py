@@ -27,30 +27,37 @@ from dfo_data_tools.datacommons.graph import (
     SubjectPage,
     parse_arcs,
 )
-from dfo_data_tools.platform.generation import FakeGeneration
-from dfo_data_tools.platform.publication.jobs import Ingestion
-from graph_release.context import ReleaseNotBound, bound_release, current_release
-from materialise.arc_memo import MemoGraphReader
-from materialise.graph import GraphReader
-from origin_catalogue import (
-    BASE,
-    DFO,
-    STALE_AFTER,
-    UN_SYSTEM,
-    Catalogue,
+from dfo_data_tools.indexes.binding.catalogue import (
     CatalogueNotBound,
-    CatalogueSnapshot,
-    ProvenanceRow,
-    SourceRef,
-    UnitRefHold,
     bound_catalogue,
-    frozen_arcs,
     pinned_reads,
     recording_un_blocked_places,
     unit_held_reads,
     unit_lifted_reads,
 )
+from dfo_data_tools.indexes.binding.release import ReleaseNotBound, bound_release, current_release
+from dfo_data_tools.indexes.statvar_members.enumerate import (
+    DEFAULT_MEMBER_CAP,
+    MultiValuedConstraint,
+    _candidate_properties,
+    _enumerate_resolved,
+)
+from dfo_data_tools.indexes.statvar_members.types import EMPTY_READINGS, FiveTuple
+from dfo_data_tools.platform.generation import FakeGeneration
+from dfo_data_tools.platform.publication.jobs import Ingestion
+from materialise.arc_memo import MemoGraphReader
+from materialise.graph import GraphReader
+from origin_catalogue import (
+    frozen_arcs,
+)
 from origin_catalogue.arc_tables import EMPTY_ARC_TABLES, ArcTables, WalkPage, WalkPages
+from origin_catalogue.catalogue import (
+    STALE_AFTER,
+    Catalogue,
+    CatalogueSnapshot,
+    ProvenanceRow,
+    SourceRef,
+)
 from origin_catalogue.graph import (
     DUPLICATE_LONE_NODE_READS_ENV,
     UN_DUPLICATE_LONE_NODE_READS_ENV,
@@ -59,19 +66,20 @@ from origin_catalogue.graph import (
     build_graph_client,
     is_un_dcid,
 )
+from origin_catalogue.origins import (
+    BASE,
+    DFO,
+    UN_SYSTEM,
+)
 from origin_catalogue.schema import WalkRequest
 from origin_catalogue.topic_walk import walk_topics
+from origin_catalogue.unit_hold import (
+    UnitRefHold,
+)
 from search.engine.clients.graph_client import LiveGraphClient
 from search.engine.region.resubmit_request import identity_unit_held_reads
 from search.engine.retrieval.facet_policy import read_declared_policies
 from search.models import IdentityBindingValue
-from statvar_members.enumerate import (
-    DEFAULT_MEMBER_CAP,
-    MultiValuedConstraint,
-    _candidate_properties,
-    _enumerate_resolved,
-)
-from statvar_members.types import EMPTY_READINGS, FiveTuple
 from tests.data_tools.datacommons.graph.lone_name_mixer import wire_nodes
 from tests.graph_release.support import origin_release
 from tests.origin_catalogue.fake_catalogue import restrictive_catalogue, un_mirror, un_variable

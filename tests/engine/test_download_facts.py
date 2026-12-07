@@ -11,9 +11,11 @@ from typing import Literal
 
 import pytest
 
+from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
 from materialise.facets import FacetSelection, UnitRequest, bound_variable_breadth
 from materialise.recipe_bodies import RECIPE_BODIES
-from origin_catalogue import BASE, CardFacts, DatasetRef, bound_catalogue
+from origin_catalogue.catalogue import CardFacts, DatasetRef
+from origin_catalogue.origins import BASE
 from search.engine.app import _note_breadth_fallback
 from search.engine.clients.graph import Facet
 from search.engine.degraded_reads import recording_degraded_reads

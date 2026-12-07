@@ -37,6 +37,7 @@ from datasets_api.shape import resolve_shape
 from datasets_api.version_store import LiveHeadStore, LiveVersionRecordWriter
 from datasets_api.versions import Trigger, VersionRecord
 from dfo_data_tools.datacommons.sdmx import SdmxClient
+from dfo_data_tools.indexes.statvar_members import MemberEnumerator
 from dfo_data_tools.platform.telemetry.timings import PhaseTimings, collecting
 from materialise import EnrichmentLookup, MaterialisationRequest, MaterialisationResult
 from materialise.graph import Facet
@@ -47,7 +48,6 @@ from series_coverage.schema import FacetMetadata, RoleNames
 from spec_registry import LiveSpecRegistry
 from spec_registry.identity import recompute_identity
 from spec_registry.reader import LiveSpecReader, StoredDefinition
-from statvar_members import MemberEnumerator
 from tests.engine._fake_coverage import FakeCoverageService, build_coverage_index
 
 from ._graph_doubles import FakeMintGraphReader

@@ -136,12 +136,11 @@ from dfo_provenance_docs import (
 
 from code_index.composites import DECLARED_COMPOSITES
 from dfo_data_tools.datacommons.graph import ArcTarget, GraphReadError, display_name
+from dfo_data_tools.indexes.source_facts.member_folds import dataset_origin, row_licence
 from dfo_data_tools.platform.vocabulary.declared_roles import axis_noun
 from dfo_data_tools.platform.vocabulary.roles import RoleAxis
 from materialise.cadence import known_cadence_label
 from materialise.graph import SubjectPage
-from materialise.member_folds import dataset_origin, row_licence
-from origin_catalogue import Catalogue, DataCommons, SourceRef
 from origin_catalogue.card_facts import (
     DATASET_TYPE,
     DOCUMENT_PROPERTIES,
@@ -159,10 +158,13 @@ from origin_catalogue.card_facts import (
 )
 from origin_catalogue.catalogue import (
     CardFacts,
+    Catalogue,
     ProvenanceRow,
     SourceDocumentation,
+    SourceRef,
     entry_ref,
 )
+from origin_catalogue.origins import DataCommons
 
 if TYPE_CHECKING:
     from series_coverage.index import CoverageIndex

@@ -215,7 +215,7 @@ so a window that leaves one candidate yields `sole_candidate`:
   selects nothing.
 
 Admission keeps DFO's and base facets alike at every place
-(`origin_catalogue.Catalogue.admit_series`), so the election alone picks the
+(`origin_catalogue.catalogue.Catalogue.admit_series`), so the election alone picks the
 origin and one facet group serves every bound place. DFO's facet leads when
 it covers as many places as the best base facet. A narrower DFO facet gives
 way: OECD DAC1 contains `Count_Person` at 50 countries and World Development

@@ -89,6 +89,13 @@ from pydantic_settings import SettingsConfigDict
 
 from code_index.shared import get_index
 from dfo_data_tools.datacommons.graph import GraphReadError
+from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
+from dfo_data_tools.indexes.binding.release import (
+    URI_ENV_VAR,
+    ReleaseNotBound,
+    bound_served_release,
+    release_uri,
+)
 from dfo_data_tools.platform.publication.jobs import (
     AliasOnlySettings,
     Lease,
@@ -99,8 +106,6 @@ from dfo_data_tools.platform.publication.jobs import (
 )
 from dfo_data_tools.platform.publication.uri import ArtifactUriError
 from dfo_data_tools.platform.runtime.build import build_commit
-from graph_release.context import URI_ENV_VAR, ReleaseNotBound, bound_served_release, release_uri
-from origin_catalogue import bound_catalogue
 from origin_catalogue.artifact import CatalogueArtifactError as OriginArtifactError
 from origin_catalogue.artifact import load_catalogue
 from origin_catalogue.artifact import read_published_pointer as read_origin_pointer
