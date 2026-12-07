@@ -27,7 +27,17 @@ from dfo_data_tools.indexes.code_index.model.composites import composite_ref, re
 from dfo_data_tools.indexes.code_index.model.five_tuples import IndexFamily, row_five_tuple
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.statvar_members.enumerate import (
+    group_of_arcs,
+)
+from dfo_data_tools.indexes.statvar_members.member_groups import (
     MemberGroup,
+    five_tuple_from_identity,
+    slot_bindings_from_identity,
+)
+from dfo_data_tools.indexes.statvar_members.reverse import (
+    SlotBinding,
+)
+from dfo_data_tools.indexes.statvar_members.role_elections import (
     RoleClass,
     RoleClassElection,
     RoleClassFacts,
@@ -35,14 +45,8 @@ from dfo_data_tools.indexes.statvar_members.enumerate import (
     antichain_minimal_ids,
     elect_role_class_of,
     electing_role_keys,
-    five_tuple_from_identity,
-    group_of_arcs,
     role_class_covers,
     role_class_facts,
-    slot_bindings_from_identity,
-)
-from dfo_data_tools.indexes.statvar_members.reverse import (
-    SlotBinding,
 )
 from dfo_data_tools.indexes.statvar_members.types import (
     AbsentReading,

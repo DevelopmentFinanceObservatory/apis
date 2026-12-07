@@ -72,7 +72,7 @@ class ReverseRequest(NamedTuple):
 
 
 def reverse_request(five_tuple: FiveTuple, slots: Mapping[str, SlotBinding]) -> ReverseRequest:
-    """The reverse read `dfo_data_tools.indexes.statvar_members.enumerate._reverse_query` sends, subjects by
+    """The reverse read `dfo_data_tools.indexes.statvar_members.member_groups._reverse_query` sends, subjects by
     `measuredProperty` with safe five-tuple and slot filters. The narrower measured-property arc avoids the much broader
     population axis. The origin catalogue job stores the answer to this request for the
     largest base families (`dfo_data_tools.indexes.origin_catalogue.build.walk_table`), so its key is the walk's by

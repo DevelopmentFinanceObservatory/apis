@@ -28,7 +28,7 @@ from dfo_data_tools.indexes.code_index.model.types import (
     level_axes,
     summable_axes,
 )
-from dfo_data_tools.indexes.statvar_members.enumerate import CANDIDATE_CAP
+from dfo_data_tools.indexes.statvar_members.member_groups import CANDIDATE_CAP
 from dfo_data_tools.materialise.facets.facets import (
     DEPLOYMENT_FACET_POLICY,
     DEPLOYMENT_FACET_POLICY_VERSION,

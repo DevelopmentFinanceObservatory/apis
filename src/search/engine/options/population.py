@@ -38,7 +38,7 @@ from dfo_data_tools.indexes.code_index.views.members import FamilyQuery, listed_
 from dfo_data_tools.indexes.statvar_members.cache import (
     shared_enumerator,
 )
-from dfo_data_tools.indexes.statvar_members.enumerate import (
+from dfo_data_tools.indexes.statvar_members.member_groups import (
     DegenerateObservationProperties,
     MemberEnumerationTooLarge,
     MemberRoleDisagreement,

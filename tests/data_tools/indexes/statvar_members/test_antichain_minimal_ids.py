@@ -5,7 +5,7 @@ from __future__ import annotations
 import random
 import time
 
-from dfo_data_tools.indexes.statvar_members.enumerate import (
+from dfo_data_tools.indexes.statvar_members.role_elections import (
     antichain_minimal_ids,
     dominates_constraint_keys,
 )

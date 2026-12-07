@@ -8,16 +8,18 @@ import pytest
 
 from dfo_data_tools.indexes.statvar_members.enumerate import (
     _REPROBE_BUDGET,
-    _SINGLE_READ_CONCURRENCY,
     _TWIN_PROBE_BUDGET,
+    _Confirmer,
+    _read_root_twins,
+    enumerate_members,
+)
+from dfo_data_tools.indexes.statvar_members.member_groups import (
+    _SINGLE_READ_CONCURRENCY,
     MemberRoleDisagreement,
     MultiValuedConstraint,
     _arcs_unproven,
-    _Confirmer,
     _ProvisionalDenominatorReader,
-    _read_root_twins,
     _SingleReads,
-    enumerate_members,
 )
 from dfo_data_tools.indexes.statvar_members.types import FiveTuple
 from tests.data_tools.indexes.statvar_members.conftest import (

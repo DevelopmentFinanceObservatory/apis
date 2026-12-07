@@ -15,6 +15,8 @@ from dfo_data_tools.indexes.statvar_members.digest import (
 )
 from dfo_data_tools.indexes.statvar_members.enumerate import (
     enumerate_members,
+)
+from dfo_data_tools.indexes.statvar_members.member_groups import (
     five_tuple_from_identity,
     slot_bindings_from_identity,
 )

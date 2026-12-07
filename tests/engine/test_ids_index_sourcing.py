@@ -19,7 +19,7 @@ from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measur
 from dfo_data_tools.indexes.code_index.model.types import StatVarRow
 from dfo_data_tools.indexes.code_index.views.members import index_covers_slot_keys, index_family
 from dfo_data_tools.indexes.series_coverage.schema import RoleNames
-from dfo_data_tools.indexes.statvar_members.enumerate import DEFAULT_MEMBER_CAP, MemberGroup
+from dfo_data_tools.indexes.statvar_members.member_groups import DEFAULT_MEMBER_CAP, MemberGroup
 from dfo_data_tools.indexes.statvar_members.types import FiveTuple
 from promptlab.expectations import case_stat_vars
 from search.engine.bind import _build_universal_bind_prompt

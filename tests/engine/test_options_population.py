@@ -11,7 +11,7 @@ import pytest
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.model.types import IndexStamp, StatVarRow
-from dfo_data_tools.indexes.statvar_members.enumerate import (
+from dfo_data_tools.indexes.statvar_members.member_groups import (
     DEFAULT_MEMBER_CAP,
     DegenerateObservationProperties,
     Member,

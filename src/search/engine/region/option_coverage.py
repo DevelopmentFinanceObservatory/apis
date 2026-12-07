@@ -26,7 +26,7 @@ from dfo_data_tools.indexes.code_index.views.members import (
 from dfo_data_tools.indexes.series_coverage.coverage_types import BoundRoles, Role, SeriesSelection
 from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
 from dfo_data_tools.indexes.series_coverage.schema import RoleNames
-from dfo_data_tools.indexes.statvar_members.enumerate import covers_role_keys
+from dfo_data_tools.indexes.statvar_members.role_elections import covers_role_keys
 from dfo_data_tools.materialise.facets.facets import (
     currency_native_matches,
     facet_axis_value,

@@ -26,7 +26,7 @@ from dfo_data_tools.indexes.origin_catalogue.tables.origins import UN_SYSTEM
 from dfo_data_tools.indexes.statvar_members.cache import (
     MemberEnumerator,
 )
-from dfo_data_tools.indexes.statvar_members.enumerate import (
+from dfo_data_tools.indexes.statvar_members.member_groups import (
     DEFAULT_SUBJECT_CEILING,
 )
 from dfo_data_tools.indexes.statvar_members.reverse import (

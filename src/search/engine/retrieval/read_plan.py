@@ -48,7 +48,7 @@ from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.series_coverage.coverage_types import COVERAGE_ROLE_AXES
 from dfo_data_tools.indexes.series_coverage.index import served_until
 from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY
-from dfo_data_tools.indexes.statvar_members.enumerate import antichain_minimal_ids
+from dfo_data_tools.indexes.statvar_members.role_elections import antichain_minimal_ids
 from dfo_data_tools.indexes.statvar_members.types import AbsentReading
 from dfo_data_tools.materialise.facets.facets import (
     FACET_AXES,

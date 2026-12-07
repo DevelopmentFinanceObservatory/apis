@@ -77,10 +77,12 @@ from dfo_data_tools.indexes.origin_catalogue.tables.origins import (
 from dfo_data_tools.indexes.origin_catalogue.tables.schema import WalkRequest
 from dfo_data_tools.indexes.origin_catalogue.tables.topic_walk import walk_topics
 from dfo_data_tools.indexes.statvar_members.enumerate import (
+    _enumerate_resolved,
+)
+from dfo_data_tools.indexes.statvar_members.member_groups import (
     DEFAULT_MEMBER_CAP,
     MultiValuedConstraint,
     _candidate_properties,
-    _enumerate_resolved,
 )
 from dfo_data_tools.indexes.statvar_members.types import EMPTY_READINGS, FiveTuple
 from dfo_data_tools.materialise.reads.arc_memo import MemoGraphReader

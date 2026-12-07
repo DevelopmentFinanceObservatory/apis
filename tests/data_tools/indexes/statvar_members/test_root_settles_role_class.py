@@ -2,7 +2,7 @@
 
 Each case compares the walk over every member, the true election, with the walk over what a
 truncated page or a flaky read shows. A root on a truncated page must elect the role class
-(`dfo_data_tools.indexes.statvar_members.enumerate._root_elects_role_class`), and a root outside the covering class
+(`dfo_data_tools.indexes.statvar_members.member_groups._root_elects_role_class`), and a root outside the covering class
 dismisses no unread candidate.
 """
 
@@ -11,9 +11,11 @@ from __future__ import annotations
 import pytest
 
 from dfo_data_tools.indexes.statvar_members.enumerate import (
+    enumerate_members,
+)
+from dfo_data_tools.indexes.statvar_members.member_groups import (
     MemberGroup,
     MemberRoleDisagreement,
-    enumerate_members,
 )
 from dfo_data_tools.indexes.statvar_members.types import FiveTuple
 from tests.data_tools.indexes.statvar_members.conftest import (

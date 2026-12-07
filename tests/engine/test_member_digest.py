@@ -15,7 +15,7 @@ import rfc8785
 
 from dfo_data_tools.indexes.code_index.views.members import FamilyQuery
 from dfo_data_tools.indexes.statvar_members.digest import MemberFamily
-from dfo_data_tools.indexes.statvar_members.enumerate import Member, MemberGroup
+from dfo_data_tools.indexes.statvar_members.member_groups import Member, MemberGroup
 from dfo_data_tools.indexes.statvar_members.types import FiveTuple
 from search.engine.retrieval.bound_values import (
     StatedMembers,

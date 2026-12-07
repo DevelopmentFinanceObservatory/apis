@@ -55,8 +55,10 @@ from dfo_data_tools.indexes.statvar_members.digest import (
     member_digest,
 )
 from dfo_data_tools.indexes.statvar_members.enumerate import (
-    MemberRoleDisagreement,
     enumerate_members,
+)
+from dfo_data_tools.indexes.statvar_members.member_groups import (
+    MemberRoleDisagreement,
 )
 from dfo_data_tools.platform.vocabulary.roles import ROLE_AXES
 from search.engine.bind import SlotBindingDraft

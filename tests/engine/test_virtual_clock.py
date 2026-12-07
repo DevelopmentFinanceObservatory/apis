@@ -6,7 +6,7 @@ from contextvars import ContextVar
 
 import pytest
 
-import dfo_data_tools.indexes.statvar_members.enumerate as member_enumerate
+import dfo_data_tools.indexes.statvar_members.role_elections as role_elections
 from tests.engine._virtual_clock import VirtualRequests
 
 _SEEN: ContextVar[str] = ContextVar("_SEEN", default="unset")
@@ -54,7 +54,7 @@ def test_map_in_threads_runs_max_workers_items_at_once(
     _SEEN.set("caller")
 
     def run() -> list[int]:
-        return member_enumerate.map_in_threads(
+        return role_elections.map_in_threads(
             reads.read, list(range(items)), max_workers=max_workers, thread_name_prefix="t"
         )
 
