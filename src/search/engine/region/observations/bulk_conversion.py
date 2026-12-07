@@ -45,7 +45,8 @@ from dfo_data_tools.materialise.conversion.member_conversion import (
     plan_member_conversion,
 )
 from dfo_data_tools.materialise.conversion.series_conversion import SeriesConversion
-from dfo_data_tools.materialise.facets.facets import FacetBinding, FacetSelection, UnitRequest
+from dfo_data_tools.materialise.facets.candidates import FacetBinding, UnitRequest
+from dfo_data_tools.materialise.facets.selection import FacetSelection
 from dfo_data_tools.materialise.frames.columnar import observed_values
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from dfo_data_tools.materialise.rates.recipes import (

@@ -13,9 +13,11 @@ import pytest
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
-from dfo_data_tools.materialise.facets.facets import (
+from dfo_data_tools.materialise.facets.candidates import (
     _MAX_COLLECTION_PROBE_PAIRS,
     CollectionFacetProbe,
+)
+from dfo_data_tools.materialise.facets.facets import (
     probe_collection_facets,
     probe_facets,
 )

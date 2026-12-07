@@ -17,7 +17,8 @@ from dfo_data_tools.datacommons.graph.errors import GraphReadError
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.datacommons.sdmx.errors import SdmxCapExceededError
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
-from dfo_data_tools.materialise.facets.facets import FacetSelection, UnitRequest
+from dfo_data_tools.materialise.facets.candidates import UnitRequest
+from dfo_data_tools.materialise.facets.selection import FacetSelection
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from dfo_data_tools.materialise.reads.graph import GraphReader
 from search.engine.clients.graph import Facet

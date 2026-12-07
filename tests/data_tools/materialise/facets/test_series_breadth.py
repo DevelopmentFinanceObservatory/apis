@@ -15,18 +15,20 @@ import pytest
 
 from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
-from dfo_data_tools.materialise.facets.facet_profile import ProfileBreadth, _profile
-from dfo_data_tools.materialise.facets.facets import (
+from dfo_data_tools.materialise.facets.candidates import (
     FacetBinding,
     SeriesCounts,
     UnitRequest,
     coverage_probe,
     merge_facets_by_series,
+    summed_counts,
+)
+from dfo_data_tools.materialise.facets.facet_profile import ProfileBreadth, _profile
+from dfo_data_tools.materialise.facets.facets import (
     probe_facets,
     rank_candidates,
     series_breadth,
     subject_probe,
-    summed_counts,
 )
 from dfo_data_tools.materialise.facets.group_facets import group_breadth, select_group_facets
 from dfo_data_tools.materialise.reads.graph import Facet

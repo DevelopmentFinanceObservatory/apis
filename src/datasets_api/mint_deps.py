@@ -29,7 +29,7 @@ from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.series_coverage.shared import ServedCoverage
 from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
-from dfo_data_tools.materialise.facets.facets import VariableBreadthReader
+from dfo_data_tools.materialise.facets.candidates import VariableBreadthReader
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
 from dfo_data_tools.materialise.reads.graph import GraphReader

@@ -27,12 +27,14 @@ from dfo_data_tools.materialise.conversion.member_conversion import (
     require_decision_coverage,
     served_block,
 )
-from dfo_data_tools.materialise.facets.facets import (
+from dfo_data_tools.materialise.facets.candidates import (
     FacetBinding,
-    FacetSelection,
     MemberProbe,
     UnitRequest,
     nominal_currency,
+)
+from dfo_data_tools.materialise.facets.selection import (
+    FacetSelection,
 )
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from dfo_data_tools.materialise.rates.recipes import (

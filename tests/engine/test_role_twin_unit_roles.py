@@ -17,7 +17,7 @@ from typing import Any, Literal, cast
 import pytest
 
 from dfo_data_tools.materialise.conversion.member_conversion import decide_member_conversion
-from dfo_data_tools.materialise.facets.facets import FacetSelection
+from dfo_data_tools.materialise.facets.selection import FacetSelection
 from dfo_data_tools.materialise.rates.recipes import RecipeNotDeclaredError
 from dfo_data_tools.materialise.run.request import MaterialisationRequest
 from dfo_data_tools.materialise.vocabulary.errors import MaterialisationError

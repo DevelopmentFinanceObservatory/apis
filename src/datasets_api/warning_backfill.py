@@ -138,23 +138,27 @@ from dfo_data_tools.indexes.binding.catalogue import recording_un_blocked_places
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.views.members import absent_reads_zero_in
 from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
-from dfo_data_tools.materialise.facets.facets import (
+from dfo_data_tools.materialise.facets.candidates import (
     ElectedDataset,
-    FacetElection,
-    FacetSelection,
     MemberProbe,
-    continues_selection,
-    continuing_candidates,
     dataset_candidates,
+    read_as_datasets,
+)
+from dfo_data_tools.materialise.facets.facets import (
+    continuing_candidates,
     facet_axis_value,
     probe_collection_candidates,
-    read_as_datasets,
 )
 from dfo_data_tools.materialise.facets.group_facets import (
     UncountedKind,
     classify_uncounted,
     group_breadth,
     group_election,
+)
+from dfo_data_tools.materialise.facets.selection import (
+    FacetElection,
+    FacetSelection,
+    continues_selection,
 )
 from dfo_data_tools.materialise.reads.graph import Facet, GraphReader, GraphReadError
 from dfo_data_tools.materialise.reads.place_scope import AvailabilityReader, PlaceScopeReadError

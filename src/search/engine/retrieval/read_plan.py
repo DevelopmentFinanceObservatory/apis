@@ -50,14 +50,16 @@ from dfo_data_tools.indexes.series_coverage.index import served_until
 from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY
 from dfo_data_tools.indexes.statvar_members.role_elections import antichain_minimal_ids
 from dfo_data_tools.indexes.statvar_members.types import AbsentReading
-from dfo_data_tools.materialise.facets.facets import (
+from dfo_data_tools.materialise.facets.candidates import (
     FACET_AXES,
     FacetBinding,
     MemberProbe,
     NationalCurrency,
-    overlaps_window,
     read_as_datasets,
     read_variable_breadths,
+)
+from dfo_data_tools.materialise.facets.facets import (
+    overlaps_window,
     subject_probe,
 )
 from dfo_data_tools.materialise.facets.group_facets import elect_probes, is_populated
@@ -638,7 +640,7 @@ def series_probes(
     points at each facet (`dfo_data_tools.materialise.facets.facets.subject_probe`). A standard plan probes every
     named place, as a mint does. For a single place, read the variable's whole breadth
     by `deadline` if needed to break a tie
-    (`dfo_data_tools.materialise.facets.facets.read_variable_breadths`)."""
+    (`dfo_data_tools.materialise.facets.candidates.read_variable_breadths`)."""
     by_sv: dict[str, dict[str, tuple[Facet, ...]]] = {}
     for s in series:
         by_sv.setdefault(s.stat_var, {})[s.key[1]] = s.candidates
@@ -2178,7 +2180,7 @@ def in_elected_datasets(plan: ReadPlan, member_facts: Mapping[str, MemberFacts])
     elected dataset publishes (`elected_dataset.publishes`), and every group and bulk facet
     elected again from them (`narrowed`), under the defaults its populated members then
     declare (`declared_defaults`). A mint filters a member's candidates by the same test
-    before it ranks (`dfo_data_tools.materialise.facets.facets.dataset_candidates`), and agrees on declared
+    before it ranks (`dfo_data_tools.materialise.facets.candidates.dataset_candidates`), and agrees on declared
     defaults over the members still populated
     (`dfo_data_tools.materialise.facets.group_facets._group_declared_policies`), so an answer and a mint of its Spec elect within one dataset and under one method, and a
     member with data under another dataset alone serves nothing. Every resolver passes
@@ -2208,7 +2210,7 @@ def plan_probes(plan: ReadPlan | None) -> Mapping[str, MemberProbe] | None:
 
 
 def _as_datasets(facets: tuple[Facet, ...]) -> tuple[Facet, ...]:
-    """`facets` as a mint reads them (`dfo_data_tools.materialise.facets.facets.read_as_datasets`): `facets` itself
+    """`facets` as a mint reads them (`dfo_data_tools.materialise.facets.candidates.read_as_datasets`): `facets` itself
     when no facet is a declared dataset's member."""
     read = read_as_datasets(facets)
     return facets if all(a is b for a, b in zip(read, facets, strict=True)) else tuple(read)
@@ -2247,14 +2249,14 @@ def plan_pairs(
     from `probes` or from the member's groups (`series_probes`). A plan
     asked for one place and no scope builds with each variable's whole breadth, read by
     `deadline` if a tie needs it. A role-bearing
-    plan passes the coverage probe a mint reads (`dfo_data_tools.materialise.facets.facets.coverage_probe`), since
+    plan passes the coverage probe a mint reads (`dfo_data_tools.materialise.facets.candidates.coverage_probe`), since
     its groups include only the role tuples with a point in the years, and `elect`, the
     election of the year its `latest` read serves each member in. `index_sourced` marks an
     index-resolved family (`PairPlan.index_sourced`), and `declared` the defaults each
     member declares, those every populated member declares serving where a group contains them
     (`PairPlan.declared_defaults`). `national_currency` elects under a unit bound to each
     place's national currency (`PairPlan.national_currency`). Every candidate is read as a mint
-    reads it (`dfo_data_tools.materialise.facets.facets.read_as_datasets`) before any election, so the member
+    reads it (`dfo_data_tools.materialise.facets.candidates.read_as_datasets`) before any election, so the member
     provenances of a declared dataset elect as one table whatever dataset a member's family
     elects."""
     series = [_series_as_datasets(s) for s in series]

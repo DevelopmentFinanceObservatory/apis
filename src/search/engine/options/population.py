@@ -53,7 +53,7 @@ from dfo_data_tools.indexes.statvar_members.types import (
     AbsentReading,
 )
 from dfo_data_tools.indexes.statvar_members.types import FiveTuple as MemberFiveTuple
-from dfo_data_tools.materialise.facets.facets import ElectedDataset
+from dfo_data_tools.materialise.facets.candidates import ElectedDataset
 from dfo_data_tools.materialise.reads.graph import GraphReader
 from dfo_data_tools.platform.wire.named import named_capped
 from search.engine.config import settings

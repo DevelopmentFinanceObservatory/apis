@@ -23,7 +23,7 @@ from dataclasses import replace
 
 import pytest
 
-from dfo_data_tools.materialise.facets.facets import FacetBinding
+from dfo_data_tools.materialise.facets.candidates import FacetBinding
 from dfo_data_tools.materialise.output.reshape import (
     RollupNotSummableError,
     classify_columns,
@@ -69,7 +69,7 @@ _UNHELD = "country/XNC"
 
 
 def _national_currency() -> dict[str, FacetBinding]:
-    from dfo_data_tools.materialise.facets.facets import NationalCurrency
+    from dfo_data_tools.materialise.facets.candidates import NationalCurrency
 
     return {
         "unit": FacetBinding(

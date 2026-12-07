@@ -45,7 +45,8 @@ from dfo_data_tools.materialise.conversion.convert import (
     require_conversion_coverage,
     split_record,
 )
-from dfo_data_tools.materialise.facets.facets import FacetSelection, UnitRequest, nominal_currency
+from dfo_data_tools.materialise.facets.candidates import UnitRequest, nominal_currency
+from dfo_data_tools.materialise.facets.selection import FacetSelection
 from dfo_data_tools.materialise.frames.facet_collapse import (
     FacetRank,
     collapse_duplicate_identity_facets_table,

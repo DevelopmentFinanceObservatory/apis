@@ -1779,7 +1779,7 @@ class CoverageIndex:
         first_year: int | None = None,
         last_year: int | None = None,
     ) -> int:
-        """How many observation groups for `variable` under `bound` have data in any facet in `facet_ids` inside `[first_year, last_year]`. Materialisation uses this count to rank a joined candidate (`dfo_data_tools.materialise.facets.facets.union_count`). `series_counts` gives the count for a single facet."""
+        """How many observation groups for `variable` under `bound` have data in any facet in `facet_ids` inside `[first_year, last_year]`. Materialisation uses this count to rank a joined candidate (`dfo_data_tools.materialise.facets.candidates.union_count`). `series_counts` gives the count for a single facet."""
         wanted = frozenset(facet_ids)
         rows = self._filtered(
             variables=[variable], bound=bound, first_year=first_year, last_year=last_year
@@ -1805,7 +1805,7 @@ class CoverageIndex:
         `last_year` and `first_series_end` `filter_candidates` states for the same rows with
         no window, read from the row columns in one grouped pass that builds no year counts.
         A bulk election ranks and continues a facet across up to 1.6M rows by these, the
-        values a mint reads (`dfo_data_tools.materialise.facets.facets.coverage_probe`)."""
+        values a mint reads (`dfo_data_tools.materialise.facets.candidates.coverage_probe`)."""
         rows = self._member_rows(variables=variables, bound=bound)
         if rows.num_rows == 0:
             return {}
@@ -2844,7 +2844,7 @@ class CoverageIndex:
 
     def variables_with_rows(self, *, variables: Sequence[str], bound: BoundRoles) -> frozenset[str]:
         """The `variables` with a coverage row under `bound` in any year. A mint's facet
-        probe (`dfo_data_tools.materialise.facets.facets.coverage_probe`) does not find any candidate for any other, so its
+        probe (`dfo_data_tools.materialise.facets.candidates.coverage_probe`) does not find any candidate for any other, so its
         fetch never names them (`dfo_data_tools.materialise.run.generation._plan_collection_chunks`)."""
         rows = self._member_rows(variables=variables, bound=bound)
         return frozenset(cast("list[str]", pc.unique(rows[VARIABLE_COLUMN]).to_pylist()))
@@ -2869,7 +2869,7 @@ class CoverageIndex:
         `[first_year, last_year]` window.
 
         `requests` ignores the window, as the fetch does: the facet probe
-        (`dfo_data_tools.materialise.facets.facets.role_bearing_facets`) reads
+        (`dfo_data_tools.materialise.facets.candidates.role_bearing_facets`) reads
         coverage across all years, and `dfo_data_tools.materialise.run.generation._generate_chunk`
         names every `StatVar` of a chunk in which any member has a dispatch
         facet. So `variables` are grouped by their `RoleNames` in the order

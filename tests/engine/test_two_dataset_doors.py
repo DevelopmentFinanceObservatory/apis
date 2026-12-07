@@ -16,7 +16,7 @@ import pytest
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.model.types import DatasetDeclaration, StatVarRow
 from dfo_data_tools.indexes.code_index.views.members import DatasetFamily
-from dfo_data_tools.materialise.facets.facets import ElectedDataset, FacetBinding
+from dfo_data_tools.materialise.facets.candidates import ElectedDataset, FacetBinding
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from dfo_data_tools.materialise.run.pipeline import materialise_preview
 from dfo_data_tools.materialise.run.request import MaterialisationRequest

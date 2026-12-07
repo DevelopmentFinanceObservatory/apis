@@ -10,7 +10,7 @@ import functools
 from collections.abc import Callable, Sequence
 from typing import cast
 
-from dfo_data_tools.materialise.facets.facets import nominal_currency
+from dfo_data_tools.materialise.facets.candidates import nominal_currency
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from dfo_data_tools.materialise.reads.graph import GraphReader
 from search.engine.bind import SlotBindingDraft

@@ -25,7 +25,7 @@ from dataclasses import dataclass, field
 from datasets_api.codes_materialise import MemberNotResolvable
 from dfo_data_tools.indexes.code_index.model.composites import ComponentIdentity
 from dfo_data_tools.indexes.statvar_members.digest import MemberFamily
-from dfo_data_tools.materialise.facets.facets import ElectedDataset
+from dfo_data_tools.materialise.facets.candidates import ElectedDataset
 from dfo_data_tools.materialise.reads.graph import GraphReader
 from dfo_data_tools.platform.vocabulary.declared_roles import DegenerateObservationProperties
 from dfo_data_tools.platform.vocabulary.declared_roles import (

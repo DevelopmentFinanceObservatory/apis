@@ -28,7 +28,7 @@ import pytest
 
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
-from dfo_data_tools.materialise.facets.facets import FacetBinding
+from dfo_data_tools.materialise.facets.candidates import FacetBinding
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
 from dfo_data_tools.materialise.run.pipeline import materialise_group, materialise_spec

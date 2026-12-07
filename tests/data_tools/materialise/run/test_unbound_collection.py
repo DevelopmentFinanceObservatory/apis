@@ -17,10 +17,12 @@ from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.indexes.binding.release import current_release
 from dfo_data_tools.indexes.origin_catalogue.tables.origins import DFO
 from dfo_data_tools.materialise.facets import facets as facets_module
-from dfo_data_tools.materialise.facets.facets import (
+from dfo_data_tools.materialise.facets.candidates import (
     CoverageAdmission,
     MemberProbe,
     PlaceAdmission,
+)
+from dfo_data_tools.materialise.facets.facets import (
     probe_collection_candidates,
     probe_collection_facets,
     probe_facets,

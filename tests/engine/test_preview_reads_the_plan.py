@@ -14,7 +14,7 @@ import pytest
 import search.engine.region.observations.fetch as region_fetch
 from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
 from dfo_data_tools.materialise.conversion.convert import ConversionRecord, merged_record
-from dfo_data_tools.materialise.facets.facets import FacetSelection
+from dfo_data_tools.materialise.facets.selection import FacetSelection
 from dfo_data_tools.materialise.frames.frame_build import Frame
 from dfo_data_tools.materialise.reads.graph import Facet
 from search.engine.extract import DateRequest

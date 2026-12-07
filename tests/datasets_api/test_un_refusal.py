@@ -16,8 +16,10 @@ from datasets_api.doors.mint_errors import classify_mint_exception
 from datasets_api.serve import DescribedVersion
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.indexes.origin_catalogue.serving.graph import OriginGraphClient
-from dfo_data_tools.materialise.facets.facets import (
+from dfo_data_tools.materialise.facets.candidates import (
     CollectionFacetProbe,
+)
+from dfo_data_tools.materialise.facets.facets import (
     probe_collection_facets,
 )
 from dfo_data_tools.materialise.reads.place_scope import DefaultPlaceScope

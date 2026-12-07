@@ -10,8 +10,9 @@ from dfo_data_tools.indexes.code_index.model.types import ComponentRole
 from dfo_data_tools.indexes.statvar_members.digest import MemberFamily
 from dfo_data_tools.materialise.conversion.convert import ConversionRecord
 from dfo_data_tools.materialise.conversion.series_conversion import SeriesConversion, SeriesKey
-from dfo_data_tools.materialise.facets.facets import ElectedDataset, FacetBinding, FacetSelection
+from dfo_data_tools.materialise.facets.candidates import ElectedDataset, FacetBinding
 from dfo_data_tools.materialise.facets.held_runs import HeldRun
+from dfo_data_tools.materialise.facets.selection import FacetSelection
 from dfo_data_tools.materialise.frames.frame_build import Frame
 from dfo_data_tools.materialise.frames.reported_share import YearTotals
 from dfo_data_tools.materialise.frames.statistics import SeriesStatisticsFile

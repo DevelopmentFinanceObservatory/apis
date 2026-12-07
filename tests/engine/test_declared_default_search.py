@@ -14,7 +14,7 @@ from fastapi.testclient import TestClient
 
 from dfo_data_tools.datacommons.graph.client import FacetDefaultPolicy
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata
-from dfo_data_tools.materialise.facets.facets import FACET_AXES
+from dfo_data_tools.materialise.facets.candidates import FACET_AXES
 from promptlab.graphcache import GraphCache
 from search.engine.clients.graph_client import LiveGraphClient
 from search.engine.errors import GraphInfraError

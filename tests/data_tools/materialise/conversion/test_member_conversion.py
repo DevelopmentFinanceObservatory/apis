@@ -19,12 +19,14 @@ from dfo_data_tools.materialise.conversion.member_conversion import (
     served_block,
 )
 from dfo_data_tools.materialise.conversion.series_conversion import SeriesConversion, series_key
-from dfo_data_tools.materialise.facets.facets import (
+from dfo_data_tools.materialise.facets.candidates import (
     CoverageAdmission,
     FacetBinding,
-    FacetSelection,
     MemberProbe,
     UnitRequest,
+)
+from dfo_data_tools.materialise.facets.selection import (
+    FacetSelection,
 )
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from dfo_data_tools.materialise.rates.recipe_bodies import RECIPE_BODIES

@@ -130,7 +130,7 @@ from dfo_data_tools.indexes.origin_catalogue.serving.service import (
 )
 from dfo_data_tools.indexes.series_coverage.shared import ServedCoverage, get_coverage_service
 from dfo_data_tools.indexes.statvar_members.cache import shared_enumerator
-from dfo_data_tools.materialise.facets.facets import VariableBreadthReader
+from dfo_data_tools.materialise.facets.candidates import VariableBreadthReader
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
 from dfo_data_tools.materialise.reads.graph import GraphReader

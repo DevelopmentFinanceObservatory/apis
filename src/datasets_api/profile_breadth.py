@@ -14,7 +14,7 @@ from contextlib import AsyncExitStack
 
 from datasets_api.config import DatasetsBuildSettings, DatasetsSettings
 from dfo_data_tools.indexes.series_coverage.shared import ServedCoverage
-from dfo_data_tools.materialise.facets.facets import VariableBreadthReader
+from dfo_data_tools.materialise.facets.candidates import VariableBreadthReader
 from dfo_data_tools.materialise.facets.shared_profiles import (
     ProfileSource,
     acquire_shared_profiles,

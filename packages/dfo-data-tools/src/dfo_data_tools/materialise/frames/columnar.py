@@ -30,11 +30,13 @@ from dfo_data_tools.indexes.source_facts.held_back import (
     partial_mark,
 )
 from dfo_data_tools.indexes.source_facts.member_folds import is_projection
-from dfo_data_tools.materialise.facets.facets import (
+from dfo_data_tools.materialise.facets.candidates import (
     CoverageAdmission,
-    FacetSelection,
     PlaceAdmission,
     RowAdmission,
+)
+from dfo_data_tools.materialise.facets.selection import (
+    FacetSelection,
 )
 from dfo_data_tools.materialise.vocabulary.window import (
     AppliedWindow,
@@ -348,7 +350,7 @@ def family_rows(table: pa.Table, *, year: int) -> pa.Table:
 def selection_mask(table: pa.Table, *, selections: Mapping[str, FacetSelection]) -> pa.BooleanArray:
     """For every axis in `selections`, the row's cell in that axis's
     column (`provenance`, `measurementMethod`, or `unit`, the axis name is
-    already the contract column name, see `dfo_data_tools.materialise.facets.facets.FACET_AXES`)
+    already the contract column name, see `dfo_data_tools.materialise.facets.candidates.FACET_AXES`)
     equals `selection.ref`, a null cell equal to a `None` ref, or the selection's
     `continued_by`, as `FacetSelection.admits` matches a facet. A row's `provenance` cell
     has its dataset's id (`dataset_cells`), as a facet's provenance axis value does. A

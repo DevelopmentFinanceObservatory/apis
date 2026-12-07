@@ -16,10 +16,12 @@ import pytest
 from dfo_data_tools.datacommons.sdmx.errors import SdmxResponseError
 from dfo_data_tools.datacommons.sdmx.results import SdmxObservation
 from dfo_data_tools.indexes.series_coverage.schema import RoleNames
-from dfo_data_tools.materialise.facets.facets import (
+from dfo_data_tools.materialise.facets.candidates import (
     CoverageAdmission,
-    FacetSelection,
     PlaceAdmission,
+)
+from dfo_data_tools.materialise.facets.selection import (
+    FacetSelection,
 )
 from dfo_data_tools.materialise.frames import columnar
 from dfo_data_tools.materialise.vocabulary.window import (

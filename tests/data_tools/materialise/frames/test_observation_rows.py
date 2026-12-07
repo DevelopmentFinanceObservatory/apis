@@ -30,7 +30,8 @@ from dfo_data_tools.indexes.origin_catalogue.serving.graph import (
 from dfo_data_tools.indexes.origin_catalogue.serving.graph_options import (
     build_graph_client,
 )
-from dfo_data_tools.materialise.facets.facets import FacetBinding, PlaceAdmission, probe_facets
+from dfo_data_tools.materialise.facets.candidates import FacetBinding, PlaceAdmission
+from dfo_data_tools.materialise.facets.facets import probe_facets
 from dfo_data_tools.materialise.frames import (
     columnar,
     observation_rows,

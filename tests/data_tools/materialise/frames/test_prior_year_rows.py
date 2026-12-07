@@ -9,7 +9,7 @@ from collections.abc import Iterator
 import pytest
 
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
-from dfo_data_tools.materialise.facets.facets import FacetBinding, UnitRequest
+from dfo_data_tools.materialise.facets.candidates import FacetBinding, UnitRequest
 from dfo_data_tools.materialise.frames.reported_share import reported_share
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from dfo_data_tools.materialise.run.pipeline import (

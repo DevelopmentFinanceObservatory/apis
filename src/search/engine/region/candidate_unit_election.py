@@ -15,16 +15,18 @@ from dataclasses import dataclass
 
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
-from dfo_data_tools.materialise.facets.facets import (
+from dfo_data_tools.materialise.facets.candidates import (
     BreadthUnread,
     CoverageAdmission,
     ElectedDataset,
-    FacetSelection,
     MemberProbe,
     PendingBreadth,
     PlaceAdmission,
 )
-from dfo_data_tools.materialise.facets.facets import UnitRequest as MaterialiseUnitRequest
+from dfo_data_tools.materialise.facets.candidates import UnitRequest as MaterialiseUnitRequest
+from dfo_data_tools.materialise.facets.selection import (
+    FacetSelection,
+)
 from dfo_data_tools.materialise.reads.graph import Facet, GraphReader
 from dfo_data_tools.materialise.vocabulary.errors import (
     DefaultFacetUndefinedError,

@@ -14,11 +14,15 @@ import logging
 import pytest
 
 from dfo_data_tools.datacommons.graph.client import GraphClient
-from dfo_data_tools.materialise.facets import facets
-from dfo_data_tools.materialise.facets.facets import (
+from dfo_data_tools.materialise.facets import selection as facets_selection
+from dfo_data_tools.materialise.facets.candidates import (
     DEPLOYMENT_FACET_POLICY,
     FacetBinding,
+)
+from dfo_data_tools.materialise.facets.facets import (
     declared_default_policies,
+)
+from dfo_data_tools.materialise.facets.selection import (
     select_facet,
 )
 from dfo_data_tools.materialise.reads.graph import Facet
@@ -132,7 +136,7 @@ def test_a_declared_method_no_candidate_carries_serves_the_ranking_and_logs_it_o
     """A declared method the probe did not find serves the ranking's one method with a
     fallback basis, and one log line names the StatVar and the declared method however often
     the StatVar is elected."""
-    monkeypatch.setattr(facets, "_DECLARED_MISSES_LOGGED", LruMemo(16))
+    monkeypatch.setattr(facets_selection, "_DECLARED_MISSES_LOGGED", LruMemo(16))
     graph = _graph(monkeypatch, _ONE_WEIGHTING)
     with caplog.at_level(logging.INFO, logger="dfo_data_tools.materialise.facets.facets"):
         selection = _select(graph, [_BROAD])

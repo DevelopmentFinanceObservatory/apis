@@ -60,7 +60,7 @@ from dfo_data_tools.indexes.origin_catalogue.tables.origins import (
     DFO,
     UN_SYSTEM,
 )
-from dfo_data_tools.materialise.facets.facets import ElectedDataset, FacetBinding
+from dfo_data_tools.materialise.facets.candidates import ElectedDataset, FacetBinding
 from dfo_data_tools.materialise.reads.place_scope import PlaceScopeReadError
 from dfo_data_tools.materialise.run.request import MaterialisationRequest
 from dfo_data_tools.materialise.vocabulary.errors import DefaultFacetUndefinedError

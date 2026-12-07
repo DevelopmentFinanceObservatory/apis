@@ -28,7 +28,7 @@ from dfo_data_tools.datacommons.sdmx.query import Among, ContainedIn
 from dfo_data_tools.indexes.code_index.model.types import PartyRow
 from dfo_data_tools.indexes.series_coverage.index import Estimate
 from dfo_data_tools.indexes.series_coverage.schema import RoleNames
-from dfo_data_tools.materialise.facets.facets import ElectedDataset, FacetBinding
+from dfo_data_tools.materialise.facets.candidates import ElectedDataset, FacetBinding
 from dfo_data_tools.materialise.output.formats import EXCEL_MAX_ROWS
 from dfo_data_tools.materialise.run.request import MaterialisationRequest
 from dfo_data_tools.materialise.vocabulary.errors import MaterialisationError, OverCeilingError

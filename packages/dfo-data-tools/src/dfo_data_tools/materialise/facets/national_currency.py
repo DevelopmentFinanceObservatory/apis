@@ -15,13 +15,15 @@ from dataclasses import dataclass, field, replace
 from functools import cached_property
 from typing import Literal, Protocol
 
-from dfo_data_tools.materialise.facets.facets import (
+from dfo_data_tools.materialise.facets.candidates import (
     MemberProbe,
     NationalCurrency,
     PlaceAdmission,
+    unit_currency_code,
+)
+from dfo_data_tools.materialise.facets.facets import (
     currency_native_matches,
     subject_probe,
-    unit_currency_code,
 )
 from dfo_data_tools.materialise.reads.graph import Facet, SubjectPage
 from dfo_data_tools.materialise.vocabulary.errors import (

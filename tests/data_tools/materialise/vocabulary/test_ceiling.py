@@ -8,7 +8,8 @@ import pyarrow as pa
 import pytest
 
 from dfo_data_tools.datacommons.sdmx.results import observation_schema
-from dfo_data_tools.materialise.facets.facets import CoverageAdmission, FacetSelection
+from dfo_data_tools.materialise.facets.candidates import CoverageAdmission
+from dfo_data_tools.materialise.facets.selection import FacetSelection
 from dfo_data_tools.materialise.run.generation import _collect_surviving_batches
 from dfo_data_tools.materialise.vocabulary.ceiling import check_ceiling
 from dfo_data_tools.materialise.vocabulary.errors import MaterialisationError, OverCeilingError
