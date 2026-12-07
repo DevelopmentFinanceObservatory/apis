@@ -187,7 +187,7 @@ class HeadlineYear(StrictModel):
 class MissingYear(StrictModel):
     """The series a `latest` answer reads that its cross-section leaves out of the year its
     headline counts: how many, and the oldest and newest of their own latest years before
-    that year (`dfo_data_tools.indexes.series_coverage.index.missing_year`). A series with a gap at that year
+    that year (`dfo_data_tools.indexes.series_coverage.reads.latest.missing_year`). A series with a gap at that year
     counts at its newest year before it, and one whose only values are after it is left
     out, so `end_year` is always before the headline's year."""
 

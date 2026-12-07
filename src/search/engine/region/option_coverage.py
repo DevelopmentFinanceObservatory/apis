@@ -299,7 +299,7 @@ class RoleServedFilter:
     omits stays open. No graph or SDMX request is made.
 
     A member's count is exact when its observations fall in one facet collapse group
-    (`dfo_data_tools.indexes.series_coverage.index.KeptFacets.groups`). A pair read elects one facet group per
+    (`dfo_data_tools.indexes.series_coverage.reads.series_years.KeptFacets.groups`). A pair read elects one facet group per
     member across role tuples, and may serve fewer observations when several groups exist.
     `bulk_read`, for an
     answer read in bulk (`read_plan.BulkPlan`), includes each member's facet ids, so a

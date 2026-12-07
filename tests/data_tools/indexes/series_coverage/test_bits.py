@@ -1,4 +1,4 @@
-"""Cross-checks `dfo_data_tools.indexes.series_coverage._bits`'s vectorized popcount/bit-position
+"""Cross-checks `dfo_data_tools.indexes.series_coverage.kernels.bits`'s vectorized popcount/bit-position
 functions against Python's own `int.bit_count()`/`int.bit_length()`, over
 values spanning the full uint64 range -- not just today's realistic
 year_mask values, since the whole point of these functions is to be exact
@@ -11,7 +11,7 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-from dfo_data_tools.indexes.series_coverage._bits import (
+from dfo_data_tools.indexes.series_coverage.kernels.bits import (
     bit_length64,
     lowest_set_bit_index64,
     popcount64,

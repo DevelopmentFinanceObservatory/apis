@@ -19,6 +19,8 @@ from dfo_data_tools.indexes.series_coverage.index import (
     BoundRoles,
     CoverageIndex,
     Role,
+)
+from dfo_data_tools.indexes.series_coverage.kernels.key_codes import (
     _key_values,
     _run,
     _runs,

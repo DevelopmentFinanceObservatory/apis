@@ -420,7 +420,7 @@ class _MemberOutcome:
     its served actual years, whatever its
     window (`held_runs.read_runs`). `latest_served` records, under a `latest` window, the
     observation group in the member's served rows (`_served_series`), the cross-section its
-    `missing_year` is counted against (`dfo_data_tools.indexes.series_coverage.index.missing_year`), and
+    `missing_year` is counted against (`dfo_data_tools.indexes.series_coverage.reads.latest.missing_year`), and
     `served_period` their newest period (`columnar.newest_period`). `stated_units` has the
     trace entry of the unit the mint wrote into a row it read whose source states none
     (`stated_unit.fill_stated_units`), empty when every row it read states one.
@@ -475,7 +475,7 @@ class _GroupOutcome:
     candidates, which an absent member's zero reads (`absent_zero_members`). A `latest`
     group states each member's served observation group in `latest_served`, one row of its role
     columns each (`_served_series`), for the coverage index to count the rest against
-    (`dfo_data_tools.indexes.series_coverage.index.missing_year`). `stated_units` has the trace entry of each
+    (`dfo_data_tools.indexes.series_coverage.reads.latest.missing_year`). `stated_units` has the trace entry of each
     member a read wrote a unit into a row of (`_MemberOutcome.stated_units`), by
     `stat_var`.
     """

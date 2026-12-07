@@ -54,7 +54,8 @@ from dfo_data_tools.indexes.series_coverage.coverage_types import (
     Role,
 )
 from dfo_data_tools.indexes.series_coverage.coverage_types import Headline as CoverageHeadline
-from dfo_data_tools.indexes.series_coverage.index import CoverageIndex, elected_year
+from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
+from dfo_data_tools.indexes.series_coverage.reads.latest import elected_year
 from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY
 from dfo_data_tools.materialise.run.composite import (
     ComponentYears,
@@ -134,7 +135,7 @@ def component_years(identity: Mapping[str, object], *, facts: ScopeFacts) -> Yea
     snapshot: every year of a range, clipped to the years the snapshot represents, and every
     year up to its build year for an `all` or `latest` window, less the excluded years its
     window does not opt in to (`window_include`), as a mint of it cuts them. A `latest`
-    window also elects the year a read of it serves (`dfo_data_tools.indexes.series_coverage.index.elected_year`).
+    window also elects the year a read of it serves (`dfo_data_tools.indexes.series_coverage.reads.latest.elected_year`).
     Empty for a family
     the index does not decide, or one whose named dataset does not publish it. An identity
     that pins provenances reads under them, within the caller's source scope

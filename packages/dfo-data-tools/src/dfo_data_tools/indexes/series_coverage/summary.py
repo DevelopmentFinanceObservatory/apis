@@ -202,7 +202,7 @@ class CoverageSummary:
         facet_metadata: Mapping[str, FacetMetadata],
     ) -> None:
         """Folds `table`, the index's rows: one chunk, key columns dictionary-encoded, rows
-        grouped by `(variable, facet_id)` (`dfo_data_tools.indexes.series_coverage.index._group_rows`).
+        grouped by `(variable, facet_id)` (`dfo_data_tools.indexes.series_coverage.kernels.key_codes._group_rows`).
         `variable_codes` maps each variable to its code in the variable column."""
         self._variable_codes = variable_codes
         self._facet_metadata = facet_metadata

@@ -213,6 +213,20 @@ BUILDER_MODULES: Final[Mapping[str, tuple[str, ...]]] = {
     "dfo_data_tools.indexes.origin_catalogue.tables": ("arc_tables.py", "families.py"),
     "dfo_data_tools.indexes.entity_resolution.pack": ("entities.py",),
     "dfo_data_tools.indexes.series_coverage": ("index.py", "schema.py"),
+    "dfo_data_tools.indexes.series_coverage.kernels": (
+        "key_codes.py",
+        "row_masks.py",
+        "year_masks.py",
+    ),
+    "dfo_data_tools.indexes.series_coverage.reads": (
+        "admission.py",
+        "filers.py",
+        "held_cut.py",
+        "latest.py",
+        "pair_rows.py",
+        "rows.py",
+        "series_years.py",
+    ),
 }
 """The modules whose source `builder_code_hash` covers: what reads, builds, gates and publishes
 a release, including the loaders whose refusals `dfo_data_tools.release.jobs.gate.check_views` applies. A
