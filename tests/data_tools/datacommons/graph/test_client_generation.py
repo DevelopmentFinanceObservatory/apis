@@ -5,7 +5,8 @@ from __future__ import annotations
 
 import threading
 
-from dfo_data_tools.datacommons.graph.client import GraphClient, GraphTransport
+from dfo_data_tools.datacommons.graph.client import GraphClient
+from dfo_data_tools.datacommons.graph.transport import GraphTransport
 from dfo_data_tools.platform.generation.fake import FakeGeneration
 from dfo_data_tools.platform.generation.stamp import UNKNOWN_KEY, GenerationStamp
 

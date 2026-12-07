@@ -5,7 +5,7 @@ from __future__ import annotations
 import httpx
 import pytest
 
-import dfo_data_tools.datacommons.graph.client as graph_client_module
+from dfo_data_tools.datacommons.graph import transport
 from dfo_data_tools.datacommons.graph.client import (
     GraphClient,
 )
@@ -57,7 +57,7 @@ _ID_TOKEN = "h.eyJleHAiOiA0MTAyNDQ0ODAwfQ.s"
 
 def _use_minter(monkeypatch: pytest.MonkeyPatch, fetch_token) -> None:
     auth = CloudRunIdTokenAuth(minter=IdTokenMinter(fetch_token=fetch_token))
-    monkeypatch.setattr(graph_client_module, "cloud_run_auth", lambda: auth)
+    monkeypatch.setattr(transport, "cloud_run_auth", lambda: auth)
 
 
 @pytest.mark.parametrize(
@@ -103,7 +103,7 @@ def test_a_failed_mint_is_retried_then_raised_as_the_read_error(
         raise AssertionError("a request without a token was sent")
 
     _use_minter(monkeypatch, refuse)
-    monkeypatch.setattr(graph_client_module, "_RETRY_BACKOFF_SECONDS", (0.0,))
+    monkeypatch.setattr(transport, "_RETRY_BACKOFF_SECONDS", (0.0,))
     client = GraphClient(base_url=f"{_DCP}/core/api", transport=httpx.MockTransport(unreachable))
     attempts: list[int] = []
     await_retry = client._transport._await_retry

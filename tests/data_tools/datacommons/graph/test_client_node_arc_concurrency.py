@@ -9,7 +9,8 @@ import time
 import pytest
 
 import dfo_data_tools.datacommons.graph.client as graph_module
-from dfo_data_tools.datacommons.graph.client import GraphClient, GraphTransport
+from dfo_data_tools.datacommons.graph.client import GraphClient
+from dfo_data_tools.datacommons.graph.transport import GraphTransport
 
 _CHUNK_SIZE = graph_module._DEFAULT_NODE_ARC_BATCH_CHUNK_SIZE
 

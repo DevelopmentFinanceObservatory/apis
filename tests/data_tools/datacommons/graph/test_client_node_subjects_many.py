@@ -4,8 +4,13 @@ import pytest
 
 import dfo_data_tools.datacommons.graph.client as client_module
 from dfo_data_tools.datacommons.graph.client import (
-    ArcWalks,
     GraphClient,
+)
+from dfo_data_tools.datacommons.graph.reads import arc_walks
+from dfo_data_tools.datacommons.graph.reads.arc_walks import (
+    ArcWalks,
+)
+from dfo_data_tools.datacommons.graph.transport import (
     GraphTransport,
 )
 from dfo_data_tools.datacommons.graph.wire.records import (
@@ -283,7 +288,7 @@ def test_node_subjects_many_repeated_token_raises_the_substituted_class(monkeypa
 
 def test_node_subjects_many_page_budget_exhausted_reports_incomplete(monkeypatch) -> None:
     """A remaining token at the page bound reports `budget_exhausted` with a lower-bound count."""
-    monkeypatch.setattr(client_module, "_NODE_SUBJECTS_MANY_MAX_PAGES", 2)
+    monkeypatch.setattr(arc_walks, "_NODE_SUBJECTS_MANY_MAX_PAGES", 2)
     responses = [
         {"data": {"leaf/NODE": {"arcs": {"typeOf": {"nodes": []}}}}, "nextToken": "tok1"},
         {"data": {"leaf/NODE": {"arcs": {"typeOf": {"nodes": []}}}}, "nextToken": "tok2"},
@@ -304,7 +309,7 @@ def test_node_subjects_many_page_budget_exhausted_reports_incomplete(monkeypatch
 
 def test_node_subjects_many_page_budget_exhausted_leaves_capped_lead_capped(monkeypatch) -> None:
     """At the page bound, a capped lead stays capped and an open lead reports `budget_exhausted`."""
-    monkeypatch.setattr(client_module, "_NODE_SUBJECTS_MANY_MAX_PAGES", 2)
+    monkeypatch.setattr(arc_walks, "_NODE_SUBJECTS_MANY_MAX_PAGES", 2)
     calls: list[dict] = []
 
     def fake_post(self, path, payload, *, deadline=None):

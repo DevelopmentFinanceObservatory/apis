@@ -13,12 +13,14 @@ import httpx
 import pytest
 
 from dfo_data_tools.datacommons.graph.client import (
-    NODE_PATH,
-    FrontDoorRefused,
     GraphClient,
 )
 from dfo_data_tools.datacommons.graph.errors import (
     GraphReadError,
+)
+from dfo_data_tools.datacommons.graph.transport import (
+    NODE_PATH,
+    FrontDoorRefused,
 )
 from dfo_data_tools.platform.generation.fake import FakeGeneration
 

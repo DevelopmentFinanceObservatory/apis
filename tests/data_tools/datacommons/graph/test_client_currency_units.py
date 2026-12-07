@@ -9,15 +9,21 @@ import httpx
 import pytest
 
 from dfo_data_tools.datacommons.graph import client as client_module
+from dfo_data_tools.datacommons.graph import transport
 from dfo_data_tools.datacommons.graph.client import (
-    CURRENCY_UNIT_OF_MEASURE_ISO_CODES,
     GraphClient,
-    GraphTransport,
 )
 from dfo_data_tools.datacommons.graph.errors import (
     GraphDeadlineExceededError,
     GraphNotAdvancingError,
     GraphReadError,
+)
+from dfo_data_tools.datacommons.graph.reads import arc_walks, node_arcs
+from dfo_data_tools.datacommons.graph.reads.arc_walks import (
+    CURRENCY_UNIT_OF_MEASURE_ISO_CODES,
+)
+from dfo_data_tools.datacommons.graph.transport import (
+    GraphTransport,
 )
 
 
@@ -167,7 +173,7 @@ def test_currency_units_page_budget_exhausted_raises_from_a_not_advancing_cause(
     monkeypatch,
 ) -> None:
     # Each page carries a fresh token, so only the page budget stops the walk.
-    monkeypatch.setattr(client_module, "_ARC_SPEC_MAX_PAGES", 2)
+    monkeypatch.setattr(arc_walks, "_ARC_SPEC_MAX_PAGES", 2)
     calls: list[dict] = []
 
     def fake_post(self, path, payload, *, deadline=None):
@@ -299,6 +305,8 @@ def test_currency_units_stops_paging_at_the_deadline(monkeypatch, expires_after,
     the client reads its deadline from."""
     clock = SimpleNamespace(now=0.0)
     monkeypatch.setattr(client_module, "time", SimpleNamespace(monotonic=lambda: clock.now))
+    monkeypatch.setattr(node_arcs, "time", SimpleNamespace(monotonic=lambda: clock.now))
+    monkeypatch.setattr(transport, "time", SimpleNamespace(monotonic=lambda: clock.now))
     seen: list[str] = []
 
     def handler(request: httpx.Request) -> httpx.Response:

@@ -7,9 +7,9 @@ import json
 import httpx
 import pytest
 
-import dfo_data_tools.datacommons.graph.client as graph_module
 from dfo_data_tools.datacommons.graph.client import GraphClient
 from dfo_data_tools.datacommons.graph.errors import GraphReadError
+from dfo_data_tools.datacommons.graph.reads import node_arcs
 from dfo_data_tools.datacommons.graph.wire import records
 
 
@@ -130,7 +130,7 @@ def test_paged_node_arcs_merge_without_clobbering_prior_page_values(
 
 def test_page_budget_exhausted_raises_graph_read_error(monkeypatch: pytest.MonkeyPatch):
     # Distinct tokens leave the page budget as the only stopping condition.
-    monkeypatch.setattr(graph_module, "_NODE_ARCS_MANY_MAX_PAGES", 2)
+    monkeypatch.setattr(node_arcs, "_NODE_ARCS_MANY_MAX_PAGES", 2)
     responses = [
         json.dumps(
             {

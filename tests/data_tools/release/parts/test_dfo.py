@@ -21,6 +21,8 @@ import pytest
 
 from dfo_data_tools.datacommons.graph.client import (
     GraphClient,
+)
+from dfo_data_tools.datacommons.graph.transport import (
     GraphTransport,
 )
 from dfo_data_tools.datacommons.graph.wire.arcs import (

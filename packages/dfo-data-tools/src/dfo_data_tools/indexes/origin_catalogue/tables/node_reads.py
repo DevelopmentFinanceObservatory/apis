@@ -37,11 +37,11 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from typing import Final, Literal, Protocol
 
-from dfo_data_tools.datacommons.graph.client import (
-    FrontDoorRefused,
-)
 from dfo_data_tools.datacommons.graph.errors import (
     GraphReadError,
+)
+from dfo_data_tools.datacommons.graph.transport import (
+    FrontDoorRefused,
 )
 from dfo_data_tools.datacommons.graph.wire.arc_spec import (
     NAME_ARC,

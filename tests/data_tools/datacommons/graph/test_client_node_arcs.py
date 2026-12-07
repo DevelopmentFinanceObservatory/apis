@@ -9,8 +9,9 @@ write the exact same cache. Offline only -- the transport is monkeypatched.
 
 import pytest
 
-from dfo_data_tools.datacommons.graph.client import GraphClient, GraphTransport
+from dfo_data_tools.datacommons.graph.client import GraphClient
 from dfo_data_tools.datacommons.graph.errors import GraphOmittedDcidsError, GraphReadError
+from dfo_data_tools.datacommons.graph.transport import GraphTransport
 from dfo_data_tools.platform.generation.stamp import UNKNOWN_KEY
 
 

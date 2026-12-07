@@ -7,11 +7,19 @@ import inspect
 import pytest
 
 from dfo_data_tools.datacommons.graph.client import (
-    ArcWalks,
     GraphClient,
-    GraphTransport,
+)
+from dfo_data_tools.datacommons.graph.reads.arc_walks import (
+    ArcWalks,
+)
+from dfo_data_tools.datacommons.graph.reads.node_arcs import (
     NodeArcReads,
+)
+from dfo_data_tools.datacommons.graph.reads.observations import (
     ObservationReads,
+)
+from dfo_data_tools.datacommons.graph.transport import (
+    GraphTransport,
 )
 
 _DELEGATED: dict[type, tuple[str, ...]] = {
