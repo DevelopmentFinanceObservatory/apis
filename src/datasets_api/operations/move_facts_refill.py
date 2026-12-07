@@ -425,7 +425,7 @@ def deliver_manifest(manifest: Manifest, *, deps: Deps) -> None:
 
     Raises:
         OfferedOutsideJoin: No `joining_creates` block is open, so an offered queue could
-            stall once the response leaves; the door that called this forgot its join.
+            stall once the response leaves. The door that called this forgot its join.
     """
     if offered_creates() is None:
         raise OfferedOutsideJoin("deliver_manifest ran outside a door's joining_creates block")
@@ -451,10 +451,10 @@ def deliver_manifest(manifest: Manifest, *, deps: Deps) -> None:
 
 class RefillOffer(StrEnum):
     """What became of a refill queue a door offered, as its `MOVE_FACTS_UNREAD_MARKER` line
-    states it: offered and joined (`JOINED`); offered after the door's join started, so it runs
-    unjoined and a later read offers it again if it stalls (`UNJOINED`); refused by a full task
-    create pool, so a later read offers it (`POOL_FULL`); or never offered, on a surface with no
-    operation store (`NO_STORE`)."""
+    states it. `JOINED`: offered and joined. `UNJOINED`: offered after the door's join started,
+    so it runs unjoined and a later read offers it again if it stalls. `POOL_FULL`: refused by a
+    full task create pool, so a later read offers it. `NO_STORE`: never offered, on a surface
+    with no operation store."""
 
     JOINED = "joined"
     UNJOINED = "unjoined"
@@ -488,7 +488,7 @@ def offer_served_refills(
 
     Each due file offered logs `MOVE_FACTS_UNREAD_MARKER` once, after the offer, with the
     serving stamp it has no row under and what became of the offer. A surface with no operation
-    store queues nothing. A full pool queues nothing; a later listing offers the queue again. A
+    store queues nothing. A full pool queues nothing. A later listing offers the queue again. A
     queue offered as the join starts, by an executor job that outlived its door after a timeout or a client
     disconnect, runs unjoined, and the job goes on: the refill is optional to
     whatever the job computes.
@@ -998,7 +998,7 @@ def _facts_fold_groups(version: StoredVersion, *, deps: DefinitionDeps) -> int |
 
 
 def _check_deadline(deadline: float, fetch: str) -> None:
-    """Refuse to start `fetch`, a whole-object read of the artifact store, which takes no
+    """Refuse to start `fetch`, a whole-object read of the artefact store, which does not take a
     deadline, once `deadline` has passed.
 
     Raises:

@@ -38,7 +38,7 @@ Before a done poll answers, it records the frame name of each data file the mani
 `datasets_store_unavailable` (503), retryable. It then delivers the manifest
 (`move_facts_refill.deliver_manifest`), which offers the refill of each listed file with no read
 of its move facts under the serving key, as after a stamp move between the worker's completion
-and the poll; the poll answers without those facts and joins the offer's task create before it
+and the poll. The poll answers without those facts and joins the offer's task create before it
 answers.
 
 The operations poll checks no caller, as the public mint and snapshot reads
