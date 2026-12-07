@@ -1025,6 +1025,83 @@ class SeriesFilers:
     observed: pa.Table
 
 
+@dataclass(frozen=True, slots=True, eq=False)
+class CoverageRows:
+    """The row store of a `CoverageIndex`: the coverage table dictionary-encoded and sorted by
+    `(variable, facet_id)` codes (`table`), the code lookups and code columns read off it,
+    and each `(variable, facet_id)` pair's OR-ed year masks (`pair_years`)."""
+
+    table: pa.Table
+    horizon: YearHorizon
+    variable_codes: dict[str, int]
+    variable_code_column: np.ndarray
+    role_code_columns: dict[Role, np.ndarray]
+    facet_codes: dict[str, int]
+    facet_ids: pa.Array
+    pair_years: _PairYears
+
+    @classmethod
+    def from_table(cls, table: pa.Table, horizon: YearHorizon) -> CoverageRows:
+        """Dictionary-encodes `table`'s key columns, sorts its rows by `(variable, facet_id)`
+        and ORs each pair's year masks into one (`_pair_year_masks`).
+
+        Raises `ValueError` if mask columns differ from `horizon` or a
+        `(variable, facet_id, donor, recipient)` key repeats.
+        """
+        mask_columns = tuple(name for name in table.column_names if name.startswith("year_mask"))
+        if mask_columns != horizon.mask_columns:
+            raise ValueError(
+                f"coverage table carries year-mask columns {list(mask_columns)}, but its "
+                f"horizon ({horizon.mask_words} word(s) from {horizon.epoch_year}) names "
+                f"{list(horizon.mask_columns)}"
+            )
+        table = _group_rows(_dictionary_encode_keys(table))
+        variable_codes = _code_lookup(table[VARIABLE_COLUMN])
+        # Non-decreasing after `_group_rows`, so `_run` finds a variable's rows.
+        variable_code_column = _codes(table[VARIABLE_COLUMN])
+        # Each row's code on each role column, which `positions` reads.
+        role_code_columns = {role: _codes(table[column]) for role, column in _ROLE_COLUMNS.items()}
+        facet_codes = _code_lookup(table[FACET_COLUMN])
+        facet_ids = cast("pa.DictionaryArray", table[FACET_COLUMN].chunk(0)).dictionary
+        pair_years = _pair_year_masks(table, horizon)
+        distinct = table.group_by(list(_SERIES_KEY_COLUMNS)).aggregate([]).num_rows
+        if distinct != table.num_rows:
+            raise ValueError(
+                f"coverage table has {table.num_rows - distinct} row(s) repeating a "
+                f"(variable, facet_id, donor, recipient) key already present; the building "
+                "job writes one row per series"
+            )
+        return cls(
+            table=table,
+            horizon=horizon,
+            variable_codes=variable_codes,
+            variable_code_column=variable_code_column,
+            role_code_columns=role_code_columns,
+            facet_codes=facet_codes,
+            facet_ids=facet_ids,
+            pair_years=pair_years,
+        )
+
+    def positions(self, variables: Collection[str], bound: BoundRoles) -> np.ndarray:
+        """The positions of the rows of `variables` surviving `bound`, in table order.
+
+        Takes each known variable's row positions in code order and keeps those whose
+        code on each bound role is one of the role's dcids, read off the role column's
+        codes, so only the surviving rows are copied. Unknown variables contribute no
+        rows."""
+        codes = {self.variable_codes[v] for v in variables if v in self.variable_codes}
+        positions = _runs(self.variable_code_column, codes)
+        for role, column in _ROLE_COLUMNS.items():
+            if role in bound and len(positions):
+                encoded = cast("pa.DictionaryArray", self.table[column].chunk(0))
+                wanted = pc.is_in(
+                    encoded.dictionary, value_set=pa.array(list(bound[role]), pa.string())
+                ).to_numpy(zero_copy_only=False)
+                hits = wanted[self.role_code_columns[role][positions]]
+                positions = positions[np.flatnonzero(hits)]
+        return positions
+
+
 class CoverageIndex:
     def __init__(
         self,
@@ -1047,43 +1124,21 @@ class CoverageIndex:
         Raises `ValueError` if mask columns differ from `horizon` or a
         `(variable, facet_id, donor, recipient)` key repeats.
         """
-        mask_columns = tuple(name for name in table.column_names if name.startswith("year_mask"))
-        if mask_columns != horizon.mask_columns:
-            raise ValueError(
-                f"coverage table carries year-mask columns {list(mask_columns)}, but its "
-                f"horizon ({horizon.mask_words} word(s) from {horizon.epoch_year}) names "
-                f"{list(horizon.mask_columns)}"
-            )
+        self._rows = CoverageRows.from_table(table, horizon)
         self._horizon = horizon
         self._build_year = build_year
         self._withheld: Mapping[tuple[str, str], frozenset[str]] = MappingProxyType(
             dict(withheld or {})
         )
-        self._table = _group_rows(_dictionary_encode_keys(table))
-        self._variable_codes = _code_lookup(self._table[VARIABLE_COLUMN])
-        # Non-decreasing after `_group_rows`, so `_run` finds a variable's rows.
-        self._variable_code_column = _codes(self._table[VARIABLE_COLUMN])
-        # Each row's code on each role column, which `_bound_positions` reads.
-        self._role_code_columns = {
-            role: _codes(self._table[column]) for role, column in _ROLE_COLUMNS.items()
-        }
-        self._facet_codes = _code_lookup(self._table[FACET_COLUMN])
-        self._facet_ids = cast("pa.DictionaryArray", self._table[FACET_COLUMN].chunk(0)).dictionary
-        self._pair_years = _pair_year_masks(self._table, horizon)
-        distinct = self._table.group_by(list(_SERIES_KEY_COLUMNS)).aggregate([]).num_rows
-        if distinct != self._table.num_rows:
-            raise ValueError(
-                f"coverage table has {self._table.num_rows - distinct} row(s) repeating a "
-                f"(variable, facet_id, donor, recipient) key already present; the building "
-                "job writes one row per series"
-            )
         self._role_names = dict(role_names)
         self._facet_metadata = dict(facet_metadata)
-        views = _provenance_views(self._table, self._role_names, self._facet_metadata)
+        views = _provenance_views(self._rows.table, self._role_names, self._facet_metadata)
         self._provenance_currencies = views.currencies
         self._provenance_shapes = views.shapes
         self._facet_summary = CoverageSummary(
-            self._table, variable_codes=self._variable_codes, facet_metadata=self._facet_metadata
+            self._rows.table,
+            variable_codes=self._rows.variable_codes,
+            facet_metadata=self._facet_metadata,
         )
         facets_by_provenance: dict[str | None, list[str]] = {}
         for facet_id, metadata in self._facet_metadata.items():
@@ -1154,13 +1209,17 @@ class CoverageIndex:
         from the index keep its dictionary, so their codes are those already."""
         codes = facets.indices.to_numpy(zero_copy_only=False)
         dictionary = facets.dictionary
-        if len(dictionary) == len(self._facet_ids) and all(
+        if len(dictionary) == len(self._rows.facet_ids) and all(
             mine.address == theirs.address
-            for mine, theirs in zip(dictionary.buffers(), self._facet_ids.buffers(), strict=True)
+            for mine, theirs in zip(
+                dictionary.buffers(), self._rows.facet_ids.buffers(), strict=True
+            )
             if mine is not None and theirs is not None
         ):
             return codes
-        remap = pc.index_in(dictionary, value_set=self._facet_ids).to_numpy(zero_copy_only=False)
+        remap = pc.index_in(dictionary, value_set=self._rows.facet_ids).to_numpy(
+            zero_copy_only=False
+        )
         return remap[codes]
 
     def _held_facets(self) -> _HeldFacets:
@@ -1180,10 +1239,10 @@ class CoverageIndex:
         (`CodeIndex.dataset_of`), as a mint's rows include it, so every member of a declared
         dataset is cut at the dataset's earliest member mark."""
         provenances: dict[str, int] = {}
-        provenance = np.full(len(self._facet_ids), -1, dtype=np.int64)
-        projected = np.zeros(len(self._facet_ids), dtype=bool)
-        unjudged = np.ones(len(self._facet_ids), dtype=bool)
-        for code, facet_id in enumerate(cast("list[str]", self._facet_ids.to_pylist())):
+        provenance = np.full(len(self._rows.facet_ids), -1, dtype=np.int64)
+        projected = np.zeros(len(self._rows.facet_ids), dtype=bool)
+        unjudged = np.ones(len(self._rows.facet_ids), dtype=bool)
+        for code, facet_id in enumerate(cast("list[str]", self._rows.facet_ids.to_pylist())):
             metadata = self._facet_metadata.get(facet_id)
             if metadata is None:
                 continue
@@ -1225,7 +1284,7 @@ class CoverageIndex:
         present = np.flatnonzero(seen)
         unjudged = facets.unjudged[present]
         for code in present[unjudged].tolist():
-            _warn_unjudged(cast(str, self._facet_ids[code].as_py()))
+            _warn_unjudged(cast(str, self._rows.facet_ids[code].as_py()))
         if unjudged.all() or not (_holds_any(masks) & ~facets.unjudged[codes]).any():
             return masks
         # One limit row per provenance, and a last one, all years, that code -1 (no
@@ -1326,7 +1385,7 @@ class CoverageIndex:
 
     @property
     def num_rows(self) -> int:
-        return self._table.num_rows
+        return self._rows.table.num_rows
 
     def variable_provenances(self) -> dict[str, tuple[str, ...]]:
         """Maps each covered variable to the sorted provenances of its coverage facets.
@@ -1336,7 +1395,7 @@ class CoverageIndex:
         variable whose facets all lack one maps to `()`.
         """
         pairs = (
-            self._table.select([VARIABLE_COLUMN, FACET_COLUMN])
+            self._rows.table.select([VARIABLE_COLUMN, FACET_COLUMN])
             .group_by([VARIABLE_COLUMN, FACET_COLUMN], use_threads=False)
             .aggregate([])
         )
@@ -1374,29 +1433,12 @@ class CoverageIndex:
         return {party: frozenset(found) for party, found in axes.items()}
 
     def _member_rows(self, *, variables: Sequence[str], bound: BoundRoles) -> pa.Table:
-        """The rows of `variables` surviving `bound` (`_bound_positions`), in table order,
+        """The rows of `variables` surviving `bound` (`CoverageRows.positions`), in table order,
         less those the request's source scope does not admit (`_admit_scoped_rows`). The
         cost follows the variables' rows rather than the table."""
-        return self._admit_scoped_rows(self._table.take(self._bound_positions(variables, bound)))
-
-    def _bound_positions(self, variables: Collection[str], bound: BoundRoles) -> np.ndarray:
-        """The positions of the rows of `variables` surviving `bound`, in table order.
-
-        Takes each known variable's row positions in code order and keeps those whose
-        code on each bound role is one of the role's dcids, read off the role column's
-        codes, so only the surviving rows are copied. Unknown variables contribute no
-        rows."""
-        codes = {self._variable_codes[v] for v in variables if v in self._variable_codes}
-        positions = _runs(self._variable_code_column, codes)
-        for role, column in _ROLE_COLUMNS.items():
-            if role in bound and len(positions):
-                encoded = cast("pa.DictionaryArray", self._table[column].chunk(0))
-                wanted = pc.is_in(
-                    encoded.dictionary, value_set=pa.array(list(bound[role]), pa.string())
-                ).to_numpy(zero_copy_only=False)
-                hits = wanted[self._role_code_columns[role][positions]]
-                positions = positions[np.flatnonzero(hits)]
-        return positions
+        return self._admit_scoped_rows(
+            self._rows.table.take(self._rows.positions(variables, bound))
+        )
 
     def _candidate_member_rows(self, *, variables: Sequence[str], bound: BoundRoles) -> pa.Table:
         """Rows that can validate a facet choice, independently of request scope.
@@ -1406,7 +1448,7 @@ class CoverageIndex:
         This deliberately skips per-observation group source admission, which remains a
         served-read concern in :meth:`_member_rows`.
         """
-        rows = self._table.take(self._bound_positions(variables, bound))
+        rows = self._rows.table.take(self._rows.positions(variables, bound))
         admitted = self._admitted_facets(current_catalogue().is_admitted, unattributed=True)
         return rows.filter(_key_is_in(rows[FACET_COLUMN], admitted))
 
@@ -1483,12 +1525,12 @@ class CoverageIndex:
         """Whether each of `rows` matches a `served` pattern. A pattern naming no role tests
         one combined (variable, facet) code per row; a pattern naming a recipient, or a
         recipient and a provider, also tests those rows' dcids."""
-        width = len(self._facet_codes) + 1
+        width = len(self._rows.facet_codes) + 1
         any_pair: list[int] = []
         by_pair: set[tuple[int, str | None, str | None]] = set()
         for variable, facet_id, recipient, donor in served:
-            variable_code = self._variable_codes.get(variable)
-            facet_code = self._facet_codes.get(facet_id)
+            variable_code = self._rows.variable_codes.get(variable)
+            facet_code = self._rows.facet_codes.get(facet_id)
             if variable_code is None or facet_code is None:
                 continue
             key = variable_code * width + facet_code
@@ -1522,7 +1564,7 @@ class CoverageIndex:
         `(variable, dictionary entry)` hits that every row then reads in one lookup."""
         by_role: dict[Role, dict[int, set[str]]] = {}
         for variable, role, dcid in excluded:
-            if (code := self._variable_codes.get(variable)) is not None:
+            if (code := self._rows.variable_codes.get(variable)) is not None:
                 by_role.setdefault(role, {}).setdefault(code, set()).add(dcid)
         mask = np.zeros(rows.num_rows, dtype=bool)
         if not by_role or rows.num_rows == 0:
@@ -1887,7 +1929,7 @@ class CoverageIndex:
         combination has data, read from the year masks.
         """
         rows = (
-            self._table
+            self._rows.table
             if variables is None
             else self._member_rows(variables=variables, bound=_NO_BINDING)
         )
@@ -1954,8 +1996,8 @@ class CoverageIndex:
                 variables=variables, bound=bound, first_year=first_year, last_year=last_year
             ),
             horizon=self._horizon,
-            variable_codes=self._variable_codes,
-            facet_codes=self._facet_codes,
+            variable_codes=self._rows.variable_codes,
+            facet_codes=self._rows.facet_codes,
         )
 
     def open_axis(
@@ -2190,7 +2232,7 @@ class CoverageIndex:
         years = np.full(len(starts), -1, dtype=np.int64)
         years[heads] = _year_bounds(built[heads], self._horizon)[1]
         for variable, year in elected.items():
-            years[codes[starts] == self._variable_codes.get(variable, -1)] = year
+            years[codes[starts] == self._rows.variable_codes.get(variable, -1)] = year
         year = int(years.max())
         serving = np.isin(codes, codes[starts][years == year])
         return self._year_count(rows.filter(pa.array(serving)), masks[serving], year)
@@ -2345,16 +2387,16 @@ class CoverageIndex:
             if found is None:
                 return frozenset()
             return _years_of(np.bitwise_or.reduce(found.masks, axis=0).tolist(), self._horizon)
-        codes = {self._variable_codes[v] for v in variables if v in self._variable_codes}
+        codes = {self._rows.variable_codes[v] for v in variables if v in self._rows.variable_codes}
         if not codes:
             return frozenset()
-        pairs = self._pair_years
+        pairs = self._rows.pair_years
         selected = _runs(pairs.variable_codes, codes)
         if current_source_scope() is not None:
             admitted = self._admitted_facets(
                 current_catalogue().admits_in_scope, unattributed=False
             )
-            kept = pc.is_in(self._facet_ids, value_set=admitted).to_numpy(zero_copy_only=False)
+            kept = pc.is_in(self._rows.facet_ids, value_set=admitted).to_numpy(zero_copy_only=False)
             selected = selected[kept[pairs.facet_codes[selected]]]
         masks = pairs.masks[selected]
         if not include >= HELD_KINDS and masks.shape[0]:
@@ -2377,10 +2419,10 @@ class CoverageIndex:
         once per index. A facet's provenance is its `FacetMetadata.provenance_id`, a
         declared dataset's member provenance and not the dataset, and a facet with no metadata
         or no provenance adds to none."""
-        pairs = self._pair_years
+        pairs = self._rows.pair_years
         facet_provenances: dict[str, int] = {}
-        facet_provenance = np.full(len(self._facet_ids), -1, dtype=np.int64)
-        for code, facet_id in enumerate(cast("list[str]", self._facet_ids.to_pylist())):
+        facet_provenance = np.full(len(self._rows.facet_ids), -1, dtype=np.int64)
+        for code, facet_id in enumerate(cast("list[str]", self._rows.facet_ids.to_pylist())):
             metadata = self._facet_metadata.get(facet_id)
             if metadata is not None and metadata.provenance_id is not None:
                 facet_provenance[code] = facet_provenances.setdefault(
@@ -2415,9 +2457,9 @@ class CoverageIndex:
         metadata or no provenance. Every facet of the index is read, whatever the request's
         source scope, since the member filing an observation group is a fact of the release
         (`dfo_data_tools.indexes.code_index.exchange.export.check_member_series`). The rows read are the variables' rows at
-        `bound`'s role values (`_bound_positions`), and a variable the index does not cover
+        `bound`'s role values (`CoverageRows.positions`), and a variable the index does not cover
         adds none."""
-        rows = self._table.take(self._bound_positions(variables, bound)).combine_chunks()
+        rows = self._rows.table.take(self._rows.positions(variables, bound)).combine_chunks()
         facet_codes = _codes(rows[FACET_COLUMN]) if rows.num_rows else np.zeros(0, np.int64)
         return (
             pa.table(
@@ -2471,31 +2513,33 @@ class CoverageIndex:
         unattributed = len(filers)
         names = pa.array([*filers, None], pa.string())
         queries = observed if observed is not None else _OBSERVED_SERIES.empty_table()
-        positions = self._bound_positions(variables, bound)
-        filer = self._facet_filers(tuple(filers))[_codes(self._table[FACET_COLUMN])[positions]]
+        positions = self._rows.positions(variables, bound)
+        filer = self._facet_filers(tuple(filers))[_codes(self._rows.table[FACET_COLUMN])[positions]]
         positions, filer = positions[filer >= 0], filer[filer >= 0]
         if positions.size == 0:
             return SeriesFilers(
                 counts=_SERIES_FILER_COUNTS.empty_table(), observed=_OBSERVED_FILERS.empty_table()
             )
         # One slot past the codes reads -1, the group of a query variable the index lacks.
-        group_of = np.full(len(self._variable_codes) + 1, -1, dtype=np.int64)
+        group_of = np.full(len(self._rows.variable_codes) + 1, -1, dtype=np.int64)
         for variable, group in variables.items():
-            if (code := self._variable_codes.get(variable)) is not None:
+            if (code := self._rows.variable_codes.get(variable)) is not None:
                 group_of[code] = group
-        variable_codes = self._variable_code_column[positions].astype(np.int64)
-        query_variables = _found_codes(queries[VARIABLE_COLUMN], self._table[VARIABLE_COLUMN])
+        variable_codes = self._rows.variable_code_column[positions].astype(np.int64)
+        query_variables = _found_codes(queries[VARIABLE_COLUMN], self._rows.table[VARIABLE_COLUMN])
         columns = [group_of[variable_codes]]
         query_columns = [group_of[query_variables]]
         dictionaries: list[pa.Array] = []
         for role, column in _ROLE_COLUMNS.items():
-            dictionaries.append(cast("pa.DictionaryArray", self._table[column].chunk(0)).dictionary)
+            dictionaries.append(
+                cast("pa.DictionaryArray", self._rows.table[column].chunk(0)).dictionary
+            )
             if role in open_roles:
                 columns.append(np.zeros(positions.size, dtype=np.int64))
                 query_columns.append(np.zeros(queries.num_rows, dtype=np.int64))
             else:
-                columns.append(_codes(self._table[column])[positions].astype(np.int64))
-                query_columns.append(_found_codes(queries[column], self._table[column]))
+                columns.append(_codes(self._rows.table[column])[positions].astype(np.int64))
+                query_columns.append(_found_codes(queries[column], self._rows.table[column]))
         valid = np.logical_and.reduce([code >= 0 for code in query_columns]) & (
             query_variables >= 0
         )
@@ -2516,7 +2560,7 @@ class CoverageIndex:
             dense[:rows],
             variable_codes,
             filer,
-            widths=(key_rows.shape[0], len(self._variable_codes), unattributed + 1),
+            widths=(key_rows.shape[0], len(self._rows.variable_codes), unattributed + 1),
             query_keys=query_keys,
             query_variables=np.where(valid, query_variables, 0),
         )
@@ -2554,15 +2598,15 @@ class CoverageIndex:
         self, *, variables: Collection[str], bound: BoundRoles = _NO_BINDING
     ) -> frozenset[str | None]:
         """The distinct provenances filing the observation group of `variables` under `bound`: the
-        `FacetMetadata.provenance_id` of each facet of the rows `_bound_positions` selects,
+        `FacetMetadata.provenance_id` of each facet of the rows `CoverageRows.positions` selects,
         null for a facet naming no provenance (no metadata, or a null `provenance_id`).
 
         Every facet is read, whatever the request's source scope, as `series_provenances`
         reads them. The rows are read as facet codes (`_facet_filers`), and none is taken
         into a table. Empty when no row of `variables` lies under `bound`."""
-        positions = self._bound_positions(variables, bound)
-        filed = np.zeros(len(self._facet_ids), dtype=np.bool_)
-        filed[_codes(self._table[FACET_COLUMN])[positions]] = True
+        positions = self._rows.positions(variables, bound)
+        filed = np.zeros(len(self._rows.facet_ids), dtype=np.bool_)
+        filed[_codes(self._rows.table[FACET_COLUMN])[positions]] = True
         named = self._named_provenances
         codes = np.unique(self._facet_filers(named)[filed]).tolist()
         return frozenset(named[code] if code < len(named) else None for code in codes)
@@ -2591,14 +2635,14 @@ class CoverageIndex:
         return pa.array(
             [
                 metadata.provenance_id if (metadata := self._facet_metadata.get(facet)) else None
-                for facet in cast("list[str]", self._facet_ids.to_pylist())
+                for facet in cast("list[str]", self._rows.facet_ids.to_pylist())
             ],
             pa.string(),
         )
 
     def covers(self, variable: str) -> bool:
         """Whether the index has any row of `variable`."""
-        return variable in self._variable_codes
+        return variable in self._rows.variable_codes
 
     def series_years(
         self,
@@ -2653,7 +2697,7 @@ class CoverageIndex:
             masks = _latest_year_only(held)
             kept = _at_variable_latest(masks, variable_codes)
             for variable, year in latest.items():
-                elects = variable_codes == self._variable_codes.get(variable, -1)
+                elects = variable_codes == self._rows.variable_codes.get(variable, -1)
                 masks[elects] = self._year_only(held[elects], year)
                 kept[elects] = masks[elects].any(axis=1)
             masks, firsts = masks[kept], firsts[kept]

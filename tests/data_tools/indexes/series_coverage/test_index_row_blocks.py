@@ -77,7 +77,7 @@ class _ReferenceMemberRows:
 
     def __call__(self, *, variables: Sequence[str], bound: BoundRoles) -> pa.Table:
         self.calls += 1
-        table = self._index._table
+        table = self._index._rows.table
         mask = _is_in(table["variable"], variables)
         for role in ("donor", "recipient"):
             if role in bound:
