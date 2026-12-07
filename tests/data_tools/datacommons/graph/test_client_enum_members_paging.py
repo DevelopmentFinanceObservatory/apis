@@ -3,7 +3,7 @@ The fake graph models `->*` range lookup followed by paged `<-typeOf` reads."""
 
 import pytest
 
-from dfo_data_tools.datacommons.graph.client import GraphClient
+from dfo_data_tools.datacommons.graph.client import GraphClient, GraphTransport
 from dfo_data_tools.datacommons.graph.errors import GraphNotAdvancingError, GraphReadError
 
 _PAGE_SIZE = 500
@@ -42,7 +42,7 @@ def test_enum_members_over_cap_class_returns_every_member(monkeypatch) -> None:
             body["nextToken"] = str(end)
         return body
 
-    monkeypatch.setattr(GraphClient, "post", fake_post)
+    monkeypatch.setattr(GraphTransport, "post", fake_post)
     client = GraphClient(base_url="http://fake/core/api")
 
     result = client.enum_members("prop1")
@@ -71,7 +71,7 @@ def test_enum_members_small_class_unchanged(monkeypatch) -> None:
             }
         }
 
-    monkeypatch.setattr(GraphClient, "post", fake_post)
+    monkeypatch.setattr(GraphTransport, "post", fake_post)
     client = GraphClient(base_url="http://fake/core/api")
 
     result = client.enum_members("prop1")
@@ -106,7 +106,7 @@ def test_enum_members_repeated_token_raises(monkeypatch, tokens) -> None:
             "nextToken": token,
         }
 
-    monkeypatch.setattr(GraphClient, "post", fake_post)
+    monkeypatch.setattr(GraphTransport, "post", fake_post)
     client = GraphClient(base_url="http://fake/core/api")
 
     with pytest.raises(GraphReadError, match="repeated a nextToken"):
@@ -132,7 +132,7 @@ def test_enum_members_max_pages_exceeded_raises(monkeypatch) -> None:
             "nextToken": str(next_i),
         }
 
-    monkeypatch.setattr(GraphClient, "post", fake_post)
+    monkeypatch.setattr(GraphTransport, "post", fake_post)
     client = GraphClient(base_url="http://fake/core/api")
 
     with pytest.raises(GraphReadError, match="still reported a nextToken") as raised:

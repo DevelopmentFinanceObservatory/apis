@@ -327,7 +327,7 @@ def test_shape_event_option_labels_come_from_the_code_index_not_the_raw_graph_na
             }
         }
 
-    monkeypatch.setattr(dfo_data_tools.datacommons.graph.client.GraphClient, "post", fake_post)
+    monkeypatch.setattr(dfo_data_tools.datacommons.graph.client.GraphTransport, "post", fake_post)
     graph = LiveGraphClient(base="http://fake")
 
     event = _run(_build_shape_event(shape_draft, variable_index=0, graph=graph))

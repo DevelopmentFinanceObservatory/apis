@@ -17,6 +17,7 @@ import dfo_data_tools.datacommons.graph.client as graph_module
 import dfo_data_tools.platform.single_flight_cache as single_flight_module
 from dfo_data_tools.datacommons.graph.client import (
     GraphClient,
+    GraphTransport,
     declared_role_refresh_deadline,
 )
 from dfo_data_tools.datacommons.graph.errors import (
@@ -108,7 +109,7 @@ def test_chunk_scheduling_stops_issuing_new_posts_once_the_deadline_elapses(monk
             clock.now = deadline + 1.0
         return _fake_post_body(chunk)
 
-    monkeypatch.setattr(GraphClient, "post", fake_post)
+    monkeypatch.setattr(GraphTransport, "post", fake_post)
 
     with pytest.raises(TimeoutError):
         client.node_observation_properties_batch(dcids)
@@ -130,7 +131,7 @@ def test_the_flights_own_timeout_reaches_a_caller_inside_a_live_request(monkeypa
         clock.now = 101.0
         return _fake_post_body(list(payload["nodes"]))
 
-    monkeypatch.setattr(GraphClient, "post", fake_post)
+    monkeypatch.setattr(GraphTransport, "post", fake_post)
 
     with request_deadline(1_000.0), pytest.raises(TimeoutError):
         client.node_observation_properties_batch([f"dcid/{i}" for i in range(2 * _CHUNK_SIZE)])
@@ -149,7 +150,7 @@ def test_a_deadline_already_elapsed_issues_no_post_at_all(monkeypatch) -> None:
         posted_chunks.append(list(payload["nodes"]))
         return _fake_post_body(list(payload["nodes"]))
 
-    monkeypatch.setattr(GraphClient, "post", fake_post)
+    monkeypatch.setattr(GraphTransport, "post", fake_post)
 
     with pytest.raises(TimeoutError):
         client._fetch_observation_property_chunks(dcids, deadline=100.0)
@@ -179,7 +180,7 @@ def test_the_starters_deadline_does_not_stop_the_shared_read(monkeypatch) -> Non
                 all_posted.set()
         return _fake_post_body(chunk)
 
-    monkeypatch.setattr(GraphClient, "post", fake_post)
+    monkeypatch.setattr(GraphTransport, "post", fake_post)
 
     # The starter may stop waiting first. The read runs on.
     with declared_role_refresh_deadline(100.0), contextlib.suppress(TimeoutError):
@@ -235,7 +236,7 @@ def test_chunk_that_clears_the_semaphore_after_the_deadline_is_never_posted(monk
             posted_chunks.append(list(payload["nodes"]))
         return _fake_post_body(list(payload["nodes"]))
 
-    monkeypatch.setattr(GraphClient, "post", fake_post)
+    monkeypatch.setattr(GraphTransport, "post", fake_post)
 
     # Two chunks at concurrency 1, so the second is never even reached once
     # the first is withheld.
@@ -285,7 +286,7 @@ def test_multi_chunk_read_completes_unchanged_when_deadline_never_elapses(monkey
             posted_chunks.append(chunk)
         return _fake_post_body(chunk)
 
-    monkeypatch.setattr(GraphClient, "post", fake_post)
+    monkeypatch.setattr(GraphTransport, "post", fake_post)
 
     with declared_role_refresh_deadline(10_000.0):
         result = client.node_observation_properties_batch(dcids)
@@ -335,7 +336,7 @@ def test_call_returns_without_waiting_for_a_still_running_chunk(monkeypatch) -> 
         post_finished.set()
         return _fake_post_body(list(payload["nodes"]))
 
-    monkeypatch.setattr(GraphClient, "post", fake_post)
+    monkeypatch.setattr(GraphTransport, "post", fake_post)
 
     # Two chunks so the multi-chunk executor path (not the inline
     # single-chunk shortcut, which runs on the caller's own thread) is
@@ -385,7 +386,7 @@ def test_single_chunk_past_deadline_raises_without_posting(monkeypatch) -> None:
         posted_chunks.append(list(payload["nodes"]))
         return _fake_post_body(list(payload["nodes"]))
 
-    monkeypatch.setattr(GraphClient, "post", fake_post)
+    monkeypatch.setattr(GraphTransport, "post", fake_post)
 
     with pytest.raises(TimeoutError):
         client._fetch_observation_property_chunks(dcids, deadline=100.0)
@@ -421,7 +422,7 @@ def test_single_chunk_returns_at_the_deadline_not_after_full_contention(monkeypa
         posted_chunks.append(list(payload["nodes"]))
         return _fake_post_body(list(payload["nodes"]))
 
-    monkeypatch.setattr(GraphClient, "post", fake_post)
+    monkeypatch.setattr(GraphTransport, "post", fake_post)
 
     dcids = [f"dcid/{i}" for i in range(3)]  # well under chunk size: single-chunk path
     start = _real_time.monotonic()
@@ -476,7 +477,7 @@ def test_single_chunk_that_clears_the_semaphore_after_the_deadline_raises_timeou
             posted_chunks.append(list(payload["nodes"]))
         return _fake_post_body(list(payload["nodes"]))
 
-    monkeypatch.setattr(GraphClient, "post", fake_post)
+    monkeypatch.setattr(GraphTransport, "post", fake_post)
 
     dcids = [f"dcid/{i}" for i in range(3)]  # well under chunk size: single-chunk path
     outcome: dict[str, object] = {}
@@ -538,7 +539,7 @@ def test_exceptional_path_returns_promptly_without_waiting_for_slow_siblings(mon
         assert released, "test failed to release sibling chunks before its own timeout"
         return _fake_post_body(chunk)
 
-    monkeypatch.setattr(GraphClient, "post", fake_post)
+    monkeypatch.setattr(GraphTransport, "post", fake_post)
 
     dcids = [f"dcid/{i}" for i in range(4)]
     outcome: dict[str, object] = {}

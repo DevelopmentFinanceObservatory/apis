@@ -12,6 +12,7 @@ from dfo_data_tools.datacommons.graph import client as client_module
 from dfo_data_tools.datacommons.graph.client import (
     CURRENCY_UNIT_OF_MEASURE_ISO_CODES,
     GraphClient,
+    GraphTransport,
 )
 from dfo_data_tools.datacommons.graph.errors import (
     GraphDeadlineExceededError,
@@ -53,7 +54,7 @@ def test_currency_units_two_hop_shape_and_result(monkeypatch) -> None:
         assert payload["nodes"] == ["CurrencyUSD", "CurrencyEUR"]
         return _iso_body({"CurrencyUSD": ["USD"], "CurrencyEUR": ["EUR"]})
 
-    monkeypatch.setattr(GraphClient, "post", fake_post)
+    monkeypatch.setattr(GraphTransport, "post", fake_post)
     client = GraphClient(base_url="http://fake/core/api", single_value_cache_enabled=True)
 
     result = client.currency_units()
@@ -71,7 +72,7 @@ def test_currency_units_second_call_makes_no_request(monkeypatch) -> None:
             return _typeof_body(["CurrencyUSD"])
         return _iso_body({"CurrencyUSD": ["USD"]})
 
-    monkeypatch.setattr(GraphClient, "post", fake_post)
+    monkeypatch.setattr(GraphTransport, "post", fake_post)
     client = GraphClient(base_url="http://fake/core/api", single_value_cache_enabled=True)
 
     first = client.currency_units()
@@ -91,7 +92,7 @@ def test_currency_units_cache_hit_returns_a_copy_not_the_memo(monkeypatch) -> No
             return _typeof_body(["CurrencyUSD"])
         return _iso_body({"CurrencyUSD": ["USD"]})
 
-    monkeypatch.setattr(GraphClient, "post", fake_post)
+    monkeypatch.setattr(GraphTransport, "post", fake_post)
     client = GraphClient(base_url="http://fake/core/api", single_value_cache_enabled=True)
 
     first = client.currency_units()
@@ -106,7 +107,7 @@ def test_currency_units_drops_a_member_with_zero_iso_codes(monkeypatch) -> None:
             return _typeof_body(["CurrencyUSD", "CurrencyXYZ"])
         return _iso_body({"CurrencyUSD": ["USD"], "CurrencyXYZ": []})
 
-    monkeypatch.setattr(GraphClient, "post", fake_post)
+    monkeypatch.setattr(GraphTransport, "post", fake_post)
     client = GraphClient(base_url="http://fake/core/api", single_value_cache_enabled=True)
 
     result = client.currency_units()
@@ -121,7 +122,7 @@ def test_currency_units_drops_a_member_with_several_iso_codes(monkeypatch) -> No
             return _typeof_body(["CurrencyUSD", "CurrencyXYZ"])
         return _iso_body({"CurrencyUSD": ["USD"], "CurrencyXYZ": ["ABC", "DEF"]})
 
-    monkeypatch.setattr(GraphClient, "post", fake_post)
+    monkeypatch.setattr(GraphTransport, "post", fake_post)
     client = GraphClient(base_url="http://fake/core/api", single_value_cache_enabled=True)
 
     result = client.currency_units()
@@ -138,7 +139,7 @@ def test_currency_units_a_member_absent_from_the_iso_response_is_dropped(monkeyp
             return _typeof_body(["CurrencyUSD", "CurrencyXYZ"])
         return _iso_body({"CurrencyUSD": ["USD"]})  # CurrencyXYZ omitted
 
-    monkeypatch.setattr(GraphClient, "post", fake_post)
+    monkeypatch.setattr(GraphTransport, "post", fake_post)
     client = GraphClient(base_url="http://fake/core/api", single_value_cache_enabled=True)
 
     assert client.currency_units() == _with_pinned({"CurrencyUSD": "USD"})
@@ -151,7 +152,7 @@ def test_currency_units_failed_read_raises_and_is_not_cached(monkeypatch) -> Non
         call_count[0] += 1
         raise GraphReadError("boom")
 
-    monkeypatch.setattr(GraphClient, "post", fake_post)
+    monkeypatch.setattr(GraphTransport, "post", fake_post)
     client = GraphClient(base_url="http://fake/core/api", single_value_cache_enabled=True)
 
     with pytest.raises(GraphReadError):
@@ -173,7 +174,7 @@ def test_currency_units_page_budget_exhausted_raises_from_a_not_advancing_cause(
         calls.append(payload)
         return {"data": _typeof_body(["CurrencyUSD"])["data"], "nextToken": f"tok{len(calls)}"}
 
-    monkeypatch.setattr(GraphClient, "post", fake_post)
+    monkeypatch.setattr(GraphTransport, "post", fake_post)
     client = GraphClient(base_url="http://fake/core/api")
 
     with pytest.raises(GraphReadError, match="still reported a nextToken") as raised:
@@ -191,7 +192,7 @@ def test_currency_units_empty_roster_raises_without_second_post_and_retries(monk
         calls.append(payload)
         return {"data": {"CurrencyUnit": {"arcs": {}}}}
 
-    monkeypatch.setattr(GraphClient, "post", fake_post)
+    monkeypatch.setattr(GraphTransport, "post", fake_post)
     client = GraphClient(base_url="http://fake/core/api", single_value_cache_enabled=True)
 
     with pytest.raises(GraphReadError):
@@ -227,7 +228,7 @@ def test_currency_units_paginates_both_hops_via_next_token(monkeypatch) -> None:
         assert payload["nextToken"] == "iso-page-2"
         return _iso_body({"CurrencyEUR": ["EUR"]})
 
-    monkeypatch.setattr(GraphClient, "post", fake_post)
+    monkeypatch.setattr(GraphTransport, "post", fake_post)
     client = GraphClient(base_url="http://fake/core/api", single_value_cache_enabled=True)
 
     result = client.currency_units()
@@ -256,7 +257,7 @@ def test_currency_units_merges_the_pinned_map_under_the_graph_codes(monkeypatch)
             return _typeof_body(["CurrencyUSD", "USDollar"])
         return _iso_body({"CurrencyUSD": ["USD"], "USDollar": ["XUS"]})
 
-    monkeypatch.setattr(GraphClient, "post", fake_post)
+    monkeypatch.setattr(GraphTransport, "post", fake_post)
     client = GraphClient(base_url="http://fake/core/api", single_value_cache_enabled=True)
 
     result = client.currency_units()
@@ -277,7 +278,7 @@ def test_currency_units_maps_each_currency_member_to_its_own_code(monkeypatch) -
         assert payload["nodes"] == ["CurrencyUSD"]
         return _iso_body({"CurrencyUSD": ["USD"]})
 
-    monkeypatch.setattr(GraphClient, "post", fake_post)
+    monkeypatch.setattr(GraphTransport, "post", fake_post)
     client = GraphClient(base_url="http://fake/core/api", single_value_cache_enabled=True)
 
     assert client.currency_units() == _with_pinned(

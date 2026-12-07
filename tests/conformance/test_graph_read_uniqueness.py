@@ -61,7 +61,7 @@ def _reader(body: dict) -> dfo_data_tools.datacommons.graph.client.GraphClient:
 def _client(body: dict) -> LiveGraphClient:
     """Return a client whose wrapped `post` returns `body` without changing other clients."""
     client = LiveGraphClient(base="http://fake")
-    client._client._ours.post = lambda path, payload, *, deadline=None: body
+    client._client._ours._transport.post = lambda path, payload, *, deadline=None: body
     return client
 
 
@@ -69,7 +69,7 @@ def _client_with_queue(bodies: Sequence[dict]) -> LiveGraphClient:
     """Return a client that feeds queued responses to multi-POST methods such as `enum_members`."""
     queue = list(bodies)
     client = LiveGraphClient(base="http://fake")
-    client._client._ours.post = lambda path, payload, *, deadline=None: queue.pop(0)
+    client._client._ours._transport.post = lambda path, payload, *, deadline=None: queue.pop(0)
     return client
 
 

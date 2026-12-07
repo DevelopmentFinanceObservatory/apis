@@ -477,6 +477,355 @@ class _ChunkDeadlineExpired(Exception):
     """
 
 
+class GraphTransport:
+    """The one `httpx.Client` a `GraphClient` reads through, and the rules every request
+    follows: retries, deadlines, byte caps, the lone-read doubling (`_sent_payload`) and the
+    front door's refusal (`is_front_door_refusal`). It knows nothing of arcs or caches.
+    `pool_slots` sizes the connection pool."""
+
+    def __init__(
+        self,
+        *,
+        base_url: str,
+        token: str | None,
+        timeout: float,
+        transport: httpx.BaseTransport | None,
+        user_agent: str | None,
+        max_attempts: int,
+        pool_slots: int,
+        duplicate_lone_node_reads: bool,
+        read_error_cls: ReadErrorFactory,
+        deadline_error_cls: ReadErrorFactory,
+        cap_error_cls: CapErrorFactory,
+    ) -> None:
+        _base = base_url.rstrip("/")
+        headers = {"Content-Type": "application/json"}
+        if user_agent:
+            headers["User-Agent"] = user_agent
+        if token:
+            headers[_TOKEN_HEADER] = token
+        self._client = httpx.Client(
+            base_url=_base,
+            headers=headers,
+            auth=cloud_run_auth(),
+            timeout=timeout,
+            transport=transport,
+            limits=httpx.Limits(
+                max_connections=pool_slots * 6,
+                max_keepalive_connections=pool_slots * 2,
+            ),
+            event_hooks={"request": [_count_request], "response": [_log_response]},
+        )
+        self._timeout = timeout
+        self._max_attempts = max_attempts
+        self._duplicate_lone_node_reads = duplicate_lone_node_reads
+        self._read_error_cls = read_error_cls
+        self._deadline_error_cls = deadline_error_cls
+        self._cap_error_cls = cap_error_cls
+
+    def close(self) -> None:
+        """Close the underlying httpx client. Safe to call more than once."""
+        self._client.close()
+
+    def source_key(self) -> str:
+        """The API root this client reads, which identifies its backend."""
+        return str(self._client.base_url)
+
+    def post(self, path: str, payload: dict, *, deadline: float | None = None) -> dict:
+        """POST with retries for 5xx responses and transport errors, using `_RETRY_BACKOFF_SECONDS`
+        up to `max_attempts`. 4xx responses and non-JSON 2xx bodies fail immediately.
+
+        An absolute monotonic `deadline` bounds each request timeout and retry wait. An exhausted
+        budget fails before the request. A timeout raises the deadline error when the deadline bound
+        the attempt or expired before the exception arrived. Otherwise, it remains retryable.
+        """
+        return self.request("POST", path, payload=payload, deadline=deadline)
+
+    def post_node(
+        self, payload: dict, *, deadline: float | None, max_bytes: int | None = None
+    ) -> dict | None:
+        """POST a `/v2/node` read through `post`, or through `post_capped_bytes`'s one streamed
+        attempt when `max_bytes` caps the decoded body. Returns `None` when the front door
+        refuses it (`is_front_door_refusal`), which `request` records as the read error's
+        cause."""
+        return self.post_node_counted(payload, deadline=deadline, max_bytes=max_bytes)[0]
+
+    def post_node_counted(
+        self,
+        payload: dict,
+        *,
+        deadline: float | None,
+        max_bytes: int | None,
+        already_read: int = 0,
+    ) -> tuple[dict | None, int]:
+        """`post_node` with the decoded bytes of its body, `0` when `max_bytes` is `None`. The
+        cap error fires once `already_read` plus the body's bytes pass `max_bytes`, so pages
+        of one read share one cap (`request_capped`)."""
+        if max_bytes is not None:
+            try:
+                return self.request_capped(
+                    "POST",
+                    NODE_PATH,
+                    payload=payload,
+                    max_bytes=max_bytes,
+                    already_read=already_read,
+                    deadline=deadline,
+                    front_door_refusals=True,
+                )
+            except FrontDoorRefused:
+                return None, 0
+        try:
+            return self.post(NODE_PATH, payload, deadline=deadline), 0
+        except GraphReadError as exc:
+            if isinstance(exc.__cause__, FrontDoorRefused):
+                return None, 0
+            raise
+
+    def read_refused_halves(
+        self, dcids: Sequence[str], read: Callable[[Sequence[str]], dict]
+    ) -> dict:
+        """Read `dcids` as two halves with `read` after the front door refused a `/v2/node` POST
+        naming them all, and merge the per-dcid results. A refusal naming one dcid raises the
+        read error."""
+        if len(dcids) == 1:
+            raise self._read_error_cls(
+                f"graph front door refused a /v2/node read naming {dcids[0]!r}",
+                upstream_status=403,
+            )
+        mid = len(dcids) // 2
+        return {**read(dcids[:mid]), **read(dcids[mid:])}
+
+    def post_capped_bytes(
+        self, path: str, payload: dict, *, max_bytes: int | None, deadline: float | None = None
+    ) -> dict:
+        """Stream the decoded body and raise the cap error as soon as it exceeds `max_bytes`.
+        `None` delegates to `post`. The streamed path makes one attempt, so oversized bodies and
+        5xx responses fail immediately.
+        """
+        if max_bytes is None:
+            return self.post(path, payload, deadline=deadline)
+        body, _ = self.request_capped(
+            "POST", path, payload=payload, max_bytes=max_bytes, deadline=deadline
+        )
+        return body
+
+    def request(
+        self,
+        method: Literal["GET", "POST"],
+        path: str,
+        *,
+        payload: dict | None = None,
+        params: httpx.QueryParams | None = None,
+        deadline: float | None = None,
+        front_door_refusals: bool = False,
+    ) -> dict:
+        """Send one request with `post`'s retry and deadline rules. With `front_door_refusals`,
+        the front door's refusal raises `FrontDoorRefused`; without it, the read error it raises
+        has a `FrontDoorRefused` cause (`post_node`). A bound request deadline narrows
+        `deadline` (`dfo_data_tools.platform.runtime.request_deadline`). A read `_sent_payload` doubled whose answer
+        includes a `nextToken` is read again as given, and that answer stands. The reread counts
+        as an attempt of the same `max_attempts` budget, and always runs once, so a failed
+        reread is retried only while attempts remain."""
+        deadline = bounded_deadline(deadline)
+        sent = self._sent(path, payload)
+        attempt = 0
+        while True:
+            attempt += 1
+            request_timeout: float | None = None
+            deadline_bound_attempt = False
+            if deadline is not None:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    raise self._deadline_error_cls(_DEADLINE_EXCEEDED_DETAIL)
+                request_timeout = min(self._timeout, remaining)
+                deadline_bound_attempt = remaining <= self._timeout
+            try:
+                send = (
+                    partial(self._client.post, path, json=sent)
+                    if method == "POST"
+                    else partial(self._client.get, path, params=params)
+                )
+                response = send() if request_timeout is None else send(timeout=request_timeout)
+            except httpx.TimeoutException as exc:
+                if deadline is not None and (
+                    deadline_bound_attempt or time.monotonic() >= deadline
+                ):
+                    raise self._deadline_error_cls(
+                        f"{_DEADLINE_EXCEEDED_DETAIL} calling {path!r}: {exc}"
+                    ) from exc
+                if self._await_retry(attempt, deadline):
+                    continue
+                raise self._read_error_cls(
+                    f"graph transport error calling {path!r}: {exc}"
+                ) from exc
+            except httpx.RequestError as exc:
+                if self._await_retry(attempt, deadline):
+                    continue
+                raise self._read_error_cls(
+                    f"graph transport error calling {path!r}: {exc}"
+                ) from exc
+            if not response.is_success:
+                if 500 <= response.status_code < 600 and self._await_retry(attempt, deadline):
+                    continue
+                refused = is_front_door_refusal(
+                    status=response.status_code,
+                    content_type=response.headers.get("content-type"),
+                    body=response.text,
+                )
+                if refused and front_door_refusals:
+                    raise FrontDoorRefused(path)
+                error = self._read_error_cls(
+                    f"graph returned HTTP {response.status_code} for {path!r}",
+                    upstream_status=response.status_code,
+                )
+                if isinstance(error, GraphReadError):
+                    error.retry_after = _retry_after_seconds(response.headers.get("retry-after"))
+                if refused:
+                    raise error from FrontDoorRefused(path)
+                raise error
+            try:
+                body = response.json()
+            except ValueError as exc:
+                raise self._read_error_cls(
+                    f"graph returned a non-JSON body for {path!r}: {exc}",
+                    upstream_status=response.status_code,
+                ) from exc
+            if sent is not payload and _carries_token(body):
+                sent = payload
+                continue
+            return body
+
+    def request_capped(
+        self,
+        method: Literal["GET", "POST"],
+        path: str,
+        *,
+        payload: dict | None = None,
+        params: httpx.QueryParams | None = None,
+        max_bytes: int,
+        already_read: int = 0,
+        deadline: float | None = None,
+        front_door_refusals: bool = False,
+    ) -> tuple[dict, int]:
+        """Send one streamed request and return its body with its byte count. The cap error fires
+        once `already_read` plus this body's bytes exceed `max_bytes`, so split reads share one cap.
+        `front_door_refusals`, the bound request deadline and the reread as given of a doubled
+        read whose answer includes a `nextToken` follow `request`. The discarded doubled answer
+        counts towards no cap, and only the reread's bytes are returned.
+        """
+        deadline = bounded_deadline(deadline)
+        sent = self._sent(path, payload)
+        body, total = self._stream_capped(
+            method,
+            path,
+            sent=sent,
+            params=params,
+            max_bytes=max_bytes,
+            already_read=already_read,
+            deadline=deadline,
+            front_door_refusals=front_door_refusals,
+        )
+        if sent is payload or not _carries_token(body):
+            return body, total
+        del body
+        return self._stream_capped(
+            method,
+            path,
+            sent=payload,
+            params=params,
+            max_bytes=max_bytes,
+            already_read=already_read,
+            deadline=deadline,
+            front_door_refusals=front_door_refusals,
+        )
+
+    def _stream_capped(
+        self,
+        method: Literal["GET", "POST"],
+        path: str,
+        *,
+        sent: dict | None,
+        params: httpx.QueryParams | None,
+        max_bytes: int,
+        already_read: int,
+        deadline: float | None,
+        front_door_refusals: bool,
+    ) -> tuple[dict, int]:
+        """One streamed request of `request_capped`, sending `sent` as the POST body."""
+        request_timeout = self._timeout
+        if deadline is not None:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise self._deadline_error_cls(_DEADLINE_EXCEEDED_DETAIL)
+            request_timeout = min(self._timeout, remaining)
+        try:
+            open_stream = (
+                partial(self._client.stream, "POST", path, json=sent)
+                if method == "POST"
+                else partial(self._client.stream, "GET", path, params=params)
+            )
+            with open_stream(timeout=request_timeout) as resp:
+                if resp.status_code != 200:
+                    snippet = bytearray()
+                    for chunk in resp.iter_bytes():
+                        snippet.extend(chunk)
+                        if len(snippet) >= _ERROR_BODY_SNIPPET_BYTES:
+                            break
+                    if front_door_refusals and is_front_door_refusal(
+                        status=resp.status_code,
+                        content_type=resp.headers.get("content-type"),
+                        body=bytes(snippet).decode("utf-8", errors="replace"),
+                    ):
+                        raise FrontDoorRefused(path)
+                    raise self._read_error_cls(
+                        f"graph returned HTTP {resp.status_code} for {path!r}: "
+                        f"{bytes(snippet[:_ERROR_BODY_SNIPPET_BYTES])!r}",
+                        upstream_status=resp.status_code,
+                    )
+                chunks: list[bytes] = []
+                total = 0
+                for chunk in resp.iter_bytes():
+                    total += len(chunk)
+                    if already_read + total > max_bytes:
+                        raise self._cap_error_cls(
+                            f"graph read from {path!r} exceeded the byte cap of "
+                            f"{max_bytes} (observed {already_read + total} bytes before "
+                            "aborting)",
+                            cap_kind="bytes",
+                            cap=max_bytes,
+                            observed=already_read + total,
+                        )
+                    chunks.append(chunk)
+        except httpx.TimeoutException as exc:
+            raise self._deadline_error_cls(
+                f"{_DEADLINE_EXCEEDED_DETAIL} calling {path!r}: {exc}"
+            ) from exc
+        except httpx.RequestError as exc:
+            raise self._read_error_cls(f"graph transport error calling {path!r}: {exc}") from exc
+        try:
+            return json.loads(b"".join(chunks)), total
+        except ValueError as exc:
+            raise self._read_error_cls(
+                f"graph returned a non-JSON body for {path!r}: {exc}"
+            ) from exc
+
+    def _sent(self, path: str, payload: dict | None) -> dict | None:
+        """`payload` as this client sends it: `_sent_payload` with `duplicate_lone_node_reads`,
+        as given without."""
+        return _sent_payload(path, payload) if self._duplicate_lone_node_reads else payload
+
+    def _await_retry(self, attempt: int, deadline: float | None) -> bool:
+        if attempt >= self._max_attempts:
+            return False
+        backoff = _RETRY_BACKOFF_SECONDS[min(attempt - 1, len(_RETRY_BACKOFF_SECONDS) - 1)]
+        if deadline is not None:
+            remaining = deadline - time.monotonic()
+            if remaining <= backoff:
+                return False
+        time.sleep(backoff)
+        return True
+
+
 class GraphClient:
     """Synchronous reader for the mixer's three `/v2` endpoints. One `httpx.Client` serves all
     methods and concurrent callers. Async callers should use `asyncio.to_thread`. `base_url` is the
@@ -503,7 +852,8 @@ class GraphClient:
     entities until each refused entity stands alone, serves the rest, and leaves the refused
     ones out of later reads under the same generation (`blocked_observation_entities`). The same
     front door refuses some `/v2/node` POSTs naming several dcids that it serves one by one, so a
-    batched node read that meets the refusal halves its dcids (`_read_refused_halves`). Any other
+    batched node read that meets the refusal halves its dcids
+    (`GraphTransport.read_refused_halves`). Any other
     failure raises, a 403 in another shape included. Node and resolve reads always POST.
 
     Facet reads take `domains`, sent as `filter.domains`: the mixer then returns only facets whose
@@ -585,29 +935,21 @@ class GraphClient:
                 "cap_error_cls must be a dc_graph.GraphCapExceededError subclass, got "
                 f"{cap_error_cls!r}"
             )
-        _base = base_url.rstrip("/")
-        headers = {"Content-Type": "application/json"}
-        if user_agent:
-            headers["User-Agent"] = user_agent
-        if token:
-            headers[_TOKEN_HEADER] = token
         # Size the HTTP pool for both independent semaphores to saturate at once.
         _total_node_arc_slots = node_arc_total_concurrency + node_arc_many_total_concurrency
-        self._client = httpx.Client(
-            base_url=_base,
-            headers=headers,
-            auth=cloud_run_auth(),
+        self._transport = GraphTransport(
+            base_url=base_url,
+            token=token,
             timeout=timeout,
             transport=transport,
-            limits=httpx.Limits(
-                max_connections=_total_node_arc_slots * 6,
-                max_keepalive_connections=_total_node_arc_slots * 2,
-            ),
-            event_hooks={"request": [_count_request], "response": [_log_response]},
+            user_agent=user_agent,
+            max_attempts=max_attempts,
+            pool_slots=_total_node_arc_slots,
+            duplicate_lone_node_reads=duplicate_lone_node_reads,
+            read_error_cls=read_error_cls,
+            deadline_error_cls=deadline_error_cls,
+            cap_error_cls=cap_error_cls,
         )
-        self._timeout = timeout
-        self._max_attempts = max_attempts
-        self._duplicate_lone_node_reads = duplicate_lone_node_reads
         self._generation = generation
         self._timer: Callable[[], float] = timer if timer is not None else time.monotonic
         self._node_arc_chunk_size = node_arc_chunk_size
@@ -620,7 +962,6 @@ class GraphClient:
         self._node_arc_many_semaphore = threading.BoundedSemaphore(node_arc_many_total_concurrency)
         self._read_error_cls = read_error_cls
         self._deadline_error_cls = deadline_error_cls
-        self._cap_error_cls = cap_error_cls
 
         self._cache_lock = threading.Lock()
         self._label_cache: cachetools.TLRUCache[tuple[str, str], str | None] | None = stamped_cache(
@@ -666,8 +1007,8 @@ class GraphClient:
         self._blocked_observation_entities: tuple[str, frozenset[str]] = ("", frozenset())
 
     def close(self) -> None:
-        """Close the underlying httpx client. Safe to call more than once."""
-        self._client.close()
+        """See `GraphTransport.close`."""
+        return self._transport.close()
 
     def __enter__(self) -> Self:
         return self
@@ -678,298 +1019,16 @@ class GraphClient:
     # Adapters use these methods for custom reads through the shared transport and retry logic.
 
     def post(self, path: str, payload: dict, *, deadline: float | None = None) -> dict:
-        """POST with retries for 5xx responses and transport errors, using `_RETRY_BACKOFF_SECONDS`
-        up to `max_attempts`. 4xx responses and non-JSON 2xx bodies fail immediately.
-
-        An absolute monotonic `deadline` bounds each request timeout and retry wait. An exhausted
-        budget fails before the request. A timeout raises the deadline error when the deadline bound
-        the attempt or expired before the exception arrived. Otherwise, it remains retryable.
-        """
-        return self._request("POST", path, payload=payload, deadline=deadline)
-
-    def _post_node(
-        self, payload: dict, *, deadline: float | None, max_bytes: int | None = None
-    ) -> dict | None:
-        """POST a `/v2/node` read through `post`, or through `post_capped_bytes`'s one streamed
-        attempt when `max_bytes` caps the decoded body. Returns `None` when the front door
-        refuses it (`is_front_door_refusal`), which `_request` records as the read error's
-        cause."""
-        return self._post_node_counted(payload, deadline=deadline, max_bytes=max_bytes)[0]
-
-    def _post_node_counted(
-        self,
-        payload: dict,
-        *,
-        deadline: float | None,
-        max_bytes: int | None,
-        already_read: int = 0,
-    ) -> tuple[dict | None, int]:
-        """`_post_node` with the decoded bytes of its body, `0` when `max_bytes` is `None`. The
-        cap error fires once `already_read` plus the body's bytes pass `max_bytes`, so pages
-        of one read share one cap (`_request_capped`)."""
-        if max_bytes is not None:
-            try:
-                return self._request_capped(
-                    "POST",
-                    NODE_PATH,
-                    payload=payload,
-                    max_bytes=max_bytes,
-                    already_read=already_read,
-                    deadline=deadline,
-                    front_door_refusals=True,
-                )
-            except FrontDoorRefused:
-                return None, 0
-        try:
-            return self.post(NODE_PATH, payload, deadline=deadline), 0
-        except GraphReadError as exc:
-            if isinstance(exc.__cause__, FrontDoorRefused):
-                return None, 0
-            raise
-
-    def _read_refused_halves(
-        self, dcids: Sequence[str], read: Callable[[Sequence[str]], dict]
-    ) -> dict:
-        """Read `dcids` as two halves with `read` after the front door refused a `/v2/node` POST
-        naming them all, and merge the per-dcid results. A refusal naming one dcid raises the
-        read error."""
-        if len(dcids) == 1:
-            raise self._read_error_cls(
-                f"graph front door refused a /v2/node read naming {dcids[0]!r}",
-                upstream_status=403,
-            )
-        mid = len(dcids) // 2
-        return {**read(dcids[:mid]), **read(dcids[mid:])}
+        """See `GraphTransport.post`."""
+        return self._transport.post(path=path, payload=payload, deadline=deadline)
 
     def post_capped_bytes(
         self, path: str, payload: dict, *, max_bytes: int | None, deadline: float | None = None
     ) -> dict:
-        """Stream the decoded body and raise the cap error as soon as it exceeds `max_bytes`.
-        `None` delegates to `post`. The streamed path makes one attempt, so oversized bodies and
-        5xx responses fail immediately.
-        """
-        if max_bytes is None:
-            return self.post(path, payload, deadline=deadline)
-        body, _ = self._request_capped(
-            "POST", path, payload=payload, max_bytes=max_bytes, deadline=deadline
+        """See `GraphTransport.post_capped_bytes`."""
+        return self._transport.post_capped_bytes(
+            path=path, payload=payload, max_bytes=max_bytes, deadline=deadline
         )
-        return body
-
-    def _request(
-        self,
-        method: Literal["GET", "POST"],
-        path: str,
-        *,
-        payload: dict | None = None,
-        params: httpx.QueryParams | None = None,
-        deadline: float | None = None,
-        front_door_refusals: bool = False,
-    ) -> dict:
-        """Send one request with `post`'s retry and deadline rules. With `front_door_refusals`,
-        the front door's refusal raises `FrontDoorRefused`; without it, the read error it raises
-        has a `FrontDoorRefused` cause (`_post_node`). A bound request deadline narrows
-        `deadline` (`dfo_data_tools.platform.runtime.request_deadline`). A read `_sent_payload` doubled whose answer
-        includes a `nextToken` is read again as given, and that answer stands. The reread counts
-        as an attempt of the same `max_attempts` budget, and always runs once, so a failed
-        reread is retried only while attempts remain."""
-        deadline = bounded_deadline(deadline)
-        sent = self._sent(path, payload)
-        attempt = 0
-        while True:
-            attempt += 1
-            request_timeout: float | None = None
-            deadline_bound_attempt = False
-            if deadline is not None:
-                remaining = deadline - time.monotonic()
-                if remaining <= 0:
-                    raise self._deadline_error_cls(_DEADLINE_EXCEEDED_DETAIL)
-                request_timeout = min(self._timeout, remaining)
-                deadline_bound_attempt = remaining <= self._timeout
-            try:
-                send = (
-                    partial(self._client.post, path, json=sent)
-                    if method == "POST"
-                    else partial(self._client.get, path, params=params)
-                )
-                response = send() if request_timeout is None else send(timeout=request_timeout)
-            except httpx.TimeoutException as exc:
-                if deadline is not None and (
-                    deadline_bound_attempt or time.monotonic() >= deadline
-                ):
-                    raise self._deadline_error_cls(
-                        f"{_DEADLINE_EXCEEDED_DETAIL} calling {path!r}: {exc}"
-                    ) from exc
-                if self._await_retry(attempt, deadline):
-                    continue
-                raise self._read_error_cls(
-                    f"graph transport error calling {path!r}: {exc}"
-                ) from exc
-            except httpx.RequestError as exc:
-                if self._await_retry(attempt, deadline):
-                    continue
-                raise self._read_error_cls(
-                    f"graph transport error calling {path!r}: {exc}"
-                ) from exc
-            if not response.is_success:
-                if 500 <= response.status_code < 600 and self._await_retry(attempt, deadline):
-                    continue
-                refused = is_front_door_refusal(
-                    status=response.status_code,
-                    content_type=response.headers.get("content-type"),
-                    body=response.text,
-                )
-                if refused and front_door_refusals:
-                    raise FrontDoorRefused(path)
-                error = self._read_error_cls(
-                    f"graph returned HTTP {response.status_code} for {path!r}",
-                    upstream_status=response.status_code,
-                )
-                if isinstance(error, GraphReadError):
-                    error.retry_after = _retry_after_seconds(response.headers.get("retry-after"))
-                if refused:
-                    raise error from FrontDoorRefused(path)
-                raise error
-            try:
-                body = response.json()
-            except ValueError as exc:
-                raise self._read_error_cls(
-                    f"graph returned a non-JSON body for {path!r}: {exc}",
-                    upstream_status=response.status_code,
-                ) from exc
-            if sent is not payload and _carries_token(body):
-                sent = payload
-                continue
-            return body
-
-    def _request_capped(
-        self,
-        method: Literal["GET", "POST"],
-        path: str,
-        *,
-        payload: dict | None = None,
-        params: httpx.QueryParams | None = None,
-        max_bytes: int,
-        already_read: int = 0,
-        deadline: float | None = None,
-        front_door_refusals: bool = False,
-    ) -> tuple[dict, int]:
-        """Send one streamed request and return its body with its byte count. The cap error fires
-        once `already_read` plus this body's bytes exceed `max_bytes`, so split reads share one cap.
-        `front_door_refusals`, the bound request deadline and the reread as given of a doubled
-        read whose answer includes a `nextToken` follow `_request`. The discarded doubled answer
-        counts towards no cap, and only the reread's bytes are returned.
-        """
-        deadline = bounded_deadline(deadline)
-        sent = self._sent(path, payload)
-        body, total = self._stream_capped(
-            method,
-            path,
-            sent=sent,
-            params=params,
-            max_bytes=max_bytes,
-            already_read=already_read,
-            deadline=deadline,
-            front_door_refusals=front_door_refusals,
-        )
-        if sent is payload or not _carries_token(body):
-            return body, total
-        del body
-        return self._stream_capped(
-            method,
-            path,
-            sent=payload,
-            params=params,
-            max_bytes=max_bytes,
-            already_read=already_read,
-            deadline=deadline,
-            front_door_refusals=front_door_refusals,
-        )
-
-    def _stream_capped(
-        self,
-        method: Literal["GET", "POST"],
-        path: str,
-        *,
-        sent: dict | None,
-        params: httpx.QueryParams | None,
-        max_bytes: int,
-        already_read: int,
-        deadline: float | None,
-        front_door_refusals: bool,
-    ) -> tuple[dict, int]:
-        """One streamed request of `_request_capped`, sending `sent` as the POST body."""
-        request_timeout = self._timeout
-        if deadline is not None:
-            remaining = deadline - time.monotonic()
-            if remaining <= 0:
-                raise self._deadline_error_cls(_DEADLINE_EXCEEDED_DETAIL)
-            request_timeout = min(self._timeout, remaining)
-        try:
-            open_stream = (
-                partial(self._client.stream, "POST", path, json=sent)
-                if method == "POST"
-                else partial(self._client.stream, "GET", path, params=params)
-            )
-            with open_stream(timeout=request_timeout) as resp:
-                if resp.status_code != 200:
-                    snippet = bytearray()
-                    for chunk in resp.iter_bytes():
-                        snippet.extend(chunk)
-                        if len(snippet) >= _ERROR_BODY_SNIPPET_BYTES:
-                            break
-                    if front_door_refusals and is_front_door_refusal(
-                        status=resp.status_code,
-                        content_type=resp.headers.get("content-type"),
-                        body=bytes(snippet).decode("utf-8", errors="replace"),
-                    ):
-                        raise FrontDoorRefused(path)
-                    raise self._read_error_cls(
-                        f"graph returned HTTP {resp.status_code} for {path!r}: "
-                        f"{bytes(snippet[:_ERROR_BODY_SNIPPET_BYTES])!r}",
-                        upstream_status=resp.status_code,
-                    )
-                chunks: list[bytes] = []
-                total = 0
-                for chunk in resp.iter_bytes():
-                    total += len(chunk)
-                    if already_read + total > max_bytes:
-                        raise self._cap_error_cls(
-                            f"graph read from {path!r} exceeded the byte cap of "
-                            f"{max_bytes} (observed {already_read + total} bytes before "
-                            "aborting)",
-                            cap_kind="bytes",
-                            cap=max_bytes,
-                            observed=already_read + total,
-                        )
-                    chunks.append(chunk)
-        except httpx.TimeoutException as exc:
-            raise self._deadline_error_cls(
-                f"{_DEADLINE_EXCEEDED_DETAIL} calling {path!r}: {exc}"
-            ) from exc
-        except httpx.RequestError as exc:
-            raise self._read_error_cls(f"graph transport error calling {path!r}: {exc}") from exc
-        try:
-            return json.loads(b"".join(chunks)), total
-        except ValueError as exc:
-            raise self._read_error_cls(
-                f"graph returned a non-JSON body for {path!r}: {exc}"
-            ) from exc
-
-    def _sent(self, path: str, payload: dict | None) -> dict | None:
-        """`payload` as this client sends it: `_sent_payload` with `duplicate_lone_node_reads`,
-        as given without."""
-        return _sent_payload(path, payload) if self._duplicate_lone_node_reads else payload
-
-    def _await_retry(self, attempt: int, deadline: float | None) -> bool:
-        if attempt >= self._max_attempts:
-            return False
-        backoff = _RETRY_BACKOFF_SECONDS[min(attempt - 1, len(_RETRY_BACKOFF_SECONDS) - 1)]
-        if deadline is not None:
-            remaining = deadline - time.monotonic()
-            if remaining <= backoff:
-                return False
-        time.sleep(backoff)
-        return True
 
     def node_label(self, dcid: str) -> str | None:
         """Return the node's `label_or_self_name`, or `None` for an absent or unnamed node, or
@@ -1110,7 +1169,7 @@ class GraphClient:
     ) -> dict:
         """Read one `/v2/node` page. This mixer repeats continuation tokens for this request shape,
         so discard the whole response and halve the dcid chunk into fresh requests. A front-door
-        refusal halves the chunk the same way (`_read_refused_halves`). A continuation for one
+        refusal halves the chunk the same way (`read_refused_halves`). A continuation for one
         dcid is followed page by page when `max_bytes` caps the read, every page counting
         against that one cap (`_page_single_arc`), and raises the read error otherwise.
 
@@ -1118,7 +1177,7 @@ class GraphClient:
         bounds the wait and raises `_ChunkDeadlineExpired` when time expires. A bound request
         deadline (`dfo_data_tools.platform.runtime.request_deadline`) also bounds the wait and raises the configured
         deadline error when it is the one that expires. `max_bytes` caps each decoded response
-        (`_post_node`).
+        (`post_node`).
         """
         body, read = self._post_node_in_slot(
             {"nodes": dcids, "property": property_arc},
@@ -1127,7 +1186,7 @@ class GraphClient:
             max_bytes=max_bytes,
         )
         if body is None:
-            return self._read_refused_halves(
+            return self._transport.read_refused_halves(
                 dcids,
                 lambda part: self._fetch_single_arc_chunk(
                     list(part),
@@ -1202,7 +1261,7 @@ class GraphClient:
         max_bytes: int | None,
         already_read: int = 0,
     ) -> tuple[dict | None, int]:
-        """`_post_node_counted` with a `semaphore` slot for the POST when one is given.
+        """`post_node_counted` with a `semaphore` slot for the POST when one is given.
         `deadline` bounds the wait and raises `_ChunkDeadlineExpired` when time expires. A bound
         request deadline that expires first raises the configured deadline error."""
         count = len(payload["nodes"])
@@ -1222,7 +1281,7 @@ class GraphClient:
         try:
             if deadline is not None and time.monotonic() >= deadline:
                 raise _ChunkDeadlineExpired(detail)
-            return self._post_node_counted(
+            return self._transport.post_node_counted(
                 payload, deadline=deadline, max_bytes=max_bytes, already_read=already_read
             )
         finally:
@@ -1465,7 +1524,7 @@ class GraphClient:
         """
         if not properties:
             return {}
-        body = self.post(NODE_PATH, {"nodes": [dcid], "property": _arc_spec(properties)})
+        body = self._transport.post(NODE_PATH, {"nodes": [dcid], "property": _arc_spec(properties)})
         node_data = body.get("data", {}).get(dcid) or {}
         arcs = node_data.get("arcs", {})
         return parse_arcs(arcs, properties)
@@ -1857,7 +1916,7 @@ class GraphClient:
     ) -> dict:
         """Page the arcs of `dcids` until exhaustion, each page capped at `max_bytes`. A
         front-door refusal on any page reads the dcids again as two halves
-        (`_read_refused_halves`)."""
+        (`read_refused_halves`)."""
         merged: dict[str, dict] = {}
         token: str | None = None
         for _ in range(_NODE_ARCS_MANY_MAX_PAGES):
@@ -1866,11 +1925,11 @@ class GraphClient:
                 payload["nextToken"] = token
             self._acquire_node_arc_slot(deadline)
             try:
-                body = self._post_node(payload, deadline=deadline, max_bytes=max_bytes)
+                body = self._transport.post_node(payload, deadline=deadline, max_bytes=max_bytes)
             finally:
                 self._node_arc_many_semaphore.release()
             if body is None:
-                return self._read_refused_halves(
+                return self._transport.read_refused_halves(
                     dcids,
                     lambda part: self._post_node_arcs(
                         part, properties=properties, deadline=deadline, max_bytes=max_bytes
@@ -1986,7 +2045,7 @@ class GraphClient:
             payload: dict = {"nodes": [parent], "property": prop}
             if token is not None:
                 payload["nextToken"] = token
-            body = self.post(NODE_PATH, payload, deadline=deadline)
+            body = self._transport.post(NODE_PATH, payload, deadline=deadline)
             node_data = body.get("data", {}).get(parent)
             if node_data is not None:
                 for n in node_data.get("arcs", {}).get("containedInPlace+", {}).get("nodes", []):
@@ -2090,7 +2149,7 @@ class GraphClient:
             payload: dict = {"nodes": [dcid], "property": spec}
             if token is not None:
                 payload["nextToken"] = token
-            body = self.post(NODE_PATH, payload, deadline=deadline)
+            body = self._transport.post(NODE_PATH, payload, deadline=deadline)
             node_data = body.get("data", {}).get(dcid) or {}
             arcs = node_data.get("arcs", {})
             entries = 0
@@ -2232,7 +2291,7 @@ class GraphClient:
             payload: dict = {"nodes": pending, "property": arc_spec}
             if token is not None:
                 payload["nextToken"] = token
-            body = self.post(NODE_PATH, payload, deadline=deadline)
+            body = self._transport.post(NODE_PATH, payload, deadline=deadline)
             data = body.get("data", {})
             for dcid in pending:
                 node_data = data.get(dcid) or {}
@@ -2337,7 +2396,7 @@ class GraphClient:
         """One `<-[property]` walk of `node_in_arcs`: each dcid's fold and whether its listing
         stopped at `max_results`, or may not have finished when the walk stopped at
         `max_total` subjects. A front-door refusal of any page walks the dcids again as two
-        halves (`_read_refused_halves`)."""
+        halves (`read_refused_halves`)."""
         spec = f"<-[{property}]"
         folds = {dcid: _InArcFold() for dcid in dcids}
         capped: set[str] = set()
@@ -2349,9 +2408,9 @@ class GraphClient:
             payload: dict = {"nodes": pending, "property": spec}
             if token is not None:
                 payload["nextToken"] = token
-            body = self._post_node(payload, deadline=deadline, max_bytes=max_bytes)
+            body = self._transport.post_node(payload, deadline=deadline, max_bytes=max_bytes)
             if body is None:
-                return self._read_refused_halves(
+                return self._transport.read_refused_halves(
                     dcids,
                     lambda part: self._walk_in_arcs(
                         part,
@@ -2752,7 +2811,7 @@ class GraphClient:
                 payload["date"] = ""
             if domains is not None:
                 payload["filter"] = {"domains": list(domains)}
-            return self.post_capped_bytes(
+            return self._transport.post_capped_bytes(
                 _OBSERVATION_PATH, payload, max_bytes=max_bytes, deadline=deadline
             )
 
@@ -2776,7 +2835,7 @@ class GraphClient:
             )
             try:
                 if max_bytes is None:
-                    body = self._request(
+                    body = self._transport.request(
                         "GET",
                         _OBSERVATION_PATH,
                         params=params,
@@ -2784,7 +2843,7 @@ class GraphClient:
                         front_door_refusals=True,
                     )
                 else:
-                    body, size = self._request_capped(
+                    body, size = self._transport.request_capped(
                         "GET",
                         _OBSERVATION_PATH,
                         params=params,
@@ -2903,8 +2962,8 @@ class GraphClient:
         return self._generation.stamp()
 
     def source_key(self) -> str:
-        """The API root this client reads, which identifies its backend."""
-        return str(self._client.base_url)
+        """See `GraphTransport.source_key`."""
+        return self._transport.source_key()
 
     def un_availability(self) -> None:
         """Always `None`. The UN deployment's availability read sits on
@@ -2916,7 +2975,7 @@ class GraphClient:
         distinct, first-occurrence order. `[]` when the parent is absent or
         has no children.
         """
-        body = self.post(NODE_PATH, {"nodes": [parent_dcid], "property": "<-isPartOf"})
+        body = self._transport.post(NODE_PATH, {"nodes": [parent_dcid], "property": "<-isPartOf"})
         node_data = body.get("data", {}).get(parent_dcid)
         arcs = (node_data or {}).get("arcs", {}) if node_data is not None else {}
         if not arcs:
@@ -2962,7 +3021,7 @@ class GraphClient:
             payload: dict = {"nodes": class_dcids, "property": "<-typeOf"}
             if token is not None:
                 payload["nextToken"] = token
-            body = self.post(NODE_PATH, payload)
+            body = self._transport.post(NODE_PATH, payload)
             data = body.get("data", {})
             for class_dcid in class_dcids:
                 node_data = data.get(class_dcid)
@@ -3087,7 +3146,7 @@ class GraphClient:
             payload: dict = {"nodes": list(dcids), "property": arc_spec}
             if token is not None:
                 payload["nextToken"] = token
-            body = self.post_capped_bytes(
+            body = self._transport.post_capped_bytes(
                 NODE_PATH, payload, max_bytes=max_bytes, deadline=deadline
             )
             _merge_node_arcs_page(merged, body.get("data", {}))

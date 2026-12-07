@@ -106,13 +106,13 @@ def test_a_failed_mint_is_retried_then_raised_as_the_read_error(
     monkeypatch.setattr(graph_client_module, "_RETRY_BACKOFF_SECONDS", (0.0,))
     client = GraphClient(base_url=f"{_DCP}/core/api", transport=httpx.MockTransport(unreachable))
     attempts: list[int] = []
-    await_retry = client._await_retry
+    await_retry = client._transport._await_retry
 
     def counted_retry(attempt: int, deadline: float | None) -> bool:
         attempts.append(attempt)
         return await_retry(attempt, deadline)
 
-    monkeypatch.setattr(client, "_await_retry", counted_retry)
+    monkeypatch.setattr(client._transport, "_await_retry", counted_retry)
 
     with client, pytest.raises(GraphReadError, match="cannot mint an ID token"):
         client.post("/v2/node", {"nodes": ["geoId/06"]})

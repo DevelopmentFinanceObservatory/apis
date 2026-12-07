@@ -7,6 +7,7 @@ import dfo_data_tools.datacommons.graph.client as graph_module
 from dfo_data_tools.datacommons.graph.client import (
     UNRESOLVED_NODE,
     GraphClient,
+    GraphTransport,
 )
 from dfo_data_tools.datacommons.graph.errors import (
     GraphNotAdvancingError,
@@ -30,7 +31,7 @@ def test_node_arcs_many_single_property_request_shape(monkeypatch) -> None:
         return {"data": {"country/KEN": {"arcs": {"typeOf": {"nodes": [{"dcid": "Country"}]}}}}}
 
     client = GraphClient(base_url="http://fake/core/api")
-    monkeypatch.setattr(GraphClient, "post", fake_post)
+    monkeypatch.setattr(GraphTransport, "post", fake_post)
     assert client.node_arcs_many(["country/KEN"], properties=("typeOf",)) == {
         "country/KEN": {"typeOf": ("Country",)}
     }
@@ -52,7 +53,7 @@ def test_node_arcs_many_multi_property_request_shape(monkeypatch) -> None:
         }
 
     client = GraphClient(base_url="http://fake/core/api")
-    monkeypatch.setattr(GraphClient, "post", fake_post)
+    monkeypatch.setattr(GraphTransport, "post", fake_post)
     assert client.node_arcs_many(["country/KEN"], properties=("typeOf", "name")) == {
         "country/KEN": {"typeOf": ("Country",), "name": ("Kenya",)}
     }
@@ -68,7 +69,7 @@ def test_node_arcs_many_single_dcid_present_but_empty_trusted_as_none(monkeypatc
         return {"data": {"does/not/exist": {}}}
 
     client = GraphClient(base_url="http://fake/core/api")
-    monkeypatch.setattr(GraphClient, "post", fake_post)
+    monkeypatch.setattr(GraphTransport, "post", fake_post)
     assert client.node_arcs_many(["does/not/exist"], properties=("typeOf",)) == {
         "does/not/exist": None
     }
@@ -92,7 +93,7 @@ def test_node_arcs_many_multi_dcid_empty_entry_retries_then_resolves(monkeypatch
         return {"data": {"country/ETH": {"arcs": {"typeOf": {"nodes": [{"dcid": "Country"}]}}}}}
 
     client = GraphClient(base_url="http://fake/core/api")
-    monkeypatch.setattr(GraphClient, "post", fake_post)
+    monkeypatch.setattr(GraphTransport, "post", fake_post)
     result = client.node_arcs_many(["country/KEN", "country/ETH"], properties=("typeOf",))
     assert result == {
         "country/KEN": {"typeOf": ("Country",)},
@@ -106,7 +107,7 @@ def test_node_arcs_many_dcid_omitted_from_its_probe_raises(monkeypatch) -> None:
         return {"data": {}}
 
     client = GraphClient(base_url="http://fake/core/api")
-    monkeypatch.setattr(GraphClient, "post", fake_post)
+    monkeypatch.setattr(GraphTransport, "post", fake_post)
     with pytest.raises(GraphReadError) as raised:
         client.node_arcs_many(["country/KEN", "country/ETH"], properties=("typeOf",))
     assert isinstance(raised.value.__cause__, GraphOmittedDcidsError)
@@ -125,7 +126,7 @@ def test_node_arcs_many_false_empty_caught_by_individual_probe(monkeypatch) -> N
         return {"data": {dcid: dict(typed) for dcid in payload["nodes"]}}
 
     client = GraphClient(base_url="http://fake/core/api")
-    monkeypatch.setattr(GraphClient, "post", fake_post)
+    monkeypatch.setattr(GraphTransport, "post", fake_post)
     result = client.node_arcs_many(
         ["country/KEN", "country/ETH", "country/NGA"], properties=("typeOf",)
     )
@@ -155,7 +156,7 @@ def test_node_arcs_many_still_empty_after_individual_probe_resolves_to_none(monk
         return {"data": {"country/ETH": {}}}
 
     client = GraphClient(base_url="http://fake/core/api")
-    monkeypatch.setattr(GraphClient, "post", fake_post)
+    monkeypatch.setattr(GraphTransport, "post", fake_post)
     result = client.node_arcs_many(["country/KEN", "country/ETH"], properties=("typeOf",))
     assert result == {
         "country/KEN": {"typeOf": ("Country",)},
@@ -181,7 +182,7 @@ def test_node_arcs_many_multi_page_response_stitched(monkeypatch) -> None:
         return {"data": {"country/KEN": {"arcs": {"typeOf": {"nodes": [{"dcid": "SecondType"}]}}}}}
 
     client = GraphClient(base_url="http://fake/core/api")
-    monkeypatch.setattr(GraphClient, "post", fake_post)
+    monkeypatch.setattr(GraphTransport, "post", fake_post)
     result = client.node_arcs_many(["country/KEN"], properties=("typeOf",))
     assert result == {"country/KEN": {"typeOf": ("Country", "SecondType")}}
     assert len(calls) == 2
@@ -212,7 +213,7 @@ def test_node_arcs_many_page_budget_exhausted_raises(monkeypatch) -> None:
         return responses[len(calls) - 1]
 
     client = GraphClient(base_url="http://fake/core/api")
-    monkeypatch.setattr(GraphClient, "post", fake_post)
+    monkeypatch.setattr(GraphTransport, "post", fake_post)
     with pytest.raises(GraphReadError) as raised:
         client.node_arcs_many(["country/KEN"], properties=("typeOf",))
     assert len(calls) == 2
@@ -225,7 +226,7 @@ def test_node_arcs_many_empty_dcids_returns_empty_dict_without_network_call(monk
         raise AssertionError("must not POST for an empty dcids list")
 
     client = GraphClient(base_url="http://fake/core/api")
-    monkeypatch.setattr(GraphClient, "post", fake_post)
+    monkeypatch.setattr(GraphTransport, "post", fake_post)
     assert client.node_arcs_many([], properties=("typeOf",)) == {}
 
 
@@ -239,7 +240,7 @@ def test_resolve_by_arc_request_shape_and_known_names(monkeypatch) -> None:
         return {"entities": [{"node": "Kenya", "candidates": [{"dcid": "country/KEN"}]}]}
 
     client = GraphClient(base_url="http://fake/core/api")
-    monkeypatch.setattr(GraphClient, "post", fake_post)
+    monkeypatch.setattr(GraphTransport, "post", fake_post)
     result = client.resolve_by_arc(["Kenya", "Atlantis"], arc="<-description{typeOf:Country}->dcid")
     assert result == {"Kenya": ["country/KEN"], "Atlantis": []}
 
@@ -256,7 +257,7 @@ def test_resolve_by_arc_multiple_candidates_preserve_mixer_order(monkeypatch) ->
         }
 
     client = GraphClient(base_url="http://fake/core/api")
-    monkeypatch.setattr(GraphClient, "post", fake_post)
+    monkeypatch.setattr(GraphTransport, "post", fake_post)
     assert client.resolve_by_arc(["Congo"], arc="<-description->dcid") == {
         "Congo": ["country/COD", "country/COG"]
     }
@@ -267,7 +268,7 @@ def test_resolve_by_arc_empty_names_returns_empty_dict_without_network_call(monk
         raise AssertionError("must not POST for an empty names list")
 
     client = GraphClient(base_url="http://fake/core/api")
-    monkeypatch.setattr(GraphClient, "post", fake_post)
+    monkeypatch.setattr(GraphTransport, "post", fake_post)
     assert client.resolve_by_arc([], arc="<-description->dcid") == {}
 
 
@@ -301,7 +302,7 @@ def test_child_places_batch_known_and_absent_parent(monkeypatch) -> None:
         return {"data": {}}
 
     client = GraphClient(base_url="http://fake/core/api")
-    monkeypatch.setattr(GraphClient, "post", fake_post)
+    monkeypatch.setattr(GraphTransport, "post", fake_post)
     result = client.child_places_batch(["africa", "absent/PLACE"], "Country")
     assert result["africa"] == ["country/KEN", "country/ETH"]
     assert result["absent/PLACE"] == []
@@ -337,7 +338,7 @@ def test_child_places_batch_multi_page_response_stitched_per_parent(monkeypatch)
         }
 
     client = GraphClient(base_url="http://fake/core/api")
-    monkeypatch.setattr(GraphClient, "post", fake_post)
+    monkeypatch.setattr(GraphTransport, "post", fake_post)
     result = client.child_places_batch(["africa", "SubSaharanAfrica"], "Country")
     assert result == {
         "africa": ["country/KEN", "country/ETH"],
@@ -360,7 +361,7 @@ def test_child_places_batch_page_budget_exhausted_raises(monkeypatch) -> None:
         return responses[len(calls) - 1]
 
     client = GraphClient(base_url="http://fake/core/api")
-    monkeypatch.setattr(GraphClient, "post", fake_post)
+    monkeypatch.setattr(GraphTransport, "post", fake_post)
     with pytest.raises(GraphReadError) as raised:
         client.child_places_batch(["africa"], "Country")
     assert len(calls) == 2
@@ -375,7 +376,7 @@ def test_child_places_batch_repeated_token_raises(monkeypatch) -> None:
         }
 
     client = GraphClient(base_url="http://fake/core/api")
-    monkeypatch.setattr(GraphClient, "post", fake_post)
+    monkeypatch.setattr(GraphTransport, "post", fake_post)
     with pytest.raises(GraphReadError):
         client.child_places_batch(["africa"], "Country")
 
@@ -404,7 +405,7 @@ def test_child_places_batch_earth_countries_cache_hit_skips_post(monkeypatch) ->
             }
         }
 
-    monkeypatch.setattr(GraphClient, "post", fake_post)
+    monkeypatch.setattr(GraphTransport, "post", fake_post)
     client = GraphClient(base_url="http://fake/core/api", single_value_cache_enabled=True)
 
     first = client.child_places_batch(["Earth"], "Country")
@@ -428,7 +429,7 @@ def test_child_places_batch_reads_again_after_an_earth_listing_that_names_no_cou
         nodes = [{"dcid": dcid} for dcid in next(answers)]
         return {"data": {"Earth": {"arcs": {"containedInPlace+": {"nodes": nodes}}}}}
 
-    monkeypatch.setattr(GraphClient, "post", fake_post)
+    monkeypatch.setattr(GraphTransport, "post", fake_post)
     client = GraphClient(base_url="http://fake/core/api", single_value_cache_enabled=True)
 
     with pytest.raises(DefaultScopeUnknownError):
@@ -451,7 +452,7 @@ def test_child_places_batch_earth_countries_cache_expires_after_generation_max_a
             "data": {"Earth": {"arcs": {"containedInPlace+": {"nodes": [{"dcid": "country/KEN"}]}}}}
         }
 
-    monkeypatch.setattr(GraphClient, "post", fake_post)
+    monkeypatch.setattr(GraphTransport, "post", fake_post)
     client = GraphClient(
         base_url="http://fake/core/api", timer=lambda: fake_now[0], single_value_cache_enabled=True
     )
@@ -475,7 +476,7 @@ def test_child_places_batch_earth_countries_cache_expires_on_generation_change(
             "data": {"Earth": {"arcs": {"containedInPlace+": {"nodes": [{"dcid": "country/KEN"}]}}}}
         }
 
-    monkeypatch.setattr(GraphClient, "post", fake_post)
+    monkeypatch.setattr(GraphTransport, "post", fake_post)
     generation = FakeGeneration(token="gen-a")
     client = GraphClient(
         base_url="http://fake/core/api", generation=generation, single_value_cache_enabled=True
@@ -499,7 +500,7 @@ def test_child_places_batch_non_earth_pair_bypasses_earth_countries_cache(monkey
             "data": {parent: {"arcs": {"containedInPlace+": {"nodes": [{"dcid": "country/KEN"}]}}}}
         }
 
-    monkeypatch.setattr(GraphClient, "post", fake_post)
+    monkeypatch.setattr(GraphTransport, "post", fake_post)
     client = GraphClient(base_url="http://fake/core/api", single_value_cache_enabled=True)
 
     client.child_places_batch(["africa"], "Country")
@@ -530,7 +531,7 @@ def test_child_places_batch_dedups_a_child_declared_by_two_provenances(monkeypat
             }
         }
 
-    monkeypatch.setattr(GraphClient, "post", fake_post)
+    monkeypatch.setattr(GraphTransport, "post", fake_post)
     client = GraphClient(base_url="http://fake/core/api")
 
     result = client.child_places_batch(["africa"], "Country")
@@ -564,7 +565,7 @@ def test_child_places_batch_dedups_a_child_repeated_across_pages(monkeypatch) ->
         calls.append(payload)
         return responses[len(calls) - 1]
 
-    monkeypatch.setattr(GraphClient, "post", fake_post)
+    monkeypatch.setattr(GraphTransport, "post", fake_post)
     client = GraphClient(base_url="http://fake/core/api")
 
     result = client.child_places_batch(["africa"], "Country")
@@ -594,7 +595,7 @@ def test_child_dcids_dedups_a_child_declared_by_two_provenances(monkeypatch) -> 
             }
         }
 
-    monkeypatch.setattr(GraphClient, "post", fake_post)
+    monkeypatch.setattr(GraphTransport, "post", fake_post)
     client = GraphClient(base_url="http://fake/core/api")
 
     result = client.child_dcids("Enum")
@@ -618,7 +619,7 @@ def test_node_names_many_requests_both_arcs_and_merges_in_order(monkeypatch) -> 
         }
 
     client = GraphClient(base_url="http://fake/core/api")
-    monkeypatch.setattr(GraphClient, "post", fake_post)
+    monkeypatch.setattr(GraphTransport, "post", fake_post)
 
     assert client.node_names_many(["country/KEN"]) == {
         "country/KEN": ("Kenya", "Republic of Kenya")
@@ -639,7 +640,7 @@ def test_node_names_many_collapses_a_name_declared_by_a_doubled_provenance(monke
         }
 
     client = GraphClient(base_url="http://fake/core/api")
-    monkeypatch.setattr(GraphClient, "post", fake_post)
+    monkeypatch.setattr(GraphTransport, "post", fake_post)
 
     assert client.node_names_many(["country/KEN"]) == {"country/KEN": ("Kenya", "Republic")}
 
@@ -649,7 +650,7 @@ def test_node_names_many_unknown_dcid_maps_to_empty_tuple(monkeypatch) -> None:
         return {"data": {"country/ZZZ": {}}}
 
     client = GraphClient(base_url="http://fake/core/api")
-    monkeypatch.setattr(GraphClient, "post", fake_post)
+    monkeypatch.setattr(GraphTransport, "post", fake_post)
 
     assert client.node_names_many(["country/ZZZ"]) == {"country/ZZZ": ()}
 
@@ -663,7 +664,7 @@ def test_node_names_many_duplicate_requested_dcids_collapse(monkeypatch) -> None
         return {"data": {"country/KEN": {"arcs": {"name": {"nodes": [{"value": "Kenya"}]}}}}}
 
     client = GraphClient(base_url="http://fake/core/api")
-    monkeypatch.setattr(GraphClient, "post", fake_post)
+    monkeypatch.setattr(GraphTransport, "post", fake_post)
 
     result = client.node_names_many(["country/KEN", "country/KEN"])
 
@@ -676,7 +677,7 @@ def test_node_names_many_empty_dcids_returns_empty_dict_without_network_call(mon
         raise AssertionError("must not POST for an empty dcids list")
 
     client = GraphClient(base_url="http://fake/core/api")
-    monkeypatch.setattr(GraphClient, "post", fake_post)
+    monkeypatch.setattr(GraphTransport, "post", fake_post)
 
     assert client.node_names_many([]) == {}
 
@@ -703,7 +704,7 @@ def test_node_names_many_drops_the_unresolved_target_marker_beside_a_real_name(m
         }
 
     client = GraphClient(base_url="http://fake/core/api")
-    monkeypatch.setattr(GraphClient, "post", fake_post)
+    monkeypatch.setattr(GraphTransport, "post", fake_post)
 
     result = client.node_names_many(["country/KEN"])
 
@@ -718,6 +719,6 @@ def test_node_names_many_maps_a_name_arc_of_only_the_unresolved_target_marker_to
         return {"data": {"country/KEN": {"arcs": {"name": {"nodes": [{"foo": "bar"}]}}}}}
 
     client = GraphClient(base_url="http://fake/core/api")
-    monkeypatch.setattr(GraphClient, "post", fake_post)
+    monkeypatch.setattr(GraphTransport, "post", fake_post)
 
     assert client.node_names_many(["country/KEN"]) == {"country/KEN": ()}

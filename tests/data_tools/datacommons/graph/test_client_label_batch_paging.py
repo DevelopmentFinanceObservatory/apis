@@ -3,7 +3,7 @@ Small chunks exercise multi-request paths without large fixtures."""
 
 import pytest
 
-from dfo_data_tools.datacommons.graph.client import GraphClient
+from dfo_data_tools.datacommons.graph.client import GraphClient, GraphTransport
 from dfo_data_tools.datacommons.graph.errors import GraphReadError
 
 
@@ -38,7 +38,7 @@ def test_node_labels_batch_miss_list_larger_than_one_chunk_issues_multiple_reque
         posted.append(chunk)
         return _name_body(chunk)
 
-    monkeypatch.setattr(GraphClient, "post", fake_post)
+    monkeypatch.setattr(GraphTransport, "post", fake_post)
     client = GraphClient(base_url="http://fake/core/api", single_arc_batch_chunk_size=2)
 
     dcids = ["a/1", "a/2", "a/3", "a/4", "a/5"]
@@ -59,7 +59,7 @@ def test_node_labels_batch_chunk_reporting_continuation_raises(monkeypatch) -> N
         body["nextToken"] = "tok1"
         return body
 
-    monkeypatch.setattr(GraphClient, "post", fake_post)
+    monkeypatch.setattr(GraphTransport, "post", fake_post)
     client = GraphClient(base_url="http://fake/core/api", single_arc_batch_chunk_size=2)
 
     with pytest.raises(GraphReadError, match="continuation"):
@@ -78,7 +78,7 @@ def test_node_labels_batch_chunk_continuation_recovers_by_halving(monkeypatch) -
             body["nextToken"] = "tok1"
         return body
 
-    monkeypatch.setattr(GraphClient, "post", fake_post)
+    monkeypatch.setattr(GraphTransport, "post", fake_post)
     client = GraphClient(base_url="http://fake/core/api", single_arc_batch_chunk_size=4)
 
     dcids = ["a/1", "a/2", "a/3", "a/4"]
@@ -97,7 +97,7 @@ def test_node_labels_batch_no_name_arc_omitted_without_error_or_retry(monkeypatc
         calls.append(list(payload["nodes"]))
         return {"data": {"a/1": {"arcs": {}}}}
 
-    monkeypatch.setattr(GraphClient, "post", fake_post)
+    monkeypatch.setattr(GraphTransport, "post", fake_post)
     client = GraphClient(base_url="http://fake/core/api", single_arc_batch_chunk_size=2)
 
     result = client.node_labels_batch(["a/1"])
@@ -113,7 +113,7 @@ def test_node_labels_batch_preserves_input_order_across_chunks_and_cache_warm_st
     def fake_post(self, path, payload, *, deadline=None):
         return _name_body(list(payload["nodes"]))
 
-    monkeypatch.setattr(GraphClient, "post", fake_post)
+    monkeypatch.setattr(GraphTransport, "post", fake_post)
     client = GraphClient(
         base_url="http://fake/core/api", single_arc_batch_chunk_size=2, label_cache_size=100
     )
@@ -133,7 +133,7 @@ def test_node_labels_batch_second_call_same_dcids_issues_no_request(monkeypatch)
         call_count[0] += 1
         return _name_body(list(payload["nodes"]))
 
-    monkeypatch.setattr(GraphClient, "post", fake_post)
+    monkeypatch.setattr(GraphTransport, "post", fake_post)
     client = GraphClient(
         base_url="http://fake/core/api", single_arc_batch_chunk_size=2, label_cache_size=100
     )
@@ -162,7 +162,7 @@ def test_node_types_batch_miss_list_larger_than_one_chunk_issues_multiple_reques
         posted.append(chunk)
         return _type_body(chunk)
 
-    monkeypatch.setattr(GraphClient, "post", fake_post)
+    monkeypatch.setattr(GraphTransport, "post", fake_post)
     client = GraphClient(base_url="http://fake/core/api", single_arc_batch_chunk_size=2)
 
     dcids = ["a/1", "a/2", "a/3", "a/4", "a/5"]
@@ -181,7 +181,7 @@ def test_node_types_batch_chunk_reporting_continuation_raises(monkeypatch) -> No
         body["nextToken"] = "tok1"
         return body
 
-    monkeypatch.setattr(GraphClient, "post", fake_post)
+    monkeypatch.setattr(GraphTransport, "post", fake_post)
     client = GraphClient(base_url="http://fake/core/api", single_arc_batch_chunk_size=2)
 
     with pytest.raises(GraphReadError, match="continuation"):
@@ -200,7 +200,7 @@ def test_node_types_batch_chunk_continuation_recovers_by_halving(monkeypatch) ->
             body["nextToken"] = "tok1"
         return body
 
-    monkeypatch.setattr(GraphClient, "post", fake_post)
+    monkeypatch.setattr(GraphTransport, "post", fake_post)
     client = GraphClient(base_url="http://fake/core/api", single_arc_batch_chunk_size=4)
 
     dcids = ["a/1", "a/2", "a/3", "a/4"]
@@ -217,7 +217,7 @@ def test_node_types_batch_no_type_of_arc_omitted_without_error_or_retry(monkeypa
         calls.append((payload["property"], list(payload["nodes"])))
         return {"data": {"a/1": {"arcs": {}}}}
 
-    monkeypatch.setattr(GraphClient, "post", fake_post)
+    monkeypatch.setattr(GraphTransport, "post", fake_post)
     client = GraphClient(base_url="http://fake/core/api", single_arc_batch_chunk_size=2)
 
     assert client.node_types_batch(["a/1"]) == {}
@@ -231,7 +231,7 @@ def test_node_types_batch_preserves_input_order_across_chunks_and_cache_warm_sta
     def fake_post(self, path, payload, *, deadline=None):
         return _type_body(list(payload["nodes"]))
 
-    monkeypatch.setattr(GraphClient, "post", fake_post)
+    monkeypatch.setattr(GraphTransport, "post", fake_post)
     client = GraphClient(
         base_url="http://fake/core/api", single_arc_batch_chunk_size=2, type_cache_size=100
     )
@@ -256,7 +256,7 @@ def test_node_types_batch_reads_every_type_and_node_type_the_first_from_its_cach
         types = [{"dcid": "Place"}, {"dcid": "Country"}, {"dcid": "Place"}]
         return {"data": {"a/1": {"arcs": {"typeOf": {"nodes": types}}}}}
 
-    monkeypatch.setattr(GraphClient, "post", fake_post)
+    monkeypatch.setattr(GraphTransport, "post", fake_post)
     client = GraphClient(base_url="http://fake/core/api", type_cache_size=100)
 
     assert client.node_types_batch(["a/1"]) == {"a/1": ("Place", "Country")}
@@ -271,7 +271,7 @@ def test_node_types_batch_second_call_same_dcids_issues_no_request(monkeypatch) 
         call_count[0] += 1
         return _type_body(list(payload["nodes"]))
 
-    monkeypatch.setattr(GraphClient, "post", fake_post)
+    monkeypatch.setattr(GraphTransport, "post", fake_post)
     client = GraphClient(
         base_url="http://fake/core/api", single_arc_batch_chunk_size=2, type_cache_size=100
     )

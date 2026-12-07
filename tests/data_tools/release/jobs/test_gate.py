@@ -20,7 +20,7 @@ import pyarrow as pa
 import pyarrow.compute as pc
 import pytest
 
-from dfo_data_tools.datacommons.graph.client import GraphClient, SubjectPage
+from dfo_data_tools.datacommons.graph.client import GraphClient, GraphTransport, SubjectPage
 from dfo_data_tools.datacommons.graph.errors import GraphReadError
 from dfo_data_tools.datacommons.graph.visible_arcs import IMPORT_ADDED_CONSTRAINT_PROPERTIES
 from dfo_data_tools.datacommons.sdmx.errors import SdmxQueryError, SdmxTransportError
@@ -295,7 +295,7 @@ def _recorded_mixer(ids: dict, monkeypatch: pytest.MonkeyPatch) -> GraphClient:
     def post(self, path, payload, *, deadline=None):
         return ids["mixer_response"]
 
-    monkeypatch.setattr(GraphClient, "post", post)
+    monkeypatch.setattr(GraphTransport, "post", post)
     return GraphClient(base_url="http://fake/core/api")
 
 

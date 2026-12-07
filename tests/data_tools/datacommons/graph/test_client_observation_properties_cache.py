@@ -4,7 +4,7 @@ one member past it evicts the earliest."""
 from __future__ import annotations
 
 import dfo_data_tools.datacommons.graph.client as graph_module
-from dfo_data_tools.datacommons.graph.client import GraphClient
+from dfo_data_tools.datacommons.graph.client import GraphClient, GraphTransport
 
 _CHUNK_SIZE = graph_module._DEFAULT_NODE_ARC_BATCH_CHUNK_SIZE
 
@@ -38,7 +38,7 @@ def test_a_refresh_at_the_cache_capacity_repeats_with_no_further_requests(monkey
         posted_chunks.append(chunk)
         return _fake_post_body(chunk)
 
-    monkeypatch.setattr(GraphClient, "post", fake_post)
+    monkeypatch.setattr(GraphTransport, "post", fake_post)
 
     first = client.node_observation_properties_batch(dcids)
     assert set(first.keys()) == set(dcids)
@@ -65,7 +65,7 @@ def test_a_refresh_one_over_the_cache_capacity_evicts_the_earliest_member(monkey
         posted_chunks.append(chunk)
         return _fake_post_body(chunk)
 
-    monkeypatch.setattr(GraphClient, "post", fake_post)
+    monkeypatch.setattr(GraphTransport, "post", fake_post)
 
     client.node_observation_properties_batch(dcids)
 

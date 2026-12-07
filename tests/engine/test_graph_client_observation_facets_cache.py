@@ -36,7 +36,7 @@ def test_observation_facets_batch_uses_cache(monkeypatch) -> None:
             "facets": {"f1": {"provenanceId": "dc/base/TestProvenance"}},
         }
 
-    monkeypatch.setattr(dfo_data_tools.datacommons.graph.client.GraphClient, "post", fake_post)
+    monkeypatch.setattr(dfo_data_tools.datacommons.graph.client.GraphTransport, "post", fake_post)
     client = LiveGraphClient(base="http://fake")
 
     r1 = client.observation_facets_batch([sv], [entity])
@@ -52,7 +52,7 @@ def test_observation_facets_cache_error_does_not_write(monkeypatch) -> None:
     def fake_post(self, path, payload, *, deadline=None):
         raise GraphInfraError("upstream down", upstream_status=503)
 
-    monkeypatch.setattr(dfo_data_tools.datacommons.graph.client.GraphClient, "post", fake_post)
+    monkeypatch.setattr(dfo_data_tools.datacommons.graph.client.GraphTransport, "post", fake_post)
     client = LiveGraphClient(base="http://fake")
 
     with pytest.raises(GraphInfraError):
@@ -89,7 +89,7 @@ def test_observation_facets_single_pair_uses_same_cache(monkeypatch) -> None:
             "facets": {"f1": {"provenanceId": "dc/base/TestProvenance"}},
         }
 
-    monkeypatch.setattr(dfo_data_tools.datacommons.graph.client.GraphClient, "post", fake_post)
+    monkeypatch.setattr(dfo_data_tools.datacommons.graph.client.GraphTransport, "post", fake_post)
     client = LiveGraphClient(base="http://fake")
 
     r_single = client.observation_facets(stat_var=sv, entity=entity)
@@ -114,7 +114,7 @@ def test_force_full_facets_upgrades_needs_dates_false_to_true(monkeypatch) -> No
         seen_bodies.append(payload)
         return {"byVariable": {}, "facets": {}}
 
-    monkeypatch.setattr(dfo_data_tools.datacommons.graph.client.GraphClient, "post", fake_post)
+    monkeypatch.setattr(dfo_data_tools.datacommons.graph.client.GraphTransport, "post", fake_post)
     client = LiveGraphClient(base="http://fake")
 
     with force_full_facets(True):
@@ -132,7 +132,7 @@ def test_force_full_facets_false_is_a_no_op(monkeypatch) -> None:
         seen_bodies.append(payload)
         return {"byVariable": {}, "facets": {}}
 
-    monkeypatch.setattr(dfo_data_tools.datacommons.graph.client.GraphClient, "post", fake_post)
+    monkeypatch.setattr(dfo_data_tools.datacommons.graph.client.GraphTransport, "post", fake_post)
     client = LiveGraphClient(base="http://fake")
 
     with force_full_facets(False):
@@ -150,7 +150,7 @@ def test_force_full_facets_nested_false_overrides_ambient_true(monkeypatch) -> N
         seen_bodies.append(payload)
         return {"byVariable": {}, "facets": {}}
 
-    monkeypatch.setattr(dfo_data_tools.datacommons.graph.client.GraphClient, "post", fake_post)
+    monkeypatch.setattr(dfo_data_tools.datacommons.graph.client.GraphTransport, "post", fake_post)
     client = LiveGraphClient(base="http://fake")
 
     with force_full_facets(True):
@@ -178,7 +178,7 @@ def test_force_full_facets_applies_to_single_pair_observation_facets(monkeypatch
         seen_bodies.append(payload)
         return {"byVariable": {}, "facets": {}}
 
-    monkeypatch.setattr(dfo_data_tools.datacommons.graph.client.GraphClient, "post", fake_post)
+    monkeypatch.setattr(dfo_data_tools.datacommons.graph.client.GraphTransport, "post", fake_post)
     client = LiveGraphClient(base="http://fake")
 
     with force_full_facets(True):
@@ -218,7 +218,7 @@ def test_force_full_facets_collapses_probe_and_observations_fetch_to_one_post(
             "facets": {"f1": {"provenanceId": "dc/base/TestProvenance"}},
         }
 
-    monkeypatch.setattr(dfo_data_tools.datacommons.graph.client.GraphClient, "post", fake_post)
+    monkeypatch.setattr(dfo_data_tools.datacommons.graph.client.GraphTransport, "post", fake_post)
     client = LiveGraphClient(base="http://fake")
 
     # The coverage probe: a dateless query would normally pass needs_dates=False.
@@ -278,7 +278,7 @@ def test_without_force_full_facets_probe_and_observations_fetch_still_double_fet
             "facets": {"f1": {"provenanceId": "dc/base/TestProvenance"}},
         }
 
-    monkeypatch.setattr(dfo_data_tools.datacommons.graph.client.GraphClient, "post", fake_post)
+    monkeypatch.setattr(dfo_data_tools.datacommons.graph.client.GraphTransport, "post", fake_post)
     client = LiveGraphClient(base="http://fake")
 
     client.observation_facets_batch([sv], [entity], needs_dates=False)

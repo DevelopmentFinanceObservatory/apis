@@ -255,7 +255,7 @@ def test_get_retries_a_5xx_like_post():
         transport=httpx.MockTransport(handler),
         observation_get_url_budget_bytes=7_800,
     )
-    client._await_retry = lambda attempt, deadline: attempt < 3  # no backoff sleep
+    client._transport._await_retry = lambda attempt, deadline: attempt < 3  # no backoff sleep
 
     assert client.entities_with_data(["sv/A"], ["country/KEN"]) == ["country/KEN"]
     assert calls == ["GET", "GET"]

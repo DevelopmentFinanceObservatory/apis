@@ -18,7 +18,7 @@ def test_obs_cache_hit_under_same_token_miss_after_advance(monkeypatch) -> None:
             "byVariable": {"sv1": {"byEntity": {"e1": {"orderedFacets": []}}}},
         }
 
-    monkeypatch.setattr(dfo_data_tools.datacommons.graph.client.GraphClient, "post", fake_post)
+    monkeypatch.setattr(dfo_data_tools.datacommons.graph.client.GraphTransport, "post", fake_post)
     generation = FakeGeneration(token="gen-a")
     client = LiveGraphClient(base="http://fake", generation=generation)
 
@@ -39,7 +39,7 @@ def test_detect_cache_hit_under_same_token_miss_after_advance(monkeypatch, bind_
         calls.append(payload)
         return {"entities": []}
 
-    monkeypatch.setattr(dfo_data_tools.datacommons.graph.client.GraphClient, "post", fake_post)
+    monkeypatch.setattr(dfo_data_tools.datacommons.graph.client.GraphTransport, "post", fake_post)
     generation = FakeGeneration(token="gen-a")
     client = LiveGraphClient(base="http://fake", generation=generation)
 

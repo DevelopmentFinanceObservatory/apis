@@ -3,7 +3,7 @@
 import httpx
 import pytest
 
-from dfo_data_tools.datacommons.graph.client import GraphClient
+from dfo_data_tools.datacommons.graph.client import GraphClient, GraphTransport
 from dfo_data_tools.datacommons.graph.errors import GraphCapExceededError, GraphReadError
 
 # ---------------------------------------------------------------------------
@@ -23,7 +23,7 @@ def test_entities_with_data_posts_presence_only_select(monkeypatch) -> None:
             },
         }
 
-    monkeypatch.setattr(GraphClient, "post", fake_post)
+    monkeypatch.setattr(GraphTransport, "post", fake_post)
     client = GraphClient(base_url="http://fake/core/api")
 
     result = client.entities_with_data(["sv/GDP"], ["country/GTM", "country/USA", "country/VAT"])
@@ -47,7 +47,7 @@ def test_entities_with_data_union_keeps_a_single_variable_member(monkeypatch) ->
             },
         }
 
-    monkeypatch.setattr(GraphClient, "post", fake_post)
+    monkeypatch.setattr(GraphTransport, "post", fake_post)
     client = GraphClient(base_url="http://fake/core/api")
 
     result = client.entities_with_data(
@@ -63,7 +63,7 @@ def test_entities_with_data_missing_variable_key_contributes_nothing(monkeypatch
     def fake_post(self, path, payload, *, deadline=None):
         return {"byVariable": {"sv/A": {"byEntity": {"country/GTM": {}}}}}  # sv/B missing
 
-    monkeypatch.setattr(GraphClient, "post", fake_post)
+    monkeypatch.setattr(GraphTransport, "post", fake_post)
     client = GraphClient(base_url="http://fake/core/api")
 
     result = client.entities_with_data(["sv/A", "sv/B"], ["country/GTM"])
@@ -77,7 +77,7 @@ def test_entities_with_data_empty_inputs_no_post(monkeypatch) -> None:
         post_called.append(payload)
         return {}
 
-    monkeypatch.setattr(GraphClient, "post", fake_post)
+    monkeypatch.setattr(GraphTransport, "post", fake_post)
     client = GraphClient(base_url="http://fake/core/api")
 
     assert client.entities_with_data([], ["country/GTM"]) == []
@@ -121,7 +121,7 @@ def test_entities_with_data_chunks_variable_dcids(monkeypatch) -> None:
                 by_variable[var] = {"byEntity": {entity: {}}}
         return {"byVariable": by_variable}
 
-    monkeypatch.setattr(GraphClient, "post", fake_post)
+    monkeypatch.setattr(GraphTransport, "post", fake_post)
     client = GraphClient(base_url="http://fake/core/api", entities_with_data_variable_chunk_size=2)
 
     result = client.entities_with_data(["sv/0", "sv/1", "sv/2"], ["e0", "e1", "e2", "e3"])
@@ -145,7 +145,7 @@ def test_entities_with_data_stops_early_once_every_entity_is_present(monkeypatch
         # The very first chunk (sv/0) already covers both candidates.
         return {"byVariable": {"sv/0": {"byEntity": {"e0": {}, "e1": {}}}}}
 
-    monkeypatch.setattr(GraphClient, "post", fake_post)
+    monkeypatch.setattr(GraphTransport, "post", fake_post)
     client = GraphClient(base_url="http://fake/core/api", entities_with_data_variable_chunk_size=1)
 
     result = client.entities_with_data(["sv/0", "sv/1", "sv/2"], ["e0", "e1"])
@@ -169,7 +169,7 @@ def test_entities_with_data_max_bytes_bounds_each_chunk(monkeypatch) -> None:
             )
         return {"byVariable": {var: {"byEntity": {}}}}
 
-    monkeypatch.setattr(GraphClient, "post_capped_bytes", fake_post_capped_bytes)
+    monkeypatch.setattr(GraphTransport, "post_capped_bytes", fake_post_capped_bytes)
     client = GraphClient(base_url="http://fake/core/api", entities_with_data_variable_chunk_size=1)
 
     with pytest.raises(GraphCapExceededError):
@@ -195,7 +195,7 @@ def test_entities_with_data_by_variable_posts_presence_only_select(monkeypatch) 
             },
         }
 
-    monkeypatch.setattr(GraphClient, "post", fake_post)
+    monkeypatch.setattr(GraphTransport, "post", fake_post)
     client = GraphClient(base_url="http://fake/core/api")
 
     result = client.entities_with_data_by_variable(
@@ -220,7 +220,7 @@ def test_entities_with_data_by_variable_keeps_variables_apart(monkeypatch) -> No
             },
         }
 
-    monkeypatch.setattr(GraphClient, "post", fake_post)
+    monkeypatch.setattr(GraphTransport, "post", fake_post)
     client = GraphClient(base_url="http://fake/core/api")
 
     result = client.entities_with_data_by_variable(["sv/A", "sv/B"], ["country/GTM", "country/USA"])
@@ -234,7 +234,7 @@ def test_entities_with_data_by_variable_missing_variable_key_is_empty(monkeypatc
     def fake_post(self, path, payload, *, deadline=None):
         return {"byVariable": {"sv/A": {"byEntity": {"country/GTM": {}}}}}  # sv/B missing
 
-    monkeypatch.setattr(GraphClient, "post", fake_post)
+    monkeypatch.setattr(GraphTransport, "post", fake_post)
     client = GraphClient(base_url="http://fake/core/api")
 
     result = client.entities_with_data_by_variable(["sv/A", "sv/B"], ["country/GTM"])
@@ -248,7 +248,7 @@ def test_entities_with_data_by_variable_empty_inputs_no_post(monkeypatch) -> Non
         post_called.append(payload)
         return {}
 
-    monkeypatch.setattr(GraphClient, "post", fake_post)
+    monkeypatch.setattr(GraphTransport, "post", fake_post)
     client = GraphClient(base_url="http://fake/core/api")
 
     assert client.entities_with_data_by_variable([], ["country/GTM"]) == {}
@@ -273,7 +273,7 @@ def test_entities_with_data_by_variable_passes_its_deadline_to_the_post(monkeypa
         seen_deadlines.append(deadline)
         return {"byVariable": {}}
 
-    monkeypatch.setattr(GraphClient, "post", fake_post)
+    monkeypatch.setattr(GraphTransport, "post", fake_post)
     client = GraphClient(base_url="http://fake/core/api")
 
     client.entities_with_data_by_variable(["sv/GDP"], ["country/GTM"], deadline=12.5)

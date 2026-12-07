@@ -9,7 +9,7 @@ write the exact same cache. Offline only -- the transport is monkeypatched.
 
 import pytest
 
-from dfo_data_tools.datacommons.graph.client import GraphClient
+from dfo_data_tools.datacommons.graph.client import GraphClient, GraphTransport
 from dfo_data_tools.datacommons.graph.errors import GraphOmittedDcidsError, GraphReadError
 from dfo_data_tools.platform.generation.stamp import UNKNOWN_KEY
 
@@ -26,7 +26,7 @@ def test_node_arcs_batch_partial_hit_posts_only_misses(monkeypatch) -> None:
             }
         }
 
-    monkeypatch.setattr(GraphClient, "post", fake_post)
+    monkeypatch.setattr(GraphTransport, "post", fake_post)
     client = GraphClient(
         base_url="http://fake/core/api", arcs_cache_size=10000, obs_properties_cache_size=10000
     )
@@ -52,7 +52,7 @@ def test_node_arcs_batch_confirmed_empty_dcid_trusted_and_cached(monkeypatch) ->
         # an omission -- but its arcs are empty.
         return {"data": {"empty/NODE": {"arcs": {}}}}
 
-    monkeypatch.setattr(GraphClient, "post", fake_post)
+    monkeypatch.setattr(GraphTransport, "post", fake_post)
     client = GraphClient(
         base_url="http://fake/core/api", arcs_cache_size=10000, obs_properties_cache_size=10000
     )
@@ -87,7 +87,7 @@ def test_node_arcs_batch_confirmed_empty_dcid_in_multi_batch_retries_then_caches
         assert nodes == ["empty/NODE"]
         return {"data": {"empty/NODE": {"arcs": {}}}}
 
-    monkeypatch.setattr(GraphClient, "post", fake_post)
+    monkeypatch.setattr(GraphTransport, "post", fake_post)
     client = GraphClient(
         base_url="http://fake/core/api", arcs_cache_size=10000, obs_properties_cache_size=10000
     )
@@ -115,7 +115,7 @@ def test_node_arcs_batch_group_retry_empty_is_returned_but_not_cached(monkeypatc
         calls.append(nodes)
         return {"data": {dcid: {"arcs": {}} for dcid in nodes}}
 
-    monkeypatch.setattr(GraphClient, "post", fake_post)
+    monkeypatch.setattr(GraphTransport, "post", fake_post)
     client = GraphClient(
         base_url="http://fake/core/api", arcs_cache_size=10000, obs_properties_cache_size=10000
     )
@@ -143,7 +143,7 @@ def test_node_arcs_batch_omission_recovered_by_retry(monkeypatch) -> None:
         assert nodes == ["europe"]
         return {"data": {"europe": {"arcs": {"name": {"nodes": [{"value": "Europe"}]}}}}}
 
-    monkeypatch.setattr(GraphClient, "post", fake_post)
+    monkeypatch.setattr(GraphTransport, "post", fake_post)
     client = GraphClient(
         base_url="http://fake/core/api", arcs_cache_size=10000, obs_properties_cache_size=10000
     )
@@ -173,7 +173,7 @@ def test_node_arcs_batch_empty_arcs_entry_recovered_by_retry(monkeypatch) -> Non
         assert nodes == ["europe"]
         return {"data": {"europe": {"arcs": {"name": {"nodes": [{"value": "Europe"}]}}}}}
 
-    monkeypatch.setattr(GraphClient, "post", fake_post)
+    monkeypatch.setattr(GraphTransport, "post", fake_post)
     client = GraphClient(
         base_url="http://fake/core/api", arcs_cache_size=10000, obs_properties_cache_size=10000
     )
@@ -195,7 +195,7 @@ def test_node_arcs_batch_single_dcid_empty_response_trusted_without_retry(monkey
         calls.append(list(payload["nodes"]))
         return {"data": {"europe": {"arcs": {}}}}
 
-    monkeypatch.setattr(GraphClient, "post", fake_post)
+    monkeypatch.setattr(GraphTransport, "post", fake_post)
     client = GraphClient(
         base_url="http://fake/core/api", arcs_cache_size=10000, obs_properties_cache_size=10000
     )
@@ -214,7 +214,7 @@ def test_node_arcs_batch_omission_persists_raises(monkeypatch) -> None:
     def fake_post(self, path, payload, *, deadline=None):
         return {"data": {}}  # never answers, initial or retry
 
-    monkeypatch.setattr(GraphClient, "post", fake_post)
+    monkeypatch.setattr(GraphTransport, "post", fake_post)
     client = GraphClient(
         base_url="http://fake/core/api", arcs_cache_size=10000, obs_properties_cache_size=10000
     )
@@ -237,7 +237,7 @@ def test_node_arcs_batch_omitted_dcid_is_re_read_not_cached(monkeypatch) -> None
             return {"data": {}}
         return {"data": {"late/NODE": {"arcs": {"name": {"nodes": [{"value": "Late"}]}}}}}
 
-    monkeypatch.setattr(GraphClient, "post", fake_post)
+    monkeypatch.setattr(GraphTransport, "post", fake_post)
     client = GraphClient(
         base_url="http://fake/core/api", arcs_cache_size=10000, obs_properties_cache_size=10000
     )
@@ -269,7 +269,7 @@ def test_node_arcs_batch_omission_never_cached_even_alongside_a_good_dcid(monkey
             }
         }
 
-    monkeypatch.setattr(GraphClient, "post", fake_post)
+    monkeypatch.setattr(GraphTransport, "post", fake_post)
     client = GraphClient(
         base_url="http://fake/core/api", arcs_cache_size=10000, obs_properties_cache_size=10000
     )
@@ -289,7 +289,7 @@ def test_node_arcs_batch_error_before_cache_write(monkeypatch) -> None:
     def fake_post(self, path, payload, *, deadline=None):
         raise GraphReadError("simulated 503", upstream_status=503)
 
-    monkeypatch.setattr(GraphClient, "post", fake_post)
+    monkeypatch.setattr(GraphTransport, "post", fake_post)
     client = GraphClient(
         base_url="http://fake/core/api", arcs_cache_size=10000, obs_properties_cache_size=10000
     )
@@ -311,7 +311,7 @@ def test_node_arcs_batch_lru_eviction_at_maxsize(monkeypatch) -> None:
             }
         }
 
-    monkeypatch.setattr(GraphClient, "post", fake_post)
+    monkeypatch.setattr(GraphTransport, "post", fake_post)
     # Pin the arcs cache's own maxsize below its default at construction.
     # cachetools.TLRUCache's constructor-time maxsize is the only bound the
     # cache enforces (see dc_graph.GraphClient's own comment beside _arcs_cache),
@@ -339,7 +339,7 @@ def test_node_arcs_single_call_none_on_confirmed_empty(monkeypatch) -> None:
         call_count[0] += 1
         return {"data": {"empty/NODE": {"arcs": {}}}}
 
-    monkeypatch.setattr(GraphClient, "post", fake_post)
+    monkeypatch.setattr(GraphTransport, "post", fake_post)
     client = GraphClient(
         base_url="http://fake/core/api", arcs_cache_size=10000, obs_properties_cache_size=10000
     )
@@ -356,7 +356,7 @@ def test_node_arcs_single_call_raises_on_persistent_omission(monkeypatch) -> Non
     def fake_post(self, path, payload, *, deadline=None):
         return {"data": {}}
 
-    monkeypatch.setattr(GraphClient, "post", fake_post)
+    monkeypatch.setattr(GraphTransport, "post", fake_post)
     client = GraphClient(
         base_url="http://fake/core/api", arcs_cache_size=10000, obs_properties_cache_size=10000
     )
@@ -375,7 +375,7 @@ def test_node_arcs_and_node_arcs_batch_share_one_cache(monkeypatch) -> None:
         call_count[0] += 1
         return {"data": {"country/KEN": {"arcs": {"typeOf": {"nodes": [{"dcid": "Country"}]}}}}}
 
-    monkeypatch.setattr(GraphClient, "post", fake_post)
+    monkeypatch.setattr(GraphTransport, "post", fake_post)
     client = GraphClient(
         base_url="http://fake/core/api", arcs_cache_size=10000, obs_properties_cache_size=10000
     )
@@ -437,7 +437,7 @@ def test_exists_batch_recovers_grouped_false_empties_with_singleton_evidence(mon
             }
         }
 
-    monkeypatch.setattr(GraphClient, "post", fake_post)
+    monkeypatch.setattr(GraphTransport, "post", fake_post)
     client = GraphClient(
         base_url="http://fake/core/api", arcs_cache_size=10000, obs_properties_cache_size=10000
     )
@@ -459,7 +459,7 @@ def test_exists_batch_does_not_probe_singletons_for_batch_positives(monkeypatch)
         calls.append(nodes)
         return {"data": {dcid: {"arcs": {"name": {"nodes": [{"value": dcid}]}}} for dcid in nodes}}
 
-    monkeypatch.setattr(GraphClient, "post", fake_post)
+    monkeypatch.setattr(GraphTransport, "post", fake_post)
     client = GraphClient(
         base_url="http://fake/core/api", arcs_cache_size=10000, obs_properties_cache_size=10000
     )
@@ -482,7 +482,7 @@ def test_exists_batch_propagates_singleton_confirmation_errors(monkeypatch) -> N
             raise GraphReadError("singleton probe failed", upstream_status=503)
         return {"data": {dcid: {"arcs": {}} for dcid in nodes}}
 
-    monkeypatch.setattr(GraphClient, "post", fake_post)
+    monkeypatch.setattr(GraphTransport, "post", fake_post)
     client = GraphClient(
         base_url="http://fake/core/api", arcs_cache_size=10000, obs_properties_cache_size=10000
     )
@@ -537,7 +537,7 @@ def test_exists_batch_rejects_malformed_singleton_arc_evidence(
         assert nodes == ["country/ARE"]
         return {"data": {"country/ARE": malformed_node_data}}
 
-    monkeypatch.setattr(GraphClient, "post", fake_post)
+    monkeypatch.setattr(GraphTransport, "post", fake_post)
     client = GraphClient(
         base_url="http://fake/core/api", arcs_cache_size=10000, obs_properties_cache_size=10000
     )
@@ -573,7 +573,7 @@ def test_node_arcs_batch_dedups_a_value_declared_by_two_provenances(monkeypatch)
             }
         }
 
-    monkeypatch.setattr(GraphClient, "post", fake_post)
+    monkeypatch.setattr(GraphTransport, "post", fake_post)
     client = GraphClient(
         base_url="http://fake/core/api", arcs_cache_size=10000, obs_properties_cache_size=10000
     )
@@ -604,7 +604,7 @@ def test_node_arcs_batch_dedup_lands_in_the_cache(monkeypatch) -> None:
             }
         }
 
-    monkeypatch.setattr(GraphClient, "post", fake_post)
+    monkeypatch.setattr(GraphTransport, "post", fake_post)
     client = GraphClient(
         base_url="http://fake/core/api", arcs_cache_size=10000, obs_properties_cache_size=10000
     )
@@ -640,7 +640,7 @@ def test_node_arcs_batch_preserves_one_entry_carrying_neither_dcid_nor_value(
             }
         }
 
-    monkeypatch.setattr(GraphClient, "post", fake_post)
+    monkeypatch.setattr(GraphTransport, "post", fake_post)
     client = GraphClient(
         base_url="http://fake/core/api", arcs_cache_size=10000, obs_properties_cache_size=10000
     )
@@ -678,7 +678,7 @@ def test_node_arcs_batch_dedups_multiple_entries_carrying_neither_field_to_one(
             }
         }
 
-    monkeypatch.setattr(GraphClient, "post", fake_post)
+    monkeypatch.setattr(GraphTransport, "post", fake_post)
     client = GraphClient(
         base_url="http://fake/core/api", arcs_cache_size=10000, obs_properties_cache_size=10000
     )
@@ -707,7 +707,7 @@ def test_node_arcs_dedups_via_the_shared_batch_path(monkeypatch) -> None:
             }
         }
 
-    monkeypatch.setattr(GraphClient, "post", fake_post)
+    monkeypatch.setattr(GraphTransport, "post", fake_post)
     client = GraphClient(
         base_url="http://fake/core/api", arcs_cache_size=10000, obs_properties_cache_size=10000
     )
@@ -740,7 +740,7 @@ def test_node_arcs_many_dedups_a_value_declared_by_two_provenances(monkeypatch) 
             }
         }
 
-    monkeypatch.setattr(GraphClient, "post", fake_post)
+    monkeypatch.setattr(GraphTransport, "post", fake_post)
     client = GraphClient(
         base_url="http://fake/core/api", arcs_cache_size=10000, obs_properties_cache_size=10000
     )
@@ -756,7 +756,7 @@ def test_node_arcs_many_rejects_unsafe_property_without_a_network_call(monkeypat
     def fake_post(self, path, payload, *, deadline=None):
         raise AssertionError("must not POST for an unsafe property")
 
-    monkeypatch.setattr(GraphClient, "post", fake_post)
+    monkeypatch.setattr(GraphTransport, "post", fake_post)
     client = GraphClient(
         base_url="http://fake/core/api", arcs_cache_size=10000, obs_properties_cache_size=10000
     )
@@ -790,7 +790,7 @@ def test_node_observation_properties_batch_present_arc_returns_tuple_in_api_orde
             }
         }
 
-    monkeypatch.setattr(GraphClient, "post", fake_post)
+    monkeypatch.setattr(GraphTransport, "post", fake_post)
     client = GraphClient(
         base_url="http://fake/core/api", arcs_cache_size=10000, obs_properties_cache_size=10000
     )
@@ -815,7 +815,7 @@ def test_node_observation_properties_batch_absent_arc_and_nonexistent_node_retur
             }
         }
 
-    monkeypatch.setattr(GraphClient, "post", fake_post)
+    monkeypatch.setattr(GraphTransport, "post", fake_post)
     client = GraphClient(
         base_url="http://fake/core/api", arcs_cache_size=10000, obs_properties_cache_size=10000
     )
@@ -844,7 +844,7 @@ def test_node_observation_properties_batch_dedup_and_completeness(monkeypatch) -
             }
         }
 
-    monkeypatch.setattr(GraphClient, "post", fake_post)
+    monkeypatch.setattr(GraphTransport, "post", fake_post)
     client = GraphClient(
         base_url="http://fake/core/api", arcs_cache_size=10000, obs_properties_cache_size=10000
     )
@@ -875,7 +875,7 @@ def test_node_observation_properties_batch_dedups_a_target_declared_by_two_prove
             }
         }
 
-    monkeypatch.setattr(GraphClient, "post", fake_post)
+    monkeypatch.setattr(GraphTransport, "post", fake_post)
     client = GraphClient(
         base_url="http://fake/core/api", arcs_cache_size=10000, obs_properties_cache_size=10000
     )
@@ -901,7 +901,7 @@ def test_node_observation_properties_batch_omission_recovered_by_retry(monkeypat
             }
         }
 
-    monkeypatch.setattr(GraphClient, "post", fake_post)
+    monkeypatch.setattr(GraphTransport, "post", fake_post)
     client = GraphClient(
         base_url="http://fake/core/api", arcs_cache_size=10000, obs_properties_cache_size=10000
     )
@@ -916,7 +916,7 @@ def test_node_observation_properties_batch_omission_persists_raises(monkeypatch)
     def fake_post(self, path, payload, *, deadline=None):
         return {"data": {}}  # never answers, initial or retry
 
-    monkeypatch.setattr(GraphClient, "post", fake_post)
+    monkeypatch.setattr(GraphTransport, "post", fake_post)
     client = GraphClient(
         base_url="http://fake/core/api", arcs_cache_size=10000, obs_properties_cache_size=10000
     )
@@ -936,7 +936,7 @@ def test_node_observation_properties_batch_cache_hit_skips_post(monkeypatch) -> 
             "data": {"sv/B": {"arcs": {"observationProperties": {"nodes": [{"dcid": "role/Z"}]}}}}
         }
 
-    monkeypatch.setattr(GraphClient, "post", fake_post)
+    monkeypatch.setattr(GraphTransport, "post", fake_post)
     client = GraphClient(
         base_url="http://fake/core/api", arcs_cache_size=10000, obs_properties_cache_size=10000
     )
@@ -967,7 +967,7 @@ def test_node_observation_properties_batch_malformed_body_raises(
     def fake_post(self, path, payload, *, deadline=None):
         return malformed_body
 
-    monkeypatch.setattr(GraphClient, "post", fake_post)
+    monkeypatch.setattr(GraphTransport, "post", fake_post)
     client = GraphClient(
         base_url="http://fake/core/api", arcs_cache_size=10000, obs_properties_cache_size=10000
     )
@@ -990,7 +990,7 @@ def test_resolve_by_arc_maps_every_name_preserves_order_empty_list_for_no_candid
             ]
         }
 
-    monkeypatch.setattr(GraphClient, "post", fake_post)
+    monkeypatch.setattr(GraphTransport, "post", fake_post)
     client = GraphClient(
         base_url="http://fake/core/api", arcs_cache_size=10000, obs_properties_cache_size=10000
     )
@@ -1011,7 +1011,7 @@ def test_resolve_by_arc_omitted_name_maps_to_empty_list_unrequested_node_ignored
             ]
         }
 
-    monkeypatch.setattr(GraphClient, "post", fake_post)
+    monkeypatch.setattr(GraphTransport, "post", fake_post)
     client = GraphClient(
         base_url="http://fake/core/api", arcs_cache_size=10000, obs_properties_cache_size=10000
     )
@@ -1032,7 +1032,7 @@ def test_resolve_by_arc_candidate_without_dcid_is_skipped(monkeypatch) -> None:
             ]
         }
 
-    monkeypatch.setattr(GraphClient, "post", fake_post)
+    monkeypatch.setattr(GraphTransport, "post", fake_post)
     client = GraphClient(
         base_url="http://fake/core/api", arcs_cache_size=10000, obs_properties_cache_size=10000
     )
@@ -1055,7 +1055,7 @@ def test_resolve_by_arc_dedups_a_candidate_declared_by_two_provenances(monkeypat
             ]
         }
 
-    monkeypatch.setattr(GraphClient, "post", fake_post)
+    monkeypatch.setattr(GraphTransport, "post", fake_post)
     client = GraphClient(
         base_url="http://fake/core/api", arcs_cache_size=10000, obs_properties_cache_size=10000
     )
@@ -1076,7 +1076,7 @@ def test_resolve_by_arc_keeps_genuinely_distinct_candidates(monkeypatch) -> None
             ]
         }
 
-    monkeypatch.setattr(GraphClient, "post", fake_post)
+    monkeypatch.setattr(GraphTransport, "post", fake_post)
     client = GraphClient(
         base_url="http://fake/core/api", arcs_cache_size=10000, obs_properties_cache_size=10000
     )
@@ -1093,7 +1093,7 @@ def test_resolve_by_arc_empty_names_returns_empty_dict_no_request(monkeypatch) -
         calls.append(list(payload.get("nodes", [])))
         return {"entities": []}
 
-    monkeypatch.setattr(GraphClient, "post", fake_post)
+    monkeypatch.setattr(GraphTransport, "post", fake_post)
     client = GraphClient(
         base_url="http://fake/core/api", arcs_cache_size=10000, obs_properties_cache_size=10000
     )
@@ -1109,7 +1109,7 @@ def test_resolve_by_arc_request_shape_single_post(monkeypatch) -> None:
         posted.append((path, payload))
         return {"entities": []}
 
-    monkeypatch.setattr(GraphClient, "post", fake_post)
+    monkeypatch.setattr(GraphTransport, "post", fake_post)
     client = GraphClient(
         base_url="http://fake/core/api", arcs_cache_size=10000, obs_properties_cache_size=10000
     )
@@ -1179,7 +1179,7 @@ def _weo_gdp_post(self, path, payload, *, deadline=None):
 def test_forward_arc_reads_drop_the_import_added_source_indicator_code(monkeypatch, read) -> None:
     """Every forward-arc read serves the declared constraint list and keeps the code's own
     multi-valued arc."""
-    monkeypatch.setattr(GraphClient, "post", _weo_gdp_post)
+    monkeypatch.setattr(GraphTransport, "post", _weo_gdp_post)
     client = GraphClient(base_url="http://fake/core/api")
 
     assert read(client) == {

@@ -32,7 +32,7 @@ class TestLiveGraphClientFromSearchSettings:
 
         client = LiveGraphClient.from_search_settings()
         try:
-            wire_client = client._client._ours._client
+            wire_client = client._client._ours._transport._client
             assert str(wire_client.base_url).rstrip("/") == "https://cfg.example.org/core/api"
             assert wire_client.headers["x-graph-token"] == "cfg-token"
             assert wire_client.timeout.read == 12.5
@@ -44,7 +44,7 @@ class TestLiveGraphClientFromSearchSettings:
 
         client = LiveGraphClient.from_search_settings()
         try:
-            assert "x-graph-token" not in client._client._ours._client.headers
+            assert "x-graph-token" not in client._client._ours._transport._client.headers
         finally:
             client.close()
 
@@ -57,7 +57,7 @@ class TestLiveGraphClientFromSearchSettings:
 
         client = LiveGraphClient.from_search_settings(explicit)
         try:
-            wire_client = client._client._ours._client
+            wire_client = client._client._ours._transport._client
             assert str(wire_client.base_url).rstrip("/") == "https://override.example.org/core/api"
             assert wire_client.timeout.read == 5.0
         finally:
@@ -69,7 +69,7 @@ class TestLiveGraphClientFromSearchSettings:
 
         client = LiveGraphClient.from_search_settings()
         try:
-            assert client._client._ours._max_attempts == 1
+            assert client._client._ours._transport._max_attempts == 1
         finally:
             client.close()
 

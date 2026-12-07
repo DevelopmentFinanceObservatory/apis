@@ -11,7 +11,7 @@ import logging
 import pytest
 
 from dfo_data_tools.datacommons.graph import client as client_module
-from dfo_data_tools.datacommons.graph.client import FacetDefaultPolicy, GraphClient
+from dfo_data_tools.datacommons.graph.client import FacetDefaultPolicy, GraphClient, GraphTransport
 from dfo_data_tools.platform.runtime.lru_memo import LruMemo
 
 _STAT_VAR = "Amount_FinancialObligation_Commitment_ClimateChange_Nominal"
@@ -26,7 +26,7 @@ def _client(monkeypatch: pytest.MonkeyPatch, arcs: dict | None, posted: list[dic
         posted.append(payload)
         return {"data": {_STAT_VAR: {} if arcs is None else {"arcs": arcs}}}
 
-    monkeypatch.setattr(GraphClient, "post", fake_post)
+    monkeypatch.setattr(GraphTransport, "post", fake_post)
     return GraphClient(base_url="http://fake/core/api", arcs_cache_size=100)
 
 
