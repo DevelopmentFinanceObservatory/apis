@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import pytest
 
-from dfo_data_tools.indexes.code_index.views.labels import PricesKind
+from dfo_data_tools.indexes.unit_words.price_basis import PricesKind
 from search.models import (
     METHOD_REF,
     UNIT_REF,

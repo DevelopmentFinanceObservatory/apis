@@ -20,8 +20,8 @@ from typing import TYPE_CHECKING, NamedTuple
 
 from dfo_data_tools.indexes.code_index.model.composites import binds_composite
 from dfo_data_tools.indexes.code_index.model.shared import get_index
-from dfo_data_tools.indexes.code_index.views.labels import PricesKind
 from dfo_data_tools.indexes.statvar_members.digest import MemberFamily
+from dfo_data_tools.indexes.unit_words.price_basis import PricesKind
 from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline, request_deadline
 from search.engine.config import settings
 from search.engine.degraded_reads import recording_degraded_reads

@@ -21,8 +21,9 @@ from typing import Final, Literal, NamedTuple
 from dfo_spec_kit.units import Money, UnpricedMoney, parse_unit
 
 import dfo_data_tools.datacommons.graph.errors
-from dfo_data_tools.indexes.code_index.views.labels import PRICES_BY_QUALIFIER, PricesKind
+from dfo_data_tools.indexes.code_index.views.labels import PRICES_BY_QUALIFIER
 from dfo_data_tools.indexes.unit_words.currency_codes import ISO_4217_CODES
+from dfo_data_tools.indexes.unit_words.price_basis import PricesKind
 from dfo_data_tools.indexes.unit_words.unit_class import is_known_non_currency, is_purchasing_power
 from search.engine.clients.graph import EngineGraphClient
 from search.engine.degraded_reads import note_degraded_read
