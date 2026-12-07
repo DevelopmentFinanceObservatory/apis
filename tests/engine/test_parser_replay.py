@@ -22,8 +22,8 @@ from fastapi import Request
 from pydantic import SecretStr
 
 import search.engine.app as app_module
-from dfo_platform.caller import UNRESOLVED_IDENTITY
-from dfo_platform.cloud_logging import ReplayLogFilter
+from dfo_data_tools.platform.telemetry.cloud_logging import ReplayLogFilter
+from dfo_data_tools.platform.wire.caller import UNRESOLVED_IDENTITY
 from search.engine import config
 from search.engine.app import _event_source, _served_code, resolve
 from search.engine.binders import Fallbacks

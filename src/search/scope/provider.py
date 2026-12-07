@@ -82,7 +82,7 @@ from code_index.scope_conventions import (
     PublishedProviderScope,
     destination_side,
 )
-from dfo_platform.roles import RoleAxis, role_key_axis
+from dfo_data_tools.platform.vocabulary.roles import RoleAxis, role_key_axis
 from materialise.composite import spans
 from origin_catalogue import pinned_reads
 from search.catalogue.counts import COUNTRY_PREFIX

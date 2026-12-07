@@ -11,8 +11,9 @@ from pydantic import TypeAdapter
 
 from code_index.shared import get_index
 from dfo_apis.app import all_surfaces
-from dfo_platform.app import create_app
-from dfo_platform.build import build_commit
+from dfo_data_tools.platform.generation import FakeGeneration
+from dfo_data_tools.platform.runtime.build import build_commit
+from dfo_data_tools.platform.web.app import create_app
 from entity_resolution.membership import MembershipPolicy
 from graph_api import app as app_module
 from graph_api.app import graph_surface
@@ -22,7 +23,6 @@ from graph_api.kinds import KINDS
 from graph_api.node_models import NodeResponse
 from graph_api.resolve_models import ResolveResponse
 from graph_api.version import GRAPH_CAPABILITY_VERSION
-from graph_generation import FakeGeneration
 from origin_catalogue.service import get_catalogue_service
 from series_coverage.shared import get_coverage_service
 

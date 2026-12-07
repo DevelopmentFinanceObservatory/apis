@@ -32,11 +32,11 @@ from code_index.query import CodeIndex
 from code_index.shared import get_index
 from code_index.types import CompositeDeclaration
 from description.blocks import documentation_link
+from dfo_data_tools.platform.vocabulary.declared_roles import axis_for_role
 from materialise.bundle_sources import composite_bundle_label
 from materialise.enrichment import read_party_kinds
 from materialise.member_folds import dataset_origin
 from materialise.provenance_doc import ProvenanceNameReader, provenance_names
-from materialise.roles import axis_for_role
 from materialise.series_conversion import SeriesConversion, SeriesKey
 from origin_catalogue import ProvenanceRow, current_catalogue
 from search.models import (

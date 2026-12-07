@@ -13,7 +13,7 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, field_validator
 
-from dfo_platform import ProblemDetails
+from dfo_data_tools.platform import ProblemDetails
 from search.engine.extract import ExtractedDate
 from search.engine.frame import Frame
 from search.models import (

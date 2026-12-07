@@ -19,7 +19,7 @@ clock, so machine load cannot change the result. `install` puts three pieces in 
   pools that settle a StatVar's default place scope and check its places
   (`materialise.place_scope`), so its availability and node reads run on the clock, beside
   the request that waits for them.
-- `dfo_platform.executor.map_in_threads` as `statvar_members.enumerate` calls it: each item
+- `dfo_data_tools.platform.runtime.executor.map_in_threads` as `statvar_members.enumerate` calls it: each item
   runs on the calling thread, on one of `max_workers` slots from the tick that slot's last
   item ended, so up to `max_workers` items overlap, and the call returns at the tick the last
   of them ends. `install` always replaces it.
@@ -228,7 +228,7 @@ class VirtualRequests:
     def _map_in_threads[T, R](
         self, fn: Callable[[T], R], items: Sequence[T], *, max_workers: int, **_options: Any
     ) -> list[R]:
-        """`dfo_platform.executor.map_in_threads` on the clock. Each of `max_workers` slots
+        """`dfo_data_tools.platform.runtime.executor.map_in_threads` on the clock. Each of `max_workers` slots
         takes the next item once its last one ends, every item runs under a copy of the
         caller's context, and the clock ends at the latest end. Once an item fails, no item
         starts at or after the tick it failed at, and the earliest failed item's error

@@ -15,7 +15,7 @@ from typing import Any
 import pytest
 
 import graph_release.service as release_service
-from artifact_publication.jobs import LEASE_FILE, Lease, acquire_lease, new_build_id
+from dfo_data_tools.platform.publication.jobs import LEASE_FILE, Lease, acquire_lease, new_build_id
 from graph_release.context import ReleaseNotBound, current_release
 from graph_release.views import ViewRefused
 from search.catalogue import job

@@ -16,10 +16,10 @@ from collections.abc import Mapping
 
 from assembler.catalogue import CatalogueRelease
 from assembler.ports import FRAME_UNAVAILABLE_OUTCOME, FrameOutcome, FrameUnavailableReason
-from dfo_platform import Alternative, Cause, CodeCatalogue, Envelope, ProblemIssue
-from dfo_platform.codes import RetryMode, endpoint_statuses
-from dfo_platform.doors import RouteKey
-from dfo_platform.trace import set_trace_id
+from dfo_data_tools.platform import Alternative, Cause, CodeCatalogue, Envelope, ProblemIssue
+from dfo_data_tools.platform.telemetry.trace import set_trace_id
+from dfo_data_tools.platform.web.doors import RouteKey
+from dfo_data_tools.platform.wire.codes import RetryMode, endpoint_statuses
 from presentation_api.codes import (
     CODE_RETRY_MODE,
     PRESENTATION_CODE_CATALOGUE,

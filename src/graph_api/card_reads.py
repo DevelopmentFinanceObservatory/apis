@@ -55,8 +55,9 @@ from typing import TYPE_CHECKING
 
 from code_index.query import CodeIndex
 from dc_graph import display_name
-from dfo_platform.executor import submit_with_context
-from dfo_platform.single_flight_cache import SingleFlightCache
+from dfo_data_tools.platform.generation import GenerationProvider
+from dfo_data_tools.platform.runtime.executor import submit_with_context
+from dfo_data_tools.platform.single_flight_cache import SingleFlightCache
 from entity_resolution.membership import MembershipPolicy
 from graph_api.availability import (
     COUNTRIES_ONLY_GAP,
@@ -73,7 +74,6 @@ from graph_api.availability import (
 from graph_api.deps import DcpExecutorSaturated, DcpExecutorShutDown
 from graph_api.kinds import Kind, classify
 from graph_api.reader import GraphNodeReader
-from graph_generation import GenerationProvider
 from graph_release.context import served_content_key
 from materialise.errors import UpstreamResponseError
 from materialise.facet_profile import FacetProfile, ProfileOutcome

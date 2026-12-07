@@ -25,8 +25,8 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import cast
 
-from dfo_platform.codes import CodeCatalogue
-from dfo_platform.publisher import DFO_NAME
+from dfo_data_tools.platform.vocabulary.publisher import DFO_NAME
+from dfo_data_tools.platform.wire.codes import CodeCatalogue
 from materialise.bundle_citation import build_citation_cff
 from materialise.bundle_docs import (
     blank_to_none,

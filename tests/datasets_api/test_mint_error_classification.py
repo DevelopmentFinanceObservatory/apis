@@ -973,7 +973,7 @@ def test_artifact_record_conflict_stays_non_retryable_and_names_a_reconciliation
     assert spec is not None
     assert spec.status == 500
     assert spec.retryable is False
-    # The request path logs the line the problem names (`dfo_platform.problem.log_problem`).
+    # The request path logs the line the problem names (`dfo_data_tools.platform.wire.problem.log_problem`).
     assert spec.log is not None
     assert spec.log_level == logging.WARNING
     assert all(part in spec.log for part in ("spec_abc123", "cv_deadbeef", "sha256:deadbeef"))

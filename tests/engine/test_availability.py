@@ -13,7 +13,7 @@ from typing import ClassVar, cast
 
 import pytest
 
-from dfo_platform.request_deadline import bounded_deadline
+from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
 from search.engine.bind import SlotBindingDraft
 from search.engine.clients.graph import EngineGraphClient
 from search.engine.config import settings

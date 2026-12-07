@@ -19,7 +19,7 @@ from code_index.declarations import COMPOSITES
 from code_index.measure_basis import edit_basis
 from code_index.scope_conventions import BILATERAL_SOURCES, BilateralSource
 from code_index.types import CompositeKind
-from dfo_platform.roles import role_key_axis
+from dfo_data_tools.platform.vocabulary.roles import role_key_axis
 from search.models import (
     BaseIdentity,
     EntitiesBinding,

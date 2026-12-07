@@ -33,7 +33,7 @@ from datasets_api.doors.mint_errors import MintBackpressure
 from datasets_api.doors.refresh import RefreshRebuildFailed
 from datasets_api.operation_store import OperationBacklogFull
 from datasets_api.store_errors import DatasetsStoreUnavailable
-from dfo_platform.app import create_app
+from dfo_data_tools.platform.web.app import create_app
 from materialise.reshape import ColumnUnknownError
 from presentation_api.app import presentation_surface
 from presentation_api.config import PRESENTATION_FRAMES_TIMEOUT_SECONDS

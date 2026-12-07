@@ -15,8 +15,8 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 
-from dfo_platform.app import Surface
-from dfo_platform.doors import (
+from dfo_data_tools.platform.web.app import Surface
+from dfo_data_tools.platform.web.doors import (
     DoorContribution,
     check_endpoint_exemplars,
     combine_classifiers,

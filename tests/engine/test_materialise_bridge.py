@@ -12,7 +12,7 @@ import pytest
 
 import dc_graph
 import search.engine.clients.materialise_bridge as materialise_bridge
-from dfo_platform.request_deadline import request_deadline
+from dfo_data_tools.platform.runtime.request_deadline import request_deadline
 from materialise.graph import Facet as MaterialiseFacet
 from materialise.graph import GraphReadError
 from search.engine.clients.graph_client import LiveGraphClient

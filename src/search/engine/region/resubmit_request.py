@@ -12,8 +12,8 @@ from code_index.members import pinned_refs
 from code_index.query import CodeIndex
 from code_index.shared import get_index
 from code_index.types import ANY_DATASET
-from dfo_platform.executor import submit_with_context
-from dfo_platform.roles import role_key_axis
+from dfo_data_tools.platform.runtime.executor import submit_with_context
+from dfo_data_tools.platform.vocabulary.roles import role_key_axis
 from entity_resolution import shared_membership_policy
 from entity_resolution.membership import Membership, MembershipPolicy, UnknownMembership
 from entity_resolution.regions import replacing_group_id

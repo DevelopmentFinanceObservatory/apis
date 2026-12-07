@@ -38,7 +38,7 @@ from code_index.members import (
 from code_index.query import CodeIndex
 from code_index.scope_conventions import BILATERAL_SOURCES
 from code_index.shared import get_index
-from dfo_platform.roles import role_key_axis
+from dfo_data_tools.platform.vocabulary.roles import role_key_axis
 from origin_catalogue import bound_catalogue, current_catalogue
 from search.engine.degraded_reads import note_degraded_read
 from search.engine.errors import EngineInputError
@@ -77,7 +77,7 @@ from search.scope.tables import PartFacts, ScopeFacts
 from series_coverage.shared import CoverageSnapshot
 
 if TYPE_CHECKING:
-    from materialise.roles import RoleAxis
+    from dfo_data_tools.platform.vocabulary.declared_roles import RoleAxis
     from origin_catalogue import Catalogue
     from search.engine.bind import SlotBindingDraft
     from search.engine.extract import DateRequest

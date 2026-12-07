@@ -35,7 +35,7 @@ from typing import Literal, cast
 from code_index.members import FamilyQuery, listed_group
 from code_index.query import dedupe_first_seen
 from code_index.shared import get_index
-from dfo_platform.named import named_capped
+from dfo_data_tools.platform.wire.named import named_capped
 from materialise import GraphReader
 from materialise.facets import ElectedDataset
 from search.engine.config import settings

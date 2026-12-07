@@ -1,7 +1,7 @@
 """The request examples the Datasets routes publish in the OpenAPI document.
 
 Most read or mint net bilateral ODA disbursements from DAC providers to Kenya, the spec
-`POST /api/search/resolve` answers for "ODA to Kenya" (`dfo_platform.sample_data`).
+`POST /api/search/resolve` answers for "ODA to Kenya" (`dfo_data_tools.platform.vocabulary.sample_data`).
 `KENYA_ODA_CONTENT_VERSION` and `KENYA_ODA_FRAME_DIGEST` name a version stored in the dev
 and production environments. A content version and its artefacts' digests depend on the data an
 environment read, so an environment that minted the spec later has it under other versions,
@@ -31,13 +31,13 @@ from fastapi import Path
 from datasets_api.recipe_store import RECIPE_FORM, recipe_hashes
 from datasets_api.root_options import canonical_options
 from dfo_analysis_engine.execution_identity import current_execution_identity
-from dfo_platform.examples import openapi_example
-from dfo_platform.sample_data import (
+from dfo_data_tools.platform.vocabulary.sample_data import (
     KENYA_ODA_CONTENT_VERSION,
     KENYA_ODA_DEFINITION,
     KENYA_ODA_FRAME_DIGEST,
     KENYA_ODA_SPEC_ID,
 )
+from dfo_data_tools.platform.web.examples import openapi_example
 
 _KENYA_GROSS_ODA_SPEC_ID = "spec_05cb85e86ac9399a0e9ae83234b21dc4"
 _KENYA_GROSS_ODA_CONTENT_VERSION = "cv_b63019af80ce6ad4c6d94ff2497c2590"

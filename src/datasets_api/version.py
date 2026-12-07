@@ -35,10 +35,10 @@ from datasets_api.codes import DATASETS_CODE_CATALOGUE
 from datasets_api.config import DatasetsBuildSettings
 from datasets_api.schema import build_schema_document
 from datasets_api.warnings import DATASETS_WARNING_CATALOGUE
-from dfo_platform import Alternative, CodeCatalogue, Envelope, ProblemIssue
-from dfo_platform.config import PublicSiteSettings
-from dfo_platform.schema_annotations import strip_schema_annotations
-from dfo_platform.trace import set_trace_id
+from dfo_data_tools.platform import Alternative, CodeCatalogue, Envelope, ProblemIssue
+from dfo_data_tools.platform.runtime.config import PublicSiteSettings
+from dfo_data_tools.platform.telemetry.trace import set_trace_id
+from dfo_data_tools.platform.wire.schema_annotations import strip_schema_annotations
 
 # Exclude the self-referential token and deployment build from the hash.
 _EXEMPLAR_CAPABILITY_VERSION = "dset_exemplar_placeholder"
@@ -159,5 +159,5 @@ def _compute_datasets_capability_version(
 
 
 # This surface's `capability_version`, stamped on every datasets_api
-# response (see `dfo_platform.app.create_app`'s per-surface envelope).
+# response (see `dfo_data_tools.platform.web.app.create_app`'s per-surface envelope).
 DATASETS_CAPABILITY_VERSION: str = _compute_datasets_capability_version()

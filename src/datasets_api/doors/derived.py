@@ -141,10 +141,10 @@ from datasets_api.refusals import classify_datasets_refusal
 from datasets_api.retention import version_retention
 from datasets_api.timings import door_call, run_with_timings
 from datasets_api.versions import ArtifactRecord
-from dfo_platform.cloud_logging import JSON_FIELDS_ATTR
-from dfo_platform.compression import COMPRESS_LEVEL, MINIMUM_SIZE
-from dfo_platform.doors import DoorContribution, path_registry_endpoints
-from dfo_platform.static_response import accepts_gzip
+from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
+from dfo_data_tools.platform.web.compression import COMPRESS_LEVEL, MINIMUM_SIZE
+from dfo_data_tools.platform.web.doors import DoorContribution, path_registry_endpoints
+from dfo_data_tools.platform.web.static_response import accepts_gzip
 from materialise.bundle_naming import bare_file_name, sources_slug
 from materialise.errors import OverCeilingError
 from materialise.formats import ExcelIllegalCharacterError, ExcelLimitError, ParquetSizeBoundError

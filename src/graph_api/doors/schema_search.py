@@ -68,9 +68,11 @@ from fastapi.responses import JSONResponse
 from pydantic import StringConstraints
 
 from dc_graph import ArcTarget, display_name
-from dfo_platform import ProblemSpec
-from dfo_platform.doors import DoorContribution, route_registry_endpoints
-from dfo_platform.problem import Cause
+from dfo_data_tools.platform import ProblemSpec
+from dfo_data_tools.platform.generation import UNKNOWN_GENERATION, GenerationProvider
+from dfo_data_tools.platform.generation.stamp import ttu_from_stamp_key
+from dfo_data_tools.platform.web.doors import DoorContribution, route_registry_endpoints
+from dfo_data_tools.platform.wire.problem import Cause
 from graph_api.deps import (
     DcpExecutorSaturated,
     DcpReadExecutor,
@@ -94,8 +96,6 @@ from graph_api.schema_models import (
     SchemaSearchHit,
     SearchSource,
 )
-from graph_generation import UNKNOWN_GENERATION, GenerationProvider
-from graph_generation.stamp import ttu_from_stamp_key
 from graph_release.context import served_content_key
 from materialise.graph import GraphReadError
 from origin_catalogue import Catalogue, current_catalogue

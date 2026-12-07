@@ -17,7 +17,7 @@ stat type reads as the empty string. A `measurementQualifier` whose every
 target is typed only `ProvisionalNode` reads as none. A `measurementDenominator`
 with targets but no value, or whose every target is a `ProvisionalNode`, is
 unresolved. A variable declares a role when its `observationProperties` arc
-names any node (`materialise.roles.declared_roles` reads an arc naming only
+names any node (`dfo_data_tools.platform.vocabulary.declared_roles.declared_roles` reads an arc naming only
 `observationAbout` as degenerate, which search also files as role-bearing). A variable's
 constraints are its `constraintProperties` targets less the `import_added` ones, which no
 served read shows. A constraint counts as declared whether or not the variable's arcs

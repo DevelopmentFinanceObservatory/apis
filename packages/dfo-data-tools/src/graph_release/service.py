@@ -48,8 +48,8 @@ coverage view when its `series`, `edges` and `facets` parts, role axes and build
 the origin view when its `series`, `edges` and `nodes` parts match, and the entity records
 when its `entities` part matches, and the code and measure indexes when the code index's
 blocks match. After each swap and its `on_swap` callbacks, that thread collects the replaced
-release's cycles and refreezes the heap (`dfo_platform.heap.refreeze_heap`), and each recheck
-runs a refreeze that is due (`dfo_platform.heap.refreeze_if_due`). After the first load and
+release's cycles and refreezes the heap (`dfo_data_tools.platform.runtime.heap.refreeze_heap`), and each recheck
+runs a refreeze that is due (`dfo_data_tools.platform.runtime.heap.refreeze_if_due`). After the first load and
 after each swap, that thread hands the memory the load freed back to the OS
 (`_return_freed_memory`). A cache whose values a request computes from the
 release's views keys on the release's content key (`Release.content_key`), which a swap whose
@@ -96,9 +96,9 @@ import pyarrow as pa
 from code_index.composites import population_check
 from code_index.query import CodeIndex
 from code_index.types import MeasureIndex
-from dfo_platform.cloud_logging import log_event
-from dfo_platform.heap import refreeze_heap, refreeze_if_due
-from dfo_platform.singleton import RefCountedSingleton
+from dfo_data_tools.platform.runtime.heap import refreeze_heap, refreeze_if_due
+from dfo_data_tools.platform.runtime.singleton import RefCountedSingleton
+from dfo_data_tools.platform.telemetry.cloud_logging import log_event
 from graph_release.context import URI_ENV_VAR, release_uri
 from graph_release.entities import ReleaseEntities
 from graph_release.format import (

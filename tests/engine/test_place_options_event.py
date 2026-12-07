@@ -16,8 +16,8 @@ from collections.abc import Coroutine
 import pytest
 from pydantic import TypeAdapter
 
-from dfo_platform.build import build_commit
-from graph_generation import FakeGeneration
+from dfo_data_tools.platform.generation import FakeGeneration
+from dfo_data_tools.platform.runtime.build import build_commit
 from materialise.graph import Facet as MaterialiseFacet
 from materialise.graph import SubjectPage
 from origin_catalogue import current_catalogue

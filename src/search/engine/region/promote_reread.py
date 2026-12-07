@@ -7,7 +7,7 @@ from typing import cast
 
 from code_index.members import FamilyQuery, bind_slot_value
 from code_index.shared import get_index, get_measure_index
-from dfo_platform.named import named_capped
+from dfo_data_tools.platform.wire.named import named_capped
 from materialise.graph import UNRESOLVED_NODE
 from search.engine.envelope import now_ms
 from search.engine.errors import (

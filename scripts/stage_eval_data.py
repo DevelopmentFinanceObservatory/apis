@@ -51,8 +51,8 @@ from collections.abc import Callable, Sequence
 from functools import partial
 from pathlib import Path
 
-from artifact_publication import POINTER_FILE, VERSIONS_PREFIX
-from artifact_publication.uri import (
+from dfo_data_tools.platform.publication import POINTER_FILE, VERSIONS_PREFIX
+from dfo_data_tools.platform.publication.uri import (
     download_uri_to_path,
     join_uri,
     list_uri_object_times,

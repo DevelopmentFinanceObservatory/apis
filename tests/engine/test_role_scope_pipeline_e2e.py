@@ -8,7 +8,7 @@ import sys
 
 import pytest
 
-from materialise.roles import axis_for_role
+from dfo_data_tools.platform.vocabulary.declared_roles import axis_for_role
 from search.engine.bind import SlotBindingDraft
 from search.engine.clients.graph import Facet
 from search.engine.concurrency import scoped_concurrency

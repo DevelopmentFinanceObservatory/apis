@@ -15,8 +15,8 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, Final, NamedTuple
 
-from artifact_publication import POINTER_FILE, VERSIONS_PREFIX
-from artifact_publication.jobs import Ingestion
+from dfo_data_tools.platform.publication import POINTER_FILE, VERSIONS_PREFIX
+from dfo_data_tools.platform.publication.jobs import Ingestion
 
 CATALOGUE_FORMAT_VERSION: Final[int] = 8
 """The on-disk shape: file names, Parquet schemas and manifest fields. Every

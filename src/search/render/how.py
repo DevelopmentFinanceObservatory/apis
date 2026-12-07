@@ -12,7 +12,7 @@ from code_index.labels import (
     role_class_text,
 )
 from code_index.shared import get_index
-from dfo_platform.roles import GENERIC_ROLE_WORDING, RoleWording
+from dfo_data_tools.platform.vocabulary.roles import GENERIC_ROLE_WORDING, RoleWording
 from search.models import OpenConstraintAxisFact, Slot, SlotValue
 
 from .labels import (

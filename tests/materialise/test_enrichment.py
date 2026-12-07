@@ -24,12 +24,12 @@ from code_index.shared import get_index
 from code_index.types import PartyRow, WholeMarker
 from datasets_api.render import _RenderReads
 from dc_graph import GraphClient
-from graph_generation.config import (
+from dfo_data_tools.platform.generation.config import (
     GRAPH_CACHE_MAX_AGE_SECONDS,
     GRAPH_CACHE_UNKNOWN_GENERATION_MAX_AGE_SECONDS,
 )
-from graph_generation.fake import FakeGeneration
-from graph_generation.stamp import GenerationStamp
+from dfo_data_tools.platform.generation.fake import FakeGeneration
+from dfo_data_tools.platform.generation.stamp import GenerationStamp
 from graph_release.context import bound_release, current_release
 from materialise.enrichment import (
     PARTY_FIELDS,

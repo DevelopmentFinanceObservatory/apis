@@ -35,8 +35,8 @@ from resolvekit import Resolver
 from resolvekit.core.api import RoutingMode
 from resolvekit.core.module_registry import register_module
 
-from dfo_platform.cloud_logging import log_event
-from dfo_platform.singleton import RefCountedSingleton
+from dfo_data_tools.platform.runtime.singleton import RefCountedSingleton
+from dfo_data_tools.platform.telemetry.cloud_logging import log_event
 from entity_resolution import pack
 from entity_resolution.group_wordings import (
     GroupWordings,

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, NamedTuple
 
-from dfo_platform.codes import RegisteredLimitName
+from dfo_data_tools.platform.wire.codes import RegisteredLimitName
 
 if TYPE_CHECKING:
     from assembler.catalogue import CatalogueRelease

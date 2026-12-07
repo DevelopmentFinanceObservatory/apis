@@ -4,7 +4,7 @@
 
 from __future__ import annotations
 
-from dfo_platform.problem import Refusal
+from dfo_data_tools.platform.wire.problem import Refusal
 
 SNAPSHOT_DOOR_CODE_CATALOGUE: dict[str, tuple[str, str]] = {
     "snapshot_not_found": (

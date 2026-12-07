@@ -43,7 +43,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Final, Literal
 
-from artifact_publication.jobs import Ingestion
+from dfo_data_tools.platform.publication.jobs import Ingestion
 from origin_catalogue.schema import WalkRequest
 from origin_catalogue.un_mirror import UnArc
 

@@ -41,7 +41,7 @@ from typing import TYPE_CHECKING, Literal
 from pydantic import ConfigDict, Field
 
 from code_index.types import PartyRow
-from dfo_platform.wire import ResponseModel
+from dfo_data_tools.platform.wire.response_model import ResponseModel
 from graph_api.refs import DOCUMENTATION_PATH, NodeRef
 from materialise.facet_profile import FacetProfile
 from materialise.facets import unit_currency_code

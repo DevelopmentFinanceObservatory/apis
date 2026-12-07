@@ -12,11 +12,11 @@ Each shape includes confirmed member arcs and a slot taxonomy sourced from the i
 family members in the catalogue's tables, or its recall pool. Binding can proceed without
 further graph reads.
 
-`derive_shapes` marks its stages with `dfo_platform.timings.phase`: `shape_arcs` (Topic
+`derive_shapes` marks its stages with `dfo_data_tools.platform.telemetry.timings.phase`: `shape_arcs` (Topic
 expansion and the candidates' arc read), `shape_probe` (the place-availability probe, and
 within it `shape_probe_coverage`, the part coverage answers),
 `shape_labels` (the constraint label read) and `shape_groups` (grouping and building the
-shapes). The marks record onto the collector the caller binds with `dfo_platform.timings.collecting`
+shapes). The marks record onto the collector the caller binds with `dfo_data_tools.platform.telemetry.timings.collecting`
 (`_derive_pool` in `region/phase_intake.py` does so inside its worker closure), and nothing
 when none is bound.
 """
@@ -36,10 +36,13 @@ from typing import TYPE_CHECKING
 from code_index.labels import index_family_label
 from code_index.query import IndexFamily
 from code_index.shared import get_index, get_measure_index
-from dfo_platform.timings import phase
+from dfo_data_tools.platform.telemetry.timings import phase
+from dfo_data_tools.platform.vocabulary.declared_roles import (
+    DegenerateObservationProperties,
+    declared_roles,
+)
 from materialise.facets import role_bearing_facet_candidates_by_donor
 from materialise.recipe_bodies import RECIPE_BODIES
-from materialise.roles import DegenerateObservationProperties, declared_roles
 from origin_catalogue import (
     DFO,
     DataCommons,

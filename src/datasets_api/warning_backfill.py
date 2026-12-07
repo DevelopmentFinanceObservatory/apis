@@ -109,7 +109,6 @@ from typing import Literal, cast
 from dfo_spec_kit.identity import IdentityError
 from pydantic import ValidationError
 
-from artifact_publication.jobs import emit
 from code_index.members import absent_reads_zero_in
 from code_index.query import CodeIndex
 from dataset_store import DatasetStore
@@ -132,6 +131,7 @@ from datasets_api.shape import StatVarShape
 from dc_graph import GraphNotAdvancingError, GraphOmittedDcidsError
 from dc_sdmx import SdmxClientError, SdmxHttpError, SdmxResponseError, SdmxTransportError
 from dc_sdmx.client import TRANSIENT_CLIENT_ERRORS
+from dfo_data_tools.platform.publication.jobs import emit
 from materialise.codes import MATERIALISE_CODE_CATALOGUE, MemberFields
 from materialise.continued_series import continued_series_of_trace
 from materialise.errors import (

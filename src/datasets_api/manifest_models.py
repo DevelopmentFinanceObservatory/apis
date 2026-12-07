@@ -28,9 +28,9 @@ from pydantic import (
 from pydantic_core import PydanticCustomError
 from typing_extensions import TypedDict  # `extra_items` (PEP 728) reaches `typing` in 3.15
 
-from dfo_platform.roles import RoleAxis
-from dfo_platform.wire import optional_in_schema
-from materialise.roles import axis_for_role
+from dfo_data_tools.platform.vocabulary.declared_roles import axis_for_role
+from dfo_data_tools.platform.vocabulary.roles import RoleAxis
+from dfo_data_tools.platform.wire.response_model import optional_in_schema
 
 logger = logging.getLogger(__name__)
 
@@ -51,7 +51,7 @@ class CoverageDimension(BaseModel):
     """One coverage dimension. `axis` is `axis_for_role(label)`: the flow axis of a dimension
     labelled by a declared role, and `None` for `years` and unmapped roles. Validation derives
     it, so a stored body written without it carries it once loaded. `noun` is set at the mint
-    from the version's flow family (`dfo_platform.roles.role_wording`), which the label and
+    from the version's flow family (`dfo_data_tools.platform.vocabulary.roles.role_wording`), which the label and
     axis do not fix, so a body stored without it carries none (`year_coverage_counted`): a
     `None` noun is left out of every dump."""
 

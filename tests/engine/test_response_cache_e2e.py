@@ -9,7 +9,11 @@ from unittest.mock import patch
 
 import pytest
 
-from graph_generation import UNKNOWN_GENERATION, FakeGeneration, GenerationProvider
+from dfo_data_tools.platform.generation import (
+    UNKNOWN_GENERATION,
+    FakeGeneration,
+    GenerationProvider,
+)
 from search.engine import binders, response_cache_flow
 from search.engine.bind import _UniversalBindOutput
 from search.engine.binders import JevBinder, jev_client

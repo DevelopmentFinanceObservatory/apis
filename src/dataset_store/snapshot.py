@@ -28,7 +28,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Protocol, cast
 
 from dataset_store.store import DatasetStore, Transaction
-from dfo_platform.problem import Refusal
+from dfo_data_tools.platform.wire.problem import Refusal
 
 # The 30-day working-tier retention clock ignores downloads.
 WORKING_TIER_RETENTION = timedelta(days=30)

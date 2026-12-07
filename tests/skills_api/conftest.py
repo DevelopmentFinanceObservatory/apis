@@ -6,7 +6,7 @@ from collections.abc import Mapping
 
 from fastapi.testclient import TestClient
 
-from dfo_platform.app import create_app
+from dfo_data_tools.platform.web.app import create_app
 from skills_api.app import skills_surface
 from skills_index.frontmatter import read_front_matter
 from skills_index.manifest import build_manifest, content_version, skill_file

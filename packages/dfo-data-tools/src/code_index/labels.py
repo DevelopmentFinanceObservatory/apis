@@ -17,7 +17,7 @@ from code_index.members import (
 )
 from code_index.query import CodeIndex, IndexFamily
 from code_index.types import MeasureIndex, MeasureValueRow, PartitionLabelMatch, label_for_pairs
-from dfo_platform.roles import RoleAxis, RoleWording
+from dfo_data_tools.platform.vocabulary.roles import RoleAxis, RoleWording
 
 PRICE_BASIS_AXIS = "measurementQualifier"
 """The measure axis holding a StatVar's native price basis (`Nominal`). Unit conversion reads

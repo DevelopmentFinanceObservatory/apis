@@ -49,13 +49,13 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import asdict, dataclass, field
 from typing import Final, Protocol
 
-from artifact_publication.jobs import emit
 from dc_graph import (
     GraphCapExceededError,
     GraphDeadlineExceededError,
     GraphReadError,
     SubjectPage,
 )
+from dfo_data_tools.platform.publication.jobs import emit
 from origin_catalogue.catalogue import BaseTables, BaseVariable, ProvenanceRow
 from origin_catalogue.origins import BASE
 from origin_catalogue.registry import Registry

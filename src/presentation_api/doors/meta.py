@@ -6,10 +6,10 @@ from __future__ import annotations
 
 from fastapi import APIRouter, Request, Response
 
-from dfo_platform import HealthResponse, ProblemSpec, health_response
-from dfo_platform.build import build_commit
-from dfo_platform.doors import DoorContribution
-from dfo_platform.static_response import freeze_public_json
+from dfo_data_tools.platform import HealthResponse, ProblemSpec, health_response
+from dfo_data_tools.platform.runtime.build import build_commit
+from dfo_data_tools.platform.web.doors import DoorContribution
+from dfo_data_tools.platform.web.static_response import freeze_public_json
 from presentation_api.models import CapabilitiesResponse
 
 

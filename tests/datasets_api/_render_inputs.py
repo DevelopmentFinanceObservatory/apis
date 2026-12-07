@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 
-from dfo_platform.config import PublicSiteSettings
+from dfo_data_tools.platform.runtime.config import PublicSiteSettings
 from materialise.enrichment import EnrichmentLookup
 
 from ._graph_doubles import FakeMintGraphReader

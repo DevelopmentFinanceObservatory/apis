@@ -33,7 +33,7 @@ from datasets_api.mint_models import (
     without_party_totals_field,
 )
 from dfo_analysis_engine.refusal import AnalysisRefused
-from dfo_platform.wire import is_none
+from dfo_data_tools.platform.wire.response_model import is_none
 
 UNREADABLE_BODY: tuple[type[Exception], ...] = (
     LookupError,

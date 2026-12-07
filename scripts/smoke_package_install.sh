@@ -59,7 +59,7 @@ echo "ok: the bare install carries none of $checked disallowed packages"
 # `assembler` (jsonschema plus the frame grammar, both core dependencies) is the one
 # module presentation_api and presentation_store need from this package that a bare
 # install carries. materialise and dc_sdmx need the sdmx extra (httpx, pyarrow).
-"$bare/bin/python" -c "import assembler; import dfo_platform; import dfo_spec_kit.registry; print('ok: the pure imports load')"
+"$bare/bin/python" -c "import assembler; import dfo_data_tools.platform; import dfo_spec_kit.registry; print('ok: the pure imports load')"
 
 absent_without() {
     local module="$1" extra="$2"
@@ -69,7 +69,7 @@ absent_without() {
     fi
     echo "ok: $module is absent without the $extra extra"
 }
-absent_without dfo_platform.app surface
+absent_without dfo_data_tools.platform.web.app surface
 absent_without materialise sdmx
 absent_without dc_sdmx sdmx
 absent_without materialise.formats formats

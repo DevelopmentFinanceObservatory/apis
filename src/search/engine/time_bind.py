@@ -38,7 +38,7 @@ import unicodedata
 from collections.abc import Callable
 from typing import NamedTuple
 
-from dfo_platform import WarningSeverity
+from dfo_data_tools.platform import WarningSeverity
 from search.engine.extracted_date import ExtractedDate
 from search.models import Warning
 

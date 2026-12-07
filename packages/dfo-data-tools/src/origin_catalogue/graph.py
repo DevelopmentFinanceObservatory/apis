@@ -96,13 +96,13 @@ from dc_graph import (
     label_or_self_name,
     parse_arcs,
 )
-from graph_generation import (
+from dfo_data_tools.platform.generation import (
     UNKNOWN_GENERATION,
     GenerationProvider,
     GenerationStamp,
     RegistrationHandle,
 )
-from graph_generation.registry import CacheRegistry
+from dfo_data_tools.platform.generation.registry import CacheRegistry
 from origin_catalogue.catalogue import Catalogue
 from origin_catalogue.context import (
     current_catalogue,

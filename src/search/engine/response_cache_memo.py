@@ -27,7 +27,7 @@ import cachetools
 import search.engine.config as config  # module-attribute access for runtime-resolved values
 from code_index.query import CodeIndex
 from code_index.types import MeasureIndex
-from graph_generation.stamp import ttu_from_stamp_key
+from dfo_data_tools.platform.generation.stamp import ttu_from_stamp_key
 from search.engine.heap_weight import heap_bytes
 from search.engine.region.result import RegionResult
 from series_coverage.index import CoverageIndex

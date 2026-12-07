@@ -17,7 +17,7 @@ from datasets_api.capabilities import (
 from datasets_api.config import DatasetsBuildSettings
 from datasets_api.version import DATASETS_CAPABILITY_VERSION
 from dfo_analysis_engine import execution_identity
-from dfo_platform.build import build_commit
+from dfo_data_tools.platform.runtime.build import build_commit
 from graph_release.context import current_release
 from materialise.facets import DEPLOYMENT_FACET_POLICY, DEPLOYMENT_FACET_POLICY_VERSION
 from statvar_members.enumerate import CANDIDATE_CAP

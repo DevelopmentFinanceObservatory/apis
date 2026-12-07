@@ -5,7 +5,7 @@ endpoint that maps it.
 
 from __future__ import annotations
 
-from dfo_platform.codes import bound_registry_endpoint
+from dfo_data_tools.platform.wire.codes import bound_registry_endpoint
 from search.engine.app import search_surface
 from tests.code_registry import problem_statuses, registered_endpoints, unbound_routes
 

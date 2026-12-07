@@ -33,7 +33,7 @@ from datasets_api.operations.task_client import FakeTaskClient
 from datasets_api.operations.task_create_pool import InlineTaskCreates
 from datasets_api.version_store import LiveHeadStore, LiveVersionRecordWriter
 from dc_sdmx import SdmxClient
-from dfo_platform.timings import count
+from dfo_data_tools.platform.telemetry.timings import count
 from spec_registry import LiveSpecRegistry, recompute_identity
 from spec_registry.reader import LiveSpecReader
 from tests.artifact_store.conftest import FakeGCSClient

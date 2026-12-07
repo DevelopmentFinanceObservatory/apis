@@ -241,7 +241,7 @@ from datasets_api.versions import (
 from datasets_api.warnings import REPORTERS_SUMMED
 from dfo_analysis_engine.calls import CarriedFacts
 from dfo_analysis_engine.frame_ref import FrameRef
-from dfo_platform.cloud_logging import JSON_FIELDS_ATTR
+from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
 from materialise.method_status import method_status_classes_digest
 from materialise.profile import OutputProfile
 from materialise.reshape import SUM_FOLD_VERSION, RollupNotSummableError

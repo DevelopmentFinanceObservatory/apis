@@ -41,12 +41,12 @@ from datasets_api.retention_admission import (
     PinUnitHeld,
     copy_to_pinned,
 )
-from dfo_platform import ProblemDetails
-from dfo_platform.app import create_app
-from dfo_platform.caller import Caller, address_key
-from dfo_platform.codes import bound_registry_endpoint, registered_status
-from dfo_platform.config import CallerSettings
-from dfo_platform.problem import Refusal
+from dfo_data_tools.platform import ProblemDetails
+from dfo_data_tools.platform.runtime.config import CallerSettings
+from dfo_data_tools.platform.web.app import create_app
+from dfo_data_tools.platform.wire.caller import Caller, address_key
+from dfo_data_tools.platform.wire.codes import bound_registry_endpoint, registered_status
+from dfo_data_tools.platform.wire.problem import Refusal
 from presentation_api.app import presentation_surface
 from presentation_api.config import PRESENTATION_COMPONENTS_MAX_CONCURRENCY
 from presentation_api.doors import shares as shares_door

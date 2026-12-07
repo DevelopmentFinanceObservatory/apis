@@ -9,7 +9,7 @@ from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from graph_generation import FakeGeneration, GenerationStamp
+from dfo_data_tools.platform.generation import FakeGeneration, GenerationStamp
 from materialise.graph import Facet, FacetDefaultPolicy, SubjectPage
 from tests.fixtures.provenance import arc_targets
 from tests.materialise._scope_availability import ScopeAvailability

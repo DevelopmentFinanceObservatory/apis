@@ -13,10 +13,10 @@ from fastapi import Depends
 
 from code_index.query import CodeIndex
 from dc_sdmx import SdmxClient as MaterialiseSdmxClient
-from dfo_platform.state import StateSlot
-from dfo_platform.static_response import FrozenJSON
+from dfo_data_tools.platform.generation import UNKNOWN_GENERATION, GenerationProvider
+from dfo_data_tools.platform.web.state import StateSlot
+from dfo_data_tools.platform.web.static_response import FrozenJSON
 from entity_resolution import Admission, EntityResolver
-from graph_generation import UNKNOWN_GENERATION, GenerationProvider
 from materialise import GraphReader
 from materialise.facets import VariableBreadthReader
 from materialise.rate_tables import RateTableCache

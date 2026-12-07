@@ -289,7 +289,7 @@ Run by `just sentence-panel`. Runnable by hand.
 
 ## `smoke_package_install.sh`
 
-Installs the `dfo-data-tools` workspace member alone, as a git dependency pinned to the commit at HEAD with a subdirectory, the way external consumers install it. A bare install into a fresh environment must carry none of the surface, formats, sdmx, generation or storage dependencies, must import `assembler`, `dfo_platform` and `dfo_spec_kit.registry`, and must fail to import `dfo_platform.app`, `materialise`, `dc_sdmx` and `materialise.formats`. A second environment with the `sdmx` extra must import `materialise`, `dc_sdmx` and `dc_graph`.
+Installs the `dfo-data-tools` workspace member alone, as a git dependency pinned to the commit at HEAD with a subdirectory, the way external consumers install it. A bare install into a fresh environment must carry none of the surface, formats, sdmx, generation or storage dependencies, must import `assembler`, `dfo_platform` and `dfo_spec_kit.registry`, and must fail to import `dfo_data_tools.platform.web.app`, `materialise`, `dc_sdmx` and `materialise.formats`. A second environment with the `sdmx` extra must import `materialise`, `dc_sdmx` and `dc_graph`.
 
 ```bash
 scripts/smoke_package_install.sh

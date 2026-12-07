@@ -19,9 +19,9 @@ from unittest.mock import patch
 import pytest
 
 from code_index.shared import get_index
+from dfo_data_tools.platform.vocabulary.declared_roles import RoleAxis
 from entity_resolution import Admission, Entity, EntityResolver
 from entity_resolution.types import Ambiguous
-from materialise.roles import RoleAxis
 from origin_catalogue import CatalogueSnapshot, bound_catalogue, current_catalogue
 from origin_catalogue.artifact import load_catalogue
 from scripts.stage_origin_catalogue_fixture import stage_fixture

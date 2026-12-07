@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING
 
 from code_index.labels import PRICE_BASIS_AXIS
 from code_index.shared import get_index, get_measure_index
-from dfo_platform import Cause
+from dfo_data_tools.platform import Cause
 from materialise.errors import FacetBindingUnsupportedError, FacetNotAvailableError
 from materialise.recipes import (
     NonCurrencyUnitError,
@@ -87,7 +87,7 @@ from search.models import (
 from unit_words.unit_class import classify_unit
 
 if TYPE_CHECKING:
-    from materialise.roles import RoleAxis
+    from dfo_data_tools.platform.vocabulary.declared_roles import RoleAxis
     from search.engine.region.candidates import _Candidate
     from search.engine.retrieval.read_plan import ReadPlan
 

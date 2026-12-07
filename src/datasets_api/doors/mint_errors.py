@@ -6,7 +6,7 @@ from __future__ import annotations
 from datasets_api.backpressure import Backpressure
 from datasets_api.failures import classify_failure
 from datasets_api.refusals import classify_datasets_refusal
-from dfo_platform import ProblemSpec
+from dfo_data_tools.platform import ProblemSpec
 
 
 class MintBackpressure(Backpressure):

@@ -27,9 +27,9 @@ from code_index.composites import (
 from code_index.query import CodeIndex
 from code_index.scope_conventions import RolePopulation
 from code_index.shared import get_index
-from dfo_platform import Alternative, Cause
-from dfo_platform.named import cut
-from dfo_platform.roles import role_key_axis
+from dfo_data_tools.platform import Alternative, Cause
+from dfo_data_tools.platform.vocabulary.roles import role_key_axis
+from dfo_data_tools.platform.wire.named import cut
 from search.engine.config import settings
 from search.engine.errors import EngineInputError
 from search.models import (
@@ -102,7 +102,7 @@ def open_requested_role(identity: BaseIdentity, *, role: str) -> BaseIdentity:
     population it reads is the one an edit binding that axis elects, such as the by-creditor
     twin of an IDS total. `identity` comes back unchanged when `role` names no flow axis
     (`observationAbout`) or when an `entities` key or an open role already names the axis.
-    Keys match by axis (`dfo_platform.roles.role_key_axis`), since they keep the caller's
+    Keys match by axis (`dfo_data_tools.platform.vocabulary.roles.role_key_axis`), since they keep the caller's
     spelling. A population whose statistical variables declare no role on the axis drops the open role
     at election, so the door's role-target check still refuses it.
     """

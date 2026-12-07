@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from typing import NotRequired, TypedDict
 
-from dfo_platform.codes import CodeCatalogue
-from dfo_platform.diagnostics import WarningSeverity
+from dfo_data_tools.platform.wire.codes import CodeCatalogue
+from dfo_data_tools.platform.wire.diagnostics import WarningSeverity
 
 
 class CountedRefs(TypedDict):
@@ -55,7 +55,7 @@ class MaterialisationWarning(TypedDict):
     """One `{code, severity, message}` warning entry, as carried on
     `MaterialisationResult.warnings` (pipeline.py). `severity` is always one
     of the shared `info`/`warn`/`degraded` severity vocabulary
-    (`dfo_platform.diagnostics.WarningSeverity`), always `"warn"` for the
+    (`dfo_data_tools.platform.wire.diagnostics.WarningSeverity`), always `"warn"` for the
     warnings this library raises.
 
     A group's `coverage_below_scope` also carries `member_count`, the series the group

@@ -30,7 +30,7 @@ from datasets_api.render import (
     render_and_store,
 )
 from dc_graph.errors import GraphReadError
-from dfo_platform.config import PublicSiteSettings
+from dfo_data_tools.platform.runtime.config import PublicSiteSettings
 from materialise.bundle import ReproducingCall
 from materialise.enrichment import EnrichmentLookup
 from materialise.errors import MaterialisationUsageError

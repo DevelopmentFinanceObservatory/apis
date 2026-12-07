@@ -30,7 +30,12 @@ from typing import TYPE_CHECKING, Protocol
 
 from code_index.shared import per_index
 from code_index.types import ANY_DATASET
-from dfo_platform.roles import FlowFamily, RoleAxis, role_key_axis, role_wording
+from dfo_data_tools.platform.vocabulary.roles import (
+    FlowFamily,
+    RoleAxis,
+    role_key_axis,
+    role_wording,
+)
 
 if TYPE_CHECKING:
     from code_index.query import CodeIndex
@@ -91,7 +96,7 @@ class RoleKindRefused(Exception):
     """An entity posted under the flow role `role` whose kind the role does not take
     (`role_kinds`). `kind` is `None` for an entity unlisted by both the graph and membership policy. `allowed` are the kinds the role takes, in the order the message lists them. The
     message identifies the role by the wording of the indicator's flow `family`
-    (`dfo_platform.roles.role_wording`): a creditor in a debt family, a provider in aid."""
+    (`dfo_data_tools.platform.vocabulary.roles.role_wording`): a creditor in a debt family, a provider in aid."""
 
     def __init__(
         self,

@@ -9,8 +9,8 @@ from __future__ import annotations
 
 import pytest
 
-from dfo_platform.codes import bound_registry_endpoint
-from dfo_platform.doors import DoorContribution
+from dfo_data_tools.platform.web.doors import DoorContribution
+from dfo_data_tools.platform.wire.codes import bound_registry_endpoint
 from graph_api.app import graph_surface
 from graph_api.doors.members import build_members_door
 from graph_api.doors.node import build_node_door

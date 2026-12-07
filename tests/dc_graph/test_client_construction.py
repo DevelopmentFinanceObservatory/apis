@@ -12,7 +12,11 @@ from dc_graph import (
     GraphDeadlineExceededError,
     GraphReadError,
 )
-from dfo_platform.cloud_run_auth import CloudRunAuthError, CloudRunIdTokenAuth, IdTokenMinter
+from dfo_data_tools.platform.cloud_run_auth import (
+    CloudRunAuthError,
+    CloudRunIdTokenAuth,
+    IdTokenMinter,
+)
 
 
 class _UnrelatedError(Exception):

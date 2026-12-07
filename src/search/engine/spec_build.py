@@ -20,7 +20,7 @@ from code_index.labels import (
 from code_index.shared import get_index, get_measure_index
 from code_index.types import PartitionLabelMatch, PartyRow
 from description.blocks import ranked_values
-from dfo_platform.roles import role_key_axis
+from dfo_data_tools.platform.vocabulary.roles import role_key_axis
 from materialise.enrichment import party_split
 from origin_catalogue import ORIGINS, current_catalogue
 from search.engine import multilaterals
@@ -148,7 +148,7 @@ from unit_words.price_basis import price_basis_option_label
 
 if TYPE_CHECKING:
     from code_index.query import CodeIndex
-    from materialise.roles import RoleAxis
+    from dfo_data_tools.platform.vocabulary.declared_roles import RoleAxis
     from search.engine.retrieval.bound_values import OpenAxisFact, ServedRows
     from search.engine.retrieval.member_facts import MemberFacts
     from search.engine.retrieval.read_plan import ReadPlan

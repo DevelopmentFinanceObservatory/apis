@@ -64,7 +64,7 @@ from dataclasses import dataclass, field
 from typing import Final
 
 from dc_graph import GraphCapExceededError, GraphDeadlineExceededError
-from dfo_platform.request_deadline import bounded_deadline, request_deadline
+from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline, request_deadline
 from search.engine.errors import UPSTREAM_READ_ERRORS, EngineInfraError
 
 logger = logging.getLogger(__name__)
@@ -270,7 +270,7 @@ def fail_open_reads(
     """Bound every read made in the block, and swallow the one it loses.
 
     The block's reads run under `budget_s` from entry, or the bound request deadline when
-    that comes first (`dfo_platform.request_deadline`), so a stalled read on the request's
+    that comes first (`dfo_data_tools.platform.runtime.request_deadline`), so a stalled read on the request's
     critical path can delay the request by at most that budget. The bound is the ambient deadline the
     graph and SDMX clients narrow each read with (`bounded_deadline`), so it reaches reads
     whose method has no deadline parameter, the waits that narrow by it, and the reads of worker

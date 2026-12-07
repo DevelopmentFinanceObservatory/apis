@@ -3,7 +3,7 @@
 Mints run on the surface's work executor (`datasets_api.deps`), whose non-blocking semaphore
 is sized by `DATASETS_WORK_MAX_CONCURRENCY`. A full executor returns retryable 503
 `MintBackpressure`. A mint's deadline is `DATASETS_MINT_TIMEOUT_SECONDS` from its arrival, less
-an unwind margin, and is bound as the request deadline (`dfo_platform.request_deadline`), so every
+an unwind margin, and is bound as the request deadline (`dfo_data_tools.platform.runtime.request_deadline`), so every
 SDMX, graph and metadata read of the work takes it. `asyncio.wait_for` stops waiting at the
 timeout itself and maps it to retryable 504. Cancelling a queued future releases its permit. A
 running thread continues after request cancellation and has its permit until it returns, and
@@ -77,9 +77,9 @@ from datasets_api.retention import retaining
 from datasets_api.schema import OperationResource
 from datasets_api.timings import door_call, run_with_timings
 from datasets_api.version import DATASETS_CAPABILITY_VERSION
-from dfo_platform.doors import DoorContribution, route_registry_endpoints
-from dfo_platform.request_deadline import request_deadline
-from dfo_platform.trace import get_trace_id
+from dfo_data_tools.platform.runtime.request_deadline import request_deadline
+from dfo_data_tools.platform.telemetry.trace import get_trace_id
+from dfo_data_tools.platform.web.doors import DoorContribution, route_registry_endpoints
 from statvar_members import shared_enumerator
 
 logger = logging.getLogger(__name__)

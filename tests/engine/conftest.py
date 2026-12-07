@@ -16,7 +16,7 @@ from unittest.mock import patch
 import pytest
 
 from code_index import shared as code_index_shared
-from dfo_platform import trace as _trace_mod
+from dfo_data_tools.platform.telemetry import trace as _trace_mod
 from search.engine.region import grounding, related_read
 from search.engine.retrieval import bound_values
 from tests import fixtures

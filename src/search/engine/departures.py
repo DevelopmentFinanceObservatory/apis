@@ -48,7 +48,7 @@ from code_index.composites import binds_composite, provenance_datasets
 from code_index.declarations import CODE_SYSTEMS, DeclaredParent
 from code_index.scope_conventions import destination_side
 from code_index.shared import get_index
-from dfo_platform.roles import role_key_axis
+from dfo_data_tools.platform.vocabulary.roles import role_key_axis
 from search.engine.retrieval.bound_values import identity_dataset
 from search.heading.departure_fact import (
     DepartureFact,
@@ -433,7 +433,7 @@ class _Closure:
     """The parties a group read through its `parentEntity` closure binds
     (`place_roles._with_party_closures`): their names in the answer's entity order, the
     labels of the datasets that publish them on the role's axis, and the noun of the role
-    those datasets declare there (`dfo_platform.columns.role_noun`)."""
+    those datasets declare there (`dfo_data_tools.platform.vocabulary.columns.role_noun`)."""
 
     parties: tuple[str, ...]
     sources: tuple[str, ...]

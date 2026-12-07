@@ -19,7 +19,7 @@ from __future__ import annotations
 from collections.abc import Callable, Iterable, Mapping
 from typing import Any, Final, NoReturn, Self
 
-from dfo_platform.lru_memo import LruMemo
+from dfo_data_tools.platform.runtime.lru_memo import LruMemo
 from origin_catalogue.un_mirror import UnArc, import_added, wire_arcs
 
 _CONSTRAINT_PROPERTIES: Final[str] = "constraintProperties"

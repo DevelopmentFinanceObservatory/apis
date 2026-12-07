@@ -31,9 +31,13 @@ import dc_graph
 from code_index.labels import normalize_label
 from code_index.shared import get_index
 from dc_sdmx import SdmxClient
-from dfo_platform.request_deadline import submit_detached
-from graph_generation import UNKNOWN_GENERATION, GenerationProvider, GenerationStamp
-from graph_generation.stamp import ttu_from_stamp_key
+from dfo_data_tools.platform.generation import (
+    UNKNOWN_GENERATION,
+    GenerationProvider,
+    GenerationStamp,
+)
+from dfo_data_tools.platform.generation.stamp import ttu_from_stamp_key
+from dfo_data_tools.platform.runtime.request_deadline import submit_detached
 from origin_catalogue.context import current_catalogue
 from origin_catalogue.graph import (
     ARCS_CACHE_SIZE,

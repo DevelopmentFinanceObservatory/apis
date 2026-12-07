@@ -55,8 +55,8 @@ from dfo_frame_grammar import TIME_PERIOD_COLUMN, parse_time_period
 from dfo_frame_grammar.grammar import ComposedUnit, UnitRequest
 
 from code_index.types import ANY_AXIS, PartyRow
-from dfo_platform.columns import PROVENANCE_COLUMN
-from dfo_platform.roles import role_key_axis
+from dfo_data_tools.platform.vocabulary.columns import PROVENANCE_COLUMN
+from dfo_data_tools.platform.vocabulary.roles import role_key_axis
 from materialise.enrichment import PARTY_FIELDS, is_party_role, is_whole_total, period_year
 from materialise.errors import MaterialisationUsageError
 from materialise.recipe_bodies import DeflationBasis
@@ -208,7 +208,7 @@ def totals_axes(identity: Mapping[str, object]) -> dict[str, tuple[str, ...]]:
     (`open_roles`), the bound entities for one it binds to several. A role bound to one entity
     is what the definition asks for, a total included ("ODA from the UK to developing
     countries, total"), so it never makes a total row. Identity keys keep the caller's
-    spelling, so they compare by axis (`dfo_platform.roles.role_key_axis`)."""
+    spelling, so they compare by axis (`dfo_data_tools.platform.vocabulary.roles.role_key_axis`)."""
     open_roles = identity.get("open_roles")
     entities = identity.get("entities")
     axes: dict[str, tuple[str, ...]] = {}

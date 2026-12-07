@@ -37,11 +37,11 @@ from code_index.types import (
 )
 from datasets_api.decode import build_decode_plan
 from dfo_analysis_engine.engine.columnar import named_reporters
-from dfo_platform.columns import PROVENANCE_COLUMN
+from dfo_data_tools.platform.vocabulary.columns import PROVENANCE_COLUMN
+from dfo_data_tools.platform.vocabulary.declared_roles import KNOWN_ROLE_NAMES
 from materialise.columnar import grouped_in_row_order
 from materialise.profile import OutputProfile
 from materialise.reshape import RollupNotSummableError, Table, TableLike
-from materialise.roles import KNOWN_ROLE_NAMES
 from series_coverage.schema import ABSENT_ENTITY
 
 if TYPE_CHECKING:

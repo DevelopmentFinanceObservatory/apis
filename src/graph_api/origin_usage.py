@@ -52,10 +52,10 @@ from typing import Literal, NamedTuple
 
 from code_index import StatVarRow
 from dc_graph import display_name
+from dfo_data_tools.platform.generation import GenerationStamp, RegistrationHandle
+from dfo_data_tools.platform.generation.registry import CacheRegistry
 from graph_api.dataset_usage import count_constraint_values, empty_facets, group_patterns
 from graph_api.schema_models import DatasetUsage, ProvenanceUsage, UsageTerm
-from graph_generation import GenerationStamp, RegistrationHandle
-from graph_generation.registry import CacheRegistry
 from origin_catalogue import CatalogueSnapshot, current_catalogue, entry_ref
 from origin_catalogue.families import VariableArcs
 from origin_catalogue.origins import UN_ID_PREFIX

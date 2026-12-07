@@ -14,9 +14,9 @@ import time as _real_time
 import pytest
 
 import dc_graph.client as graph_module
-import dfo_platform.single_flight_cache as single_flight_module
+import dfo_data_tools.platform.single_flight_cache as single_flight_module
 from dc_graph import GraphClient, GraphReadError, declared_role_refresh_deadline
-from dfo_platform.request_deadline import request_deadline
+from dfo_data_tools.platform.runtime.request_deadline import request_deadline
 
 _CHUNK_SIZE = graph_module._DEFAULT_NODE_ARC_BATCH_CHUNK_SIZE
 

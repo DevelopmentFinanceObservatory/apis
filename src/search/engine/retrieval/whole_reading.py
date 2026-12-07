@@ -18,7 +18,7 @@ from dataclasses import dataclass
 
 from code_index.shared import get_index
 from code_index.types import POPULATION_CLASS, PartyClass, PartyRow, WholeMarker, WholeTotalSet
-from dfo_platform.roles import role_key_axis
+from dfo_data_tools.platform.vocabulary.roles import role_key_axis
 from search.engine.extract import TrailingSpan
 from search.engine.named_group import NamedGroup
 from search.engine.retrieval.bound_values import identity_dataset

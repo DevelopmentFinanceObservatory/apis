@@ -1,7 +1,7 @@
 """The flow family of an elected shape, read from its members.
 
 A family decides how a heading names the roles of a role-bearing indicator
-(`dfo_platform.roles.role_wording`): "Germany's gross ODA disbursements to Kenya" for
+(`dfo_data_tools.platform.vocabulary.roles.role_wording`): "Germany's gross ODA disbursements to Kenya" for
 aid, "Ghana's external debt service owed to China" for debt. Role names cannot decide it,
 because OECD aid statistical variables and World Bank IDS statistical variables both declare `financingProvider` and
 `financingRecipient`.
@@ -28,7 +28,7 @@ from collections.abc import Iterable, Mapping
 from typing import Final
 
 from code_index.query import CodeIndex
-from dfo_platform.roles import FlowAccount, FlowFamily
+from dfo_data_tools.platform.vocabulary.roles import FlowAccount, FlowFamily
 
 _ACCOUNT_FAMILIES: Final[Mapping[FlowAccount, FlowFamily]] = {"provider": "aid"}
 """The family of a StatVar whose datasets declare each account."""

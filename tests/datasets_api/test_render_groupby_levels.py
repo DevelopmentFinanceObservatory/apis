@@ -21,7 +21,7 @@ from datasets_api.render import (
     _reslice_chunks,
     check_options_supported,
 )
-from dfo_platform.named import named_capped
+from dfo_data_tools.platform.wire.named import named_capped
 from materialise.content_version import mint_version
 from materialise.enrichment import EnrichmentLookup
 from materialise.frame_build import build_frame

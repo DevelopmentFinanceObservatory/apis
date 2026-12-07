@@ -23,8 +23,8 @@ from datasets_api import generation as generation_module
 from datasets_api.app import datasets_surface
 from datasets_api.operations.task_client import LiveTaskClient
 from dc_sdmx import SdmxClient
-from dfo_platform.app import create_app
-from graph_generation.fake import FakeGeneration
+from dfo_data_tools.platform.generation.fake import FakeGeneration
+from dfo_data_tools.platform.web.app import create_app
 from origin_catalogue.graph import UN_BASE_URL, OriginGraphClient
 
 _SDMX_BASE = "https://sdmx.example.org"

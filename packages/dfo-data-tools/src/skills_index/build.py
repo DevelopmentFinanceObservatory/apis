@@ -65,7 +65,7 @@ from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Any
 
-from dfo_platform.executor import map_in_threads
+from dfo_data_tools.platform.runtime.executor import map_in_threads
 from materialise.graph import reject_unsafe_property_token
 from skills_index.config import (
     CONSTRAINT_PROPERTIES_ARC,

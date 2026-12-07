@@ -42,7 +42,7 @@ from datasets_api.reference_store import (
 from datasets_api.render import servable_frame_location
 from datasets_api.retention_admission import PinUnitHeld, sweep_copy_claims
 from datasets_api.store_errors import DatasetsStoreUnavailable
-from dfo_platform.caller import Caller, address_key
+from dfo_data_tools.platform.wire.caller import Caller, address_key
 from materialise.formats import FRAME1_MEDIA_TYPE
 from spec_registry import LiveSpecRegistry
 from spec_registry.errors import SpecRegistryStoreError

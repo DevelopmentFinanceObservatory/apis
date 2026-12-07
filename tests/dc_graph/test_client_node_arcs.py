@@ -10,7 +10,7 @@ write the exact same cache. Offline only -- the transport is monkeypatched.
 import pytest
 
 from dc_graph import GraphClient, GraphOmittedDcidsError, GraphReadError
-from graph_generation.stamp import UNKNOWN_KEY
+from dfo_data_tools.platform.generation.stamp import UNKNOWN_KEY
 
 
 def test_node_arcs_batch_partial_hit_posts_only_misses(monkeypatch) -> None:

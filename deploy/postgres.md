@@ -59,7 +59,7 @@ and the Presentation components door: a bare `http` or `https` origin such as
 three refuses to start without it. The Presentation frames door does not read
 it. `DFO_SITE_DATASET_LINKS` (default `false`) is optional and adds the
 website's dataset page to standalone dataset bundles
-(see `dfo_platform.config.PublicSiteSettings`).
+(see `dfo_data_tools.platform.runtime.config.PublicSiteSettings`).
 
 A deployment that hasn't provisioned every one of these must leave
 `DFO_DATASETS_SURFACE` off, or the service fails to serve any request once
@@ -82,7 +82,7 @@ empty, the service starts and both refuse every caller with
 
 `DFO_CALLER_PRINCIPAL` and `DFO_CALLER_HMAC_KEY` are optional secrets with no
 safe default. The pin door names a caller without the pin grant by them
-(`dfo_platform.caller.resolve_caller`). `DFO_CALLER_PRINCIPAL` must equal the
+(`dfo_data_tools.platform.wire.caller.resolve_caller`). `DFO_CALLER_PRINCIPAL` must equal the
 website's `DFO_CALLER_PRINCIPAL`, which vouches for the `x-dfo-caller` it
 sends, and `DFO_CALLER_HMAC_KEY` must equal the website's `CALLER_HMAC_KEY`, so
 both name a client by one key. Unset, the service starts, and an open pin

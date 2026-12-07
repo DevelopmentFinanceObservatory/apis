@@ -30,7 +30,7 @@ from code_index import CodeIndex
 from code_index.members import overlapping_reporters
 from datasets_api.render import reporter_warnings
 from dfo_analysis_engine.engine.columnar import named_reporters
-from dfo_platform.columns import REPORTING_ORGANISATION_COLUMN
+from dfo_data_tools.platform.vocabulary.columns import REPORTING_ORGANISATION_COLUMN
 from materialise.codes import MaterialisationWarning
 from materialise.formats import Frame
 

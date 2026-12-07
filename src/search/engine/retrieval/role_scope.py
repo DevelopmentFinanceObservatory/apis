@@ -21,10 +21,10 @@ from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
 from code_index.shared import dataset_of
-from dfo_platform.roles import GENERIC_ROLE_WORDING
+from dfo_data_tools.platform.vocabulary.declared_roles import RoleAxis, axis_for_role
+from dfo_data_tools.platform.vocabulary.roles import GENERIC_ROLE_WORDING
 from materialise.errors import DatasetDisagreementError
 from materialise.facets import MemberProbe, coverage_probe
-from materialise.roles import RoleAxis, axis_for_role
 from search.engine.clients.graph import Facet
 from search.engine.clients.sdmx import RoleFacetCandidate, RoleFacetIndex
 from search.engine.retrieval.coverage import (

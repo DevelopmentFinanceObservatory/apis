@@ -20,9 +20,9 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import cast
 
-from dfo_platform.named import named_capped
-from dfo_platform.problem import Alternative, ProblemIssue, Refusal
-from dfo_platform.roles import axis_for_role, declared_role_for
+from dfo_data_tools.platform.vocabulary.roles import axis_for_role, declared_role_for
+from dfo_data_tools.platform.wire.named import named_capped
+from dfo_data_tools.platform.wire.problem import Alternative, ProblemIssue, Refusal
 from materialise.codes import MATERIALISE_CODE_CATALOGUE
 from materialise.errors import MaterialisationError
 from materialise.formats import FORMATS_CODE_CATALOGUE

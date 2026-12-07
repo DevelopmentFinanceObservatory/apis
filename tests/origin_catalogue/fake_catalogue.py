@@ -18,7 +18,7 @@ from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-from artifact_publication.jobs import Ingestion
+from dfo_data_tools.platform.publication.jobs import Ingestion
 from origin_catalogue import (
     BASE,
     DFO,

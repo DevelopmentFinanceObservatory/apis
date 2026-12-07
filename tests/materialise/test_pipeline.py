@@ -14,7 +14,7 @@ import pyarrow.parquet as pq
 import pytest
 
 from dc_sdmx import SdmxClient, SdmxResponseError
-from dfo_platform.problem import Alternative
+from dfo_data_tools.platform.wire.problem import Alternative
 from materialise import (
     MaterialisationCancelled,
     MaterialisationRequest,

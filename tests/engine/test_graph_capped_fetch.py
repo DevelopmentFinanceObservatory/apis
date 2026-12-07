@@ -9,7 +9,7 @@ import json
 
 import pytest
 
-from graph_generation.stamp import UNKNOWN_KEY
+from dfo_data_tools.platform.generation.stamp import UNKNOWN_KEY
 from search.engine.clients.graph_client import LiveGraphClient
 from search.engine.errors import GraphCapExceededError, GraphInfraError
 

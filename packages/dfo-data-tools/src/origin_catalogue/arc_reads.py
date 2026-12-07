@@ -56,8 +56,8 @@ from urllib.parse import urlsplit
 
 import httpx
 
-from artifact_publication.jobs import BigQueryReader
 from dc_graph import GraphReadError
+from dfo_data_tools.platform.publication.jobs import BigQueryReader
 from origin_catalogue.arc_tables import (
     DENOMINATOR_PROPERTY,
     SCHEMA_CLOSED_PROPERTIES,
@@ -168,7 +168,7 @@ def read_dfo_arcs(
 
     BigQuery streams rows in no set order, so each property's targets are
     sorted by `object_id`, the order our mixer's `->*` read gives them.
-    `materialise.roles.declared_roles` reads `observationProperties` in that
+    `dfo_data_tools.platform.vocabulary.declared_roles.declared_roles` reads `observationProperties` in that
     order, so a variable's roles come in one order from the tables and from
     a live read."""
     observed_set = frozenset(observed)

@@ -11,7 +11,7 @@ from pydantic import (
     field_validator,
 )
 
-from dfo_platform import Cause
+from dfo_data_tools.platform import Cause
 
 from .asked import PartAsked
 from .assumption import Assumption

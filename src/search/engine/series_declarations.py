@@ -10,7 +10,7 @@ from __future__ import annotations
 import functools
 from collections.abc import Mapping
 
-from materialise.roles import RoleAxis
+from dfo_data_tools.platform.vocabulary.declared_roles import RoleAxis
 from origin_catalogue.registry import SeriesDeclaration, SeriesSide, load_registry
 from search.engine.shape import ShapeDraft
 

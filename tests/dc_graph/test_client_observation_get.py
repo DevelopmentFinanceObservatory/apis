@@ -9,7 +9,7 @@ import httpx
 import pytest
 
 from dc_graph import Facet, GraphCapExceededError, GraphClient, GraphReadError
-from graph_generation import FakeGeneration
+from dfo_data_tools.platform.generation import FakeGeneration
 
 _BASE_URL = "https://graph.example.org/core/api"
 _OBSERVATION_PATH = "/core/api/v2/observation"

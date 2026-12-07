@@ -70,8 +70,13 @@ from datasets_api.mint_models import (
 from datasets_api.models import CanonicalDefinition
 from datasets_api.shape import StatVarShape, resolve_shape
 from dc_sdmx import Among, EntityFilter
-from dfo_platform.named import cut
-from dfo_platform.problem import Alternative, ProblemIssue
+from dfo_data_tools.platform.vocabulary.declared_roles import (
+    axis_ambiguous_for,
+    axis_for_role,
+    declared_role_for,
+)
+from dfo_data_tools.platform.wire.named import cut
+from dfo_data_tools.platform.wire.problem import Alternative, ProblemIssue
 from graph_release.context import bound_release_or_none
 from materialise import MaterialisationRequest
 from materialise.errors import (
@@ -87,7 +92,6 @@ from materialise.recipes import (
     SpecRole,
     graph_role_for_spec_role,
 )
-from materialise.roles import axis_ambiguous_for, axis_for_role, declared_role_for
 from materialise.window import RequestedWindow, election_window
 from origin_catalogue import scoped_reads
 from origin_catalogue.context import current_build_id

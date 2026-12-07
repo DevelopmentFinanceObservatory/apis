@@ -20,8 +20,8 @@ import pyarrow as pa
 import pyarrow.compute as pc
 import pytest
 
-from artifact_publication.jobs import ImportKey
 from code_index.export import DATASET_WITHOUT_MEMBERS, ExportRefused, resolve_dataset_members
+from dfo_data_tools.platform.publication.jobs import ImportKey
 from graph_release import reads
 from graph_release.authored import AUTHORED, AUTHORED_PROVENANCE, literal_id
 from graph_release.dfo import ReleaseGraphReader

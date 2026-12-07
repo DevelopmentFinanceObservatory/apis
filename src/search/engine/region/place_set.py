@@ -14,7 +14,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Literal, Self
 
-from dfo_platform import RoleAxis
+from dfo_data_tools.platform import RoleAxis
 
 if TYPE_CHECKING:
     from entity_resolution.types import Entity, Kind

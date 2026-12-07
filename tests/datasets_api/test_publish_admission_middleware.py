@@ -28,8 +28,8 @@ from datasets_api.ledger import CallerClass
 from datasets_api.version import DATASETS_CAPABILITY_VERSION
 from datasets_api.version_store import LiveVersionRecordWriter
 from datasets_api.versions import NullVersionRecordWriter
-from dfo_platform.codes import PLATFORM_CODE_CATALOGUE, merge_catalogues
-from dfo_platform.problem import Envelope
+from dfo_data_tools.platform.wire.codes import PLATFORM_CODE_CATALOGUE, merge_catalogues
+from dfo_data_tools.platform.wire.problem import Envelope
 from tests.artifact_store.conftest import FakeGCSClient
 
 from ._artifact_doubles import FakeArtifactStore

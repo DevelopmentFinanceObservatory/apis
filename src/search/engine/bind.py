@@ -19,7 +19,7 @@ from pydantic.json_schema import SkipJsonSchema
 from pydantic_core import PydanticCustomError
 
 from code_index.shared import get_index
-from dfo_platform.roles import GENERIC_ROLE_WORDING
+from dfo_data_tools.platform.vocabulary.roles import GENERIC_ROLE_WORDING
 from search.engine.clients.llm import (
     SCHEMA_REFUSAL,
     SupportsLLM,

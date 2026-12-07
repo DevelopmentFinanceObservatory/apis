@@ -21,8 +21,9 @@ from fastapi.testclient import TestClient
 import dc_graph
 import search.engine.app as app_module
 from code_index.shared import get_index
-from dfo_platform import Cause, ProblemSpec, refusal
-from dfo_platform.cloud_logging import JSON_FIELDS_ATTR
+from dfo_data_tools.platform import Cause, ProblemSpec
+from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
+from dfo_data_tools.platform.web import refusal
 from entity_resolution import NotFound
 from search.engine.app import _ENVELOPE, classify_search_exception
 from search.engine.bind import _UniversalBindOutput

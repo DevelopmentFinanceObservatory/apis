@@ -51,7 +51,9 @@ from resolvekit.core.model.result import CandidateSummary
 
 from dc_graph import label_or_self_name
 from dc_graph.errors import GraphDeadlineExceededError
-from dfo_platform.executor import run_in_executor_with_context
+from dfo_data_tools.platform.generation import UNKNOWN_GENERATION, GenerationProvider
+from dfo_data_tools.platform.generation.stamp import ttu_from_stamp_key
+from dfo_data_tools.platform.runtime.executor import run_in_executor_with_context
 from entity_resolution.gate import filter_listed_candidates
 from entity_resolution.graph import (
     listing_key,
@@ -88,8 +90,6 @@ from entity_resolution.types import (
     Resolved,
     candidate_kind,
 )
-from graph_generation import UNKNOWN_GENERATION, GenerationProvider
-from graph_generation.stamp import ttu_from_stamp_key
 
 _CONFIRM_PROPERTIES = ("typeOf", "name")
 _MAX_NEAR_MATCHES = 3

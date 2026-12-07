@@ -31,7 +31,7 @@ from origin_catalogue.families import family_tables
 from origin_catalogue.graph import _table_arcs, arcs_mirrored
 from origin_catalogue.node_reads import iter_node_arcs, iter_node_labels
 from origin_catalogue.un_mirror import EMPTY_UN_MIRROR, UnArc, wire_arcs
-from tests.artifact_publication.support import FakeBigQuery
+from tests.data_tools.platform.publication.support import FakeBigQuery
 from tests.dc_graph.lone_name_mixer import lone_name_client
 from tests.origin_catalogue.fake_catalogue import restrictive_catalogue
 from tests.origin_catalogue.support import build_labelled

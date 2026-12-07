@@ -35,10 +35,10 @@ from datasets_api.config import DatasetsBuildSettings
 from datasets_api.deps import DepsCell
 from datasets_api.door_executor import build_door_executor
 from datasets_api.doors.definition import ROUTE_EXCEPTION_TYPES
-from dfo_platform import ProblemSpec
-from dfo_platform.codes import bound_registry_endpoint
-from dfo_platform.doors import DoorContribution
-from dfo_platform.problem import Refusal
+from dfo_data_tools.platform import ProblemSpec
+from dfo_data_tools.platform.web.doors import DoorContribution
+from dfo_data_tools.platform.wire.codes import bound_registry_endpoint
+from dfo_data_tools.platform.wire.problem import Refusal
 from presentation_api.app import presentation_surface
 from presentation_api.doors.components import build_components_door
 from presentation_api.doors.frames import build_frames_door
@@ -52,7 +52,7 @@ from tests.code_registry import registered_endpoints, registered_status_codes
 
 _REGISTRY = load_registry()
 
-# Platform-generic codes `dfo_platform.refusal.classify_default` (plus the
+# Platform-generic codes `dfo_data_tools.platform.web.refusal.classify_default` (plus the
 # `GET /codes/{code}` miss case) can produce regardless of which contract's
 # app the request landed on -- see this module's own docstring for why
 # `request_invalid`/`unsupported_schema_version` sit with their calling

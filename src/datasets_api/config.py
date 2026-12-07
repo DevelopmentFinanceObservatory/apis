@@ -2,7 +2,7 @@
 
 `DatasetsBuildSettings` supplies safe defaults and validates supplied values at door construction.
 Its one required value is the public website origin (`site`, a `PublicSiteSettings` from
-`dfo_platform.config`), which every bundle render links to, fakes included.
+`dfo_data_tools.platform.runtime.config`), which every bundle render links to, fakes included.
 `DatasetsSettings` requires graph, SDMX, and artefact-store values. It is validated once at app
 startup when live clients are built. Tests can inject fakes without constructing that tier.
 """
@@ -20,7 +20,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 from artifact_store.signing import SIGNED_URL_REUSE_WINDOW
 from dataset_store.connection import ConnectionSettings
 from dataset_store.snapshot import WORKING_TIER_RETENTION
-from dfo_platform.config import (
+from dfo_data_tools.platform.runtime.config import (
     CallerSettings,
     PublicSiteSettings,
     env_validation_error_message,
@@ -444,7 +444,7 @@ class DatasetsBuildSettings(Frame1DecodeSettings):
     # rebuild inline, so the pool stays small to bound the dataset store connections it borrows.
     analysis_key_max_concurrency: int = Field(default=4, ge=1)
 
-    # The requests one caller (`dfo_platform.caller.resolve_caller`) may have waiting for or
+    # The requests one caller (`dfo_data_tools.platform.wire.caller.resolve_caller`) may have waiting for or
     # with a keying thread, and an analysis thread, on one instance. A request past its
     # caller's share refuses retryable 429 `caller_over_share` while other callers are admitted.
     # Unset, each is half its stage's in-flight bound, at least 1: the keying bound is
@@ -652,7 +652,7 @@ class DatasetsBuildSettings(Frame1DecodeSettings):
     site: PublicSiteSettings = Field(default_factory=PublicSiteSettings.from_env)
 
     # How a request's caller is named for its limits, read from `DFO_CALLER_PRINCIPAL`,
-    # `DFO_CALLER_HMAC_KEY` and `DFO_TRUSTED_PROXY_HOPS` (`dfo_platform.config.CallerSettings`).
+    # `DFO_CALLER_HMAC_KEY` and `DFO_TRUSTED_PROXY_HOPS` (`dfo_data_tools.platform.runtime.config.CallerSettings`).
     caller: CallerSettings = Field(default_factory=CallerSettings.from_env)
 
     @model_validator(mode="after")

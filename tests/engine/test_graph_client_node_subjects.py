@@ -6,8 +6,8 @@ from typing import cast
 import pytest
 
 import dc_graph
-from dfo_platform.request_deadline import bounded_deadline, request_deadline
-from dfo_platform.single_flight_cache import WaitTimeout
+from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline, request_deadline
+from dfo_data_tools.platform.single_flight_cache import WaitTimeout
 from search.engine.clients.graph import EngineGraphClient, SubjectsCoverage, SubjectsPage
 from search.engine.clients.graph_client import LiveGraphClient
 from search.engine.config import settings

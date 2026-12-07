@@ -24,8 +24,8 @@ from typing import Final
 
 import pyarrow as pa
 
-from artifact_publication.jobs import ImportKey
 from dc_graph import SubjectPage
+from dfo_data_tools.platform.publication.jobs import ImportKey
 from graph_release import reads
 from graph_release.authored import AUTHORED, literal_id
 from graph_release.declarations import DECLARATIONS, Declarations
@@ -35,7 +35,7 @@ from graph_release.platform import PlatformParts, build_platform_parts
 from graph_release.reads import RawInputs
 from origin_catalogue.arc_reads import DfoArcs, dfo_edges_sql, read_dfo_arcs
 from origin_catalogue.arc_tables import ArcTablesBuilder
-from tests.artifact_publication.support import FakeBigQuery
+from tests.data_tools.platform.publication.support import FakeBigQuery
 
 FIXTURES = Path(__file__).parents[1] / "fixtures/graph_release"
 

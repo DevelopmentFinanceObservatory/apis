@@ -5,7 +5,7 @@ Store failures omit raw driver messages.
 
 from __future__ import annotations
 
-from dfo_platform.problem import Refusal
+from dfo_data_tools.platform.wire.problem import Refusal
 
 
 class SpecRegistryError(Exception):

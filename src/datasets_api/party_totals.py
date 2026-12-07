@@ -5,7 +5,7 @@ Flow datasets such as OECD DAC2A list group totals (the DAC total, the G7, DAC E
 parties beside their members, so a frame for an open party side mixes members with sums of
 members. A party role is a role on a flow axis (`materialise.enrichment.is_party_role`). It is
 bound when the served identity's `entities` name an entity on its axis
-(`dfo_platform.roles.role_key_axis`), which a request's `scope.entities` replaces whole
+(`dfo_data_tools.platform.vocabulary.roles.role_key_axis`), which a request's `scope.entities` replaces whole
 (`datasets_api.surgery.apply_scope_surgery`). Every other party role of the frame is open.
 
 For each open party role, in column-name order, the rows whose party the code index declares a
@@ -73,8 +73,11 @@ from pydantic import JsonValue
 
 from code_index.types import PartyRow
 from datasets_api.manifest_models import PartyTotalsKeptSeriesModel, PartyTotalsLeftOutModel
-from dfo_platform.columns import PROVENANCE_COLUMN, REPORTING_ORGANISATION_COLUMN
-from dfo_platform.roles import RoleAxis, role_key_axis
+from dfo_data_tools.platform.vocabulary.columns import (
+    PROVENANCE_COLUMN,
+    REPORTING_ORGANISATION_COLUMN,
+)
+from dfo_data_tools.platform.vocabulary.roles import RoleAxis, role_key_axis
 from materialise.content_version import stream_frame_sha256
 from materialise.enrichment import (
     PARTY_WHOLE_FIELD,

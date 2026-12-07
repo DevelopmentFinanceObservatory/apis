@@ -44,10 +44,10 @@ from typing import TYPE_CHECKING, NamedTuple, Protocol
 
 from dc_graph import GraphCapExceededError, GraphDeadlineExceededError, GraphReadError
 from dc_sdmx import SdmxClientError
-from dfo_platform.executor import submit_with_context
-from dfo_platform.request_deadline import request_deadline
-from dfo_platform.single_flight_cache import SingleFlightCache
-from graph_generation import GenerationProvider
+from dfo_data_tools.platform.generation import GenerationProvider
+from dfo_data_tools.platform.runtime.executor import submit_with_context
+from dfo_data_tools.platform.runtime.request_deadline import request_deadline
+from dfo_data_tools.platform.single_flight_cache import SingleFlightCache
 from graph_release.context import bound_release, current_release
 from materialise.facets import (
     FACET_AXES,

@@ -29,7 +29,7 @@ from assembler.ports import (
     WriteTokenInUse,
 )
 from description.vocabulary import Vocabulary
-from dfo_platform.caller import Caller
+from dfo_data_tools.platform.wire.caller import Caller
 
 __all__ = ["FakeFrameStore", "FakeReleaseRegistry", "FakeRevisionStore", "FakeVocabularySource"]
 

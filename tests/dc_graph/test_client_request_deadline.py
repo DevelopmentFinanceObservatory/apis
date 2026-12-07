@@ -1,4 +1,4 @@
-"""The bound request deadline (`dfo_platform.request_deadline`) bounds graph reads whose caller
+"""The bound request deadline (`dfo_data_tools.platform.runtime.request_deadline`) bounds graph reads whose caller
 passes no deadline, on the calling thread, on a worker thread, and in the client's chunk pool."""
 
 from __future__ import annotations
@@ -11,7 +11,7 @@ import httpx
 import pytest
 
 from dc_graph import GraphClient, GraphDeadlineExceededError
-from dfo_platform.request_deadline import request_deadline
+from dfo_data_tools.platform.runtime.request_deadline import request_deadline
 
 _CLIENT_TIMEOUT_S = 30.0
 

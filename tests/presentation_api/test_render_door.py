@@ -38,7 +38,7 @@ from datasets_api.live_refresh import LiveRefreshPrincipal
 from datasets_api.recipe_store import RecipeRecord
 from datasets_api.render import CANONICAL_FRAME_RENDERING
 from datasets_api.store_errors import DatasetsStoreUnavailable
-from dfo_platform.app import create_app
+from dfo_data_tools.platform.web.app import create_app
 from presentation_api.app import presentation_surface
 from presentation_api.refusals import EXPIRED_FRAME_FIX
 from tests.assembler.test_accept_card_descriptions import _record as _description_record

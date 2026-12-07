@@ -18,8 +18,8 @@ from collections.abc import Callable, Mapping, Sequence
 
 from code_index.shared import get_index
 from dc_graph.presence import presence_checked
-from dfo_platform.named import named_capped
-from dfo_platform.roles import FlowFamily
+from dfo_data_tools.platform.vocabulary.roles import FlowFamily
+from dfo_data_tools.platform.wire.named import named_capped
 from materialise.provenance_doc import ProvenanceNameReader, provenance_names
 from origin_catalogue import current_catalogue
 from search.engine.degraded_reads import note_degraded_read

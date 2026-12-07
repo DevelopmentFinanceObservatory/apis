@@ -16,7 +16,7 @@ refused intent or write token then refuses after the resolve.
 
 A create or a revise spends one unit of its caller's daily `card` limit
 (`datasets_api.allowance`, `DATASETS_CARD_DAILY_ALLOWANCE`, default 500), the caller named by
-`dfo_platform.caller.resolve_caller` as the share create names it, and refuses 429
+`dfo_data_tools.platform.wire.caller.resolve_caller` as the share create names it, and refuses 429
 `allowance_exhausted` with `Retry-After` once it is spent. A write that fails gives its unit back
 (`datasets_api.allowance.spending`), so a refused intent costs nothing. A caller whose
 `x-dfo-principal` has the `publish` grant (`datasets_api.principals`), `ai` writing cards for
@@ -96,12 +96,17 @@ from datasets_api.principals import Grant, Principals
 from datasets_api.recipe_store import RecipeReader
 from datasets_api.shutdown import ShutdownBudget
 from datasets_api.store_errors import DatasetsStoreUnavailable
-from dfo_platform import Alternative, ProblemSpec, refused
-from dfo_platform.caller import Caller, CallerHeaderInvalid, CallerUnresolved, resolve_caller
-from dfo_platform.config import CallerSettings, PublicSiteSettings
-from dfo_platform.doors import DoorContribution, combine_classifiers
-from dfo_platform.store_errors import store_failure_is_permanent
-from dfo_platform.timings import PhaseTimings
+from dfo_data_tools.platform import Alternative, ProblemSpec, refused
+from dfo_data_tools.platform.runtime.config import CallerSettings, PublicSiteSettings
+from dfo_data_tools.platform.telemetry.timings import PhaseTimings
+from dfo_data_tools.platform.web.doors import DoorContribution, combine_classifiers
+from dfo_data_tools.platform.wire.caller import (
+    Caller,
+    CallerHeaderInvalid,
+    CallerUnresolved,
+    resolve_caller,
+)
+from dfo_data_tools.platform.wire.store_errors import store_failure_is_permanent
 from presentation_api.codes import retryable_for
 from presentation_api.config import (
     PRESENTATION_COMPONENTS_MAX_CONCURRENCY,

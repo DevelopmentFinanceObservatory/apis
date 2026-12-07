@@ -15,8 +15,12 @@ import pytest
 from pydantic import BaseModel
 
 import search.engine.clients.llm as llm_module
-from dfo_platform.cloud_logging import JsonFormatter
-from graph_generation import UNKNOWN_GENERATION, FakeGeneration, GenerationProvider
+from dfo_data_tools.platform.generation import (
+    UNKNOWN_GENERATION,
+    FakeGeneration,
+    GenerationProvider,
+)
+from dfo_data_tools.platform.telemetry.cloud_logging import JsonFormatter
 from origin_catalogue import bound_catalogue
 from search.engine import config, response_cache_flow
 from search.engine.binders import Binder, Fallbacks, configured_binder
@@ -909,7 +913,7 @@ def test_release_cancels_and_awaits_a_second_sample_still_running():
 
 def _second_sample_lines(caplog: pytest.LogCaptureFixture) -> list[dict[str, Any]]:
     """Each second-sample log record as the JSON entry production writes for it
-    (`dfo_platform.cloud_logging.JsonFormatter`)."""
+    (`dfo_data_tools.platform.telemetry.cloud_logging.JsonFormatter`)."""
     formatter = JsonFormatter(project=None)
     return [
         json.loads(formatter.format(record))

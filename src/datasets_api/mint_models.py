@@ -25,9 +25,9 @@ from pydantic import (
 )
 
 from datasets_api.models import CanonicalDefinition, _require_schema_version_int
-from dfo_platform.named import cut, named_capped
-from dfo_platform.validation import refusal_with_alternatives
-from dfo_platform.wire import is_none
+from dfo_data_tools.platform.wire.named import cut, named_capped
+from dfo_data_tools.platform.wire.response_model import is_none
+from dfo_data_tools.platform.wire.validation import refusal_with_alternatives
 
 FACET_AXES: tuple[str, ...] = ("provenance", "measurementMethod", "unit")
 NULL_REF_FACET_AXES: tuple[str, ...] = ("measurementMethod", "unit")
@@ -306,7 +306,7 @@ class GroupbyOptions(BaseModel):
     this closed reshape list allows.
 
     Every `by` entry names a code system some deployment declaration marks
-    summable, a role/entity column (`materialise.roles.KNOWN_ROLE_NAMES`),
+    summable, a role/entity column (`dfo_data_tools.platform.vocabulary.declared_roles.KNOWN_ROLE_NAMES`),
     `stat_var`, or a column every frame carries regardless of shape; any
     other name refuses `rollup_not_summable`
     (`datasets_api.groupby.refuse_unknown_by_axes`). A declared axis this

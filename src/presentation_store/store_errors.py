@@ -1,9 +1,9 @@
-"""Store exceptions. SQLSTATE parsing and safe diagnostics come from `dfo_platform.store_errors`."""
+"""Store exceptions. SQLSTATE parsing and safe diagnostics come from `dfo_data_tools.platform.wire.store_errors`."""
 
 from __future__ import annotations
 
 from dataset_store.connection import default_is_broken
-from dfo_platform.store_errors import extract_sqlstate, safe_diagnostics
+from dfo_data_tools.platform.wire.store_errors import extract_sqlstate, safe_diagnostics
 
 
 def is_unique_violation(exc: Exception) -> bool:

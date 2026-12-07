@@ -11,7 +11,7 @@ from assembler.ports import (
     StructuralView,
     WriteSubjectKind,
 )
-from dfo_platform.codes import RegisteredLimitName
+from dfo_data_tools.platform.wire.codes import RegisteredLimitName
 
 __all__ = [
     "AssemblerRefusal",
@@ -99,7 +99,7 @@ class ResourceExhausted(AssemblerRefusal):
     """A pre-resolution or resolved quantity exceeds a maximum `assembler.limits` names.
     `resolve.py` raises this for the selector-count cap, checked before any selector is
     matched against frame rows, and for the observation group a select resolves, counted once every
-    binding resolves. `limit_name` is a name listed in the spec-kit limit registry (`dfo_platform.codes.RegisteredLimitName`)."""
+    binding resolves. `limit_name` is a name listed in the spec-kit limit registry (`dfo_data_tools.platform.wire.codes.RegisteredLimitName`)."""
 
     def __init__(self, *, pointer: str, limit_name: RegisteredLimitName, detail: str) -> None:
         super().__init__(pointer=pointer, detail=detail)

@@ -22,8 +22,8 @@ from typing import TYPE_CHECKING, Any, Final, Protocol, cast
 import pyarrow as pa
 import pyarrow.compute as pc
 
-from artifact_publication.jobs import ImportKey, read_import_key
 from code_index.declarations import CODE_SYSTEMS
+from dfo_data_tools.platform.publication.jobs import ImportKey, read_import_key
 from graph_release.format import MASK_EPOCH, MASK_WORDS
 
 if TYPE_CHECKING:

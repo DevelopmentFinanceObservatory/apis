@@ -15,6 +15,7 @@ import httpx
 import pytest
 
 from dc_sdmx import SdmxClient
+from dfo_data_tools.platform.generation import UNKNOWN_GENERATION
 from graph_api.availability import AVAILABILITY_GAP, COUNTRIES_ONLY_GAP
 from graph_api.card_reads import (
     LABELS_GAP,
@@ -25,7 +26,6 @@ from graph_api.card_reads import (
 )
 from graph_api.doors import members as members_door
 from graph_api.doors import node as node_door
-from graph_generation import UNKNOWN_GENERATION
 from graph_release.context import bound_release, current_release, served_content_key
 from materialise import MaterialisationRequest, materialise_spec, place_scope
 from materialise.facet_profile import FacetProfile, read_facet_profiles

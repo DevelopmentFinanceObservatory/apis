@@ -46,7 +46,7 @@ PROJECTED_EXAMPLES = [f"country/C{index:02}@2020" for index in range(12)]
 
 def _old_names(names: Sequence[str]) -> str:
     """The first five of `names` with a count of the rest, as warnings named them before they
-    counted (`dfo_platform.named.named_capped`)."""
+    counted (`dfo_data_tools.platform.wire.named.named_capped`)."""
     rest = len(names) - 5
     return ", ".join(names[:5]) + (f" and {rest} more" if rest > 0 else "")
 

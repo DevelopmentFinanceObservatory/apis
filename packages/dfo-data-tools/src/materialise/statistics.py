@@ -42,7 +42,10 @@ from dfo_frame_grammar import (
     unit_codes,
 )
 
-from dfo_platform.columns import PROVENANCE_COLUMN, REPORTING_ORGANISATION_COLUMN
+from dfo_data_tools.platform.vocabulary.columns import (
+    PROVENANCE_COLUMN,
+    REPORTING_ORGANISATION_COLUMN,
+)
 from materialise.columnar import _as_dictionary_array, row_positions
 from materialise.continued_series import ContinuedSeries, continuation_leads
 from materialise.frame_build import Frame

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from materialise.roles import DegenerateObservationProperties
+from dfo_data_tools.platform.vocabulary.declared_roles import DegenerateObservationProperties
 from search.engine.retrieval.derive import derive_shapes
 from search.engine.retrieval.facts import (
     FiveTuple,

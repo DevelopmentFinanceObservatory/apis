@@ -8,7 +8,11 @@ import pytest
 import dc_sdmx.client as sdmx_client_module
 from dc_sdmx.client import ContainedIn, SdmxClient
 from dc_sdmx.errors import SdmxQueryError, SdmxTransportError, SdmxUnsupportedFilterError
-from dfo_platform.cloud_run_auth import CloudRunAuthError, CloudRunIdTokenAuth, IdTokenMinter
+from dfo_data_tools.platform.cloud_run_auth import (
+    CloudRunAuthError,
+    CloudRunIdTokenAuth,
+    IdTokenMinter,
+)
 from tests.dc_sdmx.conftest import read_fixture_text
 
 _BASE_URL = "https://datacommons.one.org/core/api"

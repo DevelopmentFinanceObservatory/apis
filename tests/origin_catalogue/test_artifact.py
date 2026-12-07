@@ -14,8 +14,8 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
-from artifact_publication.jobs import Ingestion
-from dfo_platform.cloud_logging import JSON_FIELDS_ATTR
+from dfo_data_tools.platform.publication.jobs import Ingestion
+from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
 from origin_catalogue import UN_SYSTEM, CataloguePointer, artifact
 from origin_catalogue.arc_tables import EMPTY_ARC_TABLES, ArcTables, WalkPage, WalkPages
 from origin_catalogue.artifact import (

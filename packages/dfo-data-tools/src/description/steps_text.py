@@ -53,7 +53,7 @@ from description.steps import (
 )
 from description.stored import LONG_TEXT_MAX_LENGTH, clipped
 from description.vocabulary import UNIT_PLURALS, Vocabulary
-from dfo_platform.roles import FlowFamily, RoleNoun, role_key_axis
+from dfo_data_tools.platform.vocabulary.roles import FlowFamily, RoleNoun, role_key_axis
 from unit_words.currency_nouns import CURRENCY_NOUNS
 
 type _Json = dict[str, Any]

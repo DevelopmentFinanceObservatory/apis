@@ -40,11 +40,14 @@ from code_index.query import CodeIndex
 from code_index.types import MeasureIndex, label_for_pairs
 from dc_graph import display_name
 from description.world_bank import WORLD_BANK_NAMESPACE, world_bank_definition
-from dfo_platform.wire import ResponseModel
+from dfo_data_tools.platform.vocabulary.declared_roles import (
+    DegenerateObservationProperties,
+    declared_roles,
+)
+from dfo_data_tools.platform.wire.response_model import ResponseModel
 from graph_api.reader import GraphNodeReader, NodeArcsByDcid
 from graph_api.refs import NodeRef, first_value
 from materialise.graph import GraphReadError
-from materialise.roles import DegenerateObservationProperties, declared_roles
 
 logger = logging.getLogger(__name__)
 

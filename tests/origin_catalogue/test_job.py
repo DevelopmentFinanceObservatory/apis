@@ -16,8 +16,8 @@ from typing import Any, cast
 
 import pytest
 
-from artifact_publication.jobs import LEASE_FILE, Ingestion, acquire_lease
 from dc_graph import UNRESOLVED_NODE, GraphClient, GraphReadError, SubjectPage
+from dfo_data_tools.platform.publication.jobs import LEASE_FILE, Ingestion, acquire_lease
 from materialise.provenance_doc import read_source_citations
 from origin_catalogue import (
     BASE,
@@ -41,7 +41,11 @@ from origin_catalogue.schema import FORMAT_ROOT, CataloguePointer, IndexPresence
 from origin_catalogue.successors import Successors
 from origin_catalogue.un_mirror import UnMirror
 from origin_catalogue.walk_table import SELECTED_UNLISTED
-from tests.artifact_publication.support import FakeBigQuery, history_row, import_key_responses
+from tests.data_tools.platform.publication.support import (
+    FakeBigQuery,
+    history_row,
+    import_key_responses,
+)
 from tests.origin_catalogue.fake_catalogue import provenance_row, spread_provenance_places
 from tests.origin_catalogue.support import held_wire_arcs
 from tests.origin_catalogue.un_fake import (

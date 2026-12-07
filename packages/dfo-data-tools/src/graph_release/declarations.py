@@ -53,7 +53,7 @@ from code_index.types import (
     WholeTotalSet,
 )
 from dc_graph.visible_arcs import IMPORT_ADDED_CONSTRAINT_PROPERTIES
-from dfo_platform.roles import ROLE_AXES, RoleAxis
+from dfo_data_tools.platform.vocabulary.roles import ROLE_AXES, RoleAxis
 from graph_release.authored import AUTHORED, Authored
 
 _MODULE_TABLES: Final[tuple[tuple[ModuleType, str], ...]] = (

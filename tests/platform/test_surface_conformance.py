@@ -18,9 +18,13 @@ from fastapi.testclient import TestClient
 
 from datasets_api.codes import SHARED_PLATFORM_CODES as _DATASETS_SHARED_PLATFORM_CODES
 from dfo_apis.app import all_surfaces
-from dfo_platform.app import Surface, create_app
-from dfo_platform.codes import PLATFORM_CODE_CATALOGUE, bound_registry_endpoint, merge_catalogues
-from dfo_platform.problem import ProblemDetails, ProblemSpec
+from dfo_data_tools.platform.web.app import Surface, create_app
+from dfo_data_tools.platform.wire.codes import (
+    PLATFORM_CODE_CATALOGUE,
+    bound_registry_endpoint,
+    merge_catalogues,
+)
+from dfo_data_tools.platform.wire.problem import ProblemDetails, ProblemSpec
 from presentation_api.codes import (
     PRESENTATION_SERVED_PLATFORM_CODES as _PRESENTATION_SHARED_PLATFORM_CODES,
 )

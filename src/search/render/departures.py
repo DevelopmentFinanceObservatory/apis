@@ -27,8 +27,8 @@ from typing import Final
 
 from code_index.labels import HOW_PHRASE_LEADS_WITH_PREPOSITION
 from code_index.types import PartyClass
-from dfo_platform.columns import UNKNOWN_ROLE_NOUN, plural_noun
-from dfo_platform.roles import GENERIC_ROLE_WORDING, FlowFamily, role_wording
+from dfo_data_tools.platform.vocabulary.columns import UNKNOWN_ROLE_NOUN, plural_noun
+from dfo_data_tools.platform.vocabulary.roles import GENERIC_ROLE_WORDING, FlowFamily, role_wording
 from search.heading.departure_fact import DepartureFact, ordered_facts
 from search.models import (
     UNIT_REF,

@@ -69,7 +69,7 @@ from code_index.types import (
 )
 from datasets_api.adapter import resolve_definition_members
 from datasets_api.codes_materialise import RoleSignatureIncompatible
-from dfo_platform.roles import RoleAxis
+from dfo_data_tools.platform.vocabulary.roles import RoleAxis
 from entity_resolution import Admission, EntityResolver
 from materialise.facets import ElectedDataset
 from search.engine.bind import (

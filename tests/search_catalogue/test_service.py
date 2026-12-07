@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from dfo_platform.cloud_logging import JSON_FIELDS_ATTR
+from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
 from search.catalogue.artifact import (
     FORMAT_ROOT,
     FORMAT_VERSION,

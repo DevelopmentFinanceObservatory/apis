@@ -14,7 +14,7 @@ from typing import Any
 from fastapi.routing import APIRoute
 
 from dfo_apis.app import all_surfaces
-from dfo_platform.app import create_app
+from dfo_data_tools.platform.web.app import create_app
 
 _FIXTURE_PATH = Path(__file__).with_name("route_metadata.json")
 

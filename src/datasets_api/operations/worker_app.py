@@ -115,8 +115,8 @@ from datasets_api.version_store import (
     LiveVersionRecordWriter,
 )
 from dc_sdmx import DATA_HEDGE_AFTER_SECONDS, SdmxClient
-from dfo_platform.build import build_commit
-from dfo_platform.cloud_logging import JSON_FIELDS_ATTR
+from dfo_data_tools.platform.runtime.build import build_commit
+from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
 from graph_release.context import bound_served_release
 from graph_release.service import ReleaseService, get_release_service
 from materialise import EnrichmentLookup

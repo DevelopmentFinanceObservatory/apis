@@ -30,8 +30,8 @@ from search.engine.shape import ShapeDraft, is_role_bearing, role_names_by_axis
 from search.models import Coverage, Headline, NoDataReason
 
 if TYPE_CHECKING:
+    from dfo_data_tools.platform.vocabulary.declared_roles import RoleAxis
     from materialise.place_scope import DefaultPlaceScope
-    from materialise.roles import RoleAxis
     from search.engine.clients.sdmx import RoleFacetCandidate
     from search.engine.extract import DateRequest
     from search.engine.place import ConsultedPresence

@@ -41,7 +41,7 @@ from datasets_api.ledger import holding
 from datasets_api.version_store import LiveHeadStore, LiveVersionRecordWriter
 from dfo_analysis_engine.frame_ref import FrameRef
 from dfo_analysis_engine.recipe import pair
-from dfo_platform.cloud_logging import JSON_FIELDS_ATTR
+from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
 from materialise.enrichment import EnrichmentLookup
 from materialise.frame_build import ParquetFrameChunks
 from materialise.pipeline import ConcatenatedFrameChunks, MaterialisationResult
