@@ -120,6 +120,7 @@ from dfo_data_tools.platform.generation.shared import release_shared as release_
 from dfo_data_tools.platform.web.app import Surface
 from dfo_data_tools.platform.web.doors import DoorContribution, classify_by_door, flatten
 from dfo_data_tools.platform.wire.problem import BACKPRESSURE_HEADERS, ProblemSpec
+from dfo_data_tools.release.serving.service import get_release_service
 from graph_api.card_reads import CardReadCaches
 from graph_api.code_lookup import CodeIndexCodes
 from graph_api.codes import GRAPH_CODE_CATALOGUE
@@ -171,7 +172,6 @@ from graph_api.origin_usage import CatalogueGeneration
 from graph_api.reader import GraphNodeReader
 from graph_api.un_terms import UnTermsReader
 from graph_api.version import GRAPH_CAPABILITY_VERSION
-from graph_release.service import get_release_service
 
 logger = logging.getLogger(__name__)
 

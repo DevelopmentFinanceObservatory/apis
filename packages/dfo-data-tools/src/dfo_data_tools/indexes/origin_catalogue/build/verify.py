@@ -34,7 +34,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = list(sys.argv[1:] if argv is None else argv)
     if len(args) > 1:
         print(
-            f"usage: python -m origin_catalogue.verify [artifact_uri] "
+            f"usage: python -m dfo_data_tools.indexes.origin_catalogue.build.verify [artifact_uri] "
             f"(reads {_ARTIFACT_URI_ENV_VAR} when omitted)",
             file=sys.stderr,
         )

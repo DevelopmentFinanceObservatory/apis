@@ -48,7 +48,7 @@ from dfo_data_tools.platform.generation.config import (
 from dfo_data_tools.platform.generation.fake import FakeGeneration
 from dfo_data_tools.platform.generation.stamp import GenerationStamp
 from tests.data_tools.materialise.conftest import FakeGraphReader
-from tests.graph_release.support import KEYED_ALIKE_CHANGES, release_keyed_alike
+from tests.data_tools.release.support import KEYED_ALIKE_CHANGES, release_keyed_alike
 
 _FIXTURES = Path(__file__).parents[3] / "fixtures"
 _DEBT = "Amount_FinancialFlow_Debt_Nominal"

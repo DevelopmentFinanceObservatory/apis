@@ -2333,7 +2333,9 @@ def _build(
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(prog="python -m origin_catalogue.job")
+    parser = argparse.ArgumentParser(
+        prog="python -m dfo_data_tools.indexes.origin_catalogue.build.job"
+    )
     parser.add_argument(
         "--local-dir",
         type=Path,

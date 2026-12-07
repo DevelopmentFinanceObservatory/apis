@@ -95,7 +95,7 @@ def listing_base_variables(
     """A `FakeCatalogue` listing `provenances` whose base arc table lists each variable of
     `base` with its `->*` arcs, as a catalogue build lists every base variable. A family the
     bound release holds as DFO that also holds one of them is then walked on the graph whole
-    (`graph_release.origin.ReleaseOrigin.holds_family`)."""
+    (`dfo_data_tools.release.serving.origin.ReleaseOrigin.holds_family`)."""
     return FakeCatalogue(
         provenances=provenances or {}, arcs=build_arc_tables(dfo={}, base=base, schema={})
     )

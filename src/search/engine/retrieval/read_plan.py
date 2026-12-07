@@ -1368,7 +1368,7 @@ class BulkPlan:
 
         The coverage index counts years with data, one per observation because the graph
         release refuses a facet whose period is not `P1Y` and a role-bearing observation group with
-        two observations in a year (`graph_release.platform.build_platform_parts`)."""
+        two observations in a year (`dfo_data_tools.release.parts.platform.build_platform_parts`)."""
         if self.merges:
             return sum(sum(counts.values()) for counts in self.counted_pairs.values())
         return sum(

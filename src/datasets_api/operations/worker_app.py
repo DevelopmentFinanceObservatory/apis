@@ -142,7 +142,7 @@ from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
 from dfo_data_tools.materialise.reads.graph import GraphReader
 from dfo_data_tools.platform.runtime.build import build_commit
 from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
-from graph_release.service import ReleaseService, get_release_service
+from dfo_data_tools.release.serving.service import ReleaseService, get_release_service
 from spec_registry import LiveSpecRegistry
 from spec_registry.reader import LiveSpecReader
 

@@ -64,6 +64,7 @@ from tests.data_tools.materialise._rate_table_support import (
     recipe_table_bodies,
 )
 from tests.data_tools.materialise.conftest import FakeGraphReader
+from tests.data_tools.release.support import origin_release
 from tests.engine._axis_doubles import axis_confirming_reader
 from tests.engine._base_identity import (
     destination_entity,
@@ -90,7 +91,6 @@ from tests.engine.test_conjoin_measure_merge import _recipient_only_shape, _wher
 from tests.engine.test_resubmit_alternative_measure_round_trip import _arcs_for_row
 from tests.fixtures import FakeGraph, _load_json
 from tests.fixtures.provenance import index_provenance
-from tests.graph_release.support import origin_release
 
 _DEU = "country/DEU"
 _FRA = "country/FRA"

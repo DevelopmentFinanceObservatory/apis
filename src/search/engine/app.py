@@ -105,7 +105,7 @@ from dfo_data_tools.platform.wire.caller import USER_KEY_PREFIX, current_deliver
 from dfo_data_tools.platform.wire.health import HealthResponse, health_response
 from dfo_data_tools.platform.wire.named import cut
 from dfo_data_tools.platform.wire.problem import Envelope, ProblemSpec, log_problem
-from graph_release.service import (
+from dfo_data_tools.release.serving.service import (
     Release,
     ReleaseService,
     get_release_service,

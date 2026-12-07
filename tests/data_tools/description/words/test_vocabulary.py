@@ -574,9 +574,10 @@ def test_the_shipped_index_gives_the_worked_examples_words():
 
 def test_importing_the_vocabulary_loads_no_graph_http_or_search_module():
     probe = (
-        "import sys, description.vocabulary\n"
-        "roots = {'materialise', 'dc_graph', 'httpx', 'search'}\n"
-        "bad = sorted(m for m in sys.modules if m.split('.')[0] in roots)\n"
+        "import sys, dfo_data_tools.description.words.vocabulary\n"
+        "roots = {'httpx', 'search'}\n"
+        "prefixes = ('dfo_data_tools.materialise', 'dfo_data_tools.datacommons')\n"
+        "bad = sorted(m for m in sys.modules if m.startswith(prefixes) or m.split('.')[0] in roots)\n"
         "assert not bad, bad\n"
     )
     result = subprocess.run(

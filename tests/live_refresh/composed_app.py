@@ -118,7 +118,7 @@ from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
 from dfo_data_tools.materialise.reads.graph import Facet
 from dfo_data_tools.platform.web.app import create_app
-from graph_release.service import get_release_service, reset_release_service
+from dfo_data_tools.release.serving.service import get_release_service, reset_release_service
 from presentation_api.app import presentation_surface
 from presentation_api.config import PRESENTATION_COMPONENTS_TIMEOUT_SECONDS
 from presentation_api.newest_frames import DatasetsNewestFrames
@@ -132,9 +132,9 @@ from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
     fake_catalogue_service,
 )
 from tests.data_tools.indexes.series_coverage.support import coverage_table
+from tests.data_tools.release.support import build_session_release
 from tests.datasets_api._graph_doubles import FakeMintGraphReader
 from tests.datasets_api._version_record_store import FakeVersionRecordDatasetStore
-from tests.graph_release.support import build_session_release
 from tests.presentation_store.conftest import FakePresentationStore
 from tests.spec_registry.conftest import FakeDatasetStore
 

@@ -28,7 +28,7 @@ from dfo_data_tools.indexes.series_coverage.shared import get_coverage_service
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from dfo_data_tools.platform.generation.fake import FakeGeneration
 from dfo_data_tools.platform.generation.provider import GraphGeneration
-from graph_release.service import get_release_service
+from dfo_data_tools.release.serving.service import get_release_service
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import fake_catalogue_service
 from tests.engine._fake_coverage import FakeCoverageService, build_coverage_index
 

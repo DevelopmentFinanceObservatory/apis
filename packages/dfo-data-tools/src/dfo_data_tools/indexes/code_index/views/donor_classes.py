@@ -8,7 +8,7 @@ provider side. Three builds apply it, and every reader reads their output:
 - the code index loader drops the private members' publications on a table every variable of
   which counts official finance alone, DAC2a's (`official_finance_tables`, `without_excluded`);
 - the coverage view drops the coverage rows of an excluded provider and records the providers it
-  dropped by provenance (`graph_release.coverage.withheld_rows`), reading the exclusions by
+  dropped by provenance (`dfo_data_tools.release.parts.coverage.withheld_rows`), reading the exclusions by
   provenance (`provenance_exclusions`) in place of the code index.
 - observation ingestion drops an excluded provider's observations from every read
   (`dfo_data_tools.materialise.frames.observation_rows.stream_observation_batches`), and Search's preview drops its
@@ -103,7 +103,7 @@ def provenance_exclusions(index: CodeIndex) -> dict[str, dict[str, list[str]]]:
     them out. A table leaves the same providers out of each variable that leaves any out, its
     private providers (`official_exclusions`), so the two lists name every pair. The coverage view
     keys on it and reads it in place of the code index
-    (`graph_release.views.coverage_view_build`), so only a change to what is left out moves
+    (`dfo_data_tools.release.serving.views.coverage_view_build`), so only a change to what is left out moves
     that view."""
     donors: dict[str, frozenset[str]] = {}
     variables: dict[str, set[str]] = {}

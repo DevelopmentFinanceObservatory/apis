@@ -126,7 +126,7 @@ from dfo_data_tools.materialise.output.reshape import RollupNotSummableError
 from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup, GraphReader
 from dfo_data_tools.platform.generation.stamp import GenerationStamp
 from dfo_data_tools.platform.runtime.config import PublicSiteSettings
-from graph_release.service import Release
+from dfo_data_tools.release.serving.service import Release
 
 _STAT_VARS = 200
 # The most StatVars a frame of `--groups` holds while its groups hold fewer rows.

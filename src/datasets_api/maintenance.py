@@ -1007,7 +1007,7 @@ from dfo_data_tools.platform.vocabulary.columns import REPORTING_ORGANISATION_CO
 from dfo_data_tools.platform.vocabulary.roles import AXIS_LABELS, ROLE_AXES
 from dfo_data_tools.platform.wire.caller import CALLER_KEY_DIGEST_LENGTH, CALLER_KEY_PREFIXES
 from dfo_data_tools.platform.wire.store_errors import extract_sqlstate, store_failure_is_permanent
-from graph_release.service import get_release_service
+from dfo_data_tools.release.serving.service import get_release_service
 from spec_registry import LiveSpecReader, recompute_identity
 from spec_registry.errors import IdentityQuarantined
 from spec_registry.reader import SpecReader

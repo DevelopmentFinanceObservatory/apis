@@ -17,7 +17,7 @@ from dfo_data_tools.indexes.code_index.model.shared import (
     per_index,
     per_index_read,
 )
-from graph_release.service import Release
+from dfo_data_tools.release.serving.service import Release
 from tests.data_tools.indexes.code_index.conftest import FIXTURE_PATH
 from tests.data_tools.indexes.code_index.support import load_index
 

@@ -56,6 +56,7 @@ from search.models import (
     TimeWindow,
     Warning,
 )
+from tests.data_tools.release.support import serving_index
 from tests.engine._binders import MenuRecordingBinder, elected_reply
 from tests.engine._fake_coverage import FakeCoverageService, patch_coverage
 from tests.engine._fake_sdmx import FakeSdmxClient
@@ -86,7 +87,6 @@ from tests.engine.test_recall_reading_families import (
 from tests.engine.test_rival_held_qualifiers import _Reply
 from tests.engine.test_same_shape import _role_bound_region
 from tests.fixtures import make_resolver
-from tests.graph_release.support import serving_index
 
 _NOTE = "The figure counts other official flows as well as ODA."
 _NOTED = ("aid", "oda", "official development assistance")

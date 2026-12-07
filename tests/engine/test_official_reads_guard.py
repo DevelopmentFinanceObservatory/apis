@@ -20,7 +20,7 @@ _SITES = {
     # Exchange rates: no donor role.
     ("packages/dfo-data-tools/src/dfo_data_tools/materialise/rates/rate_tables.py", "data"),
     # The gate's sample of single series against coverage: no answer reads it.
-    ("packages/dfo-data-tools/src/graph_release/gate.py", "data"),
+    ("packages/dfo-data-tools/src/dfo_data_tools/release/jobs/gate.py", "data"),
     # The place-sliced stream `stream_observation_batches` passes through `official_rows`.
     (
         "packages/dfo-data-tools/src/dfo_data_tools/materialise/frames/observation_rows.py",

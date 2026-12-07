@@ -14,7 +14,6 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 
 from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
-from dfo_data_tools.indexes.series_coverage.loader import checked_index
 from dfo_data_tools.indexes.series_coverage.schema import (
     DONOR_COLUMN,
     FACET_COLUMN,
@@ -24,6 +23,7 @@ from dfo_data_tools.indexes.series_coverage.schema import (
     RoleNames,
     YearHorizon,
 )
+from dfo_data_tools.release.serving.coverage_loader import checked_index
 
 BUILD_EPOCH_YEAR: Final[int] = 1960
 """The epoch `coverage_table` sizes its horizon from, equal to search's default

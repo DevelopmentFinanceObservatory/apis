@@ -49,12 +49,12 @@ from tests.data_tools.indexes.statvar_members.conftest import (
     FakeMemberArcReader,
     kenya_reader,
 )
-from tests.fixtures import FakeGraph
-from tests.graph_release.support import (
+from tests.data_tools.release.support import (
     KEYED_ALIKE_CHANGES,
     release_keyed_alike,
     release_of_import,
 )
+from tests.fixtures import FakeGraph
 
 
 @pytest.fixture(autouse=True)

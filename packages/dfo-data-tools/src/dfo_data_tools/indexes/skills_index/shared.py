@@ -34,7 +34,7 @@ from dfo_data_tools.indexes.skills_index.types import SkillsIndex
 from dfo_data_tools.platform.runtime.singleton import RefCountedSingleton
 
 if TYPE_CHECKING:
-    from graph_release.service import Release, ReleaseService
+    from dfo_data_tools.release.serving.service import Release, ReleaseService
 
 logger = logging.getLogger(__name__)
 

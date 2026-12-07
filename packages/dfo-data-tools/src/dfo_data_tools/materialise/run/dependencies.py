@@ -33,7 +33,7 @@ unchanged definition, each member a token that exists today.
 - `composites`: for a composite run, the composite provenance with the digest of the
   declaration the run composed it by (`dfo_data_tools.indexes.code_index.model.composites.composite_digest`).
 - `imported_data`: the bound graph release's digest of the import it copied and the serving
-  views a mint reads (`graph_release.service.Release.imported_data`) when only DFO has each
+  views a mint reads (`dfo_data_tools.release.serving.service.Release.imported_data`) when only DFO has each
   member `StatVar` and every provenance the run read, rate tables included, is one the bound
   origin catalogue lists as DFO's, as is the provenance of every candidate its election
   ranked, and no member's default place scope was a fallback this request alone took, or

@@ -30,17 +30,21 @@ from dfo_data_tools.indexes.binding.release import URI_ENV_VAR, bound_release, b
 from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import Catalogue
 from dfo_data_tools.indexes.statvar_members.cache import shared_enumerator
 from dfo_data_tools.materialise.reads import place_scope
-from graph_release.service import Release, get_release_service, reset_release_service
+from dfo_data_tools.release.serving.service import (
+    Release,
+    get_release_service,
+    reset_release_service,
+)
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
     FakeCatalogue,
     fake_catalogue_service,
 )
+from tests.data_tools.release.support import build_session_release
 from tests.file_shards import (  # noqa: F401  (hooks pytest collects here)
     pytest_addoption,
     pytest_collect_file,
     pytest_sessionstart,
 )
-from tests.graph_release.support import build_session_release
 from tests.llm_miss_guard import (  # noqa: F401  (hooks pytest collects here)
     pytest_runtest_makereport,
     pytest_runtest_setup,
@@ -52,7 +56,7 @@ if TYPE_CHECKING:
 
 # Set defaults at import time because tests build surfaces during collection.
 # Every surface serves the release `pytest_configure` publishes here, through the process's
-# release service (`graph_release.service.get_release_service`). Set unconditionally, so no
+# release service (`dfo_data_tools.release.serving.service.get_release_service`). Set unconditionally, so no
 # test opens a release a developer's environment names.
 _SESSION_RELEASE_DIR = Path(tempfile.mkdtemp(prefix="session-graph-release-"))
 os.environ[URI_ENV_VAR] = (_SESSION_RELEASE_DIR / "releases").as_uri()

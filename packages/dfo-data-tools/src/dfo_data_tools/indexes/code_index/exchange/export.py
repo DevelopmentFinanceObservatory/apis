@@ -4,7 +4,7 @@
 declarations (`dfo_data_tools.indexes.code_index.model.declarations`). `export_index` completes those blocks into the
 document: provenances and parties from the release's indicator it joins (`CoverageJoin`), and the
 stamp.
-`graph_release.dfo` builds a release's code index part with it. `index_bytes` is the one
+`dfo_data_tools.release.parts.dfo` builds a release's code index part with it. `index_bytes` is the one
 serialisation of an index document, so the same document gives the same bytes. Nothing here
 imports `dc_graph`: a reader supplies the graph reads, and the names the export needs from
 `dc_graph` are imported where they are used.
@@ -3186,7 +3186,7 @@ def export_index(
     The stamp has only what the blocks determine and `graph_endpoint`, so an unchanged index
     keeps its bytes. Its empty `exported_at` and null `coverage_build` keep the document's
     format. `dfo_data_tools.indexes.code_index.exchange.loader` reads neither, and the serving release includes both
-    (`graph_release.service.Release`). `statvars_without_coverage` counts the
+    (`dfo_data_tools.release.serving.service.Release`). `statvars_without_coverage` counts the
     `StatVar` rows `coverage` does not give any provenance, those no indicators measures.
 
     Raises `ExportRefused` where a step refuses the graph or the declarations. Whether the

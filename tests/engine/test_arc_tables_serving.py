@@ -44,7 +44,7 @@ from dfo_data_tools.indexes.origin_catalogue.tables.un_mirror import (
 )
 from dfo_data_tools.indexes.statvar_members.enumerate import MultiValuedConstraint
 from dfo_data_tools.materialise.reads.place_scope import DefaultPlaceScope, DefaultPresence
-from graph_release.service import Release, ReleaseService
+from dfo_data_tools.release.serving.service import Release, ReleaseService
 from scripts.stage_origin_catalogue_fixture import stage_fixture
 from search.engine.bind import PopulationKind, SlotBindingDraft, population_kind
 from search.engine.clients.graph import EngineGraphClient
@@ -136,6 +136,8 @@ from tests.data_tools.indexes.origin_catalogue.support import (
     build_arc_tables,
     build_labelled,
 )
+from tests.data_tools.release.recorded import recorded_dfo_arcs
+from tests.data_tools.release.support import TEST_REVISION, build_view_release
 from tests.engine._binders import elected_reply
 from tests.engine._builders import subject_place_roles
 from tests.engine._fake_coverage import empty_coverage_snapshot
@@ -143,8 +145,6 @@ from tests.engine._fake_sdmx import FakeSdmxClient
 from tests.engine._presence import raw_presence
 from tests.engine._quantity import NO_QUANTITY
 from tests.fixtures import FakeGraph, make_resolver
-from tests.graph_release.recorded import recorded_dfo_arcs
-from tests.graph_release.support import TEST_REVISION, build_view_release
 
 _OURS_HOST = "ours.example.org"
 _UN_HOST = "un.example.org"

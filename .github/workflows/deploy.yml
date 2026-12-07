@@ -457,9 +457,9 @@ jobs:
             --project="${{ vars.PROJECT_ID }}" \
             --quiet
 
-      # `python -m graph_release.verify` opens the release GRAPH_RELEASE_URI's
+      # `python -m dfo_data_tools.release.jobs.verify` opens the release GRAPH_RELEASE_URI's
       # pointer names for the new image's format through
-      # `graph_release.service.ReleaseService`, building the serving views and
+      # `dfo_data_tools.release.serving.service.ReleaseService`, building the serving views and
       # the origin view, and exits non-zero unless they build and the release
       # was built from the new image's builder code hash and declarations hash
       # (outcome `stale_inputs`, unless the pointer is held). It runs as an
@@ -490,7 +490,7 @@ jobs:
               --region="${{ vars.REGION }}" \
               --project="${{ vars.PROJECT_ID }}" \
               --wait \
-              --args=-m,graph_release.verify
+              --args=-m,dfo_data_tools.release.jobs.verify
           }
           if ! verify; then
             gcloud run jobs execute "${{ vars.JOB_GRAPH_RELEASE }}" \
@@ -498,9 +498,9 @@ jobs:
               --project="${{ vars.PROJECT_ID }}" \
               --wait \
               --task-timeout=3630s \
-              --args=-m,graph_release.job,--wait-for-lease
+              --args=-m,dfo_data_tools.release.jobs.job,--wait-for-lease
             if ! verify; then
-              echo "::error::The second graph release verify failed; read its graph_release_verify line in the execution log of ${{ vars.JOB_GRAPH_RELEASE }}. When that line logged stale_inputs, or refused with an override field (an input-check refusal), no release from this image's builder code and declarations was published: to deploy anyway on the current release, run the override, python -m graph_release.hold set <release_id>, as an execution of the job, then run the deploy again. Any other outcome (refused with no override, no_pointer) names what failed, and a hold does not clear it (deploy/graph-release.md)."
+              echo "::error::The second graph release verify failed; read its graph_release_verify line in the execution log of ${{ vars.JOB_GRAPH_RELEASE }}. When that line logged stale_inputs, or refused with an override field (an input-check refusal), no release from this image's builder code and declarations was published: to deploy anyway on the current release, run the override, python -m dfo_data_tools.release.jobs.hold set <release_id>, as an execution of the job, then run the deploy again. Any other outcome (refused with no override, no_pointer) names what failed, and a hold does not clear it (deploy/graph-release.md)."
               exit 1
             fi
           fi

@@ -314,7 +314,7 @@ def family_latest_year(
     (`RequestedWindow.include`). The mint also cuts their rows.
 
     A member does not add any observation groups for a window other than `latest`, a subject-only request (the
-    index has no `StatVar` that declares no flow role, `graph_release.coverage.role_map`), a
+    index has no `StatVar` that declares no flow role, `dfo_data_tools.release.parts.coverage.role_map`), a
     read without coverage or dispatching no facet, and a `StatVar` the index has no role
     names for. None when no member adds an observation group with a year up to the index's build
     year: the read then serves the newest period present in any observation group.

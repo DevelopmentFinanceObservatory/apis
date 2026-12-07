@@ -117,7 +117,7 @@ def test_unindexed_dcid_keeps_the_raw_label(code_index: CodeIndex):
 
 def test_importing_labels_pulls_in_no_search_module():
     probe = (
-        "import sys, code_index.labels; "
+        "import sys, dfo_data_tools.indexes.code_index.views.labels; "
         "sys.exit(any(m == 'search' or m.startswith('search.') for m in sys.modules))"
     )
     assert subprocess.run([sys.executable, "-c", probe], check=False).returncode == 0

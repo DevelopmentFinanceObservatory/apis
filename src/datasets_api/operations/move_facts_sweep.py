@@ -132,7 +132,7 @@ from dfo_data_tools.indexes.series_coverage.coverage_types import Estimate
 from dfo_data_tools.platform.wire.store_errors import extract_sqlstate, safe_diagnostics
 
 if TYPE_CHECKING:
-    from graph_release.service import ReleaseService
+    from dfo_data_tools.release.serving.service import ReleaseService
 
 logger = logging.getLogger(__name__)
 

@@ -56,7 +56,7 @@ api = ["fastapi>=0.165.0,<0.166", "starlette", "uvicorn[standard]"]
 sdmx = ["dfo-data-tools[sdmx]"]
 # series_coverage's own dependencies (numpy, google-cloud-storage,
 # google-cloud-bigquery, and sdmx's), with no FastAPI. tests/conftest.py
-# binds the session release through graph_release.service, so every job that
+# binds the session release through dfo_data_tools.release.serving.service, so every job that
 # runs pytest under tests/ needs numpy; engine and datasets carry it already,
 # and sdmx-live.yml syncs this extra.
 coverage = ["dfo-data-tools[coverage]"]
@@ -97,7 +97,7 @@ datasets = [
     # artifact datasets_surface() loads at construction, used by
     # datasets_api. `sdmx` is materialise's and dc_sdmx's own dependency
     # (httpx, pyarrow): datasets_api imports both directly. `graph-release`
-    # is the Spanner client of graph_release.job, which runs from this image.
+    # is the Spanner client of dfo_data_tools.release.jobs.job, which runs from this image.
     # `resolve` is resolvekit, whose stores build the membership policy that
     # search.role_kinds classes a role-bearing mint's entities by.
     "dfo-data-tools[formats,coverage,sdmx,graph-release,resolve]",
@@ -136,7 +136,7 @@ graph = [
     # dfo-data-tools's `resolve` extra, the one source of truth for it.
     # `sdmx` is materialise's and dc_sdmx's own dependency (httpx, pyarrow):
     # graph_api imports both directly. `coverage` carries numpy, which
-    # graph_api.app needs through graph_release.service (the served release's
+    # graph_api.app needs through dfo_data_tools.release.serving.service (the served release's
     # mask words) and dfo_data_tools.indexes.series_coverage.shared (its coverage view).
     "dfo-data-tools[resolve,sdmx,coverage]",
 ]

@@ -390,13 +390,13 @@ def rerender_line(line: dict[str, Any]) -> dict[str, Any]:
 
 @contextmanager
 def _bound_golden_release() -> Iterator[None]:
-    """Bind the release the golden test reads (`tests.graph_release.support.build_session_release`),
+    """Bind the release the golden test reads (`tests.data_tools.release.support.build_session_release`),
     whose code index is the recorded index document, published to a temporary directory. The renderer
     reads the code index."""
     # The test support and the release reader are heavy, and only a re-render needs them.
     sys.path.insert(0, str(REPO))
-    from graph_release.service import ReleaseService
-    from tests.graph_release.support import build_session_release
+    from dfo_data_tools.release.serving.service import ReleaseService
+    from tests.data_tools.release.support import build_session_release
 
     with tempfile.TemporaryDirectory(prefix="sentence-golden-") as tmp:
         root = (Path(tmp) / "releases").as_uri()
@@ -447,7 +447,7 @@ def main(argv: list[str] | None = None) -> int:
     if not raws:
         print(f"no raw-*.jsonl files in {args.run}", file=sys.stderr)
         return 1
-    from graph_release.service import get_release_service
+    from dfo_data_tools.release.serving.service import get_release_service
 
     args.out.mkdir(parents=True, exist_ok=True)
     total = 0

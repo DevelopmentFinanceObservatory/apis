@@ -749,10 +749,10 @@ def test_source_pipeline_steps_serve_as_the_kit_vector_does() -> None:
 def test_importing_the_composer_loads_no_reader_or_extra():
     script = (
         "import sys\n"
-        "import description.compose\n"
+        "import dfo_data_tools.description.text.compose\n"
         "leaked = sorted(\n"
         "    m for m in sys.modules\n"
-        "    if m.split('.')[0] in {'materialise', 'dc_graph', 'httpx', 'search'}\n"
+        "    if m.startswith(('dfo_data_tools.materialise', 'dfo_data_tools.datacommons')) or m.split('.')[0] in {'httpx', 'search'}\n"
         ")\n"
         "assert not leaked, f'description.compose import pulled in: {leaked}'\n"
     )

@@ -40,7 +40,7 @@ from dfo_data_tools.indexes.binding.release import bound_release, current_releas
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import IndexStamp
 from dfo_data_tools.materialise.conversion.series_conversion import encode_series_conversions
-from graph_release.service import Release
+from dfo_data_tools.release.serving.service import Release
 from tests.datasets_api._legacy_conversion_trace import MIGRATED_CONVERSION
 
 from ._version_facts import facts_from_body, golden_cases

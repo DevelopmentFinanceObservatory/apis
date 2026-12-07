@@ -187,7 +187,7 @@ def test_the_dockerfile_log_config_sends_search_datasets_and_request_info_to_std
     """Applies the committed config in a subprocess, since dictConfig replaces global state.
 
     The Datasets doors log their `datasets.timings` line at INFO on `datasets_api.*`, and
-    startup logs its stage timings on `dfo_apis.*`, `graph_release.*` and
+    startup logs its stage timings on `dfo_apis.*`, `dfo_data_tools.release.*` and
     `dfo_data_tools.indexes.origin_catalogue.*`."""
     dockerfile = (_REPO_ROOT / "Dockerfile").read_text()
     assert "--log-config /app/log-config.json" in dockerfile
@@ -200,7 +200,7 @@ def test_the_dockerfile_log_config_sends_search_datasets_and_request_info_to_std
         "logging.getLogger('datasets_api.doors.definition').info('from datasets');"
         "logging.getLogger('dfo_platform.request').info('from request');"
         "logging.getLogger('dfo_apis.app').info('from startup');"
-        "logging.getLogger('graph_release.format').info('from release');"
+        "logging.getLogger('dfo_data_tools.release.format').info('from release');"
         "logging.getLogger('dfo_data_tools.indexes.origin_catalogue.serving.artifact').info('from catalogue');"
         "logging.getLogger('httpx').info('below the root level')"
     )
@@ -218,6 +218,6 @@ def test_the_dockerfile_log_config_sends_search_datasets_and_request_info_to_std
         ("datasets_api.doors.definition", "from datasets"),
         ("dfo_platform.request", "from request"),
         ("dfo_apis.app", "from startup"),
-        ("graph_release.format", "from release"),
+        ("dfo_data_tools.release.format", "from release"),
         ("dfo_data_tools.indexes.origin_catalogue.serving.artifact", "from catalogue"),
     ]

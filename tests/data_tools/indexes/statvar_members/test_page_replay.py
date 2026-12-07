@@ -64,7 +64,7 @@ from tests.data_tools.indexes.statvar_members.conftest import (
     FakeSubjectPage,
     FlakyMemberArcReader,
 )
-from tests.graph_release.support import release_keyed_alike, release_of_import
+from tests.data_tools.release.support import release_keyed_alike, release_of_import
 
 _RECORDED = Path(__file__).parents[3] / "fixtures" / "member_walk_unemployment_rate.json"
 """The dev graph's reads for the walk behind "unemployment rate in South Africa": a 47-subject

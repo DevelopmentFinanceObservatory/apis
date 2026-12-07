@@ -2,7 +2,7 @@
 request or operation.
 
 `get_coverage_service()` returns `ReleaseCoverage`, which reads the bound release's coverage
-view (`graph_release.service.ReleaseViews.coverage`). That release's code index comes from the same
+view (`dfo_data_tools.release.serving.service.ReleaseViews.coverage`). That release's code index comes from the same
 release, so the two always agree. Its stamp and build id are the release id. A release swap
 has the whole byte ledger through the release service's swap guard
 (`ReleaseService.register_swap_guard`). A request still bound to the replaced release is refused
@@ -20,13 +20,13 @@ from dfo_data_tools.indexes.series_coverage.schema import CoverageManifest
 from dfo_data_tools.platform.publication.jobs import Ingestion
 
 if TYPE_CHECKING:
-    from graph_release.service import Release
+    from dfo_data_tools.release.serving.service import Release
 
 
 @dataclass(frozen=True, slots=True)
 class CoverageSnapshot:
     """Index, manifest, and stamp read together from one release's coverage view, with the
-    release's content key (`graph_release.service.Release.content_key`), `None` for a snapshot
+    release's content key (`dfo_data_tools.release.serving.service.Release.content_key`), `None` for a snapshot
     read from no release."""
 
     index: CoverageIndex

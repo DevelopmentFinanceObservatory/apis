@@ -295,7 +295,7 @@ def main() -> None:
     )
 
     from dfo_data_tools.indexes.binding.release import bound_served_release
-    from graph_release.service import get_release_service
+    from dfo_data_tools.release.serving.service import get_release_service
 
     # The resolver's entity pack holds the served release's records.
     with bound_served_release(get_release_service()):

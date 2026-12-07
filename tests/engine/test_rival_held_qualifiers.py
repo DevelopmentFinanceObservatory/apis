@@ -19,6 +19,7 @@ from search.engine.binders import GeminiBinder
 from search.engine.quantity_read import QuantityOutput
 from search.engine.region.codes import QUERY_QUALIFIER_DROPPED
 from search.engine.region.pipeline import resolve_variable
+from tests.data_tools.release.support import serving_index
 from tests.engine._binders import elected_reply
 from tests.engine._fake_sdmx import FakeSdmxClient
 from tests.engine._harness import door_roles_for_test_query
@@ -40,7 +41,6 @@ from tests.engine.test_recall_reading_families import (
     _index,
 )
 from tests.fixtures import make_resolver
-from tests.graph_release.support import serving_index
 
 _WB_ENROLMENT = "TESTFIXTURE/Rival/PrimaryEnrolment"
 _PRIMARY_EDUCATION = _code("CRSPurposeCode11220", "crsPurpose", "primary education", code="11220")

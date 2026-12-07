@@ -11,8 +11,8 @@ import pytest
 from dfo_data_tools.datacommons.graph.client import Facet
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.series_coverage.coverage_types import SeriesSelection
-from dfo_data_tools.indexes.series_coverage.loader import CoverageArtifactError
 from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY
+from dfo_data_tools.release.serving.coverage_loader import CoverageArtifactError
 from search.eval.checks import CHECKS, MODAL_ONLY_CHECKS, Result, ScoreContext, Verdict, WireSchema
 from search.eval.checks.materialisation import _clipped
 from search.eval.gate import Observation, Outcome, judge

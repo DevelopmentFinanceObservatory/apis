@@ -8,8 +8,8 @@ import pytest
 
 from dfo_data_tools.indexes.binding.release import ReleaseNotBound, bound_release, current_release
 from dfo_data_tools.indexes.series_coverage.shared import ReleaseCoverage, get_coverage_service
-from graph_release.service import ReleaseService
-from tests.graph_release.support import build_view_release
+from dfo_data_tools.release.serving.service import ReleaseService
+from tests.data_tools.release.support import build_view_release
 
 
 def test_the_service_serves_the_bound_releases_coverage() -> None:

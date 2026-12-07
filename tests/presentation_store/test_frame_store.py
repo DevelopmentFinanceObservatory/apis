@@ -146,9 +146,9 @@ from tests.data_tools.materialise._canonical_frame import (
     canonical_frame_parquet,
     stored_canonical_frame_959f8bc,
 )
+from tests.data_tools.release.support import release_at_revision
 from tests.datasets_api._version_record_store import FakeVersionRecordDatasetStore
 from tests.fixtures.provenance import arc_targets
-from tests.graph_release.support import release_at_revision
 
 _NOW = datetime(2026, 1, 1, tzinfo=UTC)
 
