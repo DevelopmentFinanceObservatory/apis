@@ -1277,7 +1277,7 @@ def overlapping_reporters(codes: CodeIndex | None) -> frozenset[str]:
     """The member provenances of every dataset `codes` declares
     `members_report_overlapping_accounts` for (`reports_overlapping_accounts`, the predicate a
     Datasets groupby sum reads), the `reporting_organisation` cells whose rows the engine counts
-    when one value adds them (`dfo_analysis_engine.evaluate.Policy.overlapping_reporters`).
+    when one value adds them (`dfo_analysis_engine.run.evaluate.Policy.overlapping_reporters`).
     Empty with no code index. One set spans every such dataset, so a value adding a member of
     one dataset to a member of another counts both, where a Datasets groupby judges one
     dataset at a time. The export refuses a code index that declares two such datasets

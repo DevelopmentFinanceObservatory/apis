@@ -39,8 +39,8 @@ from datasets_api.doors import observations as observations_door
 from datasets_api.doors import publish as publish_door
 from datasets_api.ledger import holding
 from datasets_api.version_store import LiveHeadStore, LiveVersionRecordWriter
-from dfo_analysis_engine.frame_ref import FrameRef
-from dfo_analysis_engine.recipe import pair
+from dfo_analysis_engine.spec.frame_ref import FrameRef
+from dfo_analysis_engine.spec.recipe import pair
 from dfo_data_tools.materialise.frames.frame_build import ParquetFrameChunks
 from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
 from dfo_data_tools.materialise.run.pipeline import ConcatenatedFrameChunks, MaterialisationResult

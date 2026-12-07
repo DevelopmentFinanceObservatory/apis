@@ -1,6 +1,6 @@
 """The move facts of a frame-layout Parquet file (`render.FRAME_LAYOUT`): the facts that guard
 analysis calls over the frame an analysis root reads of it
-(`dfo_analysis_engine.engine.move_facts.MoveFacts`), as `manifest_models.MoveFactsModel`.
+(`dfo_analysis_engine.run.move_facts.MoveFacts`), as `manifest_models.MoveFactsModel`.
 
 The Parquet writer hands `MoveFactsTap.add` the Arrow table of each row group as the file has
 it (`dfo_data_tools.materialise.output.formats.write_parquet`). The tap keeps the distinct rows of every column but
@@ -95,11 +95,11 @@ from dfo_frame_grammar.grammar import (
 from dataset_store.snapshot import ManifestFacts, StoredVersion
 from datasets_api.frame_layout import frame_from_frame_layout_table, frame_layout_units
 from datasets_api.manifest_models import CoverageModel, FactsKey, MoveFactsModel
-from dfo_analysis_engine import calls
-from dfo_analysis_engine.engine.columnar import distinct
-from dfo_analysis_engine.engine.common import Units, entity_roles
-from dfo_analysis_engine.engine.move_facts import MoveFacts, SummedRead
-from dfo_analysis_engine.place_type import TYPED_ROLES, enrichment_role
+from dfo_analysis_engine.kernel.columnar import distinct
+from dfo_analysis_engine.kernel.common import Units, entity_roles
+from dfo_analysis_engine.run import calls
+from dfo_analysis_engine.run.move_facts import MoveFacts, SummedRead
+from dfo_analysis_engine.vocabulary.place_type import TYPED_ROLES, enrichment_role
 from dfo_data_tools.indexes.binding.release import current_release
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import summable_axes

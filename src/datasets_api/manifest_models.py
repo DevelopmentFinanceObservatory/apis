@@ -672,7 +672,7 @@ _MOVE_FACTS_CONFIG = ConfigDict(extra="forbid", json_schema_serialization_defaul
 
 
 class PeriodFactsModel(BaseModel):
-    """`dfo_analysis_engine.engine.move_facts.PeriodFacts` on the wire."""
+    """`dfo_analysis_engine.run.move_facts.PeriodFacts` on the wire."""
 
     model_config = _MOVE_FACTS_CONFIG | ConfigDict(title="DatasetsPeriodFacts")
     count: int = Field(description="the distinct periods the frame holds")
@@ -692,7 +692,7 @@ class PeriodFactsModel(BaseModel):
 
 
 class RoleMoveFactsModel(BaseModel):
-    """`dfo_analysis_engine.engine.move_facts.RoleMoveFacts` on the wire."""
+    """`dfo_analysis_engine.run.move_facts.RoleMoveFacts` on the wire."""
 
     model_config = _MOVE_FACTS_CONFIG | ConfigDict(title="DatasetsRoleMoveFacts")
     column: str = Field(description="the entity role column")
@@ -706,7 +706,7 @@ class RoleMoveFactsModel(BaseModel):
 
 
 class StatedCallModel(BaseModel):
-    """`dfo_analysis_engine.engine.move_facts.StatedCall` on the wire."""
+    """`dfo_analysis_engine.run.move_facts.StatedCall` on the wire."""
 
     model_config = _MOVE_FACTS_CONFIG | ConfigDict(title="DatasetsStatedCall")
     verb: Literal["rank", "growth"] = Field(description="the analysis verb")
@@ -723,7 +723,7 @@ class StatedCallModel(BaseModel):
 
 
 class SummedReadModel(BaseModel):
-    """`dfo_analysis_engine.engine.move_facts.SummedRead` on the wire."""
+    """`dfo_analysis_engine.run.move_facts.SummedRead` on the wire."""
 
     model_config = _MOVE_FACTS_CONFIG | ConfigDict(title="DatasetsSummedRead")
     refusal: str | None = Field(
@@ -739,7 +739,7 @@ class SummedReadModel(BaseModel):
 
 
 class MoveFactsModel(BaseModel):
-    """`dfo_analysis_engine.engine.move_facts.MoveFacts` on the wire, field by field, over
+    """`dfo_analysis_engine.run.move_facts.MoveFacts` on the wire, field by field, over
     the frame an analysis root reads of a frame-layout file (`datasets_api.move_facts`): the
     file's frame, or its summed read when the root reads it summed. A test holds the two
     field sets equal."""

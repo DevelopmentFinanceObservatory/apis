@@ -28,7 +28,7 @@ import pyarrow.compute as pc
 from dfo_frame_grammar import unit_codes
 
 from datasets_api.decode import build_decode_plan
-from dfo_analysis_engine.engine.columnar import named_reporters
+from dfo_analysis_engine.kernel.columnar import named_reporters
 from dfo_data_tools.indexes.code_index.model.composites import (
     component_of,
     components_splice,

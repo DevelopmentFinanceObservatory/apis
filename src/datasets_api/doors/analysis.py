@@ -3,7 +3,7 @@
 `POST /api/datasets/analysis` takes a recipe tree (`analysis.AnalysisRequest`) and answers:
 
 - 200 `AnalysisReady`: the format 2 ref of the stored frame, its frame `cv_` and output digest,
-  the top step's `summary` (`dfo_analysis_engine.calls.VerbCall.summary`) as served
+  the top step's `summary` (`dfo_analysis_engine.run.calls.VerbCall.summary`) as served
   (`analysis.wire_summary`), the result's shape facts, the execution identity, and each period
   the recipe states relative to the latest. Under a summary cut to its minimal envelope the body
   states `exclusions` null and `exclusion_counts` in its place (`analysis.served_exclusions`).
@@ -272,7 +272,7 @@ from datasets_api.timings import PhaseTimings, door_call, phase
 from datasets_api.version import DATASETS_CAPABILITY_VERSION
 from dfo_analysis_engine.refusal import AnalysisRefused, RefusalCode, RetryMode
 from dfo_analysis_engine.refusal import Refusal as EngineRefusal
-from dfo_analysis_engine.result import StatVarsSummed
+from dfo_analysis_engine.run.result import StatVarsSummed
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
 from dfo_data_tools.platform.telemetry.trace import get_trace_id

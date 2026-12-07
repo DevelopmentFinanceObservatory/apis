@@ -19,7 +19,7 @@ The fold uses the row engine's refusals. A stage finds the first check that fire
 only those groups' rows and refuses them through `reshape.groupby_sum`, which raises the error
 it raises over the whole table (`_refuse_through_row_engine`).
 
-Every total is the one the whole-table row engine gives (`dfo_analysis_engine.sums.summed_total`): the
+Every total is the one the whole-table row engine gives (`dfo_analysis_engine.vocabulary.sums.summed_total`): the
 correctly rounded sum of the group's values, `math.fsum`, which no order of the rows changes,
 for three or more, and plain addition from zero for one or two, done here by Arrow's add.
 """
@@ -46,7 +46,7 @@ from dfo_frame_grammar import (
     widen_frame_table,
 )
 
-from dfo_analysis_engine.sums import summed_total
+from dfo_analysis_engine.vocabulary.sums import summed_total
 from dfo_data_tools.indexes.source_facts.method_status import method_status_classes
 from dfo_data_tools.materialise.output.formats import canonical_frame_rows
 from dfo_data_tools.materialise.output.reshape import (

@@ -11,10 +11,10 @@ the place's ref, as the graph identifies a node with no display name by its dcid
 `<role>_iso2` or `<role>_iso3` cell reads `untyped`, since a place with no code has none to
 give it. A step keyed on the column whose `untyped` key has more than one place among the
 rows the step keeps refuses `role_ambiguous`, in every keyed verb
-(`dfo_analysis_engine.engine.aggregate.refuse_untyped_code_groups`), and
+(`dfo_analysis_engine.verbs.aggregate.refuse_untyped_code_groups`), and
 so does a two-input step whose key matches `untyped` across its inputs in one period without
 the place column beside it, even for one place on both inputs
-(`dfo_analysis_engine.engine.aggregate.refuse_untyped_code_matches`). An empty type or party cell, a category,
+(`dfo_analysis_engine.verbs.aggregate.refuse_untyped_code_matches`). An empty type or party cell, a category,
 reads `untyped` too."""
 
 from __future__ import annotations
@@ -40,7 +40,7 @@ from dfo_frame_grammar.grammar import (
     unit_cell_from_json,
 )
 
-from dfo_analysis_engine.place_type import UNTYPED, enrichment_role
+from dfo_analysis_engine.vocabulary.place_type import UNTYPED, enrichment_role
 from dfo_data_tools.materialise.output.formats import RESERVED_FRAME_COLUMNS
 
 __all__ = ["frame_from_frame_layout", "frame_from_frame_layout_table", "frame_layout_units"]

@@ -48,19 +48,7 @@ from typing import Any, Literal, Self
 
 from dfo_frame_grammar.grammar import ComposedUnit, UnitCell, UnitRequest
 
-from dfo_analysis_engine.engine.aggregate import (
-    AGGREGATIONS,
-    ComposedUnitSumError,
-    NonFiniteAggregateResultError,
-    UnknownGroupByColumnError,
-    UnsupportedAggregationError,
-    UntypedCodeGroupError,
-    UntypedCodeMatchError,
-)
-from dfo_analysis_engine.engine.aggregate import (
-    StatVarUnresolvedError as AggregateStatVarUnresolvedError,
-)
-from dfo_analysis_engine.engine.common import (
+from dfo_analysis_engine.kernel.common import (
     FacetHeterogeneousError,
     PlaceLevelsMixedError,
     StatVarUnresolvedError,
@@ -68,42 +56,17 @@ from dfo_analysis_engine.engine.common import (
     UnitNotPresentError,
     UnknownEntityColumnError,
 )
-from dfo_analysis_engine.engine.compare import (
-    CompareAmbiguousSliceError,
-    CompareFacetMismatchError,
-    CompareNonFiniteResultError,
-    CompareUnitMismatchError,
-    CompareUnitUnboundError,
-    ComparisonPeriodsDisjointError,
+from dfo_analysis_engine.paired_verbs.paired import (
+    PairedNoKeyMatchedError,
+    PairedUnknownColumnError,
 )
-from dfo_analysis_engine.engine.filter import (
-    FilterPlaceLevelUnknownError,
-    FilterPredicateTypeMismatchError,
-    FilterPredicateValueTypeMismatchError,
-    FilterUnitConversionUnsupportedError,
-    FilterUnknownColumnError,
-)
-from dfo_analysis_engine.engine.growth import (
-    GrowthAmbiguousEntityError,
-    GrowthEndpointsMissingError,
-    GrowthNonFiniteResultError,
-)
-from dfo_analysis_engine.engine.join import (
-    JoinAmbiguousKeyError,
-    JoinNoCommonKeyColumnsError,
-    JoinOutputCollisionError,
-    JoinResultTooLargeError,
-    JoinUnknownKeyError,
-)
-from dfo_analysis_engine.engine.paired import PairedNoKeyMatchedError, PairedUnknownColumnError
-from dfo_analysis_engine.engine.quotient_of import (
+from dfo_analysis_engine.paired_verbs.quotient_of import (
     QuotientOfNoKeyMatchedError,
     QuotientOfPeriodsDisjointError,
     QuotientOfSideUnitUnsupportedError,
     QuotientOfZeroDenominatorError,
 )
-from dfo_analysis_engine.engine.rank import RankAmbiguousEntityError, RankNoRowsInWindowError
-from dfo_analysis_engine.engine.share_of import (
+from dfo_analysis_engine.paired_verbs.share_of import (
     ShareOfFacetMismatchError,
     ShareOfGrainMismatchError,
     ShareOfKeyUnknownError,
@@ -112,8 +75,48 @@ from dfo_analysis_engine.engine.share_of import (
     ShareOfUnitMismatchError,
     ShareOfUnitUnboundError,
 )
-from dfo_analysis_engine.engine.two_sided import NonFiniteCellError
-from dfo_analysis_engine.place_type import (
+from dfo_analysis_engine.paired_verbs.two_sided import NonFiniteCellError
+from dfo_analysis_engine.verbs.aggregate import (
+    AGGREGATIONS,
+    ComposedUnitSumError,
+    NonFiniteAggregateResultError,
+    UnknownGroupByColumnError,
+    UnsupportedAggregationError,
+    UntypedCodeGroupError,
+    UntypedCodeMatchError,
+)
+from dfo_analysis_engine.verbs.aggregate import (
+    StatVarUnresolvedError as AggregateStatVarUnresolvedError,
+)
+from dfo_analysis_engine.verbs.compare import (
+    CompareAmbiguousSliceError,
+    CompareFacetMismatchError,
+    CompareNonFiniteResultError,
+    CompareUnitMismatchError,
+    CompareUnitUnboundError,
+    ComparisonPeriodsDisjointError,
+)
+from dfo_analysis_engine.verbs.filter import (
+    FilterPlaceLevelUnknownError,
+    FilterPredicateTypeMismatchError,
+    FilterPredicateValueTypeMismatchError,
+    FilterUnitConversionUnsupportedError,
+    FilterUnknownColumnError,
+)
+from dfo_analysis_engine.verbs.growth import (
+    GrowthAmbiguousEntityError,
+    GrowthEndpointsMissingError,
+    GrowthNonFiniteResultError,
+)
+from dfo_analysis_engine.verbs.join import (
+    JoinAmbiguousKeyError,
+    JoinNoCommonKeyColumnsError,
+    JoinOutputCollisionError,
+    JoinResultTooLargeError,
+    JoinUnknownKeyError,
+)
+from dfo_analysis_engine.verbs.rank import RankAmbiguousEntityError, RankNoRowsInWindowError
+from dfo_analysis_engine.vocabulary.place_type import (
     PARTY_ROLES,
     PLACE_LEVELS,
     WHOLE_CELL,
@@ -123,8 +126,8 @@ from dfo_analysis_engine.place_type import (
     enrichment_role,
     whole_column,
 )
-from dfo_analysis_engine.unit_refs import is_relative_change
-from dfo_analysis_engine.units import unit_json, unit_name
+from dfo_analysis_engine.vocabulary.unit_refs import is_relative_change
+from dfo_analysis_engine.vocabulary.units import unit_json, unit_name
 
 __all__ = [
     "RETRY_MODE_BY_CODE",

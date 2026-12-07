@@ -61,8 +61,8 @@ from datasets_api.operations.task_client import FakeTaskClient
 from datasets_api.pricing import Price, PriceKind
 from datasets_api.recipe_store import LiveRecipeStore
 from datasets_api.version_store import LiveVersionLister
-from dfo_analysis_engine.frame_ref import FrameRef as EngineFrameRef
-from dfo_analysis_engine.op_spec import Verb
+from dfo_analysis_engine.spec.frame_ref import FrameRef as EngineFrameRef
+from dfo_analysis_engine.spec.op_spec import Verb
 from dfo_data_tools.assembler.core.ports import FrameRef
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import CodeRow

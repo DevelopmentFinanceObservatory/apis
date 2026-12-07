@@ -4,7 +4,7 @@ mint makes of the frame it streams.
 `overlapping_reporters` (`dfo_data_tools.indexes.code_index.views.members`) is the policy: the member provenances of every
 dataset the serving code index declares `members_report_overlapping_accounts` for. `FramedReporters` counts, as a
 frame streams into the store, the members of that policy its rows name, through the one rule
-the engine counts by (`dfo_analysis_engine.engine.columnar.named_reporters`), and states the
+the engine counts by (`dfo_analysis_engine.kernel.columnar.named_reporters`), and states the
 version's `reporters_combined` warning from that count. The mint stores the warning with the
 version, and every read serves it as stored (`warnings`).
 
@@ -27,7 +27,7 @@ from collections.abc import Iterable, Iterator
 import rfc8785
 
 from datasets_api.render import reporter_warnings
-from dfo_analysis_engine.engine.columnar import named_reporters
+from dfo_analysis_engine.kernel.columnar import named_reporters
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.views.members import overlapping_reporters
 from dfo_data_tools.materialise.output.formats import Frame

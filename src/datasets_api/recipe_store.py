@@ -72,7 +72,7 @@ Store errors become `DatasetsStoreUnavailable` after the transaction exits.
 
 The store keeps `tree` as sent, whatever its shape. The derived manifest checks a recipe
 whose rolling anchor it walks with `check_stored_recipe`, which parses every entry
-(`dfo_analysis_engine.recipe.check_rolling_entries`) and raises `StoredRecipeInvalid`
+(`dfo_analysis_engine.spec.recipe.check_rolling_entries`) and raises `StoredRecipeInvalid`
 naming the first that does not parse. The analysis runner expands a derived root's recipe
 only once its verdict lets it (`replay_verdict`), and the verdict refuses a body whose
 rolling entries do not parse, so the runner does not need a check.
@@ -114,9 +114,9 @@ from datasets_api.root_options import (
 from datasets_api.store_errors import DatasetsStoreUnavailable
 from datasets_api.version_store import Clock, utc_now
 from datasets_api.warnings import REPORTER_CODES
-from dfo_analysis_engine.engine.columnar import REPORTER_SEPARATOR
-from dfo_analysis_engine.op_spec import ParameterInvalid
-from dfo_analysis_engine.recipe import (
+from dfo_analysis_engine.kernel.columnar import REPORTER_SEPARATOR
+from dfo_analysis_engine.spec.op_spec import ParameterInvalid
+from dfo_analysis_engine.spec.recipe import (
     RECIPE_SCHEMA_VERSION,
     check_rolling_entries,
     derived_nodes,
@@ -125,7 +125,7 @@ from dfo_analysis_engine.recipe import (
     replay_key,
     root_identity,
 )
-from dfo_analysis_engine.rolling import anchor_roots_of
+from dfo_analysis_engine.spec.rolling import anchor_roots_of
 from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
 from dfo_data_tools.platform.wire.problem import ProblemSpec, Refusal
 from dfo_data_tools.platform.wire.store_errors import extract_sqlstate, safe_diagnostics
@@ -590,7 +590,7 @@ _HASH_MEMBERS = ("normal_form_hash", "replay_key")
 
 def canonical_tree(tree: Mapping[str, Any]) -> Mapping[str, Any]:
     """The recipe tree `tree` with its anchor roots on its top node alone: the roots its
-    latest period is taken over (`dfo_analysis_engine.rolling.anchor_roots_of`), named there
+    latest period is taken over (`dfo_analysis_engine.spec.rolling.anchor_roots_of`), named there
     when there are any, and every `anchor_roots` below the top removed. `tree` itself when it
     is already so.
 
@@ -980,7 +980,7 @@ PIN_SLOTS: Mapping[str, str | None] = {
     "denominator_unit": "denominator_frame_ref",
 }
 """The frame slot whose roots feed each op-spec parameter that pins a unit
-(`dfo_analysis_engine.op_spec.PinnedUnit`), `None` for every slot. A slot left unset falls back
+(`dfo_analysis_engine.spec.op_spec.PinnedUnit`), `None` for every slot. A slot left unset falls back
 to `frame_ref`, which is then a second slice of the same frame."""
 
 

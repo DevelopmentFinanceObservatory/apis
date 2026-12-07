@@ -14,7 +14,7 @@ from collections.abc import Mapping
 from types import MappingProxyType
 from typing import Final
 
-from dfo_analysis_engine.unit_refs import RELATIVE_CHANGE_UNIT
+from dfo_analysis_engine.vocabulary.unit_refs import RELATIVE_CHANGE_UNIT
 from dfo_data_tools.indexes.unit_words.currency_nouns import currency_noun
 from dfo_data_tools.indexes.unit_words.price_basis import PriceBasis, price_basis_phrase
 from dfo_data_tools.indexes.unit_words.unit_class import classify_unit
@@ -24,7 +24,7 @@ UNNAMED_UNIT_LABELS: Final[Mapping[str, str]] = MappingProxyType(
     {"Percent": "Percent", "SDG_PERCENT": "Percent", RELATIVE_CHANGE_UNIT: "Relative change"}
 )
 """Labels of the units the graph names nowhere: unit nodes with no graph `name`, and the unit
-the analysis engine writes on a growth rate (`dfo_analysis_engine.unit_refs`), whose values a
+the analysis engine writes on a growth rate (`dfo_analysis_engine.vocabulary.unit_refs`), whose values a
 download keeps as fractions of the start value."""
 
 

@@ -21,7 +21,7 @@ import pytest
 import yaml
 from dfo_frame_grammar import Frame, canonical_frame_bytes
 
-from dfo_analysis_engine.place_type import UNTYPED
+from dfo_analysis_engine.vocabulary.place_type import UNTYPED
 from dfo_data_tools.assembler.core.errors import RevisionNotFound
 from dfo_data_tools.assembler.core.frame_view import compute_structural_view
 from dfo_data_tools.assembler.core.ports import FrameRef, ResolvedFrame

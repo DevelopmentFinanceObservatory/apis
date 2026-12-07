@@ -62,13 +62,13 @@ from datasets_api.render import (
     Frame1PastDecodeBound,
 )
 from datasets_api.replay_verdict import Frozen, FrozenReason, replay_verdict
-from dfo_analysis_engine import execution_identity
-from dfo_analysis_engine.calls import CarriedFacts, derive_frame_content_version
-from dfo_analysis_engine.evaluate import RootFrame, evaluate
-from dfo_analysis_engine.frame_ref import FrameRef
-from dfo_analysis_engine.op_spec import ParameterInvalid
-from dfo_analysis_engine.recipe import derived_nodes, pair
+from dfo_analysis_engine.identity import execution_identity
 from dfo_analysis_engine.refusal import AnalysisRefused, RefusalCode
+from dfo_analysis_engine.run.calls import CarriedFacts, derive_frame_content_version
+from dfo_analysis_engine.run.evaluate import RootFrame, evaluate
+from dfo_analysis_engine.spec.frame_ref import FrameRef
+from dfo_analysis_engine.spec.op_spec import ParameterInvalid
+from dfo_analysis_engine.spec.recipe import derived_nodes, pair
 from dfo_data_tools.materialise.frames.frame_build import build_frame
 from dfo_data_tools.materialise.vocabulary.errors import OverCeilingError
 
