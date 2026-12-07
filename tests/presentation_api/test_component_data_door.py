@@ -14,8 +14,8 @@ import pytest
 from fastapi.testclient import TestClient
 
 import presentation_store.frame_store as frame_store_module
-from assembler.fakes import FakeFrameStore, FakeRevisionStore
-from assembler.ports import FrameRef, FrameUnavailable
+from dfo_data_tools.assembler.core.ports import FrameRef, FrameUnavailable
+from dfo_data_tools.assembler.testing.fakes import FakeFrameStore, FakeRevisionStore
 from presentation_api.config import PRESENTATION_COMPONENTS_TIMEOUT_SECONDS
 
 _STAT_CARD_INTENT = {

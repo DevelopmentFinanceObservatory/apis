@@ -118,7 +118,7 @@ These operations execute in memory on `Frame` instances or schema structures wit
 - **Summary Statistics**: `dfo_data_tools.materialise.frames.statistics.compute_series_statistics_table` computes per-series observation metrics columnar, into the `series-statistics/1` Arrow schema; `SeriesStatisticsSink` streams the result to a Parquet build (`SeriesStatisticsFile`, `data`/`series_count`).
 - **Format Serialization**: `dfo_data_tools.materialise.output.formats` serialises frames and reshaped tables (`write_csv`, `write_excel`, `write_parquet`, `write_frame1`).
 - **Wire Vocabulary**: `dfo_data_tools.platform.wire.problem`, `dfo_data_tools.platform.wire.codes`, `dfo_data_tools.platform.telemetry.trace`, and `dfo_data_tools.platform.wire.validation` format responses and trace state.
-- **Frame Assembly**: `assembler.frame_view`, `assembler.bind`, `assembler.resolve`, and `assembler.series_id` operate on static frame structures.
+- **Frame Assembly**: `dfo_data_tools.assembler.core.frame_view`, `dfo_data_tools.assembler.intents.bind`, `dfo_data_tools.assembler.intents.resolve`, and `dfo_data_tools.assembler.core.series_id` operate on static frame structures.
 
 ```python
 import io

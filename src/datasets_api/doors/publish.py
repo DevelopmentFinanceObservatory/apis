@@ -286,7 +286,7 @@ from datasets_api.versions import (
     VersionRecord,
     VersionRecordWriter,
 )
-from description.steps import Step
+from dfo_data_tools.description.records.steps import Step
 from dfo_data_tools.materialise.frames.frame_build import build_frame
 from dfo_data_tools.materialise.output.formats import FRAME1_MEDIA_TYPE
 from dfo_data_tools.materialise.output.unit_cells import shared_unit_key

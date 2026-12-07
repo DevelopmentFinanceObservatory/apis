@@ -12,8 +12,8 @@ from typing import Any, Literal
 
 import pytest
 
-from assembler.ports import EditConflict, FrameRef
-from assembler.write_token import write_token_digest
+from dfo_data_tools.assembler.core.ports import EditConflict, FrameRef
+from dfo_data_tools.assembler.core.write_token import write_token_digest
 from presentation_store.shares import (
     ImportedShare,
     LiveShareStore,

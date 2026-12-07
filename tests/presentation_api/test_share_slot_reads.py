@@ -10,9 +10,9 @@ import pytest
 
 import presentation_api.doors.shares as shares_door
 import presentation_api.retention as presentation_retention
-from assembler.errors import FrameUnavailable
-from assembler.fakes import FakeReleaseRegistry
-from assembler.ports import FrameRef, ResolvedFrame
+from dfo_data_tools.assembler.core.errors import FrameUnavailable
+from dfo_data_tools.assembler.core.ports import FrameRef, ResolvedFrame
+from dfo_data_tools.assembler.testing.fakes import FakeReleaseRegistry
 from presentation_api.newest_frames import NewestPending
 from tests.presentation_api.test_share_data_door import (
     _MOVED,

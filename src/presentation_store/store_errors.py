@@ -20,7 +20,7 @@ def violated_constraint(exc: Exception) -> str | None:
 
 class GeneratedIdCollision(Exception):
     """A freshly generated ID collided on SQLSTATE 23505. Retrying the create mints another ID.
-    A collision on the component write-token index raises `assembler.ports.WriteTokenInUse`
+    A collision on the component write-token index raises `dfo_data_tools.assembler.core.ports.WriteTokenInUse`
     instead. Other class-23 failures become non-retryable `PresentationStoreUnavailable` errors.
     """
 

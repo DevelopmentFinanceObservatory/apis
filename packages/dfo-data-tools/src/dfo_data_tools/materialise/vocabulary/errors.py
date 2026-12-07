@@ -211,7 +211,7 @@ class DestinationUnclassifiedError(MaterialisationError):
 class MixedGrainError(MaterialisationError):
     """500 `internal_error`. Raised when the rows a materialisation serves cover periods of
     more than one grain, as `2019` beside `2019-01`, which no frame binds
-    (`assembler.frame_view`). The election dispatches one cadence
+    (`dfo_data_tools.assembler.core.frame_view`). The election dispatches one cadence
     (`facets.dispatch_cadence`), so a facet stating no observation period dated its rows at
     two grains. `grains` maps each grain to its earliest period, and `stat_vars` names the
     request's members."""

@@ -25,7 +25,7 @@ so a retry spends one unit in all. The reply includes the share's page, embed an
 URLs under the public site, and the `shw_` write token. The store keeps its SHA-256 digest.
 
 A create may include its `shw_` token in `write_token`, in the form the server mints
-(`assembler.write_token.require_client_write_token`). The token keys the create. A retry with
+(`dfo_data_tools.assembler.core.write_token.require_client_write_token`). The token keys the create. A retry with
 the same token and the same body, defaults filled, answers the share the first create made,
 201 with its current URLs and revision, spending no limit and pinning nothing. The
 same token with another body refuses 400 `request_invalid` at `/write_token`, and a token whose
@@ -199,37 +199,6 @@ from pydantic import (
     model_validator,
 )
 
-from assembler.catalogue import BakedReleaseRegistry
-from assembler.errors import (
-    AssemblerRefusal,
-    BindingInvalid,
-    ConstraintViolation,
-    FrameUnavailable,
-    ReleaseMismatch,
-    ResourceExhausted,
-    RevisionNotFound,
-    SchemaInvalid,
-)
-from assembler.pipeline.export_component import ComponentExportMismatch, ComponentHoldsNoData
-from assembler.pipeline.stored_revision import read_stored_revision
-from assembler.ports import (
-    DraftNotFound,
-    EditConflict,
-    FrameRef,
-    FrameStore,
-    ReleaseRegistry,
-    RevisionStore,
-    VocabularySource,
-)
-from assembler.write_token import (
-    SHARE_WRITE_TOKEN_PREFIX,
-    CreateRequestInvalid,
-    mint_write_token,
-    request_digest,
-    require_client_write_token,
-    write_token_digest,
-    write_token_matches,
-)
 from dataset_store import LiveDatasetStore
 from dataset_store import close_shared_pool as close_dataset_pool
 from dataset_store import shared_pool as dataset_shared_pool
@@ -262,6 +231,40 @@ from datasets_api.retention_admission import (
 )
 from datasets_api.shutdown import ShutdownBudget
 from datasets_api.store_errors import DatasetsStoreUnavailable
+from dfo_data_tools.assembler.catalogue import BakedReleaseRegistry
+from dfo_data_tools.assembler.core.errors import (
+    AssemblerRefusal,
+    BindingInvalid,
+    ConstraintViolation,
+    FrameUnavailable,
+    ReleaseMismatch,
+    ResourceExhausted,
+    RevisionNotFound,
+    SchemaInvalid,
+)
+from dfo_data_tools.assembler.core.ports import (
+    DraftNotFound,
+    EditConflict,
+    FrameRef,
+    FrameStore,
+    ReleaseRegistry,
+    RevisionStore,
+    VocabularySource,
+)
+from dfo_data_tools.assembler.core.write_token import (
+    SHARE_WRITE_TOKEN_PREFIX,
+    CreateRequestInvalid,
+    mint_write_token,
+    request_digest,
+    require_client_write_token,
+    write_token_digest,
+    write_token_matches,
+)
+from dfo_data_tools.assembler.pipeline.export_component import (
+    ComponentExportMismatch,
+    ComponentHoldsNoData,
+)
+from dfo_data_tools.assembler.pipeline.stored_revision import read_stored_revision
 from dfo_data_tools.materialise.output.formats import ExcelIllegalCharacterError
 from dfo_data_tools.platform.runtime.config import CallerSettings, PublicSiteSettings
 from dfo_data_tools.platform.telemetry.timings import PhaseTimings

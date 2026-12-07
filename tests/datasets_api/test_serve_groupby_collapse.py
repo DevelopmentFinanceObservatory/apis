@@ -28,7 +28,7 @@ from datasets_api.description_record import served_record
 from datasets_api.description_store import read_description
 from datasets_api.version_store import LiveHeadStore
 from datasets_api.warnings import reporters_combined_message, reporters_summed_message
-from description.facts import SCHEMA_VERSION, CaveatFact
+from dfo_data_tools.description.records.facts import SCHEMA_VERSION, CaveatFact
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import (
     CodeRow,

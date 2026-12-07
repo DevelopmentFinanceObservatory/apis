@@ -29,12 +29,12 @@ import presentation_api.codes as presentation_codes
 import search.engine.codes as search_codes
 import search.observations as search_observations
 import skills_api.codes as skills_codes
-from assembler.fakes import FakeReleaseRegistry
 from datasets_api.app import classify_datasets_exception, datasets_doors
 from datasets_api.config import DatasetsBuildSettings
 from datasets_api.deps import DepsCell
 from datasets_api.door_executor import build_door_executor
 from datasets_api.doors.definition import ROUTE_EXCEPTION_TYPES
+from dfo_data_tools.assembler.testing.fakes import FakeReleaseRegistry
 from dfo_data_tools.platform.web.doors import DoorContribution
 from dfo_data_tools.platform.wire.codes import bound_registry_endpoint
 from dfo_data_tools.platform.wire.problem import ProblemSpec, Refusal

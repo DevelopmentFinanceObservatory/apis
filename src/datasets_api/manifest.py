@@ -98,8 +98,8 @@ from datasets_api.warnings import (
     REPORTER_CODES,
     served_reporter_verdict,
 )
-from description.citation import citation_line, figures_processed
 from dfo_data_tools.datacommons.graph.errors import GraphReadError
+from dfo_data_tools.description.text.citation import citation_line, figures_processed
 from dfo_data_tools.indexes.binding.catalogue import CatalogueNotBound, current_catalogue
 from dfo_data_tools.indexes.binding.release import current_release
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
@@ -1108,9 +1108,9 @@ def build_citation(
     diagnostics (`citation_diagnostics`).
 
     Levels parallel `provenance_refs` and default to `None`. `text` is
-    `description.citation.citation_line` over the distinct source labels, the `retrieved` date
+    `dfo_data_tools.description.text.citation.citation_line` over the distinct source labels, the `retrieved` date
     and whether the DFO changed the version's numbers (`processed`, from
-    `description.citation.figures_processed`). `source_citations` is
+    `dfo_data_tools.description.text.citation.figures_processed`). `source_citations` is
     `read_source_citations` output for at least `provenance_refs`. `label` falls back to the
     ref, and the licence fields, `url`, `source`, `data_commons` and `documentation` stay
     `None` where the citation has none.
@@ -1142,7 +1142,7 @@ def minted_figures_processed(
     *, spec_id: str, trace: Mapping[str, object], definition: Mapping[str, object]
 ) -> bool:
     """Whether the DFO changed the numbers of a minted version of `spec_id` with `trace` and
-    `definition` (`description.citation.figures_processed`), read from the steps its
+    `definition` (`dfo_data_tools.description.text.citation.figures_processed`), read from the steps its
     description record has (`datasets_api.description_record.mint_steps`). Steps that
     cannot be built count as unknown, as they do for the description, so the mint goes on
     and cites the route of a version whose steps are unknown."""

@@ -145,7 +145,7 @@ from datasets_api.versions import (
     sums,
 )
 from datasets_api.warnings import REPORTER_CODES, with_verdict_in_place
-from description.facts import DescriptionRecord
+from dfo_data_tools.description.records.facts import DescriptionRecord
 from dfo_data_tools.materialise.vocabulary.trace import (
     RecordedFamily,
     StatedFamily,

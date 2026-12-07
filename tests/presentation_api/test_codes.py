@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from assembler.catalogue import BakedReleaseRegistry
-from assembler.fakes import FakeReleaseRegistry
+from dfo_data_tools.assembler.catalogue import BakedReleaseRegistry
+from dfo_data_tools.assembler.testing.fakes import FakeReleaseRegistry
 from dfo_data_tools.platform.wire.codes import bound_registry_endpoint
 from presentation_api.codes import (
     CODE_RETRY_MODE,

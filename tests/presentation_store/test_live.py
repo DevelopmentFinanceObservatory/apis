@@ -14,10 +14,10 @@ from urllib.parse import urlsplit
 
 import pytest
 
-from assembler.catalogue import BakedReleaseRegistry
-from assembler.fakes import FakeFrameStore
-from assembler.pipeline.write import write_component
-from assembler.ports import (
+from dataset_store import ConnectionPool, LiveDatasetStore, connect
+from dataset_store.migrate import apply_pending
+from dfo_data_tools.assembler.catalogue import BakedReleaseRegistry
+from dfo_data_tools.assembler.core.ports import (
     DraftNotFound,
     EditConflict,
     FrameRef,
@@ -25,10 +25,10 @@ from assembler.ports import (
     RevisionRecord,
     WriteTokenInUse,
 )
-from assembler.testing import malaria_ethiopia_resolved_frame
-from assembler.write_token import write_token_digest
-from dataset_store import ConnectionPool, LiveDatasetStore, connect
-from dataset_store.migrate import apply_pending
+from dfo_data_tools.assembler.core.write_token import write_token_digest
+from dfo_data_tools.assembler.pipeline.write import write_component
+from dfo_data_tools.assembler.testing.fakes import FakeFrameStore
+from dfo_data_tools.assembler.testing.frames import malaria_ethiopia_resolved_frame
 from presentation_store.migrate import MIGRATIONS_DIR
 from presentation_store.shares import (
     ImportedShare,

@@ -24,7 +24,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 
 from dataset_store.snapshot import FrameLineage, ManifestFacts, SnapshotReader, StoredVersion
-from description.facts import InputVersion
+from dfo_data_tools.description.records.facts import InputVersion
 from dfo_data_tools.materialise.vocabulary.continued_series import (
     ContinuedSeries,
     continued_series_of_entries,

@@ -317,7 +317,6 @@ from datasets_api.warnings import (
     reporters_combined_message,
     reporters_summed_message,
 )
-from description.steps import Step
 from dfo_analysis_engine.anchor import ResolvedPeriods, latest_period
 from dfo_analysis_engine.call_steps import shed_coverage
 from dfo_analysis_engine.calls import (
@@ -365,6 +364,7 @@ from dfo_analysis_engine.rolling import (
     anchor_populations,
     canonical_populations,
 )
+from dfo_data_tools.description.records.steps import Step
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex, fold_text
 from dfo_data_tools.indexes.code_index.model.types import CodeRow
 from dfo_data_tools.indexes.code_index.views.members import reports_overlapping_accounts

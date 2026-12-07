@@ -48,7 +48,7 @@ from datasets_api.origin import un_unavailable_warnings, withheld_by_registry_wa
 from datasets_api.render import STATISTICS_MEDIA_TYPE
 from datasets_api.version_store import LiveVersionRecordWriter
 from datasets_api.versions import ArtifactRecord, VersionRecord
-from description.facts import SCHEMA_VERSION, CaveatFact
+from dfo_data_tools.description.records.facts import SCHEMA_VERSION, CaveatFact
 from dfo_data_tools.indexes.binding.catalogue import UnBlockedPlaces
 from dfo_data_tools.materialise.frames.frame_build import build_frame
 from dfo_data_tools.materialise.frames.statistics import (

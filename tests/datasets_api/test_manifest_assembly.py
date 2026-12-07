@@ -44,7 +44,7 @@ from datasets_api.manifest_models import (
 )
 from datasets_api.render import DerivedVersion
 from datasets_api.versions import ArtifactRecord, NullVersionRecordWriter, VersionRecord
-from description.citation import citation_line
+from dfo_data_tools.description.text.citation import citation_line
 from dfo_data_tools.indexes.binding.catalogue import (
     bound_catalogue,
 )

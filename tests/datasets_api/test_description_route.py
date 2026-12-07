@@ -29,8 +29,11 @@ import pytest
 
 from datasets_api.description_record import role_dimensions
 from datasets_api.description_store import insert_description
-from description import blocks as description_blocks
-from description.facts import (
+from dfo_data_tools.datacommons.graph.errors import (
+    GraphCapExceededError,
+    GraphDeadlineExceededError,
+)
+from dfo_data_tools.description.records.facts import (
     Builds,
     CaveatFact,
     CodeIndexStamp,
@@ -47,11 +50,8 @@ from description.facts import (
     StatusCounts,
     VariableFacts,
 )
-from description.steps import ComposedUnit, SimpleUnit, VariableSide
-from dfo_data_tools.datacommons.graph.errors import (
-    GraphCapExceededError,
-    GraphDeadlineExceededError,
-)
+from dfo_data_tools.description.records.steps import ComposedUnit, SimpleUnit, VariableSide
+from dfo_data_tools.description.text import blocks as description_blocks
 from dfo_data_tools.indexes.origin_catalogue.serving.service import CatalogueService
 from dfo_data_tools.materialise.frames.statistics import EntityFigure, RoleFigure
 from dfo_data_tools.platform.generation.fake import FakeGeneration

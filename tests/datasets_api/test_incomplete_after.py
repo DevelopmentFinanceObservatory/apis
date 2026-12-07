@@ -20,9 +20,6 @@ from typing import cast
 
 import pytest
 
-from assembler.mint.provenance import _partial_period
-from assembler.ports import FrameRef
-from assembler.testing import build_resolved_frame
 from dataset_store.snapshot import ManifestFacts
 from datasets_api import current
 from datasets_api.manifest import (
@@ -33,6 +30,9 @@ from datasets_api.manifest import (
 )
 from datasets_api.manifest_models import Manifest
 from datasets_api.mint_models import MintOptions
+from dfo_data_tools.assembler.core.ports import FrameRef
+from dfo_data_tools.assembler.mint.provenance import _partial_period
+from dfo_data_tools.assembler.testing.frames import build_resolved_frame
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
 from dfo_data_tools.indexes.origin_catalogue.serving.card_facts import source_documentation_of
 from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import Catalogue

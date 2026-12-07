@@ -14,13 +14,13 @@ import pytest
 from dfo_frame_grammar import Frame
 
 from artifact_store import LiveArtifactInventory
-from assembler.mint.provenance import _partial_period
-from assembler.ports import FrameRef
-from assembler.testing import build_resolved_frame
 from dataset_store.snapshot import EVERY_FACTS_ROW, FrameLineage, LiveSnapshotReader, SnapshotReader
 from datasets_api.description_record import published_frame_facts
 from datasets_api.lineage_incomplete import derived_incomplete_after
 from datasets_api.manifest import version_document
+from dfo_data_tools.assembler.core.ports import FrameRef
+from dfo_data_tools.assembler.mint.provenance import _partial_period
+from dfo_data_tools.assembler.testing.frames import build_resolved_frame
 from tests.data_tools.materialise._ledger import LEDGER
 
 from ._description_doubles import datasets_client, publish
