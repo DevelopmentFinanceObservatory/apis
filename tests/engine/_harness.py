@@ -24,13 +24,13 @@ from dfo_frame_grammar import Frame
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
+from dfo_data_tools.materialise.facets.facets import FacetSelection, probe_facets
+from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
+from dfo_data_tools.materialise.reads.graph import Facet as MaterialiseFacet
+from dfo_data_tools.materialise.reads.graph import GraphReader, SubjectPage
+from dfo_data_tools.materialise.run.pipeline import PreviewResult
+from dfo_data_tools.materialise.vocabulary.window import Coverage as MaterialisePreviewCoverage
 from dfo_data_tools.platform.generation.stamp import GenerationStamp
-from materialise.facets import FacetSelection, probe_facets
-from materialise.graph import Facet as MaterialiseFacet
-from materialise.graph import GraphReader, SubjectPage
-from materialise.pipeline import PreviewResult
-from materialise.rate_tables import RateTableCache
-from materialise.window import Coverage as MaterialisePreviewCoverage
 from search.engine import config
 from search.engine import deadline as deadline_mod
 from search.engine import envelope as envelope_mod
@@ -91,13 +91,13 @@ from search.models import (
     Warning,
 )
 from search.observations import observation_settings
+from tests.data_tools.materialise._scope_availability import NO_SCOPE_READ
+from tests.data_tools.materialise.conftest import FakeGraphReader
 from tests.datasets_api._graph_doubles import FakeMintGraphReader
 from tests.engine._fake_coverage import empty_coverage_snapshot
 from tests.engine._fake_sdmx import FakeSdmxClient
 from tests.fixtures import PINNED_DATE, FakeGraph, FakeLLM
 from tests.fixtures.provenance import facet_provenance
-from tests.materialise._scope_availability import NO_SCOPE_READ
-from tests.materialise.conftest import FakeGraphReader
 
 _TEST_PREPOSITION_RE = re.compile(r"\b(from|to)\b", re.IGNORECASE)
 

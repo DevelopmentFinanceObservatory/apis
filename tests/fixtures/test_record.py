@@ -8,7 +8,7 @@ from collections.abc import Sequence
 import pytest
 
 import tests.fixtures.record as record
-from materialise.provenance_doc import PROVENANCE_NAME_PROPERTIES
+from dfo_data_tools.materialise.reads.provenance_doc import PROVENANCE_NAME_PROPERTIES
 from search.engine.clients.graph import EngineGraphClient, Facet
 from search.engine.clients.sdmx import EngineSdmxClient
 from search.eval.cases import Case, validate_case

@@ -21,7 +21,7 @@ runs in `asyncio.to_thread`, so a waiting caller occupies a worker thread unless
 The derivation always completes and publishes, even after every caller times out.
 
 One memo is built per `search_surface` lifespan because populations use the
-caller's `materialise.graph.GraphReader`. With no memo, derivation runs directly,
+caller's `dfo_data_tools.materialise.reads.graph.GraphReader`. With no memo, derivation runs directly,
 without lookup or single-flight bookkeeping.
 """
 
@@ -40,10 +40,10 @@ import search.engine.config as config  # module-attribute access for runtime-res
 from dfo_data_tools.indexes.binding.read_identity import ReadIdentity, reader_identity
 from dfo_data_tools.indexes.binding.release import served_content_key
 from dfo_data_tools.indexes.code_index.views.members import family_query_digest
+from dfo_data_tools.materialise.reads.graph import GraphReader
 from dfo_data_tools.platform.generation.protocol import GenerationProvider
 from dfo_data_tools.platform.generation.provider import UNKNOWN_GENERATION
 from dfo_data_tools.platform.single_flight_cache import AlreadyInFlight, SingleFlightCache
-from materialise.graph import GraphReader
 from search.engine.options.population import OptionsPopulation, options_population
 from search.engine.retrieval.bound_values import identity_query
 from search.models import BaseIdentity

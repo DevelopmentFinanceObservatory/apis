@@ -51,8 +51,8 @@ from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.model.types import DatasetDeclaration
 from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
-from materialise.enrichment import EnrichmentLookup
-from materialise.rate_tables import RateTableCache
+from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
+from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
 from spec_registry import LiveSpecRegistry
 from spec_registry.identity import recompute_identity
 from spec_registry.reader import LiveSpecReader

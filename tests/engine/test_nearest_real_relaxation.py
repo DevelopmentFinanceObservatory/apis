@@ -13,9 +13,13 @@ import pytest
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
-from materialise import place_scope
-from materialise.graph import GraphReadError, SubjectPage
-from materialise.place_scope import DefaultPlaceScope, DefaultPresence, scope_of_places
+from dfo_data_tools.materialise.reads import place_scope
+from dfo_data_tools.materialise.reads.graph import GraphReadError, SubjectPage
+from dfo_data_tools.materialise.reads.place_scope import (
+    DefaultPlaceScope,
+    DefaultPresence,
+    scope_of_places,
+)
 from search.engine.bind import SlotBindingDraft
 from search.engine.degraded_reads import recording_degraded_reads
 from search.engine.errors import GraphInfraError
@@ -37,6 +41,8 @@ from search.engine.shape import ShapeDraft, SlotKeyDraft, is_role_bearing
 from search.engine.spec_build import NamedGroup
 from search.models import CoverageBare, EntityGroup, EntityRoleKey, TimeWindow
 from search.scope.state import ScopeState
+from tests.data_tools.materialise._scope_availability import ScopeAvailability
+from tests.data_tools.materialise.conftest import FakeGraphReader
 from tests.engine import _answer_invariants_world as fixture_world
 from tests.engine._builders import bound_place, subject_place_roles
 from tests.engine._fake_coverage import (
@@ -47,8 +53,6 @@ from tests.engine._fake_coverage import (
 )
 from tests.engine._fake_sdmx import FakeSdmxClient
 from tests.fixtures import FakeGraph
-from tests.materialise._scope_availability import ScopeAvailability
-from tests.materialise.conftest import FakeGraphReader
 
 _RECIPIENT = "country/XYZ"
 

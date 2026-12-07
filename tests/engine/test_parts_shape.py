@@ -23,6 +23,7 @@ from search.models import (
     ResolveRequest,
     ResubmitIdentityEntry,
 )
+from tests.data_tools.materialise.conftest import FakeGraphReader
 from tests.engine._axis_doubles import TOTAL_POPULATION_INDIA_FAMILY, axis_confirming_reader
 from tests.engine._binders import BIRTH_RATE_CANDIDATES, KeyedBindReplyLLM, elected_reply
 from tests.engine._fake_sdmx import FakeSdmxClient
@@ -38,7 +39,6 @@ from tests.engine._search_app import search_app
 from tests.engine.test_availability import TestMemberProbeRunsNearestReal
 from tests.fixtures import FakeGraph, FakeLLM, _load_json, make_resolver
 from tests.fixtures.keys import fixture_key
-from tests.materialise.conftest import FakeGraphReader
 
 
 def _extract_key(query: str) -> str:

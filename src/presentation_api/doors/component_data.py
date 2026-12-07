@@ -30,8 +30,8 @@ from assembler.pipeline.export_component import (
     export_component_data,
 )
 from datasets_api.artifact_delivery import artifact_content_disposition
+from dfo_data_tools.materialise.output.formats import ExcelIllegalCharacterError
 from dfo_data_tools.platform.wire.problem import ProblemSpec, refused
-from materialise.formats import ExcelIllegalCharacterError
 from presentation_api.codes import retryable_for
 from presentation_api.openapi_examples import BUNDLE, FORMAT, ComponentIdPath, RevisionPath
 from presentation_api.path_params import require_component_id

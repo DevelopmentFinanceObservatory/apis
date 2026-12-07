@@ -80,6 +80,8 @@ from dfo_data_tools.indexes.entity_resolution.pack.membership import (
 from dfo_data_tools.indexes.unit_words.currency_nouns import currency_noun
 from dfo_data_tools.indexes.unit_words.price_basis import price_basis
 from dfo_data_tools.indexes.unit_words.unit_class import classify_unit
+from dfo_data_tools.materialise.reads.cadence import cadence_label
+from dfo_data_tools.materialise.reads.graph import GraphDeadlineExceededError, GraphReadError
 from dfo_data_tools.platform.web.doors import DoorContribution, path_registry_endpoints
 from dfo_data_tools.platform.web.refusal import TIMEOUT_DEFAULT
 from dfo_data_tools.platform.web.state import StateNotSet, StateSlot
@@ -126,8 +128,6 @@ from graph_api.openapi_examples import AS_OF, NODE_DCID, NODES_BODY
 from graph_api.origin_models import DataCommonsRef
 from graph_api.reader import GraphNodeReader, NodeArcsByDcid
 from graph_api.refs import DOCUMENTATION_PATH, NodeRef, first_value
-from materialise.cadence import cadence_label
-from materialise.graph import GraphDeadlineExceededError, GraphReadError
 
 logger = logging.getLogger(__name__)
 

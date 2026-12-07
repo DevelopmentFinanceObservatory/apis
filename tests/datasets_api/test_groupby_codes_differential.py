@@ -1,5 +1,5 @@
 """A render's collapse of frame slices, folded over integer codes
-(`materialise.groupby_codes.collapse_codes`), answers and refuses as the whole-table row engine
+(`dfo_data_tools.materialise.output.groupby_codes.collapse_codes`), answers and refuses as the whole-table row engine
 does, through `render._reshape`.
 
 Each seed draws an index, a frame and a groupby: which StatVars hold rows and in which cells,
@@ -42,16 +42,16 @@ from dfo_data_tools.indexes.code_index.model.types import (
     PartyRow,
     StatVarRow,
 )
-from materialise import groupby_codes
-from materialise import reshape as reshape_module
-from materialise.enrichment import EnrichmentLookup
-from materialise.errors import (
+from dfo_data_tools.materialise.output import groupby_codes
+from dfo_data_tools.materialise.output import reshape as reshape_module
+from dfo_data_tools.materialise.output.formats import Table, canonical_frame_rows
+from dfo_data_tools.materialise.output.reshape import ExpectedPopulation
+from dfo_data_tools.materialise.output.reshape import Table as ReshapeTable
+from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
+from dfo_data_tools.materialise.vocabulary.errors import (
     MaterialisationError,
     OverCeilingError,
 )
-from materialise.formats import Table, canonical_frame_rows
-from materialise.reshape import ExpectedPopulation
-from materialise.reshape import Table as ReshapeTable
 
 from ._graph_doubles import FakeMintGraphReader
 

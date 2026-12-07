@@ -75,8 +75,8 @@ from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNam
 from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
 from dfo_data_tools.indexes.statvar_members.digest import member_digest
 from dfo_data_tools.indexes.statvar_members.types import FiveTuple
+from dfo_data_tools.materialise.facets.facets import ElectedDataset
 from dfo_data_tools.platform.vocabulary.roles import RoleAxis
-from materialise.facets import ElectedDataset
 from search.engine.bind import (
     SlotBindingDraft,
     _build_universal_bind_prompt,
@@ -212,6 +212,7 @@ from search.models import (
 from search.models.entity import EntityRoleDirectional
 from search.models.spec import Spec
 from tests.data_tools.indexes.statvar_members.conftest import FakeMemberArcReader
+from tests.data_tools.materialise.conftest import FakeGraphReader
 from tests.datasets_api._graph_doubles import FakeMintGraphReader
 from tests.datasets_api._member_bounds import mint_bounds
 from tests.engine._binders import as_bound
@@ -222,7 +223,6 @@ from tests.engine._index_slots import read_text
 from tests.engine._quantity import QuantityReadOnlyLLM
 from tests.engine._source_scopes import part_scope
 from tests.fixtures import FakeGraph
-from tests.materialise.conftest import FakeGraphReader
 
 _BROAD = "provenance/BroadLedger"
 _DETAIL = "provenance/DetailLedger"
@@ -2059,7 +2059,7 @@ def _option_points(
     """Each option's points at the donor, by property and value, as the trailing coverage
     probe states them over the recalled members of `_DRILLED` among `rows`, each holding
     `points`."""
-    from materialise.graph import Facet as MaterialiseFacet
+    from dfo_data_tools.materialise.reads.graph import Facet as MaterialiseFacet
 
     assert outcome.shape is not None
     shape = dataclasses.replace(

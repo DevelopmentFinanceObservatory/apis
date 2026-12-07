@@ -40,12 +40,12 @@ from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
 from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
+from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
+from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
+from dfo_data_tools.materialise.reads.graph import Facet
+from dfo_data_tools.materialise.run.pipeline import MaterialisationRequest, MaterialisationResult
+from dfo_data_tools.materialise.vocabulary.window import LatestYear, ReadSeries, RequestedWindow
 from dfo_data_tools.platform.telemetry.timings import PhaseTimings, collecting
-from materialise.enrichment import EnrichmentLookup
-from materialise.graph import Facet
-from materialise.pipeline import MaterialisationRequest, MaterialisationResult
-from materialise.rate_tables import RateTableCache
-from materialise.window import LatestYear, ReadSeries, RequestedWindow
 from spec_registry import LiveSpecRegistry
 from spec_registry.identity import recompute_identity
 from spec_registry.reader import LiveSpecReader, StoredDefinition

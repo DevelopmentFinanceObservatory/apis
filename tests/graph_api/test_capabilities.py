@@ -68,7 +68,7 @@ class TestDoorLivenessAndOtherFields:
         assert _capabilities().node_shape_gaps == ["stat_var.definition.measure.definition"]
 
     def test_source_document_gaps_match_the_reader_s_own_unconditional_gaps(self):
-        from materialise.provenance_doc import UNCONDITIONAL_GAPS
+        from dfo_data_tools.materialise.reads.provenance_doc import UNCONDITIONAL_GAPS
 
         assert _capabilities().source_document_gaps == list(UNCONDITIONAL_GAPS)
 

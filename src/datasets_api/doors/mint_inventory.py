@@ -48,8 +48,28 @@ from dfo_data_tools.datacommons.sdmx.errors import (
 )
 from dfo_data_tools.indexes.statvar_members.enumerate import MemberReadDeadline
 from dfo_data_tools.indexes.statvar_members.types import FiveTuple
-from dfo_data_tools.platform.wire.problem import Refusal
-from materialise.errors import (
+from dfo_data_tools.materialise.output.formats import (
+    ExcelIllegalCharacterError,
+    ExcelLimitError,
+    ParquetSizeBoundError,
+)
+from dfo_data_tools.materialise.output.reshape import (
+    ColumnNotDroppableError,
+    ColumnUnknownError,
+    PivotNotHomogeneousError,
+    PivotNotUniqueError,
+    PivotOverCellCapError,
+    PivotOverColumnCapError,
+    RollupNotSummableError,
+)
+from dfo_data_tools.materialise.rates.rate_tables import RateTableInvalidError
+from dfo_data_tools.materialise.rates.recipes import (
+    NonCurrencyUnitError,
+    RateCoverageGapError,
+    RecipeNotDeclaredError,
+)
+from dfo_data_tools.materialise.reads.graph import GraphDeadlineExceededError, GraphReadError
+from dfo_data_tools.materialise.vocabulary.errors import (
     CollectionProbeCeilingExceededError,
     DatasetDisagreementError,
     DefaultFacetUndefinedError,
@@ -63,19 +83,7 @@ from materialise.errors import (
     UpstreamVersionChangedError,
     VariableBreadthUnreadError,
 )
-from materialise.formats import ExcelIllegalCharacterError, ExcelLimitError, ParquetSizeBoundError
-from materialise.graph import GraphDeadlineExceededError, GraphReadError
-from materialise.rate_tables import RateTableInvalidError
-from materialise.recipes import NonCurrencyUnitError, RateCoverageGapError, RecipeNotDeclaredError
-from materialise.reshape import (
-    ColumnNotDroppableError,
-    ColumnUnknownError,
-    PivotNotHomogeneousError,
-    PivotNotUniqueError,
-    PivotOverCellCapError,
-    PivotOverColumnCapError,
-    RollupNotSummableError,
-)
+from dfo_data_tools.platform.wire.problem import Refusal
 from search.models import TimeWindow
 from search.role_kinds import RoleKindRefused
 from search.scope_window import WindowTooLong

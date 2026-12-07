@@ -26,7 +26,7 @@ from search.engine.clients.sdmx import (
     assert_no_un_variables,
 )
 from search.engine.retrieval.read_plan import BulkPlan
-from tests.materialise._scope_availability import ScopeAvailability
+from tests.data_tools.materialise._scope_availability import ScopeAvailability
 
 _ObsResult = dict[str, dict[tuple[tuple[str, str], ...], list[Facet]]]
 

@@ -290,7 +290,7 @@ class ReleaseModel(BaseModel):
 
 class CitedDocumentation(BaseModel):
     """A cited source's documentation at first mint, read by
-    `materialise.provenance_doc.read_provenance_doc`, the reader behind
+    `dfo_data_tools.materialise.reads.provenance_doc.read_provenance_doc`, the reader behind
     `GET /api/graph/documentation/{ref}`. Each member is `None` or empty where the graph
     documents nothing."""
 
@@ -335,7 +335,7 @@ older spelling that holds its value. A stored citation holds the older spelling 
 
 class CitationSource(BaseModel):
     """One cited source, named through
-    `materialise.provenance_doc.read_source_citations`. `label`, `url`,
+    `dfo_data_tools.materialise.reads.provenance_doc.read_source_citations`. `label`, `url`,
     `source`, `data_commons`, the licence fields and `documentation` come
     from the origin catalogue where it lists `ref`, and from the graph
     otherwise: `licence` is the licence's label, `licence_type` its
@@ -444,7 +444,7 @@ class CitationModel(BaseModel):
 class CountedRefsModel(BaseModel):
     """The things of one kind a warning counts: how many, and the `dcid:` refs of the first
     five of them (the first ten for a conversion's left-out `omitted_entities`;
-    `materialise.codes.CountedRefs`). A message states the count and may name none, so a
+    `dfo_data_tools.materialise.vocabulary.codes.CountedRefs`). A message states the count and may name none, so a
     reader labels the refs. A group's members come in request order and entities sorted;
     for `withheld_by_registry`, `unserved_entities` come in the order the request names them
     and `withheld_provenances` in the order they first occur across those places; for
@@ -462,7 +462,7 @@ class CountedRefsModel(BaseModel):
 
 class EntityYearsModel(BaseModel):
     """One entity a conversion left rows out of, and the years of those rows
-    (`materialise.codes.EntityYears`)."""
+    (`dfo_data_tools.materialise.vocabulary.codes.EntityYears`)."""
 
     model_config = ConfigDict(extra="forbid")
     ref: str = Field(description="the entity's `dcid:` ref")
@@ -473,7 +473,7 @@ class EntityYearsModel(BaseModel):
 
 class CountedEntityYearsModel(BaseModel):
     """The entities a conversion left rows out of, each with its years: how many, and the
-    first ten, sorted (`materialise.codes.CountedEntityYears`). The message states the count
+    first ten, sorted (`dfo_data_tools.materialise.vocabulary.codes.CountedEntityYears`). The message states the count
     and names none, so a reader labels the refs."""
 
     model_config = ConfigDict(extra="forbid")
@@ -482,7 +482,7 @@ class CountedEntityYearsModel(BaseModel):
 
 
 class YearRangeModel(BaseModel):
-    """A run of years, both bounds included (`materialise.codes.YearRange`)."""
+    """A run of years, both bounds included (`dfo_data_tools.materialise.vocabulary.codes.YearRange`)."""
 
     model_config = ConfigDict(extra="forbid")
     start: int | None = Field(
@@ -1067,7 +1067,7 @@ def derived_frame_facts(
 
 
 class ColumnOptionModel(BaseModel):
-    """One frame column, verbatim from `materialise.profile.ColumnProfile`."""
+    """One frame column, verbatim from `dfo_data_tools.materialise.output.profile.ColumnProfile`."""
 
     model_config = ConfigDict(extra="forbid")
     name: str
@@ -1173,7 +1173,7 @@ class GroupbyOptionsModel(BaseModel):
 
 class OutputOptionsModel(BaseModel):
     """The reshape options this frame supports, joined from its stored
-    `materialise.profile.OutputProfile` and the current capability
+    `dfo_data_tools.materialise.output.profile.OutputProfile` and the current capability
     document.
     """
 
@@ -1310,7 +1310,7 @@ class PartyTotalsLeftOutModel(TypedDict):
 # Set here so the enclosing model's `extra="forbid"` does not reach the open keys.
 @with_config(ConfigDict(extra="allow"))
 class TraceModel(TypedDict, extra_items=object):
-    """A manifest's `trace` (`materialise.trace.ManifestTrace.to_dict()`, plus the keys each
+    """A manifest's `trace` (`dfo_data_tools.materialise.vocabulary.trace.ManifestTrace.to_dict()`, plus the keys each
     door attaches). It types `party_totals_left_out` and keeps every other key open."""
 
     party_totals_left_out: NotRequired[
@@ -1337,7 +1337,7 @@ Trace = Annotated[TraceModel, PlainSerializer(lambda trace: trace)]
 
 
 class Manifest(BaseModel):
-    """`trace` is a plain dict at run time, since `materialise.trace.ManifestTrace.to_dict()`
+    """`trace` is a plain dict at run time, since `dfo_data_tools.materialise.vocabulary.trace.ManifestTrace.to_dict()`
     is already this field's wire shape. Its type (`TraceModel`) fixes the shape of
     `party_totals_left_out` and leaves every other key open.
 

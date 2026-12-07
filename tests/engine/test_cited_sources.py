@@ -20,7 +20,7 @@ import search.engine.region.phase_answer as phase_answer
 import search.engine.region.promote_ground as promote_ground
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
-from materialise.rate_tables import RateTableCache
+from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from search.engine.clients.graph import Facet
 from search.engine.extract import DateRequest
 from search.engine.quantity_read import QuantityOutput
@@ -37,6 +37,7 @@ from search.models import (
     TimeWindow,
 )
 from search.render.plan import render_sentence, render_sentence_plan
+from tests.data_tools.materialise.conftest import FakeGraphReader
 from tests.engine import test_parsed_pipeline as parsed
 from tests.engine._binders import elected_reply
 from tests.engine._fake_coverage import (
@@ -59,7 +60,6 @@ from tests.engine._harness import (
 )
 from tests.engine._quantity import NO_QUANTITY
 from tests.fixtures import FakeGraph, make_resolver
-from tests.materialise.conftest import FakeGraphReader
 
 _FLOW = "TESTFIXTURE/CitedSources/Flow"
 _ALT_FLOW = "TESTFIXTURE/CitedSources/FlowAlt"

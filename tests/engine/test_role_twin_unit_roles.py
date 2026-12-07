@@ -16,11 +16,11 @@ from typing import Any, Literal, cast
 
 import pytest
 
-from materialise.errors import MaterialisationError
-from materialise.facets import FacetSelection
-from materialise.member_conversion import decide_member_conversion
-from materialise.pipeline import MaterialisationRequest
-from materialise.recipes import RecipeNotDeclaredError
+from dfo_data_tools.materialise.conversion.member_conversion import decide_member_conversion
+from dfo_data_tools.materialise.facets.facets import FacetSelection
+from dfo_data_tools.materialise.rates.recipes import RecipeNotDeclaredError
+from dfo_data_tools.materialise.run.pipeline import MaterialisationRequest
+from dfo_data_tools.materialise.vocabulary.errors import MaterialisationError
 from search.engine.region import candidate_grounding
 from search.engine.region.candidate_grounding import _prepare_candidate_context
 from search.engine.region.candidates import _Candidate
@@ -39,6 +39,11 @@ from search.models import (
     IdentityFacetValueRequest,
     IdentityUnitRequest,
 )
+from tests.data_tools.materialise._rate_table_support import (
+    CONVERTIBLE_STAT_VAR_ARCS,
+    conversion_arcs,
+)
+from tests.data_tools.materialise.conftest import FakeGraphReader
 from tests.engine._builders import flow_place_roles, place_sets
 from tests.engine._fake_coverage import empty_coverage_snapshot
 from tests.engine._fake_sdmx import FakeSdmxClient
@@ -50,8 +55,6 @@ from tests.engine.test_role_twin_resolution import (
     _twin_nodes,
 )
 from tests.fixtures import FakeGraph
-from tests.materialise._rate_table_support import CONVERTIBLE_STAT_VAR_ARCS, conversion_arcs
-from tests.materialise.conftest import FakeGraphReader
 
 _DESTINATION = "country/KEN"
 _TOTAL_ROLES = ("financingRecipient",)

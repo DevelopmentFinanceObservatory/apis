@@ -8,18 +8,18 @@ from __future__ import annotations
 import asyncio
 
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
-from materialise.graph import Facet as MaterialiseFacet
+from dfo_data_tools.materialise.reads.graph import Facet as MaterialiseFacet
 from search.engine.clients.graph import Facet
 from search.engine.quantity_read import QuantityOutput
 from search.engine.region.pipeline import resolve_variable
 from search.engine.region.state import EngineOptions
+from tests.data_tools.materialise.conftest import FakeGraphReader
 from tests.engine._binders import elected_reply
 from tests.engine._fake_coverage import FakeCoverageService, patch_coverage
 from tests.engine._fake_sdmx import FakeSdmxClient
 from tests.engine._harness import door_roles_for_test_query
 from tests.engine._quantity import NO_QUANTITY
 from tests.fixtures import FakeGraph, make_resolver
-from tests.materialise.conftest import FakeGraphReader
 
 _SV_GRANT = "TESTFIXTURE/A2a/Flow_Grant"
 _SV_LOAN = "TESTFIXTURE/A2a/Flow_Loan"

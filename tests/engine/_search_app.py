@@ -8,9 +8,9 @@ from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmx
 from dfo_data_tools.indexes.entity_resolution.admission import Admission
 from dfo_data_tools.indexes.entity_resolution.resolver import EntityResolver
 from dfo_data_tools.indexes.skills_index.shared import SharedSkillsIndex
+from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
+from dfo_data_tools.materialise.reads.graph import GraphReader
 from dfo_data_tools.platform.generation.protocol import GenerationProvider
-from materialise.graph import GraphReader
-from materialise.rate_tables import RateTableCache
 from search.engine.app import create_app, search_documents
 from search.engine.clients.graph import EngineGraphClient
 from search.engine.clients.llm import SupportsLLM

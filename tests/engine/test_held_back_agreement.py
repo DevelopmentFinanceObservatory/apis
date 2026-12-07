@@ -32,10 +32,10 @@ from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import Catalogue
 from dfo_data_tools.indexes.series_coverage.index import CoverageIndex, served_until
 from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
-from materialise.graph import Facet
-from materialise.held_runs import HeldRun
-from materialise.pipeline import MaterialisationRequest, materialise_spec
-from materialise.window import RequestedWindow
+from dfo_data_tools.materialise.facets.held_runs import HeldRun
+from dfo_data_tools.materialise.reads.graph import Facet
+from dfo_data_tools.materialise.run.pipeline import MaterialisationRequest, materialise_spec
+from dfo_data_tools.materialise.vocabulary.window import RequestedWindow
 from search.engine.extract import DateRequest
 from search.engine.region.composite_answer import (
     ComponentReads,
@@ -62,6 +62,8 @@ from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
     documenting,
 )
 from tests.data_tools.indexes.source_facts import test_held_back as sources
+from tests.data_tools.materialise import _weo_recorded as weo
+from tests.data_tools.materialise.conftest import FakeGraphReader
 from tests.datasets_api import test_composite_download as composite_download
 from tests.datasets_api import test_serve_groupby_collapse as collapse
 from tests.datasets_api._artifact_doubles import FakeArtifactStore
@@ -74,8 +76,6 @@ from tests.engine._assemble_fixtures import _make_coverage, _make_spec
 from tests.engine._fake_coverage import FakeCoverageService, build_coverage_index, patch_coverage
 from tests.engine._fake_sdmx import FakeSdmxClient
 from tests.fixtures import FakeGraph
-from tests.materialise import _weo_recorded as weo
-from tests.materialise.conftest import FakeGraphReader
 from tests.scope import test_basis as basis
 
 type _Stated = tuple[str, bool, str, int, int]
@@ -282,7 +282,7 @@ def _role_minted(metadata: dict[str, FacetMetadata]) -> list[_Stated]:
     [
         pytest.param("P1Y", [("projected", False, sources._IDS, 2026, 2030)], id="annual"),
         # An estimate whose coverage states no period is a cadence of its own
-        # (`materialise.facets.cadences_by_member`), so it continues no annual series, though
+        # (`dfo_data_tools.materialise.facets.facets.cadences_by_member`), so it continues no annual series, though
         # the coverage index holds its years past the recorded ones.
         pytest.param(None, [], id="no-stated-period"),
     ],

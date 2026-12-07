@@ -671,7 +671,7 @@ QUANTITIES: tuple[Quantity, ...] = (
 
 # The provenances declared as composites of other tables' indicators (`CompositeDeclaration`). The
 # graph has no node for either: the mint composes each from its components' frames
-# (`dfo_data_tools.indexes.code_index.model.composites`, `materialise.composite`).
+# (`dfo_data_tools.indexes.code_index.model.composites`, `dfo_data_tools.materialise.run.composite`).
 #
 # A provider's spending including its imputed share of multilateral spending stacks the CRS's
 # bilateral flows and the imputed multilateral sectors table on the same years. The imputed

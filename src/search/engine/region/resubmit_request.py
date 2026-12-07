@@ -29,9 +29,9 @@ from dfo_data_tools.indexes.entity_resolution.shared import (
     shared_memberships,
 )
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
+from dfo_data_tools.materialise.facets.facets import facet_axis_value
 from dfo_data_tools.platform.runtime.executor import submit_with_context
 from dfo_data_tools.platform.vocabulary.roles import role_key_axis
-from materialise.facets import facet_axis_value
 from search.engine.axis import classify_axis
 from search.engine.clients.graph import EngineGraphClient, SubjectsCoverage
 from search.engine.config import settings

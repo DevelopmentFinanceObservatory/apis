@@ -9,7 +9,7 @@ states a unit keeps it.
 This is the one rule every reader of a facet's unit takes it from: the origin client as it
 admits facets (`graph.admit_facets`), with the `statType` from the catalogue's arc tables,
 and a mint or a Search preview from the `statType` it read with the variable's shape or facts
-(`materialise.stated_unit`), so an election, a bound unit and a filter agree on the unit.
+(`dfo_data_tools.materialise.frames.stated_unit`), so an election, a bound unit and a filter agree on the unit.
 """
 
 from __future__ import annotations

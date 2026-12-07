@@ -279,7 +279,7 @@ def test_dominated_candidate_never_appears_beside_its_dominating_sibling(monkeyp
 def test_a_bulk_role_preview_holds_back_its_source_partial_year(monkeypatch):
     """A dateless bulk read of CRS flows to 2025, which the dev catalogue marks partial from
     2025, previews 2023 and 2024 alone, as a mint of the same identity cuts its 2025 rows
-    (`materialise.columnar.selected_mask`)."""
+    (`dfo_data_tools.materialise.frames.columnar.selected_mask`)."""
     from dataclasses import replace
 
     from dfo_data_tools.indexes.binding.catalogue import bound_catalogue

@@ -26,8 +26,8 @@ from dfo_data_tools.indexes.origin_catalogue.serving.graph import (
 from spec_registry import LiveSpecRegistry
 from spec_registry.identity import recompute_identity
 from spec_registry.reader import LiveSpecReader
-from tests.materialise.test_observation_rows import _sdmx_never_called
-from tests.materialise.un_deployment import (
+from tests.data_tools.materialise.frames.test_observation_rows import _sdmx_never_called
+from tests.data_tools.materialise.un_deployment import (
     OURS_API,
     UN_API,
     UN_SECOND_VARIABLE,

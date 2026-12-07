@@ -38,11 +38,11 @@ from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 from dfo_data_tools.indexes.statvar_members.cache import shared_enumerator
+from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
+from dfo_data_tools.materialise.rates.recipe_bodies import RECIPE_BODIES
+from dfo_data_tools.materialise.reads.graph import Facet as MaterialiseFacet
+from dfo_data_tools.materialise.reads.graph import GraphReadError, SubjectPage
 from dfo_data_tools.platform.runtime import executor as platform_executor
-from materialise.graph import Facet as MaterialiseFacet
-from materialise.graph import GraphReadError, SubjectPage
-from materialise.rate_tables import RateTableCache
-from materialise.recipe_bodies import RECIPE_BODIES
 from search.engine.bind import SlotBindingDraft
 from search.engine.clients.graph import Facet
 from search.engine.conjoin import assemble_region
@@ -66,6 +66,8 @@ from search.engine.source_scope import SourceScope
 from search.models import BaseIdentity, ResubmitIdentityPayload, Spec, TimeWindow
 from search.models.response import CandidatesPart, DefinitePart, NoDataPart, Part
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import FakeCatalogue, provenance_row
+from tests.data_tools.materialise._rate_table_support import conversion_arcs, recipe_table_bodies
+from tests.data_tools.materialise.conftest import FakeGraphReader
 from tests.engine._binders import elected_reply
 from tests.engine._facet_option_builds import wrap_facet_option_builds
 from tests.engine._fake_coverage import FakeCoverageService, build_coverage_index
@@ -80,8 +82,6 @@ from tests.engine._harness import (
 )
 from tests.engine._quantity import NO_QUANTITY
 from tests.fixtures import FakeGraph, make_resolver
-from tests.materialise._rate_table_support import conversion_arcs, recipe_table_bodies
-from tests.materialise.conftest import FakeGraphReader
 
 ALAND, BLAND, CREDITOR = "country/AAA", "country/BBB", "country/CRA"
 PLACE_NAMES = {ALAND: "Aland", BLAND: "Bland"}

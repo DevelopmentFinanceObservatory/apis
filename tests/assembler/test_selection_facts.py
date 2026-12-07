@@ -203,7 +203,7 @@ def test_a_card_drawing_a_row_that_shows_no_reporter(
 ):
     """Ethiopia's rows show no reporter. On a computed frame such a row sets North's figures
     beside South's, as a compare's rows do, and on a dataset collapse it is a total whose rows
-    differ in reporter (`materialise.groupby_codes`), so a card drawing them keeps the
+    differ in reporter (`dfo_data_tools.materialise.output.groupby_codes`), so a card drawing them keeps the
     version's count. On a raw dataset frame it is a row that reads no reporter, which counts
     0. Kenya's rows show North, read alone, on every frame."""
     frame = dataclasses.replace(

@@ -28,10 +28,10 @@ from dfo_data_tools.indexes.entity_resolution.pack.pack import organisations_nam
 from dfo_data_tools.indexes.entity_resolution.resolver import EntityResolver
 from dfo_data_tools.indexes.entity_resolution.types import Resolved
 from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import Catalogue
+from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
+from dfo_data_tools.materialise.reads.graph import GraphReader
 from dfo_data_tools.platform.runtime.build import build_commit
 from dfo_data_tools.platform.telemetry.trace import get_trace_id
-from materialise.graph import GraphReader
-from materialise.rate_tables import RateTableCache
 from search.engine.assemble import (
     _surviving_qualifier_warnings,
     build_no_data_part,

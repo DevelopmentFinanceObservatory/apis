@@ -20,8 +20,8 @@ from dfo_data_tools.indexes.code_index.model.types import (
     IndexStamp,
     StatVarRow,
 )
-from materialise.enrichment import EnrichmentLookup
-from materialise.reshape import ColumnUnknownError, Table
+from dfo_data_tools.materialise.output.reshape import ColumnUnknownError, Table
+from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
 
 from ._graph_doubles import FakeMintGraphReader
 

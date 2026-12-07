@@ -369,12 +369,12 @@ from dfo_analysis_engine.steps import TotalMembers
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex, fold_text
 from dfo_data_tools.indexes.code_index.model.types import ANY_DATASET, AnyDataset, CodeRow
 from dfo_data_tools.indexes.code_index.views.members import reports_overlapping_accounts
+from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
+from dfo_data_tools.materialise.vocabulary.errors import OverCeilingError
 from dfo_data_tools.platform.runtime.config import PublicSiteSettings
 from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
 from dfo_data_tools.platform.vocabulary.roles import RoleAxis, role_key_axis
 from dfo_data_tools.platform.wire.problem import Refusal
-from materialise.enrichment import EnrichmentLookup
-from materialise.errors import OverCeilingError
 
 logger = logging.getLogger(__name__)
 

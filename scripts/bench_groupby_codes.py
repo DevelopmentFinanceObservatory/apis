@@ -1,4 +1,4 @@
-"""Bench the integer-code groupby fold (`materialise.groupby_codes.collapse_codes`) on frames of
+"""Bench the integer-code groupby fold (`dfo_data_tools.materialise.output.groupby_codes.collapse_codes`) on frames of
 118,000, 1,000,000 and 2,000,000 rows with distinct real values.
 
 Shapes, each a CRS-like family of 40 StatVars, one per purpose, summed over time
@@ -43,9 +43,13 @@ from pathlib import Path
 import pyarrow as pa
 from dfo_frame_grammar import canonical_frame_schema, derive_columns, unit_cell_array
 
-from materialise import groupby_codes
-from materialise.groupby_codes import collapse_codes
-from materialise.reshape import DecodePlan, ExpectedPopulation, RollupNotSummableError
+from dfo_data_tools.materialise.output import groupby_codes
+from dfo_data_tools.materialise.output.groupby_codes import collapse_codes
+from dfo_data_tools.materialise.output.reshape import (
+    DecodePlan,
+    ExpectedPopulation,
+    RollupNotSummableError,
+)
 
 _ROLES = ("financingProvider", "financingRecipient")
 _PURPOSES, _RECIPIENTS, _PROVIDERS, _YEARS = 40, 150, 30, 20

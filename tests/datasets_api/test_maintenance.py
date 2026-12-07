@@ -56,19 +56,19 @@ from datasets_api.retention_admission import sweep_budget, sweep_copy_claims
 from datasets_api.store_errors import DatasetsStoreUnavailable
 from datasets_api.version_store import LiveVersionRecordWriter
 from datasets_api.versions import ArtifactRecord, VersionRecord
-from dfo_data_tools.platform.wire.caller import (
-    CALLER_KEY_DIGEST_LENGTH,
-    CALLER_KEY_PREFIXES,
-    CallerKind,
-)
-from materialise.formats import (
+from dfo_data_tools.materialise.frames.frame_build import build_frame
+from dfo_data_tools.materialise.output.formats import (
     CANONICAL_FRAME_MEDIA_TYPE,
     FRAME1_MEDIA_TYPE,
     read_canonical_frame,
     read_frame1,
     write_frame1,
 )
-from materialise.frame_build import build_frame
+from dfo_data_tools.platform.wire.caller import (
+    CALLER_KEY_DIGEST_LENGTH,
+    CALLER_KEY_PREFIXES,
+    CallerKind,
+)
 from presentation_store import LiveShareStore, ShareNotFound, provider
 from tests.artifact_store.conftest import FakeGCSClient
 from tests.presentation_store.conftest import FakePresentationStore

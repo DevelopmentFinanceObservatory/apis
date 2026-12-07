@@ -11,7 +11,7 @@ import asyncio
 import httpx
 
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
-from materialise.rate_tables import RateTableCache
+from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from search.engine.concurrency import scoped_concurrency
 from search.engine.conjoin import assemble_region
 from search.engine.enrichment import late_departures, part_sources
@@ -19,6 +19,13 @@ from search.engine.quantity_read import QuantityOutput
 from search.engine.region.codes import DEFLATOR_PROJECTED
 from search.engine.region.pipeline import resolve_variable
 from search.engine.region.state import EngineOptions
+from tests.data_tools.materialise._rate_table_support import (
+    CONVERTIBLE_STAT_VAR_ARCS,
+    RateTableServer,
+    conversion_arcs,
+    recipe_table_bodies,
+)
+from tests.data_tools.materialise.conftest import FakeGraphReader
 from tests.engine._binders import elected_reply
 from tests.engine._fake_coverage import empty_coverage_snapshot
 from tests.engine._fake_sdmx import FakeSdmxClient
@@ -31,13 +38,6 @@ from tests.engine._harness import (
 )
 from tests.engine._quantity import NO_QUANTITY
 from tests.fixtures import FakeGraph, make_resolver
-from tests.materialise._rate_table_support import (
-    CONVERTIBLE_STAT_VAR_ARCS,
-    RateTableServer,
-    conversion_arcs,
-    recipe_table_bodies,
-)
-from tests.materialise.conftest import FakeGraphReader
 
 _SDMX_CSV_CONTENT_TYPE = "application/vnd.sdmx.data+csv;version=2.0.0"
 

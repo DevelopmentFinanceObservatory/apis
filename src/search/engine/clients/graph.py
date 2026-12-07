@@ -931,12 +931,12 @@ class EngineGraphClient(Protocol):
 
     def generation_stamp(self) -> GenerationStamp:
         """Return the stamp the client's caches key on, without I/O. The default place scope's
-        memo keys on it (`materialise.place_scope`)."""
+        memo keys on it (`dfo_data_tools.materialise.reads.place_scope`)."""
         ...
 
     def source_key(self) -> str:
         """Return the backends the client reads, which the default place scope's memo keys on
-        beside the stamp (`materialise.place_scope`)."""
+        beside the stamp (`dfo_data_tools.materialise.reads.place_scope`)."""
         ...
 
     def detect_svs(self, query: str) -> Detection:

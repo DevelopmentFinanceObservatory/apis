@@ -205,7 +205,7 @@ every deploy.
 
 `backfill-party-kind-coverage [--dry-run]` runs by hand once per environment after the services
 move to an image whose output profile counts a party in `party_kind` coverage where every
-layout fills its cells (`materialise.profile`), with `--dry-run` first. A profile minted before
+layout fills its cells (`dfo_data_tools.materialise.output.profile`), with `--dry-run` first. A profile minted before
 counted a party read for no dataset and on any axis, so the options document can misstate a
 party column's kind coverage. For each version row with an output profile it reads the
 version's stored frame from any tier with its bytes and counts each role column's
@@ -435,7 +435,7 @@ is not registered, leaves its row as `scope_unverified`. The normal form reads a
 the legacy `kind` token, which the mint door refuses as `column_unknown`, gets the party kind,
 class and whole columns in its place when the roles in its version's stored coverage include
 a flow party role, a role on a flow axis as the mint door reads it
-(`materialise.enrichment.is_party_role`), `origin` and `destination` among them, and none
+(`dfo_data_tools.materialise.reads.enrichment.is_party_role`), `origin` and `destination` among them, and none
 otherwise. A flow root copied from a data-mcp mint record, one whose version has such a role,
 gets the request data-mcp's former replay sent for it
 (`data_mcp.frame_materialisation.replayed_mint_options`), since data-mcp replays recorded root
@@ -489,7 +489,7 @@ basis of the roots feeding that parameter: `left_unit` and `numerator_unit` the 
 unset, and `unit` every root under the op-spec. Each side of a composed unit takes that basis. A
 root's basis is the one its mint deflated each observation group on, from the recipe and declared roles its
 version stores per observation group (`datasets_api.manifest.stored_series_conversions`,
-`materialise.recipes.deflation_basis`). Such a pin equals no rebuilt root's cell, so without the
+`dfo_data_tools.materialise.rates.recipes.deflation_basis`). Such a pin equals no rebuilt root's cell, so without the
 basis the recipe refuses `unit_not_present` and its frame stops refreshing. The run reads every
 root feeding a pin. Where the readable roots give several bases, or none, or a root's version
 cannot tell, the pin is undetermined and its candidates are the bases its readable roots
@@ -975,32 +975,35 @@ from dfo_data_tools.indexes.code_index.model.types import PartyRow
 from dfo_data_tools.indexes.origin_catalogue.serving.graph import build_graph_client
 from dfo_data_tools.indexes.origin_catalogue.serving.service import get_catalogue_service
 from dfo_data_tools.indexes.series_coverage.shared import get_coverage_service
+from dfo_data_tools.materialise.frames.content_version import mint_version_from_digest
+from dfo_data_tools.materialise.frames.statistics import (
+    SERIES_STATISTICS_SCHEMA,
+    SeriesFigures,
+    SeriesStatisticsSink,
+)
+from dfo_data_tools.materialise.output.formats import (
+    CANONICAL_FRAME_MEDIA_TYPE,
+    FRAME1_MEDIA_TYPE,
+    Frame,
+    frame_entity_columns,
+)
+from dfo_data_tools.materialise.output.profile import OutputProfile, with_party_kind_coverage
+from dfo_data_tools.materialise.output.reshape import RollupNotSummableError
+from dfo_data_tools.materialise.rates.recipe_bodies import RECIPE_BODIES
+from dfo_data_tools.materialise.rates.recipes import deflation_basis
+from dfo_data_tools.materialise.reads.enrichment import is_party_role
+from dfo_data_tools.materialise.vocabulary.codes import MaterialisationWarning
+from dfo_data_tools.materialise.vocabulary.continued_series import (
+    ContinuedSeries,
+    continued_series_of_trace,
+)
+from dfo_data_tools.materialise.vocabulary.errors import OverCeilingError
 from dfo_data_tools.platform.publication.jobs import emit
 from dfo_data_tools.platform.vocabulary.columns import REPORTING_ORGANISATION_COLUMN
 from dfo_data_tools.platform.vocabulary.roles import AXIS_LABELS, ROLE_AXES
 from dfo_data_tools.platform.wire.caller import CALLER_KEY_DIGEST_LENGTH, CALLER_KEY_PREFIXES
 from dfo_data_tools.platform.wire.store_errors import extract_sqlstate, store_failure_is_permanent
 from graph_release.service import get_release_service
-from materialise.codes import MaterialisationWarning
-from materialise.content_version import mint_version_from_digest
-from materialise.continued_series import ContinuedSeries, continued_series_of_trace
-from materialise.enrichment import is_party_role
-from materialise.errors import OverCeilingError
-from materialise.formats import (
-    CANONICAL_FRAME_MEDIA_TYPE,
-    FRAME1_MEDIA_TYPE,
-    Frame,
-    frame_entity_columns,
-)
-from materialise.profile import OutputProfile, with_party_kind_coverage
-from materialise.recipe_bodies import RECIPE_BODIES
-from materialise.recipes import deflation_basis
-from materialise.reshape import RollupNotSummableError
-from materialise.statistics import (
-    SERIES_STATISTICS_SCHEMA,
-    SeriesFigures,
-    SeriesStatisticsSink,
-)
 from spec_registry import LiveSpecReader, recompute_identity
 from spec_registry.errors import IdentityQuarantined
 from spec_registry.reader import SpecReader
@@ -4443,7 +4446,7 @@ _KIND_TOKENS = frozenset({LEGACY_KIND_COLUMN, *KIND_COLUMNS})
 
 def _party_roles(roles: Collection[str]) -> list[str]:
     """The roles of `roles` that are parties of a flow, sorted, by the mint door's test
-    (`materialise.enrichment.is_party_role`): a role on a flow axis, `origin` and
+    (`dfo_data_tools.materialise.reads.enrichment.is_party_role`): a role on a flow axis, `origin` and
     `destination` among them."""
     return sorted(role for role in roles if is_party_role(role))
 
@@ -4475,7 +4478,7 @@ def _upgraded_columns(options: Mapping[str, Any], *, roles: Collection[str]) -> 
 
 # The role sets a version whose roles the run cannot read may have, for the outcome of its
 # rewrite: none on a flow axis, or any one of the flow party roles the mint door admits
-# (`materialise.enrichment.is_party_role`): the axis labels and every graph role the spec kit
+# (`dfo_data_tools.materialise.reads.enrichment.is_party_role`): the axis labels and every graph role the spec kit
 # places on an axis (`dfo_data_tools.platform.vocabulary.roles.ROLE_AXES`), a closed set. The rewrite adds each present
 # party role's type column and the kind columns, so a set of several adds what its members add
 # alone, and the single roles cover every set.
@@ -6655,7 +6658,7 @@ def _root_bases(
     """The bases the root version `spec_id`, `content_version` deflated its observation groups on at
     constant prices, from the recipe and declared roles its version stores per observation group
     (`stored_series_conversions`), as the conversion labels each converted cell
-    (`materialise.recipes.deflation_basis`). A derived version reads its base's. Empty for a
+    (`dfo_data_tools.materialise.rates.recipes.deflation_basis`). A derived version reads its base's. Empty for a
     version without a constant-price request. Return a `BasisCause` if the version or its
     base cannot be read with its facts (`VersionFactsMissing`), has no conversion record,
     refers to an unknown recipe, or has a group without a single deflator role."""

@@ -7,7 +7,7 @@ estimate against the published `series_coverage` artefact, computed before any n
 ## Admission
 
 `datasets_api.admission.sync_estimate(requests, index=..., member_concurrency=...)` groups a
-request's `MaterialisationRequest`s by dispatch key (`materialise.generation.request_batch_key`) and
+request's `MaterialisationRequest`s by dispatch key (`dfo_data_tools.materialise.run.generation.request_batch_key`) and
 window years, splits each group into the indicator chunks that materialisation dispatches
 (`dispatch_lanes`, `stat_var_chunk_positions`), and calls
 `dfo_data_tools.indexes.series_coverage.index.CoverageIndex.estimate` once per chunk, summing the results into an
@@ -30,7 +30,7 @@ within budget runs inline.
 `datasets_api.admission.refuse_excel_over_estimate(estimate, format=...)` raises `ExcelLimitError`
 (problem code `excel_limit`, 422) before any fetch when the format is `xlsx` and `estimate.rows`
 plus the header row exceeds `EXCEL_MAX_ROWS` (1,048,576, Excel's row ceiling,
-`materialise.formats.EXCEL_MAX_ROWS`). `write_excel`'s post-fetch column and cell-character
+`dfo_data_tools.materialise.output.formats.EXCEL_MAX_ROWS`). `write_excel`'s post-fetch column and cell-character
 checks still run for what an estimate can't predict.
 `datasets_api.admission.refuse_inline_over_ceiling(estimate, ceiling=...)` raises `OverCeilingError`
 (`over_ceiling`, `ceiling_kind` `rows`, 422) before any fetch when the estimate exceeds the row
@@ -236,7 +236,7 @@ Each finished chunk adds to the running total in memory
 no record. A writer thread, started before the build and stopped after it, writes `rows_written`
 at once after a change and then at most every `PROGRESS_WRITE_SECONDS` (1.5 s, the shortest poll
 interval), and writes the final total after the build. A write the fence refuses cancels the run's
-`materialise.progress.RowProgress`. The next finished chunk raises, so the run stops within the interval
+`dfo_data_tools.materialise.vocabulary.progress.RowProgress`. The next finished chunk raises, so the run stops within the interval
 and one chunk, writes nothing more, and the route answers 200 `superseded`. The head advance includes the claim as a
 `HeadFence`: `LiveHeadStore.advance_head` locks the operation row in the head's transaction
 and, when another attempt has claimed it, raises `HeadFenceLost` with the head and the
@@ -279,8 +279,8 @@ the coverage snapshot and the live SDMX read, and not a second admission decisio
 cases where the coverage index has no row for an indicator and where a caller has no estimate.
 It is `datasets_api.publish_models.MAX_ROWS` (1,000,000). This value feeds the mid-fetch raw-row
 budget in `generation.py` and the post-fetch `OverCeilingError` from
-`materialise.ceiling.check_ceiling` (problem code `over_ceiling`, 422), as a final backstop when
-the response exceeds the coverage prediction. `materialise.ceiling.DEFAULT_SYNC_CEILING_ROWS`
+`dfo_data_tools.materialise.vocabulary.ceiling.check_ceiling` (problem code `over_ceiling`, 422), as a final backstop when
+the response exceeds the coverage prediction. `dfo_data_tools.materialise.vocabulary.ceiling.DEFAULT_SYNC_CEILING_ROWS`
 (250,000) is the general default in `dfo-data-tools` for callers of `materialise_*` outside
 `datasets_api` that supply no `ceiling`. The Datasets API always supplies a ceiling.
 
@@ -327,7 +327,7 @@ reaches at about 150,000 `ai` rows.
 
 ## Writer memory
 
-`materialise.formats.write_parquet`/`write_csv`/`write_excel` stream member tables through their
+`dfo_data_tools.materialise.output.formats.write_parquet`/`write_csv`/`write_excel` stream member tables through their
 writers in chunks rather than building one whole-result table in memory. `scripts/measure_writer_rss.py`
 drives each writer over synthetic CRS-shaped chunks (500 rows apiece) at 462,720 and 2,517,909 rows,
 where whole-table builds used 636 MB to 3.28 GB, and reports the peak resident set size inside a

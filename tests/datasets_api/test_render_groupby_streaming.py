@@ -21,9 +21,9 @@ from dfo_data_tools.indexes.code_index.model.types import (
     IndexStamp,
     StatVarRow,
 )
-from materialise import groupby_codes, reshape
-from materialise.enrichment import EnrichmentLookup
-from materialise.reshape import RollupNotSummableError, Table
+from dfo_data_tools.materialise.output import groupby_codes, reshape
+from dfo_data_tools.materialise.output.reshape import RollupNotSummableError, Table
+from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
 
 from ._frame_chunks import frame_of_rows
 from ._graph_doubles import FakeMintGraphReader

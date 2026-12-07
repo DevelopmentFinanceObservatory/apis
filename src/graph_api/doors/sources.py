@@ -16,7 +16,7 @@ dcids return 400 before a read.
 
 Currency and granularity stay out of the cached document. Each response looks
 them up in the bound release's coverage index's per-provenance views, which the
-index builds when it loads, and `materialise.provenance_doc.with_coverage_facts`
+index builds when it loads, and `dfo_data_tools.materialise.reads.provenance_doc.with_coverage_facts`
 sets them and the gaps they decide, so a release swap shows on the next response.
 
 The wire mapping converts the cadence token to its label, keeps missing scalars
@@ -34,7 +34,7 @@ Granularity needs an entry for every one of the document's Provenances, the
 same every-child rule `license.type` and `citation` follow. It is
 `"<period label>, by <origin noun> and <destination noun>"`, for example
 `"Annual, by provider and recipient"`, when the groups they cover share
-exactly one observation period with a `materialise.cadence` label and the
+exactly one observation period with a `dfo_data_tools.materialise.reads.cadence` label and the
 union of their variables' role axes is the flow pair. The union is the finest
 granularity. A Provenance with one-role totals and by-creditor variables
 reads as a two-axis source, and one whose variables all sit on one axis
@@ -102,6 +102,18 @@ from dfo_data_tools.indexes.origin_catalogue.tables.registry import (
     Registry,
     load_registry,
 )
+from dfo_data_tools.materialise.reads.cadence import cadence_label
+from dfo_data_tools.materialise.reads.graph import GraphDeadlineExceededError, GraphReadError
+from dfo_data_tools.materialise.reads.provenance_doc import (
+    CoverageFacts,
+    NotASourceNode,
+    ProvenanceDoc,
+    SourceDocumentNotFound,
+    TooManyChildProvenances,
+    coverage_facts_from_index,
+    read_provenance_doc,
+    with_coverage_facts,
+)
 from dfo_data_tools.platform.generation.protocol import GenerationProvider
 from dfo_data_tools.platform.single_flight_cache import SingleFlightCache
 from dfo_data_tools.platform.web.doors import DoorContribution, path_registry_endpoints
@@ -135,18 +147,6 @@ from graph_api.source_models import (
     VersionHistoryEntry,
 )
 from graph_api.usage import usage_document
-from materialise.cadence import cadence_label
-from materialise.graph import GraphDeadlineExceededError, GraphReadError
-from materialise.provenance_doc import (
-    CoverageFacts,
-    NotASourceNode,
-    ProvenanceDoc,
-    SourceDocumentNotFound,
-    TooManyChildProvenances,
-    coverage_facts_from_index,
-    read_provenance_doc,
-    with_coverage_facts,
-)
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
@@ -231,7 +231,7 @@ def _coverage_facts_of(
     and the index builds its per-provenance views when it loads. Both facts come from one
     index snapshot, so a release swap cannot mix two builds in one response.
     A failure reading the snapshot logs one WARNING and empties both facts.
-    `materialise.provenance_doc.coverage_facts_from_index` then derives each
+    `dfo_data_tools.materialise.reads.provenance_doc.coverage_facts_from_index` then derives each
     fact under its guard, so a failure logs a WARNING and empties only
     that fact. A failed snapshot read is transient.
     """

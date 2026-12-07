@@ -53,7 +53,7 @@ from datasets_api.recipe_replay import StoredRootSource, frame_facts
 from datasets_api.replay_verdict import recorded_roots
 from datasets_api.root_options import read_options
 from dfo_analysis_engine.frame_ref import FrameRef
-from materialise.formats import read_canonical_frame, write_canonical_frame
+from dfo_data_tools.materialise.output.formats import read_canonical_frame, write_canonical_frame
 
 CASE_FILE = "case.json"
 OUTPUT_FILE = "output.parquet"

@@ -16,9 +16,9 @@ import pytest
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
-from materialise.facets import FacetSelection, UnitRequest
-from materialise.graph import SubjectPage
-from materialise.rate_tables import RateTableCache
+from dfo_data_tools.materialise.facets.facets import FacetSelection, UnitRequest
+from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
+from dfo_data_tools.materialise.reads.graph import SubjectPage
 from search.engine.bind import SlotBindingDraft
 from search.engine.clients.graph import Facet
 from search.engine.errors import GraphInfraError
@@ -36,6 +36,13 @@ from search.engine.region.state import EngineOptions
 from search.engine.stated_words_read import StatedWordsOutput
 from search.models import IdentityUnitRequest
 from search.observations import OBSERVATIONS_CONVERTED_SCOPE_UNSUPPORTED
+from tests.data_tools.materialise._rate_table_support import (
+    CONVERTIBLE_STAT_VAR_ARCS,
+    RateTableServer,
+    conversion_arcs,
+    recipe_table_bodies,
+)
+from tests.data_tools.materialise.conftest import FakeGraphReader
 from tests.engine._binders import elected_reply
 from tests.engine._conjoin_fixtures import member_departure_texts, member_departures
 from tests.engine._fake_coverage import (
@@ -55,13 +62,6 @@ from tests.engine._harness import (
 )
 from tests.engine._quantity import NO_QUANTITY, NO_RATING
 from tests.fixtures import FakeGraph, make_resolver
-from tests.materialise._rate_table_support import (
-    CONVERTIBLE_STAT_VAR_ARCS,
-    RateTableServer,
-    conversion_arcs,
-    recipe_table_bodies,
-)
-from tests.materialise.conftest import FakeGraphReader
 
 _SDMX_CSV_CONTENT_TYPE = "application/vnd.sdmx.data+csv;version=2.0.0"
 _RECIPE = "ConversionRecipeDAC"

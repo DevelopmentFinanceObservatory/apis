@@ -173,7 +173,7 @@ class CopyBounds:
     """`copy_blob`'s `timeout=(connect, read)` and retry deadline, in seconds. The read timeout
     bounds each gap between bytes on the socket, not the whole request. Both tiers' buckets sit in
     one region in the default storage class, so a copy between them rewrites metadata only and
-    answers in one short response whatever its size, `materialise.formats.PARQUET_MAX_BYTES`
+    answers in one short response whatever its size, `dfo_data_tools.materialise.output.formats.PARQUET_MAX_BYTES`
     (256 MiB) included."""
 
     connect: float = 10.0

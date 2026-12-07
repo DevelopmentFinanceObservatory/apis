@@ -38,10 +38,10 @@ from datasets_api.versions import (
 )
 from dfo_data_tools.datacommons.graph.errors import GraphReadError
 from dfo_data_tools.indexes.code_index.model.shared import get_index
-from materialise import provenance_doc
-from materialise.enrichment import _PROPERTIES as _LABEL_PROPERTIES
-from materialise.enrichment import EnrichmentLookup
-from materialise.provenance_doc import SourceDocumentNotFound
+from dfo_data_tools.materialise.reads import provenance_doc
+from dfo_data_tools.materialise.reads.enrichment import _PROPERTIES as _LABEL_PROPERTIES
+from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
+from dfo_data_tools.materialise.reads.provenance_doc import SourceDocumentNotFound
 
 from . import test_serve_groupby_collapse as groupby_fixture
 from ._graph_doubles import FakeMintGraphReader

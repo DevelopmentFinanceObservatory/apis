@@ -25,10 +25,10 @@ from datasets_api.operations.worker_app import WORKER_PLACE_SCOPE_MEMO_NAME, bui
 from dfo_data_tools.datacommons.sdmx.client import DATA_HEDGE_AFTER_SECONDS
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.series_coverage.shared import get_coverage_service
+from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from dfo_data_tools.platform.generation.fake import FakeGeneration
 from dfo_data_tools.platform.generation.provider import GraphGeneration
 from graph_release.service import get_release_service
-from materialise.rate_tables import RateTableCache
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import fake_catalogue_service
 from tests.engine._fake_coverage import FakeCoverageService, build_coverage_index
 

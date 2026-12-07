@@ -112,7 +112,7 @@ from datasets_api.config import (
 )
 from datasets_api.ledger import ByteLedger, CallerClass, CapacityOverCeiling, caller_class
 from dfo_analysis_engine.op_spec import Verb
-from materialise.formats import FRAME1_MEDIA_TYPE
+from dfo_data_tools.materialise.output.formats import FRAME1_MEDIA_TYPE
 
 
 class PriceKind(StrEnum):
@@ -458,7 +458,7 @@ ANALYSIS_BASE_BYTES = STORED_RENDER_BASE_BYTES
 
 
 # The coverage dimension that counts a version's years, which a reducer's groups do not
-# multiply by (`materialise.columnar`).
+# multiply by (`dfo_data_tools.materialise.frames.columnar`).
 _YEARS_DIMENSION = "years"
 
 

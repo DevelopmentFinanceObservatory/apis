@@ -17,9 +17,9 @@ from dfo_data_tools.indexes.binding.catalogue import (
     un_unavailability_record,
 )
 from dfo_data_tools.indexes.series_coverage.schema import RoleNames
-from materialise.facets import ElectedDataset, bound_variable_breadth
-from materialise.graph import Facet as MaterialiseFacet
-from materialise.graph import GraphReadError, SubjectPage
+from dfo_data_tools.materialise.facets.facets import ElectedDataset, bound_variable_breadth
+from dfo_data_tools.materialise.reads.graph import Facet as MaterialiseFacet
+from dfo_data_tools.materialise.reads.graph import GraphReadError, SubjectPage
 from search.engine.config import settings
 from search.engine.errors import EngineInputError, GraphCapExceededError, GraphInfraError
 from search.engine.options import surface
@@ -46,6 +46,7 @@ from search.models import (
     OptionsFor,
     OptionsRequest,
 )
+from tests.data_tools.materialise.conftest import FakeGraphReader
 from tests.engine._fake_coverage import (
     CoverageRow,
     FakeCoverageService,
@@ -56,7 +57,6 @@ from tests.engine._fake_sdmx import FakeSdmxClient
 from tests.engine._harness import sdmx_double
 from tests.engine._search_app import search_app
 from tests.fixtures import FakeGraph, FakeLLM, make_resolver
-from tests.materialise.conftest import FakeGraphReader
 
 # ---------------------------------------------------------------------------
 # These synthetic five-tuples are absent from the code index, so tests use graph enumeration.

@@ -10,8 +10,8 @@ from dataclasses import replace
 import pytest
 from fastapi.testclient import TestClient
 
-from materialise.facets import ElectedDataset, bound_variable_breadth
-from materialise.graph import Facet as MaterialiseFacet
+from dfo_data_tools.materialise.facets.facets import ElectedDataset, bound_variable_breadth
+from dfo_data_tools.materialise.reads.graph import Facet as MaterialiseFacet
 from search.engine.bind import SlotBindingDraft
 from search.engine.extract import DateRequest
 from search.engine.retrieval.standard import standard_option_coverage
@@ -31,6 +31,7 @@ from search.models import (
     SlotValue,
     TimeWindow,
 )
+from tests.data_tools.materialise.conftest import FakeGraphReader
 from tests.engine._fake_sdmx import FakeSdmxClient
 from tests.engine._harness import (
     PINNED_DATE,
@@ -40,7 +41,6 @@ from tests.engine._harness import (
 )
 from tests.engine._search_app import search_app
 from tests.fixtures import FakeGraph, FakeLLM, _load_json, make_resolver
-from tests.materialise.conftest import FakeGraphReader
 
 
 def _facet(*, obs_count: int, earliest: str, latest: str) -> MaterialiseFacet:
@@ -978,7 +978,7 @@ def test_probe_non_infra_error_propagates_instead_of_degrading(monkeypatch):
 
 def test_real_materialise_transport_failure_degrades_through_the_real_translation(monkeypatch):
     """A real `GraphReadError` becomes a coverage warning through the bridge."""
-    from materialise.graph import GraphReadError
+    from dfo_data_tools.materialise.reads.graph import GraphReadError
     from search.engine.region.option_coverage import _maybe_enrich_slot_options
 
     class _RaisingGraphReader(FakeGraphReader):

@@ -79,10 +79,10 @@ from dfo_data_tools.indexes.statvar_members.enumerate import (
     _enumerate_resolved,
 )
 from dfo_data_tools.indexes.statvar_members.types import EMPTY_READINGS, FiveTuple
+from dfo_data_tools.materialise.reads.arc_memo import MemoGraphReader
+from dfo_data_tools.materialise.reads.graph import GraphReader
 from dfo_data_tools.platform.generation.fake import FakeGeneration
 from dfo_data_tools.platform.publication.jobs import Ingestion
-from materialise.arc_memo import MemoGraphReader
-from materialise.graph import GraphReader
 from search.engine.clients.graph_client import LiveGraphClient
 from search.engine.region.resubmit_request import identity_unit_held_reads
 from search.engine.retrieval.facet_policy import read_declared_policies

@@ -138,17 +138,7 @@ from dfo_data_tools.indexes.binding.catalogue import recording_un_blocked_places
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.views.members import absent_reads_zero_in
 from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
-from dfo_data_tools.platform.publication.jobs import emit
-from materialise.codes import MATERIALISE_CODE_CATALOGUE, MemberFields
-from materialise.continued_series import continued_series_of_trace
-from materialise.errors import (
-    CollectionProbeCeilingExceededError,
-    DatasetDisagreementError,
-    DestinationUnclassifiedError,
-    FacetNotAvailableError,
-    MaterialisationUsageError,
-)
-from materialise.facets import (
+from dfo_data_tools.materialise.facets.facets import (
     ElectedDataset,
     FacetElection,
     FacetSelection,
@@ -160,24 +150,34 @@ from materialise.facets import (
     probe_collection_candidates,
     read_as_datasets,
 )
-from materialise.finish import (
+from dfo_data_tools.materialise.facets.group_facets import (
+    UncountedKind,
+    classify_uncounted,
+    group_breadth,
+    group_election,
+)
+from dfo_data_tools.materialise.reads.graph import Facet, GraphReader, GraphReadError
+from dfo_data_tools.materialise.reads.place_scope import AvailabilityReader, PlaceScopeReadError
+from dfo_data_tools.materialise.run.finish import (
     COUNTRIES_FALLBACK_SENTENCE,
     MAX_COUNTED_REFS,
     member_fields,
     member_sentences,
     writes_coverage_below_scope,
 )
-from materialise.generation import absent_zero_members, dispatched_provenances
-from materialise.graph import Facet, GraphReader, GraphReadError
-from materialise.group_facets import (
-    UncountedKind,
-    classify_uncounted,
-    group_breadth,
-    group_election,
+from dfo_data_tools.materialise.run.generation import absent_zero_members, dispatched_provenances
+from dfo_data_tools.materialise.run.pipeline import MaterialisationRequest
+from dfo_data_tools.materialise.vocabulary.codes import MATERIALISE_CODE_CATALOGUE, MemberFields
+from dfo_data_tools.materialise.vocabulary.continued_series import continued_series_of_trace
+from dfo_data_tools.materialise.vocabulary.errors import (
+    CollectionProbeCeilingExceededError,
+    DatasetDisagreementError,
+    DestinationUnclassifiedError,
+    FacetNotAvailableError,
+    MaterialisationUsageError,
 )
-from materialise.pipeline import MaterialisationRequest
-from materialise.place_scope import AvailabilityReader, PlaceScopeReadError
-from materialise.window import AppliedWindow, RequestedWindow
+from dfo_data_tools.materialise.vocabulary.window import AppliedWindow, RequestedWindow
+from dfo_data_tools.platform.publication.jobs import emit
 
 # The most seconds one row's probe may read for.
 PROBE_DEADLINE_SECONDS = 300.0

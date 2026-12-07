@@ -7,7 +7,7 @@ from unittest.mock import patch
 
 from fastapi.testclient import TestClient
 
-from materialise.rate_tables import RateTableCache, RequestRateTables
+from dfo_data_tools.materialise.rates.rate_tables import RateTableCache, RequestRateTables
 from search.engine.app import create_app
 from search.engine.extract import Extraction, ExtractionResult
 from search.engine.region.result import RegionResult

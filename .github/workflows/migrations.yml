@@ -27,11 +27,11 @@ on:
       - src/artifact_store/**
       - tests/artifact_store/**
       - src/datasets_api/**
-      - packages/dfo-data-tools/src/materialise/finish.py
-      - packages/dfo-data-tools/src/materialise/facets.py
-      - packages/dfo-data-tools/src/materialise/generation.py
-      - packages/dfo-data-tools/src/materialise/group_facets.py
-      - packages/dfo-data-tools/src/materialise/window.py
+      - packages/dfo-data-tools/src/dfo_data_tools/materialise/run/finish.py
+      - packages/dfo-data-tools/src/dfo_data_tools/materialise/facets/facets.py
+      - packages/dfo-data-tools/src/dfo_data_tools/materialise/run/generation.py
+      - packages/dfo-data-tools/src/dfo_data_tools/materialise/facets/group_facets.py
+      - packages/dfo-data-tools/src/dfo_data_tools/materialise/vocabulary/window.py
       - tests/datasets_api/test_warning_backfill_live.py
       - src/presentation_store/**
       - tests/presentation_store/**
@@ -60,11 +60,11 @@ on:
       - src/artifact_store/**
       - tests/artifact_store/**
       - src/datasets_api/**
-      - packages/dfo-data-tools/src/materialise/finish.py
-      - packages/dfo-data-tools/src/materialise/facets.py
-      - packages/dfo-data-tools/src/materialise/generation.py
-      - packages/dfo-data-tools/src/materialise/group_facets.py
-      - packages/dfo-data-tools/src/materialise/window.py
+      - packages/dfo-data-tools/src/dfo_data_tools/materialise/run/finish.py
+      - packages/dfo-data-tools/src/dfo_data_tools/materialise/facets/facets.py
+      - packages/dfo-data-tools/src/dfo_data_tools/materialise/run/generation.py
+      - packages/dfo-data-tools/src/dfo_data_tools/materialise/facets/group_facets.py
+      - packages/dfo-data-tools/src/dfo_data_tools/materialise/vocabulary/window.py
       - tests/datasets_api/test_warning_backfill_live.py
       - src/presentation_store/**
       - tests/presentation_store/**

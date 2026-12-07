@@ -3,7 +3,7 @@ cannot skip the rule that a private donor is no member of an official-finance do
 (`dfo_data_tools.indexes.code_index.views.donor_classes`).
 
 A read is a call of `.data(`, `.stream_data_batches(` or `.role_series(`. Each listed site
-either filters its rows (`materialise.observation_rows.official_rows`,
+either filters its rows (`dfo_data_tools.materialise.frames.observation_rows.official_rows`,
 `search.engine.clients.sdmx.official_role_series`), reads no donor role, or is a client layer
 that a filtered caller wraps. A new site fails this test until it is reviewed and listed.
 """
@@ -18,11 +18,14 @@ _READS = frozenset({"data", "stream_data_batches", "role_series"})
 
 _SITES = {
     # Exchange rates: no donor role.
-    ("packages/dfo-data-tools/src/materialise/rate_tables.py", "data"),
+    ("packages/dfo-data-tools/src/dfo_data_tools/materialise/rates/rate_tables.py", "data"),
     # The gate's sample of single series against coverage: no answer reads it.
     ("packages/dfo-data-tools/src/graph_release/gate.py", "data"),
     # The place-sliced stream `stream_observation_batches` passes through `official_rows`.
-    ("packages/dfo-data-tools/src/materialise/observation_rows.py", "stream_data_batches"),
+    (
+        "packages/dfo-data-tools/src/dfo_data_tools/materialise/frames/observation_rows.py",
+        "stream_data_batches",
+    ),
     # Client layers: `EngineSdmxClient.role_series` and `subject_observations` (the subject
     # role alone), the role-series cache, and the stream caches that wrap the mint's client.
     ("src/search/engine/clients/sdmx.py", "data"),

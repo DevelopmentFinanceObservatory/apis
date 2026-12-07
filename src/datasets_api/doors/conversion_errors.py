@@ -8,14 +8,14 @@ so the refusal has no pointer.
 
 from __future__ import annotations
 
-from dfo_data_tools.platform.wire.problem import ProblemSpec
-from materialise.rate_tables import RateTableInvalidError
-from materialise.recipes import (
+from dfo_data_tools.materialise.rates.rate_tables import RateTableInvalidError
+from dfo_data_tools.materialise.rates.recipes import (
     NonCurrencyUnitError,
     RateCoverageGapError,
     RecipeNotDeclaredError,
     cause_from_recipe_error,
 )
+from dfo_data_tools.platform.wire.problem import ProblemSpec
 
 
 def classify_conversion_exception(exc: BaseException) -> ProblemSpec | None:

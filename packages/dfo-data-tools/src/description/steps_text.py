@@ -1006,7 +1006,7 @@ def _convert(words: _Words) -> str:
 
 
 # The words a `state_unit` step names the measure by, keyed by the `statType` the unit was
-# stated for (`materialise.stated_unit`).
+# stated for (`dfo_data_tools.materialise.frames.stated_unit`).
 _STAT_TYPE_WORDS: Final[Mapping[str, str]] = {"growthRate": "growth rate"}
 
 
@@ -1016,7 +1016,7 @@ def _state_unit(words: _Words) -> str:
     rate"."""
     step = words.step
     held = _held(step.unit)
-    # The mint stores the words it states the unit in (`materialise.stated_unit`), which read
+    # The mint stores the words it states the unit in (`dfo_data_tools.materialise.frames.stated_unit`), which read
     # better than the graph's label of the unit's dcid.
     stored = _held(held.label) if isinstance(held, SimpleUnit) else None
     unit = stored or _unit_words(held, words.vocabulary)

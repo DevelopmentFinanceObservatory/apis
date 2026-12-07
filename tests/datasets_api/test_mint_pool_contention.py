@@ -30,7 +30,7 @@ from datasets_api.operation_store import NullOperationStore
 from datasets_api.version_store import LiveHeadStore, LiveVersionRecordWriter
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
-from materialise.graph import Facet
+from dfo_data_tools.materialise.reads.graph import Facet
 from spec_registry import LiveSpecRegistry
 from spec_registry.reader import LiveSpecReader
 from tests.artifact_store.conftest import FakeGCSClient

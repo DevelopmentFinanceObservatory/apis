@@ -31,6 +31,7 @@ from search.models import (
     SpecObservations,
     TimeWindow,
 )
+from tests.data_tools.materialise.conftest import FakeGraphReader
 from tests.engine._binders import elected_reply
 from tests.engine._fake_coverage import (
     FakeCoverageService,
@@ -50,7 +51,6 @@ from tests.engine._harness import (
 )
 from tests.engine._quantity import NO_QUANTITY
 from tests.fixtures import FakeGraph, make_resolver
-from tests.materialise.conftest import FakeGraphReader
 
 _SV_DCID = "TESTFIXTURE/RoleBearingPipelineE2E/Flow"
 _UNPLACEABLE_SV_DCID = "TESTFIXTURE/RoleBearingPipelineE2E/UnplaceableFlow"

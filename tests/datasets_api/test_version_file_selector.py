@@ -36,7 +36,7 @@ from dfo_data_tools.indexes.code_index.model.types import (
     WholeMarker,
 )
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
-from materialise.formats import (
+from dfo_data_tools.materialise.output.formats import (
     EXCEL_MAX_ROWS,
     FRAME1_MEDIA_TYPE,
     read_canonical_frame,

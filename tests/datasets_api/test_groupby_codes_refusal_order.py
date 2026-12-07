@@ -36,7 +36,7 @@ from dfo_data_tools.indexes.code_index.model.types import (
     IndexStamp,
     StatVarRow,
 )
-from materialise import groupby_codes
+from dfo_data_tools.materialise.output import groupby_codes
 
 from . import test_composite_download as download
 from .test_family_sum_matches_summable import (

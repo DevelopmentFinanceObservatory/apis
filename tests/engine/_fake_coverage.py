@@ -45,7 +45,7 @@ def build_coverage_index(
     provenance: the one dataset the code index records its variables under
     (`fixtures.provenance.index_provenance`), else `FIXTURE_PROVENANCE`, and the `P1Y` period
     every DFO import states, since a coverage facet stating none is a cadence of its own
-    (`materialise.facets.cadences_by_member`). The loader refuses
+    (`dfo_data_tools.materialise.facets.facets.cadences_by_member`). The loader refuses
     an artifact without an entry for every facet, and the job reads each entry's provenance
     from the facet's time series. As the release's coverage view does, the index leaves out
     the rows of each donor the code index excludes from an official-finance variable

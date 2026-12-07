@@ -3,11 +3,11 @@ on `resolved.coverage.held_back` regardless of the window and uses them to decid
 a named window's opt-in.
 
 The runs are read from facet metadata by the rules the mint records its cut runs by
-(`materialise.held_runs.read_runs`), over the entries the mint reads: each member's
+(`dfo_data_tools.materialise.facets.held_runs.read_runs`), over the entries the mint reads: each member's
 candidates merged across the places or role tuples the answer names, and the facet ids the
 plan dispatches of them. A pair plan takes each member's probe (`PairPlan.probes`,
 the probe a mint builds from its bound places), and a role-bearing one without a probe the
-candidates of the coverage probe a mint reads (`materialise.facets.coverage_probe`), read
+candidates of the coverage probe a mint reads (`dfo_data_tools.materialise.facets.facets.coverage_probe`), read
 alone, with the group's selection and continuation for a bulk read. Every bulk plan is
 role-bearing (`read_plan.plan_role_read`).
 
@@ -28,8 +28,8 @@ from typing import TYPE_CHECKING
 
 from dfo_data_tools.indexes.source_facts.held_back import HELD_KINDS, cut_catalogue
 from dfo_data_tools.indexes.source_facts.member_folds import dataset_name
-from materialise.facets import bound_coverage_facets_of
-from materialise.held_runs import HeldRun, merged_runs, read_runs
+from dfo_data_tools.materialise.facets.facets import bound_coverage_facets_of
+from dfo_data_tools.materialise.facets.held_runs import HeldRun, merged_runs, read_runs
 from search.engine.retrieval.read_plan import (
     BulkPlan,
     PairPlan,

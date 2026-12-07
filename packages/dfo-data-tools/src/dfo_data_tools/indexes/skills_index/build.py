@@ -133,9 +133,9 @@ from dfo_data_tools.indexes.skills_index.types import (
     UnconfirmedAttachment,
     index_may_omit_published_skills,
 )
+from dfo_data_tools.materialise.reads.graph import reject_unsafe_property_token
 from dfo_data_tools.platform.runtime.executor import map_in_threads
 from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline, request_deadline
-from materialise.graph import reject_unsafe_property_token
 
 logger = logging.getLogger(__name__)
 

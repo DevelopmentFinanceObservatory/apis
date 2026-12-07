@@ -180,7 +180,7 @@ def test_buffered_all_pairs_failure_stamps_facet_metadata_and_omits():
     The omission names the spec with `observations_probe_failed`.
     """
     import search.engine.region.observations.fetch as region_fetch
-    from materialise.errors import UpstreamResponseError
+    from dfo_data_tools.materialise.vocabulary.errors import UpstreamResponseError
     from search.engine.region.codes import OBSERVATIONS_PROBE_FAILED
 
     def _raising_preview(

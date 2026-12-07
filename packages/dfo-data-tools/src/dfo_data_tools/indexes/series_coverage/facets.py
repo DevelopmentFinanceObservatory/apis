@@ -1,7 +1,7 @@
 """Joins coverage counts to facet metadata and ranks candidates.
 
 Search coverage reports all confirmed facets. Materialisation preview
-selection uses `materialise.facets.rank_candidates`. This implementation
+selection uses `dfo_data_tools.materialise.facets.facets.rank_candidates`. This implementation
 applies the same order to coverage-derived `n_obs` and `last_year` values. The coverage table
 stores only `facet_id`; provenance, measurement method, unit, and scaling factor come from
 `CoverageIndex.facet_metadata`.

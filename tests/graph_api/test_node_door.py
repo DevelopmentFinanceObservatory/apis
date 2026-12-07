@@ -11,13 +11,17 @@ from pathlib import Path
 import pytest
 
 from dfo_data_tools.indexes.origin_catalogue.tables.origins import DFO
+from dfo_data_tools.materialise.reads.graph import (
+    GraphDeadlineExceededError,
+    GraphReadError,
+    parse_arcs,
+)
 from dfo_data_tools.platform.generation.fake import FakeGeneration
 from graph_api import app as graph_app
 from graph_api import routing
 from graph_api.doors import node as node_door
 from graph_api.node_models import NODES_MAX_DCIDS
 from graph_api.version import GRAPH_CAPABILITY_VERSION
-from materialise.graph import GraphDeadlineExceededError, GraphReadError, parse_arcs
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
     provenance_row,
     restrictive_catalogue,

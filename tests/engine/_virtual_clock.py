@@ -17,7 +17,7 @@ clock, so machine load cannot change the result. `install` puts three pieces in 
   `shutdown`) moves the clock to the tick it ends. A pool a module builds at import is
   replaced by an executor that runs its jobs the same way. `install` always replaces the
   pools that settle a StatVar's default place scope and check its places
-  (`materialise.place_scope`), so its availability and node reads run on the clock, beside
+  (`dfo_data_tools.materialise.reads.place_scope`), so its availability and node reads run on the clock, beside
   the request that waits for them.
 - `dfo_data_tools.platform.runtime.executor.map_in_threads` as `dfo_data_tools.indexes.statvar_members.enumerate` calls it: each item
   runs on the calling thread, on one of `max_workers` slots from the tick that slot's last
@@ -46,7 +46,7 @@ from typing import Any
 import pytest
 
 import dfo_data_tools.indexes.statvar_members.enumerate as member_enumerate
-from materialise import place_scope
+from dfo_data_tools.materialise.reads import place_scope
 
 # One request's duration in loop seconds: a power of two, so sums of ticks are exact.
 _TICK = 2.0**-10

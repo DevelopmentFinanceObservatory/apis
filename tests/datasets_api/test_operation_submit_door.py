@@ -27,8 +27,8 @@ from datasets_api.store_errors import DatasetsStoreUnavailable
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.indexes.origin_catalogue.serving.service import get_catalogue_service
 from dfo_data_tools.indexes.series_coverage.index import Estimate
-from materialise.errors import OverCeilingError
-from materialise.trace import UNKNOWN_FAMILY
+from dfo_data_tools.materialise.vocabulary.errors import OverCeilingError
+from dfo_data_tools.materialise.vocabulary.trace import UNKNOWN_FAMILY
 from spec_registry import LiveSpecRegistry
 from spec_registry.reader import LiveSpecReader
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import FakeCatalogue

@@ -49,13 +49,13 @@ from dfo_data_tools.indexes.origin_catalogue.tables.origins import (
     DataCommons,
 )
 from dfo_data_tools.indexes.unit_words.unit_class import denominator_noun
+from dfo_data_tools.materialise.facets.facets import role_bearing_facet_candidates_by_donor
+from dfo_data_tools.materialise.rates.recipe_bodies import RECIPE_BODIES
 from dfo_data_tools.platform.telemetry.timings import phase
 from dfo_data_tools.platform.vocabulary.declared_roles import (
     DegenerateObservationProperties,
     declared_roles,
 )
-from materialise.facets import role_bearing_facet_candidates_by_donor
-from materialise.recipe_bodies import RECIPE_BODIES
 from search.engine.clients.graph import EngineGraphClient, force_full_facets, stand_in
 from search.engine.config import settings
 from search.engine.degraded_reads import fail_open_reads, note_lost_read

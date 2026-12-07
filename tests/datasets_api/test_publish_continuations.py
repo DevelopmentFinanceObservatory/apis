@@ -21,7 +21,7 @@ from assembler.testing import build_frame_doc
 from dataset_store.snapshot import EVERY_FACTS_ROW, FrameLineage, LiveSnapshotReader
 from datasets_api.maintenance import run_backfill_descriptions
 from datasets_api.manifest import version_document
-from materialise.continued_series import ContinuedSeries
+from dfo_data_tools.materialise.vocabulary.continued_series import ContinuedSeries
 
 from ._description_doubles import datasets_client, forget_record, publish, read_record
 from ._version_record_store import FakeVersionRecordDatasetStore

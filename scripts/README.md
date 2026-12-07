@@ -25,7 +25,7 @@ Rscript scripts/bundle_round_trip.R <path-to-bundle-directory>
 
 Needs the `frictionless` R package (`install.packages("frictionless")`).
 
-Run by `.github/workflows/bundle-round-trip.yml` on a ready (non-draft) PR touching `packages/dfo-data-tools/src/materialise/**`, this script, or `generate_sample_bundle.py`. Runnable by hand against any bundle `materialise.bundle.assemble_bundle` produces.
+Run by `.github/workflows/bundle-round-trip.yml` on a ready (non-draft) PR touching `packages/dfo-data-tools/src/dfo_data_tools/materialise/**`, this script, or `generate_sample_bundle.py`. Runnable by hand against any bundle `dfo_data_tools.materialise.download.bundle.assemble_bundle` produces.
 
 ## `eval_corpus.py`
 
@@ -183,7 +183,7 @@ Needs the Jev and Gemini keys and the dev graph settings, with `SEARCH_BINDER=je
 By hand, to measure the questions that decide the move (`phase_rank_bind._move_verdict`) against their labels on both routes.
 ## `measure_fold_rss.py`
 
-Measures the resident memory of groupby folds from a stored canonical frame against the bytes the byte ledger grants them (`pricing.stored_render_charge`): each fold alone, then two at once under reservations the ledger admits together. The frame keeps one group a row on its first axis. With `--groups G` its StatVars also carry a `crsFlow` code the groupby sums away, so the render writes about `G` groups; `--alone` skips the pair. `--variant facet` folds a frame with one group summed to an estimated total, `--variant absent` one whose fold refuses a missing member, and `--variant order` one whose rows leave grain order, which the fold of codes (`materialise.groupby_codes.collapse_codes`) sums as the plain frame; a fold that ends otherwise stops the run. Prints one JSON line with each fold's rows, groups, grant and peak above idle, the pair's summed grant and joint peak, and the fold's share a row each peak implies, beside `ARROW_FOLD_BYTES_PER_ROW` and `ARROW_FOLD_BYTES_PER_GROUP`.
+Measures the resident memory of groupby folds from a stored canonical frame against the bytes the byte ledger grants them (`pricing.stored_render_charge`): each fold alone, then two at once under reservations the ledger admits together. The frame keeps one group a row on its first axis. With `--groups G` its StatVars also carry a `crsFlow` code the groupby sums away, so the render writes about `G` groups; `--alone` skips the pair. `--variant facet` folds a frame with one group summed to an estimated total, `--variant absent` one whose fold refuses a missing member, and `--variant order` one whose rows leave grain order, which the fold of codes (`dfo_data_tools.materialise.output.groupby_codes.collapse_codes`) sums as the plain frame; a fold that ends otherwise stops the run. Prints one JSON line with each fold's rows, groups, grant and peak above idle, the pair's summed grant and joint peak, and the fold's share a row each peak implies, beside `ARROW_FOLD_BYTES_PER_ROW` and `ARROW_FOLD_BYTES_PER_GROUP`.
 
 ```bash
 MALLOC_MMAP_THRESHOLD_=131072 MALLOC_TRIM_THRESHOLD_=131072 uv run python scripts/measure_fold_rss.py --rows 488979
@@ -198,7 +198,7 @@ By hand, when `ARROW_FOLD_BYTES_PER_ROW`, `ARROW_FOLD_BYTES_PER_GROUP` or the fo
 
 ## `measure_writer_rss.py`
 
-Measures `materialise.formats`' three streaming writers' peak RSS against synthetic CRS-shaped frames.
+Measures `dfo_data_tools.materialise.output.formats`' three streaming writers' peak RSS against synthetic CRS-shaped frames.
 
 ```bash
 uv run python scripts/measure_writer_rss.py
@@ -249,7 +249,7 @@ uv run --env-file .env python scripts/record_per_n_units.py
 
 ## `record_rate_tables.py`
 
-Records one whole rate or deflator table for `materialise.rate_tables`, in the wire shapes `dfo_data_tools.datacommons.sdmx.client.SdmxClient` parses: the `/availability` body listing the StatVar's `observationAbout` entities, the `/data` SDMX-CSV body for all of them, and the table provenance's `lastDataRefreshDate`.
+Records one whole rate or deflator table for `dfo_data_tools.materialise.rates.rate_tables`, in the wire shapes `dfo_data_tools.datacommons.sdmx.client.SdmxClient` parses: the `/availability` body listing the StatVar's `observationAbout` entities, the `/data` SDMX-CSV body for all of them, and the table provenance's `lastDataRefreshDate`.
 
 ```bash
 uv run --env-file .env python scripts/record_rate_tables.py \
@@ -289,7 +289,7 @@ Run by `just sentence-panel`. Runnable by hand.
 
 ## `smoke_package_install.sh`
 
-Installs the `dfo-data-tools` workspace member alone, as a git dependency pinned to the commit at HEAD with a subdirectory, the way external consumers install it. A bare install into a fresh environment must carry none of the surface, formats, sdmx, generation or storage dependencies, must import `assembler`, `dfo_platform` and `dfo_spec_kit.registry`, and must fail to import `dfo_data_tools.platform.web.app`, `materialise`, `dc_sdmx` and `materialise.formats`. A second environment with the `sdmx` extra must import `materialise`, `dc_sdmx` and `dc_graph`.
+Installs the `dfo-data-tools` workspace member alone, as a git dependency pinned to the commit at HEAD with a subdirectory, the way external consumers install it. A bare install into a fresh environment must carry none of the surface, formats, sdmx, generation or storage dependencies, must import `assembler`, `dfo_platform` and `dfo_spec_kit.registry`, and must fail to import `dfo_data_tools.platform.web.app`, `materialise`, `dc_sdmx` and `dfo_data_tools.materialise.output.formats`. A second environment with the `sdmx` extra must import `materialise`, `dc_sdmx` and `dc_graph`.
 
 ```bash
 scripts/smoke_package_install.sh

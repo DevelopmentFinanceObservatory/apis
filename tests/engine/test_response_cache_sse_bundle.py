@@ -28,7 +28,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from dfo_data_tools.indexes.binding.catalogue import note_un_blocked_places
-from materialise.rate_tables import RateTableCache
+from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from search.engine import enrichment, response_cache_flow
 from search.engine.app import create_app
 from search.engine.degraded_reads import DegradedReads, fail_open_reads, note_degraded_read

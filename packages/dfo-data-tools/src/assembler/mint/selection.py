@@ -21,7 +21,7 @@ Each drawn observation group includes:
   over the points bound inside the card's window.
 - its estimated and provisional counts over those valued points, from each point's
   `measurementMethod` and `provenance` cells under the rule a version's record counts by
-  (`materialise.statistics.count_statuses`), so a point whose status is unknown makes both
+  (`dfo_data_tools.materialise.frames.statistics.count_statuses`), so a point whose status is unknown makes both
   counts `null`.
 - its latest reported value: the last valued point the card draws that is no projection
   (`dfo_data_tools.indexes.source_facts.member_folds.is_projection`), with whether a partial period the version
@@ -72,12 +72,12 @@ from description.steps import ComposedUnit, SimpleUnit, Unit, VariableSide
 from dfo_analysis_engine.engine.columnar import named_reporters
 from dfo_data_tools.indexes.source_facts.member_folds import is_projection, reported_sources
 from dfo_data_tools.indexes.source_facts.method_status import method_status_classes
+from dfo_data_tools.materialise.frames.statistics import count_statuses
+from dfo_data_tools.materialise.output.unit_cells import composed_unit_sides
 from dfo_data_tools.platform.vocabulary.columns import (
     PROVENANCE_COLUMN,
     REPORTING_ORGANISATION_COLUMN,
 )
-from materialise.statistics import count_statuses
-from materialise.unit_cells import composed_unit_sides
 
 __all__ = ["selection_facts"]
 
@@ -182,7 +182,7 @@ def _drawn_reporters(
     shares, so it cannot say which the row read. On a computed frame such a row's value reads
     several reporters, as a compare's row sets one side's figure beside the other's. On a
     dataset collapse it is a total whose rows differ in reporter, a row naming none counting
-    as one (`materialise.groupby_codes`), which can add a reporter's rows to rows naming none,
+    as one (`dfo_data_tools.materialise.output.groupby_codes`), which can add a reporter's rows to rows naming none,
     so the version can warn over it while its cell is null. On a raw dataset frame a null
     cell is a row that reads no reporter, which counts none. A frame whose version states no
     `reporters_combined` has no count for this to keep."""

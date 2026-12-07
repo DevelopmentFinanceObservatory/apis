@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from materialise.recipe_bodies import RECIPE_BODIES
+from dfo_data_tools.materialise.rates.recipe_bodies import RECIPE_BODIES
 from search.engine.retrieval.derive import CONVERSION_TABLE_STAT_VARS, derive_shapes
 from tests.engine._discover_fixtures import _std_sv_arcs
 from tests.fixtures import FakeGraph

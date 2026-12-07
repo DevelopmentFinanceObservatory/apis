@@ -36,13 +36,16 @@ from dfo_data_tools.datacommons.sdmx.errors import SdmxHttpError, SdmxUnsupporte
 from dfo_data_tools.indexes.binding.catalogue import record_un_read_failure
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import DatasetDeclaration, IndexStamp, StatVarRow
-from materialise import facets as facets_module
-from materialise.codes import MATERIALISE_CODE_CATALOGUE
-from materialise.errors import DestinationUnclassifiedError, FacetNotAvailableError
-from materialise.finish import COUNTRIES_FALLBACK_SENTENCE, member_sentences
-from materialise.graph import Facet, GraphReadError
-from tests.materialise._scope_availability import ScopeAvailability
-from tests.materialise.conftest import FakeGraphReader
+from dfo_data_tools.materialise.facets import facets as facets_module
+from dfo_data_tools.materialise.reads.graph import Facet, GraphReadError
+from dfo_data_tools.materialise.run.finish import COUNTRIES_FALLBACK_SENTENCE, member_sentences
+from dfo_data_tools.materialise.vocabulary.codes import MATERIALISE_CODE_CATALOGUE
+from dfo_data_tools.materialise.vocabulary.errors import (
+    DestinationUnclassifiedError,
+    FacetNotAvailableError,
+)
+from tests.data_tools.materialise._scope_availability import ScopeAvailability
+from tests.data_tools.materialise.conftest import FakeGraphReader
 
 from ._release_doubles import bound_index
 

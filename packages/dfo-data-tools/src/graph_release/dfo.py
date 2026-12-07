@@ -79,11 +79,14 @@ from dfo_data_tools.indexes.series_coverage.schema import (
     RECIPIENT_COLUMN,
     widen_span,
 )
+from dfo_data_tools.materialise.facets.national_currency import (
+    NationalCurrencyReader,
+    read_national_currency_codes,
+)
 from graph_release.coverage import coverage_rows, role_map
 from graph_release.declarations import Declarations, Withheld
 from graph_release.format import StagedPart, write_blob_part
 from graph_release.platform import PlatformParts, PlatformRefusal
-from materialise.national_currency import NationalCurrencyReader, read_national_currency_codes
 
 if TYPE_CHECKING:
     from dfo_data_tools.datacommons.graph.client import SubjectPage
@@ -422,7 +425,7 @@ def _parents_outside(arcs: Iterable[Mapping[str, Sequence[str]]], read: set[str]
 
 def read_national_currency_blob(graph: NationalCurrencyReader) -> bytes:
     """Each place's national currencies as `graph` names them through `nationalCurrencyOf`
-    (`materialise.national_currency.read_national_currency_codes`), as JSON with sorted keys
+    (`dfo_data_tools.materialise.facets.national_currency.read_national_currency_codes`), as JSON with sorted keys
     and sorted ISO codes. A read error propagates."""
     named = read_national_currency_codes(graph, deadline=None)
     document = {place: sorted(codes) for place, codes in named.items()}

@@ -23,12 +23,8 @@ from dfo_data_tools.indexes.binding.catalogue import (
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.entity_resolution.shared import shared_membership_policy
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
-from dfo_data_tools.platform.runtime.build import build_commit
-from materialise.enrichment import read_party_kinds
-from materialise.errors import DefaultFacetUndefinedError, FacetNotAvailableError
-from materialise.facets import currency_native_matches
-from materialise.graph import GraphReader
-from materialise.recipes import (
+from dfo_data_tools.materialise.facets.facets import currency_native_matches
+from dfo_data_tools.materialise.rates.recipes import (
     NonCurrencyUnitError,
     RateCoverageGapError,
     RecipeNotDeclaredError,
@@ -36,6 +32,13 @@ from materialise.recipes import (
     RoleAxisNotDeclaredError,
     cause_from_recipe_error,
 )
+from dfo_data_tools.materialise.reads.enrichment import read_party_kinds
+from dfo_data_tools.materialise.reads.graph import GraphReader
+from dfo_data_tools.materialise.vocabulary.errors import (
+    DefaultFacetUndefinedError,
+    FacetNotAvailableError,
+)
+from dfo_data_tools.platform.runtime.build import build_commit
 from search.engine.clients.graph import EngineGraphClient
 from search.engine.clients.materialise_bridge import observation_facets_via_materialise
 from search.engine.config import settings
@@ -802,7 +805,7 @@ def _directional_options_set(
     Coverage already contains members with data, so no separate presence
     probe is needed. Sort members before labelling for deterministic output.
     omit dcids without labels. Each item includes the party kind the code index lists for it in
-    the datasets of the population's statistical variables (`materialise.enrichment.read_party_kinds`), none
+    the datasets of the population's statistical variables (`dfo_data_tools.materialise.reads.enrichment.read_party_kinds`), none
     for a party whose kind differs between them. No network cap applies to this local lookup,
     so the set is never truncated.
     """

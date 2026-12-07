@@ -74,10 +74,8 @@ from dfo_data_tools.indexes.code_index.model.types import (
     MeasurePartitionLabel,
     PartyRow,
 )
-from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
-from materialise.continued_series import continued_series_of_entries
-from materialise.frame_build import build_frame
-from materialise.statistics import (
+from dfo_data_tools.materialise.frames.frame_build import build_frame
+from dfo_data_tools.materialise.frames.statistics import (
     EntityFigure,
     RoleFigure,
     SeriesFigures,
@@ -86,6 +84,8 @@ from materialise.statistics import (
     StatusFigures,
     compute_series_statistics_table,
 )
+from dfo_data_tools.materialise.vocabulary.continued_series import continued_series_of_entries
+from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
 from tests.description._kit import validate_description
 from tests.description.test_accept_compose import _PROVIDERS as _WORKED_PROVIDERS
 from tests.description.test_accept_compose import _WORKED_DIMENSIONS

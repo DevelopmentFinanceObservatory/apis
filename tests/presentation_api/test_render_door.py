@@ -290,7 +290,7 @@ def test_the_composed_app_passes_the_configured_principal_to_the_render_routes(
 ):
     """A malformed component id is `request_invalid` only once the caller is admitted."""
     import dfo_apis.app as dfo_apis_app
-    from materialise.rate_tables import RateTableCache
+    from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 
     url = "/api/presentation/components/not-a-component/revisions/1/render"
     answers = {}

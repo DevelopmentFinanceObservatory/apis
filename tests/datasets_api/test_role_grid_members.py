@@ -53,7 +53,7 @@ from ._graph_doubles import FakeMintGraphReader
 from ._member_bounds import mint_bounds
 
 if TYPE_CHECKING:
-    from materialise.graph import GraphReader
+    from dfo_data_tools.materialise.reads.graph import GraphReader
 
 _SPEC_ID = "spec_role_grid"
 _SAMPLED_SLOTS = 4

@@ -410,14 +410,21 @@ def test_a_resubmitted_national_currency_serves_what_its_mint_serves(second_sour
     facet, and the IMF still leads, since its facets together serve every place."""
     from types import MappingProxyType
 
-    from materialise.facets import FacetBinding, NationalCurrency
-    from materialise.window import RequestedWindow
+    from dfo_data_tools.materialise.facets.facets import FacetBinding, NationalCurrency
+    from dfo_data_tools.materialise.vocabulary.window import RequestedWindow
     from search.engine.unit.conversion_catalogue import (
         ConversionCatalogue,
         bound_conversion_catalogue,
     )
-    from tests.materialise._weo_recorded import PLACES, preview, recorded_currencies, rows
-    from tests.materialise.test_accept_national_currency import _with_a_second_source_in_euros
+    from tests.data_tools.materialise._weo_recorded import (
+        PLACES,
+        preview,
+        recorded_currencies,
+        rows,
+    )
+    from tests.data_tools.materialise.facets.test_accept_national_currency import (
+        _with_a_second_source_in_euros,
+    )
 
     facets_by_place, values = _with_a_second_source_in_euros() if second_source else (None, None)
     minted = preview(
@@ -436,7 +443,7 @@ def test_a_resubmitted_national_currency_serves_what_its_mint_serves(second_sour
     for row in rows(minted):
         minted_units.setdefault(str(row["observationAbout"]), set()).add(str(row["unit"]))
 
-    from tests.materialise._weo_recorded import recorded_facets
+    from tests.data_tools.materialise._weo_recorded import recorded_facets
 
     held = facets_by_place if facets_by_place is not None else recorded_facets()
     graph = FakeGraph(

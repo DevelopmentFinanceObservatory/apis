@@ -17,9 +17,13 @@ from dfo_data_tools.indexes.series_coverage.schema import (
     RoleNames,
     YearHorizon,
 )
-from materialise.facets import ElectedDataset, bound_variable_breadth, coverage_probe
-from materialise.group_facets import group_served
-from materialise.series_conversion import series_key
+from dfo_data_tools.materialise.conversion.series_conversion import series_key
+from dfo_data_tools.materialise.facets.facets import (
+    ElectedDataset,
+    bound_variable_breadth,
+    coverage_probe,
+)
+from dfo_data_tools.materialise.facets.group_facets import group_served
 from search.engine.app import _note_breadth_fallback
 from search.engine.clients.graph import Facet
 from search.engine.degraded_reads import recording_degraded_reads
@@ -1921,7 +1925,7 @@ def test_narrowing_a_bulk_plan_equals_planning_the_admitted_candidates(search_se
 def test_named_and_discovered_pairs_elect_over_the_same_in_window_counts(search_settings) -> None:
     """Kenya holds `f-long` 1970-2021 and `f-short` 2020-2022. Inside 2020 to 2022 a named
     Kenya and a discovered Kenya plan the same group, elected over the points each facet
-    holds in those years (`materialise.facets.rank_pool`): `f-short` holds three, `f-long`
+    holds in those years (`dfo_data_tools.materialise.facets.facets.rank_pool`): `f-short` holds three, `f-long`
     two, though `f-long` holds 52 over its lifetime."""
     index = build_coverage_index(
         [

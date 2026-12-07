@@ -153,8 +153,8 @@ from dfo_data_tools.indexes.binding.catalogue import (
 from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import Catalogue
 from dfo_data_tools.indexes.series_coverage.index import Estimate
 from dfo_data_tools.indexes.series_coverage.shared import get_coverage_service
-from materialise.formats import FRAME1_MEDIA_TYPE
-from materialise.trace import stated_five_tuples
+from dfo_data_tools.materialise.output.formats import FRAME1_MEDIA_TYPE
+from dfo_data_tools.materialise.vocabulary.trace import stated_five_tuples
 
 if TYPE_CHECKING:
     from dataset_store.snapshot import SnapshotReader, StoredArtifactLocation, StoredVersion
@@ -162,7 +162,7 @@ if TYPE_CHECKING:
     from datasets_api.deps import Deps
     from datasets_api.manifest_models import Manifest
     from dfo_data_tools.indexes.code_index.model.query import CodeIndex
-    from materialise.enrichment import EnrichmentLookup
+    from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
 
 logger = logging.getLogger(__name__)
 

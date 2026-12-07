@@ -11,9 +11,9 @@ from typing import TYPE_CHECKING, cast
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.indexes.code_index.model.query import IndexFamily
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
-from materialise.facets import FacetSelection
-from materialise.graph import GraphReader
-from materialise.rate_tables import RateTableCache
+from dfo_data_tools.materialise.facets.facets import FacetSelection
+from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
+from dfo_data_tools.materialise.reads.graph import GraphReader
 from search.engine.bind import SlotBindingDraft
 from search.engine.clients.graph import EngineGraphClient
 from search.engine.clients.sdmx import EngineSdmxClient

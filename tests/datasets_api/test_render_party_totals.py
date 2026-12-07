@@ -27,9 +27,9 @@ from dfo_data_tools.indexes.code_index.model.types import (
     StatVarRow,
     WholeMarker,
 )
-from materialise.content_version import mint_version
-from materialise.enrichment import EnrichmentLookup
-from materialise.errors import OverCeilingError
+from dfo_data_tools.materialise.frames.content_version import mint_version
+from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
+from dfo_data_tools.materialise.vocabulary.errors import OverCeilingError
 
 from ._artifact_doubles import FakeArtifactStore
 from ._graph_doubles import FakeMintGraphReader

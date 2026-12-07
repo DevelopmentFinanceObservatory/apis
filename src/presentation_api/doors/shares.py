@@ -262,6 +262,7 @@ from datasets_api.retention_admission import (
 )
 from datasets_api.shutdown import ShutdownBudget
 from datasets_api.store_errors import DatasetsStoreUnavailable
+from dfo_data_tools.materialise.output.formats import ExcelIllegalCharacterError
 from dfo_data_tools.platform.runtime.config import CallerSettings, PublicSiteSettings
 from dfo_data_tools.platform.telemetry.timings import PhaseTimings
 from dfo_data_tools.platform.web.doors import DoorContribution
@@ -273,7 +274,6 @@ from dfo_data_tools.platform.wire.caller import (
     resolve_caller,
 )
 from dfo_data_tools.platform.wire.problem import ProblemSpec, refused
-from materialise.formats import ExcelIllegalCharacterError
 from presentation_api.config import (
     PRESENTATION_COMPONENTS_MAX_CONCURRENCY,
     PRESENTATION_COMPONENTS_TIMEOUT_SECONDS,

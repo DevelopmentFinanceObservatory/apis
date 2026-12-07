@@ -25,6 +25,7 @@ from __future__ import annotations
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from dfo_data_tools.materialise.reads.provenance_doc import UNCONDITIONAL_GAPS
 from graph_api.card_definition import MEASURE_DEFINITION_GAP
 from graph_api.config import (
     GRAPH_NODE_POOL_SIZE,
@@ -41,7 +42,6 @@ from graph_api.schema_models import (
     CHECK_MAX_ROWS,
     SEARCH_QUERY_MAX_LENGTH,
 )
-from materialise.provenance_doc import UNCONDITIONAL_GAPS
 
 # The non-health doors this surface serves, and their liveness.
 _DOORS: tuple[str, ...] = (

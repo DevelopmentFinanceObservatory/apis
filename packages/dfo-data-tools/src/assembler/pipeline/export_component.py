@@ -29,7 +29,7 @@ every frame column keeps its name. The Datasets writers render it, so CSV and Ex
 cells starting with a formula trigger are neutralised.
 
 A bundle is a zip with the file at `data/<card-slug>.<format>` beside
-`materialise.bundle.assemble_component_bundle`'s documents, `data/codes.csv` among them. When the
+`dfo_data_tools.materialise.download.bundle.assemble_component_bundle`'s documents, `data/codes.csv` among them. When the
 revision's `select` lists the members of exactly one dimension other than `stat_var` and the frame
 has a member of it the card leaves out, as for a chart cut to its largest members, the bundle
 also has `data/<card-slug>-all-members.<format>`. It has the valued frame rows at the periods
@@ -46,10 +46,10 @@ member served under another method or source is kept. The revision does not reco
 listed members were cut for display or chosen, so both get the same file. Each file's resource
 `description` and README row say which file is which, with `The card shows N of M; <file> holds all M.` on the shown file. `ComponentExportMismatch` guards the shown file alone, and a bare file has
 the shown rows. Each provenance ref the kept rows include is cited from the frame manifest's
-citation, its licence and documentation included, through `materialise.bundle_sources`. A
+citation, its licence and documentation included, through `dfo_data_tools.materialise.download.bundle_sources`. A
 declared composite is cited by its component tables, as its citation names them, and named with
 what it adds or reads in the README, SOURCES.md and the datapackage description
-(`bundle_sources.composite_notes`). Columns are documented by `materialise.bundle_columns`, and
+(`bundle_sources.composite_notes`). Columns are documented by `dfo_data_tools.materialise.download.bundle_columns`, and
 the codes table is labelled from `ResolvedFrame.labels`, the declared composites' bundle names
 and the cited source names with no graph read, so a role's codes keep the kind `entity`. Links
 and the reproducing call sit under the public site origin the caller passes.
@@ -59,7 +59,7 @@ revision always serves one name. An export on a target frame takes both from tha
 `retrieved_on`, at midnight UTC. `FrameStore.load` reads the graph's labels for the frame's codes,
 and the sources' documentation for a derived frame or a root frame whose stored citation left
 fields empty. Bytes match from one request to the next while those reads are unchanged. Names
-follow `materialise.bundle_naming`: `dfo_<card-slug>_<YYYY-MM-DD>_<format>_r<revision>.zip` for a
+follow `dfo_data_tools.materialise.download.bundle_naming`: `dfo_<card-slug>_<YYYY-MM-DD>_<format>_r<revision>.zip` for a
 bundle and `dfo_<card-slug>_<YYYY-MM-DD>_r<revision>.<format>` for a bare file, the date in UTC.
 
 This module imports the `formats` extra, so `assembler.pipeline` does not re-export it.
@@ -101,8 +101,7 @@ from dfo_analysis_engine.place_type import (
 )
 from dfo_data_tools.indexes.code_index.model.composites import provenance_datasets
 from dfo_data_tools.indexes.code_index.model.shared import get_index
-from dfo_data_tools.platform.vocabulary.columns import PROVENANCE_COLUMN
-from materialise.bundle import (
+from dfo_data_tools.materialise.download.bundle import (
     ArtifactEntry,
     BundleContext,
     BundleLinks,
@@ -113,20 +112,25 @@ from materialise.bundle import (
     SourceProvenance,
     assemble_component_bundle,
 )
-from materialise.bundle_columns import TableScan, bundle_codes, column_docs, summary_line
-from materialise.bundle_naming import (
+from dfo_data_tools.materialise.download.bundle_columns import (
+    TableScan,
+    bundle_codes,
+    column_docs,
+    summary_line,
+)
+from dfo_data_tools.materialise.download.bundle_naming import (
     RESERVED_MEMBER_SLUGS,
     bare_file_name,
     card_slug,
     revision_tag,
     zip_file_name,
 )
-from materialise.bundle_sources import (
+from dfo_data_tools.materialise.download.bundle_sources import (
     composite_bundle_labels,
     composite_notes,
     source_provenance,
 )
-from materialise.formats import (
+from dfo_data_tools.materialise.output.formats import (
     Rendering,
     Sink,
     Table,
@@ -136,9 +140,10 @@ from materialise.formats import (
     write_excel,
     write_parquet,
 )
-from materialise.projection import period_cell, period_grain
-from materialise.reshape import Table as ReshapeTable
-from materialise.unit_cells import UnitKeyAmbiguous, bind_unit_key
+from dfo_data_tools.materialise.output.projection import period_cell, period_grain
+from dfo_data_tools.materialise.output.reshape import Table as ReshapeTable
+from dfo_data_tools.materialise.output.unit_cells import UnitKeyAmbiguous, bind_unit_key
+from dfo_data_tools.platform.vocabulary.columns import PROVENANCE_COLUMN
 
 __all__ = [
     "ComponentExportFile",
@@ -779,7 +784,7 @@ def _free_name(base: str, *, taken: set[str]) -> str:
 
 def _export_cell(*, column: str, cell: object, grain: str | None) -> object:
     """Give a cell the type the Datasets downloads give it: a float value, a year point of a
-    frame at year `grain` as an `int` (`materialise.projection.period_cell`), and a converted
+    frame at year `grain` as an `int` (`dfo_data_tools.materialise.output.projection.period_cell`), and a converted
     or composed unit as a `UnitRequest` or `ComposedUnit`, which the writers render as its
     canonical JSON."""
     if column == VALUE_COLUMN and isinstance(cell, int) and not isinstance(cell, bool):
@@ -855,7 +860,7 @@ def _sources(
 
 def _frame_labels(resolved_frame: ResolvedFrame) -> dict[str, str]:
     """`ResolvedFrame.labels`, with each declared composite named by its bundle name
-    (`materialise.bundle_sources.composite_bundle_labels`), so its `provenance` cells and
+    (`dfo_data_tools.materialise.download.bundle_sources.composite_bundle_labels`), so its `provenance` cells and
     codes-table row read apart from its component tables."""
     return {**resolved_frame.labels, **composite_bundle_labels(get_index())}
 

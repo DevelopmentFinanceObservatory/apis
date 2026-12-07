@@ -2,7 +2,7 @@
 provenance or an excluded series.
 
 The first half runs Search, the resubmit and the Datasets mint through real graph clients
-over one wire double of our mixer and the UN deployment (`tests.materialise.un_deployment`),
+over one wire double of our mixer and the UN deployment (`tests.data_tools.materialise.un_deployment`),
 so each test reads the requests the doors sent. The second half runs the pipeline over the
 fake graph with a recall that returns a variable held only under `dc/base/UN_SDG` and a
 variable of an excluded UN series beside the ones the catalogue admits.
@@ -45,6 +45,15 @@ from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
     un_mirror,
     un_variable,
 )
+from tests.data_tools.materialise.frames.test_observation_rows import _sdmx_never_called
+from tests.data_tools.materialise.un_deployment import (
+    OURS_API,
+    UN_API,
+    UN_SECOND_VARIABLE,
+    UN_UNIT,
+    UN_VARIABLE,
+    UnDeployments,
+)
 from tests.datasets_api._app_factories import make_client
 from tests.datasets_api._artifact_doubles import FakeArtifactStore
 from tests.datasets_api._snapshot_doubles import FakeSnapshotReader
@@ -71,15 +80,6 @@ from tests.engine.test_recall_transfer import (
     _topic_node,
 )
 from tests.fixtures import FakeGraph, make_resolver
-from tests.materialise.test_observation_rows import _sdmx_never_called
-from tests.materialise.un_deployment import (
-    OURS_API,
-    UN_API,
-    UN_SECOND_VARIABLE,
-    UN_UNIT,
-    UN_VARIABLE,
-    UnDeployments,
-)
 
 _OURS_HOST = httpx.URL(OURS_API).host
 _UN_HOST = httpx.URL(UN_API).host

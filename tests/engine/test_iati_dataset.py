@@ -53,14 +53,14 @@ from dfo_data_tools.indexes.origin_catalogue.tables.origins import (
     DFO,
 )
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
-from dfo_data_tools.platform.vocabulary.columns import plural_noun, role_noun
-from materialise.reshape import (
+from dfo_data_tools.materialise.output.reshape import (
     ExpectedPopulation,
     RollupNotSummableError,
     Table,
     classify_columns,
     groupby_sum,
 )
+from dfo_data_tools.platform.vocabulary.columns import plural_noun, role_noun
 from search.engine import response_cache_flow
 from search.engine.bind import ShapeRating, SlotBindingDraft
 from search.engine.clients.graph import DetectedSV, late_families_of, with_rival_families

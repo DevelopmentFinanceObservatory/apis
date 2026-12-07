@@ -1,7 +1,7 @@
-"""Record live fixtures for one whole ``materialise.rate_tables`` table.
+"""Record live fixtures for one whole ``dfo_data_tools.materialise.rates.rate_tables`` table.
 
 ``load_table`` reads a table in three steps, and this script records each one
-under ``tests/materialise/fixtures/rate_tables/``:
+under ``tests/data_tools/materialise/fixtures/rate_tables/``:
 
 - ``<stat-var>.availability.json``: the ``/availability`` body listing the
   StatVar's ``observationAbout`` entities;
@@ -36,7 +36,7 @@ from dfo_data_tools.indexes.origin_catalogue.serving.graph import (
 from dfo_data_tools.platform.cloud_run_auth import cloud_run_auth
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
-_FIXTURES_DIR = _REPO_ROOT / "tests" / "materialise" / "fixtures" / "rate_tables"
+_FIXTURES_DIR = _REPO_ROOT / "tests" / "data_tools" / "materialise" / "fixtures" / "rate_tables"
 
 # Read raw /data bytes so the fixture preserves the response before CSV parsing.
 _DATA_PATH = "/sdmx/v3/data/dataflow/DC/DF_OBS/1.0.0/*"

@@ -1,4 +1,4 @@
-"""The `unit_label` a long download writes beside each split unit (`materialise.projection`).
+"""The `unit_label` a long download writes beside each split unit (`dfo_data_tools.materialise.output.projection`).
 
 A currency reads as its price basis and plural noun, the byline's unit token in sentence case:
 "Current US dollars", "Constant 2023 US dollars", and a conversion to constant prices adds
@@ -18,7 +18,7 @@ from dfo_analysis_engine.unit_refs import RELATIVE_CHANGE_UNIT
 from dfo_data_tools.indexes.unit_words.currency_nouns import currency_noun
 from dfo_data_tools.indexes.unit_words.price_basis import PriceBasis, price_basis_phrase
 from dfo_data_tools.indexes.unit_words.unit_class import classify_unit
-from materialise.projection import NativeCurrency, UnitParts
+from dfo_data_tools.materialise.output.projection import NativeCurrency, UnitParts
 
 UNNAMED_UNIT_LABELS: Final[Mapping[str, str]] = MappingProxyType(
     {"Percent": "Percent", "SDG_PERCENT": "Percent", RELATIVE_CHANGE_UNIT: "Relative change"}

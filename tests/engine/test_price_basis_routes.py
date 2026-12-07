@@ -31,6 +31,7 @@ from search.models import (
     PriceBasisRoute,
     ResubmitIdentityPayload,
 )
+from tests.data_tools.materialise._rate_table_support import CONVERTIBLE_STAT_VAR_ARCS
 from tests.engine.test_resubmit_promote_elected_unit_narrowing import (
     _ENTITY,
     _SV_A,
@@ -40,7 +41,6 @@ from tests.engine.test_resubmit_promote_elected_unit_narrowing import (
     _catalogue,
     _request,
 )
-from tests.materialise._rate_table_support import CONVERTIBLE_STAT_VAR_ARCS
 
 _BASE_YEAR = int(_YEAR)
 _DEFLATORS = {_ENTITY: {_BASE_YEAR: 100.0}}

@@ -17,6 +17,7 @@ from fastapi.testclient import TestClient
 from dfo_data_tools.datacommons.graph.client import UNRESOLVED_NODE, ArcSubject, ArcTarget
 from dfo_data_tools.indexes.entity_resolution.pack.membership import MembershipPolicy
 from dfo_data_tools.indexes.origin_catalogue.tables.origins import BASE
+from dfo_data_tools.materialise.reads.graph import GraphDeadlineExceededError, GraphReadError
 from dfo_data_tools.platform.generation.fake import FakeGeneration
 from dfo_data_tools.platform.web.app import create_app
 from graph_api import app as app_module
@@ -36,7 +37,6 @@ from graph_api.schema_models import (
     CHECK_MAX_READ_IDS,
     CHECK_MAX_ROWS,
 )
-from materialise.graph import GraphDeadlineExceededError, GraphReadError
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import FakeCatalogue, provenance_row
 
 from .conftest import FakeGraphNodeReader, FakeUnGraph, make_client, wait_until

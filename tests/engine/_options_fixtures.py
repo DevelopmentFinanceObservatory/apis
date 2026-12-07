@@ -12,8 +12,8 @@ from pathlib import Path
 
 from fastapi.testclient import TestClient
 
-from materialise.graph import Facet as MaterialiseFacet
-from materialise.graph import SubjectPage
+from dfo_data_tools.materialise.reads.graph import Facet as MaterialiseFacet
+from dfo_data_tools.materialise.reads.graph import SubjectPage
 from search.models import (
     BaseIdentity,
     IdentityBindingSet,
@@ -24,10 +24,10 @@ from search.models import (
     OptionsFor,
     OptionsRequest,
 )
+from tests.data_tools.materialise.conftest import FakeGraphReader
 from tests.engine._fake_sdmx import FakeSdmxClient
 from tests.engine._search_app import search_app
 from tests.fixtures import FakeGraph, FakeLLM, make_resolver
-from tests.materialise.conftest import FakeGraphReader
 
 _LIFE_EXPECTANCY_SHAPE = IdentityShapeSchema(
     population_type="Person", measured_property="lifeExpectancy", stat_type="measuredValue"

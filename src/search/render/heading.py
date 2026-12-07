@@ -24,6 +24,7 @@ from dfo_data_tools.indexes.unit_words.price_basis import (
     price_basis_phrase,
 )
 from dfo_data_tools.indexes.unit_words.unit_class import classify_unit
+from dfo_data_tools.materialise.rates.recipe_bodies import DeflationBasis
 from dfo_data_tools.platform.vocabulary.columns import plural_noun
 from dfo_data_tools.platform.vocabulary.roles import (
     FlowFamily,
@@ -32,7 +33,6 @@ from dfo_data_tools.platform.vocabulary.roles import (
     residual_members_text,
     role_wording,
 )
-from materialise.recipe_bodies import DeflationBasis
 from search.heading.pins import identity_pinned_properties
 from search.models import (
     UNIT_REF,

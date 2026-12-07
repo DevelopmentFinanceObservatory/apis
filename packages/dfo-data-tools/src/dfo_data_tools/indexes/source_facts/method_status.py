@@ -4,8 +4,8 @@ reported value.
 `data/method_status.json` classes each known `measurementMethod`, lists the provenances
 whose method-less values are reported, and declares the methods each provenance uses only for
 years after its last actual one. One file has all three, so one content hash covers the
-classification. `materialise.statistics` counts a version's estimated and provisional values
-from it, `materialise.facets` continues a reported observation group with an estimated one by it, and
+classification. `dfo_data_tools.materialise.frames.statistics` counts a version's estimated and provisional values
+from it, `dfo_data_tools.materialise.facets.facets` continues a reported observation group with an estimated one by it, and
 `dfo_data_tools.indexes.source_facts.held_back` filters projected rows by it, each through
 `dfo_data_tools.indexes.source_facts.member_folds`, which reads a dataset id's member provenances.
 """

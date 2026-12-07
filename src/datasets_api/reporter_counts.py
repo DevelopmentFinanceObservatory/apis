@@ -9,7 +9,7 @@ version's `reporters_combined` warning from that count. The mint stores the warn
 version, and every read serves it as stored (`warnings`).
 
 A member provenance belongs to one dataset (`dfo_data_tools.indexes.code_index.model.query.CodeIndex`) and a row identifies a
-member only where its `provenance` cell is that dataset (`materialise.columnar.dataset_cells`),
+member only where its `provenance` cell is that dataset (`dfo_data_tools.materialise.frames.columnar.dataset_cells`),
 so the policy's members appear only on rows of a declaring dataset and the count does not need any gate
 on the datasets a version reads.
 
@@ -30,9 +30,9 @@ from datasets_api.render import reporter_warnings
 from dfo_analysis_engine.engine.columnar import named_reporters
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.views.members import overlapping_reporters
+from dfo_data_tools.materialise.output.formats import Frame
+from dfo_data_tools.materialise.vocabulary.codes import MaterialisationWarning
 from dfo_data_tools.platform.vocabulary.columns import REPORTING_ORGANISATION_COLUMN
-from materialise.codes import MaterialisationWarning
-from materialise.formats import Frame
 
 __all__ = ["FramedReporters", "overlap_policy_key", "overlapping_reporters", "policy_key_of"]
 

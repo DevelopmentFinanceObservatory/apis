@@ -5,7 +5,7 @@
 many builds as the charge fits in its budget, so the charge stays true only while a build's
 resident peak above the idle process stays under it. This test measures that peak. It mints
 `_ROWS` rows, the most the mid-fetch guard lets an inline mint keep
-(`materialise.ceiling.DEFAULT_SYNC_CEILING_ROWS`), through the real mint door with offline
+(`dfo_data_tools.materialise.vocabulary.ceiling.DEFAULT_SYNC_CEILING_ROWS`), through the real mint door with offline
 SDMX, graph and stores, once with SDMX serving only the kept rows and once serving five rows
 per kept row, four of them for facets the mint drops. On Linux amd64, in the Dockerfile's base
 image, the first peaks at 337 to 429 MiB above idle and the second at 449 to 458 MiB.
@@ -47,7 +47,7 @@ from datasets_api.ledger import rss_bytes
 from datasets_api.operation_store import NullOperationStore
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
-from materialise.ceiling import DEFAULT_SYNC_CEILING_ROWS
+from dfo_data_tools.materialise.vocabulary.ceiling import DEFAULT_SYNC_CEILING_ROWS
 from spec_registry import LiveSpecRegistry
 from spec_registry.reader import LiveSpecReader
 from tests.engine._fake_coverage import FakeCoverageService, build_coverage_index

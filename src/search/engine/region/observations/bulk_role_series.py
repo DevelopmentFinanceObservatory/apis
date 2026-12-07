@@ -20,7 +20,7 @@ the year. A member with no point in the year serves nothing. A read none of whos
 has a point in the elected year (`_holds_year`) falls back under `ranked`, which reads
 every member's `LATEST` rows again over the plan's bound roles (`_bound_entities`), the
 pairs the index dates before the year included: it serves the newest period among them, as
-a mint of the group falls back (`materialise.generation._GroupRowStreamer`).
+a mint of the group falls back (`dfo_data_tools.materialise.run.generation._GroupRowStreamer`).
 Under `fixed` the read has only some pairs, and the newest period can sit at one it did
 not read, so the preview is omitted as `OBSERVATIONS_NO_POINTS`. A dispatched pair left
 with no point counts as not shown in the truncation warning.
@@ -39,14 +39,14 @@ from dfo_data_tools.datacommons.sdmx.errors import SdmxCapExceededError
 from dfo_data_tools.datacommons.sdmx.results import is_observed
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.source_facts.member_folds import status_of
-from materialise.facet_collapse import (
+from dfo_data_tools.materialise.frames.facet_collapse import (
     CollapseCell,
     FacetRank,
     FacetRankStats,
     facet_rank,
     keep_mask,
 )
-from materialise.window import latest_period
+from dfo_data_tools.materialise.vocabulary.window import latest_period
 from search.engine.clients.graph import EngineGraphClient, Facet
 from search.engine.clients.sdmx import (
     EngineSdmxClient,
@@ -150,7 +150,7 @@ def _bulk_fetch_timed_out(
 
 def _points_from_facets(facets: list[Facet]) -> list[tuple[str, float | None]]:
     """The date-value points of `facets` that have an observation (`dc_sdmx.is_observed`),
-    the rule a mint drops a row by (`materialise.columnar.survivor_mask`). `role_series`
+    the rule a mint drops a row by (`dfo_data_tools.materialise.frames.columnar.survivor_mask`). `role_series`
     parses each row's value by it, so an empty or unparseable value contains none."""
     return [
         (d, v) for f in facets for d, v in zip(f.dates, f.values, strict=True) if is_observed(v)
@@ -174,7 +174,7 @@ def _pair_rows(
 
     With `include` set, each facet's points exclude those a read opting in to it leaves out
     (`read_plan.kept_points`), judged by the source and method its rows include, as a mint
-    masks its rows before it continues or collapses them (`materialise.columnar.
+    masks its rows before it continues or collapses them (`dfo_data_tools.materialise.frames.columnar.
     selected_mask`). None keeps every point, for a `latest` read, whose plan elects a year
     its exclusion filter already serves (`BulkPlan.member_year`)."""
     serving = {*plan.selected.get(sv, ()), *plan.continuing}
@@ -227,14 +227,14 @@ def _served_pairs(
 
     Each pair keeps its selected facets' points, then those of the facets continuing the
     lead dated after the last of them, or all of theirs where the selection contains none
-    (`materialise.columnar.continuation_mask`). Each member's kept points then collapse
-    across every pair the read has at once (`materialise.facet_collapse.keep_mask`): on a
+    (`dfo_data_tools.materialise.frames.columnar.continuation_mask`). Each member's kept points then collapse
+    across every pair the read has at once (`dfo_data_tools.materialise.frames.facet_collapse.keep_mask`): on a
     date two facets contest at one pair under one unit, method and provenance, the
     best-ranked facet keeps it, and points of different methods both stay.
 
     A member in `ranked_by_series`, whose conversion runs arithmetic
     (`BulkConversion.converts_under`), ranks each facet over its points at the pair alone,
-    as a mint ranks within each observation group then (`materialise.generation._convert_by_series`).
+    as a mint ranks within each observation group then (`dfo_data_tools.materialise.run.generation._convert_by_series`).
     the read has every point of a pair it reads. Any other member ranks each facet over
     the rows a mint of the member keeps of it across all its pairs, counted from coverage
     (`_member_ranks`), so the winner does not depend on which pairs the read fetched. A
@@ -376,7 +376,7 @@ def _series_keep_mask(
 def _member_ranks(
     plan: BulkPlan, sv: str, facet_ids: Collection[str], years: YearBounds
 ) -> dict[str | None, FacetRank]:
-    """Each of `facet_ids`' collapse rank (`materialise.facet_collapse.facet_rank`) over the
+    """Each of `facet_ids`' collapse rank (`dfo_data_tools.materialise.frames.facet_collapse.facet_rank`) over the
     rows a mint of `sv` keeps of it across all `sv`'s pairs, counted from coverage in
     `years`: its rows the observations counted and its span the years between the first and
     last of them. A facet the selection serves `sv` counts every pair the plan includes there.
@@ -412,7 +412,7 @@ def _member_ranks(
 def _rank(
     plan: BulkPlan, facet_id: str | None, *, rows: int, spans: Sequence[tuple[int, int]]
 ) -> FacetRank:
-    """`facet_id`'s collapse rank (`materialise.facet_collapse.facet_rank`) over `rows`
+    """`facet_id`'s collapse rank (`dfo_data_tools.materialise.frames.facet_collapse.facet_rank`) over `rows`
     rows spanning the years from the first start to the last end of `spans`."""
     candidate = plan.candidates.get(facet_id) if facet_id is not None else None
     return facet_rank(
@@ -433,7 +433,7 @@ def _collapse_cell(
     sv: str, role_tuple: RoleTuple, point: _Point, candidates: Mapping[str, RoleBulkCandidate]
 ) -> CollapseCell:
     """`point` of `sv` at `role_tuple` as the mint's collapse keys and ranks a row
-    (`materialise.facet_collapse.CollapseCell`), its facet's unit, method, provenance axis
+    (`dfo_data_tools.materialise.frames.facet_collapse.CollapseCell`), its facet's unit, method, provenance axis
     value (`elected_dataset.provenance_axis`, the cell a mint's row includes) and period read
     off its candidate. The pair's dcids are the row's role values, so its grain
     key keeps places apart."""
@@ -1130,10 +1130,10 @@ def _at_member_latest(
     plan: BulkPlan, pair_points: _PairRows, *, undated: Collection[str] = ()
 ) -> _PairRows:
     """`pair_points` at the read's one period, as a mint of the group keeps every member's
-    rows (`materialise.generation._GroupRowStreamer`): the plan fixes the read's year
+    rows (`dfo_data_tools.materialise.run.generation._GroupRowStreamer`): the plan fixes the read's year
     (`BulkPlan.member_year`, the year it elected or else the year coverage dates the newest
     period across the read in), and the newest period with points inside that year
-    (`materialise.window.latest_period`) is the one served. A member in `undated` offers
+    (`dfo_data_tools.materialise.vocabulary.window.latest_period`) is the one served. A member in `undated` offers
     its points of any year. A pair left with no point is dropped, and so is every other
     pair of a member coverage dates no year for."""
     years = {

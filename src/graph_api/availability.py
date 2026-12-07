@@ -9,16 +9,16 @@ Two readers supply the facets, each admitted per facet by the request's catalogu
   entities are parties per graph role, split into parties, totals and residual entries
   (`VariableSummary.party_counts`).
 - Every other variable, base, UN and the roleless DFO variables, reads its facet profile
-  (`materialise.facet_profile.FacetProfile`): the facets the graph admitted at its default place
+  (`dfo_data_tools.materialise.facets.facet_profile.FacetProfile`): the facets the graph admitted at its default place
   scope and the places each was admitted at. Its entities are places counted by kind.
 
-The default is the profile's `default`, the facets `materialise.group_facets.group_served`
+The default is the profile's `default`, the facets `dfo_data_tools.materialise.facets.group_facets.group_served`
 elects for a request naming no place, years or facet, so the card and that request cannot
 disagree. For a role-bearing variable it is the coverage election the same probe gives.
 
 Within a source, facets group by measurement method, period and scaling. A unit
 folds into the group's `national_currency` when it is a currency and the graph's
-`nationalCurrencyOf` (`materialise.national_currency.read_national_currencies`) names it for
+`nationalCurrencyOf` (`dfo_data_tools.materialise.facets.national_currency.read_national_currencies`) names it for
 every place its facet covers. A place with no mapping keeps the facet in the plain fold. Spans
 are unions over places and claim no continuity at any one place.
 
@@ -45,10 +45,10 @@ from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import Catalogue
 from dfo_data_tools.indexes.unit_words.currency_nouns import currency_noun
 from dfo_data_tools.indexes.unit_words.price_basis import price_basis, price_basis_phrase
 from dfo_data_tools.indexes.unit_words.unit_class import classify_unit
+from dfo_data_tools.materialise.facets.facet_profile import FacetProfile
+from dfo_data_tools.materialise.facets.facets import unit_currency_code
 from dfo_data_tools.platform.wire.response_model import ResponseModel
 from graph_api.refs import DOCUMENTATION_PATH, NodeRef
-from materialise.facet_profile import FacetProfile
-from materialise.facets import unit_currency_code
 
 if TYPE_CHECKING:
     # Keep coverage annotation-only. Importing its modules adds NumPy to the graph install.

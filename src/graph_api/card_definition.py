@@ -40,6 +40,7 @@ from dfo_data_tools.datacommons.graph.client import display_name
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import MeasureIndex, label_for_pairs
 from dfo_data_tools.indexes.code_index.views.labels import compose_measure_label, held_codes
+from dfo_data_tools.materialise.reads.graph import GraphReadError
 from dfo_data_tools.platform.vocabulary.declared_roles import (
     DegenerateObservationProperties,
     declared_roles,
@@ -47,7 +48,6 @@ from dfo_data_tools.platform.vocabulary.declared_roles import (
 from dfo_data_tools.platform.wire.response_model import ResponseModel
 from graph_api.reader import GraphNodeReader, NodeArcsByDcid
 from graph_api.refs import NodeRef, first_value
-from materialise.graph import GraphReadError
 
 logger = logging.getLogger(__name__)
 

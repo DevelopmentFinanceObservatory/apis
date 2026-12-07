@@ -22,9 +22,9 @@ from datasets_api.mint_models import GroupbyOptions, MintOptions
 from datasets_api.query_options import QueryOptionsInvalid
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import AbsentObservation, CodeRow
-from materialise import groupby_codes
-from materialise.enrichment import EnrichmentLookup
-from materialise.reshape import RollupNotSummableError
+from dfo_data_tools.materialise.output import groupby_codes
+from dfo_data_tools.materialise.output.reshape import RollupNotSummableError
+from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
 
 from ._graph_doubles import FakeMintGraphReader
 from .test_render_collapse_frame_columnar import (

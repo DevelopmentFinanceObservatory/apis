@@ -9,7 +9,7 @@ import pytest
 import datasets_api.app as datasets_api_app
 import dfo_apis.app as dfo_apis_app
 from dfo_apis.app import all_surfaces, deployed_surfaces
-from materialise.rate_tables import RateTableCache
+from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from search.engine.app import search_surface
 from tests.engine._fake_sdmx import FakeSdmxClient
 from tests.fixtures import FakeGraph, FakeLLM

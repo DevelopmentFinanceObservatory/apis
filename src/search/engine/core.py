@@ -33,6 +33,9 @@ from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import STALE_AFTE
 from dfo_data_tools.indexes.origin_catalogue.serving.service import CatalogueSettings
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot, get_coverage_service
 from dfo_data_tools.indexes.skills_index.types import SkillsIndex
+from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
+from dfo_data_tools.materialise.reads import place_scope
+from dfo_data_tools.materialise.reads.graph import GraphReader
 from dfo_data_tools.platform.generation.protocol import GenerationProvider
 from dfo_data_tools.platform.generation.provider import UNKNOWN_GENERATION
 from dfo_data_tools.platform.runtime.build import build_commit
@@ -47,9 +50,6 @@ from dfo_data_tools.platform.telemetry.trace import (
 )
 from dfo_data_tools.platform.web import refusal
 from dfo_data_tools.platform.wire.caller import DeliveryIdentity, current_delivery_identity
-from materialise import place_scope
-from materialise.graph import GraphReader
-from materialise.rate_tables import RateTableCache
 from search.engine.artifact_checks import index_drift_warning, pair_stale_warning, with_warning
 from search.engine.asked import noting_left_out_once
 from search.engine.assemble import (

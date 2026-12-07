@@ -21,7 +21,7 @@ from dataset_store.snapshot import EVERY_FACTS_ROW, FrameLineage, LiveSnapshotRe
 from datasets_api.description_record import published_frame_facts
 from datasets_api.lineage_incomplete import derived_incomplete_after
 from datasets_api.manifest import version_document
-from tests.materialise._ledger import LEDGER
+from tests.data_tools.materialise._ledger import LEDGER
 
 from ._description_doubles import datasets_client, publish
 from ._version_record_store import FakeVersionRecordDatasetStore

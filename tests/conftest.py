@@ -29,8 +29,8 @@ from dfo_data_tools.indexes.binding.catalogue import bound_catalogue, unbind_cat
 from dfo_data_tools.indexes.binding.release import URI_ENV_VAR, bound_release, bound_served_release
 from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import Catalogue
 from dfo_data_tools.indexes.statvar_members.cache import shared_enumerator
+from dfo_data_tools.materialise.reads import place_scope
 from graph_release.service import Release, get_release_service, reset_release_service
-from materialise import place_scope
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
     FakeCatalogue,
     fake_catalogue_service,
@@ -388,7 +388,7 @@ def _release_heap() -> None:
 @pytest.fixture(autouse=True)
 def _fresh_default_scope_memo() -> Iterator[None]:
     """Start and end each test with no default place scope memoised and no availability read
-    in flight (`materialise.place_scope`), so no test reads a scope another test settled."""
+    in flight (`dfo_data_tools.materialise.reads.place_scope`), so no test reads a scope another test settled."""
     _settle_default_scopes()
     yield
     _settle_default_scopes()

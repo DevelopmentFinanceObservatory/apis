@@ -104,12 +104,8 @@ from dfo_data_tools.indexes.binding.release import current_release
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import StatVarRow
 from dfo_data_tools.indexes.code_index.views.flow_family import flow_family
-from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
-from dfo_data_tools.platform.vocabulary.columns import PROVENANCE_COLUMN
-from dfo_data_tools.platform.vocabulary.roles import FlowFamily, axis_for_role, declared_role_for
-from materialise.continued_series import continued_series_of_entries
-from materialise.stated_unit import stated_unit_label
-from materialise.statistics import (
+from dfo_data_tools.materialise.frames.stated_unit import stated_unit_label
+from dfo_data_tools.materialise.frames.statistics import (
     RoleFigure,
     SeriesCounts,
     SeriesFigures,
@@ -118,7 +114,11 @@ from materialise.statistics import (
     fold_series_figures,
     summarise_series,
 )
-from materialise.trace import stated_five_tuples
+from dfo_data_tools.materialise.vocabulary.continued_series import continued_series_of_entries
+from dfo_data_tools.materialise.vocabulary.trace import stated_five_tuples
+from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
+from dfo_data_tools.platform.vocabulary.columns import PROVENANCE_COLUMN
+from dfo_data_tools.platform.vocabulary.roles import FlowFamily, axis_for_role, declared_role_for
 
 logger = logging.getLogger(__name__)
 
@@ -183,7 +183,7 @@ _STATE_UNIT_POLICY = "state_unit_for_stat_type"
 _RETRIEVE_OP = "retrieve"
 _COMBINED = "reporters_combined"
 
-# `materialise.facets` names this reason when a deployment's default policy picks one of
+# `dfo_data_tools.materialise.facets.facets` names this reason when a deployment's default policy picks one of
 # several candidates that disagree. An unopposed fallback is no choice.
 _CHOSEN_OVER_DISAGREEMENT = "most_observations_over_disagreement"
 # Conversion gaps a trace minted before conversions counted what they left out names only in
@@ -577,7 +577,7 @@ class PublishedFrameFacts:
     one entry per distinct `(provenance, stat_var)` cell, as the version's `incomplete_after`
     record lists them (`lineage_incomplete.derived_incomplete_after`), and `summary` one entry
     per distinct provenance, unit and method sequence, as its record's `by_source_unit` list
-    does (`materialise.statistics.SeriesSummary`)."""
+    does (`dfo_data_tools.materialise.frames.statistics.SeriesSummary`)."""
 
     frame_sha256: str
     rows: int
@@ -1332,7 +1332,7 @@ def _measurement_denominator(
     shape: Mapping[str, object], trace: Mapping[str, object]
 ) -> str | None:
     """The `measurementDenominator` the identity's shape names, else the one every variable
-    the trace resolved states (`materialise.trace.stated_five_tuples`), else `None`. A shape
+    the trace resolved states (`dfo_data_tools.materialise.vocabulary.trace.stated_five_tuples`), else `None`. A shape
     whose denominator search left unresolved names none, and the trace's graph read of the
     variable states it (`PerCapita` for base Data Commons' per capita GDP)."""
     if isinstance(named := shape.get("measurement_denominator"), str):
@@ -1630,7 +1630,7 @@ def frame_figures(frame: Frame, *, lineage: FrameLineage) -> SeriesFigures:
 
 
 def frame_summary(frame: Frame) -> SeriesSummary:
-    """The summary by observation group for an `ops_` version's frame (`materialise.statistics.SeriesSummary`),
+    """The summary by observation group for an `ops_` version's frame (`dfo_data_tools.materialise.frames.statistics.SeriesSummary`),
     computed over the slices `frame_figures` folds, so `frame_summary(frame).counted(continuing)`
     gives the numbers `frame_figures` gives under the lineage storing those continuations."""
     return summarise_series(

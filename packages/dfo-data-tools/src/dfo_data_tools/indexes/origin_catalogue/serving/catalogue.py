@@ -29,7 +29,7 @@ Topic and replace its leaves.
 
 Where a DFO facet and a base facet are both present for a variable and
 place, both are admitted; the facet election picks one origin for the whole
-request (`materialise.facets.dfo_precedence`).
+request (`dfo_data_tools.materialise.facets.facets.dfo_precedence`).
 
 A search candidate in `withheld_variables` is refused unless DFO has it:
 its data at the scan places is known to sit under provenances the catalogue
@@ -631,7 +631,7 @@ class Catalogue(Protocol):
     def admit_series(self, provenance_ids: Iterable[str]) -> SeriesAdmission:
         """Admission for the facets of one variable at one place: every admitted provenance
         (`is_admitted`) in `scope`, whichever origin it comes from. The facet election chooses
-        between DFO and base (`materialise.facets.dfo_precedence`). A provenance outside
+        between DFO and base (`dfo_data_tools.materialise.facets.facets.dfo_precedence`). A provenance outside
         `scope` is left out of both `admitted` and `withheld`. `admitted` contains exactly the
         provenances `admits_in_scope` admits, each judged alone."""
         ...

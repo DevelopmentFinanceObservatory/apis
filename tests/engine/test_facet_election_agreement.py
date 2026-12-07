@@ -1,6 +1,6 @@
 """The bulk role preview and the per-pair preview elect the same facet for one scope.
 
-Both rank with `materialise.facets.rank_pool`. The bulk read leads with the number of role
+Both rank with `dfo_data_tools.materialise.facets.facets.rank_pool`. The bulk read leads with the number of role
 pairs a facet covers, after `dfo_precedence`, so where every candidate covers the same pairs
 the two paths agree pair by pair.
 """
@@ -23,13 +23,13 @@ from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import Catalogue
 from dfo_data_tools.indexes.origin_catalogue.tables.origins import BASE, DFO
 from dfo_data_tools.indexes.series_coverage.coverage_types import BoundRoles
 from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
-from materialise.facets import joint_dispatch_facet_ids, probe_facets
-from materialise.generation import _select_member_facets
-from materialise.graph import Facet as MaterialiseFacet
-from materialise.graph import FacetDefaultPolicy
-from materialise.group_facets import select_group_facets
-from materialise.pipeline import MaterialisationRequest, materialise_preview
-from materialise.window import RequestedWindow
+from dfo_data_tools.materialise.facets.facets import joint_dispatch_facet_ids, probe_facets
+from dfo_data_tools.materialise.facets.group_facets import select_group_facets
+from dfo_data_tools.materialise.reads.graph import Facet as MaterialiseFacet
+from dfo_data_tools.materialise.reads.graph import FacetDefaultPolicy
+from dfo_data_tools.materialise.run.generation import _select_member_facets
+from dfo_data_tools.materialise.run.pipeline import MaterialisationRequest, materialise_preview
+from dfo_data_tools.materialise.vocabulary.window import RequestedWindow
 from search.engine.clients.graph import Facet
 from search.engine.departures import spec_departure_facts
 from search.engine.extract import DateRequest
@@ -57,6 +57,8 @@ from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
     provenance_row,
     restrictive_catalogue,
 )
+from tests.data_tools.materialise._scope_availability import NO_SCOPE_READ
+from tests.data_tools.materialise.conftest import FakeGraphReader
 from tests.engine import test_latest_projection_facet as latest_projection
 from tests.engine import test_place_scope_default as place_scope
 from tests.engine import test_role_bearing_pipeline_e2e as role_bearing
@@ -76,8 +78,6 @@ from tests.engine._harness import (
     bulk_plan,
 )
 from tests.fixtures import FakeGraph, make_resolver
-from tests.materialise._scope_availability import NO_SCOPE_READ
-from tests.materialise.conftest import FakeGraphReader
 
 _SV = "TESTFIXTURE/ElectionAgreement/Flow"
 _DONOR = "TESTFIXTURE/ElectionAgreement/UnboundDonor"
@@ -333,7 +333,7 @@ def _role_metadata(
     role_facets: _RoleFacets, provenances: Mapping[str, str] = MappingProxyType({})
 ) -> dict[str, FacetMetadata]:
     # Every DFO import states `P1Y`; a coverage facet stating no period is a cadence of its
-    # own (`materialise.facets.cadences_by_member`).
+    # own (`dfo_data_tools.materialise.facets.facets.cadences_by_member`).
     return {
         facet_id: FacetMetadata(
             provenance_id=provenances.get(facet_id, _BASE_PROVENANCE),
@@ -1083,7 +1083,7 @@ def test_a_group_leaving_the_method_open_names_its_ranked_lead(search_settings):
 def test_a_plan_and_a_mint_continue_a_series_with_its_estimates_alike(
     monkeypatch, declared, include, scope, end_year, continued_by
 ):
-    """A GDP answer from 2016 at four places (`tests.materialise._weo_recorded`) dispatches
+    """A GDP answer from 2016 at four places (`tests.data_tools.materialise._weo_recorded`) dispatches
     the IMF's reported US dollar facet and, when the window runs past any place's last
     reported year, the IMF's estimates in US dollars: the group a mint over the same probe
     dispatches, whether each series is read on its own or one facet serves the whole scope.
@@ -1093,7 +1093,7 @@ def test_a_plan_and_a_mint_continue_a_series_with_its_estimates_alike(
     then neither continues with it. A window whose `include` names `"projected"` continues
     with it on both."""
     from dfo_data_tools.indexes.source_facts import member_folds
-    from tests.materialise import _weo_recorded as weo
+    from tests.data_tools.materialise import _weo_recorded as weo
 
     if not declared:
         monkeypatch.setattr(member_folds, "projection_methods", lambda _provenance: frozenset())
@@ -1154,7 +1154,7 @@ def _with_revised(
     """The recorded WEO facets and values with `_REVISED` holding `revised`'s years at each
     place, the reported US dollar facet dropped at `without_lead`, and the US dollar
     estimates extended by `estimates`' years at each place."""
-    from tests.materialise import _weo_recorded as weo
+    from tests.data_tools.materialise import _weo_recorded as weo
 
     lead = weo.facet_id(weo.KENYA, unit="CurrencyUSD", method=None)
     estimated = weo.facet_id(weo.KENYA, unit="CurrencyUSD", method=weo.ESTIMATED)
@@ -1238,7 +1238,7 @@ def test_a_plan_continues_the_whole_selection_a_mint_serves(
     (`member_folds.projection_methods`), which a read opting in to nothing holds back, so
     neither the plan nor the mint continues with it. Undeclared, it continues as estimates."""
     from dfo_data_tools.indexes.source_facts import member_folds
-    from tests.materialise import _weo_recorded as weo
+    from tests.data_tools.materialise import _weo_recorded as weo
 
     if not declared:
         monkeypatch.setattr(member_folds, "projection_methods", lambda _provenance: frozenset())

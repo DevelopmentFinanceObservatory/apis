@@ -14,6 +14,8 @@ from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import Catalogue
 from dfo_data_tools.indexes.origin_catalogue.tables.origins import BASE, DFO, DataCommons
 from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
+from dfo_data_tools.materialise.facets.facet_profile import FacetProfile, read_facet_profiles
+from dfo_data_tools.materialise.reads.graph import Facet
 from graph_api.availability import (
     COUNTRIES_ONLY_GAP,
     FacetFilter,
@@ -21,14 +23,12 @@ from graph_api.availability import (
     facet_items,
     held_facets,
 )
-from materialise.facet_profile import FacetProfile, read_facet_profiles
-from materialise.graph import Facet
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
     provenance_row,
     restrictive_catalogue,
 )
+from tests.data_tools.materialise.conftest import FakeGraphReader
 from tests.engine._fake_coverage import build_coverage_index
-from tests.materialise.conftest import FakeGraphReader
 
 _MAX_BYTES = 2 * 1024 * 1024
 _CRS = "provenance/OECDCreditorReportingSystem"

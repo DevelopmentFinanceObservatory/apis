@@ -18,7 +18,7 @@ from dfo_data_tools.datacommons.sdmx.results import (
     iter_data_csv_rows,
     observation_schema,
 )
-from tests.materialise._table_support import table_from_observations
+from tests.data_tools.materialise._table_support import table_from_observations
 
 if TYPE_CHECKING:
     from _typeshed import WriteableBuffer

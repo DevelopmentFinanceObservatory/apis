@@ -153,11 +153,11 @@ from datasets_api.retention_admission import (
 )
 from datasets_api.subject_ids import served_subject_ids
 from datasets_api.timings import phase
+from dfo_data_tools.materialise.output.formats import DATA_SHEET_TITLE
 from dfo_data_tools.platform.telemetry.trace import get_trace_id
 from dfo_data_tools.platform.wire.caller import Caller
 from dfo_data_tools.platform.wire.codes import bound_registry_endpoint, registered_status
 from dfo_data_tools.platform.wire.problem import Refusal
-from materialise.formats import DATA_SHEET_TITLE
 
 EXPORT_MAX_ROWS = PUBLISH_MAX_ROWS
 """The most rows a CSV or xlsx export holds: the frame ceiling a publish admits, 250,000."""
@@ -337,7 +337,7 @@ def _table_shape(table: IO[bytes], *, format: ExportFormat) -> tuple[int, int]:
             return sum(1 for _ in reader), len(header)
     workbook = openpyxl.load_workbook(table, read_only=True)
     try:
-        # `materialise.formats.write_excel` writes each sheet's dimension, so the sheet's size
+        # `dfo_data_tools.materialise.output.formats.write_excel` writes each sheet's dimension, so the sheet's size
         # is read from it in place of scanning every row.
         sheet = workbook[DATA_SHEET_TITLE]
         return cast(int, sheet.max_row) - 1, cast(int, sheet.max_column)

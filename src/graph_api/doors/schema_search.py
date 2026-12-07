@@ -76,6 +76,7 @@ from dfo_data_tools.indexes.origin_catalogue.serving.graph import (
     is_un_dcid,
     parse_indicator_candidates,
 )
+from dfo_data_tools.materialise.reads.graph import GraphReadError
 from dfo_data_tools.platform.generation.protocol import GenerationProvider
 from dfo_data_tools.platform.generation.provider import UNKNOWN_GENERATION
 from dfo_data_tools.platform.generation.stamp import ttu_from_stamp_key
@@ -104,7 +105,6 @@ from graph_api.schema_models import (
     SchemaSearchHit,
     SearchSource,
 )
-from materialise.graph import GraphReadError
 
 logger = logging.getLogger(__name__)
 

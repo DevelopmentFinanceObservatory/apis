@@ -21,7 +21,7 @@ from dfo_data_tools.indexes.code_index.model.types import (
     IndexStamp,
     StatVarRow,
 )
-from materialise.reshape import Table
+from dfo_data_tools.materialise.output.reshape import Table
 
 _STAMP = IndexStamp(
     graph_endpoint="https://example.test/core/api",

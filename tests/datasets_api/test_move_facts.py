@@ -40,10 +40,10 @@ from dfo_data_tools.indexes.code_index.model.types import (
     StatVarRow,
 )
 from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
-from materialise import formats, groupby_codes
-from materialise.enrichment import EnrichmentLookup
-from materialise.graph import Facet, GraphReader
-from materialise.reshape import RollupNotSummableError
+from dfo_data_tools.materialise.output import formats, groupby_codes
+from dfo_data_tools.materialise.output.reshape import RollupNotSummableError
+from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
+from dfo_data_tools.materialise.reads.graph import Facet, GraphReader
 from tests.engine._fake_coverage import FakeCoverageService, build_coverage_index
 
 from . import test_analysis_summed_roots as summed_roots

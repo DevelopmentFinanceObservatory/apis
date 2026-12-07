@@ -25,10 +25,10 @@ from dfo_data_tools.indexes.entity_resolution.pack.membership import (
     build_policy,
 )
 from dfo_data_tools.indexes.entity_resolution.shared import SharedResolver
+from dfo_data_tools.materialise.reads.graph import GraphReadError
 from graph_api.deps import DcpReadExecutor
 from graph_api.doors import node as node_door
 from graph_api.doors.node import NODE_MEMBERSHIP_SLOT
-from materialise.graph import GraphReadError
 
 from .conftest import FakeGraphNodeReader, make_client
 

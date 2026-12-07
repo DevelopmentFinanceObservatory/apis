@@ -93,6 +93,27 @@ from dfo_data_tools.indexes.statvar_members.reverse import (
 from dfo_data_tools.indexes.statvar_members.types import (
     AbsentReading,
 )
+from dfo_data_tools.materialise.facets.facets import (
+    ElectedDataset,
+    FacetBinding,
+    NationalCurrency,
+    UnitRequest,
+)
+from dfo_data_tools.materialise.frames.stated_unit import stated_unit_of
+from dfo_data_tools.materialise.rates.recipes import (
+    RecipeNotDeclaredError,
+    RoleAxisConflictError,
+    SpecRole,
+    graph_role_for_spec_role,
+)
+from dfo_data_tools.materialise.reads.graph import GraphReader
+from dfo_data_tools.materialise.run.pipeline import MaterialisationRequest
+from dfo_data_tools.materialise.vocabulary.errors import (
+    DestinationUnclassifiedError,
+    FacetNotAvailableError,
+    OverCeilingError,
+)
+from dfo_data_tools.materialise.vocabulary.window import RequestedWindow, election_window
 from dfo_data_tools.platform.vocabulary.declared_roles import (
     axis_ambiguous_for,
     axis_for_role,
@@ -100,22 +121,6 @@ from dfo_data_tools.platform.vocabulary.declared_roles import (
 )
 from dfo_data_tools.platform.wire.named import cut
 from dfo_data_tools.platform.wire.problem import Alternative, ProblemIssue
-from materialise.errors import (
-    DestinationUnclassifiedError,
-    FacetNotAvailableError,
-    OverCeilingError,
-)
-from materialise.facets import ElectedDataset, FacetBinding, NationalCurrency, UnitRequest
-from materialise.graph import GraphReader
-from materialise.pipeline import MaterialisationRequest
-from materialise.recipes import (
-    RecipeNotDeclaredError,
-    RoleAxisConflictError,
-    SpecRole,
-    graph_role_for_spec_role,
-)
-from materialise.stated_unit import stated_unit_of
-from materialise.window import RequestedWindow, election_window
 from spec_registry import SpecIdMismatch, recompute_identity
 from spec_registry.reader import StoredDefinition
 
@@ -672,7 +677,7 @@ def definition_read_scope(
     (`pinned_provenance_scope`). A composite's reads over every request run unscoped, since no
     table publishes the composite, and a mint reads each component under its component
     identity's pins (`serve.build_version`). The one read over every request, the head fingerprint
-    (`materialise.dependencies.refreshed_dependencies`), consults the scope only to elect a
+    (`dfo_data_tools.materialise.run.dependencies.refreshed_dependencies`), consults the scope only to elect a
     `latest` request's year, and a composite has no `latest` window
     (`CompositeWindowUnsupported`), so it reads the same unscoped."""
     if composite_components(identity, code_index=code_index) is not None:
@@ -788,7 +793,7 @@ def _requested_window(
     window: Mapping[str, object], *, clock_year: int | None = None
 ) -> RequestedWindow:
     """The window a request reads for an identity's `requested_window`: a range with no end
-    year ends at `clock_year`, the current year when None (`materialise.window.election_window`),
+    year ends at `clock_year`, the current year when None (`dfo_data_tools.materialise.vocabulary.window.election_window`),
     the years a Search answer for the same identity elects and reads under. The identity keeps
     its open end."""
     kind = cast('Literal["all", "latest", "range"]', window.get("kind", "all"))

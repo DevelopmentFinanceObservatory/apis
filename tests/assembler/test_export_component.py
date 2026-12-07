@@ -36,7 +36,7 @@ from assembler.testing import FIXTURE_RETRIEVED_ON, build_resolved_frame
 from dfo_analysis_engine.place_type import UNTYPED
 from dfo_data_tools.indexes.code_index.model.composites import DECLARED_COMPOSITES
 from dfo_data_tools.indexes.code_index.model.declarations import DAC2A_BILATERAL
-from materialise.bundle_naming import card_slug
+from dfo_data_tools.materialise.download.bundle_naming import card_slug
 from tests.presentation_store.test_frame_store import (
     _FakeGraphReader,
     _store,
@@ -54,7 +54,8 @@ _SITE_URL = "https://site.example"
 _CREATED_AT = datetime(2026, 10, 4, 23, 30, tzinfo=timezone(timedelta(hours=-5)))
 _CFF_SCHEMA = json.loads(
     (
-        Path(__file__).parents[1] / "materialise/fixtures/bundle-citation-cff-1.2.0-schema.json"
+        Path(__file__).parents[1]
+        / "data_tools/materialise/fixtures/bundle-citation-cff-1.2.0-schema.json"
     ).read_text()
 )
 _OECD_ATTRIBUTION = "OECD (2026), Creditor Reporting System, OECD Data Explorer."

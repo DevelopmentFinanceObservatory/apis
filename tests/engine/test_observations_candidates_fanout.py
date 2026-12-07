@@ -12,16 +12,17 @@ import pytest
 
 import search.engine.region.candidate_options as candidate_options_module
 import search.engine.region.observations.dispatch as region_dispatch
-from materialise.graph import (
+from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
+from dfo_data_tools.materialise.reads.graph import (
     GraphReader,
 )
-from materialise.rate_tables import RateTableCache
 from search.engine.concurrency import scoped_concurrency
 from search.engine.errors import GraphInfraError
 from search.engine.quantity_read import QuantityOutput
 from search.engine.region import resolve_variable
 from search.engine.region.place_options import PlaceOptionsPool
 from search.engine.region.state import EngineOptions
+from tests.data_tools.materialise.conftest import FakeGraphReader
 from tests.engine._binders import elected_reply
 from tests.engine._fake_coverage import empty_coverage_snapshot
 from tests.engine._fake_sdmx import FakeSdmxClient
@@ -30,7 +31,6 @@ from tests.engine._harness import (
 )
 from tests.engine._quantity import NO_QUANTITY
 from tests.fixtures import FakeGraph, make_resolver
-from tests.materialise.conftest import FakeGraphReader
 
 # ---------------------------------------------------------------------------
 # region/candidates.py: the candidates fan-out (`if alt_indices:`) threading a
@@ -193,7 +193,7 @@ def _run_candidate_unit(
         # region/candidates.py's per-candidate election (materialise.
         # decide_member_unit, via _candidate_unit_elections) resolves a
         # native currency match through
-        # materialise.recipes.require_currency_unit even when no conversion
+        # dfo_data_tools.materialise.rates.recipes.require_currency_unit even when no conversion
         # is needed. Declared here since materialise_double_from_obs'
         # FakeGraphReader carries no arcs by default, on the auto-built
         # double only; a caller-supplied materialise_graph (e.g.

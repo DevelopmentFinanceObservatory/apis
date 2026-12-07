@@ -50,16 +50,19 @@ from datasets_api.version_store import LiveVersionRecordWriter
 from datasets_api.versions import ArtifactRecord, VersionRecord
 from description.facts import SCHEMA_VERSION, CaveatFact
 from dfo_data_tools.indexes.binding.catalogue import UnBlockedPlaces
-from materialise.formats import CANONICAL_FRAME_MEDIA_TYPE
-from materialise.frame_build import build_frame
-from materialise.statistics import SeriesStatisticsSink, compute_series_statistics_table
+from dfo_data_tools.materialise.frames.frame_build import build_frame
+from dfo_data_tools.materialise.frames.statistics import (
+    SeriesStatisticsSink,
+    compute_series_statistics_table,
+)
+from dfo_data_tools.materialise.output.formats import CANONICAL_FRAME_MEDIA_TYPE
 from tests.artifact_store.conftest import FakeGCSClient
-from tests.dataset_store._warning_refs import UN_DETAIL, old_withheld
-from tests.materialise._canonical_frame import (
+from tests.data_tools.materialise._canonical_frame import (
     CANONICAL_FRAME_RENDERING,
     canonical_frame_parquet,
     stored_canonical_frame_959f8bc,
 )
+from tests.dataset_store._warning_refs import UN_DETAIL, old_withheld
 
 from . import test_serve_groupby_collapse as family_fixture
 from . import test_serve_party_totals as party_fixture

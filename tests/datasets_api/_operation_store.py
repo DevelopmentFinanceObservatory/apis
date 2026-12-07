@@ -21,7 +21,7 @@ from dataset_store.clock import utc_now
 from datasets_api.operation_store import LiveOperationStore, Operation
 from datasets_api.operations.task_client import FakeTaskClient
 from dfo_data_tools.indexes.series_coverage.index import Estimate
-from materialise.trace import UNKNOWN_FAMILY
+from dfo_data_tools.materialise.vocabulary.trace import UNKNOWN_FAMILY
 
 _OPERATION_SCHEMA = """
 CREATE TABLE datasets.operation (

@@ -9,13 +9,14 @@ import asyncio
 
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
-from materialise.rate_tables import RateTableCache
+from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from search.engine.bind import SlotBindingDraft
 from search.engine.binders import Binder
 from search.engine.clients.graph import Facet
 from search.engine.quantity_read import QuantityOutput
 from search.engine.region import resolve_variable
 from search.engine.region.state import EngineOptions
+from tests.data_tools.materialise.conftest import FakeGraphReader
 from tests.engine._binders import ReplyBinder, elected_reply
 from tests.engine._fake_coverage import FakeCoverageService, patch_coverage
 from tests.engine._fake_sdmx import FakeSdmxClient
@@ -27,7 +28,6 @@ from tests.engine._harness import (
 from tests.engine._quantity import NO_QUANTITY
 from tests.fixtures import FakeGraph, make_resolver
 from tests.fixtures.provenance import index_provenance
-from tests.materialise.conftest import FakeGraphReader
 
 _QUERY = "grant equivalent flows or gross disbursements to Kenya"
 _KEN_DCID = "country/KEN"

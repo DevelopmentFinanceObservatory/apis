@@ -19,15 +19,15 @@ from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.datacommons.sdmx.errors import SdmxCapExceededError
 from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
 from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
-from materialise.errors import OverCeilingError
-from materialise.facets import FacetBinding
-from materialise.graph import Facet
-from materialise.pipeline import MaterialisationRequest, materialise_spec
-from materialise.window import RequestedWindow
+from dfo_data_tools.materialise.facets.facets import FacetBinding
+from dfo_data_tools.materialise.reads.graph import Facet
+from dfo_data_tools.materialise.run.pipeline import MaterialisationRequest, materialise_spec
+from dfo_data_tools.materialise.vocabulary.errors import OverCeilingError
+from dfo_data_tools.materialise.vocabulary.window import RequestedWindow
 from spec_registry import LiveSpecRegistry
 from spec_registry.reader import LiveSpecReader
+from tests.data_tools.materialise.conftest import FakeGraphReader
 from tests.engine._fake_coverage import FakeCoverageService, build_coverage_index
-from tests.materialise.conftest import FakeGraphReader
 
 from ._app_factories import make_client
 from ._artifact_doubles import FakeArtifactStore
@@ -99,7 +99,7 @@ def _sdmx_transport(
     """`bodies_by_stat_var` is keyed on the bare dcid. `sdmx.data` sends
     `c[variableMeasured]` bare, so that is what a real request's own query
     value matches against. `c[variableMeasured]` may name more than one
-    stat_var at once (`materialise.generation._generate_chunk`'s combined
+    stat_var at once (`dfo_data_tools.materialise.run.generation._generate_chunk`'s combined
     SDMX request for a group whose members share an identical entity
     scope, `_SCOPE` below). Each requested stat_var's own data rows are
     concatenated under one header, splitting the combined query value back

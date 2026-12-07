@@ -19,9 +19,9 @@ from search.models import (
     TimeWindow,
 )
 from tests.data_tools.indexes.statvar_members.conftest import FakeMemberArcReader, kenya_reader
+from tests.data_tools.materialise.conftest import FakeGraphReader
 from tests.engine._index_slots import unbound_index_slots
 from tests.fixtures import FakeGraph
-from tests.materialise.conftest import FakeGraphReader
 
 # This non-index shape resolves through the fixture-backed member reader.
 _LIFE_EXPECTANCY_SHAPE = IdentityShapeSchema(

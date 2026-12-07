@@ -1,7 +1,7 @@
 """Read the default facet each admitted `StatVar` declares in the graph.
 
 A mint serves a `StatVar`'s declared default on an unbound axis ahead of the deployment
-ranking (`materialise.facets.select_facet`, `materialise.group_facets.elect_group`). Search
+ranking (`dfo_data_tools.materialise.facets.facets.select_facet`, `dfo_data_tools.materialise.facets.group_facets.elect_group`). Search
 reads the same declarations once for every admitted `StatVar`, and every read plan elects under
 them from its first election (`read_plan.plan_pairs`, `read_plan.role_election`), so a
 preview, the answer's facets, an option's coverage and a download serve one method.
@@ -22,7 +22,7 @@ from typing import TYPE_CHECKING
 from dfo_data_tools.indexes.source_facts.member_folds import dataset_policy
 
 if TYPE_CHECKING:
-    from materialise.graph import FacetDefaultPolicy
+    from dfo_data_tools.materialise.reads.graph import FacetDefaultPolicy
     from search.engine.clients.graph import EngineGraphClient
 
 type DeclaredPolicies = Mapping[str, Mapping[str, FacetDefaultPolicy]]

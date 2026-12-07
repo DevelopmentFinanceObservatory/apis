@@ -22,6 +22,7 @@ from search.engine.region.pipeline import resolve_variable
 from search.engine.region.result import RegionResult
 from search.engine.region.state import EngineOptions
 from search.models import CoverageExact
+from tests.data_tools.materialise.conftest import FakeGraphReader
 from tests.engine import test_role_bearing_pipeline_e2e as role_bearing
 from tests.engine._binders import elected_reply
 from tests.engine._fake_coverage import FakeCoverageService, build_coverage_index, patch_coverage
@@ -37,7 +38,6 @@ from tests.engine._harness import (
 )
 from tests.engine._quantity import NO_QUANTITY
 from tests.fixtures import FakeGraph, make_resolver
-from tests.materialise.conftest import FakeGraphReader
 
 _KEN, _GHA = "country/KEN", "country/GHA"
 _SOURCE = "dc/base/PlaceOrderFixture"

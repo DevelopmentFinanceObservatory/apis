@@ -144,14 +144,14 @@ from datasets_api.operations.lease import LEASE_SECONDS
 from datasets_api.store_errors import DatasetsStoreUnavailable
 from datasets_api.version_store import rendering_key
 from dfo_data_tools.indexes.series_coverage.index import Estimate
-from dfo_data_tools.platform.wire.problem import ProblemSpec
-from dfo_data_tools.platform.wire.store_errors import extract_sqlstate, safe_diagnostics
-from materialise.trace import (
+from dfo_data_tools.materialise.vocabulary.trace import (
     RecordedFamily,
     StatedFamily,
     parse_recorded_family,
     recorded_family_json,
 )
+from dfo_data_tools.platform.wire.problem import ProblemSpec
+from dfo_data_tools.platform.wire.store_errors import extract_sqlstate, safe_diagnostics
 
 logger = logging.getLogger(__name__)
 
@@ -368,7 +368,7 @@ class Operation:
     instant. `family` is the member family the run served, recorded with the head confirmation
     it completed at and the basis it was resolved under (`adapter.family_basis`). The poll
     states it in place of the stored version's only while that confirmation equals
-    `confirmed_at` and that basis the serving one (`materialise.trace.family_stated_at`), and
+    `confirmed_at` and that basis the serving one (`dfo_data_tools.materialise.vocabulary.trace.family_stated_at`), and
     states the family unknown otherwise. It is `None` on a row completed before families were
     recorded or reset by this image since its last completion. An older image's reset leaves
     it in place. When that image completes the row at another confirmation the poll states the

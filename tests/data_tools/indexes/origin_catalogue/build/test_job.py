@@ -63,8 +63,8 @@ from dfo_data_tools.indexes.origin_catalogue.tables.schema import (
 )
 from dfo_data_tools.indexes.origin_catalogue.tables.successors import Successors
 from dfo_data_tools.indexes.origin_catalogue.tables.un_mirror import UnMirror
+from dfo_data_tools.materialise.reads.provenance_doc import read_source_citations
 from dfo_data_tools.platform.publication.jobs import LEASE_FILE, Ingestion, acquire_lease
-from materialise.provenance_doc import read_source_citations
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
     provenance_row,
     spread_provenance_places,

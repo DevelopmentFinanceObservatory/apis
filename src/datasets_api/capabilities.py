@@ -29,8 +29,11 @@ from dfo_data_tools.indexes.code_index.model.types import (
     summable_axes,
 )
 from dfo_data_tools.indexes.statvar_members.enumerate import CANDIDATE_CAP
-from materialise.facets import DEPLOYMENT_FACET_POLICY, DEPLOYMENT_FACET_POLICY_VERSION
-from materialise.recipe_bodies import RECIPE_CLASSES
+from dfo_data_tools.materialise.facets.facets import (
+    DEPLOYMENT_FACET_POLICY,
+    DEPLOYMENT_FACET_POLICY_VERSION,
+)
+from dfo_data_tools.materialise.rates.recipe_bodies import RECIPE_CLASSES
 
 # The two `kind`s the mint request's tagged union accepts
 # (datasets_api.mint_models.MintInput), and whether each is
@@ -43,11 +46,11 @@ _MINT_INPUT_KINDS: tuple[str, ...] = ("spec_id", "statvar_set")
 _LIVE_RENDERING_FORMATS: frozenset[str] = frozenset({"csv", "xlsx", "parquet"})
 _RENDERING_FORMATS: tuple[str, ...] = ("csv", "xlsx", "parquet")
 
-# The subset of `materialise.reshape.SUPPORTED_ENRICHMENTS` enabled here.
+# The subset of `dfo_data_tools.materialise.output.reshape.SUPPORTED_ENRICHMENTS` enabled here.
 # `datasets_api.render._reshape` maps a qualified
 # `{entity_column}_{field}` token whose `field` falls in
 # `SUPPORTED_ENRICHMENTS - ENABLED_ENRICHMENTS` to `capability_unavailable`
-# once `materialise.reshape.parse_column_tokens` has parsed it as an
+# once `dfo_data_tools.materialise.output.reshape.parse_column_tokens` has parsed it as an
 # enrichment request against the materialised frame's entity columns.
 ENABLED_ENRICHMENTS: frozenset[str] = frozenset(
     {"iso2", "iso3", "label", "party_kind", "party_class", "party_whole", "type"}

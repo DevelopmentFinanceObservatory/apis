@@ -1,5 +1,5 @@
 """Tests for the observation table contract: `observation_columns`,
-`observation_schema`, and the `tests.materialise._table_support` builders.
+`observation_schema`, and the `tests.data_tools.materialise._table_support` builders.
 """
 
 from __future__ import annotations
@@ -11,7 +11,7 @@ from dfo_data_tools.datacommons.sdmx.results import (
     observation_columns,
     observation_schema,
 )
-from tests.materialise._table_support import table_from_cells, table_from_observations
+from tests.data_tools.materialise._table_support import table_from_cells, table_from_observations
 
 
 def test_observation_columns_with_no_roles():

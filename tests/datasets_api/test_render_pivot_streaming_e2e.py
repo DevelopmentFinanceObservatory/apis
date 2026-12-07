@@ -23,10 +23,14 @@ from dfo_data_tools.indexes.code_index.model.types import (
     IndexStamp,
     StatVarRow,
 )
-from materialise.enrichment import EnrichmentLookup
-from materialise.pipeline import ConcatenatedFrameChunks
-from materialise.profile import OutputProfile, compute_output_profile
-from materialise.reshape import PivotNotUniqueError, PivotOverCellCapError, Table
+from dfo_data_tools.materialise.output.profile import OutputProfile, compute_output_profile
+from dfo_data_tools.materialise.output.reshape import (
+    PivotNotUniqueError,
+    PivotOverCellCapError,
+    Table,
+)
+from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
+from dfo_data_tools.materialise.run.pipeline import ConcatenatedFrameChunks
 
 from ._artifact_doubles import FakeArtifactStore
 from ._frame_chunks import frame_chunks_of

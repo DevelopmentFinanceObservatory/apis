@@ -12,8 +12,8 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping
 from typing import Literal
 
-from materialise.facets import nominal_currency
-from materialise.recipes import (
+from dfo_data_tools.materialise.facets.facets import nominal_currency
+from dfo_data_tools.materialise.rates.recipes import (
     RecipeNotDeclaredError,
     graph_role_for_spec_role,
     resolve_deflator_role,

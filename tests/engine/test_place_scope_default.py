@@ -20,7 +20,7 @@ import search.engine.region.candidate_collapse as candidate_collapse
 from datasets_api.adapter import resolve_definition_members
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
-from materialise import place_scope
+from dfo_data_tools.materialise.reads import place_scope
 from search.engine.bind import SlotBindingDraft
 from search.engine.departures import spec_departure_facts
 from search.engine.errors import GraphInfraError
@@ -41,6 +41,7 @@ from search.render.plan import render_sentence_plan
 from search.render.tokens import sentence_from_plan
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import FakeCatalogue
 from tests.data_tools.indexes.origin_catalogue.support import build_arc_tables
+from tests.data_tools.materialise._scope_availability import ScopeAvailability
 from tests.datasets_api._member_bounds import mint_bounds
 from tests.engine._binders import elected_reply
 from tests.engine._fake_coverage import empty_coverage_snapshot
@@ -52,7 +53,6 @@ from tests.engine._harness import (
 )
 from tests.engine._quantity import NO_QUANTITY, NO_RATING
 from tests.fixtures import FakeGraph, make_resolver
-from tests.materialise._scope_availability import ScopeAvailability
 
 _SV = "TEST/PlaceScopeDefault_Population"
 _DETECT_QUERY = "test place scope population"

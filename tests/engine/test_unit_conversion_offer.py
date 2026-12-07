@@ -15,15 +15,19 @@ import pytest
 from dfo_data_tools.datacommons.graph.client import SubjectPage
 from dfo_data_tools.indexes.code_index.model.composites import DECLARED_COMPOSITES
 from dfo_data_tools.indexes.code_index.model.declarations import CRS_INCLUSIVE
-from materialise.convert import require_conversion_coverage
-from materialise.errors import UpstreamResponseError
-from materialise.rate_tables import RATE_TABLE_SCHEMA, RateTable, RateTableCache
-from materialise.recipe_bodies import RECIPE_BODIES
-from materialise.recipes import (
+from dfo_data_tools.materialise.conversion.convert import require_conversion_coverage
+from dfo_data_tools.materialise.rates.rate_tables import (
+    RATE_TABLE_SCHEMA,
+    RateTable,
+    RateTableCache,
+)
+from dfo_data_tools.materialise.rates.recipe_bodies import RECIPE_BODIES
+from dfo_data_tools.materialise.rates.recipes import (
     CONVERSION_NODE_PROPERTIES,
     RecipeNotDeclaredError,
     resolve_recipe,
 )
+from dfo_data_tools.materialise.vocabulary.errors import UpstreamResponseError
 from search.engine.clients.graph import Facet
 from search.engine.conjoin import assemble_region
 from search.engine.envelope import now_ms
@@ -968,7 +972,7 @@ def test_a_declared_dataset_converts_under_the_recipe_the_materialiser_resolves_
 ):
     """An answer cites a declared dataset by its id, which the catalogue keys its node's
     recipe under, and reads its members' when the node names none, as a mint of it does."""
-    from tests.materialise._ledger import LEDGER, NORTH, SOUTH, bound_ledger_index
+    from tests.data_tools.materialise._ledger import LEDGER, NORTH, SOUTH, bound_ledger_index
 
     def node(types: str, recipes: tuple[str, ...], **arcs: tuple[str, ...]):
         return {"typeOf": (types,), **({"conversionRecipe": recipes} if recipes else {}), **arcs}

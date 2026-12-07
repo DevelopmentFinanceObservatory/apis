@@ -7,11 +7,18 @@ from __future__ import annotations
 import httpx
 
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
-from materialise.rate_tables import RateTableCache
+from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from search.engine.region import resolve_spec_resubmit
 from search.engine.region.codes import DEFLATOR_PROJECTED
 from search.engine.region.state import EngineOptions
 from search.models import IdentityFacetValueRequest, IdentityUnitRequest, ResubmitIdentityPayload
+from tests.data_tools.materialise._rate_table_support import (
+    CONVERTIBLE_STAT_VAR_ARCS,
+    RateTableServer,
+    conversion_arcs,
+    recipe_table_bodies,
+)
+from tests.data_tools.materialise.conftest import FakeGraphReader
 from tests.engine._base_identity import make_identity, subject_entity
 from tests.engine._fake_coverage import empty_coverage_snapshot
 from tests.engine._fake_sdmx import FakeSdmxClient
@@ -25,13 +32,6 @@ from tests.engine._harness import (
     with_member_arcs,
 )
 from tests.fixtures import FakeGraph
-from tests.materialise._rate_table_support import (
-    CONVERTIBLE_STAT_VAR_ARCS,
-    RateTableServer,
-    conversion_arcs,
-    recipe_table_bodies,
-)
-from tests.materialise.conftest import FakeGraphReader
 
 _ENTITY = "country/KEN"
 _SHAPE: dict = {

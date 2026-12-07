@@ -56,11 +56,11 @@ from search.engine.config import settings
 from search.engine.errors import GraphInfraError, GraphReadFailure
 from search.engine.extract import _EXTRACTION_SYSTEM_PROMPT
 from search.engine.retrieval.facts import _dcids_for
+from tests.data_tools.materialise._scope_availability import ScopeAvailability
 from tests.engine._fake_sdmx import scope_availability_of
 from tests.fixtures.keys import fixture_key
 from tests.fixtures.provenance import facet_provenance
 from tests.llm_miss_guard import HARVEST_MISS_PATH_ENV, note_miss
-from tests.materialise._scope_availability import ScopeAvailability
 
 _T = TypeVar("_T", bound=BaseModel)
 
@@ -541,7 +541,7 @@ def _node_types(node: Mapping[str, Any]) -> tuple[str, ...]:
 
 
 # Each fake graph has a generation token of its own, so no fake shares another's memoised
-# default scopes (`materialise.place_scope`).
+# default scopes (`dfo_data_tools.materialise.reads.place_scope`).
 _FAKE_GENERATIONS = itertools.count()
 
 
