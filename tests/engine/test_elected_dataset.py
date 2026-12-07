@@ -1,13 +1,13 @@
 """Search keeps a member's facets to its family's elected dataset by the mint's test, and
 refuses a member a mint of its answer serves where the mint refuses it, by the mint's own
-method (`dfo_data_tools.materialise.facets.facets.ElectedDataset.published`)."""
+method (`dfo_data_tools.materialise.facets.candidates.ElectedDataset.published`)."""
 
 from __future__ import annotations
 
 import pytest
 
 from dfo_data_tools.datacommons.graph.client import Facet
-from dfo_data_tools.materialise.facets.facets import ElectedDataset
+from dfo_data_tools.materialise.facets.candidates import ElectedDataset
 from dfo_data_tools.materialise.vocabulary.errors import DatasetDisagreementError
 from search.engine.retrieval.elected_dataset import check_elected_datasets, published
 

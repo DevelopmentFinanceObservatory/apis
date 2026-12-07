@@ -42,11 +42,13 @@ from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import Catalogue,
 from dfo_data_tools.indexes.source_facts.held_back import HeldKind, cut_catalogue, partial_mark
 from dfo_data_tools.indexes.source_facts.member_folds import is_projection
 from dfo_data_tools.indexes.source_facts.partial_period import start_of
+from dfo_data_tools.materialise.facets.candidates import (
+    read_as_datasets,
+)
 from dfo_data_tools.materialise.facets.facets import (
     at_cadence,
     cadences_by_member,
     continues_series,
-    read_as_datasets,
 )
 from dfo_data_tools.materialise.reads.graph import Facet
 

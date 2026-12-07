@@ -28,14 +28,18 @@ from dfo_data_tools.indexes.source_facts.member_folds import (
     row_licence,
     status_of,
 )
-from dfo_data_tools.materialise.facets.facets import (
+from dfo_data_tools.materialise.facets.candidates import (
     FacetBinding,
     _probe_provenance_refresh,
-    declared_default_policies,
     read_as_datasets,
-    select_facet,
+)
+from dfo_data_tools.materialise.facets.facets import (
+    declared_default_policies,
 )
 from dfo_data_tools.materialise.facets.held_runs import read_runs
+from dfo_data_tools.materialise.facets.selection import (
+    select_facet,
+)
 from dfo_data_tools.materialise.frames.columnar import dataset_cells, held_back_mask
 from dfo_data_tools.materialise.frames.reported_share import fold_observations, reported_share
 from dfo_data_tools.materialise.rates.recipes import RecipeNotDeclaredError, resolve_recipe

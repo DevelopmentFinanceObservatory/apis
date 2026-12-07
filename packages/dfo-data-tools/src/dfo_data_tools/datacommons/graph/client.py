@@ -247,23 +247,23 @@ class Facet:
 
     `reads_annual` is whether the facet's dates are evidence that it is annual. A facet as
     read judges its dates (`_reads_annual`). Merging facets of one id
-    (`_merge_facets_by_id`, `dfo_data_tools.materialise.facets.facets.merge_facets`) stores the AND of the merged
+    (`_merge_facets_by_id`, `dfo_data_tools.materialise.facets.candidates.merge_facets`) stores the AND of the merged
     facets' evidence in `annual_evidence`, never a judgement of the widened bounds, so one
     place dated by month keeps the merged facet from reading as annual. A coverage facet
     states no evidence, so a merge reads the other facets' alone. `annual_evidence` is
     `None` on a facet no merge built, and on a merge of coverage facets alone
-    (`dfo_data_tools.materialise.facets.facets.merge_facets`).
+    (`dfo_data_tools.materialise.facets.candidates.merge_facets`).
 
     `first_series_end` is the earliest of the observation groups' end dates.
     A merge across places or statistical variables retains the earliest of
-    the input facets' group ends (`dfo_data_tools.materialise.facets.facets.merge_facets`). A coverage
+    the input facets' group ends (`dfo_data_tools.materialise.facets.candidates.merge_facets`). A coverage
     facet uses the earliest group end in its rows. The field is `None` when
     every group ends at `latest_date`, including a facet for a single group
     (`earliest_series_end`).
 
     `dataset_id` is the id of the declared dataset the facet's provenance is a member of
     (`dfo_data_tools.indexes.code_index.model.query.CodeIndex.dataset_of`), set where a mint reads the facet
-    (`dfo_data_tools.materialise.facets.facets.read_as_datasets`), and the value the facet continues the
+    (`dfo_data_tools.materialise.facets.candidates.read_as_datasets`), and the value the facet continues the
     provenance axis (`dfo_data_tools.materialise.facets.facets.facet_axis_value`). `None` on a facet as read, and
     on a plain table's, whose provenance is its dataset.
     """
@@ -281,7 +281,7 @@ class Facet:
     values: tuple[float | None, ...] = ()
     dates_complete: bool = True
     # True when the dates are coverage's years rather than the graph's dates: they are bare
-    # years whatever the facet's cadence (`dfo_data_tools.materialise.facets.facets._facet_from_coverage_candidate`,
+    # years whatever the facet's cadence (`dfo_data_tools.materialise.facets.candidates._facet_from_coverage_candidate`,
     # `search.engine.retrieval.role_scope.facet_from_coverage`).
     dates_coarsened: bool = False
     annual_evidence: bool | None = None

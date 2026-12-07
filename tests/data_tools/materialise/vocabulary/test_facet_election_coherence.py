@@ -6,10 +6,14 @@ import httpx
 import pytest
 
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
-from dfo_data_tools.materialise.facets.facets import (
+from dfo_data_tools.materialise.facets.candidates import (
     FacetBinding,
     UnitRequest,
+)
+from dfo_data_tools.materialise.facets.facets import (
     declared_default_policies,
+)
+from dfo_data_tools.materialise.facets.selection import (
     joint_matches,
     select_facet,
 )

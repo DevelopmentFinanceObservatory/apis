@@ -16,7 +16,8 @@ import search.engine.region.observations.fetch as region_fetch
 from dfo_data_tools.datacommons.graph.errors import GraphReadError
 from dfo_data_tools.datacommons.sdmx.errors import SdmxCapExceededError
 from dfo_data_tools.datacommons.sdmx.results import SdmxObservation
-from dfo_data_tools.materialise.facets.facets import FacetSelection, UnitRequest
+from dfo_data_tools.materialise.facets.candidates import UnitRequest
+from dfo_data_tools.materialise.facets.selection import FacetSelection
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from search.engine.clients.graph import Facet
 from search.engine.clients.sdmx import LiveSdmxClient

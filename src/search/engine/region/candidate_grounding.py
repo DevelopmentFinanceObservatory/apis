@@ -13,7 +13,7 @@ from dataclasses import dataclass, replace
 from typing import NamedTuple, cast
 
 from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
-from dfo_data_tools.materialise.facets.facets import FacetSelection
+from dfo_data_tools.materialise.facets.selection import FacetSelection
 from dfo_data_tools.materialise.vocabulary.errors import (
     DatasetDisagreementError,
     FacetBindingUnsupportedError,

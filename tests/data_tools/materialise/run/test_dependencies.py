@@ -29,16 +29,17 @@ from dfo_data_tools.indexes.code_index.model.scope_conventions import destinatio
 from dfo_data_tools.indexes.origin_catalogue.tables.origins import BASE, DFO, UN_SYSTEM, DataCommons
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
 from dfo_data_tools.materialise.conversion.convert import ConversionRecord
-from dfo_data_tools.materialise.facets.facets import (
+from dfo_data_tools.materialise.facets.candidates import (
     FacetBinding,
-    ProvenanceRefresh,
     _probe_provenance_refresh,
+)
+from dfo_data_tools.materialise.facets.facets import (
     probe_collection_facets,
 )
 from dfo_data_tools.materialise.frames.content_version import recipe_dependency_fingerprint
 from dfo_data_tools.materialise.frames.stated_unit import stated_unit_of
 from dfo_data_tools.materialise.rates.recipe_bodies import RECIPE_BODIES
-from dfo_data_tools.materialise.reads.graph import Facet
+from dfo_data_tools.materialise.reads.graph import Facet, ProvenanceRefresh
 from dfo_data_tools.materialise.run import composite as composite_module
 from dfo_data_tools.materialise.run.dependencies import (
     DONOR_MEMBERSHIP,

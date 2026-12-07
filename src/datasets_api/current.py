@@ -233,7 +233,10 @@ from dfo_data_tools.indexes.series_coverage.index import CoverageIndex, Estimate
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot, ServedCoverage
 from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
 from dfo_data_tools.materialise.download.bundle import ReproducingCall
-from dfo_data_tools.materialise.facets.facets import VariableBreadthReader, bound_variable_breadth
+from dfo_data_tools.materialise.facets.candidates import (
+    VariableBreadthReader,
+    bound_variable_breadth,
+)
 from dfo_data_tools.materialise.frames.statistics import SeriesFigures
 from dfo_data_tools.materialise.output.formats import (
     Frame,

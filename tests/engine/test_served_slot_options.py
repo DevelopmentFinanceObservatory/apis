@@ -17,7 +17,7 @@ from dfo_data_tools.indexes.binding.release import bound_release
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
-from dfo_data_tools.materialise.facets.facets import unit_currency_code
+from dfo_data_tools.materialise.facets.candidates import unit_currency_code
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from search.engine.bind import SlotBindingDraft
 from search.engine.region import resolve_spec_resubmit

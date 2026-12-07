@@ -14,7 +14,7 @@ import pytest
 
 import search.engine.region.observations.fetch as region_fetch
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
-from dfo_data_tools.materialise.facets.facets import FacetSelection
+from dfo_data_tools.materialise.facets.selection import FacetSelection
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from dfo_data_tools.materialise.rates.recipe_bodies import RECIPE_BODIES
 from dfo_data_tools.materialise.run.request import MaterialisationRequest

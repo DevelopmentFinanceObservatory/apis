@@ -15,7 +15,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal, Protocol
 
 from dfo_data_tools.indexes.source_facts.member_folds import dataset_policy
-from dfo_data_tools.materialise.facets.facets import (
+from dfo_data_tools.materialise.facets.candidates import (
     # Reuse facets.py's selection helpers so group and single-member rules
     # share axis matching, alternatives, merging, and currency preference.
     # Narrow bound axes across members before applying currency preference once.
@@ -24,39 +24,49 @@ from dfo_data_tools.materialise.facets.facets import (
     DEPLOYMENT_FACET_POLICY_VERSION,
     FACET_AXES,
     FacetBinding,
-    FacetElection,
-    FacetSelection,
     MemberProbe,
-    RankedPool,
     SeriesCounts,
     VariableBreadth,
-    _alternatives,
+    dataset_candidates,
+    joined_breadth,
+    merge_facets,
+    read_as_datasets,
+    summed_counts,
+)
+from dfo_data_tools.materialise.facets.facets import (
+    # Reuse facets.py's selection helpers so group and single-member rules
+    # share axis matching, alternatives, merging, and currency preference.
+    # Narrow bound axes across members before applying currency preference once.
+    RankedPool,
     _decided_by_precedence,
+    _require_currency_native_unit,
+    binds_national_currency,
+    cadences_by_member,
+    facet_axis_value,
+)
+from dfo_data_tools.materialise.facets.selection import (
+    # Reuse facets.py's selection helpers so group and single-member rules
+    # share axis matching, alternatives, merging, and currency preference.
+    # Narrow bound axes across members before applying currency preference once.
+    FacetElection,
+    FacetSelection,
+    _alternatives,
     _match_policy,
     _narrow_by_bound_axes_only,
     _narrow_by_currency_native_request,
     _preferred_native_unit_selection,
-    _require_currency_native_unit,
     _select_national_currency,
     _selection,
-    binds_national_currency,
-    cadences_by_member,
     continued_election,
     continuing_facet_ids,
-    dataset_candidates,
-    facet_axis_value,
     facet_election,
     facets_in_window,
-    joined_breadth,
     joint_dispatch_facet_ids,
     joint_matches,
     log_declared_miss,
-    merge_facets,
     rank_pool,
     ranked_values,
-    read_as_datasets,
     select_bound_facet,
-    summed_counts,
 )
 from dfo_data_tools.materialise.reads.graph import Facet, FacetDefaultPolicy, GraphReader
 from dfo_data_tools.materialise.vocabulary.errors import (

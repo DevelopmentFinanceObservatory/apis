@@ -30,7 +30,7 @@ from datasets_api.surgery import apply_scope_surgery
 from dfo_data_tools.indexes.code_index.exchange.loader import parse_index
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
-from dfo_data_tools.materialise.facets.facets import ElectedDataset
+from dfo_data_tools.materialise.facets.candidates import ElectedDataset
 from dfo_data_tools.materialise.rates.recipes import RoleAxisConflictError
 from search.engine.region.observations import fetch
 from search.engine.retrieval.member_facts import ArcsMemberFacts

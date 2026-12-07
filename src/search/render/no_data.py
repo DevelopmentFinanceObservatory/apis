@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Literal
 
 from dfo_data_tools.indexes.code_index.model.types import NationalCurrency
 from dfo_data_tools.indexes.unit_words.currency_nouns import currency_noun
-from dfo_data_tools.materialise.facets.facets import nominal_currency
+from dfo_data_tools.materialise.facets.candidates import nominal_currency
 from dfo_data_tools.platform.vocabulary.declared_roles import axis_noun
 from dfo_data_tools.platform.vocabulary.roles import ROLE_PREPOSITIONS, role_axis_for_text
 from search.models import (

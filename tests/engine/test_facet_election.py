@@ -1,4 +1,4 @@
-"""The bulk scope and bulk role previews rank with `dfo_data_tools.materialise.facets.facets.rank_pool`.
+"""The bulk scope and bulk role previews rank with `dfo_data_tools.materialise.facets.selection.rank_pool`.
 
 Outside the origin catalogue's overlap set the order is the one each bulk path used before:
 series covered, then observations, then recency, then provenance, method, unit and facet id.

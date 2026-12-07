@@ -24,7 +24,8 @@ from dfo_frame_grammar import Frame
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
-from dfo_data_tools.materialise.facets.facets import FacetSelection, probe_facets
+from dfo_data_tools.materialise.facets.facets import probe_facets
+from dfo_data_tools.materialise.facets.selection import FacetSelection
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from dfo_data_tools.materialise.reads.graph import Facet as MaterialiseFacet
 from dfo_data_tools.materialise.reads.graph import GraphReader, SubjectPage

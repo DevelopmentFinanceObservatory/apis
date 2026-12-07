@@ -16,7 +16,7 @@ from datasets_api.admission import sync_estimate
 from datasets_api.config import DatasetsBuildSettings
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
-from dfo_data_tools.materialise.facets.facets import CoverageAdmission, FacetBinding
+from dfo_data_tools.materialise.facets.candidates import CoverageAdmission, FacetBinding
 from dfo_data_tools.materialise.run.generation import (
     _MemberFetchPlan,
     _order_group_by_dcid,

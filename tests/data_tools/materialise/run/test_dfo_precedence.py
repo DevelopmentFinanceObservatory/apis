@@ -17,17 +17,21 @@ from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.datacommons.sdmx.errors import SdmxResponseError
 from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import Catalogue
 from dfo_data_tools.indexes.origin_catalogue.tables.origins import BASE, DFO
-from dfo_data_tools.materialise.facets.facets import (
+from dfo_data_tools.materialise.facets.candidates import (
     FacetBinding,
     UnitRequest,
+)
+from dfo_data_tools.materialise.facets.facets import (
     declared_default_policies,
     probe_facets,
     rank_candidates,
-    rank_pool,
-    select_facet,
     series_breadth,
 )
 from dfo_data_tools.materialise.facets.group_facets import select_group_facets
+from dfo_data_tools.materialise.facets.selection import (
+    rank_pool,
+    select_facet,
+)
 from dfo_data_tools.materialise.reads.graph import Facet
 from dfo_data_tools.materialise.run.generation import _select_member_facets
 from dfo_data_tools.materialise.run.pipeline import (

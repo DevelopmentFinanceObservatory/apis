@@ -5,7 +5,7 @@ The frame-level assertion protects the groupby consumer from mixed provenances.
 
 from __future__ import annotations
 
-from dfo_data_tools.materialise.facets.facets import FacetBinding
+from dfo_data_tools.materialise.facets.candidates import FacetBinding
 from dfo_data_tools.materialise.reads.graph import Facet
 from dfo_data_tools.materialise.run.generation import _generate_group
 from dfo_data_tools.materialise.run.pipeline import materialise_group

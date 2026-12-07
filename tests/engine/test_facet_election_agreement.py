@@ -1,6 +1,6 @@
 """The bulk role preview and the per-pair preview elect the same facet for one scope.
 
-Both rank with `dfo_data_tools.materialise.facets.facets.rank_pool`. The bulk read leads with the number of role
+Both rank with `dfo_data_tools.materialise.facets.selection.rank_pool`. The bulk read leads with the number of role
 pairs a facet covers, after `dfo_precedence`, so where every candidate covers the same pairs
 the two paths agree pair by pair.
 """
@@ -23,8 +23,9 @@ from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import Catalogue
 from dfo_data_tools.indexes.origin_catalogue.tables.origins import BASE, DFO
 from dfo_data_tools.indexes.series_coverage.coverage_types import BoundRoles
 from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
-from dfo_data_tools.materialise.facets.facets import joint_dispatch_facet_ids, probe_facets
+from dfo_data_tools.materialise.facets.facets import probe_facets
 from dfo_data_tools.materialise.facets.group_facets import select_group_facets
+from dfo_data_tools.materialise.facets.selection import joint_dispatch_facet_ids
 from dfo_data_tools.materialise.reads.graph import Facet as MaterialiseFacet
 from dfo_data_tools.materialise.reads.graph import FacetDefaultPolicy
 from dfo_data_tools.materialise.run.generation import _select_member_facets

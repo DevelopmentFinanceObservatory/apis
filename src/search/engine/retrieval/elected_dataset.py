@@ -1,11 +1,11 @@
 """Keep an index member's facets to the dataset elected for its family.
 
 A mint serves a member of an index-resolved family from its elected dataset alone
-(`dfo_data_tools.materialise.facets.facets.dataset_candidates`). Every Search reader of a member's facets (a read
+(`dfo_data_tools.materialise.facets.candidates.dataset_candidates`). Every Search reader of a member's facets (a read
 plan, a pin refusal, a facet option, an option's coverage) keeps them by the same test,
-`dfo_data_tools.materialise.facets.facets.ElectedDataset.publishes`, through the functions here, so no door
+`dfo_data_tools.materialise.facets.candidates.ElectedDataset.publishes`, through the functions here, so no door
 states or admits a facet a mint of the Spec would not serve. Every facet a reader keeps is
-read as the mint reads it (`dfo_data_tools.materialise.facets.facets.read_as_datasets`): a facet of a declared
+read as the mint reads it (`dfo_data_tools.materialise.facets.candidates.read_as_datasets`): a facet of a declared
 dataset's member provenance includes the dataset's id, so the elections take the members as one
 table. Every Search reader of a candidate's provenance axis reads `provenance_axis`.
 
@@ -23,7 +23,7 @@ from dataclasses import replace
 from typing import TYPE_CHECKING, Protocol
 
 from dfo_data_tools.indexes.code_index.model.shared import get_index
-from dfo_data_tools.materialise.facets.facets import DatasetCandidate, ElectedDataset
+from dfo_data_tools.materialise.facets.candidates import DatasetCandidate, ElectedDataset
 from search.engine.clients.graph import Facet
 from search.engine.clients.sdmx import RoleFacetCandidate
 
@@ -71,13 +71,13 @@ def published[C: (Facet, RoleFacetCandidate)](
     datasets: ElectedDatasets, stat_var: str, candidates: Iterable[C]
 ) -> list[C]:
     """The `candidates` of `stat_var` its elected dataset publishes, in order. A facet is read
-    as a mint reads it (`dfo_data_tools.materialise.facets.facets.read_as_datasets`), including its dataset's id, so a
+    as a mint reads it (`dfo_data_tools.materialise.facets.candidates.read_as_datasets`), including its dataset's id, so a
     pin of that id admits it. A role candidate's provenance axis is `provenance_axis`."""
     return [_read(c) for c in candidates if publishes(datasets, stat_var, c)]
 
 
 def _read[C: (Facet, RoleFacetCandidate)](candidate: C) -> C:
-    """A facet as a mint reads it (`dfo_data_tools.materialise.facets.facets.read_as_datasets`), and a role
+    """A facet as a mint reads it (`dfo_data_tools.materialise.facets.candidates.read_as_datasets`), and a role
     candidate as it is."""
     if isinstance(candidate, RoleFacetCandidate):
         return candidate

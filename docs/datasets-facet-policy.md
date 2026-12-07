@@ -50,7 +50,7 @@ the method among that provenance's candidates.
 
 If every probed candidate lacks the declared method, the ranking chooses one method with `basis: deployment_fallback`, and logs one line
 naming the `StatVar` and the declared method, once per indicator in a process
-(`dfo_data_tools.materialise.facets.facets.log_declared_miss`). The pipeline checks that every
+(`dfo_data_tools.materialise.facets.selection.log_declared_miss`). The pipeline checks that every
 `StatVar` has observations under its declared method. The method can still have
 no observations for an individual provider and recipient pair.
 
@@ -94,14 +94,14 @@ leave the pool unchanged. The surviving candidates rank in one total order:
    (`dfo_data_tools.materialise.facets.facets.dfo_precedence`),
 2. Then the facet with a point in the window at the most bound places,
    or for a role-bearing indicator at the most provider and recipient pairs
-   (`dfo_data_tools.materialise.facets.facets.MemberProbe.breadth`),
+   (`dfo_data_tools.materialise.facets.candidates.MemberProbe.breadth`),
 3. then, for a year range, the most window years the facet's span covers
    (`dfo_data_tools.materialise.facets.facets.years_in_window`),
 4. then most observations (`obsCount`, summed across every bound entity),
 5. then most recent `latest_date`,
 6. Then, for a request binding one place, the most places the facet contains
    a point at across the whole variable at its default place scope
-   (`dfo_data_tools.materialise.facets.facets.MemberProbe.variable_breadth`),
+   (`dfo_data_tools.materialise.facets.candidates.MemberProbe.variable_breadth`),
 7. then `provenance_id`,
 8. then `measurementMethod`,
 9. then `unit`,
@@ -273,7 +273,7 @@ companions' country rows, and a member with country data does not add any Earth
 row, whatever its companions contain.
 
 The probe groups requests by declared roles and entity scope
-(`dfo_data_tools.materialise.facets.facets.request_scope_key`), and the fetch groups by the
+(`dfo_data_tools.materialise.facets.candidates.request_scope_key`), and the fetch groups by the
 same key plus origin and window, so a role-bearing member and a
 subject-only member that both bind no entity are probed and fetched
 separately. A place list that exceeds the URL size limit is read in slices (`dc_sdmx.place_slices`), one request after another, with
@@ -350,7 +350,7 @@ trace.
 
 Two enforcement points implement this policy:
 
-1. **`dfo_data_tools.materialise.facets.facets.select_facet`** resolves an axis when
+1. **`dfo_data_tools.materialise.facets.selection.select_facet`** resolves an axis when
    `GraphReader.default_facet_policy` reports either an absent graph policy for
    that indicator and axis or one that no candidate can satisfy. It narrows the
    probed candidates by bound axes and by
@@ -369,7 +369,7 @@ observation period only. The three axes leave out `observationPeriod`, and
 a source may publish one `series` at two cadences under the same provenance
 and unit: the UN graph's ILO unemployment rates come as an annual (`P1Y`)
 and a quarterly (`P3M`) facet for most countries. The election decides the
-period (`dfo_data_tools.materialise.facets.facets.dispatch_cadence`): among the facets including
+period (`dfo_data_tools.materialise.facets.selection.dispatch_cadence`): among the facets including
 every selected value, the one this policy's ranking puts first, under the
 same window and the same breadth the election used, gives its cadence, and
 only facets of that cadence dispatch. For an unbound request that facet is
@@ -377,7 +377,7 @@ the elected one. A group takes the period serving the most members
 (below). For a request binding axes the ranking still decides, so a facet
 covering more of the bound places leads one containing more points at fewer
 of them. Member selection and group selection return the period with the
-selections (`dfo_data_tools.materialise.facets.facets.FacetElection`), and the mint, a preview
+selections (`dfo_data_tools.materialise.facets.selection.FacetElection`), and the mint, a preview
 and Search's served facets
 (`dfo_data_tools.materialise.facets.group_facets.group_served`) all read it.
 

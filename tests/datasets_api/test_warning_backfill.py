@@ -36,7 +36,7 @@ from dfo_data_tools.datacommons.sdmx.errors import SdmxHttpError, SdmxUnsupporte
 from dfo_data_tools.indexes.binding.catalogue import record_un_read_failure
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import DatasetDeclaration, IndexStamp, StatVarRow
-from dfo_data_tools.materialise.facets import facets as facets_module
+from dfo_data_tools.materialise.facets import facets as facets_facets
 from dfo_data_tools.materialise.reads.graph import Facet, GraphReadError
 from dfo_data_tools.materialise.run.finish import COUNTRIES_FALLBACK_SENTENCE, member_sentences
 from dfo_data_tools.materialise.vocabulary.codes import MATERIALISE_CODE_CATALOGUE
@@ -1114,7 +1114,7 @@ def test_a_deterministic_failure_is_refused_for_good(fault, reason, monkeypatch,
 
     row = _row(_warning([_IN]), zero=[_IN])
     if fault == "ceiling":
-        monkeypatch.setattr(facets_module, "_MAX_COLLECTION_PROBE_PAIRS", 0)
+        monkeypatch.setattr(facets_facets, "_MAX_COLLECTION_PROBE_PAIRS", 0)
     elif fault == "malformed-identity":
         row["definition"]["identity"]["facets"] = {"unit": {"ref": "USD", "request": {}}}
     else:

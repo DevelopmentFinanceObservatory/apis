@@ -75,12 +75,14 @@ from dfo_data_tools.indexes.code_index.views.members import (
 from dfo_data_tools.indexes.series_coverage.coverage_types import BoundRoles, SeriesSelection
 from dfo_data_tools.indexes.series_coverage.coverage_types import Role as CoverageRole
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
+from dfo_data_tools.materialise.facets.candidates import (
+    read_as_datasets,
+)
 from dfo_data_tools.materialise.facets.facets import (
     Cadence,
     at_cadence,
     cadences_by_member,
     continuation,
-    read_as_datasets,
 )
 from dfo_data_tools.materialise.vocabulary.window import RequestedWindow, latest_period
 from search.engine.identity_edit import population_members
@@ -205,7 +207,7 @@ def _series_points(
     engine and a mint choose them (`dfo_data_tools.materialise.facets.facets.continuation`, at the cadence of the
     group's lead facet). A continuing facet serves only its dates after the group's last
     period (`dfo_data_tools.materialise.frames.columnar.continuation_mask`). Both are read as their datasets'
-    (`dfo_data_tools.materialise.facets.facets.read_as_datasets`), so a facet of another member of the group's
+    (`dfo_data_tools.materialise.facets.candidates.read_as_datasets`), so a facet of another member of the group's
     declared dataset continues it, as in a mint."""
     points = _group_points(group, window=window)
     if window is None or window.end_year is None:

@@ -16,19 +16,23 @@ from dfo_data_tools.materialise.conversion.member_conversion import (
     decide_member_conversion,
     refuse_if_every_row_omitted,
 )
-from dfo_data_tools.materialise.facets.facets import (
+from dfo_data_tools.materialise.facets.candidates import (
     CollectionFacetProbe,
     FacetBinding,
-    FacetSelection,
     MemberProbe,
     admitted_candidates,
     binds_no_place,
+)
+from dfo_data_tools.materialise.facets.facets import (
     probe_facets,
 )
 from dfo_data_tools.materialise.facets.group_facets import (
     group_breadth,
     group_variable_breadth,
     select_group_facets,
+)
+from dfo_data_tools.materialise.facets.selection import (
+    FacetSelection,
 )
 from dfo_data_tools.materialise.frames.content_version import mint_version
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache

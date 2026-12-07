@@ -19,7 +19,7 @@ from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.datacommons.sdmx.errors import SdmxCapExceededError
 from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
 from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
-from dfo_data_tools.materialise.facets.facets import FacetBinding
+from dfo_data_tools.materialise.facets.candidates import FacetBinding
 from dfo_data_tools.materialise.reads.graph import Facet
 from dfo_data_tools.materialise.run.pipeline import materialise_spec
 from dfo_data_tools.materialise.run.request import MaterialisationRequest

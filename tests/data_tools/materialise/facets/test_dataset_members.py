@@ -24,15 +24,19 @@ from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
 from dfo_data_tools.indexes.binding.release import bound_release
 from dfo_data_tools.indexes.code_index.views.members import absent_reads_zero_in
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
-from dfo_data_tools.materialise.facets.facets import (
+from dfo_data_tools.materialise.facets.candidates import (
     ElectedDataset,
     SeriesCounts,
-    joint_dispatch_facet_ids,
-    rank_candidates,
     read_as_datasets,
+)
+from dfo_data_tools.materialise.facets.facets import (
+    rank_candidates,
 )
 from dfo_data_tools.materialise.facets.group_facets import select_group_facets
 from dfo_data_tools.materialise.facets.held_runs import read_runs
+from dfo_data_tools.materialise.facets.selection import (
+    joint_dispatch_facet_ids,
+)
 from dfo_data_tools.materialise.frames.columnar import (
     dataset_cells,
     held_back_mask,

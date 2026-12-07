@@ -12,14 +12,18 @@ from unittest.mock import patch
 
 import pytest
 
-from dfo_data_tools.materialise.facets.facets import (
+from dfo_data_tools.materialise.facets.candidates import (
     ElectedDataset,
     FacetBinding,
-    FacetSelection,
     UnitRequest,
+)
+from dfo_data_tools.materialise.facets.facets import (
     probe_facets,
 )
 from dfo_data_tools.materialise.facets.group_facets import group_breadth, select_group_facets
+from dfo_data_tools.materialise.facets.selection import (
+    FacetSelection,
+)
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from dfo_data_tools.materialise.rates.recipes import CONVERSION_NODE_PROPERTIES
 from dfo_data_tools.materialise.reads import default_presence, place_scope

@@ -5,7 +5,7 @@ from __future__ import annotations
 import httpx
 
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
-from dfo_data_tools.materialise.facets.facets import FacetSelection
+from dfo_data_tools.materialise.facets.selection import FacetSelection
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from search.engine.region.codes import DEFLATOR_PROJECTED
 from search.engine.region.observations.dispatch import _attach_observations

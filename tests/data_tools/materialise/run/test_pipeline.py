@@ -17,14 +17,18 @@ from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.datacommons.sdmx.errors import SdmxResponseError
 from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
-from dfo_data_tools.materialise.facets.facets import (
+from dfo_data_tools.materialise.facets.candidates import (
     _MAX_ALTERNATIVES_PER_ISSUE,
     FacetBinding,
     UnitRequest,
+)
+from dfo_data_tools.materialise.facets.facets import (
     declared_default_policies,
-    select_facet,
 )
 from dfo_data_tools.materialise.facets.group_facets import _as_issue
+from dfo_data_tools.materialise.facets.selection import (
+    select_facet,
+)
 from dfo_data_tools.materialise.frames.content_version import mint_version
 from dfo_data_tools.materialise.reads.default_presence import MAX_EVERY_PLACE
 from dfo_data_tools.materialise.reads.graph import Facet

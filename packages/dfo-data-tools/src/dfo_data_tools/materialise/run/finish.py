@@ -13,9 +13,11 @@ from dfo_frame_grammar import FRAME_GRAMMAR_VERSION, frame_sha256
 from dfo_data_tools.datacommons.sdmx.query import Among, ContainedIn, EntityFilter
 from dfo_data_tools.indexes.code_index.model.types import PartyRow
 from dfo_data_tools.materialise.conversion.convert import ConversionRecord
-from dfo_data_tools.materialise.facets.facets import (
-    FacetSelection,
+from dfo_data_tools.materialise.facets.candidates import (
     binds_no_place,
+)
+from dfo_data_tools.materialise.facets.selection import (
+    FacetSelection,
     selected_continued_series,
 )
 from dfo_data_tools.materialise.frames.content_version import mint_version_from_digest

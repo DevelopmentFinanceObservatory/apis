@@ -38,7 +38,7 @@ from datasets_api.versions import HeadFence, HeadFenceLost, SubjectHead
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.series_coverage.index import Estimate
 from dfo_data_tools.indexes.statvar_members.digest import MemberFamily
-from dfo_data_tools.materialise.facets.facets import read_variable_breadths
+from dfo_data_tools.materialise.facets.candidates import read_variable_breadths
 from dfo_data_tools.materialise.vocabulary.errors import VariableBreadthUnreadError
 from dfo_data_tools.materialise.vocabulary.trace import UNKNOWN_FAMILY, RecordedFamily, StatedFamily
 

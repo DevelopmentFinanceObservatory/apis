@@ -24,7 +24,8 @@ from dfo_data_tools.materialise.conversion.member_conversion import (
     plan_member_conversion,
     refuse_if_every_row_omitted,
 )
-from dfo_data_tools.materialise.facets.facets import FacetBinding, FacetSelection, UnitRequest
+from dfo_data_tools.materialise.facets.candidates import FacetBinding, UnitRequest
+from dfo_data_tools.materialise.facets.selection import FacetSelection
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache, RateTableInvalidError
 from dfo_data_tools.materialise.rates.recipe_bodies import RECIPE_BODIES
 from dfo_data_tools.materialise.rates.recipes import RateCoverageGapError

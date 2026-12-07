@@ -14,7 +14,6 @@ from typing import Literal
 
 import pytest
 
-import dfo_data_tools.materialise.facets.facets as facets_module
 from dfo_data_tools.datacommons.graph.client import (
     _build_facet,
     _parse_ordered_facets,
@@ -25,35 +24,40 @@ from dfo_data_tools.datacommons.sdmx.errors import SdmxCapExceededError
 from dfo_data_tools.datacommons.sdmx.query import Among
 from dfo_data_tools.indexes.series_coverage.facets import facet_candidates
 from dfo_data_tools.indexes.series_coverage.schema import RoleNames
-from dfo_data_tools.materialise.facets.facets import (
+from dfo_data_tools.materialise.facets import facets as facets_facets
+from dfo_data_tools.materialise.facets.candidates import (
     _MAX_ALTERNATIVES_PER_ISSUE,
     DEPLOYMENT_FACET_POLICY,
     DEPLOYMENT_FACET_POLICY_VERSION,
-    Cadence,
     CoverageAdmission,
     FacetBinding,
-    FacetElection,
-    FacetSelection,
     MemberProbe,
     PlaceAdmission,
     UnitRequest,
     _facet_from_coverage_candidate,
+    default_scope_of,
+    fetch_role_bindings,
+    merge_facets,
+    nominal_currency,
+    unit_currency_code,
+)
+from dfo_data_tools.materialise.facets.facets import (
+    Cadence,
     cadences_by_member,
     declared_default_policies,
-    default_scope_of,
-    facet_election,
-    fetch_role_bindings,
-    joint_dispatch_facet_ids,
-    joint_matches,
-    merge_facets,
     narrow_to_window,
-    nominal_currency,
     overlaps_window,
     probe_collection_candidates,
     probe_facets,
     rank_candidates,
+)
+from dfo_data_tools.materialise.facets.selection import (
+    FacetElection,
+    FacetSelection,
+    facet_election,
+    joint_dispatch_facet_ids,
+    joint_matches,
     select_facet,
-    unit_currency_code,
 )
 from dfo_data_tools.materialise.rates.recipes import NonCurrencyUnitError
 from dfo_data_tools.materialise.reads.graph import Facet, FacetDefaultPolicy
@@ -288,7 +292,7 @@ def test_probe_facets_with_no_bound_entity_reads_no_facet_when_no_place_holds_da
 
 def test_a_group_past_the_probe_pair_cap_refuses_before_any_facet_read(monkeypatch):
     # The pair cap stays the backstop for many StatVars at a full scope: 40 at 5,000 places.
-    monkeypatch.setattr(facets_module, "_MAX_COLLECTION_PROBE_PAIRS", 5)
+    monkeypatch.setattr(facets_facets, "_MAX_COLLECTION_PROBE_PAIRS", 5)
     graph = FakeGraphReader(
         facets={
             (stat_var, place): [_FACET_KEN]
@@ -312,7 +316,7 @@ def test_a_group_past_the_probe_pair_cap_refuses_before_any_facet_read(monkeypat
 def test_the_pair_cap_counts_each_member_at_its_own_scope(monkeypatch):
     """Three members over disjoint places: 1 + 1 + 2 = 4 pairs at their own scopes, where
     every member at the union of four places would count 12."""
-    monkeypatch.setattr(facets_module, "_MAX_COLLECTION_PROBE_PAIRS", 4)
+    monkeypatch.setattr(facets_facets, "_MAX_COLLECTION_PROBE_PAIRS", 4)
     graph = FakeGraphReader(
         facets={
             ("A", "country/KEN"): [_FACET_KEN],
@@ -332,7 +336,7 @@ def test_the_pair_cap_counts_each_member_at_its_own_scope(monkeypatch):
         ("country/TGO",),
         ("country/UGA", "Earth"),
     ]
-    monkeypatch.setattr(facets_module, "_MAX_COLLECTION_PROBE_PAIRS", 3)
+    monkeypatch.setattr(facets_facets, "_MAX_COLLECTION_PROBE_PAIRS", 3)
     with pytest.raises(CollectionProbeCeilingExceededError, match="4 stat_var"):
         probe_collection_candidates(
             requests, settle=True, graph=graph, availability=graph.scope_availability()

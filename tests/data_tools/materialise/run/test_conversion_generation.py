@@ -13,7 +13,7 @@ from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
 from dfo_data_tools.materialise.conversion.convert import merged_record
 from dfo_data_tools.materialise.conversion.series_conversion import SeriesConversion
-from dfo_data_tools.materialise.facets.facets import FacetBinding, UnitRequest
+from dfo_data_tools.materialise.facets.candidates import FacetBinding, UnitRequest
 from dfo_data_tools.materialise.frames.frame_build import Frame
 from dfo_data_tools.materialise.output.reshape import (
     RollupNotSummableError,

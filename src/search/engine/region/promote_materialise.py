@@ -6,7 +6,7 @@ import dataclasses
 from collections.abc import Sequence
 
 from dfo_data_tools.indexes.binding.catalogue import unit_lifted_reads
-from dfo_data_tools.materialise.facets.facets import role_bearing_facet_candidates_of
+from dfo_data_tools.materialise.facets.candidates import role_bearing_facet_candidates_of
 from dfo_data_tools.platform.vocabulary.declared_roles import axis_noun
 from search.engine.bind import SlotBindingDraft
 from search.engine.clients.graph import Facet

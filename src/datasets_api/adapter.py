@@ -93,7 +93,7 @@ from dfo_data_tools.indexes.statvar_members.reverse import (
 from dfo_data_tools.indexes.statvar_members.types import (
     AbsentReading,
 )
-from dfo_data_tools.materialise.facets.facets import (
+from dfo_data_tools.materialise.facets.candidates import (
     ElectedDataset,
     FacetBinding,
     NationalCurrency,
