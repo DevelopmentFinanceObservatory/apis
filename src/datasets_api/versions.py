@@ -23,8 +23,8 @@ from pydantic import JsonValue
 
 from artifact_store.inventory import InventoryEntry
 from dataset_store.snapshot import StoredVersion, VersionFacts, VersionState
-from description.facts import Basis, DescriptionRecord
-from description.stored import FieldPath
+from dfo_data_tools.description.records.facts import Basis, DescriptionRecord
+from dfo_data_tools.description.records.stored import FieldPath
 from dfo_data_tools.materialise.reads.enrichment import PARTY_FIELDS, is_party_role
 from dfo_data_tools.materialise.vocabulary.trace import RecordedFamily, StatedFamily
 from dfo_data_tools.platform.vocabulary import roles

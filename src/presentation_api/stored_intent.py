@@ -15,7 +15,7 @@ from __future__ import annotations
 from collections.abc import Generator
 from contextlib import contextmanager
 
-from assembler.errors import AssemblerRefusal
+from dfo_data_tools.assembler.core.errors import AssemblerRefusal
 
 __all__ = ["StoredIntentRefused", "replaying_stored_intent"]
 

@@ -2001,7 +2001,7 @@ MEASURE_PARTITION_LABELS: tuple[MeasurePartitionLabel, ...] = (
 # values, read on the dev graph, and matched with `label_for_pairs`. A heading or card matches
 # nouns on its measure's pairs less the price basis (`measurementQualifier`) and the
 # denominator, which its unit states; a dataset description matches them with the price basis
-# (`description.vocabulary.Vocabulary.measure`). A noun keyed on a price basis, on
+# (`dfo_data_tools.description.words.vocabulary.Vocabulary.measure`). A noun keyed on a price basis, on
 # `measurementQualifier` or on a constraint such as `currencyConversionBasis`, has a name that
 # states the basis ("GNI, PPP", "GDP, PPP"), and its names that state none name it only in a
 # request that names the basis too (`search.engine.qualifier_match.declared_measures_named`):

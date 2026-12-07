@@ -32,7 +32,7 @@ import pyarrow.parquet as pq
 import pytest
 from fastapi.testclient import TestClient
 
-from assembler.write_token import SHARE_WRITE_TOKEN_PREFIX, mint_write_token
+from dfo_data_tools.assembler.core.write_token import SHARE_WRITE_TOKEN_PREFIX, mint_write_token
 from presentation_api.doors.shares import SHARES_DEPS_SLOT
 from presentation_api.newest_frames import FRESHNESS_WINDOW
 from presentation_store import PRESENTATION_PIN_REFERENCE_KIND

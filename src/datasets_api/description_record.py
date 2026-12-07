@@ -60,7 +60,7 @@ from datasets_api.groupby import selected_contributors
 from datasets_api.mint_models import GroupbyOptions
 from datasets_api.versions import VersionRecord
 from datasets_api.warnings import REPORTERS_COMBINED, REPORTERS_SUMMED
-from description.facts import (
+from dfo_data_tools.description.records.facts import (
     Basis,
     Builds,
     CaveatFact,
@@ -84,7 +84,7 @@ from description.facts import (
     VariableFacts,
     lowest_schema_version,
 )
-from description.steps import (
+from dfo_data_tools.description.records.steps import (
     CONTINUE_SERIES_OP,
     Choice,
     ComposedUnit,
@@ -97,9 +97,9 @@ from description.steps import (
     VariableSide,
     VersionRef,
 )
-from description.steps_text import bound_entities
-from description.stored import LONG_TEXT_MAX_LENGTH, TEXT_MAX_LENGTH, clipped
-from description.vocabulary import Vocabulary
+from dfo_data_tools.description.records.stored import LONG_TEXT_MAX_LENGTH, TEXT_MAX_LENGTH, clipped
+from dfo_data_tools.description.text.steps_text import bound_entities
+from dfo_data_tools.description.words.vocabulary import Vocabulary
 from dfo_data_tools.indexes.binding.release import current_release
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import StatVarRow
@@ -2044,7 +2044,7 @@ def graph_named_refs(
 
 
 def title_refs(record: DescriptionRecord) -> list[str]:
-    """The dcids a record's title names (`description.compose.version_title`), sorted: its
+    """The dcids a record's title names (`dfo_data_tools.description.text.compose.version_title`), sorted: its
     one variable, fixed values and the codes its dimensions narrow to. A computed version's
     title names its inputs by their versions' titles, so it names no dcid."""
     if (variables := record.variables) is None or record.computed is not None:

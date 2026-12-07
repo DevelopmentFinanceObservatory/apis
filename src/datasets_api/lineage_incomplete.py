@@ -42,7 +42,7 @@ from typing import cast
 
 from dataset_store.snapshot import ManifestFacts, SnapshotReader, StoredVersion
 from datasets_api.manifest import JudgedIncompleteAfter, provenance_refs_of
-from description.facts import InputVersion
+from dfo_data_tools.description.records.facts import InputVersion
 from dfo_data_tools.indexes.source_facts.partial_period import start_of
 from dfo_data_tools.materialise.run.generation import bare_stat_var_ref
 

@@ -30,14 +30,19 @@ from contextlib import AsyncExitStack, asynccontextmanager, contextmanager
 
 from fastapi import FastAPI
 
-from assembler.catalogue import BakedReleaseRegistry
-from assembler.ports import FrameStore, ReleaseRegistry, RevisionStore, VocabularySource
 from dataset_store.snapshot import SnapshotReader
 from datasets_api.allowance import SharedAllowanceLedger
 from datasets_api.door_executor import build_door_executor
 from datasets_api.live_refresh import LiveRefreshPrincipal
 from datasets_api.principals import Principals
 from datasets_api.recipe_store import RecipeReader
+from dfo_data_tools.assembler.catalogue import BakedReleaseRegistry
+from dfo_data_tools.assembler.core.ports import (
+    FrameStore,
+    ReleaseRegistry,
+    RevisionStore,
+    VocabularySource,
+)
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
 from dfo_data_tools.indexes.binding.release import bound_served_release
 from dfo_data_tools.indexes.origin_catalogue.serving.service import get_catalogue_service

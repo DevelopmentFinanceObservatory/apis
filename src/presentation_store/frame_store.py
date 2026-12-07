@@ -78,7 +78,7 @@ mint.
 A version's warnings identify the bound entities and group members with no data,
 the entities omitted during conversion, and the observation groups and provenances
 the registry withheld. A stored warning's message may name
-none of them (`assembler.mint.provenance.warned_refs`, `assembler.mint.provenance.warned_provenance_refs`). The
+none of them (`dfo_data_tools.assembler.mint.provenance.warned_refs`, `dfo_data_tools.assembler.mint.provenance.warned_provenance_refs`). The
 entities, members and observation groups have no row, so their refs join the frame's label read ahead of
 its refs. A provenance is named as a source citation names it (`read_source_citations`):
 use its catalogue row, its parent Dataset's name or the provenance's name, in that order. A card names them all by
@@ -88,7 +88,7 @@ A decoded `stat_var_<code_system>` column has code dcids (`datasets_api.decode`)
 labelled from the code index (`_code_labels`), with no graph read and outside the label read's
 caps, so an observation group split by a breakdown is named by the code's label.
 
-A frame's continuation (`ResolvedFrame.continuation`, `assembler.frame_view.frame_continuation`)
+A frame's continuation (`ResolvedFrame.continuation`, `dfo_data_tools.assembler.core.frame_view.frame_continuation`)
 comes from its stored version alone: a dataset version's `trace.continuations`, or the
 `continuations` a computed version stored when it was published, inherited from the versions it
 was computed from, so a derived frame over an observation group its source's estimates continue groups
@@ -97,15 +97,15 @@ later do not change it. A computed version published without steps stores the co
 lineage gives, and the publish that fills its steps replaces them with those its retrieved
 versions give; its record has `steps: null` until then, so a cached frame of it is read again
 at most once per `_RECHECK`, and a load that finds the stored continuations changed computes the
-structural view again. A computed version published before continuation storage marks them unknown (`continuations: null`, `assembler.frame_view.continuation_known`) until the
+structural view again. A computed version published before continuation storage marks them unknown (`continuations: null`, `dfo_data_tools.assembler.core.frame_view.continuation_known`) until the
 `backfill-descriptions` task fills them; it loads ungrouped meanwhile, and its cached frame is not
 final, so it is read again at most once per `_RECHECK` and groups once the backfill lands.
 
 A computed version's rows sit under variables the graph does not have, which its record names
 (`_computed_labels`). A step that writes a new variable names it in `stat_var`, and the variable
-takes the name of that step's output (`description.steps_text.step_output_names`), each input
-named by its title (`description.compose.version_title`) as the card's description names it. A
-variable no step names takes the name `description.steps_text.composed_names` words from the
+takes the name of that step's output (`dfo_data_tools.description.text.steps_text.step_output_names`), each input
+named by its title (`dfo_data_tools.description.text.compose.version_title`) as the card's description names it. A
+variable no step names takes the name `dfo_data_tools.description.text.steps_text.composed_names` words from the
 record's `computed.composed` entry, a body stored before steps named their variables. A
 version with no record, before the backfill describes it or after its publish could not,
 words the composed variables in its stored lineage (`composed_stat_vars`) the same way. A
@@ -118,7 +118,7 @@ widens its citation read to every cited source. When its label read fails, the n
 cached with its names over the labels the frame had, under the old stamps, and both the
 record and the words are read again once `_RECHECK` has passed. A name of two sides keeps both
 sides and the word between them within `LABEL_MAX` characters
-(`assembler.limits.joined_label`), and each name is capitalised and cut to `LABEL_MAX`
+(`dfo_data_tools.assembler.catalogue.limits.joined_label`), and each name is capitalised and cut to `LABEL_MAX`
 characters.
 
 `load()` reads a version's stored frame (`datasets_api.render.servable_frame_location`): its
@@ -192,27 +192,6 @@ from pydantic import MISSING, ValidationError
 
 from artifact_store import ArtifactStore, Tier
 from artifact_store.errors import ArtifactIntegrityError, ArtifactNotFoundError
-from assembler.bind import role_columns, series_label
-from assembler.errors import BindingInvalid
-from assembler.frame_view import (
-    compute_structural_view,
-    continuation_known,
-    dimension_columns,
-    facet_dimension_names,
-    frame_continuation,
-)
-from assembler.limits import LABEL_MAX, joined_label
-from assembler.mint.provenance import warned_provenance_refs, warned_refs
-from assembler.ports import (
-    TRANSIENT_FRAME_REASONS,
-    Continuation,
-    FrameRef,
-    FrameUnavailable,
-    LeftOutSeries,
-    ResolvedFrame,
-    RollingAnchor,
-    StructuralView,
-)
 from dataset_store.clock import Clock, utc_now
 from dataset_store.snapshot import (
     ArtifactNotFound,
@@ -258,15 +237,44 @@ from datasets_api.retention_admission import (
     copy_to_pinned,
 )
 from datasets_api.subject_ids import served_subject_ids
-from description.citation import figures_processed
-from description.compose import version_title
-from description.facts import ComposedVariable, DescriptionRecord
-from description.steps import Step
-from description.steps_text import bound_entities, composed_names, step_output_names
-from description.vocabulary import SourceDocumentFacts, Vocabulary, build_vocabulary
-from description.world_bank import WORLD_BANK_NAMESPACE
+from dfo_data_tools.assembler.catalogue.limits import LABEL_MAX, joined_label
+from dfo_data_tools.assembler.core.errors import BindingInvalid
+from dfo_data_tools.assembler.core.frame_view import (
+    compute_structural_view,
+    continuation_known,
+    dimension_columns,
+    facet_dimension_names,
+    frame_continuation,
+)
+from dfo_data_tools.assembler.core.ports import (
+    TRANSIENT_FRAME_REASONS,
+    Continuation,
+    FrameRef,
+    FrameUnavailable,
+    LeftOutSeries,
+    ResolvedFrame,
+    RollingAnchor,
+    StructuralView,
+)
+from dfo_data_tools.assembler.intents.bind import role_columns, series_label
+from dfo_data_tools.assembler.mint.provenance import warned_provenance_refs, warned_refs
 from dfo_data_tools.datacommons.graph.client import label_or_self_name
 from dfo_data_tools.datacommons.graph.read_tally import tallying_reads
+from dfo_data_tools.description.records.facts import ComposedVariable, DescriptionRecord
+from dfo_data_tools.description.records.steps import Step
+from dfo_data_tools.description.text.citation import figures_processed
+from dfo_data_tools.description.text.compose import version_title
+from dfo_data_tools.description.text.steps_text import (
+    bound_entities,
+    composed_names,
+    step_output_names,
+)
+from dfo_data_tools.description.words.vocabulary import (
+    SourceDocumentFacts,
+    Vocabulary,
+    build_vocabulary,
+)
+from dfo_data_tools.description.words.world_bank import WORLD_BANK_NAMESPACE
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue, current_words_build
 from dfo_data_tools.indexes.code_index.model.composites import provenance_datasets
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
@@ -1058,7 +1066,7 @@ def _dataset_rendering(
 
 
 def _left_out_label(coordinates: Mapping[str, str], *, labels: Mapping[str, str]) -> str:
-    """An omitted observation group's label, built as in `assembler.bind.series_label`.
+    """An omitted observation group's label, built as in `dfo_data_tools.assembler.intents.bind.series_label`.
     Coordinates that have neither `stat_var` nor an entity role are labelled by their raw
     content, so a stored recipe never fails its frame's load."""
     columns = tuple(coordinates)
@@ -2160,7 +2168,7 @@ class LiveFrameStore:
         for the `retrieved` date; what each source's document says, and whether every read
         behind them completed. The line routes through the DFO as the steps its description
         the record's `steps` decide
-        (`description.citation.figures_processed`). The read covers the first
+        (`dfo_data_tools.description.text.citation.figures_processed`). The read covers the first
         `_CITATION_READ_CAP` refs. With no graph, and for refs beyond the cap, each source is
         named by its ref alone. A failed or overdue citation read leaves the citation out and
         is not complete, so `load` retries it. A failed documentation read leaves only that
@@ -2237,7 +2245,7 @@ class LiveFrameStore:
         deadline: float,
     ) -> _Words:
         """Resolve the frame's ref labels (`_resolve_ref_labels`), with the entities, group
-        members and observation groups counted in its version's warnings (`warned`, `assembler.mint.provenance.warned_refs`)
+        members and observation groups counted in its version's warnings (`warned`, `dfo_data_tools.assembler.mint.provenance.warned_refs`)
         under their `dcid:` refs, since what served nothing, was left out or was withheld has no
         row, the provenances they count (`warned_provenances`), and the refs
         each of `inputs` names in its title (`datasets_api.description_record.title_named`) and the
@@ -2297,7 +2305,7 @@ class LiveFrameStore:
         bare dcid, when that variable is a World Development Indicators variable
         (`worldBank/`), read in one graph read that stops at the absolute monotonic
         `deadline`, and whether it succeeded. Such a description defines a card's measure
-        (`description.world_bank.world_bank_definition`). A computed version, a version that
+        (`dfo_data_tools.description.words.world_bank.world_bank_definition`). A computed version, a version that
         resolved to several variables and any other variable have none read. A store with no
         graph reads nothing."""
         variables = record.variables if record is not None else None
@@ -2389,7 +2397,7 @@ class LiveFrameStore:
         the output of the step of its record whose `stat_var` it is, else the name its
         `composed` entry (`_composed`) words from the sides' `labels`. The step names read a
         vocabulary of `labels` and this store's indexes (`_vocabulary`), in which each of
-        `inputs` is named by its title (`description.compose.version_title`), as a card's
+        `inputs` is named by its title (`dfo_data_tools.description.text.compose.version_title`), as a card's
         description names it. A name of two sides fits them within `LABEL_MAX` characters
         (`_joined_within_label_max`), and each name is capitalised and cut to `LABEL_MAX`
         characters. A dataset version names nothing."""

@@ -29,7 +29,6 @@ import datasets_api.analysis as analysis
 import datasets_api.doors.analysis as analysis_door
 import datasets_api.render as render
 import presentation_api.newest_frames as newest_frames
-from assembler.ports import FrameRef
 from dataset_store.snapshot import SnapshotRevoked, StoredArtifactLocation
 from datasets_api import pricing, recipe_store
 from datasets_api.admission import bounded_materialise_slot
@@ -53,6 +52,7 @@ from dfo_analysis_engine.frame_ref import FrameRef as EngineFrameRef
 from dfo_analysis_engine.op_spec import Verb
 from dfo_analysis_engine.refusal import AnalysisRefused, Refusal
 from dfo_analysis_engine.summary import facts_json
+from dfo_data_tools.assembler.core.ports import FrameRef
 from dfo_data_tools.indexes.binding.release import bound_release_or_none
 from dfo_data_tools.materialise.frames.frame_build import build_frame
 from dfo_data_tools.materialise.vocabulary.errors import OverCeilingError

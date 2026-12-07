@@ -2,7 +2,7 @@
 
 `POST .../components/{component_id}/revisions/{revision}/render` answers what a read of that
 revision answers, built from the revision's stored intent on the frame the body names, through
-`assembler.pipeline.render.render_component`. Its envelope's `provenance.inputs` names that frame and
+`dfo_data_tools.assembler.pipeline.render.render_component`. Its envelope's `provenance.inputs` names that frame and
 `provenance.refreshed_from` names the revision. `stored_intent` comes from the revision, so its
 `frame_ref` names the frame the revision was stored on, and `retention` is the named frame's
 (`presentation_api.retention.stated_retention`), `null` when it cannot be read, so a render
@@ -66,10 +66,6 @@ from fastapi import APIRouter, Body, Query
 from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, ConfigDict
 
-from assembler.pipeline.export_component import export_component_data
-from assembler.pipeline.render import ComponentHoldsNoFrame, render_component
-from assembler.pipeline.stored_revision import read_stored_revision
-from assembler.ports import FrameRef, RevisionRecord
 from dataset_store.snapshot import SnapshotNotFound, SnapshotReader
 from datasets_api.artifact_delivery import artifact_content_disposition
 from datasets_api.doors.refresh import (
@@ -84,6 +80,10 @@ from datasets_api.live_refresh import (
     classify_live_refresh_exception,
 )
 from datasets_api.recipe_store import RecipeReader
+from dfo_data_tools.assembler.core.ports import FrameRef, RevisionRecord
+from dfo_data_tools.assembler.pipeline.export_component import export_component_data
+from dfo_data_tools.assembler.pipeline.render import ComponentHoldsNoFrame, render_component
+from dfo_data_tools.assembler.pipeline.stored_revision import read_stored_revision
 from dfo_data_tools.platform.wire.codes import bound_endpoint
 from dfo_data_tools.platform.wire.problem import ProblemSpec, refused
 from presentation_api.codes import replay_retryable, retryable_for

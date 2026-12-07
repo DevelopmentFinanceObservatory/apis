@@ -10,7 +10,7 @@ dependencies = [
     "dfo-spec-kit-frame-grammar[arrow]",
     "dfo-spec-kit-components",
     "dfo-spec-kit-provenance-docs",
-    # assembler.catalogue loads the description and step schemas the envelope references
+    # dfo_data_tools.assembler.catalogue loads the description and step schemas the envelope references
     # by `$id`; datasets_api checks a publish's steps with `check_steps`.
     "dfo-spec-kit-descriptions",
     # dfo_data_tools.indexes.unit_words.unit_class reads a unit ref's typed value from dfo_spec_kit.units.
@@ -19,14 +19,14 @@ dependencies = [
     # captured GenerationStamp; cachetools.TLRUCache is the shared
     # implementation every generation-keyed cache in this repo builds on.
     "cachetools>=8.0.3",
-    # assembler.catalogue validates every payload/intent against the baked
+    # dfo_data_tools.assembler.catalogue validates every payload/intent against the baked
     # bundle's JSON Schema files at runtime (draft 2020-12), not at test time
     # only -- a base dependency, not an extra. assembler is the one module
     # a bare install (no extras) needs to import: `presentation_api`/
     # `presentation_store` pull in `assembler` directly, and nothing else
     # this package ships is a core dependency of theirs.
     "jsonschema>=4.20",
-    # assembler.write_token hashes a keyed create request as RFC 8785 canonical JSON.
+    # dfo_data_tools.assembler.core.write_token hashes a keyed create request as RFC 8785 canonical JSON.
     "rfc8785>=0.1.4",
     # dfo_data_tools.indexes.skills_index.frontmatter parses a skill's front matter with YAML's base loader.
     "pyyaml>=6.0",
@@ -106,7 +106,5 @@ build-backend = "uv_build"
 [tool.uv.build-backend]
 module-name = [
     "dfo_data_tools",
-    "assembler",
-    "description",
     "graph_release",
 ]

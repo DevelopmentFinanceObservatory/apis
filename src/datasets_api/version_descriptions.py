@@ -54,11 +54,11 @@ from datasets_api.versions import (
     VersionRecord,
     log_description_build_failure,
 )
-from description.compose import version_title
-from description.facts import DescriptionRecord
-from description.steps import Step
-from description.vocabulary import build_vocabulary
 from dfo_data_tools.datacommons.graph.errors import GraphCapExceededError, GraphReadError
+from dfo_data_tools.description.records.facts import DescriptionRecord
+from dfo_data_tools.description.records.steps import Step
+from dfo_data_tools.description.text.compose import version_title
+from dfo_data_tools.description.words.vocabulary import build_vocabulary
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.shared import get_measure_index
 from dfo_data_tools.materialise.frames.statistics import SeriesFigures

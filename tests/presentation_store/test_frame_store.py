@@ -34,25 +34,6 @@ from artifact_store.errors import (
     ArtifactWriteError,
 )
 from artifact_store.store import ArtifactSink, StoredArtifact, Tier
-from assembler.bind import series_label
-from assembler.fakes import FakeReleaseRegistry, FakeRevisionStore
-from assembler.limits import LABEL_MAX
-from assembler.mint.provenance import _partial_period
-from assembler.pipeline.write import write_component
-from assembler.ports import (
-    Continuation,
-    FrameRef,
-    FrameUnavailable,
-    LeftOutSeries,
-    ResolvedFrame,
-    RollingAnchor,
-)
-from assembler.resolve import resolve_selectors
-from assembler.testing import (
-    build_frame_doc,
-    malaria_ethiopia_frame_ref,
-    malaria_ethiopia_rows,
-)
 from dataset_store.snapshot import (
     ArtifactNotFound,
     FrameLineage,
@@ -78,8 +59,27 @@ from datasets_api.recipe_store import RecipeRecord, RunWarnings
 from datasets_api.reference_store import ReferenceWrite
 from datasets_api.retention_admission import OpenPinBudgetExhausted, PinBudgetExhausted
 from datasets_api.store_errors import DatasetsStoreUnavailable
-from description.citation import citation_line
-from description.facts import (
+from dfo_data_tools.assembler.catalogue.limits import LABEL_MAX
+from dfo_data_tools.assembler.core.ports import (
+    Continuation,
+    FrameRef,
+    FrameUnavailable,
+    LeftOutSeries,
+    ResolvedFrame,
+    RollingAnchor,
+)
+from dfo_data_tools.assembler.intents.bind import series_label
+from dfo_data_tools.assembler.intents.resolve import resolve_selectors
+from dfo_data_tools.assembler.mint.provenance import _partial_period
+from dfo_data_tools.assembler.pipeline.write import write_component
+from dfo_data_tools.assembler.testing.fakes import FakeReleaseRegistry, FakeRevisionStore
+from dfo_data_tools.assembler.testing.frames import (
+    build_frame_doc,
+    malaria_ethiopia_frame_ref,
+    malaria_ethiopia_rows,
+)
+from dfo_data_tools.datacommons.graph.read_tally import note_unread
+from dfo_data_tools.description.records.facts import (
     Builds,
     CaveatFact,
     ComposedVariable,
@@ -92,9 +92,9 @@ from description.facts import (
     StatusCounts,
     VariableFacts,
 )
-from description.steps import Step
-from description.vocabulary import SourceDocumentFacts
-from dfo_data_tools.datacommons.graph.read_tally import note_unread
+from dfo_data_tools.description.records.steps import Step
+from dfo_data_tools.description.text.citation import citation_line
+from dfo_data_tools.description.words.vocabulary import SourceDocumentFacts
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
 from dfo_data_tools.indexes.binding.release import bound_release, current_release
 from dfo_data_tools.indexes.code_index.model.composites import DECLARED_COMPOSITES

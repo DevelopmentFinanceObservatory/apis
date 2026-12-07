@@ -9,16 +9,20 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from assembler.catalogue import CatalogueRelease, load_release
-from assembler.fakes import FakeFrameStore, FakeReleaseRegistry, FakeRevisionStore
-from assembler.ports import FrameRef
-from assembler.testing import (
+from datasets_api.door_executor import build_door_executor
+from dfo_data_tools.assembler.catalogue import CatalogueRelease, load_release
+from dfo_data_tools.assembler.core.ports import FrameRef
+from dfo_data_tools.assembler.testing.fakes import (
+    FakeFrameStore,
+    FakeReleaseRegistry,
+    FakeRevisionStore,
+)
+from dfo_data_tools.assembler.testing.frames import (
     build_resolved_frame,
     malaria_ethiopia_frame_ref,
     malaria_ethiopia_resolved_frame,
     malaria_ethiopia_rows,
 )
-from datasets_api.door_executor import build_door_executor
 from dfo_data_tools.platform.web.app import create_app
 from dfo_data_tools.platform.web.doors import DoorContribution
 from presentation_api.app import presentation_surface

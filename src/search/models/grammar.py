@@ -7,7 +7,7 @@ from pydantic import (
     model_validator,
 )
 
-from description.blocks import documentation_link
+from dfo_data_tools.description.text.blocks import documentation_link
 
 from .base import StrictModel
 from .vocab import Axis, DataCommonsId, RoleAxis, SentenceAxis, SentenceSegment, ValueKind

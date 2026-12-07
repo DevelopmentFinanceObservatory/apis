@@ -24,19 +24,27 @@ from pydantic import SecretStr
 
 import presentation_api.retention as presentation_retention
 import presentation_api.share_slots as share_slots
-from assembler.errors import ConstraintViolation, FrameUnavailable, ReleaseMismatch
-from assembler.fakes import FakeFrameStore, FakeReleaseRegistry, FakeRevisionStore
-from assembler.ports import FrameRef, ResolvedFrame
-from assembler.testing import (
-    build_resolved_frame,
-    malaria_ethiopia_frame_ref,
-    malaria_ethiopia_rows,
-)
-from assembler.write_token import SHARE_WRITE_TOKEN_PREFIX, mint_write_token
 from datasets_api.recipe_store import StoredRecipeInvalid
 from datasets_api.retention import RetentionUnreadable
 from datasets_api.store_errors import DatasetsStoreUnavailable
 from dfo_analysis_engine.refusal import AnalysisRefused, Refusal
+from dfo_data_tools.assembler.core.errors import (
+    ConstraintViolation,
+    FrameUnavailable,
+    ReleaseMismatch,
+)
+from dfo_data_tools.assembler.core.ports import FrameRef, ResolvedFrame
+from dfo_data_tools.assembler.core.write_token import SHARE_WRITE_TOKEN_PREFIX, mint_write_token
+from dfo_data_tools.assembler.testing.fakes import (
+    FakeFrameStore,
+    FakeReleaseRegistry,
+    FakeRevisionStore,
+)
+from dfo_data_tools.assembler.testing.frames import (
+    build_resolved_frame,
+    malaria_ethiopia_frame_ref,
+    malaria_ethiopia_rows,
+)
 from dfo_data_tools.platform.runtime.config import CallerSettings
 from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
 from dfo_data_tools.platform.web.app import create_app

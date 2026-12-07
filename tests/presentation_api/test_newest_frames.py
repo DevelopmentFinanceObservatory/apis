@@ -15,7 +15,6 @@ from typing import Any
 import pytest
 
 import presentation_api.newest_frames as newest_frames
-from assembler.ports import FrameRef
 from datasets_api import analysis_roots
 from datasets_api.admission import within_sync_budget
 from datasets_api.analysis import (
@@ -41,6 +40,7 @@ from datasets_api.doors.refresh import (
 from datasets_api.operations import renewal
 from datasets_api.recorded_rendering import MintingOptions
 from datasets_api.replay_verdict import Frozen, FrozenReason
+from dfo_data_tools.assembler.core.ports import FrameRef
 from dfo_data_tools.indexes.series_coverage.index import Estimate
 from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
 from presentation_api import share_slots

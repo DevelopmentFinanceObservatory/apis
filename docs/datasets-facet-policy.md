@@ -427,7 +427,7 @@ grains. The mint refuses a frame whose periods contain two grains with
 `internal_error` (`dfo_data_tools.materialise.vocabulary.errors.MixedGrainError`), checked on each
 member's frame and on every group chunk as it closes, so no such frame is
 stored. The presentation assembler refuses one too
-(`assembler.frame_view`), so `2019` beside `2019-01` is refused rather
+(`dfo_data_tools.assembler.core.frame_view`), so `2019` beside `2019-01` is refused rather
 than drawn with one grain's points missing. Neither check sees two
 cadences written at one grain (a monthly and a quarterly facet, or an
 annual facet dated by month), so dispatch is where cadences are kept

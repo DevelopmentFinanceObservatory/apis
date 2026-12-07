@@ -23,9 +23,6 @@ from fastapi.testclient import TestClient
 
 import dfo_data_tools.indexes.origin_catalogue.serving.service as catalogue_service_module
 from artifact_store import Tier
-from assembler.mint.provenance import _partial_period
-from assembler.ports import FrameRef
-from assembler.testing import build_resolved_frame
 from dataset_store.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
 from datasets_api import serve
 from datasets_api.adapter import resolve_definition_members
@@ -33,6 +30,9 @@ from datasets_api.config import DatasetsBuildSettings
 from datasets_api.groupby import refuse_provenance_disagreement, refuse_stat_var_collision
 from datasets_api.manifest import version_document
 from datasets_api.version_store import LiveHeadStore
+from dfo_data_tools.assembler.core.ports import FrameRef
+from dfo_data_tools.assembler.mint.provenance import _partial_period
+from dfo_data_tools.assembler.testing.frames import build_resolved_frame
 from dfo_data_tools.indexes.code_index.model.composites import (
     DECLARED_COMPOSITES,
     CompositeNotServable,

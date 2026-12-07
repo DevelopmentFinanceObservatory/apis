@@ -36,7 +36,7 @@ from .test_definition_door_currency import _FakeHeadStore, _RenderableArtifactSt
 from .test_pin_door import FakeArtifactReferenceWriter
 
 if TYPE_CHECKING:
-    from description.facts import DescriptionRecord
+    from dfo_data_tools.description.records.facts import DescriptionRecord
 
 PRINCIPAL = "publisher-principal"
 AUTH_HEADERS = {"x-dfo-principal": PRINCIPAL}

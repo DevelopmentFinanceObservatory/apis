@@ -17,7 +17,7 @@ import httpx
 import pytest
 from dfo_frame_grammar import count_periods
 
-from assembler.frame_view import compute_structural_view
+from dfo_data_tools.assembler.core.frame_view import compute_structural_view
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.materialise.facets.facets import (
     Cadence,

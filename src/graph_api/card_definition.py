@@ -5,7 +5,7 @@ the roles a variable's observations include, the publisher's indicator codes, an
 each constraint as a `{property, value}` pair of references, ordered by property dcid. Its
 `definitions` list the prose the graph gives for each part, in order: the variable's definition, then
 the measure's, then each constraint value's. A World Development Indicators variable's prose
-leaves out the indicator code its import appends (`description.world_bank`). Each part has a separate entry.
+leaves out the indicator code its import appends (`dfo_data_tools.description.words.world_bank`). Each part has a separate entry.
 
 A variable the code index has takes its shape and constraints from its row. Its indicator
 codes come from the node door's arc read, as every variable's do. Any other
@@ -35,8 +35,8 @@ from dataclasses import dataclass, field
 
 from pydantic import ConfigDict, Field
 
-from description.world_bank import WORLD_BANK_NAMESPACE, world_bank_definition
 from dfo_data_tools.datacommons.graph.client import display_name
+from dfo_data_tools.description.words.world_bank import WORLD_BANK_NAMESPACE, world_bank_definition
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import MeasureIndex, label_for_pairs
 from dfo_data_tools.indexes.code_index.views.labels import compose_measure_label, held_codes

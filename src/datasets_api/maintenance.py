@@ -294,13 +294,13 @@ names (`frame_store.input_versions`), has a set the backfill filled
 (`DimensionFacts.within_set`, basis `backfill`), as `run_remint_card_descriptions` reads it. It reads no
 time, so a card written from a cached record after the fill is selected too. It revises each
 through the write path an owner's revise takes, with an empty patch and no write token
-(`assembler.pipeline.write.remint_component`), so the description is composed again from today's
+(`dfo_data_tools.assembler.pipeline.write.remint_component`), so the description is composed again from today's
 records by the one description builder. A card already worded from today's records comes out
 unchanged in everything a reader sees and writes nothing (`presentation_card_remint_unchanged`).
 Without `--apply` each revision is minted in the write transaction and not appended, and each
 card that would change gets one `presentation_card_remint_planned` line with its component id,
 head revision, old and new `title`, `cite.text` and `about.measure.label`, and `changed`, the
-payload members the revision changes (`assembler.pipeline.write.changed_members`). An empty
+payload members the revision changes (`dfo_data_tools.assembler.pipeline.write.changed_members`). An empty
 `changed` means the payload is equal and the revision changes the stored intent or the observation-group
 coordinates. With `--apply`
 each line is `presentation_card_reminted` and names the new revision. A card in a composition
@@ -332,7 +332,7 @@ Run dev first and compare its lines before prod.
 
 `remint-card-descriptions --all [--apply]` selects every component whose head revision includes
 a description, reading no record. Run it after a release that raises
-`description.vocabulary.COMPOSER_VERSION`, since a stored revision keeps the words it was issued
+`dfo_data_tools.description.words.vocabulary.COMPOSER_VERSION`, since a stored revision keeps the words it was issued
 with until it is revised: once the new image serves the Presentation service, run steps 2 to 4
 with `--args=remint-card-descriptions,--all` and then `--args=remint-card-descriptions,--all,--apply`.
 A card the change leaves as it was writes nothing, so the second dry run reports `revised=0`
@@ -950,12 +950,6 @@ from datasets_api.warning_backfill import (
     select_rows,
 )
 from datasets_api.warnings import REPORTER_CODES, REPORTERS_SUMMED, with_verdict_in_place
-from description.facts import SCHEMA_VERSION, DescriptionRecord, VariableFacts
-from description.stored import (
-    CONTENT_VERSION_PATTERN,
-    VERSION_ID_PATTERN,
-    same_version_family,
-)
 from dfo_analysis_engine.engine.columnar import named_reporters
 from dfo_analysis_engine.op_spec import ParameterInvalid
 from dfo_analysis_engine.place_type import type_column
@@ -963,6 +957,16 @@ from dfo_analysis_engine.recipe import check_rolling_entries, derived_nodes
 from dfo_analysis_engine.refusal import AnalysisRefused
 from dfo_analysis_engine.rolling import rolling_roots
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
+from dfo_data_tools.description.records.facts import (
+    SCHEMA_VERSION,
+    DescriptionRecord,
+    VariableFacts,
+)
+from dfo_data_tools.description.records.stored import (
+    CONTENT_VERSION_PATTERN,
+    VERSION_ID_PATTERN,
+    same_version_family,
+)
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
 from dfo_data_tools.indexes.binding.release import bound_served_release
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
@@ -1005,7 +1009,12 @@ from spec_registry.errors import IdentityQuarantined
 from spec_registry.reader import SpecReader
 
 if TYPE_CHECKING:
-    from assembler.ports import FrameStore, ReleaseRegistry, RevisionStore, VocabularySource
+    from dfo_data_tools.assembler.core.ports import (
+        FrameStore,
+        ReleaseRegistry,
+        RevisionStore,
+        VocabularySource,
+    )
     from presentation_store import ShareStore
     from presentation_store.frame_store import DescriptionReader, RowsPastBound
     from presentation_store.store import DrawnCards
@@ -3031,17 +3040,17 @@ def run_remint_card_descriptions(
     basis `backfill`. These are the records the frame store composes its description from. Selection
     reads no time, since a Presentation instance that cached a record before the fill keeps
     composing from it until it restarts, so a card written after the fill can still include the
-    old words. Each is revised through `assembler.pipeline.write.remint_component`, an owner's revise
+    old words. Each is revised through `dfo_data_tools.assembler.pipeline.write.remint_component`, an owner's revise
     with an empty patch. Without `apply` the revision is minted and not appended. A card whose
     revision is unchanged in everything a reader sees is a no-op, logged as
     `presentation_card_remint_unchanged`, so a card already worded from today's records,
     including one this task revised, stays selected and writes nothing. `every` selects each
     described head without reading a record, for a run after the composer's words change
-    (`description.vocabulary.COMPOSER_VERSION`), and relies on that no-op for the cards the
+    (`dfo_data_tools.description.words.vocabulary.COMPOSER_VERSION`), and relies on that no-op for the cards the
     change leaves as they were. Heads are read a page at a time (`described_heads`).
     """
     # Presentation is another surface's store, so its modules load for this task alone.
-    from assembler.pipeline.write import changed_members, remint_component
+    from dfo_data_tools.assembler.pipeline.write import changed_members, remint_component
     from presentation_store.frame_store import input_versions
     from presentation_store.store import described_heads
 
@@ -3133,8 +3142,8 @@ def _card_words(payload: Mapping[str, object]) -> dict[str, str | None]:
 
 def _remint_card_descriptions(apply: bool, every: bool) -> int:
     # Presentation is another surface's store, so its modules load for this task alone.
-    from assembler.catalogue import BakedReleaseRegistry
     from datasets_api.description_store import LiveDescriptionStore
+    from dfo_data_tools.assembler.catalogue import BakedReleaseRegistry
     from presentation_api.config import PresentationSettings
     from presentation_api.live import build_live_frame_store
     from presentation_api.vocabulary import LiveVocabularySource
@@ -6902,7 +6911,7 @@ def _stored_disposition(
     """`frame_disposition` read from the dataset store alone: the disposition, or the object
     read it waits on and the disposition each answer gives."""
     # Presentation is another surface's store, so its modules load for this task alone.
-    from assembler.ports import FrameUnavailable
+    from dfo_data_tools.assembler.core.ports import FrameUnavailable
     from presentation_store.frame_store import drawable_frame, frame_refusal, recorded_frame_rows
 
     revoked_under = _revoking_ids(datasets, spec_id)
@@ -6972,7 +6981,7 @@ _ACCEPTED_CONTENT_VERSION = re.compile(CONTENT_VERSION_PATTERN)
 def accepted_reference(value: str) -> tuple[FramePair, FrameReferenceDisposition]:
     """An `--accept SPEC_ID@CONTENT_VERSION=DISPOSITION` of `list-frame-references`: the pair
     and the one disposition the owner accepted it in. The spec id and content version follow
-    the stored description's grammar (`description.stored.VERSION_ID_PATTERN` and
+    the stored description's grammar (`dfo_data_tools.description.records.stored.VERSION_ID_PATTERN` and
     `CONTENT_VERSION_PATTERN`) and belong to one family (`same_version_family`), so a flag
     form, a comment or a second entry run into this one is refused.
 

@@ -19,7 +19,7 @@ from typing import Any
 import pytest
 
 from artifact_store import LiveArtifactInventory
-from description.facts import DescriptionRecord
+from dfo_data_tools.description.records.facts import DescriptionRecord
 
 from ._description_doubles import (
     DENOMINATOR,
