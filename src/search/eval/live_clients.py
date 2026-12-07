@@ -18,7 +18,7 @@ from dfo_data_tools.indexes.origin_catalogue.serving.service import get_catalogu
 from dfo_data_tools.indexes.series_coverage.shared import ServedCoverage, get_coverage_service
 from dfo_data_tools.indexes.skills_index.build import build_index
 from dfo_data_tools.indexes.skills_index.types import SkillsIndex
-from graph_release.service import get_release_service
+from dfo_data_tools.release.serving.service import get_release_service
 from search.engine.clients.graph_client import LiveGraphClient
 from search.engine.clients.sdmx import LiveSdmxClient
 from search.engine.config import settings

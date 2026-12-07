@@ -31,15 +31,15 @@ def test_import_does_not_pull_in_application_or_optional_dependencies(
     expects_pure_problem_vocabulary: bool,
 ):
     required_problem_assertion = (
-        "assert 'dfo_platform.problem' in sys.modules, "
-        "'expected materialise to import dfo_platform.problem for its pure wire vocabulary'\n"
+        "assert 'dfo_data_tools.platform.wire.problem' in sys.modules, "
+        "'expected materialise to import dfo_data_tools.platform.wire.problem for its pure wire vocabulary'\n"
         if expects_pure_problem_vocabulary
         else ""
     )
     script = (
         "import sys\n"
-        "import materialise\n"
-        "import materialise.roles\n"
+        "import dfo_data_tools.materialise.run.pipeline\n"
+        "import dfo_data_tools.platform.vocabulary.declared_roles\n"
         f"leaked = sorted(m for m in sys.modules if m.startswith({forbidden_prefixes!r}))\n"
         "assert not leaked, f'materialise import pulled in: {leaked}'\n"
         f"{required_problem_assertion}"

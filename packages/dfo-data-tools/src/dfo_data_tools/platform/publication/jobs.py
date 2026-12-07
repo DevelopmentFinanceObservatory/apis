@@ -7,7 +7,7 @@ generation-conditional write. It reads Spanner through BigQuery
 and `IngestionLock` rows (`ImportKey`), prunes builds nothing can still be
 reading, and alerts when publication falls behind. `graph_release` and
 `search.catalogue` share its build lease, build ids and events, and
-`graph_release.reads` keys a release on `read_import_key`.
+`dfo_data_tools.release.parts.reads` keys a release on `read_import_key`.
 """
 
 from __future__ import annotations

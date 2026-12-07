@@ -7,10 +7,10 @@ graph property names per variable. A variable that declares one role stores
 its entity in the column of that role's flow axis (`recipient` for a
 destination-axis role, `donor` for an origin-axis one) and `ABSENT_ENTITY` in
 the other, and its `RoleNames` has `None` for the role it lacks. Each row's
-`n_obs` equals its mask popcount, checked by `dfo_data_tools.indexes.series_coverage.loader.checked_index`, so
+`n_obs` equals its mask popcount, checked by `dfo_data_tools.release.serving.coverage_loader.checked_index`, so
 it counts the years with data. For an annual observation group that is its observation count.
-`graph_release.platform.build_platform_parts` makes every row annual. It refuses a facet
-whose `observationPeriod` is not `P1Y` (`graph_release.format.MASK_PERIODS`) and a
+`dfo_data_tools.release.parts.platform.build_platform_parts` makes every row annual. It refuses a facet
+whose `observationPeriod` is not `P1Y` (`dfo_data_tools.release.format.MASK_PERIODS`) and a
 role-bearing observation group with two observations in one year.
 """
 

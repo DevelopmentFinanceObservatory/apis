@@ -50,7 +50,7 @@ from dfo_data_tools.platform.runtime.singleton import RefCountedSingleton
 from dfo_data_tools.platform.telemetry.cloud_logging import log_event
 
 if TYPE_CHECKING:
-    from graph_release.service import Release, ReleaseService
+    from dfo_data_tools.release.serving.service import Release, ReleaseService
 
 GEO_MODULE_IDS: tuple[str, ...] = (
     "geo.countries",

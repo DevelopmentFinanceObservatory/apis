@@ -20,7 +20,7 @@ from dfo_data_tools.indexes.code_index.model.types import (
     IndexFormatError,
     MemberCodes,
 )
-from graph_release.declarations import DECLARATIONS, withhold_datasets
+from dfo_data_tools.release.parts.declarations import DECLARATIONS, withhold_datasets
 from tests.data_tools.indexes.code_index.support import INDEX_FIXTURE, PRODUCTION_CODES, load_index
 
 _CRS = "provenance/OECDCreditorReportingSystem"

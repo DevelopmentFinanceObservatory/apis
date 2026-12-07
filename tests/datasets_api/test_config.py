@@ -50,7 +50,7 @@ from dfo_data_tools.indexes.binding.release import bound_release
 from dfo_data_tools.materialise.output.formats import CANONICAL_FRAME_MEDIA_TYPE, FRAME1_MEDIA_TYPE
 from dfo_data_tools.materialise.vocabulary.errors import OverCeilingError
 from dfo_data_tools.platform.runtime.config import env_validation_errors
-from graph_release.service import Release
+from dfo_data_tools.release.serving.service import Release
 from presentation_api.app import presentation_surface
 from spec_registry import LiveSpecRegistry
 from spec_registry.reader import LiveSpecReader

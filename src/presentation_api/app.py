@@ -57,7 +57,7 @@ from dfo_data_tools.platform.web.doors import (
     flatten,
 )
 from dfo_data_tools.platform.wire.codes import merge_catalogues
-from graph_release.service import get_release_service
+from dfo_data_tools.release.serving.service import get_release_service
 from presentation_api.codes import PRESENTATION_CODE_CATALOGUE, SHARE_CODE_CATALOGUE
 from presentation_api.config import PRESENTATION_FRAMES_BARE_MAX_CONCURRENCY
 from presentation_api.doors.components import build_components_door

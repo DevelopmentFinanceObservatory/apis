@@ -18,7 +18,7 @@ from langfuse.api import DatasetStatus, NotFoundError
 from langfuse.api.core.api_error import ApiError
 from pydantic_evals.reporting import EvaluationReport
 
-import graph_release.service as release_service
+import dfo_data_tools.release.serving.service as release_service
 import search.eval.sync as m
 from dfo_data_tools.indexes.binding.release import URI_ENV_VAR, current_release
 from dfo_data_tools.platform.runtime.singleton import RefCountedSingleton

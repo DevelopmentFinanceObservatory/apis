@@ -96,6 +96,7 @@ from search.models import (
 )
 from tests.data_tools.materialise._scope_availability import ScopeAvailability
 from tests.data_tools.materialise.conftest import FakeGraphReader
+from tests.data_tools.release.support import serving_index
 from tests.engine import test_first_answer_place_scenarios as scenarios
 from tests.engine._binders import MenuRecordingBinder, elected_reply
 from tests.engine._builders import place_sets, settled_place_roles
@@ -113,7 +114,6 @@ from tests.engine._search_app import search_app
 from tests.engine._virtual_clock import VirtualRequests
 from tests.engine.test_dataset_resubmit import _identity_entry_from_spec
 from tests.fixtures import PINNED_DATE, FakeGraph, FakeLLM, make_resolver
-from tests.graph_release.support import serving_index
 
 _GHA = "country/GHA"
 _NOR = "country/NOR"

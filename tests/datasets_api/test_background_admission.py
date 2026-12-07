@@ -30,7 +30,7 @@ from datasets_api.operations.task_client import FakeTaskClient
 from datasets_api.version_store import LiveHeadStore
 from dfo_data_tools.indexes.binding.release import bound_release
 from dfo_data_tools.indexes.series_coverage.index import Estimate
-from graph_release.service import Release
+from dfo_data_tools.release.serving.service import Release
 
 from ._deps_doubles import BUILD_CHARGE, closable_ledgers, ledger_of, settings_with
 from ._operation_store import FakeOperationDatasetStore

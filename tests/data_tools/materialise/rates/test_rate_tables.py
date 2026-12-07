@@ -24,7 +24,7 @@ from tests.data_tools.materialise._rate_table_support import (
     rate_row,
 )
 from tests.data_tools.materialise.conftest import FakeGraphReader
-from tests.graph_release.support import release_with
+from tests.data_tools.release.support import release_with
 
 _STAT_VAR = "ExchangeRate_CurrencyUnit_ConversionRecipeDAC"
 _DEFLATOR_VAR = "Deflator_EconomicProduction_ConversionRecipeDAC"

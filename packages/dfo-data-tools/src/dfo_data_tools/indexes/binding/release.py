@@ -6,9 +6,9 @@ Context variables do not cross `ThreadPoolExecutor.submit`, so work handed to
 a pool runs under a copied context, as it does for the catalogue
 (`dfo_data_tools.indexes.binding.catalogue`).
 
-Every release includes its serving views (`graph_release.service.ReleaseViews`), from which
+Every release includes its serving views (`dfo_data_tools.release.serving.service.ReleaseViews`), from which
 `dfo_data_tools.indexes.code_index.model.shared.get_index` and `dfo_data_tools.indexes.series_coverage.shared.ReleaseCoverage` read
-(`current_views`), and its origin view (`graph_release.origin`), from which the origin
+(`current_views`), and its origin view (`dfo_data_tools.release.serving.origin`), from which the origin
 catalogue reads its DFO half (`served_origin`). A cache whose values a request computes from
 the release's views (a member group, an options answer, a node's facts) keys on the release's
 content key (`served_content_key`), which a swap that changes no view leaves equal. A stamp
@@ -28,8 +28,8 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 if TYPE_CHECKING:
     # Annotation-only, so binding a release imports no part reader (NumPy, pyarrow).
-    from graph_release.origin import ReleaseOrigin
-    from graph_release.service import Release, ReleaseService, ReleaseViews
+    from dfo_data_tools.release.serving.origin import ReleaseOrigin
+    from dfo_data_tools.release.serving.service import Release, ReleaseService, ReleaseViews
 
 URI_ENV_VAR = "GRAPH_RELEASE_URI"
 
@@ -113,7 +113,7 @@ def served_origin_key() -> str:
 
 
 def served_content_key() -> str:
-    """The bound release's content key (`graph_release.service.Release.content_key`). A cache
+    """The bound release's content key (`dfo_data_tools.release.serving.service.Release.content_key`). A cache
     whose entries derive from the release's views (the origin catalogue's DFO half among them)
     keys on it beside the catalogue build, so a request reads only what a release serving the
     same views decided. Raises `ReleaseNotBound` when no release is bound."""

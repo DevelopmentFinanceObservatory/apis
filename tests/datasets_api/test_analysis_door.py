@@ -57,7 +57,7 @@ from dfo_data_tools.indexes.binding.release import bound_release_or_none
 from dfo_data_tools.materialise.frames.frame_build import build_frame
 from dfo_data_tools.materialise.vocabulary.errors import OverCeilingError
 from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
-from graph_release.service import get_release_service
+from dfo_data_tools.release.serving.service import get_release_service
 from presentation_api.newest_frames import DatasetsNewestFrames, NewestPending
 from spec_registry import LiveSpecRegistry
 

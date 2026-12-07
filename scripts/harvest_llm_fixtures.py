@@ -359,17 +359,17 @@ def _direction_corpus_collect(*, harvest_path: Path) -> None:
     """Run extraction over direction queries and append every requested key to the shared file.
 
     Extraction reads no live graph, so this collector runs in-process, under the release the
-    suite serves (`tests.graph_release.support.build_session_release`), published to a
+    suite serves (`tests.data_tools.release.support.build_session_release`), published to a
     temporary directory and bound as a request binds its own. A fresh `FakeLLM` per query
     reloads fixtures written earlier in the same pass. The key hashes the query and the
     system prompt template, with its year left as `[[YEAR]]`, so the collector needs no
     pinned date.
     """
     from dfo_data_tools.indexes.binding.release import bound_served_release
-    from graph_release.service import ReleaseService
+    from dfo_data_tools.release.serving.service import ReleaseService
     from search.engine.extract import extract as _extract
+    from tests.data_tools.release.support import build_session_release
     from tests.fixtures import FakeLLM
-    from tests.graph_release.support import build_session_release
 
     old_env = os.environ.get(HARVEST_MISS_PATH_ENV)
     os.environ[HARVEST_MISS_PATH_ENV] = str(harvest_path)

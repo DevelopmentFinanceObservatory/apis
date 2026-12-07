@@ -23,7 +23,7 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-import graph_release.service as release_service_module
+import dfo_data_tools.release.serving.service as release_service_module
 from artifact_store import StoredArtifact, Tier
 from datasets_api import deps as deps_module
 from datasets_api import pricing
@@ -52,12 +52,12 @@ from dfo_data_tools.indexes.series_coverage.schema import (
 from dfo_data_tools.materialise.reads.graph import Facet
 from dfo_data_tools.materialise.vocabulary.trace import RecordedFamily
 from dfo_data_tools.platform.web.app import create_app
-from graph_release.service import Release, ReleaseService, ReleaseViews
-from graph_release.views import ViewBuild
+from dfo_data_tools.release.serving.service import Release, ReleaseService, ReleaseViews
+from dfo_data_tools.release.serving.views import ViewBuild
 from spec_registry import LiveSpecRegistry
 from spec_registry.reader import LiveSpecReader
+from tests.data_tools.release.support import build_test_release, sample_tables
 from tests.engine._fake_coverage import FakeCoverageService, build_coverage_index
-from tests.graph_release.support import build_test_release, sample_tables
 
 from ._app_factories import ledger_sized, offline_allowances, offline_recipe_stores
 from ._artifact_doubles import FakeArtifactStore
@@ -1248,7 +1248,7 @@ def _within(condition: Callable[[], bool], *, seconds: float = 3.0) -> bool:
 
 
 class _ServedRelease:
-    """Stands in for the request's bound `graph_release.service.Release`, whose `served` is all
+    """Stands in for the request's bound `dfo_data_tools.release.serving.service.Release`, whose `served` is all
     admission reads. Records when each look was made. With `swapped_after`, every look past
     that many finds the release swapped out."""
 

@@ -111,6 +111,7 @@ from tests.data_tools.indexes.statvar_members.role_grid import (
     synthetic_cells,
     synthetic_index,
 )
+from tests.data_tools.release.support import serving_index
 from tests.datasets_api._graph_doubles import FakeMintGraphReader
 from tests.datasets_api._member_bounds import mint_bounds
 from tests.datasets_api.test_role_grid_members import (
@@ -131,7 +132,6 @@ from tests.engine._fake_coverage import FakeCoverageService, build_coverage_inde
 from tests.engine._fake_sdmx import FakeSdmxClient
 from tests.engine._quantity import NO_QUANTITY
 from tests.fixtures import FakeGraph, make_resolver
-from tests.graph_release.support import serving_index
 
 if TYPE_CHECKING:
     from dfo_data_tools.materialise.reads.graph import GraphReader

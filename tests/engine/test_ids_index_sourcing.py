@@ -64,6 +64,7 @@ from search.models import (
     SlotValue,
 )
 from tests.data_tools.indexes.statvar_members.conftest import FakeMemberArcReader
+from tests.data_tools.release.support import origin_release
 from tests.engine._base_identity import destination_entity, make_base
 from tests.engine._fake_coverage import (
     FakeCoverageService,
@@ -73,7 +74,6 @@ from tests.engine._fake_coverage import (
 from tests.engine._fake_sdmx import FakeSdmxClient
 from tests.engine._harness import member_walk_reader
 from tests.fixtures import FakeGraph
-from tests.graph_release.support import origin_release
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 _KEN = "country/KEN"

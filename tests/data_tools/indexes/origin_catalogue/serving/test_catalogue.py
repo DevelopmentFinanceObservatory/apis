@@ -55,7 +55,7 @@ from tests.data_tools.indexes.origin_catalogue.support import (
     sample_tables,
     sample_un_mirror,
 )
-from tests.graph_release.support import origin_release
+from tests.data_tools.release.support import origin_release
 
 _NOT_ADMITTED = "dc/base/UN_SDG"
 

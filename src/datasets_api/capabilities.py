@@ -7,7 +7,7 @@ declares in the graph, and otherwise this deployment's fallback policy when cand
 Callers supply `capability_version`, `build`, `code_index_stamp`, `exported_at`, and
 `declarations` to avoid a self-referential version hash and keep this module independent of the
 code-index loader. `exported_at` is the serving release's read time
-(`graph_release.service.Release.exported_at`), the code index's lineage.
+(`dfo_data_tools.release.serving.service.Release.exported_at`), the code index's lineage.
 `decode_code_systems` comes from `code_index_stamp.code_counts`. Decoding is always enabled for
 those systems, while `enrichment_fields` reflects the separately configurable field gate.
 """

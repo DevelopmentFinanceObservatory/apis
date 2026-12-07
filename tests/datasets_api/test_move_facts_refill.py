@@ -76,7 +76,7 @@ from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.series_coverage.coverage_types import Estimate
 from dfo_data_tools.materialise.output import formats
 from dfo_data_tools.materialise.vocabulary.trace import UNKNOWN_FAMILY
-from graph_release.service import Release
+from dfo_data_tools.release.serving.service import Release
 from tests.engine._fake_coverage import build_coverage_index
 
 from . import test_analysis_summed_roots as summed_roots

@@ -167,5 +167,5 @@ def test_warm_script_composes_over_entity_resolutions_own_geo_module_list():
     """
     warm = _warm_module()
     source = inspect.getsource(warm.main)
-    assert "from entity_resolution.shared import GEO_MODULE_IDS" in source
+    assert "from dfo_data_tools.indexes.entity_resolution.shared import GEO_MODULE_IDS" in source
     assert "list(GEO_MODULE_IDS)" in source

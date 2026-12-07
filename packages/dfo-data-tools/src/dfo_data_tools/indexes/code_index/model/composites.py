@@ -700,11 +700,11 @@ def population_check(index: CodeIndex, coverage: CoverageIndex) -> PopulationChe
     index within it by `id`. Each pair checked includes two finalisers while both indexes live:
     one on the coverage index, which drops its entry when the coverage index is collected, and
     one on the code index, which detaches the first when the code index is collected, since a
-    coverage index taken over by later releases (`graph_release.service.ViewReuse`) outlives
+    coverage index taken over by later releases (`dfo_data_tools.release.serving.service.ViewReuse`) outlives
     the code indexes it met. Whichever index goes first detaches the other's finaliser, so
     neither index gathers finalisers of the pairs it outlived. The code index's memo goes
     with the code index. The finalisers keep weak references. The release
-    service builds it when a release opens (`graph_release.service.build_release_views`), so
+    service builds it when a release opens (`dfo_data_tools.release.serving.service.build_release_views`), so
     a request reads it from the memo. The mint and Search refuse a composite reading an
     unavailable population (`PopulationCheck.refusal`)."""
     checks = _checks(index)

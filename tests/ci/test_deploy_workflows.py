@@ -418,9 +418,9 @@ def test_the_scheduled_origin_catalogue_job_moves_to_the_new_image_right_after_t
 _FAKE_GCLOUD = """#!/bin/bash
 echo "$*" >> "$GCLOUD_LOG"
 case "$*" in
-  *graph_release.verify*)
+  *dfo_data_tools.release.jobs.verify*)
     statuses=($VERIFY_STATUSES)
-    exit "${statuses[$(($(grep -c graph_release.verify "$GCLOUD_LOG") - 1))]}" ;;
+    exit "${statuses[$(($(grep -c dfo_data_tools.release.jobs.verify "$GCLOUD_LOG") - 1))]}" ;;
 esac
 """
 
@@ -464,7 +464,8 @@ def test_the_graph_release_step_verifies_builds_once_and_verifies_again(
     assert ran.returncode == status, ran.stderr
     calls = log.read_text().splitlines()
     assert [
-        "verify" if "--args=-m,graph_release.verify" in call else "build" for call in calls
+        "verify" if "--args=-m,dfo_data_tools.release.jobs.verify" in call else "build"
+        for call in calls
     ] == executions
     assert all(call.startswith("run jobs execute") and "--wait" in call for call in calls)
 

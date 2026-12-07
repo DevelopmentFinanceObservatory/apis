@@ -35,7 +35,7 @@ from dfo_data_tools.platform.publication.uri import (
     write_uri_bytes,
     write_uri_bytes_if_unchanged,
 )
-from graph_release.format import FORMAT as GRAPH_RELEASE_FORMAT
+from dfo_data_tools.release.format import FORMAT as GRAPH_RELEASE_FORMAT
 
 logger = logging.getLogger(__name__)
 

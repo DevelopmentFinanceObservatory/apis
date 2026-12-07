@@ -21,7 +21,7 @@ from dfo_data_tools.indexes.code_index.model.types import CodeRow
 from dfo_data_tools.indexes.entity_resolution.resolver import _near_matches
 from graph_api import cursor
 from graph_api.doors.node import NODE_MEMBERSHIP_SLOT
-from tests.graph_release.support import serving_index
+from tests.data_tools.release.support import serving_index
 
 from .conftest import FakeGraphNodeReader, make_client, make_resolver
 

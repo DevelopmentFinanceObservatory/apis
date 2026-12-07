@@ -60,6 +60,7 @@ from search.engine.region.state import ResolveState
 from search.engine.source_scope import SourceScope
 from search.models import Operation, RoleAxis
 from search.scope.state import AxisRecord
+from tests.data_tools.release.support import serving_index
 from tests.engine._binders import MenuRecordingBinder, elected_reply
 from tests.engine._fake_coverage import FakeCoverageService, build_coverage_index
 from tests.engine._fake_sdmx import FakeSdmxClient
@@ -67,7 +68,6 @@ from tests.engine._harness import door_roles_for_test_query
 from tests.engine._quantity import NO_QUANTITY
 from tests.engine._source_scopes import part_scope
 from tests.fixtures import FakeGraph, make_resolver
-from tests.graph_release.support import serving_index
 
 _KEN = "country/KEN"
 _CHN = "country/CHN"

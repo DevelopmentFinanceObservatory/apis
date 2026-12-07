@@ -96,7 +96,7 @@ EMPTY_FAMILY_TABLES: Final = FamilyTables()
 class ReleaseFamilies:
     """The arc tables' part of each family with a graph release answering the DFO half:
     `dfo`, the release's summaries of its DFO variables
-    (`graph_release.origin.ReleaseOrigin.families`), joined to `base`, a build's summaries of
+    (`dfo_data_tools.release.serving.origin.ReleaseOrigin.families`), joined to `base`, a build's summaries of
     its `base` arc table alone (`summarise_table`). `family_tables` joins the build's
     DFO and base summaries the same way, so for one import the two agree.
 

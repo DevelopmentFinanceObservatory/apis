@@ -15,7 +15,7 @@ the part a preview delivers (`read_plan`):
   year alone (`BulkPlan.member_year`). It counts each pair's years
   with data (`n_obs`), which are its observations, since the graph release refuses a facet
   whose period is not `P1Y` and a role-bearing group with two observations in a year
-  (`graph_release.platform.build_platform_parts`).
+  (`dfo_data_tools.release.parts.platform.build_platform_parts`).
 
 The window a range or `latest` answer states spans the years of the dates the plan serves
 (`read_plan.served_dates`), the dates each `StatVar` is dated from.

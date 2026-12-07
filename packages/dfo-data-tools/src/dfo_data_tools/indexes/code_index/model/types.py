@@ -661,7 +661,7 @@ class MemberCodes:
     import defines, so a graph without the dataset has no node of them. The CRS's withdrawn
     loan type `CRSTypeOfFinance400` reaches the graph only through IATI's ontology. It is a
     tuple of pairs so the entry stays hashable. Withholding the dataset drops its codes
-    (`graph_release.declarations.withhold_datasets`), and an index that has no row of the
+    (`dfo_data_tools.release.parts.declarations.withhold_datasets`), and an index that has no row of the
     dataset serves the entry without them (`dfo_data_tools.indexes.code_index.exchange.loader.parse_index`)."""
 
     code_system: str
@@ -1215,7 +1215,7 @@ class IndexStamp:
     `StatVarRow.datasets` from measures, whatever roles a `StatVar` declares. The stamp reflects
     only what the exported blocks determine, so one index serves every release whose blocks
     are equal. The release that serves it includes its lineage: `Release.release_id` names the
-    coverage it joined and `Release.exported_at` its read time (`graph_release.service`).
+    coverage it joined and `Release.exported_at` its read time (`dfo_data_tools.release.serving.service`).
     """
 
     graph_endpoint: str

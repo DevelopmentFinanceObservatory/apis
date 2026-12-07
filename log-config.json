@@ -32,7 +32,7 @@
     "graph_api": {
       "level": "INFO"
     },
-    "graph_release": {
+    "dfo_data_tools.release": {
       "level": "INFO"
     },
     "dfo_data_tools.materialise.frames.facet_collapse": {
