@@ -45,8 +45,8 @@ from dfo_frame_grammar import (
 )
 from dfo_spec_kit.units import Money, UnpricedMoney, parse_unit
 
-from dc_sdmx.results import VALUE_COLUMN as RAW_VALUE_COLUMN
 from dfo_analysis_engine.sums import ExactTotal
+from dfo_data_tools.datacommons.sdmx.results import VALUE_COLUMN as RAW_VALUE_COLUMN
 from dfo_data_tools.platform.vocabulary.columns import PROVENANCE_COLUMN
 from materialise.columnar import (
     distinct_combinations,
@@ -242,7 +242,7 @@ def fold_observations(
 
     Each `(provenance, stat_var)` pair has separate totals. Within a pair, the unit and
     role cells distinguish the observation groups. `rows` follows
-    `dc_sdmx.results.observation_schema(roles)`, and rows without an observed value contribute
+    `dfo_data_tools.datacommons.sdmx.results.observation_schema(roles)`, and rows without an observed value contribute
     nothing. A frame beyond `_MAX_FOLD_ROWS` marks each represented pair `capped`."""
     if rows.num_rows == 0:
         return {}

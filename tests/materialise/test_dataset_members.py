@@ -20,7 +20,7 @@ import pyarrow as pa
 import pytest
 
 from code_index.members import absent_reads_zero_in
-from dc_sdmx import observation_schema
+from dfo_data_tools.datacommons.sdmx import observation_schema
 from graph_release.context import bound_release
 from materialise import materialise_group
 from materialise.columnar import dataset_cells, held_back_mask, held_back_through

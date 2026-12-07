@@ -17,7 +17,7 @@ from collections.abc import Sequence
 import httpx
 import pytest
 
-from dc_sdmx import SdmxClient
+from dfo_data_tools.datacommons.sdmx import SdmxClient
 from materialise import (
     MaterialisationRequest,
     materialise_group,

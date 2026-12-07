@@ -67,7 +67,7 @@ from fastapi import APIRouter, Query, Request
 from fastapi.responses import JSONResponse
 from pydantic import StringConstraints
 
-from dc_graph import ArcTarget, display_name
+from dfo_data_tools.datacommons.graph import ArcTarget, display_name
 from dfo_data_tools.platform import ProblemSpec
 from dfo_data_tools.platform.generation import UNKNOWN_GENERATION, GenerationProvider
 from dfo_data_tools.platform.generation.stamp import ttu_from_stamp_key

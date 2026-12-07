@@ -84,7 +84,7 @@ from functools import partial
 from typing import Final, Literal
 
 from code_index import CodeIndex
-from dc_graph import (
+from dfo_data_tools.datacommons.graph import (
     UNRESOLVED_NODE,
     ArcSubject,
     ArcSubjectPage,

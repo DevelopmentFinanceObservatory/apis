@@ -263,8 +263,6 @@ from datasets_api.retention_admission import (
     copy_to_pinned,
 )
 from datasets_api.subject_ids import served_subject_ids
-from dc_graph import label_or_self_name
-from dc_graph.read_tally import tallying_reads
 from description.citation import figures_processed
 from description.compose import version_title
 from description.facts import ComposedVariable, DescriptionRecord
@@ -272,6 +270,8 @@ from description.steps import Step
 from description.steps_text import bound_entities, composed_names, step_output_names
 from description.vocabulary import SourceDocumentFacts, Vocabulary, build_vocabulary
 from description.world_bank import WORLD_BANK_NAMESPACE
+from dfo_data_tools.datacommons.graph import label_or_self_name
+from dfo_data_tools.datacommons.graph.read_tally import tallying_reads
 from dfo_data_tools.platform.generation import GenerationStamp
 from dfo_data_tools.platform.runtime.executor import submit_with_context
 from dfo_data_tools.platform.telemetry.timings import phase
@@ -2582,7 +2582,7 @@ class LiveFrameStore:
         allow (`_DESCRIPTION_PROBES`). A failed read, the deadline included, labels none and
         leaves every dcid unread. A read that answers some dcids without confirming their
         empty answers, past its probe budget, leaves those unread
-        (`dc_graph.read_tally.note_unread`), since a cold graph can answer a named dcid empty;
+        (`dfo_data_tools.datacommons.graph.read_tally.note_unread`), since a cold graph can answer a named dcid empty;
         a dcid whose empty answer it confirmed has no name and is read. The read's wall time,
         its dcid count, its requests, its probes and its unread dcids are logged at INFO,
         whether it succeeded or not, each also a field of the record (`label_read_ok`,

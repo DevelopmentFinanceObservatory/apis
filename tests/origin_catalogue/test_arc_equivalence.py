@@ -18,13 +18,13 @@ from pathlib import Path
 
 import httpx
 
-from dc_graph import GraphClient
+from dfo_data_tools.datacommons.graph import GraphClient
 from dfo_data_tools.platform.generation import FakeGeneration
 from origin_catalogue import BASE, CatalogueSnapshot
 from origin_catalogue.arc_tables import ArcTables
 from origin_catalogue.artifact import decode_arc_tables, encode_build
 from origin_catalogue.graph import OriginGraphClient, UnGeneration
-from tests.dc_graph.lone_name_mixer import wire_nodes
+from tests.data_tools.datacommons.graph.lone_name_mixer import wire_nodes
 from tests.origin_catalogue.fake_catalogue import provenance_row, restrictive_catalogue
 from tests.origin_catalogue.support import build_arc_tables
 

@@ -7,7 +7,7 @@ from collections.abc import Iterator
 import pyarrow as pa
 import pytest
 
-from dc_sdmx.results import observation_schema
+from dfo_data_tools.datacommons.sdmx.results import observation_schema
 from materialise.ceiling import check_ceiling
 from materialise.errors import MaterialisationError, OverCeilingError
 from materialise.facets import CoverageAdmission, FacetSelection

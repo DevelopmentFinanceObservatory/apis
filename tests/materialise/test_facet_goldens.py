@@ -5,7 +5,7 @@ from __future__ import annotations
 import httpx
 import pytest
 
-from dc_sdmx import SdmxClient
+from dfo_data_tools.datacommons.sdmx import SdmxClient
 from materialise import MaterialisationRequest, materialise_spec
 from materialise.errors import MaterialisationError
 from materialise.facets import (
@@ -306,7 +306,7 @@ def test_unbound_axis_absent_on_the_selected_facet_binds_null():
         "STRUCTURE,STRUCTURE_ID,ACTION,variableMeasured,recipient,unit,measurementMethod,"
         "observationPeriod,provenance,TIME_PERIOD,OBS_VALUE,scalingFactor,facetId\r\n"
         # `measurementMethod`'s own cell is the `NotApplicable` sentinel, which
-        # `dc_sdmx.results` parses to `None` -- matching the selected facet's
+        # `dfo_data_tools.datacommons.sdmx.results` parses to `None` -- matching the selected facet's
         # own absent value on this axis, so the row survives the AND-filter.
         f"dataflow,DC:DF_OBS(1.0.0),I,{_STAT_VAR},country/TGO,USD,NotApplicable,"
         "NotApplicable,OECD_DAC2A,2015,1000,,facet1\r\n"

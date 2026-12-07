@@ -35,8 +35,8 @@ from contextvars import ContextVar
 from dataclasses import dataclass, field
 from types import MappingProxyType
 
-from dc_graph import label_or_self_name
-from dc_sdmx import SdmxClient
+from dfo_data_tools.datacommons.graph import label_or_self_name
+from dfo_data_tools.datacommons.sdmx import SdmxClient
 from dfo_data_tools.platform.runtime.executor import submit_with_context
 from materialise.convert import converted_facets, deflator_key
 from materialise.errors import UpstreamResponseError

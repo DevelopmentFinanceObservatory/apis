@@ -27,7 +27,7 @@ from datasets_api.operations.oidc import FakeOidcVerifier
 from datasets_api.operations.task_client import FakeTaskClient
 from datasets_api.operations.worker_app import build_worker_app
 from datasets_api.version_store import LiveHeadStore, LiveVersionRecordWriter
-from dc_sdmx import SdmxClient
+from dfo_data_tools.datacommons.sdmx import SdmxClient
 from graph_release.service import ReleaseService
 from materialise import EnrichmentLookup
 from materialise import window as window_module

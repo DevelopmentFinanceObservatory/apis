@@ -29,7 +29,7 @@ from datasets_api.move_facts import serving_facts_stamp
 from datasets_api.render import (
     render_and_store,
 )
-from dc_graph.errors import GraphReadError
+from dfo_data_tools.datacommons.graph.errors import GraphReadError
 from dfo_data_tools.platform.runtime.config import PublicSiteSettings
 from materialise.bundle import ReproducingCall
 from materialise.enrichment import EnrichmentLookup

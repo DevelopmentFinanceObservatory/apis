@@ -9,7 +9,7 @@ import httpx
 import pytest
 from dfo_frame_grammar import canonical_frame_bytes
 
-from dc_sdmx import SdmxClient
+from dfo_data_tools.datacommons.sdmx import SdmxClient
 from materialise import (
     elected_latest_year,
     materialise_group,

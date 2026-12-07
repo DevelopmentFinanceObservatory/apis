@@ -18,7 +18,7 @@ from pydantic import BaseModel
 
 import entity_resolution.shared as shared_module
 from code_index.shared import get_index
-from dc_graph import (
+from dfo_data_tools.datacommons.graph import (
     DEFAULT_FACET_ARCS,
     ArcTarget,
     FacetDefaultPolicy,
@@ -26,7 +26,7 @@ from dc_graph import (
     declared_facet_policy,
     parse_arcs,
 )
-from dc_graph.client import UNRESOLVED_NODE, _dedup_wire_arcs
+from dfo_data_tools.datacommons.graph.client import UNRESOLVED_NODE, _dedup_wire_arcs
 from dfo_data_tools.platform.generation import FakeGeneration, GenerationStamp
 from entity_resolution import EntityResolver, GraphLookup, acquire_shared
 from entity_resolution.membership import (

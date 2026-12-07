@@ -57,7 +57,7 @@ from dataclasses import dataclass
 from types import MappingProxyType
 from typing import Final, Protocol
 
-from dc_graph import GraphReadError, SubjectPage
+from dfo_data_tools.datacommons.graph import GraphReadError, SubjectPage
 from origin_catalogue.arc_tables import (
     DENOMINATOR_PROPERTY,
     ArcTables,

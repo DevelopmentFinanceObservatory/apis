@@ -15,7 +15,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, cast
 
 from code_index.shared import get_index
-from dc_sdmx import SdmxClient as MaterialiseSdmxClient
+from dfo_data_tools.datacommons.sdmx import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.platform.runtime.build import build_commit
 from entity_resolution import shared_membership_policy
 from materialise import GraphReader

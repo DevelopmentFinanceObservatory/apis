@@ -12,8 +12,8 @@ import httpx
 import pytest
 from cachetools import TLRUCache
 
-from dc_graph import GraphClient
-from dc_graph.errors import GraphDeadlineExceededError
+from dfo_data_tools.datacommons.graph import GraphClient
+from dfo_data_tools.datacommons.graph.errors import GraphDeadlineExceededError
 from dfo_data_tools.platform.generation import FakeGeneration
 from dfo_data_tools.platform.generation.config import (
     GRAPH_CACHE_MAX_AGE_SECONDS,
@@ -23,7 +23,7 @@ from dfo_data_tools.platform.generation.stamp import UNKNOWN_KEY
 from entity_resolution import Admission
 from entity_resolution.admission import _PARENTS_CACHE_MAXSIZE, _RANGE_CACHE_MAXSIZE, _ttu
 from origin_catalogue.graph import OriginGraphClient, UnGeneration
-from tests.dc_graph.lone_name_mixer import wire_nodes
+from tests.data_tools.datacommons.graph.lone_name_mixer import wire_nodes
 from tests.entity_resolution.conftest import FakeGraphLookup
 from tests.origin_catalogue.fake_catalogue import restrictive_catalogue
 from tests.origin_catalogue.support import build_arc_tables

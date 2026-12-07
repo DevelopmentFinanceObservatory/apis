@@ -16,7 +16,7 @@ import pytest
 from datasets_api import door_executor
 from datasets_api.config import DatasetsBuildSettings
 from datasets_api.operation_store import NullOperationStore
-from dc_sdmx import SdmxClient
+from dfo_data_tools.datacommons.sdmx import SdmxClient
 from materialise.graph import Facet
 from series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
 from spec_registry import LiveSpecRegistry

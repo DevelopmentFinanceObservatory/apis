@@ -2,7 +2,7 @@
 
 import pytest
 
-import dc_graph
+import dfo_data_tools.datacommons.graph as dc_graph
 from search.engine.clients.graph import force_full_facets
 from search.engine.clients.graph_client import LiveGraphClient
 from search.engine.errors import GraphInfraError

@@ -11,7 +11,13 @@ from collections.abc import Callable
 import pytest
 
 from code_index import CodeIndex
-from dc_graph import UNRESOLVED_NODE, ArcSubject, ArcTarget, GraphReadError, parse_arc_targets
+from dfo_data_tools.datacommons.graph import (
+    UNRESOLVED_NODE,
+    ArcSubject,
+    ArcTarget,
+    GraphReadError,
+    parse_arc_targets,
+)
 from graph_api import schema_document
 from graph_api.schema_document import (
     Schema,

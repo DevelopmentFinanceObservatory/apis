@@ -47,8 +47,8 @@ from datasets_api.mint_models import MintOptions
 from datasets_api.operation_store import LiveOperationStore
 from datasets_api.operations.task_client import FakeTaskClient
 from datasets_api.version_store import LiveHeadStore, LiveVersionRecordWriter
-from dc_graph import GraphClient
-from dc_sdmx import SdmxClient
+from dfo_data_tools.datacommons.graph import GraphClient
+from dfo_data_tools.datacommons.sdmx import SdmxClient
 from dfo_data_tools.platform.generation import FakeGeneration
 from dfo_data_tools.platform.telemetry.timings import PhaseTimings, collecting
 from graph_release.context import bound_release, current_release

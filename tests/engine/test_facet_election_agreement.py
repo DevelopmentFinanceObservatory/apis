@@ -17,8 +17,8 @@ import httpx
 import pytest
 
 from code_index.types import StatVarRow
-from dc_sdmx import SdmxClient as MaterialiseSdmxClient
-from dc_sdmx import SdmxObservation
+from dfo_data_tools.datacommons.sdmx import SdmxClient as MaterialiseSdmxClient
+from dfo_data_tools.datacommons.sdmx import SdmxObservation
 from materialise import MaterialisationRequest, materialise_preview
 from materialise.facets import joint_dispatch_facet_ids, probe_facets
 from materialise.generation import _select_member_facets

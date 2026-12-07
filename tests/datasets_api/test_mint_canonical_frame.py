@@ -23,7 +23,7 @@ from artifact_store import (
 from datasets_api.render import CANONICAL_FRAME_RENDERING, render_and_store_canonical_frame
 from datasets_api.serve import CANONICAL_FRAME_STORE_FAILED_MARKER
 from datasets_api.version_store import LiveHeadStore, LiveVersionRecordWriter
-from dc_sdmx import SdmxClient
+from dfo_data_tools.datacommons.sdmx import SdmxClient
 from materialise.formats import (
     CANONICAL_FRAME_MEDIA_TYPE,
     FRAME1_MEDIA_TYPE,

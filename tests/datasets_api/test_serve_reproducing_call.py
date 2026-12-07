@@ -88,7 +88,7 @@ def _coverage_service() -> FakeCoverageService:
 
 
 def _client(*, artifact_store: FakeArtifactStore):
-    from dc_sdmx import SdmxClient
+    from dfo_data_tools.datacommons.sdmx import SdmxClient
 
     store = FakeDatasetStore()
     graph = FakeMintGraphReader(

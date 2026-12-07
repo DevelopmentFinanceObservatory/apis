@@ -12,7 +12,7 @@ import pydantic
 import pytest
 
 from datasets_api.mint_models import Scope
-from dc_sdmx import SdmxClient, SdmxQueryError
+from dfo_data_tools.datacommons.sdmx import SdmxClient, SdmxQueryError
 from materialise.graph import Facet
 from series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
 from spec_registry import LiveSpecRegistry

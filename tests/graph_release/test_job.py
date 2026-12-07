@@ -27,9 +27,9 @@ from google.auth.exceptions import RefreshError
 from pydantic import ValidationError
 
 import code_index.export as code_index_export
-from dc_graph.client import SubjectPage
-from dc_graph.errors import GraphReadError
-from dc_sdmx.results import SdmxDataResult, SdmxObservation
+from dfo_data_tools.datacommons.graph.client import SubjectPage
+from dfo_data_tools.datacommons.graph.errors import GraphReadError
+from dfo_data_tools.datacommons.sdmx.results import SdmxDataResult, SdmxObservation
 from dfo_data_tools.platform.generation import serving_revision
 from dfo_data_tools.platform.generation.serving_revision import CloudRunAdmin, ServingRevisionError
 from dfo_data_tools.platform.publication.jobs import acquire_lease, read_import_key, release_lease

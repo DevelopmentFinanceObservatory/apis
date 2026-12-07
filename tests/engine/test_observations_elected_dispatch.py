@@ -13,7 +13,7 @@ import httpx
 import pytest
 
 import search.engine.region.observations.fetch as region_fetch
-from dc_sdmx import SdmxClient as MaterialiseSdmxClient
+from dfo_data_tools.datacommons.sdmx import SdmxClient as MaterialiseSdmxClient
 from materialise import MaterialisationRequest
 from materialise.facets import FacetSelection
 from materialise.rate_tables import RateTableCache

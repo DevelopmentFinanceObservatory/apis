@@ -114,7 +114,7 @@ from datasets_api.version_store import (
     LiveVersionLister,
     LiveVersionRecordWriter,
 )
-from dc_sdmx import DATA_HEDGE_AFTER_SECONDS, SdmxClient
+from dfo_data_tools.datacommons.sdmx import DATA_HEDGE_AFTER_SECONDS, SdmxClient
 from dfo_data_tools.platform.runtime.build import build_commit
 from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
 from graph_release.context import bound_served_release

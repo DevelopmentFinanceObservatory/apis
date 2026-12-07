@@ -3,7 +3,7 @@
 `Declarations` has what `graph_release.dfo` and `graph_release.platform` pass on: the
 code-index declarations `code_index.export` takes as arguments, the quantities and concepts
 among them, `ROLE_AXES` and the authored rows. `declarations_json` serialises them with the
-tables read by `code_index.export`, `dc_graph.visible_arcs` and `search.scope` from their
+tables read by `code_index.export`, `dfo_data_tools.datacommons.graph.visible_arcs` and `search.scope` from their
 modules (the synonym tables, short names, composites, measure value texts, slot plain names, the
 scope conventions and `IMPORT_ADDED_CONSTRAINT_PROPERTIES`), so the declarations hash moves when
 any input of the DFO layer does.
@@ -52,7 +52,7 @@ from code_index.types import (
     UnitPin,
     WholeTotalSet,
 )
-from dc_graph.visible_arcs import IMPORT_ADDED_CONSTRAINT_PROPERTIES
+from dfo_data_tools.datacommons.graph.visible_arcs import IMPORT_ADDED_CONSTRAINT_PROPERTIES
 from dfo_data_tools.platform.vocabulary.roles import ROLE_AXES, RoleAxis
 from graph_release.authored import AUTHORED, Authored
 

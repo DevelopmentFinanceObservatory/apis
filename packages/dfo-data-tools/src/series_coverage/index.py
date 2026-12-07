@@ -31,7 +31,7 @@ from dfo_frame_grammar.rolling import ANCHOR_SHARE
 
 from code_index.query import CodeIndex
 from code_index.shared import get_index
-from dc_sdmx import DEFAULT_PLANNING_LANES, plan_request_chunks
+from dfo_data_tools.datacommons.sdmx import DEFAULT_PLANNING_LANES, plan_request_chunks
 from dfo_data_tools.platform.runtime.lru_memo import LruMemo
 from dfo_data_tools.platform.vocabulary.declared_roles import axis_for_role
 from dfo_data_tools.platform.vocabulary.roles import RoleAxis

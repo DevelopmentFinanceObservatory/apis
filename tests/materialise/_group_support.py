@@ -6,7 +6,7 @@ from collections.abc import Sequence
 
 import httpx
 
-from dc_sdmx import SdmxClient
+from dfo_data_tools.datacommons.sdmx import SdmxClient
 from materialise import MaterialisationRequest
 from materialise.facets import CoverageAdmission, FacetBinding, MemberProbe
 from materialise.graph import Facet

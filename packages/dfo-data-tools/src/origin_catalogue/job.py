@@ -132,7 +132,13 @@ from urllib.parse import urlsplit
 from pydantic import Field, field_validator, model_validator
 from pydantic_settings import SettingsConfigDict
 
-from dc_graph import UNRESOLVED_NODE, Facet, GraphClient, GraphReadError, SubjectPage
+from dfo_data_tools.datacommons.graph import (
+    UNRESOLVED_NODE,
+    Facet,
+    GraphClient,
+    GraphReadError,
+    SubjectPage,
+)
 from dfo_data_tools.platform.publication.jobs import (
     AliasOnlySettings,
     BigQueryReader,

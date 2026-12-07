@@ -20,7 +20,7 @@ from artifact_store import ArtifactStore, LiveArtifactInventory
 from dataset_store.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
 from datasets_api.description_store import LiveDescriptionStore
 from datasets_api.version_store import LiveVersionRecordWriter
-from dc_sdmx import SdmxClient
+from dfo_data_tools.datacommons.sdmx import SdmxClient
 from origin_catalogue.service import CatalogueService
 from spec_registry import LiveSpecRegistry
 from spec_registry.reader import LiveSpecReader

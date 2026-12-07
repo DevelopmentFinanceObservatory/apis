@@ -37,7 +37,12 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from typing import Final, Literal, Protocol
 
-from dc_graph import NAME_ARC, FrontDoorRefused, GraphReadError, label_or_self_name
+from dfo_data_tools.datacommons.graph import (
+    NAME_ARC,
+    FrontDoorRefused,
+    GraphReadError,
+    label_or_self_name,
+)
 
 READ_CONCURRENCY: Final[int] = 4
 """The most requests `iter_node_arcs` and `iter_node_labels` keep in flight."""

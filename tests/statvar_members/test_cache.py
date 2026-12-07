@@ -20,7 +20,7 @@ from typing import Any, cast
 
 import pytest
 
-from dc_graph import parse_arcs
+from dfo_data_tools.datacommons.graph import parse_arcs
 from dfo_data_tools.platform.generation.config import (
     GRAPH_CACHE_MAX_AGE_SECONDS,
     GRAPH_CACHE_UNKNOWN_GENERATION_MAX_AGE_SECONDS,

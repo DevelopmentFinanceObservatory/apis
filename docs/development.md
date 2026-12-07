@@ -99,7 +99,7 @@ You need `roles/iam.serviceAccountTokenCreator` on the service account, and the 
 
 ### SDMX live tests
 
-`tests/dc_sdmx/` runs offline against recorded wire fixtures. `test_live.py` calls a real Data Commons deployment and is skipped unless `DFO_SDMX_LIVE_BASE` is set.
+`tests/data_tools/datacommons/sdmx/` runs offline against recorded wire fixtures. `test_live.py` calls a real Data Commons deployment and is skipped unless `DFO_SDMX_LIVE_BASE` is set.
 
 ```bash
 export SEARCH_GRAPH_TOKEN=<the x-graph-token shared secret>
@@ -108,7 +108,7 @@ just sdmx-live
 
 The service needs an ID token, as in [Reading the dev graph locally](#reading-the-dev-graph-locally). The recipe points at the same graph as `just dev` (`SEARCH_GRAPH_BASE`) and appends the Data Commons service's `/core/api` prefix, because `SdmxClient` appends its `/sdmx/v3/...` paths to the API root. It sets `DFO_SDMX_LIVE_REQUIRED=1`, so a missing base fails the run instead of skipping it. Two tests pass when the deployment serves the SDMX routes and returns observations for `Count_Person` in `country/USA`. A failure on an empty result means the deployment authenticated but served an empty graph. An `SdmxUnexpectedResponseShapeError` means the request was challenged before it reached the mixer, so the token is missing or wrong.
 
-`.github/workflows/sdmx-live.yml` runs the same suite on pull requests touching `packages/dfo-data-tools/src/dc_sdmx/`, `packages/dfo-data-tools/src/dfo_data_tools/platform/cloud_run_auth.py`, or `tests/dc_sdmx/` once they are out of draft, and on a weekday schedule.
+`.github/workflows/sdmx-live.yml` runs the same suite on pull requests touching `packages/dfo-data-tools/src/dfo_data_tools/datacommons/sdmx/`, `packages/dfo-data-tools/src/dfo_data_tools/platform/cloud_run_auth.py`, or `tests/data_tools/datacommons/sdmx/` once they are out of draft, and on a weekday schedule.
 
 ### Database migrations
 

@@ -99,8 +99,8 @@ from datasets_api.warnings import (
     REPORTER_CODES,
     served_reporter_verdict,
 )
-from dc_graph import GraphReadError
 from description.citation import citation_line, figures_processed
+from dfo_data_tools.datacommons.graph import GraphReadError
 from dfo_data_tools.platform.vocabulary.roles import FlowFamily, axis_for_role, role_wording
 from graph_release.context import current_release
 from materialise import MaterialisationRequest

@@ -9,7 +9,7 @@ from typing import cast
 
 import pytest
 
-from dc_sdmx import SdmxClient as MaterialiseSdmxClient
+from dfo_data_tools.datacommons.sdmx import SdmxClient as MaterialiseSdmxClient
 from entity_resolution import Admission, EntityResolver
 from materialise import GraphReader
 from search.engine.clients.graph import EngineGraphClient

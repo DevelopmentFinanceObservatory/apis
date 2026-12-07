@@ -15,7 +15,7 @@ import httpx
 import pytest
 
 from code_index.types import PartyRow
-from dc_sdmx import SdmxClient
+from dfo_data_tools.datacommons.sdmx import SdmxClient
 from materialise import (
     ConcatenatedFrameChunks,
     EnrichmentLookup,

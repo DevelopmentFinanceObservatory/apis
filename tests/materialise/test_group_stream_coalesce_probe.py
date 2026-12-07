@@ -12,7 +12,7 @@ import threading
 import httpx
 
 import materialise.generation as generation_module
-from dc_sdmx import SdmxClient
+from dfo_data_tools.datacommons.sdmx import SdmxClient
 from materialise import materialise_group
 from series_coverage.index import CoverageIndex
 from series_coverage.schema import FacetMetadata, RoleNames

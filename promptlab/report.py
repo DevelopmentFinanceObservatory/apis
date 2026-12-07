@@ -17,7 +17,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from dc_graph import ArcTarget, FacetDefaultPolicy
+from dfo_data_tools.datacommons.graph import ArcTarget, FacetDefaultPolicy
 from dfo_data_tools.platform.generation import UNKNOWN_STAMP, GenerationStamp
 from promptlab.bindmenu import parse_menu
 from promptlab.expectations import LegExpectation, leg_expectation

@@ -1,7 +1,7 @@
 """`RawInputs` to the five platform parts, and their staging as part files.
 
 The platform parts copy Spanner, less what a live mixer read cannot see, and have no DFO rule.
-`build_platform_parts` is pure: it applies stage one of `dc_graph.visible_arcs`, the edge
+`build_platform_parts` is pure: it applies stage one of `dfo_data_tools.datacommons.graph.visible_arcs`, the edge
 closure and the authored rows, and refuses a snapshot the release format cannot represent.
 `stage_platform_parts` writes the parts through `graph_release.format.write_part`.
 
@@ -23,7 +23,7 @@ import numpy as np
 import pyarrow as pa
 import pyarrow.compute as pc
 
-from dc_graph.visible_arcs import mixer_visible_mask
+from dfo_data_tools.datacommons.graph.visible_arcs import mixer_visible_mask
 from graph_release.authored import AUTHORED_PROVENANCE, Authored
 from graph_release.format import MASK_PERIODS, PLATFORM, StagedPart, conform_part, write_part
 from graph_release.reads import RawInputs

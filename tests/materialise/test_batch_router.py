@@ -7,7 +7,7 @@ from collections.abc import Iterator
 import pyarrow as pa
 import pytest
 
-from dc_sdmx.errors import SdmxResponseError
+from dfo_data_tools.datacommons.sdmx.errors import SdmxResponseError
 from materialise import generation as generation_module
 from materialise.errors import OverCeilingError
 

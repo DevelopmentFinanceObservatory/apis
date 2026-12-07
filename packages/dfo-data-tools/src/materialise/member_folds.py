@@ -62,7 +62,7 @@ _log = logging.getLogger(__name__)
 
 if TYPE_CHECKING:
     from code_index.query import CodeIndex
-    from dc_graph.client import FacetDefaultPolicy
+    from dfo_data_tools.datacommons.graph.client import FacetDefaultPolicy
 
 __all__ = [
     "admitted_members",

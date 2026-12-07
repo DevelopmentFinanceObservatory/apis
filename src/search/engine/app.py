@@ -51,7 +51,7 @@ import dfo_data_tools.platform.generation.config as generation_config
 import search.engine.clients.llm as _llm_mod
 from code_index.query import CodeIndex
 from code_index.shared import get_index, per_index_read
-from dc_sdmx import SdmxClient as MaterialiseSdmxClient
+from dfo_data_tools.datacommons.sdmx import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.platform import Envelope, HealthResponse, ProblemSpec, health_response
 from dfo_data_tools.platform.generation import GenerationProvider
 from dfo_data_tools.platform.generation import acquire_shared as acquire_shared_generation

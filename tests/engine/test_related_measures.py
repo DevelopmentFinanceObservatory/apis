@@ -24,7 +24,7 @@ import pytest
 
 from code_index.query import CodeIndex
 from datasets_api.adapter import resolve_definition_members
-from dc_sdmx import SdmxClient
+from dfo_data_tools.datacommons.sdmx import SdmxClient
 from search.engine import related
 from search.engine.clients.graph import SubjectsPage
 from search.engine.concurrency import scoped_concurrency

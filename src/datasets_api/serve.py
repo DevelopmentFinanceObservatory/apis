@@ -169,8 +169,12 @@ from datasets_api.versions import (
     link_digest,
 )
 from datasets_api.warnings import REPORTER_CODES, with_verdict_in_place
-from dc_graph import GraphCapExceededError, GraphDeadlineExceededError, GraphReadError
-from dc_sdmx import SdmxClient
+from dfo_data_tools.datacommons.graph import (
+    GraphCapExceededError,
+    GraphDeadlineExceededError,
+    GraphReadError,
+)
+from dfo_data_tools.datacommons.sdmx import SdmxClient
 from materialise import (
     CollectionFacetProbe,
     EnrichmentLookup,

@@ -7,7 +7,7 @@ import threading
 import httpx
 import pytest
 
-from dc_sdmx import SdmxClient
+from dfo_data_tools.datacommons.sdmx import SdmxClient
 from materialise import materialise_group, materialise_spec
 from materialise.errors import OverCeilingError
 from materialise.window import RequestedWindow
@@ -105,7 +105,7 @@ def test_group_member_oversized_stream_aborts_mid_stream_before_reading_every_ch
     # ceiling before the stream ends. B uses a distinct entity and chunk. The
     # event gate makes B's request arrive before A yields bytes, proving the
     # abort leaves A's stream unread while B's concurrent fetch completes.
-    from dc_sdmx.client import _STREAM_BATCH_BLOCK_SIZE
+    from dfo_data_tools.datacommons.sdmx.client import _STREAM_BATCH_BLOCK_SIZE
 
     ceiling = 5
     one_row = _csv_row(
@@ -541,7 +541,7 @@ def test_shared_chunk_mid_stream_ceiling_names_a_member_of_the_chunk_not_a_speci
     # member, so the named StatVar is nondeterministic. The batch has a few
     # hundred rows, below the 800-row shared raw budget. The body spans many
     # read blocks, leaving unread chunks when the per-member ceiling fires.
-    from dc_sdmx.client import _STREAM_BATCH_BLOCK_SIZE
+    from dfo_data_tools.datacommons.sdmx.client import _STREAM_BATCH_BLOCK_SIZE
 
     ceiling = 40
 

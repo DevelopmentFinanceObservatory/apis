@@ -12,7 +12,7 @@ from unittest.mock import patch
 import pytest
 from fastapi.testclient import TestClient
 
-from dc_graph import FacetDefaultPolicy
+from dfo_data_tools.datacommons.graph import FacetDefaultPolicy
 from materialise.facets import FACET_AXES
 from promptlab.graphcache import GraphCache
 from search.engine.clients.graph_client import LiveGraphClient
@@ -242,7 +242,7 @@ def test_a_graph_declaring_no_default_returns_no_policy_and_one_declaring_return
     return no policy; the same wrappers over a graph given a
     policy, and the fakes given one, return it. The live clients read the graph's
     `defaultMeasurementMethod` arc (`tests/origin_catalogue/test_graph.py`,
-    `tests/dc_graph/test_client_default_facet_policy.py`)."""
+    `tests/data_tools/datacommons/graph/test_client_default_facet_policy.py`)."""
     silent = [
         GraphCache(FakeGraph(), path=tmp_path / "silent.sqlite"),
         _RecordingGraph(FakeGraph(), nodes={}, obs={}, detect={}, resolve={}),

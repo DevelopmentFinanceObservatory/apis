@@ -26,7 +26,7 @@ from typing import Any
 import httpx
 import pytest
 
-from dc_graph import GraphClient, GraphReadError
+from dfo_data_tools.datacommons.graph import GraphClient, GraphReadError
 from dfo_data_tools.platform.generation import FakeGeneration
 from dfo_data_tools.platform.publication.jobs import Ingestion
 from graph_release.context import bound_release, current_release

@@ -34,7 +34,7 @@ from typing import Any
 import httpx
 import pytest
 
-from dc_sdmx import SdmxClient
+from dfo_data_tools.datacommons.sdmx import SdmxClient
 from entity_resolution import Admission
 from materialise.graph import Facet as MaterialiseFacet
 from origin_catalogue import note_un_blocked_places

@@ -40,7 +40,7 @@ from dfo_frame_grammar import (
     Frame,
 )
 
-from dc_graph import GraphReadError
+from dfo_data_tools.datacommons.graph import GraphReadError
 from dfo_data_tools.platform.vocabulary.columns import (
     PROVENANCE_COLUMN,
     REPORTING_ORGANISATION_COLUMN,

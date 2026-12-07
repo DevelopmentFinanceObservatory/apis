@@ -124,8 +124,8 @@ from typing import Final, NamedTuple, Protocol
 
 from cachetools import TLRUCache
 
-from dc_graph import GraphDeadlineExceededError, GraphReadError
-from dc_sdmx import (
+from dfo_data_tools.datacommons.graph import GraphDeadlineExceededError, GraphReadError
+from dfo_data_tools.datacommons.sdmx import (
     ClaimRefusedError,
     EntityFilter,
     GetClaim,

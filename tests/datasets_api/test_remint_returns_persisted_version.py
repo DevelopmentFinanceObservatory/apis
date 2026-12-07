@@ -25,8 +25,8 @@ from datasets_api.render import RENDITION_KEY
 from datasets_api.version_store import LiveHeadStore, LiveVersionRecordWriter
 from datasets_api.versions import VersionRecord, VersionWrite, WrittenVersion
 from datasets_api.warnings import DATASETS_WARNING_CATALOGUE
-from dc_sdmx import SdmxClient
 from description.citation import citation_line
+from dfo_data_tools.datacommons.sdmx import SdmxClient
 from dfo_data_tools.platform.runtime.config import PublicSiteSettings
 from origin_catalogue.service import get_catalogue_service
 from spec_registry import LiveSpecRegistry

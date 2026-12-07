@@ -18,7 +18,7 @@ from code_index.composites import declared_composite_digest
 from code_index.declarations import COMPOSITES, CRS_INCLUSIVE, DAC2A_BILATERAL
 from code_index.loader import parse_index
 from code_index.scope_conventions import destination_side
-from dc_sdmx import SdmxClient
+from dfo_data_tools.datacommons.sdmx import SdmxClient
 from graph_release.context import current_release
 from materialise import MaterialisationRequest, materialise_group
 from materialise.content_version import recipe_dependency_fingerprint

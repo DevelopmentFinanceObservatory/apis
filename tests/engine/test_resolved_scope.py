@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 
-from dc_sdmx import SdmxObservation
+from dfo_data_tools.datacommons.sdmx import SdmxObservation
 from search.engine.quantity_read import QuantityOutput
 from search.engine.region import (
     PLACE_SCOPE_DEFAULTED,

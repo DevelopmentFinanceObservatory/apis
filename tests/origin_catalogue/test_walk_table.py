@@ -9,7 +9,7 @@ from typing import Any
 
 import pytest
 
-from dc_graph import GraphReadError, SubjectPage
+from dfo_data_tools.datacommons.graph import GraphReadError, SubjectPage
 from origin_catalogue.arc_tables import EMPTY_WALK_PAGES, ArcTables, WalkPages
 from origin_catalogue.artifact import (
     EncodedBuild,

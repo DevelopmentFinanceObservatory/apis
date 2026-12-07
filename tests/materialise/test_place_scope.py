@@ -18,8 +18,8 @@ from concurrent.futures import Executor, Future, ThreadPoolExecutor, wait
 import httpx
 import pytest
 
-from dc_graph import GraphDeadlineExceededError, GraphReadError
-from dc_sdmx import (
+from dfo_data_tools.datacommons.graph import GraphDeadlineExceededError, GraphReadError
+from dfo_data_tools.datacommons.sdmx import (
     EntityFilter,
     SdmxCapExceededError,
     SdmxClient,

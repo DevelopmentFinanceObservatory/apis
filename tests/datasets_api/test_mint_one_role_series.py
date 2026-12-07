@@ -15,7 +15,7 @@ import pytest
 from datasets_api.adapter import build_identity_document
 from datasets_api.mint_models import Scope
 from datasets_api.shape import resolve_shape
-from dc_sdmx import SdmxClient
+from dfo_data_tools.datacommons.sdmx import SdmxClient
 from series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
 from spec_registry import LiveSpecRegistry
 from spec_registry.identity import recompute_identity

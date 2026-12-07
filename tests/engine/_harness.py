@@ -21,7 +21,7 @@ from unittest.mock import patch
 import httpx
 from dfo_frame_grammar import Frame
 
-from dc_sdmx import SdmxClient as MaterialiseSdmxClient
+from dfo_data_tools.datacommons.sdmx import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.platform.generation import GenerationStamp
 from materialise import GraphReader, PreviewResult
 from materialise.facets import FacetSelection, probe_facets

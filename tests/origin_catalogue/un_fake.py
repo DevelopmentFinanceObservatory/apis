@@ -8,8 +8,8 @@ import time
 from collections.abc import Mapping
 from typing import Any
 
-from dc_graph import FrontDoorRefused, GraphReadError
-from tests.dc_graph.lone_name_mixer import wire_nodes
+from dfo_data_tools.datacommons.graph import FrontDoorRefused, GraphReadError
+from tests.data_tools.datacommons.graph.lone_name_mixer import wire_nodes
 
 WHO = "undata/p/WHO"
 WHO_ROOT = "undata/g/who"

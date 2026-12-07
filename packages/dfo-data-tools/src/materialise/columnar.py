@@ -1,5 +1,5 @@
 """Vectorised filtering, matching, and aggregation over
-`dc_sdmx.results.observation_schema` tables."""
+`dfo_data_tools.datacommons.sdmx.results.observation_schema` tables."""
 
 from __future__ import annotations
 
@@ -12,8 +12,8 @@ from dfo_frame_grammar import FrameError, array_kernel, scalar_kernel
 from dfo_frame_grammar.grammar import parse_time_period
 
 from code_index.shared import dataset_of
-from dc_sdmx.errors import SdmxResponseError
-from dc_sdmx.results import (
+from dfo_data_tools.datacommons.sdmx.errors import SdmxResponseError
+from dfo_data_tools.datacommons.sdmx.results import (
     ATTRIBUTE_COLUMNS,
     REPORTING_ORGANISATION_COLUMN,
     VALUE_COLUMN,
@@ -40,9 +40,9 @@ from materialise.window import (
 from origin_catalogue import Catalogue
 from origin_catalogue.catalogue import Undocumented
 
-# `dc_sdmx.results.DIMENSION_COLUMNS`'s trailing entry, the wire's SDMX
+# `dfo_data_tools.datacommons.sdmx.results.DIMENSION_COLUMNS`'s trailing entry, the wire's SDMX
 # component name. Kept as a literal here, the same way `test_observation_
-# schema.py` spells every contract column name, since `dc_sdmx.results`
+# schema.py` spells every contract column name, since `dfo_data_tools.datacommons.sdmx.results`
 # exposes no separate `TIME_PERIOD_COLUMN` constant.
 _TIME_PERIOD_COLUMN = "TIME_PERIOD"
 
@@ -229,7 +229,7 @@ def grouped_in_row_order(
 
 
 def observed_values(values: pa.Array | pa.ChunkedArray) -> pa.Array:
-    """Parses `OBS_VALUE` as `float64` by the rule of `dc_sdmx.results.observed_value`:
+    """Parses `OBS_VALUE` as `float64` by the rule of `dfo_data_tools.datacommons.sdmx.results.observed_value`:
     nulls, empty strings, and invalid values become null, and NaN and infinities count as
     observations. `pc.cast` handles `_NUMERIC_RE` matches, which parse alike, and
     `observed_value` itself the residual cells, such as those with whitespace or

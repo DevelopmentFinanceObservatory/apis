@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-import dc_graph
+import dfo_data_tools.datacommons.graph as dc_graph
 from search.engine.clients.graph_client import LiveGraphClient
 from tests.fixtures import FakeGraph
 

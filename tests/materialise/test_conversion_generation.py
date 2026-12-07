@@ -8,7 +8,7 @@ import httpx
 import pytest
 from dfo_frame_grammar.grammar import UnitRequest as FrameUnitRequest
 
-from dc_sdmx import SdmxClient
+from dfo_data_tools.datacommons.sdmx import SdmxClient
 from materialise import (
     ConcatenatedFrameChunks,
     MaterialisationRequest,

@@ -27,8 +27,12 @@ from datasets_api.warning_backfill import (
     run_backfill_warnings,
     select_rows,
 )
-from dc_graph import GraphClient, GraphNotAdvancingError, GraphOmittedDcidsError
-from dc_sdmx import SdmxHttpError, SdmxUnsupportedFilterError
+from dfo_data_tools.datacommons.graph import (
+    GraphClient,
+    GraphNotAdvancingError,
+    GraphOmittedDcidsError,
+)
+from dfo_data_tools.datacommons.sdmx import SdmxHttpError, SdmxUnsupportedFilterError
 from materialise import facets as facets_module
 from materialise.codes import MATERIALISE_CODE_CATALOGUE
 from materialise.errors import DestinationUnclassifiedError, FacetNotAvailableError

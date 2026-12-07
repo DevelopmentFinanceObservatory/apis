@@ -10,7 +10,7 @@ from collections.abc import Mapping, Sequence
 
 import pytest
 
-from dc_graph import ArcTarget
+from dfo_data_tools.datacommons.graph import ArcTarget
 from dfo_data_tools.platform.generation import FakeGeneration
 from graph_api.doors import schema_search
 from graph_api.resolve_models import ResolveResponse, ResolveResult

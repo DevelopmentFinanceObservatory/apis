@@ -156,7 +156,7 @@ from datasets_api.shape import StatVarShape
 from datasets_api.store_errors import DatasetsStoreUnavailable
 from datasets_api.timings import PhaseTimings, door_call, phase, run_with_timings
 from datasets_api.version import DATASETS_CAPABILITY_VERSION
-from dc_sdmx import (
+from dfo_data_tools.datacommons.sdmx import (
     SdmxCapExceededError,
     SdmxContainmentFilterError,
     SdmxHttpError,

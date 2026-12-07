@@ -19,7 +19,7 @@ from concurrent.futures import Executor
 
 from cachetools import TLRUCache
 
-from dc_graph.errors import GraphDeadlineExceededError
+from dfo_data_tools.datacommons.graph.errors import GraphDeadlineExceededError
 from dfo_data_tools.platform.generation import (
     UNKNOWN_GENERATION,
     GenerationProvider,

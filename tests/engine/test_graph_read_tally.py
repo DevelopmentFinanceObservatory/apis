@@ -1,4 +1,4 @@
-"""A resolve's graph read tally (`dc_graph.read_tally`) sees every request a member walk sends,
+"""A resolve's graph read tally (`dfo_data_tools.datacommons.graph.read_tally`) sees every request a member walk sends,
 though the walk runs on `_WALK_POOL` and its read fans out on the graph client's chunk pool and
 the process-wide probe pool, none of which a context variable crosses by itself."""
 
@@ -12,8 +12,8 @@ from types import SimpleNamespace
 import httpx
 import pytest
 
-from dc_graph import GraphClient
-from dc_graph.read_tally import set_read_phase, tallying_reads
+from dfo_data_tools.datacommons.graph import GraphClient
+from dfo_data_tools.datacommons.graph.read_tally import set_read_phase, tallying_reads
 from search.engine.region import phase_place_materialise
 
 _CHUNK = 5

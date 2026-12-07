@@ -27,7 +27,7 @@ from datasets_api.mint_models import MintOptions, Scope
 from datasets_api.shape import resolve_shape
 from datasets_api.store_errors import DatasetsStoreUnavailable
 from datasets_api.version_store import LiveHeadStore, LiveVersionRecordWriter
-from dc_sdmx import SdmxClient
+from dfo_data_tools.datacommons.sdmx import SdmxClient
 from materialise import EnrichmentLookup, MaterialisationRequest
 from materialise.rate_tables import RateTableCache
 from materialise.trace import UNKNOWN_FAMILY

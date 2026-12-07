@@ -226,7 +226,7 @@ from datasets_api.versions import (
     rendering_stamp,
 )
 from datasets_api.warnings import REPORTER_CODES
-from dc_sdmx import SdmxClient
+from dfo_data_tools.datacommons.sdmx import SdmxClient
 from dfo_data_tools.platform.wire.problem import Refusal
 from graph_release.context import bound_release_or_none, current_release
 from materialise import (

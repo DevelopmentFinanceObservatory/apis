@@ -6,7 +6,11 @@ from __future__ import annotations
 
 import pytest
 
-from dc_graph import GraphCapExceededError, GraphDeadlineExceededError, GraphReadError
+from dfo_data_tools.datacommons.graph import (
+    GraphCapExceededError,
+    GraphDeadlineExceededError,
+    GraphReadError,
+)
 from materialise.bundle import CodeEntry
 from materialise.bundle_columns import TableScan, bundle_codes, column_docs
 from materialise.cell_safety import spreadsheet_safe

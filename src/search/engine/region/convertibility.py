@@ -16,8 +16,8 @@ from functools import partial
 from itertools import product
 from typing import TYPE_CHECKING, Protocol
 
-from dc_sdmx import EntityFilter
-from dc_sdmx import SdmxClient as MaterialiseSdmxClient
+from dfo_data_tools.datacommons.sdmx import EntityFilter
+from dfo_data_tools.datacommons.sdmx import SdmxClient as MaterialiseSdmxClient
 from materialise import FacetBinding, GraphReader, MaterialisationRequest, decide_group_unit
 from materialise.errors import DefaultFacetUndefinedError, FacetNotAvailableError
 from materialise.facets import FacetSelection, MemberProbe, UnitRequest, nominal_currency

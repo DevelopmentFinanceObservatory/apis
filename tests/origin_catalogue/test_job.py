@@ -16,7 +16,12 @@ from typing import Any, cast
 
 import pytest
 
-from dc_graph import UNRESOLVED_NODE, GraphClient, GraphReadError, SubjectPage
+from dfo_data_tools.datacommons.graph import (
+    UNRESOLVED_NODE,
+    GraphClient,
+    GraphReadError,
+    SubjectPage,
+)
 from dfo_data_tools.platform.publication.jobs import LEASE_FILE, Ingestion, acquire_lease
 from materialise.provenance_doc import read_source_citations
 from origin_catalogue import (

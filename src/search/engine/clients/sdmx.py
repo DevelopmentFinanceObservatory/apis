@@ -27,7 +27,7 @@ import httpx
 
 import search.engine.config as config  # module-attribute access for runtime-resolved values
 from code_index.shared import get_index
-from dc_sdmx import (
+from dfo_data_tools.datacommons.sdmx import (
     Among,
     ClaimedSlots,
     ContainedIn,
@@ -47,7 +47,7 @@ from dc_sdmx import (
 
 # Reuse dc_sdmx query builders and packing helpers so URL estimates match the wire.
 # Read the budget from the wrapped client to honour per-instance settings.
-from dc_sdmx.client import (
+from dfo_data_tools.datacommons.sdmx.client import (
     _entity_params,
     _or_list,
     _pack_variable_chunks,

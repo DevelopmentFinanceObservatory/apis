@@ -98,7 +98,7 @@ from typing import Final, Literal
 
 from code_index import CodeIndex, StatVarRow
 from code_index.constraint_values import ConstraintValueFault, constraint_value_fault
-from dc_graph import UNRESOLVED_NODE
+from dfo_data_tools.datacommons.graph import UNRESOLVED_NODE
 from graph_api.dataset_usage import SHAPE_FIELDS
 from graph_api.reader import GraphNodeReader
 from graph_api.routing import DcidConvertor

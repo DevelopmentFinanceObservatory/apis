@@ -4,7 +4,7 @@ from dataclasses import dataclass
 
 import pytest
 
-import dc_graph
+import dfo_data_tools.datacommons.graph as dc_graph
 import search.engine.clients.graph_client as graph_client_module
 from dfo_data_tools.platform.generation.stamp import UNKNOWN_KEY
 from search.engine.clients.graph_client import LiveGraphClient

@@ -14,7 +14,7 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from dc_graph import UNRESOLVED_NODE, ArcSubject, ArcTarget
+from dfo_data_tools.datacommons.graph import UNRESOLVED_NODE, ArcSubject, ArcTarget
 from dfo_data_tools.platform.generation import FakeGeneration
 from dfo_data_tools.platform.web.app import create_app
 from entity_resolution.membership import MembershipPolicy

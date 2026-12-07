@@ -14,7 +14,7 @@ import pytest
 from datasets_api.codes_materialise import UnSystemUnavailable
 from datasets_api.doors.mint_errors import classify_mint_exception
 from datasets_api.serve import DescribedVersion
-from dc_sdmx import SdmxClient
+from dfo_data_tools.datacommons.sdmx import SdmxClient
 from materialise import (
     CollectionFacetProbe,
     MaterialisationRequest,

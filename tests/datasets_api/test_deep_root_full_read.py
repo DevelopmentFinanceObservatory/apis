@@ -15,7 +15,7 @@ import pytest
 
 from datasets_api import kinds
 from datasets_api.config import DatasetsBuildSettings
-from dc_sdmx import SdmxClient
+from dfo_data_tools.datacommons.sdmx import SdmxClient
 from materialise.graph import Facet
 from materialise.trace import MULTI_VALUED_SHOWN
 from spec_registry.identity import recompute_identity

@@ -30,7 +30,7 @@ Every cache constructor defaults to `graph_generation.UNKNOWN_GENERATION`, so a 
 
 ## Frame Materialisation
 
-`materialise.pipeline` fetches SDMX-CSV responses through `dc_sdmx.SdmxClient.stream_data_batches`, which parses the wire body with `pyarrow`'s CSV reader into `pyarrow.RecordBatch`es under one observation table contract (`dc_sdmx.results.observation_schema`). Every column is a `string`. The wire's `NotApplicable` sentinel maps to null for dimension and role columns, an empty cell maps to null for role and attribute columns, and an empty `OBS_VALUE` stays `""`.
+`materialise.pipeline` fetches SDMX-CSV responses through `dc_sdmx.SdmxClient.stream_data_batches`, which parses the wire body with `pyarrow`'s CSV reader into `pyarrow.RecordBatch`es under one observation table contract (`dfo_data_tools.datacommons.sdmx.results.observation_schema`). Every column is a `string`. The wire's `NotApplicable` sentinel maps to null for dimension and role columns, an empty cell maps to null for role and attribute columns, and an empty `OBS_VALUE` stays `""`.
 
 Every filter between fetch and frame build runs as a columnar operation over those batches: window bounds, facet selection, origin admission at each row's place, and observed-value validity (`materialise.columnar`), and duplicate-facet collapse (`materialise.facet_collapse.collapse_duplicate_identity_facets_table`). `materialise.frame_build.build_frame_from_table` builds the `dfo_frame_grammar.Frame` once from the filtered table.
 

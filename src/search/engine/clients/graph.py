@@ -25,7 +25,7 @@ from code_index.query import CodeIndex, IndexFamily
 from code_index.scope_conventions import BasisMeasure
 from code_index.shared import get_index, get_measure_index, per_index
 from code_index.types import CodeRow, StatVarRow
-from dc_graph import ArcTarget, Facet, FacetDefaultPolicy
+from dfo_data_tools.datacommons.graph import ArcTarget, Facet, FacetDefaultPolicy
 from origin_catalogue import Catalogue
 from origin_catalogue.origins import UN_ID_PREFIX
 from search.engine.retrieval.code_reads import carried_values, reads_code

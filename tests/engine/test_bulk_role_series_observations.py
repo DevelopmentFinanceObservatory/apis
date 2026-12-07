@@ -13,9 +13,9 @@ from typing import cast
 
 import pytest
 
-from dc_graph import GraphReadError
-from dc_sdmx import SdmxCapExceededError
-from dc_sdmx import SdmxClient as MaterialiseSdmxClient
+from dfo_data_tools.datacommons.graph import GraphReadError
+from dfo_data_tools.datacommons.sdmx import SdmxCapExceededError
+from dfo_data_tools.datacommons.sdmx import SdmxClient as MaterialiseSdmxClient
 from materialise import GraphReader
 from materialise.facets import FacetSelection, UnitRequest
 from materialise.rate_tables import RateTableCache

@@ -71,7 +71,7 @@ absent_without() {
 }
 absent_without dfo_data_tools.platform.web.app surface
 absent_without materialise sdmx
-absent_without dc_sdmx sdmx
+absent_without dfo_data_tools.datacommons.sdmx.client sdmx
 absent_without materialise.formats formats
 
 # The sdmx extra alone is what sdmx-live.yml installs, so it gets a positive import
@@ -79,4 +79,4 @@ absent_without materialise.formats formats
 sdmx="$scratch/sdmx"
 uv venv --quiet "$sdmx"
 uv pip install --quiet --python "$sdmx/bin/python" "dfo-data-tools[sdmx] @ $source_url"
-"$sdmx/bin/python" -c "import materialise; import dc_sdmx; import dc_graph; print('ok: materialise, dc_sdmx and dc_graph import under the sdmx extra')"
+"$sdmx/bin/python" -c "import materialise; import dfo_data_tools.datacommons.sdmx.client; import dfo_data_tools.datacommons.graph.client; print('ok: materialise, datacommons.sdmx and datacommons.graph import under the sdmx extra')"

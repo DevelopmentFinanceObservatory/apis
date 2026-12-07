@@ -21,7 +21,7 @@ import pydantic
 import pytest
 
 import search.engine.place as place
-from dc_graph import GraphCapExceededError, GraphDeadlineExceededError
+from dfo_data_tools.datacommons.graph import GraphCapExceededError, GraphDeadlineExceededError
 from dfo_data_tools.platform.runtime.executor import submit_with_context
 from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline, request_deadline
 from dfo_data_tools.platform.single_flight_cache import WaitTimeout
