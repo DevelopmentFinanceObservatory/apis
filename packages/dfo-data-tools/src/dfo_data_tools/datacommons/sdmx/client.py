@@ -545,7 +545,7 @@ class _ConcurrentChunkRead:
     ) -> Future[Any] | None:
         """Submit an already-slot-backed worker while the read is active. The worker receives
         the slot's lease, so a send it launches can have the slot past the worker until the
-        send settles or loses a decided race (`SdmxClient._hedged_send`)."""
+        send settles or loses a decided race (`HedgedSender.send`)."""
         lease = _TotalSlot(self._semaphore).lease()
         with self.guard._admission_lock:
             if self.guard.stopped.is_set() or (wake_when is not None and wake_when()):
@@ -713,21 +713,8 @@ class SdmxClient:
     before the duplicate is sent, or with none sent, ends the read. Every wait ends when its
     read's deadline passes or the read is stopped.
 
-    Both requests run on their threads, so a slow loser has no caller's thread. The
-    request has its read's total-concurrency slot and the duplicate a loser place. A request
-    that loses a decided race trades its slot for the winner's place, so the total limit
-    governs live reads and the loser cap the sends left running. The sends running at once
-    never exceed the slots plus `_HEDGE_LOSER_CAP`. A loser ends at its httpx timeout, which a
-    guarded read caps at the time its deadline left when the request was sent, and its
-    response is closed unread. Each send counts as an active request, so `close()` waits for
-    a loser to settle.
-
-    At most `_HEDGE_SLOTS` races are undecided per instance. No duplicate is sent while
-    `_HEDGE_LOSER_CAP` sends are still running after their reads returned or raised, or when
-    the read's deadline has less than `hedge_after` left, and a request that cannot hedge
-    waits for its answer. A read counts the duplicates it sends as `sdmx_hedges` and those
-    whose 2xx SDMX-CSV response wins as `sdmx_hedge_wins` (`dfo_data_tools.platform.telemetry.timings.count`), and
-    `sdmx_requests` counts the duplicates too. `/availability` requests are sent once.
+    `HedgedSender` sends the duplicate and bounds the extra load. `/availability` requests
+    are sent once.
     """
 
     def __init__(
@@ -764,12 +751,10 @@ class SdmxClient:
             if isinstance(total_concurrency, threading.BoundedSemaphore)
             else threading.BoundedSemaphore(total_concurrency)
         )
-        self._hedge_after = hedge_after
-        # Undecided races and running losers, each bounded by its cap under `_hedge_lock`.
-        self._hedge_lock = threading.Lock()
-        self._undecided_races = 0
-        self._running_losers = 0
         self._requests = ActiveRequests(self._client.close)
+        self._sender = HedgedSender(
+            hedge_after=hedge_after, timeout=timeout, requests=self._requests
+        )
 
     @property
     def url_budget_bytes(self) -> int:
@@ -1514,7 +1499,7 @@ class SdmxClient:
 
         By default this method acquires the GET slot and releases it on exit. `slot`
         is a coordinator's lease, released when its worker settles. A hedged send has the
-        slot too, until it settles (`_hedged_send`). Guarded slot waits and requests use the
+        slot too, until it settles (`HedgedSender.send`). Guarded slot waits and requests use the
         remaining deadline.
         """
         params = {"c[variableMeasured]": _or_list("variableMeasured", variables)}
@@ -1576,8 +1561,8 @@ class SdmxClient:
             )
             return self._client.send(request, stream=True)
 
-        if self._hedge_after is not None:
-            with self._hedged_send(send, timeout=timeout, guard=guard, slot=slot) as response:
+        if self._sender.hedge_after is not None:
+            with self._sender.send(send, timeout=timeout, guard=guard, slot=slot) as response:
                 yield response
             return
         response = send(timeout)
@@ -1585,222 +1570,6 @@ class SdmxClient:
             yield response
         finally:
             response.close()
-
-    @contextmanager
-    def _hedged_send(
-        self,
-        send: Callable[[float], httpx.Response],
-        *,
-        timeout: float,
-        guard: _DeadlineGuard | None,
-        slot: _TotalSlotLease,
-    ) -> Generator[httpx.Response]:
-        """`send()`'s deciding response: the request alone, or the request and one duplicate
-        when it has no response after `self._hedge_after` seconds, the read's deadline has at
-        least that long left, fewer than `_HEDGE_LOSER_CAP` losers are running, and fewer than
-        `_HEDGE_SLOTS` races are undecided. The duplicate's timeout is the time left.
-
-        What decides the race, and what waits for the other send, is the rule in the
-        `SdmxClient` docstring. When both sends fail, the request's outcome reaches the
-        caller. Every wait for the request, with or without a duplicate, ends with
-        `TimeoutError` when the read's deadline passes and with `_ReadStoppedError` when the
-        read is stopped. The race leaves the undecided count as soon as it ends.
-
-        Each send runs on its thread and has a place until it settles. The request has
-        a lease on the read's total-concurrency slot (`slot`), and the duplicate a loser place
-        reserved when it launches. When the duplicate wins while the request still runs, the
-        request releases its lease and takes over the winner's place, so a straggler has no
-        slot a live read could use, and the read's lease covers the winner. A request still
-        running when its read gave up on it keeps its lease and also takes a loser place, which
-        stops new duplicates while it runs. A send settles when it fails, when its response
-        arrives after it lost or was abandoned (the response is closed unread, even while the
-        caller still reads the winner's body), or, for the winner, when this block exits. So
-        the sends running against the mixer never exceed the total-concurrency slots plus
-        `_HEDGE_LOSER_CAP`.
-
-        When no thread can be started for the request, it is sent on the caller's thread and
-        not hedged. When none can be started for the duplicate, the read waits on the request.
-        """
-        try:
-            primary = self._send_on_own_thread(partial(send, timeout))
-        except RuntimeError:
-            primary = None
-        if primary is None:
-            response = send(timeout)
-            try:
-                yield response
-            finally:
-                response.close()
-            return
-
-        # Each launched send, with its slot lease and whether it has a loser place.
-        holds: dict[Future[httpx.Response], tuple[_TotalSlotLease | None, bool]] = {
-            primary: (slot.retain(), False)
-        }
-        try:
-            if _wait_for_sends((primary,), guard=guard, timeout=self._hedge_after):
-                winner = primary
-            else:
-                winner = self._hedge(primary, send, holds=holds, guard=guard)
-        except BaseException:
-            self._settle_losers(primary, holds=holds, winner=None)
-            raise
-        winner_lease, winner_place = self._settle_losers(primary, holds=holds, winner=winner)
-        try:
-            yield winner.result()
-        finally:
-            winner.add_done_callback(
-                partial(self._settle_send, lease=winner_lease, place=winner_place)
-            )
-
-    def _settle_losers(
-        self,
-        primary: Future[httpx.Response],
-        *,
-        holds: dict[Future[httpx.Response], tuple[_TotalSlotLease | None, bool]],
-        winner: Future[httpx.Response] | None,
-    ) -> tuple[_TotalSlotLease | None, bool]:
-        """Have each send in `holds` other than `winner` settle as soon as it ends, with a
-        loser place while it runs, and return the winner's slot lease and place, which the
-        caller frees when its block exits. `winner` is None when the read gave up on every
-        send. The slot and loser-place accounting is described in `_hedged_send`. When a
-        duplicate wins while `primary` still runs, `primary` gives back its slot and takes
-        over the duplicate's loser place. When `primary` has settled, the place is freed here,
-        so a winner has no loser place while its body is read."""
-        if winner is not None and winner is not primary:
-            holds[winner] = (None, False)
-            if primary.done():
-                self._free_loser_place()
-            else:
-                primary_lease, _ = holds[primary]
-                holds[primary] = (None, True)
-                if primary_lease is not None:
-                    primary_lease.release()
-        for sent, (lease, place) in holds.items():
-            if sent is winner:
-                continue
-            if not place and not sent.done():
-                self._take_loser_place()
-                place = True
-            sent.add_done_callback(partial(self._settle_send, lease=lease, place=place))
-        return (None, False) if winner is None else holds[winner]
-
-    def _hedge(
-        self,
-        primary: Future[httpx.Response],
-        send: Callable[[float], httpx.Response],
-        *,
-        holds: dict[Future[httpx.Response], tuple[_TotalSlotLease | None, bool]],
-        guard: _DeadlineGuard | None,
-    ) -> Future[httpx.Response]:
-        """The send that decides `primary`'s race, after sending one duplicate if a hedge is
-        allowed (`_hedged_send`), or `primary` when every send fails. The duplicate is added to
-        `holds` with its loser place."""
-        hedge_timeout = self._hedge_timeout(guard)
-        if hedge_timeout is None or not self._reserve_hedge(primary):
-            _race((primary,), guard=guard)
-            return primary
-        hedge: Future[httpx.Response] | None = None
-        try:
-            try:
-                hedge = self._send_on_own_thread(partial(send, hedge_timeout))
-            except RuntimeError:
-                # With no thread for the duplicate, the read waits on its request alone.
-                self._free_loser_place()
-            except BaseException:
-                self._free_loser_place()
-                raise
-            if hedge is None:
-                winner = _race((primary,), guard=guard)
-            else:
-                holds[hedge] = (None, True)
-                count("sdmx_hedges")
-                winner = _race((primary, hedge), guard=guard)
-        finally:
-            self._end_race()
-        if winner is not None and winner is hedge and winner.result().is_success:
-            count("sdmx_hedge_wins")
-        return primary if winner is None else winner
-
-    def _reserve_hedge(self, primary: Future[httpx.Response]) -> bool:
-        """Count an undecided race and take a loser place for a duplicate of `primary`, unless
-        `primary` has settled, the losers still running reach `_HEDGE_LOSER_CAP`, or
-        `_HEDGE_SLOTS` races are undecided. Both are taken under the lock that checks them, so
-        concurrent races never exceed either cap."""
-        with self._hedge_lock:
-            if (
-                primary.done()
-                or self._running_losers >= _HEDGE_LOSER_CAP
-                or self._undecided_races >= _HEDGE_SLOTS
-            ):
-                return False
-            self._undecided_races += 1
-            self._running_losers += 1
-            return True
-
-    def _end_race(self) -> None:
-        with self._hedge_lock:
-            self._undecided_races -= 1
-
-    def _settle_send(
-        self, sent: Future[httpx.Response], *, lease: _TotalSlotLease | None, place: bool
-    ) -> None:
-        """Close a settled send's response and free the slot lease and loser place it had."""
-        try:
-            _close_sent_response(sent)
-        finally:
-            if lease is not None:
-                lease.release()
-            if place:
-                self._free_loser_place()
-
-    def _take_loser_place(self) -> None:
-        with self._hedge_lock:
-            self._running_losers += 1
-
-    def _free_loser_place(self) -> None:
-        with self._hedge_lock:
-            self._running_losers -= 1
-
-    def _hedge_timeout(self, guard: _DeadlineGuard | None) -> float | None:
-        """The duplicate's timeout, or None when the read is stopped or has less than
-        `self._hedge_after` left."""
-        if guard is None:
-            return self._timeout
-        if guard.stopped.is_set():
-            return None
-        try:
-            remaining = guard.remaining()
-        except TimeoutError:
-            return None
-        if self._hedge_after is not None and remaining < self._hedge_after:
-            return None
-        return min(self._timeout, remaining)
-
-    def _send_on_own_thread(self, send: Callable[[], httpx.Response]) -> Future[httpx.Response]:
-        """`send()` on a new daemon thread under the caller's context, so a request that loses a
-        hedge occupies no pool worker while it runs out its timeout. The send counts as an
-        active request until it settles."""
-        future: Future[httpx.Response] = Future()
-        context = contextvars.copy_context()
-
-        def run() -> None:
-            try:
-                future.set_running_or_notify_cancel()
-                try:
-                    future.set_result(context.run(send))
-                except BaseException as exc:
-                    future.set_exception(exc)
-            finally:
-                self._requests.end()
-
-        self._requests.retain()
-        try:
-            threading.Thread(target=run, name="sdmx-send", daemon=True).start()
-        except BaseException:
-            self._requests.end()
-            raise
-        return future
 
     def availability(
         self,
@@ -2152,6 +1921,260 @@ class SdmxClient:
             components={comp_id: tuple(values) for comp_id, values in union.items()},
             raw={},
         )
+
+
+class HedgedSender:
+    """Send a `/data` request once more when it has no response headers after `hedge_after`
+    seconds, for one `SdmxClient`, whose docstring gives the rule that decides a race.
+
+    Both requests run on their threads, so a slow loser has no caller's thread. The
+    request has its read's total-concurrency slot and the duplicate a loser place. A request
+    that loses a decided race trades its slot for the winner's place, so the total limit
+    governs live reads and the loser cap the sends left running. The sends running at once
+    never exceed the slots plus `_HEDGE_LOSER_CAP`. A loser ends at its httpx timeout, which a
+    guarded read caps at the time its deadline left when the request was sent, and its
+    response is closed unread. Each send counts as an active request, so `SdmxClient.close()`
+    waits for a loser to settle.
+
+    At most `_HEDGE_SLOTS` races are undecided per instance. No duplicate is sent while
+    `_HEDGE_LOSER_CAP` sends are still running after their reads returned or raised, or when
+    the read's deadline has less than `hedge_after` left, and a request that cannot hedge
+    waits for its answer. A read counts the duplicates it sends as `sdmx_hedges` and those
+    whose 2xx SDMX-CSV response wins as `sdmx_hedge_wins` (`dfo_data_tools.platform.telemetry.timings.count`), and
+    `sdmx_requests` counts the duplicates too.
+    """
+
+    def __init__(
+        self, *, hedge_after: float | None, timeout: float, requests: ActiveRequests
+    ) -> None:
+        self._hedge_after = hedge_after
+        self._timeout = timeout
+        self._requests = requests
+        # Undecided races and running losers, each bounded by its cap under `_hedge_lock`.
+        self._hedge_lock = threading.Lock()
+        self._undecided_races = 0
+        self._running_losers = 0
+
+    @property
+    def hedge_after(self) -> float | None:
+        """Seconds without response headers before a duplicate is sent, or None to send once."""
+        return self._hedge_after
+
+    @contextmanager
+    def send(
+        self,
+        send: Callable[[float], httpx.Response],
+        *,
+        timeout: float,
+        guard: _DeadlineGuard | None,
+        slot: _TotalSlotLease,
+    ) -> Generator[httpx.Response]:
+        """`send()`'s deciding response: the request alone, or the request and one duplicate
+        when it has no response after `self._hedge_after` seconds, the read's deadline has at
+        least that long left, fewer than `_HEDGE_LOSER_CAP` losers are running, and fewer than
+        `_HEDGE_SLOTS` races are undecided. The duplicate's timeout is the time left.
+
+        What decides the race, and what waits for the other send, is the rule in the
+        `SdmxClient` docstring. When both sends fail, the request's outcome reaches the
+        caller. Every wait for the request, with or without a duplicate, ends with
+        `TimeoutError` when the read's deadline passes and with `_ReadStoppedError` when the
+        read is stopped. The race leaves the undecided count as soon as it ends.
+
+        Each send runs on its thread and has a place until it settles. The request has
+        a lease on the read's total-concurrency slot (`slot`), and the duplicate a loser place
+        reserved when it launches. When the duplicate wins while the request still runs, the
+        request releases its lease and takes over the winner's place, so a straggler has no
+        slot a live read could use, and the read's lease covers the winner. A request still
+        running when its read gave up on it keeps its lease and also takes a loser place, which
+        stops new duplicates while it runs. A send settles when it fails, when its response
+        arrives after it lost or was abandoned (the response is closed unread, even while the
+        caller still reads the winner's body), or, for the winner, when this block exits. So
+        the sends running against the mixer never exceed the total-concurrency slots plus
+        `_HEDGE_LOSER_CAP`.
+
+        When no thread can be started for the request, it is sent on the caller's thread and
+        not hedged. When none can be started for the duplicate, the read waits on the request.
+        """
+        try:
+            primary = self._send_on_own_thread(partial(send, timeout))
+        except RuntimeError:
+            primary = None
+        if primary is None:
+            response = send(timeout)
+            try:
+                yield response
+            finally:
+                response.close()
+            return
+
+        # Each launched send, with its slot lease and whether it has a loser place.
+        holds: dict[Future[httpx.Response], tuple[_TotalSlotLease | None, bool]] = {
+            primary: (slot.retain(), False)
+        }
+        try:
+            if _wait_for_sends((primary,), guard=guard, timeout=self._hedge_after):
+                winner = primary
+            else:
+                winner = self._hedge(primary, send, holds=holds, guard=guard)
+        except BaseException:
+            self._settle_losers(primary, holds=holds, winner=None)
+            raise
+        winner_lease, winner_place = self._settle_losers(primary, holds=holds, winner=winner)
+        try:
+            yield winner.result()
+        finally:
+            winner.add_done_callback(
+                partial(self._settle_send, lease=winner_lease, place=winner_place)
+            )
+
+    def _settle_losers(
+        self,
+        primary: Future[httpx.Response],
+        *,
+        holds: dict[Future[httpx.Response], tuple[_TotalSlotLease | None, bool]],
+        winner: Future[httpx.Response] | None,
+    ) -> tuple[_TotalSlotLease | None, bool]:
+        """Have each send in `holds` other than `winner` settle as soon as it ends, with a
+        loser place while it runs, and return the winner's slot lease and place, which the
+        caller frees when its block exits. `winner` is None when the read gave up on every
+        send. The slot and loser-place accounting is described in `send`. When a
+        duplicate wins while `primary` still runs, `primary` gives back its slot and takes
+        over the duplicate's loser place. When `primary` has settled, the place is freed here,
+        so a winner has no loser place while its body is read."""
+        if winner is not None and winner is not primary:
+            holds[winner] = (None, False)
+            if primary.done():
+                self._free_loser_place()
+            else:
+                primary_lease, _ = holds[primary]
+                holds[primary] = (None, True)
+                if primary_lease is not None:
+                    primary_lease.release()
+        for sent, (lease, place) in holds.items():
+            if sent is winner:
+                continue
+            if not place and not sent.done():
+                self._take_loser_place()
+                place = True
+            sent.add_done_callback(partial(self._settle_send, lease=lease, place=place))
+        return (None, False) if winner is None else holds[winner]
+
+    def _hedge(
+        self,
+        primary: Future[httpx.Response],
+        send: Callable[[float], httpx.Response],
+        *,
+        holds: dict[Future[httpx.Response], tuple[_TotalSlotLease | None, bool]],
+        guard: _DeadlineGuard | None,
+    ) -> Future[httpx.Response]:
+        """The send that decides `primary`'s race, after sending one duplicate if a hedge is
+        allowed (`send`), or `primary` when every send fails. The duplicate is added to
+        `holds` with its loser place."""
+        hedge_timeout = self._hedge_timeout(guard)
+        if hedge_timeout is None or not self._reserve_hedge(primary):
+            _race((primary,), guard=guard)
+            return primary
+        hedge: Future[httpx.Response] | None = None
+        try:
+            try:
+                hedge = self._send_on_own_thread(partial(send, hedge_timeout))
+            except RuntimeError:
+                # With no thread for the duplicate, the read waits on its request alone.
+                self._free_loser_place()
+            except BaseException:
+                self._free_loser_place()
+                raise
+            if hedge is None:
+                winner = _race((primary,), guard=guard)
+            else:
+                holds[hedge] = (None, True)
+                count("sdmx_hedges")
+                winner = _race((primary, hedge), guard=guard)
+        finally:
+            self._end_race()
+        if winner is not None and winner is hedge and winner.result().is_success:
+            count("sdmx_hedge_wins")
+        return primary if winner is None else winner
+
+    def _reserve_hedge(self, primary: Future[httpx.Response]) -> bool:
+        """Count an undecided race and take a loser place for a duplicate of `primary`, unless
+        `primary` has settled, the losers still running reach `_HEDGE_LOSER_CAP`, or
+        `_HEDGE_SLOTS` races are undecided. Both are taken under the lock that checks them, so
+        concurrent races never exceed either cap."""
+        with self._hedge_lock:
+            if (
+                primary.done()
+                or self._running_losers >= _HEDGE_LOSER_CAP
+                or self._undecided_races >= _HEDGE_SLOTS
+            ):
+                return False
+            self._undecided_races += 1
+            self._running_losers += 1
+            return True
+
+    def _end_race(self) -> None:
+        with self._hedge_lock:
+            self._undecided_races -= 1
+
+    def _settle_send(
+        self, sent: Future[httpx.Response], *, lease: _TotalSlotLease | None, place: bool
+    ) -> None:
+        """Close a settled send's response and free the slot lease and loser place it had."""
+        try:
+            _close_sent_response(sent)
+        finally:
+            if lease is not None:
+                lease.release()
+            if place:
+                self._free_loser_place()
+
+    def _take_loser_place(self) -> None:
+        with self._hedge_lock:
+            self._running_losers += 1
+
+    def _free_loser_place(self) -> None:
+        with self._hedge_lock:
+            self._running_losers -= 1
+
+    def _hedge_timeout(self, guard: _DeadlineGuard | None) -> float | None:
+        """The duplicate's timeout, or None when the read is stopped or has less than
+        `self._hedge_after` left."""
+        if guard is None:
+            return self._timeout
+        if guard.stopped.is_set():
+            return None
+        try:
+            remaining = guard.remaining()
+        except TimeoutError:
+            return None
+        if self._hedge_after is not None and remaining < self._hedge_after:
+            return None
+        return min(self._timeout, remaining)
+
+    def _send_on_own_thread(self, send: Callable[[], httpx.Response]) -> Future[httpx.Response]:
+        """`send()` on a new daemon thread under the caller's context, so a request that loses a
+        hedge occupies no pool worker while it runs out its timeout. The send counts as an
+        active request until it settles."""
+        future: Future[httpx.Response] = Future()
+        context = contextvars.copy_context()
+
+        def run() -> None:
+            try:
+                future.set_running_or_notify_cancel()
+                try:
+                    future.set_result(context.run(send))
+                except BaseException as exc:
+                    future.set_exception(exc)
+            finally:
+                self._requests.end()
+
+        self._requests.retain()
+        try:
+            threading.Thread(target=run, name="sdmx-send", daemon=True).start()
+        except BaseException:
+            self._requests.end()
+            raise
+        return future
 
 
 def _race(
