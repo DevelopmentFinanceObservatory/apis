@@ -44,7 +44,7 @@ class DeclaredParent:
     `dcid` whose children are exactly `children`, the graph's row is the parent, with the
     graph's name and definition, and the declaration may stay or go. A node of `dcid` with
     other children, or a graph parent of one of `children`, is refused
-    (`dfo_data_tools.indexes.code_index.exchange.export.DECLARED_PARENT_IN_GRAPH`).
+    (`dfo_data_tools.indexes.code_index.exchange.export_codes.DECLARED_PARENT_IN_GRAPH`).
 
     `named_for` is the child whose measure the parent's name means, `None` when it means
     the sum alone. A part binding the parent states the children its data sums
@@ -1018,7 +1018,7 @@ TOTAL_GROUPS: Mapping[str, TotalGroup] = {
 # A listed party keeps the kind `party` its types give. 46 of the 48 codes name a
 # party a declared dataset publishes. Code 1645 (CHANEL Foundation) has no graph node, and 1649
 # (`NovoNordiskFoundation`) has one that no dataset publishes;
-# `dfo_data_tools.indexes.code_index.exchange.export._check_private_providers` aborts the export when either, or any other code
+# `dfo_data_tools.indexes.code_index.exchange.export_codes._check_private_providers` aborts the export when either, or any other code
 # from 1601 to 1699, reaches a published provider unlisted.
 # Code 1014 (Private Infrastructure Development Group) is a multilateral on the same list and stays
 # `official`; the Postcode Lottery Group (20035) stays a `total` override of the class `private`,

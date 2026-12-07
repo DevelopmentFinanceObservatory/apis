@@ -24,11 +24,15 @@ from dfo_data_tools.datacommons.graph.client import GraphClient, SubjectPage, pa
 from dfo_data_tools.indexes.code_index.exchange.export import (
     DATASET_MEMBER_CLAIMED_TWICE,
     DATASET_MEMBERS_SHARE_SERIES,
-    SOURCE_CODE_UNIT_DRIFT,
-    WHOLE_MARKER_IN_COMPOSITE,
     DatasetMembers,
-    ExportRefused,
     check_member_series,
+)
+from dfo_data_tools.indexes.code_index.exchange.export_codes import (
+    WHOLE_MARKER_IN_COMPOSITE,
+    ExportRefused,
+)
+from dfo_data_tools.indexes.code_index.exchange.export_statvars import (
+    SOURCE_CODE_UNIT_DRIFT,
 )
 from dfo_data_tools.indexes.code_index.exchange.loader import content_hash, parse_index
 from dfo_data_tools.indexes.code_index.model import declarations as code_index_declarations

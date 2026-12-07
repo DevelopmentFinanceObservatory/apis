@@ -338,7 +338,7 @@ def _served_concepts(
     that the index has no row of, and each declaration less the `nested_within` pairs naming
     a code of its system the index does not have. Those two are logged at WARNING, and a
     dropped member reads as undeclared for its concept (`CodeIndex.counterpart`). The export
-    refuses both (`dfo_data_tools.indexes.code_index.exchange.export._check_concepts`, `_check_nested_within`), so only a
+    refuses both (`dfo_data_tools.indexes.code_index.exchange.export_codes._check_concepts`, `_check_nested_within`), so only a
     deploy whose declarations name a code the served release predates drops any.
 
     Raises `IndexFormatError` where a concept id repeats, a concept states a code system
