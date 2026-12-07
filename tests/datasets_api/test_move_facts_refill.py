@@ -11,21 +11,25 @@ import ast
 import contextvars
 import dataclasses
 import functools
+import inspect
 import json
 import logging
 import math
 import sys
 import threading
 import time
+import typing
 from collections.abc import Callable
 from concurrent.futures import Future
 from datetime import UTC, datetime
 from pathlib import Path
-from types import SimpleNamespace
+from types import ModuleType, SimpleNamespace
 from typing import Any, cast
 
 import pyarrow.parquet as pq
 import pytest
+from fastapi import FastAPI
+from fastapi.routing import APIRoute, iter_route_contexts
 
 from artifact_store import Tier
 from code_index.shared import get_index
@@ -33,7 +37,7 @@ from dataset_store import snapshot as snapshot_module
 from dataset_store.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader, StoredArtifactLocation
 from datasets_api import analysis, current, ledger, move_facts, pricing, recipe_replay, render
 from datasets_api.config import DatasetsBuildSettings
-from datasets_api.manifest_models import ArtifactEntryModel, FactsKey, facts_row
+from datasets_api.manifest_models import ArtifactEntryModel, FactsKey, Manifest, facts_row
 from datasets_api.mint_models import MintOptions
 from datasets_api.move_facts import serving_facts_stamp
 from datasets_api.operation_store import LiveOperationStore, OperationBacklogFull
@@ -63,6 +67,7 @@ from datasets_api.render import (
     artifact_rendering,
     render_and_store,
 )
+from datasets_api.schema import OperationResource
 from datasets_api.shutdown import ShutdownBudget
 from datasets_api.version_store import LiveVersionLister, enriched_rendering_key
 from datasets_api.versions import NO_PARTY_ROLE, ArtifactRecord
@@ -1872,14 +1877,18 @@ def test_a_refill_offered_with_no_join_open_refuses(
 
 
 def test_a_refill_offered_after_its_door_s_join_started_is_queued_unjoined(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
     """An executor job that outlived its door's join, after a timeout or a client disconnect,
     still queues a due file's refill and goes on: the scope records nothing more, so no join
-    waits for it, and nothing refuses the job's work for an optional refill."""
+    waits for it, and nothing refuses the job's work for an optional refill. The file's unread
+    line says the offer went unjoined."""
     operations, tasks, deps, minted, due, later = _due_listing(monkeypatch)
     before = _refill_identities(operations, tasks)
-    with offering_creates() as offered:
+    with (
+        caplog.at_level(logging.INFO, logger=move_facts_refill.logger.name),
+        offering_creates() as offered,
+    ):
         offered.close()
         with bound_release(later):
             _offer(deps, minted, due)
@@ -1888,6 +1897,13 @@ def test_a_refill_offered_after_its_door_s_join_started_is_queued_unjoined(
         identity for identity in _refill_identities(operations, tasks) if identity not in before
     ]
     assert (identity["artifact_digest"], identity["judged"]) == (due.artifact_digest, "judged")
+    (line,) = [
+        record.getMessage()
+        for record in caplog.records
+        if due.artifact_digest in record.getMessage()
+    ]
+    assert line.startswith(move_facts_refill.MOVE_FACTS_UNREAD_MARKER)
+    assert f"offer={move_facts_refill.RefillOffer.UNJOINED}:" in line
 
 
 # The modules that may call `delivery.record_manifest`: its own, and `deliver_manifest`'s.
@@ -1898,7 +1914,7 @@ _RECORD_MANIFEST_CALLERS = {
 
 # The response models of a route that answers a manifest: the manifest itself, or a poll's
 # resource that carries it.
-_MANIFEST_MODELS = {"Manifest", "OperationResource"}
+_MANIFEST_MODELS = (Manifest, OperationResource)
 
 
 def _sources() -> list[tuple[str, ast.Module]]:
@@ -1923,43 +1939,63 @@ def _names(tree: ast.AST) -> set[str]:
     }
 
 
-def _manifest_routes(tree: ast.Module) -> list[str]:
-    """The routes `tree` declares whose response model is in `_MANIFEST_MODELS`."""
+def _models(model: object) -> set[object]:
+    """`model` and the members of a union of models."""
+    return {model, *typing.get_args(model)}
+
+
+def manifest_routes(app: FastAPI) -> dict[str, ModuleType]:
+    """Each route of `app` whose response model, or a model of its `responses=`, is in
+    `_MANIFEST_MODELS`, as `METHODS path`, with the module of its endpoint."""
+    found: dict[str, ModuleType] = {}
+    for context in iter_route_contexts(app.routes):
+        route = context.original_route
+        if not isinstance(route, APIRoute):
+            continue
+        models = _models(route.response_model)
+        for response in route.responses.values():
+            models |= _models(response.get("model"))
+        if any(model in models for model in _MANIFEST_MODELS):
+            module = inspect.getmodule(route.endpoint)
+            assert module is not None, route.path
+            found[f"{','.join(sorted(route.methods or ()))} {context.path}"] = module
+    return found
+
+
+def undelivered_manifest_routes(app: FastAPI) -> list[str]:
+    """The routes of `manifest_routes` whose endpoint's module never names
+    `move_facts_refill.deliver_manifest`."""
     return [
-        str(cast("ast.Constant", call.args[0]).value)
-        for call in ast.walk(tree)
-        if isinstance(call, ast.Call)
-        and isinstance(call.func, ast.Attribute)
-        and call.func.attr in {"get", "post", "put", "patch"}
-        and any(
-            keyword.arg == "response_model" and _names(keyword.value) & _MANIFEST_MODELS
-            for keyword in call.keywords
-        )
+        route
+        for route, module in manifest_routes(app).items()
+        if "deliver_manifest" not in _names(ast.parse(inspect.getsource(module)))
     ]
 
 
-def test_every_door_delivers_its_manifest_through_deliver_manifest() -> None:
-    """Every module that declares a route answering a manifest calls
-    `move_facts_refill.deliver_manifest`, and no module of the API surfaces names
-    `delivery.record_manifest` outside `_RECORD_MANIFEST_CALLERS`, so a manifest door, today's
-    or a later one, offers the refills it lists and cannot deliver around them."""
-    sources = _sources()
-    routes = {relative: _manifest_routes(tree) for relative, tree in sources}
-    doors = {relative for relative, found in routes.items() if found}
-    assert doors == {
-        "datasets_api/doors/definition.py",
-        "datasets_api/doors/meta.py",
-        "datasets_api/doors/mint.py",
-        "datasets_api/doors/snapshot.py",
+def test_every_door_delivers_its_manifest_through_deliver_manifest(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Every route of the built Datasets app that answers a `Manifest` or an
+    `OperationResource`, as its response model or one of its `responses=` models, has an
+    endpoint whose module calls `move_facts_refill.deliver_manifest`, and no module of the API
+    surfaces names `delivery.record_manifest` outside `_RECORD_MANIFEST_CALLERS`. A manifest
+    route, today's or a later one, offers the refills it lists and cannot deliver around
+    them."""
+    client, *_rest = _flow_frame_rig(monkeypatch)
+    app = cast("FastAPI", client.app)
+
+    routes = manifest_routes(app)
+
+    assert {module.__name__ for module in routes.values()} == {
+        "datasets_api.doors.definition",
+        "datasets_api.doors.meta",
+        "datasets_api.doors.mint",
+        "datasets_api.doors.snapshot",
     }
+    assert undelivered_manifest_routes(app) == []
     assert [
         relative
-        for relative, tree in sources
-        if relative in doors and "deliver_manifest" not in _names(tree)
-    ] == []
-    assert [
-        relative
-        for relative, tree in sources
+        for relative, tree in _sources()
         if relative not in _RECORD_MANIFEST_CALLERS and "record_manifest" in _names(tree)
     ] == []
 
