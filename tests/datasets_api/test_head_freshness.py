@@ -839,3 +839,19 @@ def test_a_refresh_date_read_is_never_served_from_a_cache_under_one_generation()
     assert first[_PROVENANCE] == {"lastDataRefreshDate": ("2026-10-07",)}
     assert second[_PROVENANCE] == {"lastDataRefreshDate": ("2026-10-10",)}
     assert len(posted) == 2
+
+
+def test_a_fresh_head_of_a_run_over_dac2a_without_the_donor_membership_rebuilds(version_store):
+    """A head inside its recheck window whose run read DAC2a with no donor membership
+    recorded read private donors' rows, so it rebuilds under `donor_membership`."""
+    rig = _Rig(version_store, dated=True)
+    rig.serve()
+    stored = rig.head_dependencies()
+    rig.set_head_dependencies(
+        {**stored, "sources": [{"ref": "provenance/OECDDAC2A", "token": "2026-01-01"}]}
+    )
+
+    rebuilt, fields = rig.serve()
+
+    assert rebuilt.trace["served_from"] == "materialise"
+    assert fields["rebuild_reason"] == "donor_membership"

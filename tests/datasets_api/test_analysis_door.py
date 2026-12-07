@@ -306,6 +306,54 @@ def test_a_rolling_step_over_a_two_sided_verb_stores_its_slots_and_replays_on_la
     assert replayed.json()["ref"] == first.json()["ref"]
 
 
+def test_a_stored_growth_leaving_its_rolling_bound_for_latest_to_fill_replays_on_latest(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A stored growth whose `rolling.window_start` governs a `window_start` the op-spec leaves
+    out, which a `latest` run fills (`op_spec.latest_fills`), replays on `latest` as the
+    recipe stating it does."""
+    stores = Stores()
+    roots = source(stores, newest={AID: AID_V1, POPULATION: POPULATION_V1})
+    tree = step(
+        "growth",
+        dataset(AID, AID_V1),
+        entity_by=["destination"],
+        window_start={"anchor": "latest", "offset": -1},
+        window_end={"anchor": "latest", "offset": 0},
+    )
+    with _client(stores, roots, monkeypatch) as client:
+        first = client.post(_PATH, json={"tree": tree})
+        assert first.status_code == 200, first.text
+        member = first.json()["ref"]["members"][0]
+        stored = {
+            "spec_id": member["spec"]["spec_id"],
+            "content_version": member["content_version"],
+        }
+        recipe = stores.recipe_store.read_recipe(**stored)
+        assert recipe is not None
+        body = copy.deepcopy(dict(recipe.body))
+        parameters = body["tree"]["op_spec"]["parameters"]
+        assert "window_start" in parameters["rolling"]
+        del parameters["window_start"]
+        normal, key = recipe_store.recipe_hashes(body)
+        with stores.store.transaction() as tx:
+            tx.execute(
+                "UPDATE datasets.frame_recipe SET recipe = %s, normal_form_hash = %s, "
+                "replay_key = %s WHERE subject_id = %s AND content_version = %s",
+                (
+                    {**body, "normal_form_hash": normal, "replay_key": key},
+                    normal,
+                    key,
+                    stored["spec_id"],
+                    stored["content_version"],
+                ),
+            )
+        replayed = client.post(_PATH, json={"tree": stored, "latest": True})
+
+    assert replayed.status_code == 200, replayed.text
+    assert replayed.json()["ref"]["members"][0]["content_version"] == stored["content_version"]
+
+
 def test_a_rolling_rank_whose_anchor_only_roots_come_reversed_answers_the_first_runs_frame(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

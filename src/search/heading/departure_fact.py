@@ -133,6 +133,13 @@ class DepartureFact:
           that publishes no total of the whole population the request named, the side it
     leaves unnamed, and the classes of party the dataset covers there; `asked` is the
           request's words for the population.
+        - `shown`, `group_size`, `group_dcid`, `totalled`, `asked` and `named`
+          (`official_donors_read`): the name of the dataset whose official providers the provider
+          side reads, the count of private providers it leaves out (None where it leaves out
+          none but a total), the private providers' total it leaves out (None where it leaves
+          out none), whether the side sums the official providers in place of listing them, the
+          request's words for a population containing private providers or for a private provider it
+          named (None where it named neither), and whether `asked` names one provider.
         - `excluded` (`group_read_as_members`): the labels of the residuals the total of the
           group counts beside its members ("Africa, unallocated by country (DAC)"), which the
     members leave out, in the code index's order. Empty for a group with no total.
@@ -269,9 +276,25 @@ class DepartureFact:
     recipient: ContributionRecipient | None = None
     defaulted_from: tuple[str, ...] = ()
     last_year: int | None = None
+    totalled: bool = False
+    named: bool = False
 
 
 def ordered_facts(facts: Iterable[DepartureFact]) -> tuple[DepartureFact, ...]:
-    """`facts` without repeats, in `DEPARTURE_ORDER`, raise order kept within a code."""
+    """`facts` without repeats, in `DEPARTURE_ORDER`, raise order kept within a code. An
+    `official_donors_read` that quotes the request's words (`asked`) stands in for the one of
+    its side that quotes none, which the Spec alone states."""
     distinct = dict.fromkeys(facts)
-    return tuple(sorted(distinct, key=lambda fact: DEPARTURE_ORDER.index(fact.code)))
+    asked = {
+        fact.binding_ref
+        for fact in distinct
+        if fact.code == "official_donors_read" and fact.asked is not None
+    }
+    kept = [
+        fact
+        for fact in distinct
+        if not (
+            fact.code == "official_donors_read" and fact.asked is None and fact.binding_ref in asked
+        )
+    ]
+    return tuple(sorted(kept, key=lambda fact: DEPARTURE_ORDER.index(fact.code)))

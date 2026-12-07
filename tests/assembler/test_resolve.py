@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import dataclasses
+
 import pytest
 
 import assembler.series_id as series_id_module
@@ -128,6 +130,66 @@ def test_bound_series_follow_the_binding_list_order(bindings, expected):
         )
         for one in series
     ] == expected
+
+
+def _typed_frame(cells):
+    """A frame whose `recipient_type` column (outside the frame grammar, as the
+    enrichment columns are) holds each recipient's cell."""
+    rf = _resolved_frame([_row(recipient=recipient, period="2020") for recipient in cells])
+    doc = {
+        **rf.frame,
+        "columns": [*rf.frame["columns"], "recipient_type"],
+        "rows": [
+            [*row, cells[row[rf.frame["columns"].index("recipient")]]] for row in rf.frame["rows"]
+        ],
+    }
+    return dataclasses.replace(
+        rf, frame=doc, structural_view=compute_structural_view(frame=doc, continuation=None)
+    )
+
+
+@pytest.mark.parametrize(
+    ("dimension", "values", "kept"),
+    [
+        pytest.param(
+            "recipient_type",
+            ["Country"],
+            ["country/ETH", "country/USA"],
+            id="a-type-select-meets-the-levels-of-each-cell",
+        ),
+        pytest.param(
+            "recipient_type",
+            ["Country,Place"],
+            ["country/USA"],
+            id="a-type-select-of-a-joined-cell-meets-that-cell",
+        ),
+        pytest.param(
+            "recipient",
+            ["country/USA"],
+            ["country/USA"],
+            id="a-non-type-dimension-keeps-equality",
+        ),
+    ],
+)
+def test_a_type_binding_matches_the_levels_of_a_cell(dimension, values, kept):
+    rf = _typed_frame({"country/ETH": "Country", "country/USA": "Country,Place"})
+    series = resolve_selectors(
+        resolved_frame=rf,
+        selectors=[{"bindings": [{"dimension": dimension, "values": values}]}],
+        window=None,
+    )
+    assert [dict(one.coordinates)["recipient"] for one in series] == kept
+
+
+def test_a_type_refusal_lists_levels_not_joined_cells():
+    rf = _typed_frame({"country/ETH": "Country", "country/USA": "Country,Place"})
+    with pytest.raises(BindingInvalid) as excinfo:
+        resolve_selectors(
+            resolved_frame=rf,
+            selectors=[{"bindings": [{"dimension": "recipient_type", "values": ["City"]}]}],
+            window=None,
+        )
+    assert excinfo.value.legal_values == ("Country", "Place")
 
 
 def test_unknown_dimension_refuses_with_dimension_names_as_legal_values():

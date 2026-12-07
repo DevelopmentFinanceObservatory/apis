@@ -12,6 +12,7 @@ from code_index import scope_conventions
 from code_index.shared import get_index
 from origin_catalogue import scoped_reads
 from origin_catalogue.context import current_source_scope
+from search.engine.region.scope_decision import stated_scope_warnings
 from search.engine.spec_id import identity_spec_id
 from search.models import SCOPE_OPTION_ID_PATTERN, Entry, PartScope, TextOrigin
 from search.scope import rules as scope_rules
@@ -31,6 +32,7 @@ from tests.scope._axes import (
     BASE,
     CONFLICTS,
     GRANT_EQUIVALENT,
+    GROSS,
     REGION_ALL,
     SECTOR_ONE,
     SECTOR_SET,
@@ -137,6 +139,77 @@ def test_a_base_settling_no_live_axis_holds_no_choices_and_refuses_an_entry_on_o
     assert isinstance(empty, PartScope)
     assert (empty.choices, empty.compiled.identity) == ([], unscoped)
     assert refused == Refusal(code="requested_option_unavailable", entry=0, cause="axis_absent")
+
+
+@pytest.mark.parametrize(
+    ("read", "applied", "cause", "warns"),
+    [
+        # Control: grant equivalents are unpublished, so the stated option is withheld.
+        pytest.param((explicit(GRANT_EQUIVALENT),), None, "basis_not_published", True, id="warns"),
+        # "education" folded into a grouping holding 110 + 120 + 130 is no option of its own.
+        pytest.param((explicit("sector:110"),), None, "option_unknown", False, id="folded"),
+        # The words ask for an option the data offers and the answer does not hold.
+        pytest.param((explicit(SECTOR_ONE),), None, "not_served", True, id="not-served"),
+        # A switch made on the axis's choice is no stated word, so it raises nothing.
+        pytest.param(
+            (switch(GRANT_EQUIVALENT),), None, "basis_not_published", False, id="choice-origin"
+        ),
+        pytest.param(
+            (explicit(SECTOR_SET), explicit(SECTOR_ONE)),
+            explicit(SECTOR_SET),
+            "entry_on_axis",
+            False,
+            id="entry-on-axis",
+        ),
+        # The words ask for the option a binder settled by default, with no entry, or that a
+        # merge's compile, reading no sector record, settles by default: it is served.
+        pytest.param((explicit(SECTOR_SET),), None, None, False, id="held-by-default"),
+        pytest.param((explicit(SECTOR_SET),), "unrecorded", None, False, id="merge-default"),
+    ],
+)
+def test_a_stated_entry_warns_only_where_the_data_withholds_its_option(
+    read: tuple[Entry, ...], applied: Entry | str | None, cause: str | None, warns: bool
+):
+    """A stated entry the data cannot serve warns (`stated_scope_warnings`), as does one
+    whose available option the answer does not hold (`not_served`). One folded into the
+    option served (`option_unknown`), one on an axis another entry settles (`entry_on_axis`)
+    and an entry with no text origin keep their `dropped_entries` row and warn nothing. One
+    whose option the compiled choice holds, however it was settled, is served and has no
+    row (`applied` "unrecorded" reads no sector record, as a same-shape merge does)."""
+    by_axis = {table.axis: table for table in tables(grant_equivalent_published=False)}
+    rules = {
+        axis: (lambda table: lambda base, record, facts: table)(t) for axis, t in by_axis.items()
+    }
+    basis = AxisRecord(axis="measure_basis", rule="test", active=GROSS, provenance="default")
+    records = {"measure_basis": basis}
+    if not isinstance(applied, str):
+        records["sector"] = AxisRecord(
+            axis="sector",
+            rule="test",
+            active=SECTOR_SET,
+            provenance="default" if applied is None else "explicit",
+            entry=applied,
+        )
+
+    scope = build_part_scope(
+        base=BASE,
+        entries=[],
+        records=records,
+        facts=_FACTS,
+        read=read,
+        rules=rules,
+        conflicts=CONFLICTS,
+        refuse=False,
+    )
+
+    assert isinstance(scope, PartScope)
+    assert [(d.code, d.cause) for d in scope.dropped_entries] == (
+        [] if cause is None else [("stated_choice_not_applied", cause)]
+    )
+    warnings = stated_scope_warnings("spec_test", scope, facts=_FACTS, withheld=False)
+    assert [(w.code, w.params["cause"]) for w in warnings] == (
+        [("stated_choice_not_applied", cause)] if warns else []
+    )
 
 
 @pytest.mark.parametrize(

@@ -20,6 +20,7 @@ from materialise import GraphReader
 from materialise.facets import FacetSelection, UnitRequest
 from materialise.rate_tables import RateTableCache
 from search.engine.clients.graph import Facet
+from search.engine.clients.sdmx import official_role_series
 from search.engine.extract import DateRequest
 from search.engine.quantity_read import QuantityOutput
 from search.engine.region import RegionResult, resolve_variable
@@ -2962,3 +2963,30 @@ def test_unit_availability_confirms_only_the_elected_unit(monkeypatch):
     )
     assert evidence.confirmed == frozenset()
     assert evidence.serves_any([_SV]) is False
+
+
+def test_official_role_series_drops_a_private_donor_s_facets_on_official_finance():
+    """A `role_series` result keeps Bloomberg Philanthropies' CRS private development finance
+    facet and the United States' DAC2a facet, and loses Bloomberg's DAC2a facet, the role
+    tuple with it, as a mint's ingestion drops its rows."""
+    dac2a = "Amount_FinancialFlow_Gross_Disbursement_DAC2aAidType206_Nominal"
+    flow30 = (
+        "Amount_FinancialFlow_Gross_Disbursement_CRSTypeOfFlow30_CRSTypeOfFinance110_"
+        "CRSCooperationModalityA02_CRSPurposeCode12110_Nominal"
+    )
+
+    def facet(provenance: str) -> Facet:
+        return Facet(
+            obs_count=1, earliest_date="2020", latest_date="2020", provenance_id=provenance
+        )
+
+    bloomberg = (("financingProvider", "BloombergPhilanthropies"),)
+    usa = (("financingProvider", "country/USA"),)
+    dac2a_facet = facet("provenance/OECDDAC2A")
+    crs_facet = facet("provenance/OECDCreditorReportingSystem")
+
+    kept = official_role_series(
+        {dac2a: {bloomberg: [dac2a_facet], usa: [dac2a_facet]}, flow30: {bloomberg: [crs_facet]}}
+    )
+
+    assert kept == {dac2a: {usa: [dac2a_facet]}, flow30: {bloomberg: [crs_facet]}}

@@ -36,7 +36,9 @@ the derived root as the whole tree, `{"tree": {"spec_id": ops_id, "content_versi
 "latest": true}`, which computes the stored recipe again under its ids.
 
 The manifest binds the `datasets.snapshot` registry endpoint, as a dataset version's manifest
-does, and answers its codes (`snapshot_not_found`, `snapshot_revoked`, `artifact_expired`). The
+does, and answers its codes (`snapshot_not_found`, `snapshot_revoked`, `artifact_expired`), and
+500 `internal_error` for a stored recipe whose rolling entry does not parse
+(`recipe_store.StoredRecipeInvalid`). The
 file and the digest link bind `datasets.files`, whose writer refusals the file also answers
 (`excel_limit`, `parquet_size_bound`). All three admit every caller. The manifest and the
 link read and sign on the read executor, and a file renders on the work executor under a
@@ -134,7 +136,7 @@ from datasets_api.openapi_examples import (
 )
 from datasets_api.publish_models import RecipeAnchor, RecipeDroppedSeries
 from datasets_api.query_options import QueryOptionsInvalid
-from datasets_api.recipe_store import RecipeReader
+from datasets_api.recipe_store import RecipeReader, StoredRecipeInvalid
 from datasets_api.refusals import classify_datasets_refusal
 from datasets_api.retention import version_retention
 from datasets_api.timings import door_call, run_with_timings
@@ -922,6 +924,7 @@ def build_derived_door(*, deps: DepsCell) -> DoorContribution:
             SnapshotNotFound,
             SnapshotRevoked,
             ArtifactExpired,
+            StoredRecipeInvalid,
             DerivedBackpressure,
         ),
         endpoint_exemplars={
@@ -929,6 +932,11 @@ def build_derived_door(*, deps: DepsCell) -> DoorContribution:
                 SnapshotNotFound(id="ops_exemplar", content_version="ocv_exemplar"),
                 SnapshotRevoked(id="ops_exemplar", content_version="ocv_exemplar", reason=None),
                 ArtifactExpired(id="ops_exemplar", content_version="ocv_exemplar"),
+                StoredRecipeInvalid(
+                    spec_id="ops_exemplar",
+                    content_version="ocv_exemplar",
+                    at="tree.op_spec.parameters.rolling.window_end",
+                ),
                 DerivedBackpressure(),
             )
         },

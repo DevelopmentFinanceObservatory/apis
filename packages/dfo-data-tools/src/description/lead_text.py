@@ -26,10 +26,23 @@ spec-kit's rules for `lead`.
   include all coordinates. For groups that report P and share a name, add the
   distinguishing facet labels in brackets, starting with the source.
 
-Return `None` without a gap if the card has no measure or reported value. Return
-`None` with a `lead` gap if the groups reporting P use different units, a named group lacks a
-coordinate or facet label, the two names still match, `value_words` cannot format
-a value, or the sentence exceeds `LEAD_MAX_LENGTH`.
+A card drawn from a computed version has no measure. Describe it as a dataset version's
+card when its values are stored values of its one input
+(`description.steps_text.stored_chain`), with the label of the measure of the version its
+`retrieve` step retrieves (`about.measure.label` of the stored input) as its subject and
+no measure to fall back on. When a step dropped rows by rank or by value, or filtered on a
+column other than the variable and the frame's entity-role columns (`ComputedLead`), a group
+missing at P can still have data there, so leave out the count clause and do not return a sentence
+for a form naming several groups. A filter on the variable, an entity role, or that role's type
+column (`observationAbout_type`) removes whole groups and keeps the count.
+
+Return `None` without a gap if no group has a reported value, or if a card drawn from a
+dataset version has no measure. Return `None` with a `lead` gap if a card drawn from a
+computed version has values other than stored ones, retrieves a version with no measure
+label, or draws groups of several variables. Also return `None` with a `lead` gap if the
+groups reporting P use different units, a named group lacks a coordinate or facet label, the
+two names still match, `value_words` cannot format a value, or the sentence exceeds
+`LEAD_MAX_LENGTH`.
 
 `value_words` writes a value with its unit. From a million it is scaled to million, billion
 or trillion by its size, to three significant digits ("US$127 million (constant 2023
@@ -45,6 +58,7 @@ from __future__ import annotations
 import calendar
 import math
 from collections.abc import Callable, Sequence
+from dataclasses import dataclass
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Final
 
@@ -55,10 +69,16 @@ from pydantic import MISSING
 from description.blocks import Words
 from description.facts import DrawnSeries, ReportedValue, SelectionFacts
 from description.steps import ComposedUnit, SimpleUnit, Unit, VariableSide
-from description.steps_text import mid_sentence, price_basis_words, unit_label
+from description.steps_text import (
+    mid_sentence,
+    plural_label,
+    price_basis_words,
+    singular_label,
+    unit_label,
+)
 from description.vocabulary import Vocabulary
 from dfo_platform.columns import PROVENANCE_COLUMN
-from unit_words.currency_nouns import CURRENCY_NOUNS
+from unit_words.currency_nouns import CURRENCY_NOUNS, CURRENCY_SINGULAR_NOUNS
 from unit_words.unit_class import classify_unit, rate_phrase
 
 LEAD_MAX_LENGTH: Final = 300
@@ -93,7 +113,28 @@ type _Names = Callable[[DrawnSeries], str | None]
 coordinate or facet no label names would name it."""
 
 
-def lead_sentence(*, measure: str | None, selection: SelectionFacts, words: Words) -> str | None:
+@dataclass(frozen=True, slots=True)
+class ComputedLead:
+    """What the lead of a card drawn from a computed version reads from its steps.
+
+    `subject` is the measure label of the version its `retrieve` step retrieves when its values
+    are stored values of its one input (`description.steps_text.stored_chain`), else `None`.
+    The lead names the one variable the drawn rows cover in preference to it. `cut` is true
+    when a step dropped rows by rank or by value. `filtered_on` lists the columns its other
+    filter predicates name (`StoredChain.filtered_on`)."""
+
+    subject: str | None
+    cut: bool
+    filtered_on: frozenset[str] = frozenset()
+
+
+def lead_sentence(
+    *,
+    measure: str | None,
+    selection: SelectionFacts,
+    words: Words,
+    computed: ComputedLead | None = None,
+) -> str | None:
     """The lead of a card drawing `selection`, by the rules the module docstring states.
 
     Args:
@@ -102,20 +143,37 @@ def lead_sentence(*, measure: str | None, selection: SelectionFacts, words: Word
         selection: what the card draws.
         words: the description's words, which label each observation group and collect the gap a lead
             the rules cannot word leaves.
+        computed: for a card drawn from a computed version, what its steps say
+            (`ComputedLead`). Its lead is a gap unless its values are stored ones.
 
     Returns:
         One sentence, or `None`.
     """
     reported = [series for series in selection.series if series.latest is not None]
-    if measure is None or not reported:
+    if not reported:
+        return None
+    if computed is None:
+        if measure is None:
+            return None
+        subject: str | None = _subject(selection, words) or measure
+    else:
+        several = len({_coordinate(series, STAT_VAR_COLUMN) for series in selection.series}) > 1
+        subject = (
+            None
+            if several or computed.subject is None
+            else _subject(selection, words) or computed.subject
+        )
+    if subject is None:
+        words.gap(LEAD_GAP)
         return None
     period = max((_latest(series).period for series in reported), key=_period_rank)
     sentence = _worded(
-        subject=_subject(selection, words) or measure,
+        subject=subject,
         period=period,
         at_period=[series for series in reported if _latest(series).period == period],
         selection=selection,
         words=words,
+        computed=computed,
     )
     if sentence is None or len(sentence) > LEAD_MAX_LENGTH:
         words.gap(LEAD_GAP)
@@ -130,6 +188,7 @@ def _worded(
     at_period: Sequence[DrawnSeries],
     selection: SelectionFacts,
     words: Words,
+    computed: ComputedLead | None,
 ) -> str | None:
     """The sentence, or `None` when the rules cannot word it."""
     if any(series.unit != at_period[0].unit for series in at_period):
@@ -138,9 +197,14 @@ def _worded(
     partial = any(_latest(series).partial for series in at_period)
     when = _period_words(period) + (_partial_label(period) if partial else "")
     total, k = len(selection.series), len(at_period)
+    cut = computed is not None and (
+        computed.cut or not computed.filtered_on <= _whole_series_columns(selection)
+    )
+    if cut and k > 1:
+        return None
     count = (
         f"; {k} of {total} series {'reports' if k == 1 else 'report'} {_period_words(period)}"
-        if k < total
+        if k < total and not cut
         else ""
     )
     if k > 1 and len({_latest(series).value for series in at_period}) == 1:
@@ -171,6 +235,13 @@ def _worded(
         f"In {when}, {high} had the highest {mid_sentence(subject)}, at "
         f"{high_value}, and {low} the lowest, at {low_value}{count}."
     )
+
+
+def _whole_series_columns(selection: SelectionFacts) -> frozenset[str]:
+    """The columns a filter can name and remove only every row of a time series: the variable, each entity
+    role, and that role's type column (`observationAbout_type`)."""
+    roles = selection.entity_columns
+    return frozenset({STAT_VAR_COLUMN, *roles, *(f"{role}_type" for role in roles)})
 
 
 def _subject(selection: SelectionFacts, words: Words) -> str | None:
@@ -305,9 +376,9 @@ def value_words(value: float, unit: Unit, vocabulary: Vocabulary) -> str | None:
     as "+4.2%", a rate's base after it, any other
     unit's label after it, and a price basis the unit states in brackets at the end. A
     composed unit reads "<numerator value> per <denominator> (<basis>)", the denominator
-    "person" when the code index lists its variable as a count of people (`_counts_people`)
-    and its label otherwise. A unit no word names leaves the number alone. `None` for a value
-    that has no words (`_number`)."""
+    "person" when the code index lists its variable as a count of people (`_counts_people`),
+    a currency's singular noun ("per US dollar"), and its label otherwise. A unit no word
+    names leaves the number alone. `None` for a value that has no words (`_number`)."""
     if _number(value) is None:
         return None
     if isinstance(unit, ComposedUnit):
@@ -326,20 +397,31 @@ def _with_basis(words: str, unit: SimpleUnit) -> str:
     return f"{words} ({basis})" if basis is not None else words
 
 
+def _currency(unit: SimpleUnit) -> str | None:
+    """The currency code a unit names, or its ref's unit class names (`classify_unit`)."""
+    ref = _held(unit.ref)
+    classed = (
+        classify_unit(unit=ref, denominator=None, currency_units={}) if ref is not None else None
+    )
+    return _held(unit.currency) or (classed.currency if classed is not None else None)
+
+
 def _unit_value(value: float, unit: SimpleUnit, vocabulary: Vocabulary) -> str:
     """The number with its unit's symbol, noun or label, without the price basis."""
     ref = _held(unit.ref)
     classed = (
         classify_unit(unit=ref, denominator=None, currency_units={}) if ref is not None else None
     )
-    currency = _held(unit.currency) or (classed.currency if classed is not None else None)
+    currency = _currency(unit)
     if currency is not None:
         if (symbol := CURRENCY_SYMBOLS.get(currency)) is not None:
             number = _words(abs(value))
             sign = "-" if value < 0 and number != "0" else ""
             return f"{sign}{symbol}{number}"
-        noun = CURRENCY_NOUNS.get(currency) or unit_label(unit, vocabulary) or currency
-        return f"{_words(value)} {noun}"
+        number = _words(value)
+        nouns = CURRENCY_SINGULAR_NOUNS if number == _ONE else CURRENCY_NOUNS
+        noun = nouns.get(currency) or unit_label(unit, vocabulary) or currency
+        return f"{number} {noun}"
     if classed is not None and classed.kind == "percent":
         return f"{_in_full(value)}%"
     if classed is not None and classed.kind == "relative_change":
@@ -348,7 +430,15 @@ def _unit_value(value: float, unit: SimpleUnit, vocabulary: Vocabulary) -> str:
     if ref is not None and isinstance(rate := parse_unit(ref), Rate):
         return f"{_words(value)} {rate_phrase(rate)}"
     label = unit_label(unit, vocabulary)
-    return f"{_words(value)} {mid_sentence(label)}" if label is not None else _words(value)
+    number = _words(value)
+    if label is None:
+        return number
+    word = mid_sentence(label)
+    return f"{number} {singular_label(word) if number == _ONE else plural_label(word)}"
+
+
+_ONE: Final = "1"
+"""The number in words whose unit reads singular ("1 Kenyan shilling", "1 year")."""
 
 
 def _registry_basis(unit: SimpleUnit) -> str | None:
@@ -427,11 +517,17 @@ def _digits(value: float) -> str:
 
 def _denominator_words(side: SimpleUnit | VariableSide, vocabulary: Vocabulary) -> str | None:
     """A composed unit's denominator after "per": "person" for a variable the code index
-    lists as a count of people, else the side's label mid-sentence, else `None`."""
-    if isinstance(side, VariableSide) and _counts_people(side.stat_var, vocabulary):
-        return "person"
+    lists as a count of people, a currency's singular noun (`CURRENCY_SINGULAR_NOUNS`), else
+    the side's label mid-sentence in the singular (`singular_label`), else `None`."""
+    if isinstance(side, VariableSide):
+        if _counts_people(side.stat_var, vocabulary):
+            return "person"
+    elif (currency := _currency(side)) is not None and (
+        noun := CURRENCY_SINGULAR_NOUNS.get(currency)
+    ) is not None:
+        return noun
     label = unit_label(side, vocabulary)
-    return mid_sentence(label) if label is not None else None
+    return singular_label(mid_sentence(label)) if label is not None else None
 
 
 def _counts_people(stat_var: str, vocabulary: Vocabulary) -> bool:
@@ -441,10 +537,10 @@ def _counts_people(stat_var: str, vocabulary: Vocabulary) -> bool:
     row = vocabulary.index.statvar_by_dcid(stat_var)
     return (
         row is not None
-        and row.population_type == "Person"
         and row.measured_property == "count"
         and row.stat_type in (None, "measuredValue")
         and row.measurement_denominator is None
+        and row.population_type == "Person"
         and not row.constraint_properties
     )
 

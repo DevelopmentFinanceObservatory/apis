@@ -68,7 +68,11 @@ from search.engine.interpret import Detected
 from search.engine.leg_phase import enter_phase
 from search.engine.qualifier_match import CodedQualifier
 from search.engine.region.candidate_admission import alternates_unevaluated_warning
-from search.engine.region.codes import ALTERNATES_UNEVALUATED, UN_SYSTEM_UNAVAILABLE
+from search.engine.region.codes import (
+    ALTERNATES_UNEVALUATED,
+    STATED_CHOICE_NOT_APPLIED,
+    UN_SYSTEM_UNAVAILABLE,
+)
 from search.engine.region.composite_answer import CompositeRelaunch, settled_composite
 from search.engine.region.coverage_series import (
     elected_measure_values,
@@ -128,7 +132,13 @@ from search.engine.region.result import (
     every_member_phrases,
     unserved_scope_refusal,
 )
-from search.engine.region.scope_decision import ScopeDecision, scope_facts
+from search.engine.region.scope_decision import (
+    ScopeDecision,
+    answer_scope,
+    carries_withheld,
+    scope_facts,
+    stated_scope_warnings,
+)
 from search.engine.region.source_choice import (
     allows_un_system,
     answer_provenances,
@@ -141,7 +151,7 @@ from search.engine.region.source_choice import (
 from search.engine.region.state import EngineOptions, PartExclusions, ResolveState
 from search.engine.region.un_system import with_un_unavailable_warning
 from search.engine.region.weak_score import _representative_score_is_weak
-from search.engine.region.whole_totals import whole_total_unpublished_facts
+from search.engine.region.whole_totals import stating_wholes
 from search.engine.region.withheld import elected_series, with_withheld_warning
 from search.engine.retrieval.bound_values import (
     RoleClassWalks,
@@ -161,6 +171,7 @@ from search.engine.source_scope import (
 from search.engine.spec_build import measure_label_for_partition
 from search.heading.departure_fact import DepartureFact, StatedDirection
 from search.models import (
+    AskedReading,
     Entry,
     EntryPath,
     Operation,
@@ -796,21 +807,10 @@ def _excluded_from_the_place(result: RegionResult, state: ResolveState) -> Regio
 
 
 def _stating_unpublished_wholes(result: RegionResult, state: ResolveState) -> RegionResult:
-    """`result` with, for each of its Specs, each named whole population whose
-    side the Spec's dataset publishes no total of and reads as unnamed
-    (`whole_totals.whole_total_unpublished_facts`), by `spec_id`
-    (`RegionResult.unpublished_whole_facts`), and so for the alternate a no-data answer
-    shows in its place (`RegionResult.alternate_match`). Such a side warns no
+    """`result` stating the whole populations the request named and the official providers its
+    datasets read (`whole_totals.stating_wholes`). Such a side warns no
     `role_scope_defaulted` (`PlaceRoles.unnamed_wholes`)."""
-    if not state.whole_named:
-        return result
-    shown = (*result.specs, *([result.alternate_match] if result.alternate_match else []))
-    facts = {
-        spec.spec_id: tuple(found)
-        for spec in shown
-        if (found := whole_total_unpublished_facts(spec, state.whole_named))
-    }
-    return dataclasses.replace(result, unpublished_whole_facts=facts) if facts else result
+    return stating_wholes(result, state.coverage.index, state.whole_named)
 
 
 def _with_scope_choices(result: RegionResult) -> RegionResult:
@@ -833,7 +833,9 @@ def _with_scope_choices(result: RegionResult) -> RegionResult:
     `_with_composite_preview` to launch on the event loop (`state.MintedComposite`), so the
     scope is stated as decided. A DAC2a answer with no provider axis that reads total ODA
     because the bilateral default could not apply includes the decision's
-    `bilateral_reading_unavailable` warning (`ScopeDecision.warning`).
+    `bilateral_reading_unavailable` warning (`ScopeDecision.warnings`), and a part leaving
+    out a scope choice its words state that the data cannot serve has its
+    `stated_choice_not_applied` warning (`scope_decision.stated_scope_warnings`).
 
     Each reading a result that is not definite shows in place of a definite answer (its
     candidates, the alternate a refusal offers, its flagged matches and its nearest real
@@ -849,10 +851,14 @@ def _with_scope_choices(result: RegionResult) -> RegionResult:
 def _with_decided_scope(result: RegionResult, decision: ScopeDecision) -> RegionResult:
     """`result`, a definite answer, stating the scope `decision` decided for it
     (`RegionResult.scope_choices`), which states its Spec (`scope_decision.states_answer`),
-    and including the decision's warning once (`ScopeDecision.warning`)."""
-    warning = decision.warning
-    if warning is not None and warning_key(warning) not in set(map(warning_key, result.warnings)):
-        result = dataclasses.replace(result, warnings=(*result.warnings, warning))
+    and including each of the decision's warnings once (`ScopeDecision.warnings`) and the
+    `stated_choice_not_applied` warnings of the scope it attaches
+    (`scope_decision.stated_scope_warnings`)."""
+    held = set(map(warning_key, result.warnings))
+    found = (*decision.warnings, *_stated_warnings(result, decision))
+    added = [warning for warning in found if warning_key(warning) not in held]
+    if added:
+        result = dataclasses.replace(result, warnings=(*result.warnings, *added))
     if decision.scope is None:
         return result
     return dataclasses.replace(result, scope_choices=decision.scope)
@@ -886,39 +892,72 @@ async def _with_composite_preview(result: RegionResult, state: ResolveState) -> 
     return settled
 
 
+def _stated_warnings(result: RegionResult, decision: ScopeDecision) -> tuple[Warning, ...]:
+    """The `stated_choice_not_applied` warnings of the scope `decision` attaches to `result`
+    (`scope_decision.stated_scope_warnings`), withheld where the answer has
+    `bilateral_reading_unavailable`."""
+    spec_id = result.spec.spec_id
+    return stated_scope_warnings(
+        spec_id,
+        decision.scope,
+        facts=decision.facts,
+        withheld=carries_withheld(spec_id, (*result.warnings, *decision.warnings)),
+    )
+
+
 def merged_scope_choices(
     merged: RegionResult, group: Sequence[RegionResult], *, coverage: CoverageSnapshot
-) -> PartScope | None:
-    """The scope of `merged`, the region a same-shape merge folded `group` into, built as a
-    resubmit of its identity builds it: over the merged identity, with the union of the
-    members' applied entries and the basis record its identity reads
-    (`basis.identity_basis_record`). None when no member states a scope, or the merged
-    identity settles no axis and compiles to no composite. A scope with no choice whose
-    compiled identity is a composite stands, as a single part's does
-    (`scope_decision.decide_scope`). An entry the merged identity cannot take is reported in
-    `PartScope.dropped_entries`."""
+) -> ScopeDecision | None:
+    """The scope decision of `merged`, the region a same-shape merge folded `group` into.
+    Its scope is built as a resubmit of its identity builds it, over the merged identity, with
+    the union of the members' applied entries and the basis record its identity reads
+    (`basis.identity_basis_record`), and with each stated entry a member left out
+    (`stated_choice_not_applied` in `PartScope.dropped_entries`) read as a fresh search reads
+    one, so the merged identity judges it again after its compile and reports it with its
+    cause (`provider.unserved_provider_cause` for a provider entry). The merge states
+    the `stated_choice_not_applied` warnings of the scope it attaches
+    (`same_shape._collapse_group`, `scope_decision.stated_scope_warnings`), so the decision
+    includes none.
+
+    None when no member states a scope, or the merged scope has no choice, compiles to no
+    composite and leaves out no stated entry. A scope with no choice whose compiled identity
+    is a composite stands, as a single part's does, and one with neither that leaves out a
+    stated entry stands where its compiled identity is the merged answer's, and is None
+    otherwise (`scope_decision.answer_scope`). An entry
+    the merged identity cannot take is reported in `PartScope.dropped_entries`."""
     scopes = [region.scope_choices for region in group if region.scope_choices is not None]
     if not scopes:
         return None
     spec = merged.spec
     identity = spec.definition.identity
     entries = _union(entry for scope in scopes for entry in scope.entries)
+    stated = _union(
+        dropped.entry
+        for scope in scopes
+        for dropped in scope.dropped_entries
+        if dropped.code == STATED_CHOICE_NOT_APPLIED
+    )
     basis = identity_basis_record(identity, get_index(), entries)
+    facts = scope_facts(
+        spec,
+        operations=merged.operations,
+        excluded=merged.excluded_sources,
+        coverage=coverage,
+    )
     built = build_part_scope(
         base=identity,
         entries=entries,
         records={} if basis is None else {"measure_basis": basis},
-        facts=scope_facts(
-            spec,
-            operations=merged.operations,
-            excluded=merged.excluded_sources,
-            coverage=coverage,
-        ),
+        facts=facts,
+        read=stated,
         refuse=False,
     )
     assert isinstance(built, PartScope)
     composite = binds_composite(built.compiled.identity.model_dump(mode="json", include={"facets"}))
-    return built if built.choices or composite else None
+    scope = answer_scope(built, spec_id=spec.spec_id, composite=composite)
+    if scope is None:
+        return None
+    return ScopeDecision(spec_id=spec.spec_id, facts=facts, scope=scope, composite=composite)
 
 
 def _union(entries: Iterable[Entry]) -> list[Entry]:
@@ -1687,6 +1726,7 @@ async def _run_phases(state: ResolveState) -> RegionResult:
                         else {}
                     )
                     admitted = _admitted_phrases(state, result, every_member)
+                    group_words, group_readings = _group_labels(state)
                     # Every requirement departs here, once, as the judgement of the part's
                     # final answer leaves it (`with_requirement_departures`).
                     log_would_refuse(state, result)
@@ -1706,7 +1746,8 @@ async def _run_phases(state: ResolveState) -> RegionResult:
                                 state.measure_query_matches, state.scope_selection
                             ),
                             timing_by_step={**result.timing_by_step, **unbooked},
-                            entity_words=group_request_names(state),
+                            entity_words=group_words,
+                            entity_readings=group_readings,
                             entity_refs=bound_entity_refs(state),
                             listed_axes=frozenset(state.whole_listed.values()),
                             binder_awaited=phase not in _BINDER_FREE_PHASES,
@@ -1898,3 +1939,15 @@ _PHASES: tuple[Callable[[ResolveState], Awaitable[RegionResult | None]], ...] = 
 _BINDER_FREE_PHASES = frozenset(
     {_phase_resolve_places, _phase_check_entities, _phase_derive_shapes}
 )
+
+
+def _group_labels(
+    state: ResolveState,
+) -> tuple[dict[str, str], dict[str, AskedReading]]:
+    """The request's words for each group label of the part and the reading each label
+    names (`RegionResult.entity_words`, `entity_readings`), split from one map
+    (`place_roles.group_request_names`)."""
+    names = group_request_names(state)
+    words = {label: words for label, (words, _reading) in names.items()}
+    readings = {label: reading for label, (_words, reading) in names.items() if reading is not None}
+    return words, readings

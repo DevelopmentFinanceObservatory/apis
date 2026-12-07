@@ -2195,6 +2195,17 @@ def identity_dataset(identity: BaseIdentity) -> str | None:
     return family.provenance if family is not None else None
 
 
+def identity_variables(identity: BaseIdentity) -> tuple[str, tuple[str, ...]] | None:
+    """The dataset elected for `identity`'s family and the statistical variables the Datasets
+    mint serves from it (`_index_served_rows`), or None wherever `identity_dataset` is and
+    where the family serves no row."""
+    family = _identity_family(identity)
+    if family is None or family.provenance is None:
+        return None
+    rows = _index_served_rows(family)
+    return None if not rows else (family.provenance, tuple(row.dcid for row in rows))
+
+
 def shape_slot_properties(shape: ShapeDraft) -> frozenset[str]:
     """The constraint properties of `shape`'s what and how slots, the keys that select its
     family (`shape_family`), as `shape_query` declares them."""

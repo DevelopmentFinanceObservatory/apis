@@ -856,6 +856,62 @@ _CASES: list[tuple[DepartureFact, str | None, str]] = [
     ),
     (
         DepartureFact(
+            code="official_donors_read",
+            binding_ref="origin:",
+            shown="OECD DAC2a",
+            over="origin",
+            group_size=46,
+            group_dcid="DACPrivateDonors",
+        ),
+        "aid",
+        "This lists the official donors OECD DAC2a reports, since ODA counts official finance. "
+        "The 46 private donors that also report to OECD DAC2a are left out: ask for private "
+        "development finance.",
+    ),
+    (
+        DepartureFact(
+            code="official_donors_read",
+            binding_ref="origin:",
+            asked="all donors",
+            shown="OECD DAC2a",
+            over="origin",
+            group_size=1,
+            totalled=True,
+        ),
+        "aid",
+        "This totals the official donors OECD DAC2a reports in place of 'all donors', since ODA "
+        "counts official finance. The 1 private donor that also reports to OECD DAC2a is left "
+        "out: ask for private development finance.",
+    ),
+    (
+        DepartureFact(
+            code="official_donors_read",
+            binding_ref="origin:",
+            shown="OECD DAC2a",
+            over="origin",
+            group_dcid="DACPrivateDonors",
+            totalled=True,
+        ),
+        "aid",
+        "This totals the official donors OECD DAC2a reports, since ODA counts official "
+        "finance. Private donors' flows are private development finance.",
+    ),
+    (
+        DepartureFact(
+            code="official_donors_read",
+            binding_ref="origin:",
+            asked="Gates Foundation",
+            shown="OECD DAC2a",
+            over="origin",
+            group_size=46,
+            named=True,
+        ),
+        "aid",
+        "ODA counts official finance, so OECD DAC2a has no ODA from 'Gates Foundation': "
+        "private donors' flows are private development finance.",
+    ),
+    (
+        DepartureFact(
             code="whole_total_unpublished",
             binding_ref="where:",
             asked="all recipients",
@@ -1290,6 +1346,19 @@ _NO_DATA_CASES: list[tuple[DepartureFact, str | None, str]] = [
         "You asked for all donors. OECD Creditor Reporting System (CRS) publishes no total of "
         "every donor, so the closest match covers every donor it holds with data, private "
         "donors among them.",
+    ),
+    (
+        DepartureFact(
+            code="official_donors_read",
+            binding_ref="origin:",
+            shown="OECD DAC2a",
+            over="origin",
+            group_size=2,
+        ),
+        "aid",
+        "The closest match lists the official donors OECD DAC2a reports, since ODA counts "
+        "official finance. The 2 private donors that also report to OECD DAC2a are left out: "
+        "ask for private development finance.",
     ),
     (
         DepartureFact(

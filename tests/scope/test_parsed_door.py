@@ -235,8 +235,8 @@ def test_a_stated_word_on_an_axis_the_part_lacks_is_reported_not_applied(monkeyp
     _write_a_record(monkeypatch)
     carried = _carried("provider", "provider:inclusive")
 
-    scope = _answer(user_message="bilateral fertility in Kenya", carried=[carried]).spec
-    scope = scope.resolved.scope_choices
+    part = _answer(user_message="bilateral fertility in Kenya", carried=[carried])
+    scope = part.spec.resolved.scope_choices
 
     assert scope is not None
     (dropped,) = scope.dropped_entries
@@ -253,6 +253,27 @@ def test_a_stated_word_on_an_axis_the_part_lacks_is_reported_not_applied(monkeyp
         "end": 9,
     }
     assert scope.entries == []
+    # Fertility counts no provider, so the dropped word raises no stated-choice warning.
+    assert not [w for w in part.warnings if w.code == "stated_choice_not_applied"]
+
+
+def test_multilateral_oda_words_on_a_part_counting_no_provider_are_reported_axis_absent(
+    monkeypatch,
+):
+    """No party takes words naming multilateral ODA on a part whose table counts no provider
+    scope (`provider.counts_providers` false), as fertility, so the entry stays
+    (`provider.without_unoffered_multilateral`) and the part reports it as `axis_absent`, as
+    it does a stated "bilateral", and warns nothing."""
+    _write_a_record(monkeypatch)
+
+    part = _answer(user_message="multilateral ODA fertility in Kenya")
+    scope = part.spec.resolved.scope_choices
+
+    assert scope is not None
+    assert [(d.entry.option_id, d.code, d.cause) for d in scope.dropped_entries] == [
+        ("provider:multilateral", "stated_choice_not_applied", "axis_absent")
+    ]
+    assert not [w for w in part.warnings if w.code == "stated_choice_not_applied"]
 
 
 def test_a_stated_entry_made_for_a_concept_attaches_only_where_its_axis_holds_the_concept():

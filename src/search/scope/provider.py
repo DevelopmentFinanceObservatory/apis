@@ -82,7 +82,7 @@ from code_index.scope_conventions import (
     PublishedProviderScope,
     destination_side,
 )
-from dfo_platform.roles import role_key_axis
+from dfo_platform.roles import RoleAxis, role_key_axis
 from materialise.composite import spans
 from origin_catalogue import pinned_reads
 from search.catalogue.counts import COUNTRY_PREFIX
@@ -108,6 +108,7 @@ from search.models import (
     TextOrigin,
     YearSpan,
 )
+from search.role_kinds import entity_kind_of
 from search.scope.basis import held_measure, identity_part_shape
 from search.scope.composite import (
     ServedComponent,
@@ -145,6 +146,16 @@ _SCOPE_LABELS: Mapping[ProviderScope, str] = {
     "multilateral": OPTION_LABELS.provider_multilateral,
 }
 
+
+def provider_scope_label(option_id: str) -> str | None:
+    """The label of the provider option `option_id` names (`OPTION_LABELS`), None for an id
+    that names no provider scope."""
+    return next(
+        (label for scope, label in _SCOPE_LABELS.items() if provider_option_id(scope) == option_id),
+        None,
+    )
+
+
 _SOURCES: Mapping[str, InclusiveSource] = {row.dataset: row for row in INCLUSIVE_SOURCES}
 """The inclusive source of each table that declares one, by the table's provenance."""
 _SOURCE_COMPOSITES = frozenset(row.composite for row in INCLUSIVE_SOURCES)
@@ -155,6 +166,12 @@ _BILATERAL_SOURCES: Mapping[tuple[str, str, str], BilateralSource] = {
 code system and code."""
 _PROVIDER_COMPOSITES = _SOURCE_COMPOSITES | frozenset(row.composite for row in BILATERAL_SOURCES)
 """Every composite a provider option binds as the identity's source."""
+_COMPOSITE_SCOPES: Mapping[str, str] = {
+    **{row.composite: INCLUSIVE for row in INCLUSIVE_SOURCES},
+    **{row.composite: BILATERAL for row in BILATERAL_SOURCES},
+}
+"""The provider option each composite a provider option binds holds
+(`_held_provider_options`)."""
 _PUBLISHED_DATASETS = frozenset(row.dataset for row in PUBLISHED_PROVIDER_SCOPES)
 """The tables whose provider axis their published rows declare, on those totals alone."""
 _COUNTS_CONTRIBUTIONS: frozenset[ProviderScope] = frozenset({"contributions", "multilateral"})
@@ -165,13 +182,37 @@ _REDISTRIBUTED = frozenset(row.provider for row in REDISTRIBUTED_PROVIDERS)
 _SCOPE_RULES: Mapping[ProviderScope, str] = {row.scope: row.rule for row in PROVIDER_SCOPE_RULES}
 """The rule each provider scope names where no convention or published row settles it."""
 _DONOR_ORGANISATIONS = frozenset(DONOR_ORGANISATIONS)
+_PROVIDER_DATASETS = (
+    frozenset(_SOURCES)
+    | _PUBLISHED_DATASETS
+    | frozenset(row.dataset for row in PROVIDER_CONVENTIONS)
+)
+"""The tables whose rows the provider axis declares a scope for (`counts_providers`)."""
+_MULTILATERAL_WORD = "multilateral"
+"""The word a dataset declares to name the multilaterals as a party
+(`DatasetDeclaration.party_words`), which `without_unoffered_multilateral` reads."""
 _NET = "net"
 _CONSTANT = "RealValue"
 logger = logging.getLogger(__name__)
-_SLOT_NOT_SERVED = "slot_not_served"
+type NotOfferedWhy = Literal[
+    "all_providers",
+    "basis",
+    "composite_not_servable",
+    "constant_prices",
+    "dataset",
+    "destination_bilateral",
+    "destination_unclassified",
+    "pooled_providers",
+    "provenance_pinned",
+    "provider",
+    "slot_not_served",
+]
+"""Why a provider option is not offered (`provider_not_offered`): the keys of
+`scope_decision._NOT_OFFERED_WHYS`, which words each."""
+_SLOT_NOT_SERVED: NotOfferedWhy = "slot_not_served"
 """The `why` of `provider_not_offered` where a provider composite cannot serve a slot the part
 binds, whose property the detail's `slot` names (`_composite_fault`)."""
-_COMPOSITE_NOT_SERVED = "composite_not_servable"
+_COMPOSITE_NOT_SERVED: NotOfferedWhy = "composite_not_servable"
 """The `why` of `provider_not_offered` where a provider composite refuses what the part binds
 at a member that names no slot (`/entities/<key>`, `/facets/provenance`, `/shape`), the
 member in the detail's `pointer` (`_composite_fault`)."""
@@ -440,9 +481,7 @@ def _published_table(
         if sibling is row:
             label = split.total_label if split is not None else None
             availability = (
-                _unavailable("provider_not_offered", {"why": "destination_bilateral"})
-                if total_alike
-                else None
+                _not_offered_availability("destination_bilateral") if total_alike else None
             )
             options.append(
                 _option(scope, availability, binding=ProviderBinding(scope=scope), label=label)
@@ -608,7 +647,7 @@ def _read_bilateral_option(
     if _population_unavailable(source.composite, facts):
         return _option(
             "bilateral",
-            _unavailable("provider_not_offered", {"why": "destination_unclassified"}),
+            _not_offered_availability("destination_unclassified"),
             binding=binding,
             label=source.label,
         )
@@ -702,7 +741,7 @@ def _published_inclusive(
             return _option(
                 "inclusive", _unavailable("contributions_counted", {"dataset": row.dataset})
             )
-        return _option("inclusive", _unavailable("provider_not_offered", {"why": "dataset"}))
+        return _option("inclusive", _not_offered_availability("dataset"))
     if rule is None:
         return _inclusive_option(bilateral, source, facts, held=held)
     if rule.multilateral is not None:
@@ -714,7 +753,7 @@ def _published_inclusive(
     if _population_unavailable(source.composite, facts):
         return _option(
             "inclusive",
-            _unavailable("provider_not_offered", {"why": "destination_unclassified"}),
+            _not_offered_availability("destination_unclassified"),
             source=source.composite,
         )
     option = _inclusive_option(rule.read(bilateral), source, facts, held=held)
@@ -863,8 +902,10 @@ def bilateral_default_reading(
     (`settle_provider`). Where it has none, as on a ranking over every provider, no table can
     apply the entry, so the default serves it here: a `provider:contributions` entry keeps
     total ODA and a `provider:bilateral` one reads the composite, and the entry leaves the
-    selection, so the scope does not report it as dropped. Any other entry, or one on a part
-    the default does not reach, stays in the selection as it was posted."""
+    selection, so the scope does not report it as dropped. Any other
+    entry, or one on a part the default does not reach or that keeps total ODA, stays in
+    the selection as it was posted. Where the default is withheld, the scope judges a stated
+    entry left out (`unserved_provider_cause`)."""
     default = with_bilateral_default(identity, facts)
     stated = selection.entries_on("provider")
     if default is identity or not stated or stated[0].option_id not in (CONTRIBUTIONS, BILATERAL):
@@ -1035,6 +1076,19 @@ def _option(
         ),
         availability=availability or OptionAvailability(status="available"),
     )
+
+
+def _not_offered_availability(why: NotOfferedWhy, **detail: str) -> OptionAvailability:
+    """An option's `provider_not_offered` availability for `why`, with `detail` beside it
+    (`slot`, `pointer`)."""
+    return _unavailable("provider_not_offered", {"why": why, **detail})
+
+
+def not_offered_why(detail: Mapping[str, str]) -> NotOfferedWhy | None:
+    """The `why` of an option's `provider_not_offered` availability detail, None where it
+    names none. Every `provider_not_offered` option is built by `_not_offered_availability`,
+    so the string read back from the wire-typed detail is a `NotOfferedWhy`."""
+    return cast("NotOfferedWhy | None", detail.get("why"))
 
 
 def _unavailable(
@@ -1264,7 +1318,7 @@ def _inclusive_option(
     except CompositeNotServable as exc:
         return _option("inclusive", _composite_fault(bilateral, exc, uncovered="imputed_coverage"))
     if why is not None:
-        return _option("inclusive", _unavailable("provider_not_offered", {"why": why}))
+        return _option("inclusive", _not_offered_availability(why))
     if (withheld := excluded_availability(source.composite, facts)) is not None:
         return _option("inclusive", withheld, source=source.composite)
     measure = held_measure(bilateral)
@@ -1335,7 +1389,7 @@ def _years_label(window: YearSpan) -> str:
     return str(first) if first == last else f"{first} to {last}"
 
 
-def _not_offered(identity: BaseIdentity, source: InclusiveSource) -> str | None:
+def _not_offered(identity: BaseIdentity, source: InclusiveSource) -> NotOfferedWhy | None:
     """Why the inclusive scope binding `source`'s composite cannot serve `identity`, None
     when it can: the identity pins a provenance that admits a table other than the one the
     bilateral answer reads (`provenance_pinned`. A pin to `InclusiveSource.dataset` alone
@@ -1369,7 +1423,7 @@ def _pinned_tables(pin: object) -> set[str]:
 
 def _providers_not_offered(
     identity: BaseIdentity, source: InclusiveSource, facts: ScopeFacts
-) -> str | None:
+) -> NotOfferedWhy | None:
     """Why the inclusive scope binding `source`'s composite cannot count the providers
     `identity` names, None when it can.
 
@@ -1419,15 +1473,13 @@ def _composite_fault(
     offered with why `composite_not_servable` and the `pointer` at fault, so one option's
     refusal never aborts the scope build."""
     if isinstance(exc, PopulationUnavailable):
-        return _unavailable("provider_not_offered", {"why": "destination_unclassified"})
+        return _not_offered_availability("destination_unclassified")
     if exc.pointer == "/requested_window":
         return _unavailable(uncovered)
     slot = _slot_at(identity, exc.pointer)
     if slot is None:
-        return _unavailable(
-            "provider_not_offered", {"why": _COMPOSITE_NOT_SERVED, "pointer": exc.pointer}
-        )
-    return _unavailable("provider_not_offered", {"why": _SLOT_NOT_SERVED, "slot": slot})
+        return _not_offered_availability(_COMPOSITE_NOT_SERVED, pointer=exc.pointer)
+    return _not_offered_availability(_SLOT_NOT_SERVED, slot=slot)
 
 
 def _slot_at(identity: BaseIdentity, pointer: str) -> str | None:
@@ -1508,25 +1560,209 @@ def without_unoffered_multilateral(
 ) -> ScopeState:
     """`state` without the explicit multilateral entry its words state ("multilateral ODA",
     `stated_scope._MULTILATERAL_ROW`) where the provider table of the part whose answer is
-    `identity` does not offer any multilateral option (`provider_rule`), as on a CRS or DAC2a part
-    or one with no provider table. Those words name DAC1's multilateral ODA only on a
-    dataset that publishes it, so elsewhere the axis is unstated and the entry is neither
-    applied nor reported. `state` itself where the table offers the option."""
+    `identity` does not offer any multilateral option (`provider_rule`) and `identity` binds the
+    party a dataset declares the word "multilateral" names on its rows
+    (`_binds_multilateral_party`), as DAC2a's flows from `DACMultilaterals` to a country do,
+    so the answer serves the words as that party. Anywhere else the entry stays, and the
+    scope judges it as any stated provider entry it leaves out (`unserved_provider_cause`),
+    as `provider_not_offered` on an aid part and `axis_absent` on a part counting no provider
+    scope, as climate finance or GNI. `state` itself where it has no such entry, the table
+    offers the option or no party took the words."""
+    if not any(_stated_multilateral(entry) for entry in state.entries):
+        return state
     table = provider_rule(identity, None, facts)
     if table is not None and table.option(MULTILATERAL) is not None:
         return state
-    entries = tuple(
-        entry
-        for entry in state.entries
-        if not (
-            entry.option_id == MULTILATERAL
-            and entry.provenance == "explicit"
-            and isinstance(entry.origin, TextOrigin)
-        )
-    )
-    if len(entries) == len(state.entries):
+    if not _binds_multilateral_party(identity, facts.index):
         return state
+    entries = tuple(entry for entry in state.entries if not _stated_multilateral(entry))
     return dataclasses.replace(state, entries=entries)
+
+
+def _stated_multilateral(entry: Entry) -> bool:
+    """Whether `entry` is the multilateral entry the request's words state: explicit, with a
+    text origin."""
+    return (
+        entry.option_id == MULTILATERAL
+        and entry.provenance == "explicit"
+        and isinstance(entry.origin, TextOrigin)
+    )
+
+
+def _binds_multilateral_party(identity: BaseIdentity, index: CodeIndex) -> bool:
+    """Whether `identity` reads the rows a dataset declares the word "multilateral" names
+    (`DatasetDeclaration.party_words`) of the dataset the index elects for its family
+    (`_dataset`), as the recall path reads them
+    (`region.place_roles.held_party_words`): its measured property is the declaration's, it
+    binds the declared party on the declaration's axis, and every party it binds on each
+    axis of the declaration's `where` is of the kind named there
+    (`role_kinds.entity_kind_of`, over the graph types the index keeps on the party). DAC2a's
+    flows from `DACMultilaterals` to Kenya do. Its flows from them to Africa's total do not."""
+    measured = (
+        identity.shape.measured_property
+        if isinstance(identity.shape, IdentityShapeSchema)
+        else None
+    )
+    ref = composite_ref(identity.model_dump(mode="json", include={"facets"}))
+    elected = _dataset(_without_provider_composite(identity, ref), index)
+    dataset = index.datasets.get(elected) if elected is not None else None
+    if dataset is None:
+        return False
+    return any(
+        declared.measured_property == measured
+        and declared.party in (identity.entities.get(declared.axis) or ())
+        and all(
+            _parties_of_kind(identity, axis, kind, index) for axis, kind in declared.where.items()
+        )
+        for declared in dataset.party_words
+        if declared.word == _MULTILATERAL_WORD
+    )
+
+
+def _parties_of_kind(identity: BaseIdentity, axis: RoleAxis, kind: str, index: CodeIndex) -> bool:
+    """Whether `identity` binds one or more parties on `axis`, every one of `kind`."""
+    parties = identity.entities.get(axis) or ()
+    return bool(parties) and all(
+        entity_kind_of(
+            party,
+            row.types if (row := index.parties.get(party)) is not None else (),
+            code_index=index,
+        )
+        == kind
+        for party in parties
+    )
+
+
+def counts_providers(identity: BaseIdentity, facts: ScopeFacts) -> bool:
+    """Whether `identity` is served from a table whose rows the provider axis declares a
+    scope for (`INCLUSIVE_SOURCES`, `PUBLISHED_PROVIDER_SCOPES`, `PROVIDER_CONVENTIONS`), read
+    without a composite a provider option binds. True for an aid part, whose provider scope a stated
+    entry asks about even where the part has no provider record (a pool of an EU member and
+    the EU institutions, a DAC1 total naming no donor). The table is the one the part reads
+    (`table_identity`), as for `_published_row`, so the OECD headline counts as the DAC1
+    total it splices. False for a part of any other table (GNI) and for a composite the
+    index cannot serve. Read once per scope build for `identity`."""
+    key = "counts_providers:" + identity.model_dump_json(exclude_none=True)
+    return facts.remembered(key, lambda: _counts_providers(identity, facts))
+
+
+def _counts_providers(identity: BaseIdentity, facts: ScopeFacts) -> bool:
+    try:
+        ref = composite_ref(identity.model_dump(mode="json", include={"facets"}))
+        read = _without_provider_composite(identity, ref)
+        document = table_identity(
+            facts.index, read.model_dump(mode="json", exclude_none=True)
+        ).identity
+    except CompositeNotServable:
+        return False
+    dataset = _dataset(BaseIdentity.model_validate(document), facts.index)
+    return dataset in _PROVIDER_DATASETS
+
+
+def _held_provider_options(identity: BaseIdentity) -> frozenset[str]:
+    """The provider options `identity` holds by what it binds, whatever table the part has.
+    That is the scope of the provider composite it binds as its source (an inclusive source's
+    or a bilateral source's), else the scope of each published total whose code it binds
+    (`PUBLISHED_PROVIDER_SCOPES`), as a value or as a member of a set: DAC1's bilateral ODA
+    holds `provider:bilateral` with no donor named, and a set of DAC1's bilateral and
+    multilateral ODA, which serves each line as its own series, holds both options. Empty
+    where it binds neither."""
+    try:
+        ref = composite_ref(identity.model_dump(mode="json", include={"facets"}))
+    except CompositeNotServable:
+        ref = None
+    if ref is not None and ref in _COMPOSITE_SCOPES:
+        return frozenset({_COMPOSITE_SCOPES[ref]})
+    bound = {
+        (slot.property, code)
+        for slot in identity.slots
+        for code in (
+            (slot.binding.ref,)
+            if isinstance(slot.binding, IdentityBindingValue)
+            else slot.binding.refs
+            if isinstance(slot.binding, IdentityBindingSet)
+            else ()
+        )
+    }
+    return frozenset(
+        provider_option_id(row.scope)
+        for row in PUBLISHED_PROVIDER_SCOPES
+        if (row.code_system, row.code) in bound
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class Unserved:
+    """How the scope reports a stated provider entry a part leaves out
+    (`unserved_provider_cause`): the row's `cause` (`DroppedEntry.cause`) and, for
+    `provider_not_offered`, the `why` and `slot` the warning's params and message name
+    (`scope_decision.stated_scope_warnings`), None where the judge knows none."""
+
+    cause: str
+    why: NotOfferedWhy | None = None
+    slot: str | None = None
+
+
+def unserved_provider_cause(
+    entry: Entry,
+    identity: BaseIdentity,
+    *,
+    active: str | None,
+    cause: str,
+    facts: ScopeFacts,
+) -> Unserved | None:
+    """How the scope reports a provider entry the request's words state, where the part
+    whose served identity is `identity` leaves it out of its entries, or None where the part
+    serves it and has no row for it. `active` is the provider option the part's scope holds,
+    None where it has no provider choice, and `cause` what left the entry out: the axis is
+    absent (`axis_absent`), the table lists no such option (`option_unknown`), the option's
+    unavailability reason, another entry on the axis (`entry_on_axis`), a conflict, or
+    `not_served`, an available option the answer does not hold. Every path that leaves out a
+    stated provider entry reports it this way: a fresh search's entries the binders did not
+    apply, an entry compile refuses, and the stated entries a same-shape merge's members left
+    out (`scope.build.build_part_scope`). The warning a row raises reads its why here too
+    (`scope_decision.stated_scope_warnings`).
+
+    - The part serves it, and has no row: `active` is the entry's option, or `identity`
+      holds it by what it binds (`_held_provider_options`), as "bilateral ODA in 2022" binds
+      DAC1's bilateral ODA with no donor named and so no provider axis, or a set of
+      DAC1's bilateral and multilateral ODA serves each line as its own series. So a part
+      counting only what the stated provider scope gives is served.
+    - A bilateral entry on a part with no provider axis whose bilateral default is withheld
+      (`bilateral_default_withheld`) is reported with the reason its bilateral option states:
+      `option_not_covered`, or `provider_not_offered` with the option's why
+      (`destination_unclassified`, `slot_not_served` and its slot). The part's
+      `bilateral_reading_unavailable` warning states why it reads total ODA.
+    - A bilateral entry on a part with no provider axis whose default composite reads a
+      table the part's source mentions exclude is `source_excluded`, as "bilateral ODA to
+      Kenya excluding" DAC2a's data is.
+    - On an aid part (`counts_providers`), an absent axis or an option the table does not
+      list is `provider_not_offered`, so a part that counts a provider scope it cannot state
+      differs from one, as GNI, that counts none (`axis_absent`). Its why is
+      `pooled_providers` where the part pools a redistributed provider with a donor that
+      funds it (`_pools_funder`), which is why such a pool has no provider record
+      (`_published_row`); None otherwise.
+    - Otherwise the entry keeps `cause`, `not_served` included."""
+    if entry.option_id == active or entry.option_id in _held_provider_options(identity):
+        return None
+    if cause == "axis_absent" and entry.option_id == BILATERAL:
+        if bilateral_default_withheld(identity, ScopeState(entries=(entry,)), facts) is not None:
+            defaulted = _default_bilateral_option(identity, facts)
+            assert defaulted is not None
+            availability = defaulted[1].availability
+            return Unserved(
+                cause=availability.code or "provider_not_offered",
+                why=not_offered_why(availability.detail),
+                slot=availability.detail.get("slot"),
+            )
+        defaulted = _default_bilateral_option(identity, facts)
+        if defaulted is not None and defaulted[1].availability.code == "source_excluded":
+            return Unserved(cause="source_excluded")
+    if cause in ("axis_absent", "option_unknown") and counts_providers(identity, facts):
+        providers = identity.entities.get("origin") or []
+        pooled = _pools_funder(providers, identity.requested_window, facts.index)
+        return Unserved(cause="provider_not_offered", why="pooled_providers" if pooled else None)
+    return Unserved(cause=cause)
 
 
 def settle_provider(

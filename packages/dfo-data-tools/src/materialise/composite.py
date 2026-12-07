@@ -1319,7 +1319,8 @@ def _dependencies(
     is the first component's, as `dependencies.refreshed_dependencies` reads the first
     request's. `imported_data` is the components' when every one records the same key, and
     `None` when any records none or another. `composites` has `composite`'s provenance and
-    `digest`, the digest of the declaration it was composed by."""
+    `digest`, the digest of the declaration it was composed by. `donor_membership` is the one
+    any component records."""
     fingerprints = [component.result.dependencies for component in components]
     imported = {fingerprint.imported_data for fingerprint in fingerprints}
 
@@ -1338,6 +1339,9 @@ def _dependencies(
         latest_years=cast("tuple", merged("latest_years")),
         imported_data=imported.pop() if len(imported) == 1 else None,
         composites=((composite.provenance, digest),),
+        donor_membership=next(
+            (f.donor_membership for f in fingerprints if f.donor_membership is not None), None
+        ),
     )
 
 

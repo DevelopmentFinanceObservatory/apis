@@ -4,6 +4,7 @@ Warnings appear in 200 manifests. The refusal registry handles errors. The capab
 version hashes this catalogue, so wording and severity changes affect it.
 
 A new manifest raises `enrichment_unavailable`, `withheld_by_registry`, `un_system_unavailable`,
+`official_donors_read` (`datasets_api.origin.official_donors_warnings`),
 `currency_unmapped_omitted` and `deflator_missing_omitted` (the last two from `materialise`), and
 a group-by collapse summing rows of several reporting organisations raises `reporters_summed`,
 and a frame whose rows set those of two or more of them side by side with no value adding two
@@ -170,6 +171,13 @@ DATASETS_WARNING_CATALOGUE: dict[str, tuple[str, str, str]] = {
         "accounts overlap, so money one organisation passes to another can appear in the "
         "figures of both, and adding the figures together can count it twice.",
         "warn",
+    ),
+    "official_donors_read": (
+        "Official Donors Read",
+        "The frame reads the donor side of an official-finance measure, such as ODA, as its "
+        "official donors. Private donors that report to the same table are left out of it, "
+        "named or not. They report private development finance.",
+        "info",
     ),
     "origin_catalogue_stale": (
         "Origin Catalogue Stale",

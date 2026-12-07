@@ -159,7 +159,7 @@ def _stated(decision: ScopeDecision) -> dict[str, Any]:
     return {
         "scope": None if decision.scope is None else decision.scope.model_dump(mode="json"),
         "composite": decision.composite,
-        "warning": None if decision.warning is None else decision.warning.model_dump(mode="json"),
+        "warnings": [warning.model_dump(mode="json") for warning in decision.warnings],
     }
 
 

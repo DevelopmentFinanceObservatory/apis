@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import asyncio
 import contextvars
+import copy
 import csv
 import hashlib
 import io
@@ -32,9 +33,16 @@ from datasets_api.admission import bounded_materialise_slot
 from datasets_api.analysis import AnalysisRequest, run_analysis
 from datasets_api.config import DatasetsBuildSettings
 from datasets_api.deps import build_ledger
-from datasets_api.derived import DerivedFile, root_reads, roots_citation
+from datasets_api.derived import (
+    DerivedFile,
+    DerivedReads,
+    read_derived_manifest,
+    root_reads,
+    roots_citation,
+)
 from datasets_api.doors.derived import DerivedManifestRoot, _HeldFileResponse, link_cache_control
 from datasets_api.ledger import HandedBytes, hand_over_held, holding
+from datasets_api.recipe_store import StoredRecipeInvalid
 from datasets_api.render import frame_file_location, frame_file_rendering, stored_frame_location
 from datasets_api.retention import WORKING_TIER_RETENTION
 from datasets_api.version_store import LiveVersionLister
@@ -54,6 +62,7 @@ from ._analysis_doubles import (
     Stores,
     dataset,
     step,
+    strip_rolling_rule,
 )
 from ._app_factories import make_client
 from ._deps_doubles import closable_ledgers
@@ -240,6 +249,88 @@ def test_the_manifest_states_the_stored_recipes_schema_version(
         stored,
         frozen or "absent",
     )
+
+
+@pytest.mark.parametrize("anchored", [True, False], ids=["anchored", "anchorless"])
+def test_the_manifest_of_a_recipe_whose_rolling_entry_does_not_parse_refuses_where_it_walks_it(
+    anchored: bool,
+) -> None:
+    """The manifest walks a recipe's tree only for the periods its rolling anchor states
+    (`resolved_periods`), so it refuses naming the entry there, and serves a recipe stating no
+    anchor as it is."""
+    stores = Stores()
+    tree = step(
+        "growth",
+        dataset(AID, AID_V1),
+        entity_by=["financingRecipient"],
+        window_start={"anchor": "latest", "offset": -1},
+        window_end={"anchor": "latest", "offset": 0},
+    )
+    member = _stored(stores, tree=tree)
+    pair = {"spec_id": member["spec"]["spec_id"], "content_version": member["content_version"]}
+    strip_rolling_rule(stores, **pair)
+    if not anchored:
+        record = stores.recipe_store.read_recipe(**pair)
+        assert record is not None and record.body.get("anchor") is not None
+        with stores.store.transaction() as tx:
+            tx.execute(
+                "UPDATE datasets.frame_recipe SET recipe = %s WHERE subject_id = %s",
+                ({**record.body, "anchor": None}, pair["spec_id"]),
+            )
+    reads = DerivedReads(
+        snapshot_reader=stores.snapshot_reader,
+        version_writer=stores.version_writer,
+        artifact_store=stores.artifact_store,
+        recipe_reader=stores.recipe_store,
+        # The manifest refuses before it reads move facts, so no stamp is read.
+        facts_stamp="",
+        now=lambda: stores.now,
+        frame1_max_bytes=DatasetsBuildSettings().frame1_decode_max_bytes,
+    )
+
+    def read() -> Any:
+        return read_derived_manifest(
+            **pair, reads=reads, site=SITE, serving_policy=frozenset(), read_facts=False
+        )
+
+    if not anchored:
+        assert read().recipe is not None
+        return
+    with pytest.raises(StoredRecipeInvalid) as raised:
+        read()
+
+    assert raised.value.at == "tree.op_spec.parameters.rolling.window_start"
+
+
+def test_the_manifest_of_a_stored_tree_leaving_out_a_literal_latest_fills_serves_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A stored anchored tree may leave out a window bound its verb declares, which a
+    `latest` run fills (`dfo_analysis_engine.op_spec.latest_fills`)."""
+    stores = Stores()
+    tree = step(
+        "growth",
+        dataset(AID, AID_V1),
+        entity_by=["financingRecipient"],
+        window_start={"anchor": "latest", "offset": -1},
+        window_end={"anchor": "latest", "offset": 0},
+    )
+    member = _stored(stores, tree=tree)
+    pair = {"spec_id": member["spec"]["spec_id"], "content_version": member["content_version"]}
+    record = stores.recipe_store.read_recipe(**pair)
+    assert record is not None
+    body = copy.deepcopy(dict(record.body))
+    del body["tree"]["op_spec"]["parameters"]["window_start"]
+    with stores.store.transaction() as tx:
+        tx.execute(
+            "UPDATE datasets.frame_recipe SET recipe = %s WHERE subject_id = %s",
+            (body, pair["spec_id"]),
+        )
+
+    with _client(stores, monkeypatch) as client:
+        manifest = client.get(_path(member))
+
+    assert manifest.status_code == 200, manifest.text
 
 
 def test_a_derived_root_alone_recomputes_its_recipe_under_its_own_ids(

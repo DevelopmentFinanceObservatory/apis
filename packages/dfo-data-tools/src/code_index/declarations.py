@@ -818,12 +818,19 @@ class KindOverride:
     other dataset the party keeps its types' kind (`PartyRow.dataset_kinds`). With `datasets=None`, it applies in
     every dataset. `reviewed` are the provenances publishing the party whose numbers the override
     was checked against, `datasets` among them; the export refuses a scoped override whose party
-    another dataset publishes, so a dataset that starts publishing it is reviewed first."""
+    another dataset publishes, so a dataset that starts publishing it is reviewed first.
+
+    `party_class` is the class of a `total` with no whole marker whose members all have one
+    class, `None` where they do not. It applies only with `datasets=None`, where the party is a
+    total in every dataset: the Postcode Lottery Group is `private`, as each of its
+    lotteries is (`PRIVATE_PROVIDERS`), so an official-finance measure leaves it out
+    (`code_index.donor_classes.official_exclusions`)."""
 
     kind: PartyKind
     reason: str
     datasets: frozenset[str] | None = None
     reviewed: frozenset[str] = frozenset()
+    party_class: PartyClass | None = None
 
 
 # The parties whose kind differs from what their graph types give. An organisation is typed
@@ -868,7 +875,9 @@ PARTY_KIND_OVERRIDES: Mapping[str, KindOverride] = {
         "total", "InterAmericanDevelopmentBank plus IDBInvest"
     ),
     "PostcodeLotteryGroup": KindOverride(
-        "total", "the Dutch, German, Norwegian, People's and Swedish postcode lotteries"
+        "total",
+        "the Dutch, German, Norwegian, People's and Swedish postcode lotteries",
+        party_class="private",
     ),
     "WorldBankGroup": KindOverride(
         "total",
@@ -1024,8 +1033,8 @@ TOTAL_GROUPS: Mapping[str, TotalGroup] = {
 # `code_index.export._check_private_providers` aborts the export when either, or any other code
 # from 1601 to 1699, reaches a published provider unlisted.
 # Code 1014 (Private Infrastructure Development Group) is a multilateral on the same list and stays
-# `official`; the Postcode Lottery Group (20035) stays a `total` override, and its five national
-# lotteries are `private`.
+# `official`; the Postcode Lottery Group (20035) stays a `total` override of the class `private`,
+# as its five national lotteries are.
 PRIVATE_PROVIDERS: Mapping[int, str] = {
     1601: "GatesFoundation",  # Gates Foundation
     1602: "DutchPostcodeLottery",  # Dutch Postcode Lottery
@@ -1211,10 +1220,11 @@ DAC_RECIPIENT_LIST_DATASETS: tuple[str, ...] = (
 )
 
 # Whole totals read as one population under a phrase. The members cover disjoint classes of party
-# and are published together in one dataset (`code_index.loader._check_whole_totals`). Official
-# plus private providers is 4,578.4m for Ethiopia 2021 (4,267.6m and 310.8m). `All donors` and
-# `every donor` name the same population as `all donors including private`. The first phrase
-# labels it.
+# and are published together in one dataset (`code_index.loader._check_whole_totals`). `All
+# donors` and `every donor` name the same population as `all donors including private`. The
+# first phrase labels it. On an official-finance measure the population reads its official
+# members alone (`search.engine.region.place_roles.official_members`): DAC2a's ODA reads
+# `DACOfficialDonors`.
 WHOLE_TOTAL_SETS: tuple[WholeTotalSet, ...] = (
     WholeTotalSet(
         phrase="all donors including private",

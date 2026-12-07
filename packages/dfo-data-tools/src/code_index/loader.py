@@ -12,7 +12,15 @@ import re
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from typing import TypeGuard, cast, get_args
 
-from code_index.declarations import CODE_SYSTEMS, COMPOSITES, CONCEPTS, QUANTITIES, CodeSystemConfig
+from code_index.declarations import (
+    CODE_SYSTEMS,
+    COMPOSITES,
+    CONCEPTS,
+    PARTY_KIND_OVERRIDES,
+    QUANTITIES,
+    CodeSystemConfig,
+)
+from code_index.donor_classes import official_exclusions, without_excluded
 from code_index.query import CodeIndex, DuplicateDcid, fold_text, partly_stated_five_tuples
 from code_index.tokens import tokenize
 from code_index.types import (
@@ -41,6 +49,7 @@ from code_index.types import (
     NationalCurrency,
     NotedWord,
     PartlyStatedValue,
+    PartyClass,
     PartyKind,
     PartyRow,
     PartyWord,
@@ -172,7 +181,13 @@ def parse_index(
     its system's entry of `code_systems` declares, less the concept members and nestings
     naming a code it lacks (`_served_concepts`). A code row without a
     `definition` includes none, as does a measure value or measure label in `parse_measure_axes`.
-    A code row or measure label without `also_called` has none."""
+    A code row or measure label without `also_called` has none.
+
+    Once every check passes it records the private providers each official-finance variable
+    leaves out of its provider side (`CodeIndex.official_exclusions`), then drops each private
+    member's provider-side publication on a table every variable of which counts official finance
+    alone (`code_index.donor_classes.without_excluded`), so no reader of the index sees a
+    private member on DAC2a's provider side."""
     try:
         stamp = _parse_stamp(payload["stamp"])
         declarations = [_parse_declaration(row) for row in payload["declarations"]]
@@ -213,6 +228,7 @@ def parse_index(
     served_concepts, declarations = _served_concepts(
         concepts, served_quantities, declarations, codes, {dataset.id for dataset in datasets}
     )
+    exclusions = official_exclusions(parties, statvars)
     return CodeIndex(
         stamp=stamp,
         declarations=declarations,
@@ -221,7 +237,7 @@ def parse_index(
         datasets=datasets,
         dataset_members=dataset_members,
         party_types=party_types,
-        parties=parties,
+        parties=[without_excluded(party) for party in parties],
         listed_statvars=listed_statvars,
         shape_slot_defaults=shape_slot_defaults,
         broad_readings=broad_readings,
@@ -237,6 +253,7 @@ def parse_index(
         composites=served_composites,
         quantities=served_quantities,
         concepts=served_concepts,
+        official_exclusions=exclusions,
     )
 
 
@@ -617,7 +634,7 @@ def _parse_party(row: Mapping) -> PartyRow:
     party = PartyRow(
         dcid=row["dcid"],
         kind=row["kind"],
-        party_class=row.get("party_class"),
+        party_class=row.get("party_class") or _declared_class(row),
         totals=row["totals"],
         residuals=tuple(row.get("residuals", ())),
         sums_members=row.get("sums_members", True),
@@ -758,8 +775,9 @@ def _check_party_class(party: PartyRow) -> None:
     """Raises `IndexFormatError` for a class the row cannot include: a `party` reading other
     than `official` or `private`, a residual reading other than `residual`, or a total whose
     markers name different classes or whose class is not the one they name (`covered_class`),
-    `None` for a total with no marker. An index exported before parties included a class
-    therefore refuses to load."""
+    or, for a total with no marker, not the one its kind override declares (`_declared_class`),
+    `None` where it declares none. An index exported before parties included a class therefore
+    refuses to load."""
     if party.kind == "party":
         if party.party_class not in ("official", "private"):
             raise IndexFormatError(
@@ -780,12 +798,27 @@ def _check_party_class(party: PartyRow) -> None:
             f"total {party.dcid!r} has whole markers that name different classes "
             f"{sorted(map(str, classes))!r}"
         )
-    expected = classes.pop() if classes else None
+    declared = _declared_class({"dcid": party.dcid, "kind": "total"})
+    expected = classes.pop() if classes else declared
     if party.party_class != expected:
-        raise IndexFormatError(
-            f"total {party.dcid!r} carries class {party.party_class!r}, but its whole markers "
-            f"give {expected!r}"
+        source = (
+            "kind override gives" if not classes and declared is not None else "whole markers give"
         )
+        raise IndexFormatError(
+            f"total {party.dcid!r} carries class {party.party_class!r}, but its {source} "
+            f"{expected!r}"
+        )
+
+
+def _declared_class(row: Mapping) -> PartyClass | None:
+    """The class `PARTY_KIND_OVERRIDES` declares for `row`, a total that applies its override
+    in every dataset (`KindOverride.party_class`), else `None`. A release exported before
+    overrides included a class reads it here, so the Postcode Lottery Group is `private` in
+    every release."""
+    override = PARTY_KIND_OVERRIDES.get(row["dcid"])
+    if override is None or override.datasets is not None or row["kind"] != "total":
+        return None
+    return override.party_class
 
 
 def _parse_stamp(payload: Mapping) -> IndexStamp:

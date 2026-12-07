@@ -33,9 +33,9 @@ from dfo_platform.roles import role_key_axis
 from dfo_platform.validation import pointer_segment
 from search.engine.departures import direction_inferred, served_datasets
 from search.engine.errors import EngineInputError
-from search.engine.region.codes import SLOT_DEFAULTED
+from search.engine.region.codes import SLOT_DEFAULTED, STATED_CHOICE_NOT_APPLIED
 from search.engine.region.source_choice import asked_exclusion_warnings
-from search.engine.region.whole_totals import whole_total_unpublished_facts
+from search.engine.region.whole_totals import official_donors_facts, whole_total_unpublished_facts
 from search.engine.retrieval.bound_values import MEASURE_AXIS_SHAPE_FIELDS, identity_dataset
 from search.engine.spec_id import identity_spec_id
 from search.heading.departure_fact import DepartureFact, StatedDirection
@@ -66,11 +66,13 @@ from search.models import (
     AskedWarning,
     BaseIdentity,
     EntityGroup,
+    Entry,
     IdentityBindingValue,
     IdentityShapeSchema,
     IdentityWindowAll,
     PartAsked,
     PartOrigin,
+    PartScope,
     ReadingWarningCode,
     RequestedWindow,
     ResolvedFilter,
@@ -133,7 +135,9 @@ class QuestionInputs:
     `entity_refs` the places the binding matches for each text of the part,
     `every_member_axes` the sides it asked every member of, `whole_named` each whole
     population a text names, `direction` the place it named without a direction that the
-    answer states, and `noted_words` the words some declared dataset notes. `folded` marks
+    answer states, `noted_words` the words some declared dataset notes, and `stated_scope`
+    the scope entries its words stated that the scope it attaches leaves out
+    (`stated_scope_rows`). `folded` marks
     a part folded into an earlier part's merged answer (`conjoin._status_part`), which
     states neither its direction, nor a population its dataset publishes no total of, nor a
     dataset note, so its record contains none of them."""
@@ -146,13 +150,18 @@ class QuestionInputs:
     whole_named: Mapping[str, tuple[str, ...]] = dataclasses.field(default_factory=dict)
     direction: StatedDirection | None = None
     noted_words: tuple[str, ...] = ()
+    stated_scope: tuple[Entry, ...] = ()
     folded: bool = False
 
     @classmethod
-    def of(cls, region: RegionResult, *, folded: bool = False) -> QuestionInputs | None:
+    def of(
+        cls, region: RegionResult, *, folded: bool = False, scope: PartScope | None = None
+    ) -> QuestionInputs | None:
         """What `region`'s question gave, None where no question answered it: a region a
         dataset_resubmit identity or candidate post built, which has no words of one.
-        `folded` where the part is folded into an earlier part's answer."""
+        `folded` where the part is folded into an earlier part's answer, and `scope` the
+        scope the part attaches (`RegionResult.scope_choices`, or a merge's
+        `conjoin._merged_part_scope`), whose stated rows it records."""
         if region.posted_identity or region.entity_words is None:
             return None
         return cls(
@@ -164,8 +173,36 @@ class QuestionInputs:
             whole_named=region.whole_named,
             direction=region.stated_direction,
             noted_words=region.noted_words,
+            stated_scope=stated_scope_rows(scope),
             folded=folded,
         )
+
+
+def stated_scope_rows(scope: PartScope | None) -> tuple[Entry, ...]:
+    """The entries the request's words stated that `scope` leaves out: each
+    `stated_choice_not_applied` row of its `dropped_entries` whose entry is explicit with a
+    text origin, once, in row order. A part's words state one option per axis at most
+    (`stated_scope.read_stated_scope`), and a merge keeps only the rows a part's words
+    stated (`conjoin._merged_part_scope`), so the rows list one entry per axis."""
+    rows: list[Entry] = []
+    for dropped in () if scope is None else scope.dropped_entries:
+        entry = dropped.entry
+        if (
+            dropped.code == STATED_CHOICE_NOT_APPLIED
+            and entry.provenance == "explicit"
+            and entry.origin.kind == "text"
+            and entry not in rows
+        ):
+            rows.append(entry)
+    return tuple(rows)
+
+
+def posted_stated_scope(question: AskedQuestion | None) -> tuple[Entry, ...]:
+    """The stated entries a posted question record holds (`AskedQuestion.stated_scope`),
+    which a dataset_resubmit judges again against the identity it answers."""
+    if question is None:
+        return ()
+    return tuple(question.stated_scope or ())
 
 
 def part_asked(
@@ -324,6 +361,10 @@ def asked_question(spec: Spec, question: QuestionInputs) -> AskedQuestion:
       (`ResolvedSpec.named_sets`), with the members it named individually;
     - each whole population a text named, the place it named without a direction that the
       answer states (`StatedDirection`), and the words some declared dataset notes.
+    - the scope entries its words stated that the scope the part attaches leaves out
+      (`QuestionInputs.stated_scope`), the first on each axis, which a dataset_resubmit
+      judges again (`dataset_resubmit._served_entry`). A folded part records the rows its
+      own words earn.
 
     A folded part's record (`QuestionInputs.folded`) has no population, direction or
     noted word, since the part states no departure or note from them; the sides a
@@ -393,6 +434,12 @@ def asked_question(spec: Spec, question: QuestionInputs) -> AskedQuestion:
     words = [] if question.folded else list(dict.fromkeys(question.noted_words))
     noted = [word for word in words if len(word) <= MAX_NOTED_WORD_CHARS][:MAX_NOTED_WORDS]
     _note_left_out("noted_words", len(words) - len(noted))
+    stated_scope = [
+        entry
+        for n, entry in enumerate(question.stated_scope)
+        if all(other.axis != entry.axis for other in question.stated_scope[:n])
+    ]
+    _note_left_out("stated_scope", len(question.stated_scope) - len(stated_scope))
     return AskedQuestion(
         members_in_words=question.members_in_words,
         entity_words=entity_words,
@@ -404,6 +451,7 @@ def asked_question(spec: Spec, question: QuestionInputs) -> AskedQuestion:
         whole_named=whole_named,
         undirected=None if question.folded else _asked_direction(question.direction),
         noted_words=noted or None,
+        stated_scope=stated_scope or None,
     )
 
 
@@ -484,7 +532,8 @@ def restored_question[R: RegionResult](region: R, asked: PartAsked | None, *, co
     (`RegionResult.entity_words`, `entity_readings`, `members_in_words`),
     the sides it named (`RegionResult.named_sides`), the place it named without a direction
     (`restated_direction`), and the whole populations it named that the answer's dataset
-    publishes no total of (`whole_totals.whole_total_unpublished_facts`). A part with no
+    publishes no total of (`whole_totals.whole_total_unpublished_facts`), and those containing a
+    provider its dataset leaves out of ODA (`whole_totals.official_donors_facts`). A part with no
     record, a bare identity post's or an entry issued before the record existed, is
     returned as it is, and states its departures without the question's words. Its Spec
     names again each recorded set whose every member a role still binds
@@ -493,9 +542,21 @@ def restored_question[R: RegionResult](region: R, asked: PartAsked | None, *, co
         return region
     spec = _with_named_sets(region.specs[0], asked.question.named_sets)
     question = rebuilt_question(spec, asked.question, compare=compare)
-    unpublished = whole_total_unpublished_facts(
-        spec, {population.words: tuple(population.parties) for population in question.whole_named}
-    )
+    populations = {
+        population.words: tuple(population.parties) for population in question.whole_named
+    }
+    unpublished = [
+        *whole_total_unpublished_facts(spec, populations),
+        *(
+            fact
+            for fact in official_donors_facts(
+                spec,
+                withheld=region.withheld_donors.get(region.specs[0].spec_id, ()),
+                whole_named=populations,
+            )
+            if fact.asked is not None and not fact.named
+        ),
+    ]
     return dataclasses.replace(
         region,
         specs=(spec, *region.specs[1:]),
@@ -505,7 +566,13 @@ def restored_question[R: RegionResult](region: R, asked: PartAsked | None, *, co
         named_sides=frozenset(question.named_sides),
         inferred_facts=(*region.inferred_facts, *restated_direction(spec, question.undirected)),
         unpublished_whole_facts=(
-            {**region.unpublished_whole_facts, spec.spec_id: tuple(unpublished)}
+            {
+                **region.unpublished_whole_facts,
+                spec.spec_id: (
+                    *region.unpublished_whole_facts.get(spec.spec_id, ()),
+                    *unpublished,
+                ),
+            }
             if unpublished
             else region.unpublished_whole_facts
         ),
