@@ -13,11 +13,13 @@ queues the refill once the link is recorded (`queue_move_facts_refill`) when the
 links the file and no row of its key is stored. A read of an analysis root that lists a bare
 frame-layout Parquet file with no row under the serving key (`refill_due`), a render that left
 it unread, a failed queue, a file read under another code index or release coverage or a
-re-judged version, queues the refill too, and so does every listing of such a file by the mint
-door and the snapshot door (`offer_served_refills`, which hands `queue_served_refills` to the
-surface's task create pool, off the request), so a reader that reads the facts from those doors
-alone gains them. The serve states no facts for the file until the
-refill stores them. No request waits on the facts.
+re-judged version, queues the refill too, and so does every Datasets door that answers a
+manifest listing such a file: the mint, the snapshot read, the dataset GET and the operations
+poll (`deliver_manifest`, whose `offer_served_refills` hands `queue_served_refills` to the
+surface's task create pool, beside the request). A reader that reads the facts from those doors
+alone gains them once the refill stores them. The serve states no facts for the file until the
+refill stores them. No request reads the facts: the door joins only the queue's task create, for
+at most `REFILL_OFFER_JOIN_SECONDS`.
 
 The operation is an ordinary row, one per link, file and key: its `request_identity` is
 `{subject_id, content_version, refill_move_facts: <rendering_key>, artifact_digest, stamp: <facts
@@ -87,6 +89,7 @@ from datasets_api import pricing
 from datasets_api.admission import bounded_materialise_slot
 from datasets_api.config import DatasetsBuildSettings, PublicSiteSettings
 from datasets_api.default_enrichment import coverage_roles
+from datasets_api.delivery import record_manifest
 from datasets_api.ledger import CallerClass, CapacityOverCeiling, admitting_as
 from datasets_api.manifest import provenance_refs_of, stored_manifest
 from datasets_api.manifest_models import (
@@ -95,9 +98,8 @@ from datasets_api.manifest_models import (
     FactsKey,
     facts_row,
     facts_row_under,
-    linked_move_facts,
 )
-from datasets_api.move_facts import judged_digest, served_partial_years
+from datasets_api.move_facts import judged_digest, served_partial_years, serving_facts_stamp
 from datasets_api.operation_store import (
     NullOperationStore,
     OperationBacklogFull,
@@ -110,7 +112,7 @@ from datasets_api.operations.head_check import (
     HEAD_CHECK_OPTIONS,
 )
 from datasets_api.operations.task_client import TaskClient
-from datasets_api.operations.task_create_pool import TaskCreates, offered_creates
+from datasets_api.operations.task_create_pool import OfferedCreates, TaskCreates, offered_creates
 from datasets_api.origin import catalogue_build_id
 from datasets_api.recorded_rendering import serving_frames
 from datasets_api.render import (
@@ -138,6 +140,8 @@ if TYPE_CHECKING:
     from code_index.query import CodeIndex
     from dataset_store.snapshot import SnapshotReader, StoredArtifactLocation, StoredVersion
     from datasets_api.current import DefinitionDeps
+    from datasets_api.deps import Deps
+    from datasets_api.manifest_models import Manifest
     from materialise.enrichment import EnrichmentLookup
 
 logger = logging.getLogger(__name__)
@@ -150,22 +154,6 @@ REFILL_BUDGET_S = 30.0
 """The longest one refill's facts may take from its first reservation, both passes, the reads
 of the stored frame and the file and the summed read's fold included, within the run's work
 deadline. The facts of a 2,000,000-row CRS frame of 40 StatVars take 1.2 to 4.4 s."""
-
-MOVE_FACTS_INLINE_BUDGET_S = 8.0
-"""The longest the mint door's inline read of the listed files' move facts may take
-together (`doors.mint._reading_unread_facts`), the budget a render's facts take
-(`render._MOVE_FACTS_BUDGET_S`). The mint's deadline, less `REFILL_OFFER_JOIN_SECONDS`,
-bounds it too. It is the deadline the facts' reads check (`DefinitionDeps.work_deadline`);
-the record reads before them and the row write after them are store round trips. The
-artifact store's reads take no deadline, so the stored frame and the file are fetched whole:
-neither fetch starts once the deadline has passed, and none is cut once started."""
-
-MOVE_FACTS_INLINE_FLOOR_S = 2.0
-"""The least time the mint door's inline read starts with. Below it the read is skipped and
-the refill offered: the facts of a small flow frame take tens of milliseconds, but the stored
-frame and the file are two artifact-store fetches and the read makes four store round trips
-first, and a read that starts with less than this is likely to pass its deadline unread
-having held a work seat and a ledger reservation for nothing."""
 
 REFILL_OFFER_JOIN_SECONDS = 0.5
 """The longest a door waits for the refill queue it offered (`offer_served_refills`) before
@@ -287,6 +275,9 @@ def queue_move_facts_refill(
     ):
         return
     key = FactsKey(stamp=deps.facts_stamp, judged=judged)
+    if (offered := offered_creates()) is not None:
+        # The door's delivery of this file in the same request offers nothing more.
+        offered.claim(_offer_key(subject_id, content_version, artifact.artifact_digest, key.stamp))
     rendering_key = enriched_rendering_key(artifact.rendering, artifact.enrichment_digest)
     with _logged_failure(subject_id):
         reader = cast("SnapshotReader", deps.snapshot_reader)
@@ -386,6 +377,90 @@ class ServedRefillQueue:
     code_index: CodeIndex
     facts_stamp: str
 
+    @classmethod
+    def of(cls, deps: Deps) -> ServedRefillQueue:
+        """The refill queue of a request on the surface of `deps`, under the facts stamp of
+        the release bound where it is called (`move_facts.serving_facts_stamp`).
+
+        Raises:
+            graph_release.context.ReleaseNotBound: No release is bound.
+        """
+        code_index = deps.code_index
+        return cls(
+            settings=deps.settings,
+            operation_store=deps.operation_store,
+            task_client=deps.task_client,
+            snapshot_reader=deps.snapshot_reader,
+            code_index=code_index,
+            facts_stamp=serving_facts_stamp(code_index),
+        )
+
+
+class OfferedOutsideJoin(RuntimeError):
+    """A manifest was delivered (`deliver_manifest`), or a refill queue offered
+    (`offer_served_refills`), with no door's `joining_creates` block open, so a queue it
+    offers could stall once the response leaves."""
+
+
+def _offer_key(
+    subject_id: str, content_version: str, artifact_digest: str, stamp: str
+) -> tuple[str, ...]:
+    """The key a request claims (`OfferedCreates.claim`) when it queues the refill of a file,
+    so it queues it once whichever read queues it first."""
+    return ("move_facts_refill", subject_id, content_version, artifact_digest, stamp)
+
+
+def deliver_manifest(manifest: Manifest, *, deps: Deps) -> None:
+    """Deliver `manifest`, which a Datasets door answers: record it on the call's delivery line
+    (`delivery.record_manifest`) and offer the refill queue of each listed file with no read of
+    its move facts under the serving key (`offer_served_refills`). Every door that answers a
+    manifest delivers it here: the mint, the snapshot read, the dataset GET and the operations
+    poll. A file whose facts stamp moved, after an index-changing deploy or a coverage import,
+    is then queued by whichever door lists it first, and the door answers with no facts for it
+    at its usual latency. No door reads facts in the request.
+
+    The door joins the offer before its response leaves, so this runs inside its
+    `joining_creates` block, on the event loop or in an executor job under its context. A
+    refill offer that raises is logged and the manifest is still delivered.
+
+    Raises:
+        OfferedOutsideJoin: No `joining_creates` block is open, so an offered queue could
+            stall once the response leaves; the door that called this forgot its join.
+    """
+    if offered_creates() is None:
+        raise OfferedOutsideJoin("deliver_manifest ran outside a door's joining_creates block")
+    record_manifest(manifest)
+    try:
+        offer_served_refills(
+            ServedRefillQueue.of(deps),
+            task_creates=deps.task_creates,
+            subject_id=manifest.definition.spec_id,
+            content_version=manifest.content_version,
+            artifacts=manifest.artifacts,
+        )
+    except OfferedOutsideJoin:
+        raise
+    except Exception:
+        logger.warning(
+            "Datasets move facts refill of %r %r not offered",
+            manifest.definition.spec_id,
+            manifest.content_version,
+            exc_info=True,
+        )
+
+
+class RefillOffer(StrEnum):
+    """What became of a refill queue a door offered, as its `MOVE_FACTS_UNREAD_MARKER` line
+    states it: offered and joined (`JOINED`); offered after the door's join started, so it runs
+    unjoined and a later read offers it again if it stalls (`UNJOINED`); refused by a full task
+    create pool, so a later read offers it (`POOL_FULL`); or never offered, on a surface with no
+    operation store (`NO_STORE`)."""
+
+    JOINED = "joined"
+    UNJOINED = "unjoined"
+    POOL_FULL = "pool_full"
+    NO_STORE = "no_store"
+
 
 def offer_served_refills(
     deps: RefillQueueDeps,
@@ -394,48 +469,88 @@ def offer_served_refills(
     subject_id: str,
     content_version: str,
     artifacts: Sequence[ArtifactEntryModel],
-    reasons: Mapping[str, str] | None = None,
 ) -> None:
     """Hand the refill queue of `artifacts`, files of `{subject_id, content_version}` a door
     lists, to `task_creates` when one of them `refill_due` names, so the links read, the
     operation row and the task create run beside the request (`queue_served_refills`).
-    Every door that lists a version's files offers it: the mint door, the snapshot door and
-    an analysis root's read (`analysis_roots.LiveRootSource`). A reader that gates its
-    analysis on the facts a listing states then gains them once the refill stores them,
-    whichever door it reads.
+    Every door that lists a version's files offers it: each door that answers a manifest,
+    through `deliver_manifest`, and an analysis root's read (`analysis_roots.LiveRootSource`).
+    A reader that gates its analysis on the facts a listing states then gains them once the
+    refill stores them, whichever door it reads.
 
-    Inside a door's `joining_creates` the offer is recorded, so the door's response leaves
-    once the queue has run or `REFILL_OFFER_JOIN_SECONDS` have passed: Cloud Run throttles
-    the CPU once no request is in flight, and a queue left running after the response would
-    stall until the next request (`task_create_pool`). A door that offers nothing waits for
-    nothing.
+    It runs inside a door's `joining_creates`, which records the offer, so the door's
+    response leaves once the queue has run or `REFILL_OFFER_JOIN_SECONDS` have passed: Cloud
+    Run throttles the CPU once no request is in flight, and a queue left running after the
+    response would stall until the next request (`task_create_pool`). A door that offers
+    nothing waits for nothing. A file is offered once a request: one this request's render
+    already queued (`queue_move_facts_refill`), or another read of it offered, is left out
+    (`OfferedCreates.claim`).
 
-    Each due file logs `MOVE_FACTS_UNREAD_MARKER` once, with the serving stamp it has no row
-    under and its reason in `reasons`, by digest, where the caller has one. A surface with
-    no operation store logs it and queues nothing. A full pool queues nothing and is
-    logged; a later listing offers the queue again. The pool runs the queue in an empty
-    context, so the stamp and the origin catalogue are the request's, read here."""
+    Each due file offered logs `MOVE_FACTS_UNREAD_MARKER` once, after the offer, with the
+    serving stamp it has no row under and what became of the offer. A surface with no operation
+    store queues nothing. A full pool queues nothing; a later listing offers the queue again. A
+    queue offered as the join starts, by an executor job that outlived its door after a timeout or a client
+    disconnect, runs unjoined, and the job goes on: the refill is optional to
+    whatever the job computes.
+    The pool runs the queue in an empty context, so the stamp and the origin catalogue are
+    the request's, read here.
+
+    Raises:
+        OfferedOutsideJoin: A file is due and no `joining_creates` block is open.
+    """
     due = [artifact for artifact in artifacts if refill_due(artifact)]
     if not due or subject_id.startswith(_DERIVED_SUBJECT_PREFIX):
         return
+    offered = offered_creates()
+    if offered is None:
+        raise OfferedOutsideJoin(
+            f"the move facts refill of {subject_id!r} {content_version!r} was offered outside "
+            "a door's joining_creates block"
+        )
     stamp = deps.facts_stamp
-    queues = _queues(deps)
+    due = [
+        artifact
+        for artifact in due
+        if offered.claim(_offer_key(subject_id, content_version, artifact.artifact_digest, stamp))
+    ]
+    if not due:
+        return
+    outcome = _offer_queue(
+        deps,
+        task_creates=task_creates,
+        offered=offered,
+        subject_id=subject_id,
+        content_version=content_version,
+        due=due,
+        stamp=stamp,
+    )
     for artifact in due:
         logger.info(
-            "%s subject_id=%s content_version=%s artifact_digest=%s stamp=%s: %s; %s",
+            "%s subject_id=%s content_version=%s artifact_digest=%s stamp=%s offer=%s: %s",
             MOVE_FACTS_UNREAD_MARKER,
             subject_id,
             content_version,
             artifact.artifact_digest,
             stamp,
-            (reasons or {}).get(
-                artifact.artifact_digest,
-                "no read of the file's move facts is stored under the serving key",
-            ),
-            "its refill queue is offered" if queues else "no operation store queues a refill",
+            outcome,
+            "no read of the file's move facts is stored under the serving key",
         )
-    if not queues:
-        return
+
+
+def _offer_queue(
+    deps: RefillQueueDeps,
+    *,
+    task_creates: TaskCreates,
+    offered: OfferedCreates,
+    subject_id: str,
+    content_version: str,
+    due: Sequence[ArtifactEntryModel],
+    stamp: str,
+) -> RefillOffer:
+    """Offer the refill queue of `due` (`offer_served_refills`) and return what became of it,
+    for the line each due file logs."""
+    if not _queues(deps):
+        return RefillOffer.NO_STORE
     try:
         catalogue: Catalogue | None = current_catalogue()
     except CatalogueNotBound:
@@ -455,15 +570,10 @@ def offer_served_refills(
 
     future = task_creates.offer(queue)
     if future is None:
-        logger.info(
-            "Datasets move facts refill of %r %r not queued: the task create pool is full; a "
-            "later read queues it",
-            subject_id,
-            content_version,
-        )
-        return
-    if (offered := offered_creates()) is not None:
-        offered.add(future, timeout=REFILL_OFFER_JOIN_SECONDS)
+        return RefillOffer.POOL_FULL
+    if not offered.add(future, timeout=REFILL_OFFER_JOIN_SECONDS):
+        return RefillOffer.UNJOINED
+    return RefillOffer.JOINED
 
 
 def _states_move_facts(rendering: Mapping[str, object], *, site: PublicSiteSettings) -> bool:
@@ -618,52 +728,22 @@ def refill_move_facts(
     location = _refill_link(deps, locations, target=target)
     if location is None:
         return RefillOutcome.NOTHING
-    stored, _row = _refill(
-        deps,
-        subject_id=subject_id,
-        content_version=content_version,
-        locations=locations,
-        location=location,
-        max_rows=None,
-    )
-    return RefillOutcome.STORED if stored else RefillOutcome.NOTHING
-
-
-def _refill(
-    deps: DefinitionDeps,
-    *,
-    subject_id: str,
-    content_version: str,
-    locations: list[StoredArtifactLocation],
-    location: StoredArtifactLocation,
-    max_rows: int | None,
-) -> tuple[bool, Mapping[str, object] | None]:
-    """Read and store the move facts of `location`, a current link among the version's
-    `locations`, under the serving stamp (`refill_move_facts`). Whether this call stored a
-    row, and the row stored under the key, this call's or one stored before it, `None` when
-    the file states no move facts or the version holds no facts record. With `max_rows` it
-    reads only stored frames whose recorded row count is at most that.
-
-    Raises:
-        FactsUnread: Every serving frame records more than `max_rows` rows, or as
-            `refill_move_facts`.
-    """
     options = rendering_options(location.rendering, site=deps.settings.site)
     if options is None or not states_move_facts(options):
-        return False, None
+        return RefillOutcome.NOTHING
     stored = deps.snapshot_reader.read_version(subject_id, content_version)
     if stored is None:
         raise FactsUnreadable("gone", "the version is no longer recorded")
     facts = stored.facts
     if not isinstance(facts, ManifestFacts):
-        return False, None
+        return RefillOutcome.NOTHING
     trace = facts.trace
     resolved = cast("list[dict[str, object]]", trace.get("resolved_stat_vars") or [])
     coverage = CoverageModel.model_validate(facts.coverage)
     partial_years = served_partial_years(coverage, incomplete_after=facts.incomplete_after)
-    key = FactsKey(stamp=deps.facts_stamp, judged=judged_digest(partial_years))
-    if (held := facts_row_under(location.move_facts, key)) is not None:
-        return False, held
+    key = FactsKey(stamp=target.stamp, judged=judged_digest(partial_years))
+    if facts_row_under(location.move_facts, key) is not None:
+        return RefillOutcome.NOTHING
     # Every record the refill reads is read here, before its reservation.
     frames = [
         (links, copies, mode, rows)
@@ -672,10 +752,6 @@ def _refill(
         )
         if (copies := _frame_copies(links, deps=deps))
     ]
-    if max_rows is not None and frames:
-        frames = [frame for frame in frames if frame[3] <= max_rows]
-        if not frames:
-            raise FactsUnread(f"every serving frame records more than {max_rows} rows")
     groups = _facts_fold_groups(stored, deps=deps)
     deadline = _refill_deadline(deps)
 
@@ -797,80 +873,16 @@ def _refill(
         if read.past_fold_ceiling:
             raise FactsUnreadable("fold_ceiling", "the summed read folds past the worker's ceiling")
         raise FactsUnread("the facts ended unread, past their time or a name read")
-    row = facts_row(
-        artifact_digest=location.artifact_digest,
-        key=key,
-        facts=None if read.facts is None else read.facts.model_dump(mode="json"),
-    )
     deps.version_writer.record_move_facts(
-        subject_id=subject_id, content_version=content_version, move_facts=row
+        subject_id=subject_id,
+        content_version=content_version,
+        move_facts=facts_row(
+            artifact_digest=location.artifact_digest,
+            key=key,
+            facts=None if read.facts is None else read.facts.model_dump(mode="json"),
+        ),
     )
-    return True, row
-
-
-def read_listed_facts(
-    deps: DefinitionDeps,
-    *,
-    subject_id: str,
-    content_version: str,
-    artifact: ArtifactEntryModel,
-    max_rows: int,
-) -> tuple[ArtifactEntryModel, str | None]:
-    """`artifact`, a listed file of `{subject_id, content_version}` that `refill_due` names,
-    with the move facts read for it inline as the refill reads them (`refill_move_facts`),
-    from a stored frame of at most `max_rows` recorded rows, by `deps.work_deadline`, and
-    stored as the refill stores them. The mint door reads them so a mint served from a
-    version on record answers with the facts once the facts stamp has moved
-    (`doors.mint._reading_unread_facts`).
-
-    Every way the read can end without facts returns `artifact` as it is with the reason,
-    and raises nothing: its link is gone or replaced, its frames left every tier, every
-    serving frame is past `max_rows`, the deadline passed, the ledger declined the
-    reservation, or a store read or write failed. A file whose frames are gone is read again
-    on each mint until the worker's refill completes: the operation row records no reason
-    for a refill that completed with nothing stored, and each such read costs a link read,
-    a version read and a frame fetch that finds nothing. The caller offers the refill with that reason
-    (`offer_served_refills`), which logs it."""
-    try:
-        locations = list(deps.snapshot_reader.read_artifact_locations(subject_id, content_version))
-        enrichment_digest = deps.code_index.enrichment_digest
-        link = next(
-            (
-                location
-                for location in locations
-                if location.artifact_digest == artifact.artifact_digest
-                and location.rendering_key
-                in current_rendering_keys(location.rendering, enrichment_digest)
-            ),
-            None,
-        )
-        if link is None:
-            return artifact, "no current link holds the file"
-        _stored, row = _refill(
-            deps,
-            subject_id=subject_id,
-            content_version=content_version,
-            locations=locations,
-            location=link,
-            max_rows=max_rows,
-        )
-    except (FactsUnread, FactsUnreadable) as unread:
-        return artifact, f"the inline read ended unread: {unread}"
-    except Exception as failed:
-        # A declined reservation or a store failure; the refill reads them later.
-        return artifact, f"the inline read failed: {type(failed).__name__}: {failed}"
-    if row is None:
-        return artifact, "the inline read found no facts record to read"
-    read = artifact.model_copy(
-        update={
-            "move_facts": linked_move_facts(
-                row, subject_id=subject_id, artifact_digest=artifact.artifact_digest
-            ),
-            "move_facts_stamp": row["stamp"],
-            "move_facts_judged": row["judged"],
-        }
-    )
-    return read, None
+    return RefillOutcome.STORED
 
 
 class _NamesUnread(BaseException):
@@ -1021,21 +1033,21 @@ def _file_bytes(
 
 
 __all__ = [
-    "MOVE_FACTS_INLINE_BUDGET_S",
-    "MOVE_FACTS_INLINE_FLOOR_S",
     "MOVE_FACTS_UNREAD_MARKER",
     "REFILL_MARKER",
     "REFILL_OFFER_JOIN_SECONDS",
     "FactsUnread",
     "FactsUnreadable",
+    "OfferedOutsideJoin",
+    "RefillOffer",
     "RefillOutcome",
     "RefillTarget",
     "ServedRefillQueue",
+    "deliver_manifest",
     "ensure_refill",
     "offer_served_refills",
     "queue_move_facts_refill",
     "queue_served_refills",
-    "read_listed_facts",
     "refill_due",
     "refill_identity",
     "refill_move_facts",

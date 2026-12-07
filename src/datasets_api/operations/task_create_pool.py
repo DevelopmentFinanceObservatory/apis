@@ -16,7 +16,8 @@ after its response left could freeze until the next request and outlive its dead
 that serves such reads therefore opens `joining_creates` around its work: each create a read
 offers inside it is recorded (`OfferedCreates`), and the door waits for them on the event loop
 before its response leaves, at most until the latest create's deadline, under the
-`head_check_join` phase. A read with no door around it (`offered_creates()` is `None`) creates
+`head_check_join` phase. A read with no door around it (`offered_creates()` is `None`), or one
+an executor job still runs after its door's join started (`OfferedCreates.closed`), creates
 inline, as `InlineTaskCreates` does.
 
 A create that fails, times out, never runs, or outlives the join leaves the row `pending` with
@@ -38,7 +39,7 @@ import contextvars
 import logging
 import threading
 import time
-from collections.abc import AsyncGenerator, Callable, Generator
+from collections.abc import AsyncGenerator, Callable, Generator, Hashable
 from concurrent.futures import Future, ThreadPoolExecutor
 from contextlib import asynccontextmanager, contextmanager
 from typing import Any, Protocol
@@ -84,23 +85,54 @@ class InlineTaskCreates:
 
 
 class OfferedCreates:
-    """The creates one request offered, each with the monotonic deadline its join waits to."""
+    """The creates one request offered, each with the monotonic deadline its join waits to.
+    It closes once its join starts or its block ends, so a create an executor job offers
+    after that, outliving its door after a timeout or a client disconnect, is not recorded
+    (`add`) and the job's caller knows no join waits for it."""
 
     def __init__(self) -> None:
         self._lock = threading.Lock()
         self._offered: list[tuple[Future[Any], float]] = []
+        self._claimed: set[Hashable] = set()
+        self._closed = False
 
-    def add(self, future: Future[Any], *, timeout: float) -> None:
-        """Record `future`, which the join waits for at most `timeout` seconds from now."""
+    @property
+    def closed(self) -> bool:
+        """Whether the join has started or the block has ended, so nothing added is joined."""
         with self._lock:
+            return self._closed
+
+    def add(self, future: Future[Any], *, timeout: float) -> bool:
+        """Record `future`, which the join waits for at most `timeout` seconds from now, and
+        return `True`. Return `False`, recording nothing, once the scope is closed."""
+        with self._lock:
+            if self._closed:
+                return False
             self._offered.append((future, time.monotonic() + timeout))
+            return True
+
+    def claim(self, key: Hashable) -> bool:
+        """Whether this is the request's first claim of `key`, so work keyed by it is offered
+        once a request whichever read offers it first."""
+        with self._lock:
+            if key in self._claimed:
+                return False
+            self._claimed.add(key)
+            return True
+
+    def close(self) -> None:
+        """Record nothing more (`add`)."""
+        with self._lock:
+            self._closed = True
 
     async def join(self, timings: PhaseTimings) -> None:
         """Wait on the event loop for every recorded create still running, until the latest of
         their deadlines, timing the wait under `JOIN_PHASE`. A request that offered none
         records nothing. Creates still running at the deadline are logged once and left to
-        the recovery."""
+        the recovery. It closes the scope first, so a create offered after it starts is not
+        recorded."""
         with self._lock:
+            self._closed = True
             offered = list(self._offered)
         if not offered:
             return
@@ -127,7 +159,8 @@ _offered: contextvars.ContextVar[OfferedCreates | None] = contextvars.ContextVar
 
 
 def offered_creates() -> OfferedCreates | None:
-    """The creates of the request this runs in, or `None` outside `offering_creates`."""
+    """The creates of the request this runs in, or `None` outside `offering_creates`. An
+    executor job still running after its door's join started finds them `closed`."""
     return _offered.get()
 
 
@@ -140,6 +173,7 @@ def offering_creates() -> Generator[OfferedCreates]:
     try:
         yield offered
     finally:
+        offered.close()
         _offered.reset(token)
 
 

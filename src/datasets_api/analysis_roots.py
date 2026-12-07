@@ -2354,8 +2354,10 @@ class LiveRootSource:
         """Hand the refill queue of `artifacts`, files of `{spec_id, content_version}` one of
         which `refill_due` names, to `deps.task_creates` (`offer_served_refills`), so its
         links read, operation row and task create run beside the request on the surface's
-        pool. The analysis door joins it before it answers, for at most
-        `move_facts_refill.REFILL_OFFER_JOIN_SECONDS`. A create that outlives the join, or
+        pool. Every door that reads a root joins it before it answers, for at most
+        `move_facts_refill.REFILL_OFFER_JOIN_SECONDS`: the analysis door, the export door and
+        the Presentation frames, components and shares doors. A read with no join open refuses
+        (`move_facts_refill.OfferedOutsideJoin`). A create that outlives the join, or
         one the full pool refuses, may queue nothing, and a later request's read of the root
         queues it again. It is offered once a request (`_refills`)."""
         offer_served_refills(

@@ -104,7 +104,6 @@ from datasets_api.current import (
     settled_version,
     without_pointers,
 )
-from datasets_api.delivery import record_manifest
 from datasets_api.deps import MATERIALISE_RAW_FETCH_GUARD_ROWS, Deps, DepsCell
 from datasets_api.door_executor import DoorExecutor
 from datasets_api.doors.mint_errors import MintBackpressure, classify_mint_exception
@@ -138,6 +137,7 @@ from datasets_api.openapi_examples import (
     SpecIdPath,
 )
 from datasets_api.operation_store import OperationBacklogFull
+from datasets_api.operations.move_facts_refill import deliver_manifest
 from datasets_api.operations.submit import (
     OperationSubmitted,
     operation_submitted_resource,
@@ -827,7 +827,8 @@ async def _get_definition_impl(id: str, request: Request, *, deps: Deps) -> Resp
     request_deps = request_definition_deps(deps)
     submitted_resource: OperationResource | None = None
     with door_call("definition", logger=logger, delivers=True) as call:
-        # The head check task create a stale head offers runs beside the rest of the call.
+        # The head check task create a stale head offers runs beside the rest of the call, and
+        # the move facts refill create the delivery offers runs before the response.
         async with joining_creates(call.timings):
             try:
                 head_answer = await _run_retrieval(
@@ -857,7 +858,7 @@ async def _get_definition_impl(id: str, request: Request, *, deps: Deps) -> Resp
                     answer = StoredHeadAnswer(manifest=manifest, freshness="current")
                 else:
                     answer = head_answer
-                record_manifest(answer.manifest)
+                deliver_manifest(answer.manifest, deps=deps)
             except OperationSubmitted as submitted:
                 # Treat a 202 submission as a successful `door_call` outcome.
                 submitted_resource = operation_submitted_resource(submitted)

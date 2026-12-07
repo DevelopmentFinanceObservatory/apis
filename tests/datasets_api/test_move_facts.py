@@ -22,7 +22,6 @@ from pydantic import BaseModel
 from code_index import CodeIndex, CodeRow, CodeSystemDeclaration, IndexStamp
 from code_index.types import StatVarRow
 from datasets_api import current, manifest_models, move_facts, render, version_store
-from datasets_api.doors import mint as mint_door
 from datasets_api.frame_layout import frame_from_frame_layout
 from datasets_api.mint_models import GroupbyOptions, MintOptions
 from datasets_api.move_facts import serving_facts_stamp
@@ -1435,24 +1434,16 @@ def test_a_re_served_frame_file_states_the_move_facts_its_link_stores(
     assert served["move_facts"] == minted["move_facts"]
 
 
-def test_a_deferred_file_is_served_without_a_render_and_the_next_mint_reads_its_facts(
+def test_a_link_whose_facts_were_deferred_is_served_without_a_render(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A render left too little time skips the facts and its link stores no read of them, and
-    its mint neither reads them inline nor offers their refill again. The next mint serves
-    the linked file with no render and reads its facts inline, storing them, so it answers
-    with the facts a render with time states; a mint after it serves the stored row."""
+    """A render left too little time skips the facts and its link stores no read of them. A
+    serve of the linked file states what the link holds and renders nothing, however often."""
     rig = _Rig("fetched", monkeypatch, dataset="flow")
-    inline: list[object] = []
     with monkeypatch.context() as short:
         short.setattr(render, "move_facts_deadline", lambda _deadline, *, subject_id: None)
-        short.setattr(mint_door, "read_listed_facts", lambda *args, **kwargs: inline.append(1))
-        short.setattr(mint_door, "offer_served_refills", lambda *args, **kwargs: inline.append(2))
         skipped = _DATASETS["flow"].mint(rig.client, _FRAME)
     assert "move_facts" not in skipped
-    # Its own render left the facts to the refill it queued: no inline read, no second offer.
-    assert inline == []
-    stated = _DATASETS["flow"].mint(_Rig("fetched", monkeypatch, dataset="flow").client, _FRAME)
     renders: list[object] = []
 
     def recorded(**kwargs: Any) -> RenderedDefinition:
@@ -1463,11 +1454,8 @@ def test_a_deferred_file_is_served_without_a_render_and_the_next_mint_reads_its_
     served = [_DATASETS["flow"].mint(rig.client, _FRAME) for _ in range(2)]
 
     assert renders == []
-    assert [manifest["move_facts"] for manifest in served] == [stated["move_facts"]] * 2
-    # The same linked file, now stating its facts.
-    assert [
-        [artifact["artifact_digest"] for artifact in manifest["artifacts"]] for manifest in served
-    ] == [[artifact["artifact_digest"] for artifact in skipped["artifacts"]]] * 2
+    assert ["move_facts" in manifest for manifest in served] == [False, False]
+    assert [manifest["artifacts"] for manifest in served] == [skipped["artifacts"]] * 2
 
 
 def test_a_link_storing_that_its_file_states_no_facts_is_served_without_a_render(
