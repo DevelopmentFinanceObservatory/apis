@@ -1153,6 +1153,35 @@ def test_a_file_an_analysis_root_does_not_read_states_no_move_facts(options: Min
 
 
 @pytest.mark.parametrize(
+    ("options", "rows"),
+    [
+        pytest.param(
+            _FRAME_FILE.model_copy(update={"columns": ["recipient_label"]}),
+            None,
+            id="columns_past_default_enrichment",
+        ),
+        pytest.param(_FRAME_FILE, [], id="no_rows"),
+    ],
+)
+def test_a_frame_file_that_states_no_move_facts_logs_why_once(
+    caplog: pytest.LogCaptureFixture, options: MintOptions, rows: list | None
+) -> None:
+    """A frame-layout file no analysis root reads, or one with no rows, states no facts and
+    logs `MOVE_FACTS_SKIPPED_MARKER` once, so a file served with none has a line saying why."""
+    index, stat_vars, provenance_refs, _expected = _CASES["passes"]
+
+    with caplog.at_level(logging.INFO, logger=move_facts.logger.name):
+        rendered = _render(index, stat_vars, provenance_refs, options=options, rows=rows)
+
+    assert rendered.artifact.move_facts is None
+    assert [
+        record.getMessage().split(" ", 1)[0]
+        for record in caplog.records
+        if record.name == move_facts.logger.name
+    ] == [move_facts.MOVE_FACTS_SKIPPED_MARKER]
+
+
+@pytest.mark.parametrize(
     ("case", "cap", "checked"),
     [
         # Twelve rows of two StatVars sum to six cells, which a cap of six holds.

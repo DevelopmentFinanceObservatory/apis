@@ -1039,6 +1039,7 @@ class TestFinalAttempt:
                 enrichment_digest="digest",
                 serving_basis=lambda: TEST_BASIS,
                 version_writer=NullVersionRecordWriter(),
+                deliver=lambda _manifest: None,
                 code_index=get_index(),
             )
             polled.append(resource.operation.status)

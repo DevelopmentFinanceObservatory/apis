@@ -28,7 +28,7 @@ from presentation_api.app import presentation_surface
 from presentation_api.newest_frames import NewestPending
 from presentation_store import GeneratedIdCollision, PresentationStoreUnavailable
 from spec_registry.errors import SpecRegistryStoreError, SpecRegistryUnavailable
-from tests.presentation_api.conftest import BARE_SPEC_ID, FakeNewestSpecs
+from tests.presentation_api.conftest import BARE_SPEC_ID, FakeNewestSpecs, SlowCreates
 from tests.presentation_store.test_frame_store import _FakeSpecReader, _store
 
 
@@ -1279,6 +1279,17 @@ def test_the_components_door_refuses_to_start_without_the_public_site_url(
 
 def _bare(intent: dict) -> dict:
     return {**intent, "frame_ref": {"spec_id": BARE_SPEC_ID}}
+
+
+def test_a_create_naming_a_dataset_id_alone_answers_once_the_task_create_its_read_offered_has_run(
+    newest_client: TestClient, slow_creates: SlowCreates
+):
+    """A bare id's read offers the refill queue of a file whose move facts are unread to the
+    task create pool, and the door joins it before it answers."""
+    resp = _create(newest_client, intent=_bare(_LINE_CHART_INTENT))
+
+    assert resp.status_code == 201, resp.text
+    assert slow_creates.ran.is_set()
 
 
 def test_a_create_naming_a_dataset_id_alone_stores_the_pair_it_resolved(

@@ -45,7 +45,7 @@ from spec_registry.errors import (
     SpecRegistryUnavailable,
 )
 from tests.assembler._pipeline_support import computed_record
-from tests.presentation_api.conftest import BARE_SPEC_ID, FakeNewestSpecs
+from tests.presentation_api.conftest import BARE_SPEC_ID, FakeNewestSpecs, SlowCreates
 from tests.presentation_store.test_frame_store import _posted_frame_fixture, _store
 
 
@@ -529,6 +529,18 @@ def test_a_bare_spec_id_reads_the_frame_it_resolves_and_names_its_pair(
         "content_version": frame_ref.content_version,
     }
     assert newest_specs.asked == [BARE_SPEC_ID]
+
+
+def test_a_bare_spec_id_answers_once_the_task_create_its_read_offered_has_run(
+    newest_client: TestClient, slow_creates: SlowCreates
+):
+    """A bare id's read offers the refill queue of a file whose move facts are unread to the
+    task create pool, and the door joins it before it answers, so the create runs while the
+    request holds the CPU."""
+    resp = newest_client.get(f"/api/presentation/frames/{BARE_SPEC_ID}")
+
+    assert resp.status_code == 200, resp.text
+    assert slow_creates.ran.is_set()
 
 
 @pytest.mark.parametrize(
