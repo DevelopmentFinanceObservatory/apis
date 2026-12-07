@@ -97,7 +97,7 @@ def test_total_concurrency_is_instance_wide_bounded(monkeypatch) -> None:
     # The constructor requires total_concurrency >= call_concurrency, so set
     # the tighter test cap on the instance semaphore after construction.
     reader = _reader(chunk_size=2, call_concurrency=8, total_concurrency=8)
-    reader._node_arc_many_semaphore = threading.BoundedSemaphore(total_cap)
+    reader._nodes._node_arc_many_semaphore = threading.BoundedSemaphore(total_cap)
 
     results: list[dict] = [None, None, None]  # type: ignore[list-item]
 
@@ -129,7 +129,7 @@ def test_no_deadlock_when_callers_outnumber_the_total(monkeypatch) -> None:
 
     monkeypatch.setattr(GraphTransport, "post", fake_post)
     reader = _reader(chunk_size=2, call_concurrency=4, total_concurrency=4)
-    reader._node_arc_many_semaphore = threading.BoundedSemaphore(total_cap)
+    reader._nodes._node_arc_many_semaphore = threading.BoundedSemaphore(total_cap)
 
     results: list[dict] = [None] * 6  # type: ignore[list-item]
 
@@ -192,7 +192,7 @@ def test_one_chunk_calls_serialize_at_total_concurrency_one(monkeypatch) -> None
 
     monkeypatch.setattr(GraphTransport, "post", fake_post)
     reader = _reader(chunk_size=10, call_concurrency=4, total_concurrency=4)
-    reader._node_arc_many_semaphore = threading.BoundedSemaphore(1)
+    reader._nodes._node_arc_many_semaphore = threading.BoundedSemaphore(1)
 
     results: list[dict] = [None, None]  # type: ignore[list-item]
 
@@ -244,7 +244,7 @@ def test_group_retry_also_holds_a_node_arc_slot(monkeypatch) -> None:
 
     monkeypatch.setattr(GraphTransport, "post", fake_post)
     reader = _reader(chunk_size=10, call_concurrency=4, total_concurrency=4)
-    reader._node_arc_many_semaphore = threading.BoundedSemaphore(1)
+    reader._nodes._node_arc_many_semaphore = threading.BoundedSemaphore(1)
 
     results: list[dict] = [None, None]  # type: ignore[list-item]
 
@@ -274,13 +274,13 @@ def test_deadline_exceeded_while_waiting_for_a_node_arc_slot(monkeypatch) -> Non
 
     monkeypatch.setattr(GraphTransport, "post", _unreachable_post)
     reader = _reader(chunk_size=10, call_concurrency=1, total_concurrency=1)
-    assert reader._node_arc_many_semaphore.acquire(timeout=1.0)
+    assert reader._nodes._node_arc_many_semaphore.acquire(timeout=1.0)
     try:
         short_deadline = time.monotonic() + 0.1
         with pytest.raises(GraphDeadlineExceededError):
             reader.node_arcs_many(["dcid/a"], properties=("typeOf",), deadline=short_deadline)
     finally:
-        reader._node_arc_many_semaphore.release()
+        reader._nodes._node_arc_many_semaphore.release()
 
 
 def test_multi_chunk_read_completes_at_total_concurrency_one(monkeypatch) -> None:

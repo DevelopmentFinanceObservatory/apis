@@ -184,7 +184,7 @@ latency rose by 40 to 100 ms at 41 in flight. One pool keeps the thread count at
 reads confirm empty answers at once."""
 
 _PROBES: Final = ThreadPoolExecutor(max_workers=_PROBE_WORKERS, thread_name_prefix="graph-probe")
-"""Runs every client's confirmation probes (`GraphClient._probe_alone`). A probe sends one
+"""Runs every client's confirmation probes (`NodeArcReads._probe_alone`). A probe sends one
 paged read and submits nothing to this pool, so its workers cannot wait on each other."""
 
 _declared_role_refresh_deadline: contextvars.ContextVar[float | None] = contextvars.ContextVar(
@@ -1936,158 +1936,61 @@ class ArcWalks:
         self._currency_units_cache = None
 
 
-class GraphClient:
-    """Synchronous reader for the mixer's three `/v2` endpoints. One `httpx.Client` serves all
-    methods and concurrent callers. Async callers should use `asyncio.to_thread`. `base_url` is the
-    API root, with endpoint paths appended directly.
-
-    Two process-wide pools are independent. `node_arc_total_concurrency` bounds
-    `node_arcs_batch` and `node_observation_properties_batch`. `node_arc_many_total_concurrency`
-    bounds `node_arcs_many` and `node_names_many` across all concurrent calls. Within one
-    `node_arcs_many` call, `node_arc_chunk_size` limits dcids per POST and
-    `node_arc_call_concurrency` limits in-flight chunks. Single-dcid confirmation probes run on
-    one process-wide pool of `_PROBE_WORKERS` (16) threads. `single_arc_batch_chunk_size` limits label
-    and type batches, which run `node_arc_call_concurrency` chunks at a time without a pool.
-    `node_arc_batch_chunk_size` limits arc and observation-property batches, which halve chunks on
-    continuation.
-
-    Sized caches default to 0 (off). `single_value_cache_enabled` gates the Earth-country and
-    currency-unit memos. A `GenerationProvider` keys entries by stamp and sets their maximum age.
-
-    `/v2/observation` reads go by POST unless `observation_get_url_budget_bytes` is set. Then they
-    go by GET, one request per group of variables and entities whose encoded query string fits
-    the budget, run in sequence and merged. The UN System Data Commons answers `/v2/observation`
-    by GET only, and its front door refuses a query string naming certain places with HTTP 403
-    and a fixed HTML page (`is_front_door_refusal`). A GET that meets that refusal halves its
-    entities until each refused entity stands alone, serves the rest, and leaves the refused
-    ones out of later reads under the same generation (`blocked_observation_entities`). The same
-    front door refuses some `/v2/node` POSTs naming several dcids that it serves one by one, so a
-    batched node read that meets the refusal halves its dcids
-    (`GraphTransport.read_refused_halves`). Any other
-    failure raises, a 403 in another shape included. Node and resolve reads always POST.
-
-    Facet reads take `domains`, sent as `filter.domains`: the mixer then returns only facets whose
-    provenance URL hostname ends with one of them. Presence reads select no facet, and the mixer
-    ignores the filter there.
-
-    A request to a `*.run.app` host includes a Cloud Run ID token (`dfo_data_tools.platform.cloud_run_auth`).
-    """
+class NodeArcReads:
+    """Outgoing arcs of named nodes, by both read strategies: chunks halved on a continuation
+    (`node_arcs_batch`, the label, type and observation-property batches) and continuations
+    followed with empty answers confirmed (`node_arcs_many` and its kin). It holds their caches,
+    the two node-arc semaphores and the shared observation-property read. `cache_lock` is the
+    client's one cache lock."""
 
     def __init__(
         self,
         *,
-        base_url: str,
-        token: str | None = None,
-        timeout: float = 30.0,
-        transport: httpx.BaseTransport | None = None,
-        user_agent: str | None = None,
-        max_attempts: int = 3,
-        generation: GenerationProvider = UNKNOWN_GENERATION,
-        timer: Callable[[], float] | None = None,
-        node_arc_chunk_size: int = _DEFAULT_NODE_ARC_CHUNK_SIZE,
-        node_arc_call_concurrency: int = _DEFAULT_NODE_ARC_CALL_CONCURRENCY,
-        node_arc_total_concurrency: int = _DEFAULT_NODE_ARC_TOTAL_CONCURRENCY,
-        node_arc_many_total_concurrency: int = _DEFAULT_NODE_ARC_MANY_TOTAL_CONCURRENCY,
-        single_arc_batch_chunk_size: int = _DEFAULT_SINGLE_ARC_BATCH_CHUNK_SIZE,
-        node_arc_batch_chunk_size: int = _DEFAULT_NODE_ARC_BATCH_CHUNK_SIZE,
-        entities_with_data_variable_chunk_size: int = (
-            _DEFAULT_ENTITIES_WITH_DATA_VARIABLE_CHUNK_SIZE
-        ),
-        label_cache_size: int = 0,
-        type_cache_size: int = 0,
-        arcs_cache_size: int = 0,
-        obs_properties_cache_size: int = 0,
-        observation_properties_flight_timeout_s: float = (
-            _DEFAULT_OBSERVATION_PROPERTIES_FLIGHT_TIMEOUT_S
-        ),
-        obs_cache_size: int = 0,
-        single_value_cache_enabled: bool = False,
-        observation_get_url_budget_bytes: int | None = None,
-        duplicate_lone_node_reads: bool = False,
-        read_error_cls: ReadErrorFactory = GraphReadError,
-        deadline_error_cls: ReadErrorFactory = GraphDeadlineExceededError,
-        cap_error_cls: CapErrorFactory = GraphCapExceededError,
+        transport: GraphTransport,
+        generation: GenerationProvider,
+        timer: Callable[[], float],
+        cache_lock: threading.Lock,
+        read_error_cls: ReadErrorFactory,
+        deadline_error_cls: ReadErrorFactory,
+        node_arc_chunk_size: int,
+        node_arc_call_concurrency: int,
+        node_arc_total_concurrency: int,
+        node_arc_many_total_concurrency: int,
+        single_arc_batch_chunk_size: int,
+        node_arc_batch_chunk_size: int,
+        label_cache_size: int,
+        type_cache_size: int,
+        arcs_cache_size: int,
+        obs_properties_cache_size: int,
+        observation_properties_flight_timeout_s: float,
     ) -> None:
-        if max_attempts < 1:
-            raise ValueError(f"max_attempts must be at least 1, got {max_attempts}")
-        if node_arc_chunk_size < 1:
-            raise ValueError(f"node_arc_chunk_size must be at least 1, got {node_arc_chunk_size}")
-        if node_arc_call_concurrency < 1:
-            raise ValueError(
-                f"node_arc_call_concurrency must be at least 1, got {node_arc_call_concurrency}"
-            )
-        if node_arc_total_concurrency < node_arc_call_concurrency:
-            raise ValueError(
-                f"node_arc_total_concurrency ({node_arc_total_concurrency!r}) must be >= "
-                f"node_arc_call_concurrency ({node_arc_call_concurrency!r})"
-            )
-        if node_arc_many_total_concurrency < 1:
-            raise ValueError(
-                "node_arc_many_total_concurrency must be at least 1, got "
-                f"{node_arc_many_total_concurrency}"
-            )
-        if not (isinstance(read_error_cls, type) and issubclass(read_error_cls, GraphReadError)):
-            raise TypeError(
-                f"read_error_cls must be a dc_graph.GraphReadError subclass, got {read_error_cls!r}"
-            )
-        if not (
-            isinstance(deadline_error_cls, type)
-            and issubclass(deadline_error_cls, GraphDeadlineExceededError)
-        ):
-            raise TypeError(
-                "deadline_error_cls must be a dc_graph.GraphDeadlineExceededError subclass, "
-                f"got {deadline_error_cls!r}"
-            )
-        if not (
-            isinstance(cap_error_cls, type) and issubclass(cap_error_cls, GraphCapExceededError)
-        ):
-            raise TypeError(
-                "cap_error_cls must be a dc_graph.GraphCapExceededError subclass, got "
-                f"{cap_error_cls!r}"
-            )
-        # Size the HTTP pool for both independent semaphores to saturate at once.
-        _total_node_arc_slots = node_arc_total_concurrency + node_arc_many_total_concurrency
-        self._transport = GraphTransport(
-            base_url=base_url,
-            token=token,
-            timeout=timeout,
-            transport=transport,
-            user_agent=user_agent,
-            max_attempts=max_attempts,
-            pool_slots=_total_node_arc_slots,
-            duplicate_lone_node_reads=duplicate_lone_node_reads,
-            read_error_cls=read_error_cls,
-            deadline_error_cls=deadline_error_cls,
-            cap_error_cls=cap_error_cls,
-        )
+        self._transport = transport
         self._generation = generation
-        self._timer: Callable[[], float] = timer if timer is not None else time.monotonic
+        self._cache_lock = cache_lock
+        self._read_error_cls = read_error_cls
+        self._deadline_error_cls = deadline_error_cls
         self._node_arc_chunk_size = node_arc_chunk_size
         self._node_arc_call_concurrency = node_arc_call_concurrency
         self._single_arc_batch_chunk_size = single_arc_batch_chunk_size
         self._node_arc_batch_chunk_size = node_arc_batch_chunk_size
         self._node_arc_semaphore = threading.BoundedSemaphore(node_arc_total_concurrency)
         self._node_arc_many_semaphore = threading.BoundedSemaphore(node_arc_many_total_concurrency)
-        self._read_error_cls = read_error_cls
-        self._deadline_error_cls = deadline_error_cls
-
-        self._cache_lock = threading.Lock()
         self._label_cache: cachetools.TLRUCache[tuple[str, str], str | None] | None = stamped_cache(
-            label_cache_size, self._timer
+            label_cache_size, timer
         )
         self._label_counters = _CacheCounters()
         # `node_arc_targets_many` answers, sized as the label cache, since they name nodes.
         self._arc_targets_cache: (
             cachetools.TLRUCache[tuple[str, str, tuple[str, ...]], dict[str, tuple[ArcTarget, ...]]]
             | None
-        ) = stamped_cache(label_cache_size, self._timer)
+        ) = stamped_cache(label_cache_size, timer)
         self._arc_targets_counters = _CacheCounters()
         self._type_cache: cachetools.TLRUCache[tuple[str, str], tuple[str, ...] | None] | None = (
-            stamped_cache(type_cache_size, self._timer)
+            stamped_cache(type_cache_size, timer)
         )
         self._type_counters = _CacheCounters()
         self._arcs_cache: cachetools.TLRUCache[tuple[str, str], dict | None] | None = stamped_cache(
-            arcs_cache_size, self._timer
+            arcs_cache_size, timer
         )
         self._arcs_counters = _CacheCounters()
         # Keep single-flight coalescing active at cache size 0 with a one-entry store.
@@ -2097,51 +2000,9 @@ class GraphClient:
                 flight_timeout_s=observation_properties_flight_timeout_s,
                 executor=_OBSERVATION_PROPERTIES_FLIGHTS,
                 generation=generation,
-                clock=self._timer,
+                clock=timer,
                 timeout_message=_OBS_PROPERTIES_FOLLOWER_TIMEOUT_DETAIL,
             )
-        )
-
-        self._observations = ObservationReads(
-            transport=self._transport,
-            generation=generation,
-            timer=self._timer,
-            cache_lock=self._cache_lock,
-            obs_cache_size=obs_cache_size,
-            observation_get_url_budget_bytes=observation_get_url_budget_bytes,
-            entities_with_data_variable_chunk_size=entities_with_data_variable_chunk_size,
-        )
-        self._walks = ArcWalks(
-            transport=self._transport,
-            generation=generation,
-            timer=self._timer,
-            cache_lock=self._cache_lock,
-            read_error_cls=read_error_cls,
-            single_value_cache_enabled=single_value_cache_enabled,
-        )
-
-    def close(self) -> None:
-        """See `GraphTransport.close`."""
-        return self._transport.close()
-
-    def __enter__(self) -> Self:
-        return self
-
-    def __exit__(self, *exc_info: object) -> None:
-        self.close()
-
-    # Adapters use these methods for custom reads through the shared transport and retry logic.
-
-    def post(self, path: str, payload: dict, *, deadline: float | None = None) -> dict:
-        """See `GraphTransport.post`."""
-        return self._transport.post(path=path, payload=payload, deadline=deadline)
-
-    def post_capped_bytes(
-        self, path: str, payload: dict, *, max_bytes: int | None, deadline: float | None = None
-    ) -> dict:
-        """See `GraphTransport.post_capped_bytes`."""
-        return self._transport.post_capped_bytes(
-            path=path, payload=payload, max_bytes=max_bytes, deadline=deadline
         )
 
     def node_label(self, dcid: str) -> str | None:
@@ -3081,135 +2942,6 @@ class GraphClient:
         if remaining <= 0 or not self._node_arc_many_semaphore.acquire(timeout=remaining):
             raise self._deadline_error_cls(_DEADLINE_EXCEEDED_DETAIL)
 
-    def resolve_by_arc(
-        self, names: Sequence[str], *, arc: str, deadline: float | None = None
-    ) -> dict[str, list[str]]:
-        """Resolve all names in one `/v2/resolve` request using the caller's property expression.
-        Return distinct candidate dcids in mixer order. Names with no candidates map to `[]`. Empty
-        input returns `{}`.
-        """
-        if not names:
-            return {}
-        body = self.post(_RESOLVE_PATH, {"nodes": list(names), "property": arc}, deadline=deadline)
-        by_name: dict[str, list[str]] = {name: [] for name in names}
-        for entry in body.get("entities", []):
-            node = entry.get("node")
-            if node not in by_name:
-                continue
-            by_name[node] = list(
-                dict.fromkeys(
-                    dcid for c in entry.get("candidates", []) if (dcid := c.get("dcid")) is not None
-                )
-            )
-        return by_name
-
-    def child_places_batch(
-        self,
-        parent_dcids: Sequence[str],
-        child_type: str,
-        *,
-        deadline: float | None = None,
-    ) -> dict[str, list[str]]:
-        """See `ArcWalks.child_places_batch`."""
-        return self._walks.child_places_batch(
-            parent_dcids=parent_dcids, child_type=child_type, deadline=deadline
-        )
-
-    def node_subjects(
-        self,
-        dcid: str,
-        *,
-        property: str,
-        filters: Mapping[str, str] | None = None,
-        max_results: int,
-        deadline: float | None = None,
-    ) -> SubjectPage:
-        """See `ArcWalks.node_subjects`."""
-        return self._walks.node_subjects(
-            dcid=dcid,
-            property=property,
-            filters=filters,
-            max_results=max_results,
-            deadline=deadline,
-        )
-
-    def node_arc_subjects(
-        self,
-        dcid: str,
-        *,
-        property: str,
-        filters: Mapping[str, str] | None = None,
-        max_results: int,
-        deadline: float | None = None,
-    ) -> ArcSubjectPage:
-        """See `ArcWalks.node_arc_subjects`."""
-        return self._walks.node_arc_subjects(
-            dcid=dcid,
-            property=property,
-            filters=filters,
-            max_results=max_results,
-            deadline=deadline,
-        )
-
-    def node_subjects_many(
-        self,
-        dcids: Sequence[str],
-        *,
-        property: str,
-        max_results: int,
-        deadline: float | None = None,
-    ) -> dict[str, tuple[tuple[str, ...], SubjectsCoverageFlag]]:
-        """See `ArcWalks.node_subjects_many`."""
-        return self._walks.node_subjects_many(
-            dcids=dcids, property=property, max_results=max_results, deadline=deadline
-        )
-
-    def node_arc_subjects_many(
-        self,
-        dcids: Sequence[str],
-        *,
-        property: str,
-        max_results: int,
-        deadline: float | None = None,
-    ) -> dict[str, tuple[tuple[ArcSubject, ...], SubjectsCoverageFlag]]:
-        """See `ArcWalks.node_arc_subjects_many`."""
-        return self._walks.node_arc_subjects_many(
-            dcids=dcids, property=property, max_results=max_results, deadline=deadline
-        )
-
-    def node_in_arcs(
-        self,
-        dcids: Sequence[str],
-        *,
-        properties: Sequence[str],
-        max_results: int,
-        max_total: int | None = None,
-        max_bytes: int | None = None,
-        deadline: float | None = None,
-    ) -> dict[str, InArcs]:
-        """See `ArcWalks.node_in_arcs`."""
-        return self._walks.node_in_arcs(
-            dcids=dcids,
-            properties=properties,
-            max_results=max_results,
-            max_total=max_total,
-            max_bytes=max_bytes,
-            deadline=deadline,
-        )
-
-    def node_closure(
-        self,
-        dcid: str,
-        *,
-        property: str,
-        max_bytes: int | None = None,
-        deadline: float | None = None,
-    ) -> tuple[ArcTarget, ...]:
-        """See `ArcWalks.node_closure`."""
-        return self._walks.node_closure(
-            dcid=dcid, property=property, max_bytes=max_bytes, deadline=deadline
-        )
-
     def node_observation_properties_batch(self, dcids: list[str]) -> dict[str, tuple[str, ...]]:
         """Fetch `->observationProperties` in chunks of `node_arc_batch_chunk_size`, halving on
         continuation. Return distinct targets in first-occurrence order. Absent arcs and nodes map
@@ -3349,6 +3081,496 @@ class GraphClient:
             )
         return merged
 
+    def default_facet_policy(self, *, stat_var: str, axis: str) -> FacetDefaultPolicy | None:
+        """The default `stat_var` declares for `axis` on its `DEFAULT_FACET_ARCS` arc, read
+        from its `->*` arcs through `node_arcs` and its cache (`declared_facet_policy`). An axis
+        without an arc reads nothing. `stat_var` may include the `dcid:` prefix materialise
+        requests use."""
+        arc = DEFAULT_FACET_ARCS.get(axis)
+        if arc is None:
+            return None
+        dcid = stat_var.removeprefix("dcid:")
+        arcs = self.node_arcs(dcid)
+        return declared_facet_policy(dcid, arc=arc, refs=parse_arcs(arcs or {}, [arc])[arc])
+
+    def default_facet_policies(
+        self, stat_vars: Sequence[str], *, deadline: float | None = None
+    ) -> dict[str, dict[str, FacetDefaultPolicy]]:
+        """The defaults each of `stat_vars`, bare dcids, declares (`declared_facet_policies`),
+        read in one `node_arcs_batch` by `deadline`, which shares its cache with
+        `default_facet_policy`."""
+        dcids = list(dict.fromkeys(stat_vars))
+        return declared_facet_policies(self.node_arcs_batch(dcids, deadline=deadline))
+
+    def cache_stats(self) -> dict[str, int]:
+        """The label, arc-target, type and arc caches' counters and entry counts. The caller holds
+        the cache lock."""
+        return {
+            "label_hits": self._label_counters.hits,
+            "label_misses": self._label_counters.misses,
+            "label_entries": 0 if self._label_cache is None else len(self._label_cache),
+            "arc_targets_hits": self._arc_targets_counters.hits,
+            "arc_targets_misses": self._arc_targets_counters.misses,
+            "arc_targets_entries": 0
+            if self._arc_targets_cache is None
+            else len(self._arc_targets_cache),
+            "type_hits": self._type_counters.hits,
+            "type_misses": self._type_counters.misses,
+            "type_entries": 0 if self._type_cache is None else len(self._type_cache),
+            "arcs_hits": self._arcs_counters.hits,
+            "arcs_misses": self._arcs_counters.misses,
+            "arcs_entries": 0 if self._arcs_cache is None else len(self._arcs_cache),
+        }
+
+    def flight_stats(self) -> dict[str, int]:
+        """The shared observation-property read's counters, entry count and reads in flight. The
+        flight guards these with its own lock."""
+        obs_properties_stats = self._observation_properties_flight.stats()
+        return {
+            "observation_properties_hits": obs_properties_stats["hits"],
+            "observation_properties_misses": obs_properties_stats["misses"],
+            "observation_properties_entries": obs_properties_stats["entries"],
+            "observation_properties_inflight": len(
+                self._observation_properties_flight._sync_inflight
+            ),
+        }
+
+    def clear_caches(self) -> None:
+        """Empty the label, arc-target, type and arc caches. The caller holds the cache lock."""
+        if self._label_cache is not None:
+            self._label_cache.clear()
+        if self._arc_targets_cache is not None:
+            self._arc_targets_cache.clear()
+        if self._type_cache is not None:
+            self._type_cache.clear()
+        if self._arcs_cache is not None:
+            self._arcs_cache.clear()
+
+    def clear_flight(self) -> None:
+        """Forget the shared observation-property read's entries and in-flight bookkeeping."""
+        self._observation_properties_flight.clear()
+
+
+class GraphClient:
+    """Synchronous reader for the mixer's three `/v2` endpoints. One `httpx.Client` serves all
+    methods and concurrent callers. Async callers should use `asyncio.to_thread`. `base_url` is the
+    API root, with endpoint paths appended directly.
+
+    Two process-wide pools are independent. `node_arc_total_concurrency` bounds
+    `node_arcs_batch` and `node_observation_properties_batch`. `node_arc_many_total_concurrency`
+    bounds `node_arcs_many` and `node_names_many` across all concurrent calls. Within one
+    `node_arcs_many` call, `node_arc_chunk_size` limits dcids per POST and
+    `node_arc_call_concurrency` limits in-flight chunks. Single-dcid confirmation probes run on
+    one process-wide pool of `_PROBE_WORKERS` (16) threads. `single_arc_batch_chunk_size` limits label
+    and type batches, which run `node_arc_call_concurrency` chunks at a time without a pool.
+    `node_arc_batch_chunk_size` limits arc and observation-property batches, which halve chunks on
+    continuation.
+
+    Sized caches default to 0 (off). `single_value_cache_enabled` gates the Earth-country and
+    currency-unit memos. A `GenerationProvider` keys entries by stamp and sets their maximum age.
+
+    `/v2/observation` reads go by POST unless `observation_get_url_budget_bytes` is set. Then they
+    go by GET, one request per group of variables and entities whose encoded query string fits
+    the budget, run in sequence and merged. The UN System Data Commons answers `/v2/observation`
+    by GET only, and its front door refuses a query string naming certain places with HTTP 403
+    and a fixed HTML page (`is_front_door_refusal`). A GET that meets that refusal halves its
+    entities until each refused entity stands alone, serves the rest, and leaves the refused
+    ones out of later reads under the same generation (`blocked_observation_entities`). The same
+    front door refuses some `/v2/node` POSTs naming several dcids that it serves one by one, so a
+    batched node read that meets the refusal halves its dcids
+    (`GraphTransport.read_refused_halves`). Any other failure raises, a 403 in another shape
+    included. Node and resolve reads always POST.
+
+    Facet reads take `domains`, sent as `filter.domains`: the mixer then returns only facets whose
+    provenance URL hostname ends with one of them. Presence reads select no facet, and the mixer
+    ignores the filter there.
+
+    A request to a `*.run.app` host includes a Cloud Run ID token (`dfo_data_tools.platform.cloud_run_auth`).
+
+    The client builds one `GraphTransport` and three read parts over it, which share its cache
+    lock: `NodeArcReads` for outgoing arcs, `ArcWalks` for paged walks and `ObservationReads`
+    for `/v2/observation`. Each public read delegates to one of them with the same signature;
+    `resolve_by_arc` and `enum_members` are its own.
+    """
+
+    def __init__(
+        self,
+        *,
+        base_url: str,
+        token: str | None = None,
+        timeout: float = 30.0,
+        transport: httpx.BaseTransport | None = None,
+        user_agent: str | None = None,
+        max_attempts: int = 3,
+        generation: GenerationProvider = UNKNOWN_GENERATION,
+        timer: Callable[[], float] | None = None,
+        node_arc_chunk_size: int = _DEFAULT_NODE_ARC_CHUNK_SIZE,
+        node_arc_call_concurrency: int = _DEFAULT_NODE_ARC_CALL_CONCURRENCY,
+        node_arc_total_concurrency: int = _DEFAULT_NODE_ARC_TOTAL_CONCURRENCY,
+        node_arc_many_total_concurrency: int = _DEFAULT_NODE_ARC_MANY_TOTAL_CONCURRENCY,
+        single_arc_batch_chunk_size: int = _DEFAULT_SINGLE_ARC_BATCH_CHUNK_SIZE,
+        node_arc_batch_chunk_size: int = _DEFAULT_NODE_ARC_BATCH_CHUNK_SIZE,
+        entities_with_data_variable_chunk_size: int = (
+            _DEFAULT_ENTITIES_WITH_DATA_VARIABLE_CHUNK_SIZE
+        ),
+        label_cache_size: int = 0,
+        type_cache_size: int = 0,
+        arcs_cache_size: int = 0,
+        obs_properties_cache_size: int = 0,
+        observation_properties_flight_timeout_s: float = (
+            _DEFAULT_OBSERVATION_PROPERTIES_FLIGHT_TIMEOUT_S
+        ),
+        obs_cache_size: int = 0,
+        single_value_cache_enabled: bool = False,
+        observation_get_url_budget_bytes: int | None = None,
+        duplicate_lone_node_reads: bool = False,
+        read_error_cls: ReadErrorFactory = GraphReadError,
+        deadline_error_cls: ReadErrorFactory = GraphDeadlineExceededError,
+        cap_error_cls: CapErrorFactory = GraphCapExceededError,
+    ) -> None:
+        if max_attempts < 1:
+            raise ValueError(f"max_attempts must be at least 1, got {max_attempts}")
+        if node_arc_chunk_size < 1:
+            raise ValueError(f"node_arc_chunk_size must be at least 1, got {node_arc_chunk_size}")
+        if node_arc_call_concurrency < 1:
+            raise ValueError(
+                f"node_arc_call_concurrency must be at least 1, got {node_arc_call_concurrency}"
+            )
+        if node_arc_total_concurrency < node_arc_call_concurrency:
+            raise ValueError(
+                f"node_arc_total_concurrency ({node_arc_total_concurrency!r}) must be >= "
+                f"node_arc_call_concurrency ({node_arc_call_concurrency!r})"
+            )
+        if node_arc_many_total_concurrency < 1:
+            raise ValueError(
+                "node_arc_many_total_concurrency must be at least 1, got "
+                f"{node_arc_many_total_concurrency}"
+            )
+        if not (isinstance(read_error_cls, type) and issubclass(read_error_cls, GraphReadError)):
+            raise TypeError(
+                f"read_error_cls must be a dc_graph.GraphReadError subclass, got {read_error_cls!r}"
+            )
+        if not (
+            isinstance(deadline_error_cls, type)
+            and issubclass(deadline_error_cls, GraphDeadlineExceededError)
+        ):
+            raise TypeError(
+                "deadline_error_cls must be a dc_graph.GraphDeadlineExceededError subclass, "
+                f"got {deadline_error_cls!r}"
+            )
+        if not (
+            isinstance(cap_error_cls, type) and issubclass(cap_error_cls, GraphCapExceededError)
+        ):
+            raise TypeError(
+                "cap_error_cls must be a dc_graph.GraphCapExceededError subclass, got "
+                f"{cap_error_cls!r}"
+            )
+        # Size the HTTP pool for both independent semaphores to saturate at once.
+        _total_node_arc_slots = node_arc_total_concurrency + node_arc_many_total_concurrency
+        self._transport = GraphTransport(
+            base_url=base_url,
+            token=token,
+            timeout=timeout,
+            transport=transport,
+            user_agent=user_agent,
+            max_attempts=max_attempts,
+            pool_slots=_total_node_arc_slots,
+            duplicate_lone_node_reads=duplicate_lone_node_reads,
+            read_error_cls=read_error_cls,
+            deadline_error_cls=deadline_error_cls,
+            cap_error_cls=cap_error_cls,
+        )
+        self._generation = generation
+        clock: Callable[[], float] = timer if timer is not None else time.monotonic
+        self._cache_lock = threading.Lock()
+        self._nodes = NodeArcReads(
+            transport=self._transport,
+            generation=generation,
+            timer=clock,
+            cache_lock=self._cache_lock,
+            read_error_cls=read_error_cls,
+            deadline_error_cls=deadline_error_cls,
+            node_arc_chunk_size=node_arc_chunk_size,
+            node_arc_call_concurrency=node_arc_call_concurrency,
+            node_arc_total_concurrency=node_arc_total_concurrency,
+            node_arc_many_total_concurrency=node_arc_many_total_concurrency,
+            single_arc_batch_chunk_size=single_arc_batch_chunk_size,
+            node_arc_batch_chunk_size=node_arc_batch_chunk_size,
+            label_cache_size=label_cache_size,
+            type_cache_size=type_cache_size,
+            arcs_cache_size=arcs_cache_size,
+            obs_properties_cache_size=obs_properties_cache_size,
+            observation_properties_flight_timeout_s=observation_properties_flight_timeout_s,
+        )
+        self._walks = ArcWalks(
+            transport=self._transport,
+            generation=generation,
+            timer=clock,
+            cache_lock=self._cache_lock,
+            read_error_cls=read_error_cls,
+            single_value_cache_enabled=single_value_cache_enabled,
+        )
+        self._observations = ObservationReads(
+            transport=self._transport,
+            generation=generation,
+            timer=clock,
+            cache_lock=self._cache_lock,
+            obs_cache_size=obs_cache_size,
+            observation_get_url_budget_bytes=observation_get_url_budget_bytes,
+            entities_with_data_variable_chunk_size=entities_with_data_variable_chunk_size,
+        )
+
+    def close(self) -> None:
+        """See `GraphTransport.close`."""
+        return self._transport.close()
+
+    def __enter__(self) -> Self:
+        return self
+
+    def __exit__(self, *exc_info: object) -> None:
+        self.close()
+
+    # Adapters use these methods for custom reads through the shared transport and retry logic.
+
+    def post(self, path: str, payload: dict, *, deadline: float | None = None) -> dict:
+        """See `GraphTransport.post`."""
+        return self._transport.post(path=path, payload=payload, deadline=deadline)
+
+    def post_capped_bytes(
+        self, path: str, payload: dict, *, max_bytes: int | None, deadline: float | None = None
+    ) -> dict:
+        """See `GraphTransport.post_capped_bytes`."""
+        return self._transport.post_capped_bytes(
+            path=path, payload=payload, max_bytes=max_bytes, deadline=deadline
+        )
+
+    def node_label(self, dcid: str) -> str | None:
+        """See `NodeArcReads.node_label`."""
+        return self._nodes.node_label(dcid=dcid)
+
+    def node_type(self, dcid: str) -> str | None:
+        """See `NodeArcReads.node_type`."""
+        return self._nodes.node_type(dcid=dcid)
+
+    def node_labels_batch(self, dcids: list[str]) -> dict[str, str]:
+        """See `NodeArcReads.node_labels_batch`."""
+        return self._nodes.node_labels_batch(dcids=dcids)
+
+    def node_types_batch(self, dcids: list[str]) -> dict[str, tuple[str, ...]]:
+        """See `NodeArcReads.node_types_batch`."""
+        return self._nodes.node_types_batch(dcids=dcids)
+
+    def node_arcs(self, dcid: str) -> dict | None:
+        """See `NodeArcReads.node_arcs`."""
+        return self._nodes.node_arcs(dcid=dcid)
+
+    def node_arcs_batch(
+        self, dcids: list[str], *, deadline: float | None = None
+    ) -> dict[str, dict | None]:
+        """See `NodeArcReads.node_arcs_batch`."""
+        return self._nodes.node_arcs_batch(dcids=dcids, deadline=deadline)
+
+    def exists(self, dcid: str) -> bool:
+        """See `NodeArcReads.exists`."""
+        return self._nodes.exists(dcid=dcid)
+
+    def exists_batch(self, dcids: list[str]) -> set[str]:
+        """See `NodeArcReads.exists_batch`."""
+        return self._nodes.exists_batch(dcids=dcids)
+
+    def node_arc_values(
+        self, dcid: str, *, properties: Sequence[str]
+    ) -> dict[str, tuple[str, ...]]:
+        """See `NodeArcReads.node_arc_values`."""
+        return self._nodes.node_arc_values(dcid=dcid, properties=properties)
+
+    def node_arcs_many(
+        self,
+        dcids: Sequence[str],
+        *,
+        properties: Sequence[str],
+        individual_probe_budget: int | None = None,
+        deadline: float | None = None,
+    ) -> dict[str, dict[str, tuple[str, ...]] | None]:
+        """See `NodeArcReads.node_arcs_many`."""
+        return self._nodes.node_arcs_many(
+            dcids=dcids,
+            properties=properties,
+            individual_probe_budget=individual_probe_budget,
+            deadline=deadline,
+        )
+
+    def node_arc_targets_many(
+        self,
+        dcids: Sequence[str],
+        *,
+        properties: Sequence[str],
+        individual_probe_budget: int | None = 0,
+        cached: bool = True,
+        max_bytes: int | None = None,
+        deadline: float | None = None,
+    ) -> dict[str, dict[str, tuple[ArcTarget, ...]] | None]:
+        """See `NodeArcReads.node_arc_targets_many`."""
+        return self._nodes.node_arc_targets_many(
+            dcids=dcids,
+            properties=properties,
+            individual_probe_budget=individual_probe_budget,
+            cached=cached,
+            max_bytes=max_bytes,
+            deadline=deadline,
+        )
+
+    def node_all_arc_targets_many(
+        self,
+        dcids: Sequence[str],
+        *,
+        max_bytes: int | None = None,
+        deadline: float | None = None,
+    ) -> dict[str, dict[str, tuple[ArcTarget, ...]] | None]:
+        """See `NodeArcReads.node_all_arc_targets_many`."""
+        return self._nodes.node_all_arc_targets_many(
+            dcids=dcids, max_bytes=max_bytes, deadline=deadline
+        )
+
+    def node_names_many(
+        self, dcids: Sequence[str], *, deadline: float | None = None
+    ) -> dict[str, tuple[str, ...]]:
+        """See `NodeArcReads.node_names_many`."""
+        return self._nodes.node_names_many(dcids=dcids, deadline=deadline)
+
+    def resolve_by_arc(
+        self, names: Sequence[str], *, arc: str, deadline: float | None = None
+    ) -> dict[str, list[str]]:
+        """Resolve all names in one `/v2/resolve` request using the caller's property expression.
+        Return distinct candidate dcids in mixer order. Names with no candidates map to `[]`. Empty
+        input returns `{}`.
+        """
+        if not names:
+            return {}
+        body = self.post(_RESOLVE_PATH, {"nodes": list(names), "property": arc}, deadline=deadline)
+        by_name: dict[str, list[str]] = {name: [] for name in names}
+        for entry in body.get("entities", []):
+            node = entry.get("node")
+            if node not in by_name:
+                continue
+            by_name[node] = list(
+                dict.fromkeys(
+                    dcid for c in entry.get("candidates", []) if (dcid := c.get("dcid")) is not None
+                )
+            )
+        return by_name
+
+    def child_places_batch(
+        self,
+        parent_dcids: Sequence[str],
+        child_type: str,
+        *,
+        deadline: float | None = None,
+    ) -> dict[str, list[str]]:
+        """See `ArcWalks.child_places_batch`."""
+        return self._walks.child_places_batch(
+            parent_dcids=parent_dcids, child_type=child_type, deadline=deadline
+        )
+
+    def node_subjects(
+        self,
+        dcid: str,
+        *,
+        property: str,
+        filters: Mapping[str, str] | None = None,
+        max_results: int,
+        deadline: float | None = None,
+    ) -> SubjectPage:
+        """See `ArcWalks.node_subjects`."""
+        return self._walks.node_subjects(
+            dcid=dcid,
+            property=property,
+            filters=filters,
+            max_results=max_results,
+            deadline=deadline,
+        )
+
+    def node_arc_subjects(
+        self,
+        dcid: str,
+        *,
+        property: str,
+        filters: Mapping[str, str] | None = None,
+        max_results: int,
+        deadline: float | None = None,
+    ) -> ArcSubjectPage:
+        """See `ArcWalks.node_arc_subjects`."""
+        return self._walks.node_arc_subjects(
+            dcid=dcid,
+            property=property,
+            filters=filters,
+            max_results=max_results,
+            deadline=deadline,
+        )
+
+    def node_subjects_many(
+        self,
+        dcids: Sequence[str],
+        *,
+        property: str,
+        max_results: int,
+        deadline: float | None = None,
+    ) -> dict[str, tuple[tuple[str, ...], SubjectsCoverageFlag]]:
+        """See `ArcWalks.node_subjects_many`."""
+        return self._walks.node_subjects_many(
+            dcids=dcids, property=property, max_results=max_results, deadline=deadline
+        )
+
+    def node_arc_subjects_many(
+        self,
+        dcids: Sequence[str],
+        *,
+        property: str,
+        max_results: int,
+        deadline: float | None = None,
+    ) -> dict[str, tuple[tuple[ArcSubject, ...], SubjectsCoverageFlag]]:
+        """See `ArcWalks.node_arc_subjects_many`."""
+        return self._walks.node_arc_subjects_many(
+            dcids=dcids, property=property, max_results=max_results, deadline=deadline
+        )
+
+    def node_in_arcs(
+        self,
+        dcids: Sequence[str],
+        *,
+        properties: Sequence[str],
+        max_results: int,
+        max_total: int | None = None,
+        max_bytes: int | None = None,
+        deadline: float | None = None,
+    ) -> dict[str, InArcs]:
+        """See `ArcWalks.node_in_arcs`."""
+        return self._walks.node_in_arcs(
+            dcids=dcids,
+            properties=properties,
+            max_results=max_results,
+            max_total=max_total,
+            max_bytes=max_bytes,
+            deadline=deadline,
+        )
+
+    def node_closure(
+        self,
+        dcid: str,
+        *,
+        property: str,
+        max_bytes: int | None = None,
+        deadline: float | None = None,
+    ) -> tuple[ArcTarget, ...]:
+        """See `ArcWalks.node_closure`."""
+        return self._walks.node_closure(
+            dcid=dcid, property=property, max_bytes=max_bytes, deadline=deadline
+        )
+
+    def node_observation_properties_batch(self, dcids: list[str]) -> dict[str, tuple[str, ...]]:
+        """See `NodeArcReads.node_observation_properties_batch`."""
+        return self._nodes.node_observation_properties_batch(dcids=dcids)
+
     def observation_facets(
         self, *, stat_var: str, entity: str, needs_dates: bool = False
     ) -> list[Facet]:
@@ -3437,25 +3659,14 @@ class GraphClient:
         )
 
     def default_facet_policy(self, *, stat_var: str, axis: str) -> FacetDefaultPolicy | None:
-        """The default `stat_var` declares for `axis` on its `DEFAULT_FACET_ARCS` arc, read
-        from its `->*` arcs through `node_arcs` and its cache (`declared_facet_policy`). An axis
-        without an arc reads nothing. `stat_var` may include the `dcid:` prefix materialise
-        requests use."""
-        arc = DEFAULT_FACET_ARCS.get(axis)
-        if arc is None:
-            return None
-        dcid = stat_var.removeprefix("dcid:")
-        arcs = self.node_arcs(dcid)
-        return declared_facet_policy(dcid, arc=arc, refs=parse_arcs(arcs or {}, [arc])[arc])
+        """See `NodeArcReads.default_facet_policy`."""
+        return self._nodes.default_facet_policy(stat_var=stat_var, axis=axis)
 
     def default_facet_policies(
         self, stat_vars: Sequence[str], *, deadline: float | None = None
     ) -> dict[str, dict[str, FacetDefaultPolicy]]:
-        """The defaults each of `stat_vars`, bare dcids, declares (`declared_facet_policies`),
-        read in one `node_arcs_batch` by `deadline`, which shares its cache with
-        `default_facet_policy`."""
-        dcids = list(dict.fromkeys(stat_vars))
-        return declared_facet_policies(self.node_arcs_batch(dcids, deadline=deadline))
+        """See `NodeArcReads.default_facet_policies`."""
+        return self._nodes.default_facet_policies(stat_vars=stat_vars, deadline=deadline)
 
     def un_observation_reader(self) -> None:
         """Always `None`. UN System Data Commons rows are read through
@@ -3528,45 +3739,20 @@ class GraphClient:
 
     def stats(self) -> Mapping[str, int]:
         """Return cumulative process-lifetime hits/misses and current cache entry counts."""
-        obs_properties_stats = self._observation_properties_flight.stats()
+        flight = self._nodes.flight_stats()
         with self._cache_lock:
             return {
-                "label_hits": self._label_counters.hits,
-                "label_misses": self._label_counters.misses,
-                "label_entries": 0 if self._label_cache is None else len(self._label_cache),
-                "arc_targets_hits": self._arc_targets_counters.hits,
-                "arc_targets_misses": self._arc_targets_counters.misses,
-                "arc_targets_entries": 0
-                if self._arc_targets_cache is None
-                else len(self._arc_targets_cache),
-                "type_hits": self._type_counters.hits,
-                "type_misses": self._type_counters.misses,
-                "type_entries": 0 if self._type_cache is None else len(self._type_cache),
-                "arcs_hits": self._arcs_counters.hits,
-                "arcs_misses": self._arcs_counters.misses,
-                "arcs_entries": 0 if self._arcs_cache is None else len(self._arcs_cache),
+                **self._nodes.cache_stats(),
                 **self._observations.cache_stats(),
-                "observation_properties_hits": obs_properties_stats["hits"],
-                "observation_properties_misses": obs_properties_stats["misses"],
-                "observation_properties_entries": obs_properties_stats["entries"],
-                "observation_properties_inflight": len(
-                    self._observation_properties_flight._sync_inflight
-                ),
+                **flight,
                 **self._walks.cache_stats(),
             }
 
     def clear(self) -> None:
         """Clear all cached values and observation-properties in-flight bookkeeping."""
-        self._observation_properties_flight.clear()
+        self._nodes.clear_flight()
         with self._cache_lock:
-            if self._label_cache is not None:
-                self._label_cache.clear()
-            if self._arc_targets_cache is not None:
-                self._arc_targets_cache.clear()
-            if self._type_cache is not None:
-                self._type_cache.clear()
-            if self._arcs_cache is not None:
-                self._arcs_cache.clear()
+            self._nodes.clear_caches()
             self._observations.clear_caches()
             self._walks.clear_caches()
 

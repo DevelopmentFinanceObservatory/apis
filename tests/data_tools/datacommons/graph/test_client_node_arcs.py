@@ -31,7 +31,7 @@ def test_node_arcs_batch_partial_hit_posts_only_misses(monkeypatch) -> None:
         base_url="http://fake/core/api", arcs_cache_size=10000, obs_properties_cache_size=10000
     )
     cached_arcs = {"typeOf": {"nodes": [{"dcid": "Country"}]}}
-    client._arcs_cache[(UNKNOWN_KEY, "country/KEN")] = cached_arcs
+    client._nodes._arcs_cache[(UNKNOWN_KEY, "country/KEN")] = cached_arcs
 
     result = client.node_arcs_batch(["country/KEN", "country/DEU"])
 
@@ -39,7 +39,7 @@ def test_node_arcs_batch_partial_hit_posts_only_misses(monkeypatch) -> None:
     assert result["country/DEU"] == {"typeOf": {"nodes": [{"dcid": "Country"}]}}
     assert len(posted_nodes) == 1
     assert posted_nodes[0] == ["country/DEU"], "POST must include only the miss"
-    assert client._arcs_cache.get((UNKNOWN_KEY, "country/DEU")) is not None
+    assert client._nodes._arcs_cache.get((UNKNOWN_KEY, "country/DEU")) is not None
 
 
 def test_node_arcs_batch_confirmed_empty_dcid_trusted_and_cached(monkeypatch) -> None:
@@ -63,8 +63,8 @@ def test_node_arcs_batch_confirmed_empty_dcid_trusted_and_cached(monkeypatch) ->
     assert result1 == {"empty/NODE": None}
     assert result2 == {"empty/NODE": None}
     assert call_count[0] == 1, "a lone dcid's empty response is trusted and the warm read is free"
-    assert (UNKNOWN_KEY, "empty/NODE") in client._arcs_cache
-    assert client._arcs_cache[(UNKNOWN_KEY, "empty/NODE")] is None
+    assert (UNKNOWN_KEY, "empty/NODE") in client._nodes._arcs_cache
+    assert client._nodes._arcs_cache[(UNKNOWN_KEY, "empty/NODE")] is None
 
 
 def test_node_arcs_batch_confirmed_empty_dcid_in_multi_batch_retries_then_caches(
@@ -96,7 +96,7 @@ def test_node_arcs_batch_confirmed_empty_dcid_in_multi_batch_retries_then_caches
 
     assert result["empty/NODE"] is None
     assert len(calls) == 2, "the empty entry retries because the batch held more than one dcid"
-    assert client._arcs_cache[(UNKNOWN_KEY, "empty/NODE")] is None
+    assert client._nodes._arcs_cache[(UNKNOWN_KEY, "empty/NODE")] is None
 
     warm = client.node_arcs_batch(["empty/NODE", "country/KEN"])
 
@@ -124,8 +124,8 @@ def test_node_arcs_batch_group_retry_empty_is_returned_but_not_cached(monkeypatc
 
     assert result == {"empty/A": None, "empty/B": None}
     assert calls == [["empty/A", "empty/B"], ["empty/A", "empty/B"]]
-    assert (UNKNOWN_KEY, "empty/A") not in client._arcs_cache
-    assert (UNKNOWN_KEY, "empty/B") not in client._arcs_cache
+    assert (UNKNOWN_KEY, "empty/A") not in client._nodes._arcs_cache
+    assert (UNKNOWN_KEY, "empty/B") not in client._nodes._arcs_cache
 
 
 def test_node_arcs_batch_omission_recovered_by_retry(monkeypatch) -> None:
@@ -153,7 +153,9 @@ def test_node_arcs_batch_omission_recovered_by_retry(monkeypatch) -> None:
     assert result["asia"] == {"name": {"nodes": [{"value": "Asia"}]}}
     assert result["europe"] == {"name": {"nodes": [{"value": "Europe"}]}}
     assert len(calls) == 2
-    assert client._arcs_cache[(UNKNOWN_KEY, "europe")] == {"name": {"nodes": [{"value": "Europe"}]}}
+    assert client._nodes._arcs_cache[(UNKNOWN_KEY, "europe")] == {
+        "name": {"nodes": [{"value": "Europe"}]}
+    }
 
 
 def test_node_arcs_batch_empty_arcs_entry_recovered_by_retry(monkeypatch) -> None:
@@ -182,7 +184,9 @@ def test_node_arcs_batch_empty_arcs_entry_recovered_by_retry(monkeypatch) -> Non
 
     assert result["europe"] == {"name": {"nodes": [{"value": "Europe"}]}}
     assert len(calls) == 2
-    assert client._arcs_cache[(UNKNOWN_KEY, "europe")] == {"name": {"nodes": [{"value": "Europe"}]}}
+    assert client._nodes._arcs_cache[(UNKNOWN_KEY, "europe")] == {
+        "name": {"nodes": [{"value": "Europe"}]}
+    }
 
 
 def test_node_arcs_batch_single_dcid_empty_response_trusted_without_retry(monkeypatch) -> None:
@@ -204,7 +208,7 @@ def test_node_arcs_batch_single_dcid_empty_response_trusted_without_retry(monkey
 
     assert result["europe"] is None
     assert len(calls) == 1, "a lone dcid's empty response must not trigger a retry"
-    assert client._arcs_cache[(UNKNOWN_KEY, "europe")] is None
+    assert client._nodes._arcs_cache[(UNKNOWN_KEY, "europe")] is None
 
 
 def test_node_arcs_batch_omission_persists_raises(monkeypatch) -> None:
@@ -222,7 +226,7 @@ def test_node_arcs_batch_omission_persists_raises(monkeypatch) -> None:
     with pytest.raises(GraphReadError, match=r"never/ANSWERS"):
         client.node_arcs_batch(["never/ANSWERS"])
 
-    assert (UNKNOWN_KEY, "never/ANSWERS") not in client._arcs_cache
+    assert (UNKNOWN_KEY, "never/ANSWERS") not in client._nodes._arcs_cache
 
 
 def test_node_arcs_batch_omitted_dcid_is_re_read_not_cached(monkeypatch) -> None:
@@ -244,7 +248,7 @@ def test_node_arcs_batch_omitted_dcid_is_re_read_not_cached(monkeypatch) -> None
 
     with pytest.raises(GraphReadError):
         client.node_arcs_batch(["late/NODE"])
-    assert (UNKNOWN_KEY, "late/NODE") not in client._arcs_cache
+    assert (UNKNOWN_KEY, "late/NODE") not in client._nodes._arcs_cache
     posts_after_failure = len(calls)
 
     answering[0] = True
@@ -277,10 +281,10 @@ def test_node_arcs_batch_omission_never_cached_even_alongside_a_good_dcid(monkey
     with pytest.raises(GraphReadError):
         client.node_arcs_batch(["country/KEN", "never/ANSWERS"])
 
-    assert client._arcs_cache.get((UNKNOWN_KEY, "country/KEN")) == {
+    assert client._nodes._arcs_cache.get((UNKNOWN_KEY, "country/KEN")) == {
         "typeOf": {"nodes": [{"dcid": "Country"}]}
     }
-    assert (UNKNOWN_KEY, "never/ANSWERS") not in client._arcs_cache
+    assert (UNKNOWN_KEY, "never/ANSWERS") not in client._nodes._arcs_cache
 
 
 def test_node_arcs_batch_error_before_cache_write(monkeypatch) -> None:
@@ -297,7 +301,7 @@ def test_node_arcs_batch_error_before_cache_write(monkeypatch) -> None:
     with pytest.raises(GraphReadError):
         client.node_arcs_batch(["country/KEN"])
 
-    assert (UNKNOWN_KEY, "country/KEN") not in client._arcs_cache
+    assert (UNKNOWN_KEY, "country/KEN") not in client._nodes._arcs_cache
 
 
 def test_node_arcs_batch_lru_eviction_at_maxsize(monkeypatch) -> None:
@@ -320,13 +324,13 @@ def test_node_arcs_batch_lru_eviction_at_maxsize(monkeypatch) -> None:
 
     client.node_arcs_batch(["a/1"])
     client.node_arcs_batch(["a/2"])
-    assert list(client._arcs_cache.keys()) == [(UNKNOWN_KEY, "a/1"), (UNKNOWN_KEY, "a/2")]
+    assert list(client._nodes._arcs_cache.keys()) == [(UNKNOWN_KEY, "a/1"), (UNKNOWN_KEY, "a/2")]
 
     client.node_arcs_batch(["a/3"])
-    assert (UNKNOWN_KEY, "a/1") not in client._arcs_cache, (
+    assert (UNKNOWN_KEY, "a/1") not in client._nodes._arcs_cache, (
         "Least-recently-used entry must be evicted"
     )
-    assert list(client._arcs_cache.keys()) == [(UNKNOWN_KEY, "a/2"), (UNKNOWN_KEY, "a/3")]
+    assert list(client._nodes._arcs_cache.keys()) == [(UNKNOWN_KEY, "a/2"), (UNKNOWN_KEY, "a/3")]
 
 
 def test_node_arcs_single_call_none_on_confirmed_empty(monkeypatch) -> None:
@@ -546,7 +550,7 @@ def test_exists_batch_rejects_malformed_singleton_arc_evidence(
         client.exists_batch(["country/ARE"])
 
     assert calls == [("->[name]", ["country/ARE"]), ("->*", ["country/ARE"])]
-    assert client._arcs_cache == {}
+    assert client._nodes._arcs_cache == {}
 
 
 # ---------------------------------------------------------------------------
@@ -611,7 +615,7 @@ def test_node_arcs_batch_dedup_lands_in_the_cache(monkeypatch) -> None:
 
     client.node_arcs_batch(["sv/DUAL"])
 
-    assert client._arcs_cache[(UNKNOWN_KEY, "sv/DUAL")] == {
+    assert client._nodes._arcs_cache[(UNKNOWN_KEY, "sv/DUAL")] == {
         "typeOf": {"nodes": [{"dcid": "StatisticalVariable"}]}
     }
 
@@ -924,7 +928,7 @@ def test_node_observation_properties_batch_omission_persists_raises(monkeypatch)
     with pytest.raises(GraphReadError, match=r"never/ANSWERS"):
         client.node_observation_properties_batch(["never/ANSWERS"])
 
-    assert (UNKNOWN_KEY, "never/ANSWERS") not in client._observation_properties_flight._store
+    assert (UNKNOWN_KEY, "never/ANSWERS") not in client._nodes._observation_properties_flight._store
 
 
 def test_node_observation_properties_batch_cache_hit_skips_post(monkeypatch) -> None:
@@ -940,7 +944,7 @@ def test_node_observation_properties_batch_cache_hit_skips_post(monkeypatch) -> 
     client = GraphClient(
         base_url="http://fake/core/api", arcs_cache_size=10000, obs_properties_cache_size=10000
     )
-    client._observation_properties_flight._store[(UNKNOWN_KEY, "sv/A")] = (
+    client._nodes._observation_properties_flight._store[(UNKNOWN_KEY, "sv/A")] = (
         float("inf"),
         ("role/X",),
     )

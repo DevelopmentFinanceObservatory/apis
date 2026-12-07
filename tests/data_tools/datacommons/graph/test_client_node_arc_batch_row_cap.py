@@ -97,11 +97,11 @@ def test_node_arcs_batch_straddled_node_returned_and_cached_in_full(monkeypatch)
         assert len(arcs["p"]["nodes"]) == row_counts[dcid], (
             f"{dcid} must come back with its full row count, not a truncated page"
         )
-    assert len(client._arcs_cache[(UNKNOWN_KEY, "straddle/node")]["p"]["nodes"]) == 300, (
+    assert len(client._nodes._arcs_cache[(UNKNOWN_KEY, "straddle/node")]["p"]["nodes"]) == 300, (
         "the cached entry must hold the straddled node's full arcs, not the "
         "290 rows the truncated first page carried"
     )
-    assert len(client._arcs_cache[(UNKNOWN_KEY, "tail/node")]["p"]["nodes"]) == 20
+    assert len(client._nodes._arcs_cache[(UNKNOWN_KEY, "tail/node")]["p"]["nodes"]) == 20
 
 
 def test_node_arcs_batch_lone_dcid_over_cap_raises(monkeypatch) -> None:
@@ -118,7 +118,7 @@ def test_node_arcs_batch_lone_dcid_over_cap_raises(monkeypatch) -> None:
     with pytest.raises(GraphReadError, match="continuation"):
         client.node_arcs_batch(["solo/big"])
 
-    assert (UNKNOWN_KEY, "solo/big") not in client._arcs_cache
+    assert (UNKNOWN_KEY, "solo/big") not in client._nodes._arcs_cache
 
 
 def test_node_arcs_batch_one_chunk_exception_propagates_nothing_cached(monkeypatch) -> None:
@@ -141,7 +141,9 @@ def test_node_arcs_batch_one_chunk_exception_propagates_nothing_cached(monkeypat
     with pytest.raises(GraphReadError, match="simulated 503 mid-batch"):
         client.node_arcs_batch(dcids)
 
-    assert client._arcs_cache == {}, "an exception anywhere in the call must poison no cache entry"
+    assert client._nodes._arcs_cache == {}, (
+        "an exception anywhere in the call must poison no cache entry"
+    )
 
 
 def test_node_observation_properties_batch_over_cap_returns_every_node(monkeypatch) -> None:

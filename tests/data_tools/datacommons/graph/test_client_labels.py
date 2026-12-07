@@ -24,8 +24,8 @@ def test_node_labels_batch_cache_hit_skips_post(monkeypatch) -> None:
     monkeypatch.setattr(GraphTransport, "post", fake_post)
     client = GraphClient(base_url="http://fake/core/api", label_cache_size=100)
     # Seed the cache directly.
-    client._label_cache[(UNKNOWN_KEY, "country/KEN")] = "Kenya"
-    client._label_cache[(UNKNOWN_KEY, "country/ETH")] = "Ethiopia"
+    client._nodes._label_cache[(UNKNOWN_KEY, "country/KEN")] = "Kenya"
+    client._nodes._label_cache[(UNKNOWN_KEY, "country/ETH")] = "Ethiopia"
 
     result = client.node_labels_batch(["country/KEN", "country/ETH"])
     assert result == {"country/KEN": "Kenya", "country/ETH": "Ethiopia"}
@@ -43,14 +43,14 @@ def test_node_labels_batch_partial_cache_posts_only_misses(monkeypatch) -> None:
 
     monkeypatch.setattr(GraphTransport, "post", fake_post)
     client = GraphClient(base_url="http://fake/core/api", label_cache_size=100)
-    client._label_cache[(UNKNOWN_KEY, "country/KEN")] = "Kenya"
+    client._nodes._label_cache[(UNKNOWN_KEY, "country/KEN")] = "Kenya"
 
     result = client.node_labels_batch(["country/KEN", "country/DEU"])
     assert result == {"country/KEN": "Kenya", "country/DEU": "Germany"}
     assert len(posted_nodes) == 1
     assert posted_nodes[0] == ["country/DEU"], "POST must include only the miss"
     # Miss result must be written to cache.
-    assert client._label_cache.get((UNKNOWN_KEY, "country/DEU")) == "Germany"
+    assert client._nodes._label_cache.get((UNKNOWN_KEY, "country/DEU")) == "Germany"
 
 
 def test_node_labels_batch_preserves_input_order_on_partial_cache(monkeypatch) -> None:
@@ -67,7 +67,7 @@ def test_node_labels_batch_preserves_input_order_on_partial_cache(monkeypatch) -
     monkeypatch.setattr(GraphTransport, "post", fake_post)
     client = GraphClient(base_url="http://fake/core/api", label_cache_size=100)
     # Seed a cache hit that appears in the MIDDLE of the input order.
-    client._label_cache[(UNKNOWN_KEY, "country/KEN")] = "Kenya"
+    client._nodes._label_cache[(UNKNOWN_KEY, "country/KEN")] = "Kenya"
 
     dcids = ["country/AAA", "country/KEN", "country/ZZZ"]
     result = client.node_labels_batch(dcids)
@@ -171,8 +171,8 @@ def test_nameless_nodes_read_together_are_absent_and_cache(monkeypatch) -> None:
     assert client.node_labels_batch(["country/ZZZ", "country/YYY"]) == {}
     assert client.node_label("country/YYY") is None
     assert calls == [dcids]
-    assert client._label_cache[(UNKNOWN_KEY, "country/ZZZ")] is None
-    assert client._label_cache[(UNKNOWN_KEY, "country/YYY")] is None
+    assert client._nodes._label_cache[(UNKNOWN_KEY, "country/ZZZ")] is None
+    assert client._nodes._label_cache[(UNKNOWN_KEY, "country/YYY")] is None
 
 
 def test_a_dcid_the_read_leaves_out_once_takes_its_label_from_the_retry(monkeypatch) -> None:
@@ -206,8 +206,8 @@ def test_a_display_read_omits_a_dcid_left_out_twice_and_caches_the_rest(monkeypa
 
     assert client.node_labels_batch(["country/NGA", "country/KEN"]) == {"country/KEN": "Kenya"}
     assert client.node_label("country/NGA") is None
-    assert (UNKNOWN_KEY, "country/NGA") not in client._label_cache
-    assert client._label_cache[(UNKNOWN_KEY, "country/KEN")] == "Kenya"
+    assert (UNKNOWN_KEY, "country/NGA") not in client._nodes._label_cache
+    assert client._nodes._label_cache[(UNKNOWN_KEY, "country/KEN")] == "Kenya"
 
 
 @pytest.mark.parametrize("reader", ["node_labels_batch", "node_types_batch"])
@@ -221,7 +221,9 @@ def test_a_presence_check_raises_for_a_dcid_left_out_twice(monkeypatch, reader) 
         getattr(client, reader)(["country/NGA", "country/KEN"])
 
     assert raised.value.__cause__.dcids == ("country/NGA",)
-    cache = client._label_cache if reader == "node_labels_batch" else client._type_cache
+    cache = (
+        client._nodes._label_cache if reader == "node_labels_batch" else client._nodes._type_cache
+    )
     assert (UNKNOWN_KEY, "country/NGA") not in cache
     assert (UNKNOWN_KEY, "country/KEN") in cache
 
@@ -280,7 +282,7 @@ def test_node_labels_batch_error_before_cache_write(monkeypatch) -> None:
     with pytest.raises(GraphReadError):
         client.node_labels_batch(["country/KEN"])
 
-    assert (UNKNOWN_KEY, "country/KEN") not in client._label_cache
+    assert (UNKNOWN_KEY, "country/KEN") not in client._nodes._label_cache
 
 
 _NAMES = {"country/JPN": "Japan", "country/UKR": "Ukraine", "country/SWE": "Sweden"}
@@ -350,7 +352,7 @@ def test_a_read_naming_several_dcids_is_sent_as_given_and_the_repeat_never_shows
     ]
     assert list(batched) == ["country/JPN", "country/KEN"]
     assert list(alone) == ["country/UKR"]
-    assert sorted(key[1] for key in client._arcs_cache) == [
+    assert sorted(key[1] for key in client._nodes._arcs_cache) == [
         "country/JPN",
         "country/KEN",
         "country/UKR",
