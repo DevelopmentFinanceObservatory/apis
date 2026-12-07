@@ -217,7 +217,7 @@ class CatalogueManifest:
     """One build's manifest.
 
     `identity_inputs` are what the build's identity hashes, as the job
-    chooses them (`dfo_data_tools.indexes.origin_catalogue.build.job.identity_inputs`).
+    chooses them (`dfo_data_tools.indexes.origin_catalogue.build.job_identity.identity_inputs`).
     `resident_bytes` is the loaded tables' size in memory, which the loader
     checks against its budget before reading them. `overlaps` lists every
     variable the DFO variable set and an admitted base provenance both include.
