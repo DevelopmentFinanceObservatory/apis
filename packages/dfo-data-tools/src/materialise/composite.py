@@ -70,6 +70,7 @@ from code_index.members import (
     pinned_refs,
 )
 from code_index.types import ComponentRecipe, ComponentRole, CompositeDeclaration, PartyRow
+from dfo_data_tools.indexes.binding.catalogue import pinned_reads
 from dfo_data_tools.platform.vocabulary.columns import PROVENANCE_COLUMN
 from dfo_data_tools.platform.vocabulary.roles import role_key_axis
 from materialise import pipeline
@@ -94,7 +95,6 @@ from materialise.reported_share import YearTotals
 from materialise.statistics import SeriesStatisticsSink, compute_series_statistics_table
 from materialise.trace import ManifestTrace
 from materialise.window import AppliedWindow, Coverage, RequestedWindow, compute_applied_window
-from origin_catalogue import pinned_reads
 from series_coverage.coverage_types import AXIS_COVERAGE_ROLES
 
 if TYPE_CHECKING:
@@ -226,9 +226,9 @@ def window_include(identity: Mapping[str, object]) -> frozenset[str]:
 
 def component_reads(identity: Mapping[str, object]) -> AbstractContextManager[object]:
     """Binds the caller's catalogue with no source scope but the provenances component
-    `identity` pins (`code_index.members.pinned_refs`, `origin_catalogue.pinned_reads`),
+    `identity` pins (`code_index.members.pinned_refs`, `dfo_data_tools.indexes.binding.catalogue.pinned_reads`),
     whatever source scope the caller reads under, as a Datasets mint of the composite reads
-    the component's rows. Raises `origin_catalogue.CatalogueNotBound` for a component that
+    the component's rows. Raises `dfo_data_tools.indexes.binding.catalogue.CatalogueNotBound` for a component that
     pins provenances with no catalogue bound to the caller's context."""
     facets = cast("Mapping[str, Mapping[str, object]]", identity.get("facets") or {})
     return pinned_reads(frozenset(pinned_refs(facets)) or None)

@@ -18,9 +18,13 @@ from code_index.composites import component_identities
 from code_index.declarations import COMPOSITES, CRS_INCLUSIVE, DAC2A_INCLUSIVE
 from code_index.shared import get_index
 from datasets_api.config import DatasetsBuildSettings
-from graph_release.context import bound_release, current_release
+from dfo_data_tools.indexes.binding.catalogue import (
+    CatalogueNotBound,
+    current_catalogue,
+    scoped_reads,
+)
+from dfo_data_tools.indexes.binding.release import bound_release, current_release
 from materialise import composite as composite_module
-from origin_catalogue import CatalogueNotBound, current_catalogue, scoped_reads
 from search.models import BaseIdentity, ResolvedStatVars
 from search.scope.composite import (
     CompositeMint,

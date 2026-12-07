@@ -20,6 +20,9 @@ from fastapi.testclient import TestClient
 
 from code_index import CodeIndex
 from code_index.shared import get_index
+from dfo_data_tools.indexes.binding.catalogue import (
+    bound_catalogue,
+)
 from dfo_data_tools.platform.generation import UNKNOWN_GENERATION
 from dfo_data_tools.platform.web.app import Surface, create_app
 from dfo_data_tools.platform.web.doors import combine_classifiers, flatten
@@ -43,15 +46,16 @@ from graph_api.doors.schema import new_schema_cache
 from graph_api.doors.sources import new_provenance_doc_cache
 from graph_api.version import GRAPH_CAPABILITY_VERSION
 from materialise.graph import GraphReadError
-from origin_catalogue import (
-    BASE,
-    DFO,
+from origin_catalogue.catalogue import (
     Catalogue,
     CatalogueSnapshot,
     DatasetRef,
     ProvenanceRow,
     SourceRef,
-    bound_catalogue,
+)
+from origin_catalogue.origins import (
+    BASE,
+    DFO,
 )
 from origin_catalogue.service import get_catalogue_service
 from series_coverage.shared import get_coverage_service

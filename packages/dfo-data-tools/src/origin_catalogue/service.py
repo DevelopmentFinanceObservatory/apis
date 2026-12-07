@@ -30,6 +30,7 @@ from dataclasses import dataclass
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from dfo_data_tools.indexes.binding.catalogue import current_build_id
 from dfo_data_tools.platform.runtime.heap import mark_refreeze_due, refreeze_heap, refreeze_if_due
 from dfo_data_tools.platform.runtime.singleton import RefCountedSingleton
 from origin_catalogue.artifact import (
@@ -38,7 +39,6 @@ from origin_catalogue.artifact import (
     read_published_pointer,
 )
 from origin_catalogue.catalogue import Catalogue
-from origin_catalogue.context import current_build_id
 
 logger = logging.getLogger(__name__)
 

@@ -26,8 +26,8 @@ and their observation counts can overlap or run past the range (`_points_exact`)
 conversion keeps only some of the years they span. The window is null when a counted observation group's facets leave its first or
 last year unknown, since the file's years could then run past either bound. The licence is
 the one served provenance's source-index entry's, as the origin catalogue contains it
-(`origin_catalogue.CardFacts`), and a declared dataset's the one its members' entries share
-(`materialise.member_folds.entry_licence`), so stating it reads nothing over the network.
+(`origin_catalogue.catalogue.CardFacts`), and a declared dataset's the one its members' entries share
+(`dfo_data_tools.indexes.source_facts.member_folds.entry_licence`), so stating it reads nothing over the network.
 
 The years with data (`ResolvedSpec.years_with_data`, `answer_years`) read the same sources
 for the plan the answer builds with its window removed (`window_free`), with no opt-in, so
@@ -41,8 +41,8 @@ from typing import TYPE_CHECKING, Literal
 
 import numpy as np
 
-from materialise.member_folds import entry_licence
-from origin_catalogue import current_catalogue
+from dfo_data_tools.indexes.binding.catalogue import current_catalogue
+from dfo_data_tools.indexes.source_facts.member_folds import entry_licence
 from search.engine.retrieval.coverage import (
     counted_rows,
     coverage_exclusions,
@@ -504,9 +504,9 @@ def coverage_kept_years(
 
 
 def provenance_licence(provenance: str) -> DownloadLicence | None:
-    """The licence of `provenance`'s source-index entry (`origin_catalogue.entry_ref`), or for
+    """The licence of `provenance`'s source-index entry (`origin_catalogue.catalogue.entry_ref`), or for
     a declared dataset's id the licence its members' entries share
-    (`materialise.member_folds.entry_licence`). None when the catalogue does not list any member, the
+    (`dfo_data_tools.indexes.source_facts.member_folds.entry_licence`). None when the catalogue does not list any member, the
     entries state none, or the members' entries name different ones."""
     label = entry_licence(provenance, catalogue=current_catalogue())
     return None if label is None else DownloadLicence(label=label)

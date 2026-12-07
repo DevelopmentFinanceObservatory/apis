@@ -20,8 +20,7 @@ from dfo_data_tools.datacommons.sdmx.results import (
     VARIABLE_COLUMN,
     observed_value,
 )
-from materialise.facets import CoverageAdmission, FacetSelection, PlaceAdmission, RowAdmission
-from materialise.held_back import (
+from dfo_data_tools.indexes.source_facts.held_back import (
     Judgement,
     cut_catalogue,
     held_back,
@@ -29,7 +28,8 @@ from materialise.held_back import (
     last_year_before,
     partial_mark,
 )
-from materialise.member_folds import is_projection
+from dfo_data_tools.indexes.source_facts.member_folds import is_projection
+from materialise.facets import CoverageAdmission, FacetSelection, PlaceAdmission, RowAdmission
 from materialise.window import (
     AppliedWindow,
     Coverage,
@@ -37,8 +37,7 @@ from materialise.window import (
     _leading_year,
     latest_period,
 )
-from origin_catalogue import Catalogue
-from origin_catalogue.catalogue import Undocumented
+from origin_catalogue.catalogue import Catalogue, Undocumented
 
 # `dfo_data_tools.datacommons.sdmx.results.DIMENSION_COLUMNS`'s trailing entry, the wire's SDMX
 # component name. Kept as a literal here, the same way `test_observation_
@@ -132,7 +131,7 @@ def dataset_cells(batch: pa.RecordBatch) -> pa.RecordBatch:
     `reporting_organisation` column gains one, last, when it has a member's row.
 
     Raises:
-        graph_release.context.ReleaseNotBound: no graph release is bound."""
+        dfo_data_tools.indexes.binding.release.ReleaseNotBound: no graph release is bound."""
     index = batch.schema.get_field_index(_PROVENANCE_COLUMN)
     if index < 0 or batch.num_rows == 0:
         return batch
@@ -521,7 +520,7 @@ def selected_mask(
 
 def held_back_mask(table: pa.Table, *, include: frozenset[str]) -> pa.BooleanArray:
     """Whether each row is one a read opting in to `include` excludes
-    (`materialise.held_back`): a projected row unless `include` names `"projected"`, and a row
+    (`dfo_data_tools.indexes.source_facts.held_back`): a projected row unless `include` names `"projected"`, and a row
     of its source's partial period unless it names `"partial"`. A row is judged by its
     `provenance`, `measurementMethod` and `TIME_PERIOD` cells, each distinct combination once.
     A row with no period is kept. The rows a mint reads include their source's provenance,

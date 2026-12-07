@@ -210,7 +210,7 @@ a run past it takes the transient path below, so no write starts after it. The l
 work deadline by 120 seconds for the writes already under way, and stays under the task's
 1,800-second dispatch deadline. Its materialisation takes one permit from the worker process's single-permit semaphore.
 The run binds the graph release the worker process serves when the run starts
-(`graph_release.context.bound_served_release`) and reads coverage from that release's coverage
+(`dfo_data_tools.indexes.binding.release.bound_served_release`) and reads coverage from that release's coverage
 view throughout. The process swaps to a newer published release in the background
 (`deploy/graph-release.md`). The run then resolves the stored subject and estimates it against
 that coverage with `sync_estimate`, the same estimator admission uses. It records the fresh estimate on the row,

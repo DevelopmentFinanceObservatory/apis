@@ -15,6 +15,12 @@ import httpx
 import pytest
 
 from dfo_data_tools.datacommons.sdmx import SdmxClient
+from dfo_data_tools.indexes.binding.catalogue import bound_catalogue, current_catalogue
+from dfo_data_tools.indexes.binding.release import (
+    bound_release,
+    current_release,
+    served_content_key,
+)
 from dfo_data_tools.platform.generation import UNKNOWN_GENERATION
 from graph_api.availability import AVAILABILITY_GAP, COUNTRIES_ONLY_GAP
 from graph_api.card_reads import (
@@ -26,13 +32,13 @@ from graph_api.card_reads import (
 )
 from graph_api.doors import members as members_door
 from graph_api.doors import node as node_door
-from graph_release.context import bound_release, current_release, served_content_key
 from materialise import MaterialisationRequest, materialise_spec, place_scope
 from materialise.facet_profile import FacetProfile, read_facet_profiles
 from materialise.graph import Facet, GraphReadError, SubjectPage
 from materialise.place_scope import DEFAULT_SCOPE_CHILD_TYPE, DEFAULT_SCOPE_PARENT
 from materialise.window import RequestedWindow
-from origin_catalogue import DFO, Catalogue, bound_catalogue, current_catalogue
+from origin_catalogue.catalogue import Catalogue
+from origin_catalogue.origins import DFO
 from series_coverage.schema import FacetMetadata, RoleNames
 from tests.engine._fake_coverage import FakeCoverageService, build_coverage_index
 from tests.graph_release.support import KEYED_ALIKE_CHANGES, release_keyed_alike

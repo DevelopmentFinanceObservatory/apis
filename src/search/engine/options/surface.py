@@ -16,6 +16,11 @@ from typing import TYPE_CHECKING, cast
 
 from code_index.shared import get_index
 from dfo_data_tools.datacommons.sdmx import SdmxClient as MaterialiseSdmxClient
+from dfo_data_tools.indexes.binding.catalogue import (
+    current_catalogue,
+    recording_un_blocked_places,
+    unit_lifted_reads,
+)
 from dfo_data_tools.platform.runtime.build import build_commit
 from entity_resolution import shared_membership_policy
 from materialise import GraphReader
@@ -30,7 +35,6 @@ from materialise.recipes import (
     RoleAxisNotDeclaredError,
     cause_from_recipe_error,
 )
-from origin_catalogue import current_catalogue, recording_un_blocked_places, unit_lifted_reads
 from search.engine.clients.graph import EngineGraphClient
 from search.engine.clients.materialise_bridge import observation_facets_via_materialise
 from search.engine.config import settings
@@ -660,7 +664,7 @@ def _observation_about_options_set(
     # membership alone reads none either: `facets_satisfy_bindings` reads no dates.
     date_request = _date_request_from_window(target.requested_window)
     # The unit menu lists every currency the scope admits, so the read lifts a variable code's
-    # unit filter (`origin_catalogue.unit_lifted_reads`) and narrows by the identity's unit
+    # unit filter (`dfo_data_tools.indexes.binding.catalogue.unit_lifted_reads`) and narrows by the identity's unit
     # (`_in_national_currency`).
     with unit_lifted_reads():
         facets_batch, warning = _fetch_facets_batch(

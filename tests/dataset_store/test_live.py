@@ -102,6 +102,7 @@ from datasets_api.versions import (
     SubjectHead,
     VersionRecord,
 )
+from dfo_data_tools.indexes.statvar_members import MemberFamily
 from dfo_data_tools.platform.wire.caller import Caller
 from materialise.trace import UNKNOWN_FAMILY, RecordedFamily, StatedFamily
 from series_coverage.index import Estimate
@@ -112,7 +113,6 @@ from spec_registry import (
     SpecRegistryStoreError,
     recompute_identity,
 )
-from statvar_members import MemberFamily
 from tests.code_index.aid_identity import (
     AID_TYPE,
     IMPUTED_PROVENANCE,

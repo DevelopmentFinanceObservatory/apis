@@ -17,16 +17,18 @@ from code_index.query import IndexFamily
 from code_index.shared import get_index
 from code_index.types import PartyWord
 from dfo_data_tools.datacommons.sdmx import SdmxCapExceededError
-from entity_resolution import Admission, EntityResolver, Resolution
-from materialise import place_scope
-from materialise.member_conversion import request_conversion_reader
-from origin_catalogue import (
-    UnitHold,
+from dfo_data_tools.indexes.binding.catalogue import (
     current_catalogue,
     note_un_unserved,
     recording_un_blocked_places,
     scoped_reads,
     unit_held_reads,
+)
+from entity_resolution import Admission, EntityResolver, Resolution
+from materialise import place_scope
+from materialise.member_conversion import request_conversion_reader
+from origin_catalogue.unit_hold import (
+    UnitHold,
 )
 from search.catalogue.check import REFUSING_DEPARTURES
 from search.engine.asked import named_measure_values, noted_warnings
@@ -306,7 +308,7 @@ async def resolve_variable(
     response (`sentence_events.response_sentence_events`). `source_scope` is the provenances the part's source mentions allow
     (`search.engine.source_scope`). Shape candidacy and election read it
     (`ResolveState.scope`), both passes read through the request's catalogue scoped to it
-    (`origin_catalogue.Catalogue.scoped`), from the start when it names a source and once
+    (`origin_catalogue.catalogue.Catalogue.scoped`), from the start when it names a source and once
     the pass's menu stands when it only excludes, each answer's identity binds the
     provenances that served it, and a no-data result includes the scope
     (`RegionResult.source_scope`). `source_code` identifies the statistical variables for the part's publisher code

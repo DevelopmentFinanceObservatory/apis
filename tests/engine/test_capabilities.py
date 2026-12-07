@@ -14,8 +14,8 @@ from fastapi.responses import JSONResponse
 from fastapi.testclient import TestClient
 
 from code_index.shared import get_index
+from dfo_data_tools.indexes.binding.release import current_release
 from dfo_data_tools.platform.runtime.build import build_commit
-from graph_release.context import current_release
 from search.engine import config, schema
 from search.engine.capabilities import build_capabilities
 from search.engine.codes import CODE_CATALOG

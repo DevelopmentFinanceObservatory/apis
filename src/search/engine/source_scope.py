@@ -49,8 +49,8 @@ from typing import Literal
 
 from code_index.query import CodeIndex
 from code_index.shared import get_index, per_index
-from origin_catalogue import Catalogue, ProvenanceRow, current_catalogue
-from origin_catalogue.context import current_source_scope
+from dfo_data_tools.indexes.binding.catalogue import current_catalogue, current_source_scope
+from origin_catalogue.catalogue import Catalogue, ProvenanceRow
 from origin_catalogue.registry import Alias, load_registry
 from search.engine.errors import EngineInputError
 from search.models import ParsedPart, SourceMention, SourceRefKind
@@ -137,7 +137,7 @@ class SourceScope:
 
 def read_provenances(refs: Iterable[str], *, code_index: CodeIndex) -> frozenset[str]:
     """The provenances a read naming `refs` admits under `code_index`, the unit the origin
-    catalogue scopes its reads by (`origin_catalogue.scoped_reads`): a declared Dataset's
+    catalogue scopes its reads by (`dfo_data_tools.indexes.binding.catalogue.scoped_reads`): a declared Dataset's
     id admits every member provenance (`CodeIndex.provenances_of`), and any other ref, a
     member provenance or a plain table, admits itself alone."""
     return frozenset(provenance for ref in refs for provenance in code_index.provenances_of(ref))

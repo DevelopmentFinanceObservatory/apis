@@ -35,6 +35,7 @@ from datasets_api.mint_models import GroupbyOptions, MintOptions
 from datasets_api.render import ReshapeResult, _RenderReads, _reshape
 from datasets_api.version_store import LiveVersionRecordWriter
 from dfo_data_tools.datacommons.sdmx import SdmxClient
+from dfo_data_tools.indexes.statvar_members import MemberEnumerator
 from materialise.enrichment import EnrichmentLookup
 from materialise.frame_build import Frame
 from materialise.reshape import RollupNotSummableError, Table
@@ -44,7 +45,6 @@ from search.scope.composite import _stat_vars, served_components
 from search.scope.tables import ScopeFacts
 from spec_registry import LiveSpecRegistry
 from spec_registry.reader import LiveSpecReader
-from statvar_members import MemberEnumerator
 from tests._group_order import reverse_group_by
 from tests.code_index.aid_identity import (
     AID_TYPE,

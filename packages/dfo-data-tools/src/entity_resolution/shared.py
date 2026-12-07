@@ -35,6 +35,7 @@ from resolvekit import Resolver
 from resolvekit.core.api import RoutingMode
 from resolvekit.core.module_registry import register_module
 
+from dfo_data_tools.indexes.binding.release import bound_release_or_none, current_views
 from dfo_data_tools.platform.runtime.singleton import RefCountedSingleton
 from dfo_data_tools.platform.telemetry.cloud_logging import log_event
 from entity_resolution import pack
@@ -46,7 +47,6 @@ from entity_resolution.group_wordings import (
 from entity_resolution.groups import GroupRegistry, build_group_registry
 from entity_resolution.membership import MembershipPolicy, build_policy
 from entity_resolution.pack import PACKS_KEPT, AliasIndex
-from graph_release.context import bound_release_or_none, current_views
 from graph_release.entities import ReleaseEntities
 
 if TYPE_CHECKING:
@@ -483,7 +483,7 @@ def acquire_shared(*, cache_dir: Path | None = None) -> SharedResolver:
     """Acquire the shared resolver, building it once and releasing it after the last user.
 
     The first acquire builds the `dfo_graph` pack from the bound release's entity records, so
-    a release must be bound (`graph_release.context`). Pass `cache_dir` or set
+    a release must be bound (`dfo_data_tools.indexes.binding.release`). Pass `cache_dir` or set
     `RESOLVEKIT_CACHE_DIR`. One is required."""
     return _singleton.acquire(cache_dir)
 

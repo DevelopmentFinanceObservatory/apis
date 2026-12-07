@@ -37,7 +37,7 @@ from pathlib import Path
 
 import httpx
 
-from graph_release.context import bound_served_release
+from dfo_data_tools.indexes.binding.release import bound_served_release
 from graph_release.service import get_release_service
 from search.engine.closest_match import bound_code_names, reading_inputs, spec_closest_match_fact
 from search.eval.apis_auth import apis_auth

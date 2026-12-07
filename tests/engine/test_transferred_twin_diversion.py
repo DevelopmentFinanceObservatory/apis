@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import asyncio
 
-from origin_catalogue import BASE, UN_SYSTEM
+from origin_catalogue.origins import BASE, UN_SYSTEM
 from search.engine.quantity_read import QuantityOutput
 from search.engine.region.pipeline import resolve_variable
 from search.engine.region.result import RegionResult

@@ -101,6 +101,7 @@ from contextlib import aclosing
 
 from code_index.shared import get_index
 from dfo_data_tools.datacommons.sdmx import SdmxClient as MaterialiseSdmxClient
+from dfo_data_tools.indexes.binding.catalogue import current_catalogue
 from dfo_data_tools.platform.runtime.build import build_commit
 from dfo_data_tools.platform.telemetry.trace import get_trace_id
 from dfo_data_tools.platform.wire.named import cut
@@ -108,7 +109,6 @@ from entity_resolution import Admission, EntityResolver
 from materialise import GraphReader
 from materialise.member_conversion import request_conversion_reader
 from materialise.rate_tables import RateTableCache
-from origin_catalogue import current_catalogue
 from search.engine.asked import (
     carried_asked,
     posted_stated_scope,

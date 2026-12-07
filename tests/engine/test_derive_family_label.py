@@ -11,7 +11,7 @@ import asyncio
 import pytest
 
 from code_index.shared import get_index
-from origin_catalogue import UN_SYSTEM
+from origin_catalogue.origins import UN_SYSTEM
 from search.engine.bind import SlotBindingDraft
 from search.engine.quantity_read import QuantityOutput
 from search.engine.region import resolve_spec_resubmit, resolve_variable

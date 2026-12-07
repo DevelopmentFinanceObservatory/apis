@@ -35,11 +35,11 @@ from dfo_data_tools.datacommons.sdmx import (
     SdmxTransportError,
     SdmxUnsupportedFilterError,
 )
+from dfo_data_tools.indexes.statvar_members import MemberReadDeadline
 from dfo_data_tools.platform import ProblemSpec
 from dfo_data_tools.platform.wire.codes import registered_status
 from materialise.errors import MixedGrainError, UpstreamResponseError, VariableBreadthUnreadError
 from materialise.graph import GraphDeadlineExceededError, GraphReadError
-from statvar_members import MemberReadDeadline
 
 _WRITE_FAILED = "writing an artifact to storage failed; retry"
 _LOOKUP_FAILED = "reading the artifact inventory failed; retry"

@@ -11,7 +11,7 @@ import pytest
 from dfo_client_contract.analysis_summary import check_wire_summary
 
 from datasets_api import analysis
-from graph_release import context as release_context
+from dfo_data_tools.indexes.binding import release as release_context
 from tests.spec_registry.conftest import (  # noqa: F401 -- re-exported for datasets_api tests
     FakeDatasetStore,
     FakeRegistryState,

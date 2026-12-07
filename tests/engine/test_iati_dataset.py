@@ -36,9 +36,13 @@ from code_index.members import absent_member_reads_zero
 from code_index.query import CodeIndex
 from code_index.shared import get_index
 from code_index.types import PartyWord, summable_axes
+from dfo_data_tools.indexes.binding.catalogue import (
+    bound_catalogue,
+    current_catalogue,
+)
+from dfo_data_tools.indexes.binding.release import bound_release, current_release
 from dfo_data_tools.platform.vocabulary.columns import plural_noun, role_noun
 from entity_resolution.shared import shared_membership_policy
-from graph_release.context import bound_release, current_release
 from materialise.reshape import (
     ExpectedPopulation,
     RollupNotSummableError,
@@ -46,16 +50,16 @@ from materialise.reshape import (
     classify_columns,
     groupby_sum,
 )
-from origin_catalogue import (
-    BASE,
-    DFO,
+from origin_catalogue.catalogue import (
     Catalogue,
+    DatasetRef,
     ProvenanceRow,
     SourceRef,
-    bound_catalogue,
-    current_catalogue,
 )
-from origin_catalogue.catalogue import DatasetRef
+from origin_catalogue.origins import (
+    BASE,
+    DFO,
+)
 from search.engine import response_cache_flow
 from search.engine.bind import ShapeRating, SlotBindingDraft
 from search.engine.clients.graph import DetectedSV, late_families_of, with_rival_families

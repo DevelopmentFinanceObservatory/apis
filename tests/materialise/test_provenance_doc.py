@@ -45,8 +45,9 @@ from materialise.provenance_doc import (
     read_provenance_doc,
     read_source_citations,
 )
-from origin_catalogue import BASE, UN_SYSTEM, DatasetRef, SourceRef
 from origin_catalogue.card_facts import DOCUMENT_PROPERTIES, LICENCE_PROPERTIES
+from origin_catalogue.catalogue import DatasetRef, SourceRef
+from origin_catalogue.origins import BASE, UN_SYSTEM
 from tests.materialise.conftest import FakeGraphReader
 from tests.origin_catalogue.fake_catalogue import provenance_row, restrictive_catalogue
 

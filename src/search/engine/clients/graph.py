@@ -26,11 +26,11 @@ from code_index.scope_conventions import BasisMeasure
 from code_index.shared import get_index, get_measure_index, per_index
 from code_index.types import CodeRow, StatVarRow
 from dfo_data_tools.datacommons.graph import ArcTarget, Facet, FacetDefaultPolicy
-from origin_catalogue import Catalogue
+from dfo_data_tools.indexes.statvar_members import FiveTuple
+from origin_catalogue.catalogue import Catalogue
 from origin_catalogue.origins import UN_ID_PREFIX
 from search.engine.retrieval.code_reads import carried_values, reads_code
 from search.scope.basis import CONVENTION_DATASETS, names_a_basis, sibling_measures
-from statvar_members import FiveTuple
 
 if TYPE_CHECKING:
     from dfo_data_tools.platform.generation import GenerationStamp

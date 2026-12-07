@@ -66,12 +66,12 @@ from search.models import (
     GraphRef,
     ResubmitPlaceholderEntry,
 )
+from tests.data_tools.indexes.statvar_members.role_grid import synthetic_index
 from tests.engine._binders import FakeAsk, FixedBinder, answer_all, keep_the_pick
 from tests.engine._builders import sv_arcs
 from tests.engine._jev_golden import GOLDEN, GoldenItem, golden_paths, load_item
 from tests.engine.test_stated_words_read import _COMPLETION, _FEMALE, _LIFE_EXPECTANCY
 from tests.graph_release.support import serving_index
-from tests.statvar_members.role_grid import synthetic_index
 
 _GOLDEN = load_item(golden_paths()[0])
 _DENOMINATORS = [GraphRef(ref="Amount_EconomicActivity_GrossDomesticProduction", label="GDP")]

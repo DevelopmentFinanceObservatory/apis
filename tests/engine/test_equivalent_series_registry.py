@@ -9,8 +9,8 @@ from pathlib import Path
 import jsonschema
 import pytest
 
-from origin_catalogue import CatalogueSnapshot
 from origin_catalogue.artifact import load_catalogue
+from origin_catalogue.catalogue import CatalogueSnapshot
 from origin_catalogue.registry import load_registry
 from scripts.stage_origin_catalogue_fixture import stage_fixture
 from search.engine.region import equivalent_series

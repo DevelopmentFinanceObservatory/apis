@@ -20,6 +20,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 from artifact_store.signing import SIGNED_URL_REUSE_WINDOW
 from dataset_store.connection import ConnectionSettings
 from dataset_store.snapshot import WORKING_TIER_RETENTION
+from dfo_data_tools.indexes.statvar_members import DEFAULT_SUBJECT_CEILING
 from dfo_data_tools.platform.runtime.config import (
     CallerSettings,
     PublicSiteSettings,
@@ -35,7 +36,6 @@ from origin_catalogue.graph import (
     UN_BASE_URL_ENV,
     GraphClientOptions,
 )
-from statvar_members import DEFAULT_SUBJECT_CEILING
 
 # `DATASETS_OPERATION_DEADLINE_SECONDS` where the environment sets none, derived at
 # `DatasetsBuildSettings.operation_deadline_seconds`.

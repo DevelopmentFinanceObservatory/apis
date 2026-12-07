@@ -18,8 +18,8 @@ from code_index.members import (
 )
 from code_index.query import CodeIndex
 from code_index.types import IndexStamp, StatVarRow
-from statvar_members import FiveTuple, SlotBinding, enumerate_members
-from tests.statvar_members.conftest import FakeMemberArcReader
+from dfo_data_tools.indexes.statvar_members import FiveTuple, SlotBinding, enumerate_members
+from tests.data_tools.indexes.statvar_members.conftest import FakeMemberArcReader
 
 _EDU_ODA_FIVE_TUPLE = FiveTuple(
     population_type="FinancialFlow",

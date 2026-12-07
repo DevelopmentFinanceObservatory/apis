@@ -294,7 +294,7 @@ def main() -> None:
         args.deadline_seconds if args.deadline_seconds is not None else settings().request_timeout_s
     )
 
-    from graph_release.context import bound_served_release
+    from dfo_data_tools.indexes.binding.release import bound_served_release
     from graph_release.service import get_release_service
 
     # The resolver's entity pack holds the served release's records.

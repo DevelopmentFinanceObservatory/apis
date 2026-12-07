@@ -7,7 +7,7 @@ import pytest
 
 from code_index import CodeIndex
 from code_index.additivity import additive_across_entities, dimensionless, stat_var_five_tuples
-from statvar_members import FiveTuple
+from dfo_data_tools.indexes.statvar_members import FiveTuple
 from tests.code_index.support import INDEX_FIXTURE, load_index
 
 _CRS_ODA = (

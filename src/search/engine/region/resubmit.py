@@ -12,9 +12,9 @@ from collections.abc import Mapping
 from typing import TYPE_CHECKING
 
 from code_index.shared import get_index
+from dfo_data_tools.indexes.binding.catalogue import current_catalogue, recording_un_blocked_places
 from materialise import place_scope
 from materialise.member_conversion import request_conversion_reader
-from origin_catalogue import current_catalogue, recording_un_blocked_places
 from search.engine.clients.graph import EngineGraphClient
 from search.engine.clients.sdmx import EngineSdmxClient
 from search.engine.degraded_reads import recording_degraded_reads

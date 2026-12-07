@@ -6,7 +6,7 @@ from contextvars import ContextVar
 
 import pytest
 
-import statvar_members.enumerate as member_enumerate
+import dfo_data_tools.indexes.statvar_members.enumerate as member_enumerate
 from tests.engine._virtual_clock import VirtualRequests
 
 _SEEN: ContextVar[str] = ContextVar("_SEEN", default="unset")

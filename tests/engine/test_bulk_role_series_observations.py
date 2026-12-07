@@ -583,7 +583,7 @@ def test_facet_ranked_by_role_tuple_coverage_not_facet_id(monkeypatch):
 
 _R1, _R2, _R3 = "country/BRMethod1", "country/BRMethod2", "country/BRMethod3"
 # `FM1` and `FM3` share source, unit and method; `FM2` and `FM4`, an estimated method
-# (`materialise.method_status`), share their source and unit alone.
+# (`dfo_data_tools.indexes.source_facts.method_status`), share their source and unit alone.
 _METHODS = {
     "FM1": "Commitment",
     "FM2": "Disbursement",

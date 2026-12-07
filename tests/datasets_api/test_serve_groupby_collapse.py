@@ -31,7 +31,8 @@ from datasets_api.description_store import read_description
 from datasets_api.version_store import LiveHeadStore
 from datasets_api.warnings import reporters_combined_message, reporters_summed_message
 from description.facts import SCHEMA_VERSION, CaveatFact
-from origin_catalogue import DFO, Catalogue
+from origin_catalogue.catalogue import Catalogue
+from origin_catalogue.origins import DFO
 from series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
 from spec_registry.identity import recompute_identity
 from tests.engine._fake_coverage import FakeCoverageService, build_coverage_index

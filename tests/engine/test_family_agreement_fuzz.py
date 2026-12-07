@@ -49,6 +49,12 @@ from code_index.shared import get_index, get_measure_index
 from code_index.types import StatVarRow
 from datasets_api.adapter import resolve_definition_members
 from datasets_api.codes_materialise import RoleSignatureIncompatible, SpecNotExportable
+from dfo_data_tools.indexes.statvar_members import (
+    FiveTuple,
+    MemberEnumerator,
+    MemberGroup,
+    member_digest,
+)
 from materialise.errors import (
     DefaultFacetUndefinedError,
     FacetNotAvailableError,
@@ -83,7 +89,6 @@ from search.models import (
     ResubmitIdentityPayload,
 )
 from series_coverage.schema import FacetMetadata, RoleNames
-from statvar_members import FiveTuple, MemberEnumerator, MemberGroup, member_digest
 from tests.code_index.family_grid import grid_identities
 from tests.code_index.test_elect_dataset import (
     _PLAIN,

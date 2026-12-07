@@ -101,6 +101,7 @@ from dfo_data_tools.datacommons.sdmx import (
     SdmxTransportError,
     SdmxUnsupportedFilterError,
 )
+from dfo_data_tools.indexes.statvar_members import FiveTuple, MemberReadDeadline
 from dfo_data_tools.platform.web.refusal import classify_default
 from dfo_data_tools.platform.wire.problem import Alternative, ProblemIssue, Refusal
 from materialise.errors import (
@@ -134,7 +135,6 @@ from spec_registry import (
     SpecIdMismatch,
     SpecRegistryUnavailable,
 )
-from statvar_members import FiveTuple, MemberReadDeadline
 
 from .conftest import FakeDatasetStore
 

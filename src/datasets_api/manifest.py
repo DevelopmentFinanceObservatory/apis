@@ -101,18 +101,25 @@ from datasets_api.warnings import (
 )
 from description.citation import citation_line, figures_processed
 from dfo_data_tools.datacommons.graph import GraphReadError
+from dfo_data_tools.indexes.binding.catalogue import CatalogueNotBound, current_catalogue
+from dfo_data_tools.indexes.binding.release import current_release
+from dfo_data_tools.indexes.source_facts.held_back import (
+    HeldKind,
+    Judgement,
+    judge,
+    last_year_before,
+    source_of,
+)
+from dfo_data_tools.indexes.source_facts.member_folds import dataset_name
+from dfo_data_tools.indexes.source_facts.partial_period import reaches, start_of
 from dfo_data_tools.platform.vocabulary.roles import FlowFamily, axis_for_role, role_wording
-from graph_release.context import current_release
 from materialise import MaterialisationRequest
 from materialise.bundle import BUNDLE_CODE_CATALOGUE
 from materialise.cadence import cadence_label
 from materialise.codes import MaterialisationWarning
 from materialise.generation import bare_stat_var_ref
 from materialise.graph import GraphReader
-from materialise.held_back import HeldKind, Judgement, judge, last_year_before, source_of
 from materialise.held_runs import HeldRun
-from materialise.member_folds import dataset_name
-from materialise.partial_period import reaches, start_of
 from materialise.profile import OutputProfile
 from materialise.provenance_doc import (
     CoverageFacts,
@@ -131,7 +138,7 @@ from materialise.series_conversion import (
 from materialise.statistics import SeriesFigures
 from materialise.trace import ManifestTrace
 from materialise.window import Coverage, LatestYear, ReadSeries, RequestedWindow
-from origin_catalogue import Catalogue, CatalogueNotBound, current_catalogue
+from origin_catalogue.catalogue import Catalogue
 from series_coverage.coverage_types import MissingYear, SeriesSelection, YearCount
 from series_coverage.index import CoverageIndex, LatestRead, Role, series_keys
 from series_coverage.schema import ABSENT_ENTITY, DONOR_COLUMN, RECIPIENT_COLUMN, VARIABLE_COLUMN
@@ -353,7 +360,7 @@ def incomplete_after(result: MintFacts) -> JudgedIncompleteAfter | None:
     """How complete the rows of the frame `result` has are, judged per source against the
     origin catalogue bound to the mint, which joins the graph release the rows were read from
     (`IncompleteAfter`), with that catalogue's `built_at`. Every judgement is
-    `materialise.held_back.judge`'s, the one the mint's cut makes, so a frame records only
+    `dfo_data_tools.indexes.source_facts.held_back.judge`'s, the one the mint's cut makes, so a frame records only
     what its window opted in to. The source of a `(provenance, stat_var)` pair is the
     composite component serving the variable (`trace.components`), else the provenance itself
     (`held_back.source_of`).
@@ -631,7 +638,7 @@ def _stated_run(
     catalogue: Catalogue | None = None,
 ) -> dict[str, object]:
     """`run` as the frame `result` has states it (`manifest_models.HeldBack`): `catalogue`,
-    by default the one bound, names its source (`materialise.member_folds.dataset_name`, the
+    by default the one bound, names its source (`dfo_data_tools.indexes.source_facts.member_folds.dataset_name`, the
     name a declared dataset's members share, else its declared label), and a partial run
     includes its reported share (`_reported_share`)."""
     catalogue = catalogue or current_catalogue()

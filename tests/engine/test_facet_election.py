@@ -14,7 +14,8 @@ from dataclasses import dataclass, field, replace
 import pytest
 
 from materialise.window import RequestedWindow
-from origin_catalogue import BASE, DFO, Catalogue
+from origin_catalogue.catalogue import Catalogue
+from origin_catalogue.origins import BASE, DFO
 from search.engine.clients.graph import Facet
 from search.engine.clients.sdmx import RoleFacetCandidate
 from search.engine.retrieval import facet_election

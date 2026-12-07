@@ -56,7 +56,7 @@ from graph_api.schema_document import (
     schema_term,
 )
 from graph_api.schema_models import SchemaTerms
-from origin_catalogue import Catalogue
+from origin_catalogue.catalogue import Catalogue
 from origin_catalogue.node_reads import (
     MAX_PAGES,
     REPEATED_PAGE_WAITS_SECONDS,

@@ -18,6 +18,7 @@ from datasets_api.mint_models import Scope
 from datasets_api.shape import resolve_shape
 from datasets_api.surgery import apply_scope_surgery
 from dfo_data_tools.datacommons.sdmx import SdmxClient
+from dfo_data_tools.indexes.statvar_members.enumerate import CANDIDATE_CAP
 from dfo_data_tools.platform.generation import FakeGeneration
 from dfo_data_tools.platform.wire.named import MAX_VALUE_CHARS, cut
 from materialise.graph import Facet, FacetDefaultPolicy
@@ -26,7 +27,6 @@ from series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
 from spec_registry import LiveSpecRegistry
 from spec_registry.identity import recompute_identity
 from spec_registry.reader import LiveSpecReader
-from statvar_members.enumerate import CANDIDATE_CAP
 from tests.engine._fake_coverage import FakeCoverageService, build_coverage_index
 
 from ._app_factories import make_client

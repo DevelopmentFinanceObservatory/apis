@@ -24,7 +24,7 @@ from datasets_api.codes_materialise import DefinitionNotReproducible, RoleSignat
 from datasets_api.kinds.spec_id import _check_own_roles, _resolve_members
 from datasets_api.mint_models import Scope
 from datasets_api.surgery import open_roles_left_open
-from statvar_members import MemberEnumerator, member_digest
+from dfo_data_tools.indexes.statvar_members import MemberEnumerator, member_digest
 
 from ._graph_doubles import FakeMintGraphReader, FirstPageWithholdingGraphReader
 from .test_resolve_definition_members_guards import (

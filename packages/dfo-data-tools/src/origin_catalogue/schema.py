@@ -163,7 +163,7 @@ class ArcTablesManifest:
 
 
 class WalkRequest(NamedTuple):
-    """One reverse read of the member walk (`statvar_members.reverse.reverse_request`):
+    """One reverse read of the member walk (`dfo_data_tools.indexes.statvar_members.reverse.reverse_request`):
     the subjects whose `property` arc names `dcid`, narrowed by `filters`, each pair a
     property and the value it must name, sorted by property."""
 

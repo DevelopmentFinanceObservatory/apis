@@ -16,6 +16,7 @@ from code_index import FamilyQuery
 from code_index.query import CodeIndex
 from code_index.shared import get_index, get_measure_index
 from code_index.types import MeasureIndex
+from dfo_data_tools.indexes.statvar_members import FiveTuple
 from search.engine.bind import SlotBindingDraft
 from search.engine.qualifier_match import (
     CodedQualifier,
@@ -31,7 +32,6 @@ from search.engine.region.phase_rank_bind import (
 from search.engine.retrieval.bound_values import shape_query, vocabulary_datasets
 from search.engine.shape import ShapeDraft, SlotKeyDraft
 from search.models import IdentityBindingUnbound, IdentitySlot
-from statvar_members import FiveTuple
 
 
 def index_slot_properties(

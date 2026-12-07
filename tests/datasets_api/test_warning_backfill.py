@@ -33,12 +33,12 @@ from dfo_data_tools.datacommons.graph import (
     GraphOmittedDcidsError,
 )
 from dfo_data_tools.datacommons.sdmx import SdmxHttpError, SdmxUnsupportedFilterError
+from dfo_data_tools.indexes.binding.catalogue import record_un_read_failure
 from materialise import facets as facets_module
 from materialise.codes import MATERIALISE_CODE_CATALOGUE
 from materialise.errors import DestinationUnclassifiedError, FacetNotAvailableError
 from materialise.finish import COUNTRIES_FALLBACK_SENTENCE, member_sentences
 from materialise.graph import Facet, GraphReadError
-from origin_catalogue import record_un_read_failure
 from tests.materialise._scope_availability import ScopeAvailability
 from tests.materialise.conftest import FakeGraphReader
 

@@ -1,5 +1,5 @@
 """The members a mint serves for an identity are the ones the rule in
-`tests.statvar_members.role_grid` elects.
+`tests.data_tools.indexes.statvar_members.role_grid` elects.
 
 `POST /api/datasets/{id}/members` serves what `resolve_definition_members` resolves for the
 identity and `check_reproducible` admits. Each cell of the role grid becomes the identity
@@ -23,9 +23,9 @@ import pytest
 from code_index.query import CodeIndex
 from datasets_api.adapter import check_reproducible, resolve_definition_members
 from datasets_api.codes_materialise import DefinitionNotReproducible, RoleSignatureIncompatible
-from statvar_members import MemberEnumerator, SlotBinding, member_digest
-from statvar_members.types import FiveTuple
-from tests.statvar_members.role_grid import (
+from dfo_data_tools.indexes.statvar_members import MemberEnumerator, SlotBinding, member_digest
+from dfo_data_tools.indexes.statvar_members.types import FiveTuple
+from tests.data_tools.indexes.statvar_members.role_grid import (
     DATASET_CASES,
     LABELS,
     NESTED,

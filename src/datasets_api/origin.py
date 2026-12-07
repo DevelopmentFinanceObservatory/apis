@@ -2,7 +2,7 @@
 `origin_catalogue_stale`, `withheld_by_registry` and `un_system_unavailable` warnings, and the
 `excluded_by_registry` refusal.
 
-Each request binds one catalogue (`origin_catalogue.current_catalogue`), so a manifest's trace,
+Each request binds one catalogue (`dfo_data_tools.indexes.binding.catalogue.current_catalogue`), so a manifest's trace,
 its citation sources and its warnings name one build.
 
 The graph withholds a facet whose provenance the catalogue does not admit. Finding what it
@@ -35,7 +35,7 @@ has data or its countries with data (`materialise.place_scope`). The warning tak
 from the materialisation's result, which includes the ones its facet probe read. The refusal reads
 the scope again (`_refusal_scopes`) to cover every place a country-only fallback could serve.
 
-A mint materialises inside `origin_catalogue.recording_un_blocked_places`, whose record has
+A mint materialises inside `dfo_data_tools.indexes.binding.catalogue.recording_un_blocked_places`, whose record has
 what UN observation reads could not serve. These are places the UN front door refuses, and UN
 reads that failed inside a read that served our variables. A facet probe made
 before the record opened includes its record, and the materialisation that reuses the probe
@@ -63,6 +63,7 @@ from datasets_api.manifest_models import CountedRefsModel, WarningModel
 from datasets_api.warnings import DATASETS_WARNING_CATALOGUE
 from dfo_data_tools.datacommons.graph import GraphCapExceededError, GraphReadError
 from dfo_data_tools.datacommons.sdmx import Among, ContainedIn
+from dfo_data_tools.indexes.binding.catalogue import UnBlockedPlaces, current_catalogue
 from dfo_data_tools.platform.vocabulary.roles import axis_for_role
 from materialise import MaterialisationRequest
 from materialise.facets import binds_no_place
@@ -75,7 +76,6 @@ from materialise.place_scope import (
     read_default_presence,
 )
 from materialise.window import Coverage
-from origin_catalogue import UnBlockedPlaces, current_catalogue
 from origin_catalogue.graph import is_un_dcid
 
 if TYPE_CHECKING:
@@ -139,7 +139,7 @@ def catalogue_build_id() -> str:
 
 
 def stale_warnings() -> tuple[WarningModel, ...]:
-    """`origin_catalogue_stale` when the bound catalogue is older than `origin_catalogue.STALE_AFTER`."""
+    """`origin_catalogue_stale` when the bound catalogue is older than `origin_catalogue.catalogue.STALE_AFTER`."""
     catalogue = current_catalogue()
     if not catalogue.is_stale():
         return ()

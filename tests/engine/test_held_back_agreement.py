@@ -2,7 +2,7 @@
 (`search.engine.retrieval.held_back`, `datasets_api.manifest.held_back_coverage`), whatever
 the window.
 
-The per-series rows read the sources of `tests.materialise.test_held_back`: a CRS-like source
+The per-series rows read the sources of `tests.data_tools.indexes.source_facts.test_held_back`: a CRS-like source
 marked partial for 2025 whose ninety recipients end in 2024 or reach 2025, and an IDS-like
 source whose three debtors hold reported values to 2025 and `Estimated` projections from 2026
 to 2030, for a StatVar no coverage index holds. The mint holds back the partial and projected
@@ -28,11 +28,12 @@ from code_index.shared import get_index
 from datasets_api.adapter import identity_requested_window
 from datasets_api.config import DatasetsBuildSettings
 from datasets_api.manifest import _window_holds, held_back_coverage
+from dfo_data_tools.indexes.binding.catalogue import bound_catalogue, current_catalogue
 from materialise import MaterialisationRequest, materialise_spec
 from materialise.graph import Facet
 from materialise.held_runs import HeldRun
 from materialise.window import RequestedWindow
-from origin_catalogue import Catalogue, bound_catalogue, current_catalogue
+from origin_catalogue.catalogue import Catalogue
 from search.engine.extract import DateRequest
 from search.engine.region.composite_answer import (
     ComponentReads,
@@ -56,6 +57,7 @@ from search.scope.composite import CompositeMint, served_components
 from search.scope.tables import ScopeFacts
 from series_coverage.index import CoverageIndex, served_until
 from series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
+from tests.data_tools.indexes.source_facts import test_held_back as sources
 from tests.datasets_api import test_composite_download as composite_download
 from tests.datasets_api import test_serve_groupby_collapse as collapse
 from tests.datasets_api._artifact_doubles import FakeArtifactStore
@@ -69,7 +71,6 @@ from tests.engine._fake_coverage import FakeCoverageService, build_coverage_inde
 from tests.engine._fake_sdmx import FakeSdmxClient
 from tests.fixtures import FakeGraph
 from tests.materialise import _weo_recorded as weo
-from tests.materialise import test_held_back as sources
 from tests.materialise.conftest import FakeGraphReader
 from tests.origin_catalogue.fake_catalogue import dev_provenance_nodes, documenting
 from tests.scope import test_basis as basis

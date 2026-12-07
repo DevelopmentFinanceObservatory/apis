@@ -5,7 +5,7 @@ memo for values that also report the index's lineage.
 Both indexes are the serving views of the graph release bound to the current context
 (`graph_release.service.ReleaseViews`), so a request reads its release's indexes and none
 outlives the release. A script reads them the same way, under the release `GRAPH_RELEASE_URI`
-names (`graph_release.context.bound_served_release`).
+names (`dfo_data_tools.indexes.binding.release.bound_served_release`).
 """
 
 from __future__ import annotations
@@ -16,11 +16,11 @@ from collections.abc import Callable
 
 from code_index.query import CodeIndex
 from code_index.types import MeasureIndex
-from graph_release.context import current_release, current_views
+from dfo_data_tools.indexes.binding.release import current_release, current_views
 
 
 def get_index() -> CodeIndex:
-    """Return the bound release's code index. Raises `graph_release.context.ReleaseNotBound`
+    """Return the bound release's code index. Raises `dfo_data_tools.indexes.binding.release.ReleaseNotBound`
     when no release is bound."""
     return current_views().code_index
 
@@ -74,7 +74,7 @@ def per_index_read[T](build: Callable[[CodeIndex], T]) -> Callable[[CodeIndex], 
     One index serves every release whose `code_index_blocks` part is equal, and its lineage is
     the serving release's, so a value naming it is stored per index and read time. Each index
     has the values of the last `_READ_TIMES_PER_INDEX` read times it was called under and
-    drops the oldest first. Raises `graph_release.context.ReleaseNotBound` when no release is
+    drops the oldest first. Raises `dfo_data_tools.indexes.binding.release.ReleaseNotBound` when no release is
     bound.
     """
     held_by_index = per_index(lambda _index: dict[str, T]())

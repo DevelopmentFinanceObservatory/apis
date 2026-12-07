@@ -39,11 +39,13 @@ from datasets_api.manifest import _code_index_stamp_entry
 from datasets_api.operation_store import LiveOperationStore
 from datasets_api.operations.oidc import FakeOidcVerifier
 from datasets_api.operations.worker_app import RUN_ROUTE_PATH, build_worker_app
+from dfo_data_tools.indexes.binding.catalogue import current_catalogue
+from dfo_data_tools.indexes.binding.release import ReleaseNotBound, bound_release, current_release
+from dfo_data_tools.indexes.statvar_members import shared_enumerator
 from dfo_data_tools.platform.publication.uri import write_uri_bytes
 from dfo_data_tools.platform.runtime.heap import FREEZE_HEAP_ENV, freeze_heap, unfreeze_heap
 from dfo_data_tools.platform.web.app import Surface, create_app
 from graph_api.app import graph_surface
-from graph_release.context import ReleaseNotBound, bound_release, current_release
 from graph_release.format import (
     LoadedRelease,
     Manifest,
@@ -64,13 +66,11 @@ from graph_release.service import (
 )
 from graph_release.views import ViewBuild, ViewRefused
 from materialise.rate_tables import RateTableCache
-from origin_catalogue import current_catalogue
 from origin_catalogue.service import CatalogueService
 from presentation_api.app import presentation_surface
 from search.engine.app import search_documents, search_surface
 from series_coverage.index import CoverageIndex
 from series_coverage.shared import get_coverage_service
-from statvar_members import shared_enumerator
 from tests.datasets_api._artifact_doubles import FakeArtifactStore
 from tests.datasets_api._operation_store import FakeOperationDatasetStore
 from tests.datasets_api.test_worker_app import _complete_run, _submit, _task_body

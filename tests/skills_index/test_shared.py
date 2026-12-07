@@ -17,7 +17,7 @@ from fastapi import FastAPI
 
 import skills_index.build as build_module
 import skills_index.shared as shared_module
-from graph_release.context import bound_release_or_none
+from dfo_data_tools.indexes.binding.release import bound_release_or_none
 from skills_index.config import HIERARCHY_PROPERTIES
 from skills_index.graph import SubjectsCoverage, SubjectsPage
 from skills_index.shared import acquire_shared_index, release_shared_index

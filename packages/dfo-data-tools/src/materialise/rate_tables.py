@@ -46,7 +46,7 @@ import pyarrow as pa
 
 from dfo_data_tools.datacommons.sdmx import SdmxClient, SdmxQueryError
 from dfo_data_tools.datacommons.sdmx.results import SdmxObservation
-from graph_release.context import bound_release_or_none
+from dfo_data_tools.indexes.binding.release import bound_release_or_none
 from materialise.errors import (
     MaterialisationError,
     UpstreamResponseError,

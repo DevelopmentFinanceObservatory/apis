@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-import statvar_members
+import dfo_data_tools.indexes.statvar_members as statvar_members
 from dfo_data_tools.datacommons.sdmx import SdmxObservation
 from search.engine.clients.graph import Facet
 from search.engine.retrieval.member_facts import ArcsMemberFacts

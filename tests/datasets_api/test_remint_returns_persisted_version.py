@@ -74,7 +74,7 @@ def clock(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 class _StaleCatalogue(FakeCatalogue):
-    """A `FakeCatalogue` past `origin_catalogue.STALE_AFTER`."""
+    """A `FakeCatalogue` past `origin_catalogue.catalogue.STALE_AFTER`."""
 
     def is_stale(self, *, now=None) -> bool:
         return True

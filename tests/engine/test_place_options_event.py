@@ -16,12 +16,12 @@ from collections.abc import Coroutine
 import pytest
 from pydantic import TypeAdapter
 
+from dfo_data_tools.indexes.binding.catalogue import current_catalogue
+from dfo_data_tools.indexes.binding.read_identity import reader_identity
 from dfo_data_tools.platform.generation import FakeGeneration
 from dfo_data_tools.platform.runtime.build import build_commit
 from materialise.graph import Facet as MaterialiseFacet
 from materialise.graph import SubjectPage
-from origin_catalogue import current_catalogue
-from origin_catalogue.read_identity import reader_identity
 from search.engine.envelope import now_ms
 from search.engine.errors import EngineInfraError
 from search.engine.events import Event, PlaceOptionsEvent, serialize_sse

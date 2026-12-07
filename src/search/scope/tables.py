@@ -8,7 +8,7 @@ from dataclasses import dataclass, field
 from typing import cast
 
 from code_index.query import CodeIndex, IndexFamily
-from origin_catalogue.context import current_source_scope
+from dfo_data_tools.indexes.binding.catalogue import current_source_scope
 from search.models import EntityGroup, Operation, Option, ScopeAxis
 from search.scope.edits import AXIS_BINDING, PUBLISHED_BINDING, ScopeTableError
 from series_coverage.shared import CoverageSnapshot

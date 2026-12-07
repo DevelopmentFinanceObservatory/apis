@@ -22,7 +22,7 @@ of each type in that range (`origin_catalogue.arc_tables`). A node they
 record empty reads as absent. The topic table has our Topics' leaves.
 
 The walk table answers the two reads a member walk of one of the largest base families
-sends (`statvar_members.enumerate`): its reverse read, by the first page stored for that
+sends (`dfo_data_tools.indexes.statvar_members.enumerate`): its reverse read, by the first page stored for that
 exact request (`Catalogue.walk_page`), and the `->*` arcs of that page's unlisted subjects
 (`Catalogue.walk_arcs`), which every reader of a node's arcs and existence serves as it
 serves the arc tables'. A release's or arc table's rows win over the walk table's, and a
@@ -96,6 +96,12 @@ from dfo_data_tools.datacommons.graph import (
     label_or_self_name,
     parse_arcs,
 )
+from dfo_data_tools.indexes.binding.catalogue import (
+    current_catalogue,
+    note_un_blocked_places,
+    note_unit_emptied,
+    record_un_read_failure,
+)
 from dfo_data_tools.platform.generation import (
     UNKNOWN_GENERATION,
     GenerationProvider,
@@ -104,12 +110,6 @@ from dfo_data_tools.platform.generation import (
 )
 from dfo_data_tools.platform.generation.registry import CacheRegistry
 from origin_catalogue.catalogue import Catalogue
-from origin_catalogue.context import (
-    current_catalogue,
-    note_un_blocked_places,
-    note_unit_emptied,
-    record_un_read_failure,
-)
 from origin_catalogue.frozen_arcs import served_arcs, serves_arcs
 from origin_catalogue.origins import DFO, UN_ID_PREFIX, UN_SYSTEM
 from origin_catalogue.un_mirror import UnArc, wire_arcs
@@ -356,7 +356,7 @@ def _table_arcs(catalogue: Catalogue, dcid: str) -> dict | _Unmirrored | None:
     `Catalogue.arc_answer` builds these answers once per catalogue build. For a node
     present only in the walk table, `Catalogue.walk_arcs` builds an answer on each
     read outside that memo: a member walk reads each subject once and the member caches
-    (`statvar_members.cache`) keep the walk's page and arcs, while the `Count_Person` walk
+    (`dfo_data_tools.indexes.statvar_members.cache`) keep the walk's page and arcs, while the `Count_Person` walk
     alone adds about 3,800 answers, enough to evict from the memo's 8,192
     (`frozen_arcs.ARC_ANSWERS_HELD`) the cached family members a bind decodes next. A topic, UN
     or ours, has its type and its leaves as `relevantVariable` targets, and nothing else: a UN

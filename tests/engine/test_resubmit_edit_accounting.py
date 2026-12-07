@@ -620,7 +620,7 @@ def test_an_emptied_unit_refuses_only_when_it_emptied_every_place_read_for_a_mem
     """`resubmit_request.emptied_unit_refusal` refuses when the hold emptied every place the
     read resolved for the elected members (here `GDP`), and never for a pair of another
     StatVar."""
-    from origin_catalogue import UnitEmptied
+    from dfo_data_tools.indexes.binding.catalogue import UnitEmptied
     from search.engine.region.resubmit_request import emptied_unit_refusal
 
     emptied = UnitEmptied()

@@ -14,6 +14,7 @@ from code_index import FamilyQuery
 from code_index.members import canonical_identity, elected_pins
 from code_index.shared import get_index
 from datasets_api.adapter import resolve_definition_members
+from dfo_data_tools.indexes.statvar_members import MemberEnumerator, member_digest
 from materialise.errors import FacetNotAvailableError
 from search.engine.errors import EngineInputError
 from search.engine.region import promote_ground, resolve_spec_resubmit
@@ -32,7 +33,6 @@ from search.render.plan import render_sentence_plan
 from search.render.tokens import sentence_from_plan
 from series_coverage.schema import FacetMetadata, RoleNames
 from spec_registry.identity import recompute_identity
-from statvar_members import MemberEnumerator, member_digest
 from tests.code_index.aid_identity import (
     AID_TYPE,
     CRS_MEMBER_COUNT,

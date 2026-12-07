@@ -17,7 +17,7 @@ from graph_api.doors import node as node_door
 from graph_api.node_models import NODES_MAX_DCIDS
 from graph_api.version import GRAPH_CAPABILITY_VERSION
 from materialise.graph import GraphDeadlineExceededError, GraphReadError, parse_arcs
-from origin_catalogue import DFO
+from origin_catalogue.origins import DFO
 from tests.origin_catalogue.fake_catalogue import provenance_row, restrictive_catalogue
 
 from .conftest import FakeGraphNodeReader, make_client, send_past_a_full_pool, wait_until

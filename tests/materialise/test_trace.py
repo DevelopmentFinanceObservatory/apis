@@ -8,6 +8,7 @@ from datetime import UTC, datetime
 import pytest
 from dfo_frame_grammar import FRAME_GRAMMAR_VERSION
 
+from dfo_data_tools.indexes.statvar_members import MemberFamily
 from materialise.trace import (
     MULTI_VALUED_SHOWN,
     UNKNOWN_FAMILY,
@@ -21,7 +22,6 @@ from materialise.trace import (
     trace_family,
     with_family,
 )
-from statvar_members import MemberFamily
 
 # `conversion` appears only when a recipe runs; the dedicated test covers that field set.
 _CONTRACT_TRACE_FIELDS = frozenset(

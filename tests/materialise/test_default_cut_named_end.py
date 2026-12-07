@@ -9,14 +9,14 @@ import pytest
 
 from datasets_api.manifest import held_back_coverage
 from materialise.window import RequestedWindow
-from tests.materialise import _weo_recorded
-from tests.materialise.test_held_back import (  # noqa: F401  (autouse fixtures: CRS marks 2025 partial)
+from tests.data_tools.indexes.source_facts.test_held_back import (  # noqa: F401  (autouse fixtures: CRS marks 2025 partial)
     _crs,
     _marked_catalogue,
     _mint,
     _sdmx_serving_the_periods_asked,
     _years,
 )
+from tests.materialise import _weo_recorded
 
 
 def _partial_runs(result: object, window: RequestedWindow, places: list[str]) -> list[dict]:

@@ -77,9 +77,9 @@ from description.steps_text import (
     unit_label,
 )
 from description.vocabulary import Vocabulary
+from dfo_data_tools.indexes.unit_words.currency_nouns import CURRENCY_NOUNS, CURRENCY_SINGULAR_NOUNS
+from dfo_data_tools.indexes.unit_words.unit_class import classify_unit, rate_phrase
 from dfo_data_tools.platform.vocabulary.columns import PROVENANCE_COLUMN
-from unit_words.currency_nouns import CURRENCY_NOUNS, CURRENCY_SINGULAR_NOUNS
-from unit_words.unit_class import classify_unit, rate_phrase
 
 LEAD_MAX_LENGTH: Final = 300
 """The most characters a lead holds, the description schema's bound."""

@@ -81,6 +81,9 @@ from typing import TYPE_CHECKING, Annotated
 from dfo_provenance_docs import DocumentErrorReason
 from fastapi import APIRouter, Path, Request, Response
 
+from dfo_data_tools.indexes.binding.catalogue import (
+    current_catalogue,
+)
 from dfo_data_tools.platform import ProblemSpec
 from dfo_data_tools.platform.generation import GenerationProvider
 from dfo_data_tools.platform.single_flight_cache import SingleFlightCache
@@ -126,21 +129,24 @@ from materialise.provenance_doc import (
     read_provenance_doc,
     with_coverage_facts,
 )
-from origin_catalogue import (
+from origin_catalogue.catalogue import (
+    CardFacts,
+    Catalogue,
+    ProvenanceRow,
+    SourceRef,
+    entry_ref,
+)
+from origin_catalogue.origins import (
     BASE,
     DFO,
     UN_SYSTEM,
-    CardFacts,
-    Catalogue,
     DataCommons,
-    ProvenanceRow,
-    Registry,
-    SourceRef,
-    current_catalogue,
-    entry_ref,
-    load_registry,
 )
 from origin_catalogue.registry import Exclusion as RegistryExclusion
+from origin_catalogue.registry import (
+    Registry,
+    load_registry,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Iterable

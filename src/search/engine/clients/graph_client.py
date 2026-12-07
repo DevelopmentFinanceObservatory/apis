@@ -31,6 +31,7 @@ import dfo_data_tools.datacommons.graph as dc_graph
 from code_index.labels import normalize_label
 from code_index.shared import get_index
 from dfo_data_tools.datacommons.sdmx import SdmxClient
+from dfo_data_tools.indexes.binding.catalogue import current_catalogue
 from dfo_data_tools.platform.generation import (
     UNKNOWN_GENERATION,
     GenerationProvider,
@@ -38,7 +39,6 @@ from dfo_data_tools.platform.generation import (
 )
 from dfo_data_tools.platform.generation.stamp import ttu_from_stamp_key
 from dfo_data_tools.platform.runtime.request_deadline import submit_detached
-from origin_catalogue.context import current_catalogue
 from origin_catalogue.graph import (
     ARCS_CACHE_SIZE,
     LABEL_TYPE_CACHE_SIZE,

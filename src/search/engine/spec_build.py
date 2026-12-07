@@ -20,9 +20,11 @@ from code_index.labels import (
 from code_index.shared import get_index, get_measure_index
 from code_index.types import PartitionLabelMatch, PartyRow
 from description.blocks import ranked_values
+from dfo_data_tools.indexes.binding.catalogue import current_catalogue
+from dfo_data_tools.indexes.unit_words.price_basis import price_basis_option_label
 from dfo_data_tools.platform.vocabulary.roles import role_key_axis
 from materialise.enrichment import party_split
-from origin_catalogue import ORIGINS, current_catalogue
+from origin_catalogue.origins import ORIGINS
 from search.engine import multilaterals
 from search.engine.bind import SlotBindingDraft, slot_label
 from search.engine.config import settings
@@ -144,7 +146,6 @@ from search.scope.provider import provider_total_code
 from search.scope.region import policy_members, without_residuals
 from search.scope.sector import sector_concept
 from search.scope_window import WindowTooLong
-from unit_words.price_basis import price_basis_option_label
 
 if TYPE_CHECKING:
     from code_index.query import CodeIndex

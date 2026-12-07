@@ -51,6 +51,7 @@ from collections.abc import Callable, Sequence
 from functools import partial
 from pathlib import Path
 
+from dfo_data_tools.indexes.binding.release import URI_ENV_VAR as RELEASE_ENV
 from dfo_data_tools.platform.publication import POINTER_FILE, VERSIONS_PREFIX
 from dfo_data_tools.platform.publication.uri import (
     download_uri_to_path,
@@ -59,7 +60,6 @@ from dfo_data_tools.platform.publication.uri import (
     read_uri_bytes,
 )
 from graph_release import rebuild as rebuild_module
-from graph_release.context import URI_ENV_VAR as RELEASE_ENV
 from graph_release.format import (
     MANIFESTS_DIR,
     PARTS_DIR,

@@ -115,7 +115,7 @@ from graph_api.schema_models import (
     SchemaDocument,
     SchemaFinding,
 )
-from origin_catalogue import Catalogue
+from origin_catalogue.catalogue import Catalogue
 from origin_catalogue.graph import is_un_dcid
 
 _CLASS: Final[str] = "Class"

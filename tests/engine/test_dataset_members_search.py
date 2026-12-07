@@ -24,12 +24,15 @@ from code_index import shared as shared_module
 from code_index.query import CodeIndex
 from code_index.types import DatasetDeclaration, IndexStamp
 from datasets_api.adapter import provenance_pin
-from graph_release.context import bound_release, current_release
+from dfo_data_tools.indexes.binding.catalogue import (
+    bound_catalogue,
+    current_catalogue,
+    current_source_scope,
+)
+from dfo_data_tools.indexes.binding.release import bound_release, current_release
 from materialise.errors import DatasetDisagreementError
 from materialise.facets import ElectedDataset
-from origin_catalogue import bound_catalogue, current_catalogue
 from origin_catalogue.catalogue import DatasetRef, ProvenanceRow, SourceRef
-from origin_catalogue.context import current_source_scope
 from origin_catalogue.origins import BASE, DFO
 from search.engine import spec_build
 from search.engine.clients.graph import Facet

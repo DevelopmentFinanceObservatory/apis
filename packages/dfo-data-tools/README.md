@@ -71,7 +71,7 @@ These operations require network connectivity or active client sessions to upstr
 
 - **SDMX Ingestion** (`sdmx`): `dc_sdmx.SdmxClient` performs HTTP queries against Data Commons mixer endpoints.
 - **Pipeline Execution** (`sdmx`): `materialise.pipeline` functions (`materialise_spec`, `materialise_preview`, `materialise_group`) orchestrate SDMX queries, entity graph resolution, and revision verification.
-- **Live Graph Resolution** (`sdmx`): `dc_graph.GraphClient` queries remote graph endpoints, and `statvar_members.cache.MemberEnumerator` does the same when given a `GraphClient` as its reader. `statvar_members` itself imports without extras.
+- **Live Graph Resolution** (`sdmx`): `dc_graph.GraphClient` queries remote graph endpoints, and `dfo_data_tools.indexes.statvar_members.cache.MemberEnumerator` does the same when given a `GraphClient` as its reader. `statvar_members` itself imports without extras.
 - **Graph Generation Read** (`generation`): `graph_generation.CloudRunGenerationSource` reads the Data Commons Cloud Run service's own serving revision through the Cloud Run Admin API v2, on a request-triggered background thread.
 
 ## Cache Freshness Against a Graph Change

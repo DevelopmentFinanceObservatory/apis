@@ -2587,7 +2587,7 @@ _ACTIVITY_ARCS = {
 
 def _hold_activity_family(bind_catalogue, arcs: dict[str, dict]) -> None:
     """Bind a catalogue holding `arcs` as one base family."""
-    from origin_catalogue import BASE
+    from origin_catalogue.origins import BASE
     from tests.origin_catalogue.fake_catalogue import provenance_row, restrictive_catalogue
     from tests.origin_catalogue.support import build_arc_tables
 

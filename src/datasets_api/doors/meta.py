@@ -127,12 +127,12 @@ from datasets_api.schema import (
 from datasets_api.timings import door_call, run_with_timings
 from datasets_api.version import DATASETS_CAPABILITY_VERSION
 from datasets_api.versions import VersionRecordWriter
+from dfo_data_tools.indexes.binding.release import current_release
 from dfo_data_tools.platform import HealthResponse, ProblemSpec, health_response
 from dfo_data_tools.platform.runtime.build import build_commit
 from dfo_data_tools.platform.web.doors import DoorContribution, path_registry_endpoints
 from dfo_data_tools.platform.web.static_response import FrozenJSON, freeze_public_json
 from dfo_data_tools.platform.wire.problem import PROBLEM_JSON, Cause, Refusal
-from graph_release.context import current_release
 from materialise.trace import family_stated_at, with_family
 from spec_registry import IdentityQuarantined
 from spec_registry.reader import SpecReader

@@ -17,7 +17,11 @@ from collections.abc import Set as AbstractSet
 from code_index.members import FamilyQuery
 from code_index.query import CodeIndex, row_five_tuple
 from code_index.types import StatVarRow
-from statvar_members import FiveTuple, elect_role_class, five_tuple_from_identity
+from dfo_data_tools.indexes.statvar_members import (
+    FiveTuple,
+    elect_role_class,
+    five_tuple_from_identity,
+)
 
 STRAY_PROPERTY = "propertyNoRowCarries"
 OUTSIDE_PROVENANCE = "provenance/NotInTheIndex"

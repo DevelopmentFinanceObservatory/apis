@@ -14,17 +14,17 @@ import pytest
 from fastapi.testclient import TestClient
 
 from code_index.members import SourceNotInFamily
-from dfo_data_tools.platform.wire.named import MAX_VALUE_CHARS
-from search.engine.options import population
-from search.engine.retrieval import bound_values
-from search.models import OptionsFor, OptionsRequest
-from statvar_members import (
+from dfo_data_tools.indexes.statvar_members import (
     DEFAULT_MEMBER_CAP,
     FiveTuple,
     MemberRoleDisagreement,
     MultiValuedConstraint,
     NotAStatisticalVariable,
 )
+from dfo_data_tools.platform.wire.named import MAX_VALUE_CHARS
+from search.engine.options import population
+from search.engine.retrieval import bound_values
+from search.models import OptionsFor, OptionsRequest
 from tests.engine._base_identity import GDP_SHAPE, make_identity, origin_entity, subject_entity
 from tests.engine._builders import value_slot
 from tests.engine._fake_sdmx import FakeSdmxClient

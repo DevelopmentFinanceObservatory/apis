@@ -24,7 +24,7 @@ from graph_api.schema_models import (
     SchemaCheckResponse,
     SchemaCheckRow,
 )
-from origin_catalogue import Catalogue, UnTables
+from origin_catalogue.catalogue import Catalogue, UnTables
 from tests.origin_catalogue.fake_catalogue import FakeCatalogue, un_mirror, un_variable
 
 from .conftest import FakeGraphNodeReader

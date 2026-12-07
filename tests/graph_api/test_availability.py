@@ -9,6 +9,7 @@ from collections.abc import Sequence
 import pytest
 
 from code_index.types import PartyRow
+from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
 from graph_api.availability import (
     COUNTRIES_ONLY_GAP,
     FacetFilter,
@@ -18,7 +19,8 @@ from graph_api.availability import (
 )
 from materialise.facet_profile import FacetProfile, read_facet_profiles
 from materialise.graph import Facet
-from origin_catalogue import BASE, DFO, Catalogue, DataCommons, bound_catalogue
+from origin_catalogue.catalogue import Catalogue
+from origin_catalogue.origins import BASE, DFO, DataCommons
 from series_coverage.index import CoverageIndex
 from series_coverage.schema import FacetMetadata, RoleNames
 from tests.engine._fake_coverage import build_coverage_index

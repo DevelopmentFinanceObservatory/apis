@@ -18,6 +18,7 @@ from typing import Protocol, TypeGuard
 
 from code_index.types import PartyRow
 from dfo_analysis_engine.sums import summed_total
+from dfo_data_tools.indexes.source_facts.method_status import method_status_classes
 from dfo_data_tools.platform.vocabulary.columns import (
     PROVENANCE_COLUMN,
     REPORTING_ORGANISATION_COLUMN,
@@ -33,7 +34,6 @@ from materialise.enrichment import (
     row_party_cell,
 )
 from materialise.errors import MaterialisationError, MaterialisationUsageError
-from materialise.method_status import method_status_classes
 
 # Mirrors dfo_frame_grammar.grammar's fixed column names (frame_build.py's
 # `_STAT_VAR_REF_PREFIX` is this same codebase's precedent for mirroring a

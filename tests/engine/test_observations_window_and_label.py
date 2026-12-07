@@ -6,8 +6,8 @@ from dataclasses import replace
 
 import pytest
 
+from dfo_data_tools.indexes.binding.catalogue import bound_catalogue, current_catalogue
 from materialise import FacetNotAvailableError
-from origin_catalogue import bound_catalogue, current_catalogue
 from search.engine.departures import spec_departure_facts
 from search.engine.region.codes import OBSERVATIONS_NO_POINTS
 from search.engine.region.observations import fetch

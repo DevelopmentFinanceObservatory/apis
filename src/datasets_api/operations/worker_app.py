@@ -115,21 +115,21 @@ from datasets_api.version_store import (
     LiveVersionRecordWriter,
 )
 from dfo_data_tools.datacommons.sdmx import DATA_HEDGE_AFTER_SECONDS, SdmxClient
+from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
+from dfo_data_tools.indexes.binding.release import bound_served_release
+from dfo_data_tools.indexes.statvar_members import shared_enumerator
 from dfo_data_tools.platform.runtime.build import build_commit
 from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
-from graph_release.context import bound_served_release
 from graph_release.service import ReleaseService, get_release_service
 from materialise import EnrichmentLookup
 from materialise.facets import VariableBreadthReader
 from materialise.graph import GraphReader
 from materialise.rate_tables import RateTableCache
-from origin_catalogue import bound_catalogue
 from origin_catalogue.graph import OriginGraphClient, build_graph_client
 from origin_catalogue.service import CatalogueService, get_catalogue_service
 from series_coverage.shared import ServedCoverage, get_coverage_service
 from spec_registry import LiveSpecRegistry
 from spec_registry.reader import LiveSpecReader
-from statvar_members import shared_enumerator
 
 logger = logging.getLogger(__name__)
 

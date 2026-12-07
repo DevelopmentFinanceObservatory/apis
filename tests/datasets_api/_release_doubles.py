@@ -10,7 +10,7 @@ from contextlib import AbstractContextManager, contextmanager
 from dataclasses import replace
 
 from code_index.query import CodeIndex
-from graph_release.context import bound_release, current_release
+from dfo_data_tools.indexes.binding.release import bound_release, current_release
 from graph_release.service import Release, get_release_service
 
 

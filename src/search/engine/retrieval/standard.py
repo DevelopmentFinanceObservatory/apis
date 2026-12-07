@@ -9,6 +9,8 @@ from typing import TYPE_CHECKING, NamedTuple
 from code_index import absent_readings
 from code_index.members import FamilyQuery, SourceNotInFamily, option_families
 from code_index.shared import get_index
+from dfo_data_tools.indexes.statvar_members import antichain_minimal_ids
+from dfo_data_tools.indexes.statvar_members.enumerate import dominates_constraint_keys
 from materialise.place_scope import DefaultPlaceScope
 from search.engine.clients.materialise_bridge import _FACET_PROBE_MAX_PAIRS_PER_POST
 from search.engine.place import ConsultedPresence, is_worldwide_scope
@@ -59,8 +61,6 @@ from search.engine.retrieval.read_plan import (
 )
 from search.engine.shape import is_role_bearing
 from search.models import SlotOption, SlotOptions, TimeWindow
-from statvar_members import antichain_minimal_ids
-from statvar_members.enumerate import dominates_constraint_keys
 
 if TYPE_CHECKING:
     from materialise import GraphReader
@@ -448,7 +448,7 @@ def _admit_standard_members(
     # remains the recall-sourced pool when index members back the result.
     member_facts, index_sourced = shape_member_facts(shape, shape_query(shape, bindings, role_keys))
     # A member asserting a slot the breakdown decision left out is no member of a mint of
-    # the identity (`statvar_members.enumerate._confirm_member`).
+    # the identity (`dfo_data_tools.indexes.statvar_members.enumerate._confirm_member`).
     if shape.omitted_slots:
         member_facts = {
             sv: member

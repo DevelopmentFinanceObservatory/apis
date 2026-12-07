@@ -21,7 +21,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 import origin_catalogue.service as catalogue_service_module
-from origin_catalogue import CatalogueNotBound, current_catalogue
+from dfo_data_tools.indexes.binding.catalogue import CatalogueNotBound, current_catalogue
 from search.engine.app import create_app
 from search.engine.extract import Extraction, ExtractionResult
 from tests.engine._fake_sdmx import FakeSdmxClient

@@ -133,11 +133,11 @@ from dfo_data_tools.datacommons.sdmx import (
     SdmxClientError,
     claiming,
 )
+from dfo_data_tools.indexes.binding.catalogue import current_source_scope, unit_lifted_reads
 from dfo_data_tools.platform.generation import GenerationStamp
 from dfo_data_tools.platform.generation.stamp import ttu_from_stamp_key
 from dfo_data_tools.platform.runtime.request_deadline import detached_context
 from materialise.errors import MaterialisationUsageError
-from origin_catalogue.context import current_source_scope, unit_lifted_reads
 from origin_catalogue.graph import is_un_dcid
 
 logger = logging.getLogger(__name__)
@@ -603,7 +603,7 @@ def read_default_presence(
     leaves a probe unsettled. Any other error propagates. With `settle`, it waits for every
     `StatVar`'s read to end, past `EVERY_PLACE_SECONDS` and the per-request cap.
 
-    Every read bypasses the bound catalogue's unit restriction (`origin_catalogue.unit_lifted_reads`),
+    Every read bypasses the bound catalogue's unit restriction (`dfo_data_tools.indexes.binding.catalogue.unit_lifted_reads`),
     so the countries fallback counts every unit, as a Datasets mint's scope does, and a
     Search answer limited to a unit covers the places its mint covers.
     """

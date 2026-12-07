@@ -14,8 +14,9 @@ from typing import cast
 import httpx
 import pytest
 
+from dfo_data_tools.indexes.statvar_members import member_digest
 from materialise import place_scope
-from origin_catalogue import BASE, DFO, UN_SYSTEM
+from origin_catalogue.origins import BASE, DFO, UN_SYSTEM
 from origin_catalogue.un_mirror import UnArc, UnVariable
 from search.engine.bind import SlotBindingDraft
 from search.engine.clients.graph import DetectedSV, DetectLegs, admit_legs
@@ -40,7 +41,6 @@ from search.engine.retrieval.standard import (
 from search.engine.shape import ShapeDraft
 from search.engine.stated_words_read import StatedWordsOutput
 from search.models import Spec, TimeWindow
-from statvar_members import member_digest
 from tests.engine._alternate_replay import assert_stand_in_replays
 from tests.engine._binders import ReplyBinder, elected_reply
 from tests.engine._fake_coverage import empty_coverage_snapshot

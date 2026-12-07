@@ -96,10 +96,10 @@ import pyarrow as pa
 from code_index.composites import population_check
 from code_index.query import CodeIndex
 from code_index.types import MeasureIndex
+from dfo_data_tools.indexes.binding.release import URI_ENV_VAR, release_uri
 from dfo_data_tools.platform.runtime.heap import refreeze_heap, refreeze_if_due
 from dfo_data_tools.platform.runtime.singleton import RefCountedSingleton
 from dfo_data_tools.platform.telemetry.cloud_logging import log_event
-from graph_release.context import URI_ENV_VAR, release_uri
 from graph_release.entities import ReleaseEntities
 from graph_release.format import (
     LoadedRelease,
@@ -348,7 +348,7 @@ def build_release_views(loaded: LoadedRelease, *, reuse: ViewReuse | None = None
 @dataclass(frozen=True, eq=False)
 class Release:
     """One mapped release with its serving views and its origin view. Requests and operations
-    have it for their lifetime through `graph_release.context`. `service` is the service that
+    have it for their lifetime through `dfo_data_tools.indexes.binding.release`. `service` is the service that
     opened it, `None` for a release built outside one."""
 
     loaded: LoadedRelease
@@ -397,7 +397,7 @@ class Release:
         `Release.exported_at`), the import's ingestion ids and completion time
         (`import_execution_id`, `ingested_imports`, `import_completed_at`), the DC serving
         revision, and the release id with what keys on it, such as the word build
-        (`origin_catalogue.context.current_words_build`)."""
+        (`dfo_data_tools.indexes.binding.catalogue.current_words_build`)."""
         if self.unkeyed or not self.inputs:
             return self.release_id
         return hashlib.sha256(json.dumps(dict(self.inputs), sort_keys=True).encode()).hexdigest()
@@ -814,7 +814,7 @@ def _build() -> ReleaseService:
     # On Cloud Run the temporary directory is the in-memory filesystem.
     service = ReleaseService(uri=uri, local_dir=Path(tempfile.mkdtemp(prefix="graph-release-")))
     # The process's member groups key on the release. A swap drops the replaced release's.
-    from statvar_members import shared_enumerator
+    from dfo_data_tools.indexes.statvar_members import shared_enumerator
 
     shared_enumerator().follow_swaps(service)
     return service
@@ -823,7 +823,7 @@ def _build() -> ReleaseService:
 def _close(service: ReleaseService) -> None:
     """Ends the subscription `_build` took out, so the last lease's release leaves nothing
     with `service`."""
-    from statvar_members import shared_enumerator
+    from dfo_data_tools.indexes.statvar_members import shared_enumerator
 
     shared_enumerator().unfollow(service)
 

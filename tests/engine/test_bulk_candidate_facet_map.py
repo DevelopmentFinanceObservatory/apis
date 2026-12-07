@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from origin_catalogue import BASE
+from origin_catalogue.origins import BASE
 from search.engine.region.facets import _bulk_candidate_facet_map
 from search.models import DataCommonsRef, SeriesFacetRef, SourceRef
 from tests.origin_catalogue.fake_catalogue import provenance_row, restrictive_catalogue

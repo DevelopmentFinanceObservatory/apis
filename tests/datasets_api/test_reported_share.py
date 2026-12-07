@@ -17,6 +17,7 @@ import pytest
 
 from datasets_api.manifest import collapsed_incomplete_after, incomplete_after
 from dfo_analysis_engine.sums import ExactTotal, summed_total
+from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
 from materialise import MaterialisationResult
 from materialise.frame_build import build_frame
 from materialise.generation import elected_entities
@@ -34,7 +35,6 @@ from materialise.statistics import (
     compute_series_statistics_table,
 )
 from materialise.window import RequestedWindow
-from origin_catalogue import bound_catalogue
 from tests._group_order import reverse_group_by
 from tests.origin_catalogue.fake_catalogue import dev_provenance_nodes, documenting
 

@@ -49,12 +49,12 @@ from datasets_api.version_store import (
     rendering_key,
 )
 from dfo_data_tools.datacommons.sdmx import SdmxClient
+from dfo_data_tools.indexes.statvar_members import MemberEnumerator
 from materialise import EnrichmentLookup
 from materialise.rate_tables import RateTableCache
 from spec_registry import LiveSpecRegistry
 from spec_registry.identity import recompute_identity
 from spec_registry.reader import LiveSpecReader
-from statvar_members import MemberEnumerator
 
 from . import test_serve_groupby_collapse as collapse_fixture
 from . import test_serve_party_totals as party_fixture

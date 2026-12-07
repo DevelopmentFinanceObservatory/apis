@@ -12,7 +12,7 @@ import pytest
 from code_index.labels import family_label
 from code_index.members import canonical_identity
 from code_index.shared import get_measure_index
-from statvar_members.enumerate import five_tuple_from_identity
+from dfo_data_tools.indexes.statvar_members.enumerate import five_tuple_from_identity
 from tests.code_index.aid_identity import (
     IMPUTED_PROVENANCE,
     education_aid_identity,

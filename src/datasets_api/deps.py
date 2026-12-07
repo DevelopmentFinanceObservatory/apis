@@ -72,8 +72,8 @@ from datasets_api.shutdown import ShutdownBudget
 from datasets_api.version_store import LiveHeadStore, LiveVersionLister, LiveVersionRecordWriter
 from datasets_api.versions import HeadStore, VersionLister, VersionRecordWriter
 from dfo_data_tools.datacommons.sdmx import DATA_HEDGE_AFTER_SECONDS, SdmxClient
+from dfo_data_tools.indexes.binding.release import current_release
 from dfo_data_tools.platform.runtime.build import build_commit
-from graph_release.context import current_release
 from graph_release.service import Release, ReleaseService
 from materialise import EnrichmentLookup
 from materialise.facets import VariableBreadthReader
@@ -158,7 +158,7 @@ class Deps:
         bound release. The view is built once per request context and release.
 
         Raises:
-            graph_release.context.ReleaseNotBound: No release is bound.
+            dfo_data_tools.indexes.binding.release.ReleaseNotBound: No release is bound.
         """
         release = current_release()
         code_index = self.code_index
@@ -214,7 +214,7 @@ class DepsCell:
 
         Raises:
             DepsNotStarted: The surface's lifespan has not started.
-            graph_release.context.ReleaseNotBound: No release is bound.
+            dfo_data_tools.indexes.binding.release.ReleaseNotBound: No release is bound.
         """
         return self.bundle().serving()
 

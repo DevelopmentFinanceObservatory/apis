@@ -527,8 +527,8 @@ def test_the_unit_class_description_names_every_kind_its_enum_admits():
     names each kind the published enum admits."""
     from typing import get_args
 
+    from dfo_data_tools.indexes.unit_words.unit_class import UnitKind
     from graph_api.node_models import UnitBlock
-    from unit_words.unit_class import UnitKind
 
     description = UnitBlock.model_fields["unit_class"].description or ""
 

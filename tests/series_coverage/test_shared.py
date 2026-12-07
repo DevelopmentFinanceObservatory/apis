@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from graph_release.context import ReleaseNotBound, bound_release, current_release
+from dfo_data_tools.indexes.binding.release import ReleaseNotBound, bound_release, current_release
 from graph_release.service import ReleaseService
 from series_coverage.shared import ReleaseCoverage, get_coverage_service
 from tests.graph_release.support import build_view_release

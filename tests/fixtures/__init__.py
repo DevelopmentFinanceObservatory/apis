@@ -27,6 +27,7 @@ from dfo_data_tools.datacommons.graph import (
     parse_arcs,
 )
 from dfo_data_tools.datacommons.graph.client import UNRESOLVED_NODE, _dedup_wire_arcs
+from dfo_data_tools.indexes.binding.catalogue import current_catalogue, current_unit_hold
 from dfo_data_tools.platform.generation import FakeGeneration, GenerationStamp
 from entity_resolution import EntityResolver, GraphLookup, acquire_shared
 from entity_resolution.membership import (
@@ -38,8 +39,6 @@ from entity_resolution.membership import (
     Sovereignty,
 )
 from entity_resolution.shared import shared_memberships
-from origin_catalogue import current_catalogue
-from origin_catalogue.context import current_unit_hold
 from origin_catalogue.graph import held_facets
 from search.engine.clients.graph import (
     DetectedSV,

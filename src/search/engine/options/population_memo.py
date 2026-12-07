@@ -5,7 +5,7 @@ The key has the role keys the identity binds entities under, which elect the rol
 class, and excludes the entities, because anchors do not change a `StatVar` population.
 Each entry includes the graph-generation stamp and expires at its `max_age_s`.
 a generation change clears the memo. The key also has the read identity of the
-caller's reader (`origin_catalogue.read_identity.ReadIdentity`): its backends, its
+caller's reader (`dfo_data_tools.indexes.binding.read_identity.ReadIdentity`): its backends, its
 generation stamp key, the bound catalogue build, and whether that build's walk table
 answers for the bound release, which a release serving the same views from another
 import can change. This bounds possible staleness while avoiding repeated graph
@@ -38,11 +38,11 @@ from pydantic import JsonValue
 
 import search.engine.config as config  # module-attribute access for runtime-resolved values
 from code_index.members import family_query_digest
+from dfo_data_tools.indexes.binding.read_identity import ReadIdentity, reader_identity
+from dfo_data_tools.indexes.binding.release import served_content_key
 from dfo_data_tools.platform.generation import UNKNOWN_GENERATION, GenerationProvider
 from dfo_data_tools.platform.single_flight_cache import AlreadyInFlight, SingleFlightCache
-from graph_release.context import served_content_key
 from materialise import GraphReader
-from origin_catalogue.read_identity import ReadIdentity, reader_identity
 from search.engine.options.population import OptionsPopulation, options_population
 from search.engine.retrieval.bound_values import identity_query
 from search.models import BaseIdentity

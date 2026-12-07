@@ -27,8 +27,8 @@ from code_index.query import CodeIndex
 from code_index.shared import get_index, get_measure_index
 from code_index.tokens import word_tokens
 from code_index.types import CodeRow
+from dfo_data_tools.indexes.binding.catalogue import current_catalogue
 from entity_resolution import EntityResolver, Resolution, Resolved
-from origin_catalogue import current_catalogue
 from search.engine.clients.graph import (
     DetectedSV,
     Detection,

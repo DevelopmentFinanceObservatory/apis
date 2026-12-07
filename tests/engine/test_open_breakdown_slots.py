@@ -240,7 +240,7 @@ def _resolve_mortality(
     """Resolve `variable` in Kenya over the held family of one under-five mortality member
     per wealth quintile, recall scoring only the highest quintile and the binder leaving the
     wealth slot open, with the bind's `dropped` phrases and the request's `entity_words`."""
-    from origin_catalogue import BASE
+    from origin_catalogue.origins import BASE
     from search.engine.region import resolve_variable
     from tests.origin_catalogue.fake_catalogue import provenance_row, restrictive_catalogue
     from tests.origin_catalogue.support import build_arc_tables

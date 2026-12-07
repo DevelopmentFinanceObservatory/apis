@@ -10,6 +10,11 @@ from typing import TYPE_CHECKING
 from code_index import absent_readings
 from code_index.shared import get_index
 from dfo_data_tools.datacommons.graph import declared_role_refresh_deadline
+from dfo_data_tools.indexes.statvar_members import (
+    UNRESOLVED_NODE,
+    constraints_resolve,
+    elect_role_class,
+)
 from dfo_data_tools.platform.vocabulary.declared_roles import roles_by_axis
 from search.engine.clients.graph import EngineGraphClient, Facet
 from search.engine.errors import GraphInfraError, RoleSignatureError
@@ -63,7 +68,6 @@ from search.engine.retrieval.standard import _bind_aware_order
 from search.engine.shape import ShapeDraft, is_role_bearing, role_names_by_axis
 from search.models import CoverageBare
 from search.scope_window import WindowTooLong
-from statvar_members import UNRESOLVED_NODE, constraints_resolve, elect_role_class
 
 if TYPE_CHECKING:
     from code_index.members import FamilyQuery

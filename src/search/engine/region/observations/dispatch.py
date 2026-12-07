@@ -35,11 +35,11 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from dfo_data_tools.datacommons.sdmx import SdmxClient as MaterialiseSdmxClient
+from dfo_data_tools.indexes.binding.catalogue import recording_un_blocked_places
 from materialise import GraphReader
 from materialise.facets import FacetSelection
 from materialise.finish import deflator_projected_examples, deflator_projected_warning
 from materialise.rate_tables import RateTableCache
-from origin_catalogue import recording_un_blocked_places
 from search.engine.clients.graph import EngineGraphClient
 from search.engine.clients.sdmx import EngineSdmxClient
 from search.engine.concurrency import create_owned_task

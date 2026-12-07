@@ -16,6 +16,13 @@ from typing import Literal, NamedTuple, Protocol
 from code_index.flow_family import flow_family
 from code_index.labels import PRICE_BASIS_AXIS
 from code_index.shared import get_index
+from dfo_data_tools.indexes.unit_words.currency_nouns import currency_noun
+from dfo_data_tools.indexes.unit_words.price_basis import (
+    PriceBasis,
+    price_basis,
+    price_basis_phrase,
+)
+from dfo_data_tools.indexes.unit_words.unit_class import classify_unit
 from dfo_data_tools.platform.vocabulary.columns import plural_noun
 from dfo_data_tools.platform.vocabulary.roles import (
     FlowFamily,
@@ -58,9 +65,6 @@ from search.models import (
     Spec,
     TimeWindow,
 )
-from unit_words.currency_nouns import currency_noun
-from unit_words.price_basis import PriceBasis, price_basis, price_basis_phrase
-from unit_words.unit_class import classify_unit
 
 from .how import HowValue, _shared_constraint_values, how_values
 from .labels import (

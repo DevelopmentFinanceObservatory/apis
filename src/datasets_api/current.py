@@ -227,8 +227,9 @@ from datasets_api.versions import (
 )
 from datasets_api.warnings import REPORTER_CODES
 from dfo_data_tools.datacommons.sdmx import SdmxClient
+from dfo_data_tools.indexes.binding.release import bound_release_or_none, current_release
+from dfo_data_tools.indexes.statvar_members import MemberEnumerator
 from dfo_data_tools.platform.wire.problem import Refusal
-from graph_release.context import bound_release_or_none, current_release
 from materialise import (
     EnrichmentLookup,
     MaterialisationRequest,
@@ -265,7 +266,6 @@ from series_coverage.index import CoverageIndex, Estimate
 from series_coverage.shared import CoverageSnapshot, ServedCoverage
 from spec_registry import SpecRegistry
 from spec_registry.reader import SpecReader, StoredDefinition
-from statvar_members import MemberEnumerator
 
 logger = logging.getLogger(__name__)
 
@@ -359,7 +359,7 @@ class DefinitionDeps:
         rows of `facts_stamp` alone through `snapshot_reader` (`stamped_reader`).
 
         Raises:
-            graph_release.context.ReleaseNotBound: No `facts_coverage` is given and no
+            dfo_data_tools.indexes.binding.release.ReleaseNotBound: No `facts_coverage` is given and no
                 release is bound.
         """
         if self.facts_coverage is None:

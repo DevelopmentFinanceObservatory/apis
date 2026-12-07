@@ -10,6 +10,8 @@ from typing import Any
 import pytest
 
 from dfo_data_tools.datacommons.graph import GraphReadError, SubjectPage
+from dfo_data_tools.indexes.statvar_members import CANDIDATE_CAP, FiveTuple
+from dfo_data_tools.indexes.statvar_members.enumerate import _reverse_query
 from origin_catalogue.arc_tables import EMPTY_WALK_PAGES, ArcTables, WalkPages
 from origin_catalogue.artifact import (
     EncodedBuild,
@@ -21,8 +23,6 @@ from origin_catalogue.job import CatalogueBuildError, FittedBuild, fit_walk_to_b
 from origin_catalogue.schema import FAMILIES_FILE, WalkRequest
 from origin_catalogue.un_mirror import wire_arcs
 from origin_catalogue.walk_table import SELECTED_UNLISTED, read_walk_table
-from statvar_members import CANDIDATE_CAP, FiveTuple
-from statvar_members.enumerate import _reverse_query
 from tests.origin_catalogue.support import (
     BUILT_AT,
     CENSUS_POVERTY,

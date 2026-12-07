@@ -23,11 +23,16 @@ from datasets_api.codes_materialise import (
     SpecNotExportable,
 )
 from datasets_api.mint_models import StatVarSetInput
+from dfo_data_tools.indexes.statvar_members import (
+    MemberEnumerator,
+    MemberFamily,
+    MemberReadDeadline,
+    member_digest,
+)
+from dfo_data_tools.indexes.statvar_members.enumerate import CANDIDATE_CAP
+from dfo_data_tools.indexes.statvar_members.types import UNRESOLVED_NODE
 from materialise import graph as materialise_graph
 from materialise.errors import OverCeilingError
-from statvar_members import MemberEnumerator, MemberFamily, MemberReadDeadline, member_digest
-from statvar_members.enumerate import CANDIDATE_CAP
-from statvar_members.types import UNRESOLVED_NODE
 
 from ._graph_doubles import FakeMintGraphReader
 
@@ -907,7 +912,9 @@ def test_a_multi_valued_member_beside_a_root_a_read_missed_refuses_by_what_a_ret
     no node for the total is as final, so the walk refuses the conflicted member, which is
     not retryable."""
     if reprobe_budget is not None:
-        monkeypatch.setattr("statvar_members.enumerate._REPROBE_BUDGET", reprobe_budget)
+        monkeypatch.setattr(
+            "dfo_data_tools.indexes.statvar_members.enumerate._REPROBE_BUDGET", reprobe_budget
+        )
     arcs = _root_and_gendered_arcs()
     arcs["Count_Person_Female"]["gender"] = ("Female", "Male")
 

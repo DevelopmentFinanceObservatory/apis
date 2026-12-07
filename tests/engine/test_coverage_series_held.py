@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import pytest
 
-from origin_catalogue import bound_catalogue
+from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
 from search.engine.extract import DateRequest
 from search.engine.region.coverage_series import requested_window, series_held, series_span
 from search.models import TimeWindow

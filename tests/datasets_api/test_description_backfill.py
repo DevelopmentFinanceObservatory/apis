@@ -49,10 +49,10 @@ from datasets_api.render import STATISTICS_MEDIA_TYPE
 from datasets_api.version_store import LiveVersionRecordWriter
 from datasets_api.versions import ArtifactRecord, VersionRecord
 from description.facts import SCHEMA_VERSION, CaveatFact
+from dfo_data_tools.indexes.binding.catalogue import UnBlockedPlaces
 from materialise.formats import CANONICAL_FRAME_MEDIA_TYPE
 from materialise.frame_build import build_frame
 from materialise.statistics import SeriesStatisticsSink, compute_series_statistics_table
-from origin_catalogue.context import UnBlockedPlaces
 from tests.artifact_store.conftest import FakeGCSClient
 from tests.dataset_store._warning_refs import UN_DETAIL, old_withheld
 from tests.materialise._canonical_frame import (
