@@ -2,7 +2,7 @@
 
 `dfo_data_tools.indexes.statvar_members.enumerate` sends it, and the origin catalogue job stores its answer for the
 largest base families (`dfo_data_tools.indexes.origin_catalogue.build.walk_table`). The job hashes this module into the
-walk table's build identity (`dfo_data_tools.indexes.origin_catalogue.build.job.walk_code`), so a change to the request
+walk table's build identity (`dfo_data_tools.indexes.origin_catalogue.build.job_identity.walk_code`), so a change to the request
 rebuilds the table, and an edit elsewhere in the walk does not.
 """
 

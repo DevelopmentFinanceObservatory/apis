@@ -8,9 +8,13 @@ from collections.abc import Iterator
 import pytest
 
 from dfo_data_tools.indexes.origin_catalogue.build.job import (
-    Refusal,
-    _un_rows,
     build_provenance_table,
+)
+from dfo_data_tools.indexes.origin_catalogue.build.job_identity import (
+    Refusal,
+)
+from dfo_data_tools.indexes.origin_catalogue.build.job_stages import (
+    _un_rows,
 )
 from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import CardFacts, DatasetRef
 from dfo_data_tools.indexes.origin_catalogue.tables.origins import BASE, DFO, UN_SYSTEM

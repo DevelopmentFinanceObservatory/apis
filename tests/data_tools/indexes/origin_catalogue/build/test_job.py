@@ -25,6 +25,7 @@ from dfo_data_tools.datacommons.graph.errors import (
     GraphReadError,
 )
 from dfo_data_tools.indexes.origin_catalogue.build import job as catalogue_job
+from dfo_data_tools.indexes.origin_catalogue.build import job_identity, job_stages
 from dfo_data_tools.indexes.origin_catalogue.build.enumerate import EnumerationError
 from dfo_data_tools.indexes.origin_catalogue.build.walk_table import SELECTED_UNLISTED
 from dfo_data_tools.indexes.origin_catalogue.serving import (
@@ -655,10 +656,10 @@ def test_run_publishes_a_build_the_loader_accepts(tmp_path, capsys):
         "iso_week",
         "base_index",
     }
-    assert snapshot.manifest.identity_inputs["job_code"] == catalogue_job.source_digest(
-        catalogue_job.JOB_MODULES
+    assert snapshot.manifest.identity_inputs["job_code"] == job_identity.source_digest(
+        job_identity.JOB_MODULES
     )
-    assert snapshot.manifest.identity_inputs["base_index"] == catalogue_job.BASE_INDEX_URI
+    assert snapshot.manifest.identity_inputs["base_index"] == job_identity.BASE_INDEX_URI
     assert snapshot.manifest.un_carried_forward is None
     assert builder.calls[0]["provenances"] == [OECD_MAIN, WDI]
     assert not (root(tmp_path) / LEASE_FILE).exists()
@@ -761,13 +762,13 @@ def _code(
     `walk` for the walk modules and the walk's request module, and `job` for
     the job's."""
 
-    def digest(modules: catalogue_job.SourceFiles) -> str:
+    def digest(modules: job_identity.SourceFiles) -> str:
         return {
-            catalogue_job.UN_MIRROR_MODULES: un_mirror,
-            catalogue_job.ENUMERATION_MODULES: enumeration,
-            catalogue_job.BASE_ARC_MODULES: base_arc,
-            catalogue_job.WALK_MODULES: walk,
-            catalogue_job.WALK_REQUEST_MODULES: walk,
+            job_identity.UN_MIRROR_MODULES: un_mirror,
+            job_identity.ENUMERATION_MODULES: enumeration,
+            job_identity.BASE_ARC_MODULES: base_arc,
+            job_identity.WALK_MODULES: walk,
+            job_identity.WALK_REQUEST_MODULES: walk,
         }.get(modules, job)
 
     return digest
@@ -775,10 +776,12 @@ def _code(
 
 def test_a_job_code_change_publishes_and_carries_the_base_tables(tmp_path, capsys, monkeypatch):
     builder = FakeBuilder()
+    monkeypatch.setattr(job_identity, "source_digest", _code(job="job-1", enumeration="enum-1"))
     monkeypatch.setattr(catalogue_job, "source_digest", _code(job="job-1", enumeration="enum-1"))
     run(tmp_path, builder=builder)
     capsys.readouterr()
 
+    monkeypatch.setattr(job_identity, "source_digest", _code(job="job-2", enumeration="enum-1"))
     monkeypatch.setattr(catalogue_job, "source_digest", _code(job="job-2", enumeration="enum-1"))
     run(tmp_path, builder=builder)
 
@@ -792,10 +795,14 @@ def test_a_job_code_change_publishes_and_carries_the_base_tables(tmp_path, capsy
 
 def test_a_base_arc_code_change_reads_the_base_arcs_again(tmp_path, capsys, monkeypatch):
     builder = FakeBuilder()
+    monkeypatch.setattr(job_identity, "source_digest", _code(job="job-1", enumeration="enum-1"))
     monkeypatch.setattr(catalogue_job, "source_digest", _code(job="job-1", enumeration="enum-1"))
     run(tmp_path, builder=builder)
     [first] = events(capsys)
 
+    monkeypatch.setattr(
+        job_identity, "source_digest", _code(job="job-2", enumeration="enum-1", base_arc="arc-2")
+    )
     monkeypatch.setattr(
         catalogue_job, "source_digest", _code(job="job-2", enumeration="enum-1", base_arc="arc-2")
     )
@@ -810,10 +817,12 @@ def test_a_base_arc_code_change_reads_the_base_arcs_again(tmp_path, capsys, monk
 
 def test_an_enumeration_code_change_rebuilds_the_base_tables(tmp_path, capsys, monkeypatch):
     builder = FakeBuilder()
+    monkeypatch.setattr(job_identity, "source_digest", _code(job="job-1", enumeration="enum-1"))
     monkeypatch.setattr(catalogue_job, "source_digest", _code(job="job-1", enumeration="enum-1"))
     run(tmp_path, builder=builder)
     capsys.readouterr()
 
+    monkeypatch.setattr(job_identity, "source_digest", _code(job="job-2", enumeration="enum-2"))
     monkeypatch.setattr(catalogue_job, "source_digest", _code(job="job-2", enumeration="enum-2"))
     run(tmp_path, builder=builder)
 
@@ -844,14 +853,14 @@ def test_the_job_modules_cover_every_package_module_the_job_imports():
     # The serving modules the job reads only types and constants from: the
     # catalogue's row types and invariants, and the UN GET budget.
     serving = {(_SERVING, "catalogue.py"), (_SERVING, "graph.py")}
-    imported = set().union(*(_package_imports(m) for m in catalogue_job.JOB_MODULES))
-    assert imported - serving <= set(catalogue_job.JOB_MODULES)
-    assert set(catalogue_job.ENUMERATION_MODULES) <= set(catalogue_job.JOB_MODULES)
-    assert set(catalogue_job.BASE_ARC_MODULES) <= set(catalogue_job.JOB_MODULES)
-    assert set(catalogue_job.UN_MIRROR_MODULES) <= set(catalogue_job.JOB_MODULES)
-    assert not {(_SERVING, "service.py"), (_SERVING, "graph.py")} & set(catalogue_job.JOB_MODULES)
+    imported = set().union(*(_package_imports(m) for m in job_identity.JOB_MODULES))
+    assert imported - serving <= set(job_identity.JOB_MODULES)
+    assert set(job_identity.ENUMERATION_MODULES) <= set(job_identity.JOB_MODULES)
+    assert set(job_identity.BASE_ARC_MODULES) <= set(job_identity.JOB_MODULES)
+    assert set(job_identity.UN_MIRROR_MODULES) <= set(job_identity.JOB_MODULES)
+    assert not {(_SERVING, "service.py"), (_SERVING, "graph.py")} & set(job_identity.JOB_MODULES)
     # The card-fact derivation shapes every build, so a change to it rebuilds.
-    assert (_SERVING, "card_facts.py") in catalogue_job.JOB_MODULES
+    assert (_SERVING, "card_facts.py") in job_identity.JOB_MODULES
 
 
 def test_the_base_arc_code_hashes_the_node_reads_and_not_the_un_enumeration():
@@ -862,9 +871,9 @@ def test_the_base_arc_code_hashes_the_node_reads_and_not_the_un_enumeration():
         (f"{_ROOT}.build", "arc_reads.py"),
         (_TABLES, "arc_tables.py"),
         (_TABLES, "node_reads.py"),
-    ) == catalogue_job.BASE_ARC_MODULES
-    assert (_TABLES, "node_reads.py") in catalogue_job.UN_MIRROR_MODULES
-    for package, name in catalogue_job.BASE_ARC_MODULES:
+    ) == job_identity.BASE_ARC_MODULES
+    assert (_TABLES, "node_reads.py") in job_identity.UN_MIRROR_MODULES
+    for package, name in job_identity.BASE_ARC_MODULES:
         tree = ast.parse((resources.files(package) / name).read_text())
         taken = {
             alias.name
@@ -876,11 +885,11 @@ def test_the_base_arc_code_hashes_the_node_reads_and_not_the_un_enumeration():
 
 
 def test_the_source_digest_reads_the_named_modules():
-    job_code = catalogue_job.source_digest(catalogue_job.JOB_MODULES)
+    job_code = job_identity.source_digest(job_identity.JOB_MODULES)
     assert len(job_code) == 64
-    assert job_code != catalogue_job.source_digest(catalogue_job.ENUMERATION_MODULES)
+    assert job_code != job_identity.source_digest(job_identity.ENUMERATION_MODULES)
     with pytest.raises(FileNotFoundError):
-        catalogue_job.source_digest(((f"{_ROOT}.build", "missing.py"),))
+        job_identity.source_digest(((f"{_ROOT}.build", "missing.py"),))
 
 
 # --- UN blocked places -------------------------------------------------------
@@ -1106,7 +1115,7 @@ def test_a_carried_stage_holds_facts_for_the_rows_it_keeps_alone(tmp_path, capsy
     uri = f"file://{tmp_path}"
     carried = catalogue_job._carried_un(uri, *artifact.load_tables(uri))
     assert WHO in carried.dataset_facts
-    refusals: list[catalogue_job.Refusal] = []
+    refusals: list[job_identity.Refusal] = []
 
     stage = carried.stage(
         parse_registry(REGISTRY.replace(WHO, "undata/p/UNICEF").encode()),
@@ -1122,7 +1131,7 @@ def test_a_un_read_failure_with_nothing_published_fails_the_build(tmp_path, caps
     un_graph = un_deployment()
     un_graph.failing = frozenset({"node_arcs_many"})
 
-    with pytest.raises(catalogue_job.CatalogueBuildError, match="no published build"):
+    with pytest.raises(job_identity.CatalogueBuildError, match="no published build"):
         run(tmp_path, un_graph=un_graph)
 
     assert events(capsys) == []
@@ -1210,10 +1219,14 @@ def test_a_new_iso_week_enumerates_the_un_tables_again(tmp_path, capsys):
 
 
 def test_a_un_table_code_change_enumerates_the_un_tables_again(tmp_path, capsys, monkeypatch):
+    monkeypatch.setattr(job_identity, "source_digest", _code(job="job-1", enumeration="enum-1"))
     monkeypatch.setattr(catalogue_job, "source_digest", _code(job="job-1", enumeration="enum-1"))
     run(tmp_path)
     capsys.readouterr()
 
+    monkeypatch.setattr(
+        job_identity, "source_digest", _code(job="job-2", enumeration="enum-1", un_mirror="un-2")
+    )
     monkeypatch.setattr(
         catalogue_job, "source_digest", _code(job="job-2", enumeration="enum-1", un_mirror="un-2")
     )
@@ -1308,7 +1321,7 @@ def test_an_incomplete_enumeration_with_nothing_published_fails_the_build(
     un_graph = un_deployment()
     hazard(un_graph)
 
-    with pytest.raises(catalogue_job.CatalogueBuildError, match=f"{kind}.*no published build"):
+    with pytest.raises(job_identity.CatalogueBuildError, match=f"{kind}.*no published build"):
         run(tmp_path, un_graph=un_graph)
 
     assert "origin_catalogue_job_refused" not in {event["event"] for event in events(capsys)}
@@ -1407,7 +1420,7 @@ def test_an_ambiguous_successor_refuses_un_successor_ambiguous():
         ambiguous={"ids/X.A--1__B--2": ("undata/who/X.A--1__B--2", "undata/who/X.B--2__A--1")},
     )
 
-    refused = catalogue_job.successor_refusals(
+    refused = job_stages.successor_refusals(
         successors,
         UnMirror(
             variables={},
@@ -1436,7 +1449,7 @@ def test_refuses_a_base_provenance_superseded_by_an_agency_the_build_has_no_row_
     row = provenance_row(WHO, UN_SYSTEM, segment="who")
 
     def refusals(un_rows: dict) -> list[tuple[str, str]]:
-        found = catalogue_job.un_registry_refusals(
+        found = job_stages.un_registry_refusals(
             registry, dfo_provenances=frozenset({CRS}), un_rows=un_rows
         )
         return [(refusal.kind, refusal.subject) for refusal in found]
@@ -1594,6 +1607,7 @@ def _walk_builder() -> FakeBuilder:
 def test_the_build_tables_the_walk_of_a_selected_family_and_an_ingestion_carries_it(
     tmp_path, capsys, monkeypatch
 ):
+    monkeypatch.setattr(job_identity, "source_digest", _code(job="job-1", enumeration="enum-1"))
     monkeypatch.setattr(catalogue_job, "source_digest", _code(job="job-1", enumeration="enum-1"))
     builder = _walk_builder()
     run(tmp_path, graph=_walk_mixer(), builder=builder)
@@ -1621,6 +1635,9 @@ def test_the_build_tables_the_walk_of_a_selected_family_and_an_ingestion_carries
     assert reloaded.walk_pages.pages == snapshot.walk_pages.pages
 
     monkeypatch.setattr(
+        job_identity, "source_digest", _code(job="job-1", enumeration="enum-1", walk="walk-2")
+    )
+    monkeypatch.setattr(
         catalogue_job, "source_digest", _code(job="job-1", enumeration="enum-1", walk="walk-2")
     )
     run(
@@ -1639,6 +1656,7 @@ def test_a_build_over_the_budget_publishes_within_it_or_not_at_all(tmp_path, cap
     """A budget one byte under the build takes the walk family out and publishes a build
     the loader accepts under that budget. A budget under the build with no walk table
     publishes nothing."""
+    monkeypatch.setattr(job_identity, "source_digest", _code(job="job-1", enumeration="enum-1"))
     monkeypatch.setattr(catalogue_job, "source_digest", _code(job="job-1", enumeration="enum-1"))
     run(tmp_path / "full", graph=_walk_mixer(), builder=_walk_builder())
     [full] = events(capsys)
@@ -1666,7 +1684,7 @@ def test_a_build_over_the_budget_publishes_within_it_or_not_at_all(tmp_path, cap
     snapshot = load_catalogue(f"file://{tmp_path / 'fitted'}", max_resident_bytes=budget)
     assert snapshot.arcs.walk == {}
 
-    with pytest.raises(catalogue_job.CatalogueBuildError):
+    with pytest.raises(job_identity.CatalogueBuildError):
         run(
             tmp_path / "over",
             graph=_walk_mixer(),
@@ -1791,12 +1809,18 @@ def test_a_new_week_or_base_arc_code_reads_the_type_of_every_subject(
     tmp_path, capsys, monkeypatch, change
 ):
     clock = Clock()
+    monkeypatch.setattr(job_identity, "source_digest", _code(job="job-1", enumeration="enum-1"))
     monkeypatch.setattr(catalogue_job, "source_digest", _code(job="job-1", enumeration="enum-1"))
     run(tmp_path, bq=_indexing(_DROPPED), clock=clock)
     capsys.readouterr()
     if change == "iso_week":
         clock.offset = 7 * 24 * 3600
     else:
+        monkeypatch.setattr(
+            job_identity,
+            "source_digest",
+            _code(job="job-1", enumeration="enum-1", base_arc="arc-2"),
+        )
         monkeypatch.setattr(
             catalogue_job,
             "source_digest",
@@ -2026,7 +2050,7 @@ def test_carry_un_from_refuses_a_catalogue_uri_that_is_not_local(tmp_path):
     bq = FakeBigQuery(bq_responses())
     un_graph = un_deployment()
 
-    with pytest.raises(catalogue_job.CatalogueBuildError, match="file://"):
+    with pytest.raises(job_identity.CatalogueBuildError, match="file://"):
         catalogue_job.run(
             catalogue_job.JobSettings(
                 artifact_uri="gs://bucket/catalogue",
@@ -2093,7 +2117,7 @@ def test_the_lease_is_released_when_the_build_fails(tmp_path):
 def _refused(tmp_path: Path, capsys, **kwargs: Any) -> list[tuple[str, str]]:
     """Runs a build that must be refused; returns each refusal's (kind, subject),
     which the log event and the raised error agree on."""
-    with pytest.raises(catalogue_job.CatalogueRefusedError) as raised:
+    with pytest.raises(job_identity.CatalogueRefusedError) as raised:
         run(tmp_path, **kwargs)
     [refused] = events(capsys)
     assert refused["event"] == "origin_catalogue_job_refused"
@@ -2351,7 +2375,7 @@ def test_a_heartbeat_with_nothing_published_names_no_build(tmp_path, capsys):
 def test_a_refused_run_logs_no_heartbeat(tmp_path, capsys):
     tables = base_tables(base_variables={POPULATION: BaseVariable(provenances=(WDI,), places=1)})
 
-    with pytest.raises(catalogue_job.CatalogueRefusedError):
+    with pytest.raises(job_identity.CatalogueRefusedError):
         run(tmp_path, builder=FakeBuilder(tables))
 
     assert _HEARTBEAT not in [line["event"] for line in logged(capsys)]
@@ -2366,7 +2390,7 @@ def test_a_held_lock_reports_the_identity_the_last_run_left_unpublished(tmp_path
     keeps every later run from computing an identity of its own."""
     tables = base_tables(base_variables={POPULATION: BaseVariable(provenances=(WDI,), places=1)})
     clock = Clock()
-    with pytest.raises(catalogue_job.CatalogueRefusedError):
+    with pytest.raises(job_identity.CatalogueRefusedError):
         run(tmp_path, builder=FakeBuilder(tables), clock=clock)
     run(tmp_path, bq=_locked(), clock=clock)
     assert _stale(capsys) == []
@@ -2441,14 +2465,14 @@ def test_read_dfo_holdings_refuses_an_observation_without_provenance():
     responses = bq_responses()
     responses["LEFT JOIN"].append({"variable": "Orphan", "provenance": None})
 
-    with pytest.raises(catalogue_job.CatalogueBuildError, match="Orphan"):
-        catalogue_job.read_dfo_holdings(FakeBigQuery(responses), connection=_CONNECTION)
+    with pytest.raises(job_identity.CatalogueBuildError, match="Orphan"):
+        job_identity.read_dfo_holdings(FakeBigQuery(responses), connection=_CONNECTION)
 
 
 def test_read_dfo_holdings_aggregates_outside_the_external_query():
     bq = FakeBigQuery(bq_responses())
 
-    holdings = catalogue_job.read_dfo_holdings(bq, connection=_CONNECTION)
+    holdings = job_identity.read_dfo_holdings(bq, connection=_CONNECTION)
 
     assert holdings.provenances == {CRS, IDS}
     assert holdings.variables == {CRS_VARIABLE, IDS_VARIABLE, POPULATION}
@@ -2460,7 +2484,7 @@ def test_read_dfo_holdings_aggregates_outside_the_external_query():
 def test_a_truncated_source_listing_fails_the_build(monkeypatch):
     monkeypatch.setattr(catalogue_job, "_MAX_SOURCE_SUBJECTS", 3)
 
-    with pytest.raises(catalogue_job.CatalogueBuildError, match="WorldBank"):
+    with pytest.raises(job_identity.CatalogueBuildError, match="WorldBank"):
         catalogue_job.build_provenance_table(
             registry=parse_registry(REGISTRY.encode()),
             dfo_provenances=frozenset({CRS, IDS}),
@@ -2548,7 +2572,7 @@ def test_provenances_naming_no_licence_cost_no_licence_read():
 def test_iso_week_uses_the_iso_year():
     from datetime import UTC, datetime
 
-    assert catalogue_job.iso_week(datetime(2027, 1, 1, tzinfo=UTC)) == "2026-W53"
+    assert job_identity.iso_week(datetime(2027, 1, 1, tzinfo=UTC)) == "2026-W53"
 
 
 # --- Settings and entry point ------------------------------------------------
@@ -2613,6 +2637,7 @@ def _main(
         return graphs[base_url]
 
     monkeypatch.setattr(catalogue_job, "GraphClient", _client)
+    monkeypatch.setattr(job_identity, "GraphClient", _client)
     monkeypatch.setattr(
         catalogue_job,
         "UnSiteClient",
