@@ -75,8 +75,9 @@ from search.models import DownloadFacts, DownloadLicence, TimeWindow, YearsWithD
 if TYPE_CHECKING:
     from collections.abc import Iterator, Mapping
 
-    from dfo_data_tools.indexes.series_coverage.index import CoverageIndex, KeptYears
+    from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
     from dfo_data_tools.indexes.series_coverage.index import Role as CoverageRole
+    from dfo_data_tools.indexes.series_coverage.reads.series_years import KeptYears
     from search.engine.clients.graph import Facet
     from search.models import RequestedWindow
 

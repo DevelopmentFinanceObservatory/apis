@@ -29,14 +29,24 @@ from dfo_data_tools.indexes.series_coverage.index import (
     BoundRoles,
     CoverageIndex,
     Estimate,
-    FamilyLatest,
-    KeptFacets,
-    LatestRead,
-    PairRows,
     ProvenanceShape,
-    elected_year,
+)
+from dfo_data_tools.indexes.series_coverage.kernels import key_codes
+from dfo_data_tools.indexes.series_coverage.kernels.row_masks import (
     excluded_row_mask,
+)
+from dfo_data_tools.indexes.series_coverage.reads import held_cut
+from dfo_data_tools.indexes.series_coverage.reads.latest import (
+    FamilyLatest,
+    LatestRead,
+    elected_year,
     series_keys,
+)
+from dfo_data_tools.indexes.series_coverage.reads.pair_rows import (
+    PairRows,
+)
+from dfo_data_tools.indexes.series_coverage.reads.series_years import (
+    KeptFacets,
 )
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames, YearHorizon
 from tests._group_order import reverse_group_by
@@ -979,7 +989,7 @@ def test_a_facet_without_metadata_is_served_whole_and_logged(
     """No metadata names the facet's source, so no cut can judge its 2025, and the index
     says so once."""
     idx = _election_index(_donor_rows(_WINDOW_SV, {2025: 6, 2024: 10}))
-    coverage_index_module._warn_unjudged.cache_clear()
+    held_cut._warn_unjudged.cache_clear()
     crs = {_CRS_PROVENANCE: dev_provenance_nodes()[_CRS_PROVENANCE]}
 
     with bound_catalogue(documenting(crs)), caplog.at_level(logging.WARNING):
@@ -987,9 +997,7 @@ def test_a_facet_without_metadata_is_served_whole_and_logged(
         idx.years_held(variables=[_WINDOW_SV], bound={"recipient": frozenset({KEN})})
 
     assert held == {2024, 2025}
-    assert [r.args for r in caplog.records if r.name == coverage_index_module.__name__] == [
-        (_WINDOW_FACET,)
-    ]
+    assert [r.args for r in caplog.records if r.name == held_cut.__name__] == [(_WINDOW_FACET,)]
 
 
 def test_a_two_variable_headline_names_the_newest_elected_year_and_counts_its_variable() -> None:
@@ -2417,7 +2425,7 @@ def test_series_filers_counts_and_names_what_series_provenances_lists(
     provenance outside `provenances` counts for none, and an open role folds its values into
     one key, so a variable filed at two donors counts once."""
     if not packed:
-        monkeypatch.setattr(coverage_index_module, "_fits", lambda widths: False)
+        monkeypatch.setattr(key_codes, "_fits", lambda widths: False)
     table, horizon = coverage_table(_YEARS_HELD_ROWS)
     named = {_WINDOW_FACET: _CRS_PROVENANCE} if unnamed else _YEARS_HELD_PROVENANCES
     idx = CoverageIndex(
@@ -2496,7 +2504,7 @@ def test_a_code_index_reused_across_coverage_swaps_keeps_no_dead_coverage_facets
     collected, the arrays its held-facet memo built go with it."""
     code_index = _StandInCodeIndex()
     monkeypatch.setattr(
-        "dfo_data_tools.indexes.series_coverage.index.get_index", lambda: code_index
+        "dfo_data_tools.indexes.series_coverage.reads.held_cut.get_index", lambda: code_index
     )
     metadata = {_WINDOW_FACET: FacetMetadata(provenance_id=_CRS_PROVENANCE, unit="USD")}
     built: list[weakref.ref[np.ndarray]] = []

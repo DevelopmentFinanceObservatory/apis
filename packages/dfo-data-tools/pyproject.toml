@@ -62,7 +62,7 @@ resolve = ["resolvekit==0.1.13", "dfo-data-tools[generation]"]
 # artifact_store.signing.sign_get_url (src/artifact_store/signing.py:93) --
 # and polls that API over httpx.
 generation = ["httpx>=0.28.1", "google-auth[requests]>=2.55"]
-# The series_coverage package's own in-memory index (dfo_data_tools.indexes.series_coverage._bits)
+# The series_coverage package's own in-memory index (dfo_data_tools.indexes.series_coverage.kernels.bits)
 # needs vectorized, fixed-width uint64 popcount/bit-position arithmetic over
 # a year_mask column -- plain pyarrow compute has no popcount kernel, and a
 # float64 round trip (np.log2/np.frexp) silently mis-locates a bit near the
