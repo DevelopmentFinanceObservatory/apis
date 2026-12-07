@@ -42,7 +42,7 @@ one code of the axis. The planner resolves it before the request is keyed
 `breakdown_label_ambiguous`. A `stat_var_unresolved` names the summed read, or the sum the
 datasets door refused (`_with_summed_read`).
 
-Arguments are the engine's op-spec parameters (`dfo_analysis_engine.op_spec`) in the caller's
+Arguments are the engine's op-spec parameters (`dfo_analysis_engine.spec.op_spec`) in the caller's
 vocabulary. `data` and `other` fill the verb's frame slots: `frame_ref` and `right_frame_ref` for
 `sum_of` and `join`, `frame_ref` and `denominator_frame_ref` for `share_of` and `quotient_of`, and
 for `compare`, which subtracts its left side from its right, `data` the right and `other` the left,
@@ -55,22 +55,22 @@ axis the side's frame includes
 (`dfo_data_tools.platform.vocabulary.roles.role_key_axis`), so `{"destination": "place"}` pairs a recipient with a
 place. A side's columns are those of the root its `data` chain reaches, since every verb names
 its output's keys as `data` names them. A window bound or a threshold may be a relative year
-(`dfo_analysis_engine.op_spec.RelativeYear`, `{"anchor": "latest", "offset": -4}`, which states
+(`dfo_analysis_engine.spec.op_spec.RelativeYear`, `{"anchor": "latest", "offset": -4}`, which states
 no rule) in place of a period, and a rolling overlay may leave out
 its `population`: the runner fills both, the populations from the tree
-(`dfo_analysis_engine.rolling.anchor_populations`) and each period from the one latest period of
+(`dfo_analysis_engine.spec.rolling.anchor_populations`) and each period from the one latest period of
 the roots.
 
 A request may name `anchor_roots`, the roots the latest period is taken over in place of the
 tree's roots: the roots named in `POST /api/datasets/analysis/anchor`, such as both sides of
 a pairing when the tree grows one side. The runner reads them as it reads the tree's roots, at
 the versions `latest` gives, and takes the period over them by the anchor route's function
-(`dfo_analysis_engine.anchor.latest_period`), so a rolling literal the anchor route gave is the
+(`dfo_analysis_engine.run.anchor.latest_period`), so a rolling literal the anchor route gave is the
 period the run checks it against. They are the top node's `anchor_roots` in the recipe's tree,
 so the recipe's normal form names them, its `roots` lists them after the tree's roots, and a replay
 of the stored recipe takes its period over them again. A recipe identifies its anchor roots on its
 top node alone, placed by one rule (`recipe_store.canonical_tree`,
-`dfo_analysis_engine.rolling.anchor_roots_of`): a request's `anchor_roots` stand; otherwise each
+`dfo_analysis_engine.spec.rolling.anchor_roots_of`): a request's `anchor_roots` stand; otherwise each
 rolling path takes the anchor roots of the nearest expanded derived root whose recipe named
 them, else its rolling roots, the roots the engine takes the period over in their absence,
 so a request naming no `anchor_roots` is stored under the recipe of a request naming those
@@ -110,7 +110,7 @@ three read their roots through one `RootSource`.
 
 A run (`run_analysis`) resolves every root first, so a root still building answers
 `AnalysisPending` with every rebuild it waits on submitted. It then has one ledger reservation
-while it reads the root frames, evaluates the tree (`dfo_analysis_engine.evaluate`), takes the
+while it reads the root frames, evaluates the tree (`dfo_analysis_engine.run.evaluate`), takes the
 output digest (`datasets_api.output_digest`) and stores the frame as its canonical frame and its
 bare frame-layout Parquet file (`doors.publish.store_published_frame`), so every frame it read
 or computed is freed before the reservation is given back. With nothing, it then records the
@@ -130,7 +130,7 @@ recipe includes `left_out`, every observation group a step of the tree dropped f
 (`datasets_api.derived`). The 200 body and the run warning row include `warnings`, `reporters_summed` when a
 value adds the rows of two or more reporting organisations of a dataset declaring
 `members_report_overlapping_accounts`, in a step, counting the reporters every step below it
-read (`dfo_analysis_engine.evaluate.EvaluatedStep`), or in a root version's sum
+read (`dfo_analysis_engine.run.evaluate.EvaluatedStep`), or in a root version's sum
 (`analysis_warnings`), whatever the request's `include` names.
 `compute_analysis` computes a tree as a run does and stores nothing.
 `verify_analysis` computes a `verify` request's tree at the versions its roots name, past any
@@ -154,7 +154,7 @@ written by the run that computes the frame, whether it published the frame or fo
 that record (`manifest_models.derived_frame_facts`): the run's body states the record as
 the link has it after its write, and a stored body states it in place of the facts it was
 stored with. A stored body is a hit only while the record is read under the serving stamp and
-stands against the request's roots (`dfo_analysis_engine.calls.facts_stand`): additivity,
+stands against the request's roots (`dfo_analysis_engine.run.calls.facts_stand`): additivity,
 dimensionlessness and the bound its calls end at, read from the roots' facts through the steps
 its basis keeps, each as the record states it. Any other stored body is a miss, and the run
 computes the answer and rewrites the record. The summary served, fresh or stored, passes
@@ -317,9 +317,23 @@ from datasets_api.warnings import (
     reporters_combined_message,
     reporters_summed_message,
 )
-from dfo_analysis_engine.anchor import ResolvedPeriods, latest_period
-from dfo_analysis_engine.call_steps import shed_coverage
-from dfo_analysis_engine.calls import (
+from dfo_analysis_engine.identity.execution_identity import (
+    ExecutionIdentity,
+    current_execution_identity,
+)
+from dfo_analysis_engine.kernel.columnar import (
+    REPORTER_SEPARATOR,
+    distinct,
+    distinct_sets,
+    no_sets,
+)
+from dfo_analysis_engine.refusal import AnalysisRefused
+from dfo_analysis_engine.refusal import Refusal as EngineRefusal
+from dfo_analysis_engine.refusal import RefusalCode as EngineRefusalCode
+from dfo_analysis_engine.refusal import RetryMode as EngineRetryMode
+from dfo_analysis_engine.run.anchor import ResolvedPeriods, latest_period
+from dfo_analysis_engine.run.call_steps import shed_coverage
+from dfo_analysis_engine.run.calls import (
     CarriedFacts,
     admit,
     facts_stand,
@@ -327,13 +341,7 @@ from dfo_analysis_engine.calls import (
     rolling_ref,
     states_relative_year,
 )
-from dfo_analysis_engine.engine.columnar import (
-    REPORTER_SEPARATOR,
-    distinct,
-    distinct_sets,
-    no_sets,
-)
-from dfo_analysis_engine.evaluate import (
+from dfo_analysis_engine.run.evaluate import (
     EvaluatedStep,
     Evaluation,
     Policy,
@@ -342,29 +350,24 @@ from dfo_analysis_engine.evaluate import (
     evaluate,
     latest_period_of,
 )
-from dfo_analysis_engine.execution_identity import ExecutionIdentity, current_execution_identity
-from dfo_analysis_engine.frame_ref import FrameRef
-from dfo_analysis_engine.op_spec import WINDOW_BOUNDS, Populations, RollingRef, Verb
-from dfo_analysis_engine.recipe import (
+from dfo_analysis_engine.run.result import VerbResult
+from dfo_analysis_engine.spec.frame_ref import FrameRef
+from dfo_analysis_engine.spec.op_spec import WINDOW_BOUNDS, Populations, RollingRef, Verb
+from dfo_analysis_engine.spec.recipe import (
     RECIPE_SCHEMA_VERSION,
     derived_nodes,
     pair,
     rolling_literals,
     rolling_places,
 )
-from dfo_analysis_engine.refusal import AnalysisRefused
-from dfo_analysis_engine.refusal import Refusal as EngineRefusal
-from dfo_analysis_engine.refusal import RefusalCode as EngineRefusalCode
-from dfo_analysis_engine.refusal import RetryMode as EngineRetryMode
-from dfo_analysis_engine.result import VerbResult
-from dfo_analysis_engine.rolling import (
+from dfo_analysis_engine.spec.rolling import (
     PairingKeysUnstatedError,
     PopulationEmptyError,
     PopulationLevelColumnMissingError,
     anchor_populations,
     canonical_populations,
 )
-from dfo_analysis_engine.steps import TotalMembers
+from dfo_analysis_engine.spec.steps import TotalMembers
 from dfo_data_tools.description.records.steps import Step
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex, fold_text
 from dfo_data_tools.indexes.code_index.model.types import ANY_DATASET, AnyDataset, CodeRow
@@ -1947,7 +1950,7 @@ def _is_rolling_step(arguments: Mapping[str, Any], *, verb: Verb) -> bool:
     Raises:
         AnalysisRefused: `op_spec_invalid`, for an object in place of a period that is no
             relative year, and for a relative year where `verb` declares no period
-            (`dfo_analysis_engine.calls.states_relative_year`).
+            (`dfo_analysis_engine.run.calls.states_relative_year`).
     """
     if states_relative_year(arguments, verb=verb):
         return True
@@ -1989,7 +1992,7 @@ def _unanchored_working(node: Mapping[str, Any]) -> Mapping[str, Any]:
 
 def _anchors_read(node: Mapping[str, Any], *, top: bool, rolled: bool) -> Mapping[str, Any]:
     """The working tree `node` keeping the `anchor_roots` the anchor rule reads
-    (`dfo_analysis_engine.rolling.anchor_roots_of`): a top node's roots, else along each
+    (`dfo_analysis_engine.spec.rolling.anchor_roots_of`): a top node's roots, else along each
     rolling path the nearest node's below the top. Every other `anchor_roots` is removed."""
     if "root" in node:
         return node
@@ -2429,7 +2432,7 @@ def _keyed(verb: Verb, arguments: dict[str, Any]) -> None:
 
 def _lift_rolling(parameters: dict[str, Any], *, verb: Verb) -> bool:
     """Move each relative year given in place of a period into the rolling overlay of the
-    `verb` op-spec (`dfo_analysis_engine.calls.lift_relative_years`). Return whether one was.
+    `verb` op-spec (`dfo_analysis_engine.run.calls.lift_relative_years`). Return whether one was.
 
     Raises:
         AnalysisRefused: `op_spec_invalid`, for `predicates` stated as anything but a list of
@@ -2631,7 +2634,7 @@ _POPULATIONS: TypeAdapter[Populations] = TypeAdapter(Populations)
 
 def _fill_literals(tree: Mapping[str, Any], period: str) -> None:
     """Set each period left to fill to the latest `period` at its rolling reference's offset
-    (`dfo_analysis_engine.calls.rolling_ref`). A null period no rolling reference states is
+    (`dfo_analysis_engine.run.calls.rolling_ref`). A null period no rolling reference states is
     left for the engine to refuse.
 
     Raises:
@@ -2677,7 +2680,7 @@ def resolved_periods(
     """Each period the computed recipe `tree` states relative to the latest `period`, once, by
     offset, under the anchor `rule`; none when the recipe has no rolling anchor (`rule`
     `None`). A literal the tree leaves out for `latest` to fill
-    (`dfo_analysis_engine.op_spec.latest_fills`) is the latest `period` at its offset."""
+    (`dfo_analysis_engine.spec.op_spec.latest_fills`) is the latest `period` at its offset."""
     if rule is None or period is None:
         return ()
     periods = {
@@ -2817,7 +2820,7 @@ def described_steps(evaluation: Evaluation, roots: Sequence[ResolvedRoot]) -> li
     order a depth-first walk of the inputs first finishes them. Steps are numbered `s1`,
     `s2`, ..., and each input names the step of the frame in that role. A list over the kit's
     byte bound (`MAX_STEPS_BYTES`) sheds coverage members until it fits
-    (`dfo_analysis_engine.call_steps.shed_coverage`). A step states `reporters_summed` where a
+    (`dfo_analysis_engine.run.call_steps.shed_coverage`). A step states `reporters_summed` where a
     value of it adds the rows of two or more reporting organisations of an overlapping-accounts
     dataset: a call's step whose `EvaluatedStep.reporters_summed` is 2 or more, and a root's
     `retrieve` step whose version's sum warns so (`ResolvedRoot.reporters_summed`), the
@@ -4052,7 +4055,7 @@ def _record_stands(
     """Whether `record`, a derived frame's move facts as stored for its frame file, stands against
     `resolved`, the request's roots: a record of none stands where the answer's basis says its
     summary stated none, and facts stand where they state what the roots' facts give through
-    the steps `basis` keeps (`dfo_analysis_engine.calls.facts_stand`), every fact unknown for a
+    the steps `basis` keeps (`dfo_analysis_engine.run.calls.facts_stand`), every fact unknown for a
     root that states none. A record this build cannot read stands, stating none, only where
     the basis says the run that stored the answer read its record back unreadable
     (`UNREADABLE_RECORD`, as when the engine writes facts this build's models do not read)
@@ -4246,7 +4249,7 @@ def compute_analysis(
 # total, as it leaves out any total. Format 6 keys no root's move facts and keeps the facts basis
 # beside the body (`facts_basis`), whose summary facts are read again under the roots' facts.
 # Format 7 states the summary's move facts in their version 2 shape, the calls the engine
-# checked in place of each role's rank code (`dfo_analysis_engine.engine.move_facts`).
+# checked in place of each role's rank code (`dfo_analysis_engine.run.move_facts`).
 # Format 8 states the summary's engine result bounded, under `bounded` with the caps it is
 # bounded by (`dfo_client_contract.analysis_summary`), in place of the full `result`, so no
 # answer stored with a full summary is served, and states `exclusions` null with
@@ -4257,7 +4260,7 @@ def compute_analysis(
 # that record stands against the request's roots, so every stored answer misses once and its
 # recompute writes the record. Format 11 includes `warnings` (`analysis_warnings`) and keys the
 # overlap policy of the request's roots (`request_policy`). Format 12 states a summed rank's
-# `pooled_parties` (`dfo_analysis_engine.engine.rank.RankResult`). Format 13 states
+# `pooled_parties` (`dfo_analysis_engine.verbs.rank.RankResult`). Format 13 states
 # `reporters_combined` where the frame sets two or more reporting organisations side by side
 # (`framed_reporters`), which no answer of format 12 states. Format 14 states a rank's block and
 # partition totals (`ranked_total`, `kept_total`, `negative_count`, `ranked_count`) where its

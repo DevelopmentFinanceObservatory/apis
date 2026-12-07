@@ -37,15 +37,15 @@ from datasets_api.mint_models import Scope
 from datasets_api.publish_models import recipe_body_bytes
 from datasets_api.replay_verdict import Frozen, FrozenReason, replay_verdict
 from datasets_api.surgery import apply_scope_surgery
-from dfo_analysis_engine.op_spec import OpSpec, PinnedUnit
-from dfo_analysis_engine.recipe import (
+from dfo_analysis_engine.refusal import AnalysisRefused, Refusal
+from dfo_analysis_engine.spec.op_spec import OpSpec, PinnedUnit
+from dfo_analysis_engine.spec.recipe import (
     derived_nodes,
     normal_form,
     normal_form_hash,
     replay_key,
     root_identity,
 )
-from dfo_analysis_engine.refusal import AnalysisRefused, Refusal
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from spec_registry import recompute_identity
 from tests.data_tools.indexes.code_index.aid_identity import (
@@ -1343,7 +1343,7 @@ _HASHES = ("normal_form_hash", "replay_key")
 
 def test_a_rewritten_kind_recipes_hashes_name_its_new_request_and_its_old_reading():
     """The hashes of a rewritten one-root sum, computed here from their literal preimages
-    (`dfo_analysis_engine.recipe`)."""
+    (`dfo_analysis_engine.spec.recipe`)."""
     stores = Stores()
     _store_version(stores, _FLOW, _CV, _roles_coverage(_ROLES[_FLOW]))
     root = _legacy_root(_FLOW, ["kind"])

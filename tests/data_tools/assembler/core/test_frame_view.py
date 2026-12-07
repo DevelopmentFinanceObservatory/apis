@@ -9,7 +9,7 @@ from __future__ import annotations
 import pytest
 from dfo_frame_grammar import unit_cell_from_json
 
-from dfo_analysis_engine.anchor import coordinate_text
+from dfo_analysis_engine.run.anchor import coordinate_text
 from dfo_data_tools.assembler.core.errors import BindingInvalid
 from dfo_data_tools.assembler.core.frame_view import (
     compute_structural_view,

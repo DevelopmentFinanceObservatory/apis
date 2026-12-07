@@ -27,12 +27,13 @@ from dfo_frame_grammar import Frame, FrameError
 from datasets_api import render
 from datasets_api.mint_models import GroupbyOptions, MintOptions
 from datasets_api.render import ReshapeResult, _RenderReads, _reshape
-from dfo_analysis_engine import sums
-from dfo_analysis_engine.engine import aggregate, two_sided
-from dfo_analysis_engine.engine import common as engine_common
-from dfo_analysis_engine.engine.aggregate import run_aggregate
-from dfo_analysis_engine.engine.common import pooled_parties
-from dfo_analysis_engine.engine.two_sided import sum_side
+from dfo_analysis_engine.kernel import common as engine_common
+from dfo_analysis_engine.kernel.common import pooled_parties
+from dfo_analysis_engine.paired_verbs import two_sided
+from dfo_analysis_engine.paired_verbs.two_sided import sum_side
+from dfo_analysis_engine.verbs import aggregate
+from dfo_analysis_engine.verbs.aggregate import run_aggregate
+from dfo_analysis_engine.vocabulary import sums
 from dfo_data_tools.indexes.code_index.model.declarations import CRS, DATASETS
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import (

@@ -52,7 +52,7 @@ from datasets_api.output_digest import minted_variable_names, stat_vars
 from datasets_api.recipe_replay import StoredRootSource, frame_facts
 from datasets_api.replay_verdict import recorded_roots
 from datasets_api.root_options import read_options
-from dfo_analysis_engine.frame_ref import FrameRef
+from dfo_analysis_engine.spec.frame_ref import FrameRef
 from dfo_data_tools.materialise.output.formats import read_canonical_frame, write_canonical_frame
 
 CASE_FILE = "case.json"

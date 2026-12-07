@@ -73,8 +73,8 @@ from datasets_api.version_store import (
 )
 from datasets_api.versions import NO_PARTY_ROLE, RENDER_FORMAT, SUM_RULE
 from datasets_api.warnings import reporters_summed_message
-from dfo_analysis_engine.frame_ref import FrameRef
-from dfo_analysis_engine.op_spec import Verb
+from dfo_analysis_engine.spec.frame_ref import FrameRef
+from dfo_analysis_engine.spec.op_spec import Verb
 from dfo_data_tools.materialise.frames.content_version import mint_version
 from dfo_data_tools.materialise.output.profile import ColumnProfile, OutputProfile
 from dfo_data_tools.materialise.output.reshape import SUM_FOLD_VERSION

@@ -62,7 +62,7 @@ _RESERVED_COLUMNS = frozenset(
     }
 )
 # The suffixes of the columns that describe the place or party another column names: its type,
-# and a party's kind, class and whole cell (`dfo_analysis_engine.place_type.enrichment_role`).
+# and a party's kind, class and whole cell (`dfo_analysis_engine.vocabulary.place_type.enrichment_role`).
 # A derived frame keeps them beside the role they describe.
 _ENRICHMENT_SUFFIXES = ("_type", "_party_kind", "_party_class", "_party_whole")
 

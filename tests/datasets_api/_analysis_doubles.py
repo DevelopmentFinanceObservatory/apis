@@ -35,8 +35,8 @@ from datasets_api.move_facts import serving_facts_stamp
 from datasets_api.recipe_store import LiveRecipeStore
 from datasets_api.root_options import RootRendering, mint_options
 from datasets_api.version_store import LiveVersionRecordWriter
-from dfo_analysis_engine.calls import CarriedFacts
-from dfo_analysis_engine.frame_ref import FrameRef
+from dfo_analysis_engine.run.calls import CarriedFacts
+from dfo_analysis_engine.spec.frame_ref import FrameRef
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.materialise.frames.frame_build import build_frame

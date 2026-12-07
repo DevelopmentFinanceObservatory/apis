@@ -53,7 +53,7 @@ from dfo_frame_grammar import STAT_VAR_COLUMN, TIME_PERIOD_COLUMN, UNIT_COLUMN, 
 from dfo_frame_grammar.grammar import STAT_VAR_REF_PREFIX
 from pydantic import MISSING
 
-from dfo_analysis_engine.engine.columnar import named_reporters
+from dfo_analysis_engine.kernel.columnar import named_reporters
 from dfo_data_tools.assembler.catalogue.limits import LABEL_MAX
 from dfo_data_tools.assembler.core.frame_view import dimension_columns
 from dfo_data_tools.assembler.core.ports import ResolvedFrame
@@ -175,7 +175,7 @@ def _drawn_reporters(
     """How many members of `overlapping`, the overlap policy's reporters, the `reporting_
     organisation` cells of the rows the card draws name: each observation group's rows at the valued
     points of `bound_series` among its `drawn_periods`, counted by the rule every serving
-    point counts by (`dfo_analysis_engine.engine.columnar.named_reporters`).
+    point counts by (`dfo_analysis_engine.kernel.columnar.named_reporters`).
 
     `None`, keeping the version's count, when `null_reads_several` and a drawn row names no
     reporter: the stored frame's column shows only the reporter every row behind a value

@@ -46,12 +46,12 @@ from datasets_api.ledger import CallerClass, Reservation, holding
 from datasets_api.pricing import Price, PriceKind
 from datasets_api.render import Frame1PastDecodeBound
 from datasets_api.version_store import LiveVersionLister
-from dfo_analysis_engine import calls as engine_calls
-from dfo_analysis_engine.calls import CarriedFacts
-from dfo_analysis_engine.frame_ref import FrameRef as EngineFrameRef
-from dfo_analysis_engine.op_spec import Verb
 from dfo_analysis_engine.refusal import AnalysisRefused, Refusal
-from dfo_analysis_engine.summary import facts_json
+from dfo_analysis_engine.run import calls as engine_calls
+from dfo_analysis_engine.run.calls import CarriedFacts
+from dfo_analysis_engine.run.summary import facts_json
+from dfo_analysis_engine.spec.frame_ref import FrameRef as EngineFrameRef
+from dfo_analysis_engine.spec.op_spec import Verb
 from dfo_data_tools.assembler.core.ports import FrameRef
 from dfo_data_tools.indexes.binding.release import bound_release_or_none
 from dfo_data_tools.materialise.frames.frame_build import build_frame

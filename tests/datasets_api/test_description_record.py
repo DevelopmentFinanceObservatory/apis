@@ -45,8 +45,13 @@ from datasets_api.description_record import (
 )
 from datasets_api.version_descriptions import mint_title
 from datasets_api.versions import VersionRecord
-from dfo_analysis_engine.calls import admit, build_op_spec, call_verb, derive_frame_content_version
-from dfo_analysis_engine.steps import TotalMembers
+from dfo_analysis_engine.run.calls import (
+    admit,
+    build_op_spec,
+    call_verb,
+    derive_frame_content_version,
+)
+from dfo_analysis_engine.spec.steps import TotalMembers
 from dfo_data_tools.description.records.facts import (
     CaveatFact,
     CodeIndexStamp,

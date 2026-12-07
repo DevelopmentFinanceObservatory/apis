@@ -31,7 +31,7 @@ dependencies = [
     # dfo_data_tools.indexes.skills_index.frontmatter parses a skill's front matter with YAML's base loader.
     "pyyaml>=6.0",
     # assembler's component export names a party role's kind column
-    # (dfo_analysis_engine.place_type.kind_column) as marking an all-members file's totals.
+    # (dfo_analysis_engine.vocabulary.place_type.kind_column) as marking an all-members file's totals.
     "dfo-analysis-engine",
 ]
 
