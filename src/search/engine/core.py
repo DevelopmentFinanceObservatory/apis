@@ -25,11 +25,10 @@ import search.engine.config as config  # module-attribute access: SEARCH_ENGINE_
 from code_index.shared import get_index
 from dc_graph.read_tally import ReadTally, tallying_reads
 from dc_sdmx import SdmxClient as MaterialiseSdmxClient
-from dfo_platform import refusal
-from dfo_platform.build import build_commit
-from dfo_platform.caller import DeliveryIdentity, current_delivery_identity
-from dfo_platform.executor import submit_with_context
-from dfo_platform.trace import (
+from dfo_data_tools.platform.generation import UNKNOWN_GENERATION, GenerationProvider
+from dfo_data_tools.platform.runtime.build import build_commit
+from dfo_data_tools.platform.runtime.executor import submit_with_context
+from dfo_data_tools.platform.telemetry.trace import (
     get_cloud_trace_id,
     get_trace_id,
     reset_cloud_trace_id,
@@ -37,8 +36,9 @@ from dfo_platform.trace import (
     set_cloud_trace_id,
     set_trace_id,
 )
+from dfo_data_tools.platform.web import refusal
+from dfo_data_tools.platform.wire.caller import DeliveryIdentity, current_delivery_identity
 from entity_resolution import Admission, EntityResolver, acquire_shared, release_shared
-from graph_generation import UNKNOWN_GENERATION, GenerationProvider
 from materialise import GraphReader, place_scope
 from materialise.rate_tables import RateTableCache
 from origin_catalogue import STALE_AFTER, current_catalogue
@@ -324,7 +324,7 @@ def _log_resolve(
     its response event.
 
     `surface`, `caller_key`, `mcp_client` and `turn_id` come from the request's delivery
-    identity (`dfo_platform.caller.delivery_identity`), read on entry to `resolve_line`.
+    identity (`dfo_data_tools.platform.wire.caller.delivery_identity`), read on entry to `resolve_line`.
     `surface` is `website`, `api` or `mcp` as a vouched upstream names it in `x-dfo-surface`,
     `studio` for a vouched `conversation:` caller, `direct` with no vouching principal and
     `unknown` for a vouched request naming none. `caller_key` is the identity's caller, an
@@ -441,7 +441,7 @@ class RequestBudget:
 
     ``soft`` is the pipeline's deadline: the fan-out stops waiting for unfinished variables
     and answers with what it has. ``hard`` caps the whole request on both transports and
-    bounds every graph and SDMX read it makes (``dfo_platform.request_deadline``), so the
+    bounds every graph and SDMX read it makes (``dfo_data_tools.platform.runtime.request_deadline``), so the
     partial answer has ``finalise_grace_s`` to land before it. Both are absolute
     ``time.monotonic()`` values.
     """

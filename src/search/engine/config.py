@@ -18,8 +18,8 @@ from urllib.parse import urlparse
 from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-from dfo_platform.flags import lenient_bool
-from dfo_platform.schema_annotations import strip_schema_annotations
+from dfo_data_tools.platform.runtime.flags import lenient_bool
+from dfo_data_tools.platform.wire.schema_annotations import strip_schema_annotations
 from materialise.recipe_bodies import RECIPE_CLASSES as _MATERIALISE_RECIPE_CLASSES
 from origin_catalogue.graph import (
     ARCS_CACHE_SIZE,
@@ -349,7 +349,7 @@ class SearchSettings(BaseSettings):
 
     # Seconds past the soft deadline before resolve's hard cap ends the request with a 504
     # (JSON) or a terminal error event (SSE). The hard cap also bounds every graph and SDMX
-    # read the request makes (`dfo_platform.request_deadline`). Cancelling unfinished
+    # read the request makes (`dfo_data_tools.platform.runtime.request_deadline`). Cancelling unfinished
     # variables and assembling the partial answer take milliseconds, so the grace covers
     # that work only. The `ai` repository's data-mcp gives up on a resolve at 50 s.
     finalise_grace_s: float = 2

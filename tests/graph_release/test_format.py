@@ -16,8 +16,8 @@ import pyarrow as pa
 import pyarrow.compute as pc
 import pytest
 
-from artifact_publication.uri import write_uri_bytes
-from dfo_platform.cloud_logging import JSON_FIELDS_ATTR
+from dfo_data_tools.platform.publication.uri import write_uri_bytes
+from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
 from graph_release import format as release_format
 from graph_release.format import (
     FORMAT,

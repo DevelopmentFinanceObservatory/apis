@@ -4,7 +4,7 @@ Internal detail for the ONE Data maintainers of this repository: how the code is
 
 ## Code layout
 
-The repo is one Python service built into one container image. Each API is its top-level package, and all of them mount through `packages/dfo-data-tools/src/dfo_platform/`: the RFC 9457 problem-details envelope, the common code registry, the per-request trace id, and the `Surface` and `create_app` composition root. `dfo_platform` depends on no API, so any API can depend on it without pulling in another. `src/dfo_apis/` composes every live surface onto the shared platform app, and its zero-argument `create_app` factory is what the container runs. The repo has no vendored code and no submodules. A sibling repository, `infra`, deploys the image to Cloud Run.
+The repo is one Python service built into one container image. Each API is its top-level package, and all of them mount through `packages/dfo-data-tools/src/dfo_data_tools/platform/`: the RFC 9457 problem-details envelope, the common code registry, the per-request trace id, and the `Surface` and `create_app` composition root. `dfo_platform` depends on no API, so any API can depend on it without pulling in another. `src/dfo_apis/` composes every live surface onto the shared platform app, and its zero-argument `create_app` factory is what the container runs. The repo has no vendored code and no submodules. A sibling repository, `infra`, deploys the image to Cloud Run.
 
 ```text
 dfo-apis/
@@ -35,7 +35,7 @@ A package under `src/` needs its name added to the root `pyproject.toml`'s `[too
 
 ### Adding an API surface
 
-A surface's `prefix` must live under `/api/`. The platform owns every path outside that namespace for its routes (`/codes/{code}` and FastAPI's generated documentation), and `create_app` refuses a prefix that does not. Give `Surface.codes` the API's codes only, since a view that already includes `dfo_platform.codes.PLATFORM_CODE_CATALOGUE` makes `create_app` raise `CodeCollision` on every platform code at once. Where the API's code needs the full registry (building its `Envelope`, for instance), merge the platform's catalogue into the API's view with `merge_catalogues` and keep that merged view out of `Surface.codes`. Once the surface is built, append it to the list `deployed_surfaces` returns in `src/dfo_apis/app.py`. That list is the one place that composes every live API onto the deployed service, and the platform conformance suite reads the same list, so the conformance suite checks the surface against the shared envelope automatically.
+A surface's `prefix` must live under `/api/`. The platform owns every path outside that namespace for its routes (`/codes/{code}` and FastAPI's generated documentation), and `create_app` refuses a prefix that does not. Give `Surface.codes` the API's codes only, since a view that already includes `dfo_data_tools.platform.wire.codes.PLATFORM_CODE_CATALOGUE` makes `create_app` raise `CodeCollision` on every platform code at once. Where the API's code needs the full registry (building its `Envelope`, for instance), merge the platform's catalogue into the API's view with `merge_catalogues` and keep that merged view out of `Surface.codes`. Once the surface is built, append it to the list `deployed_surfaces` returns in `src/dfo_apis/app.py`. That list is the one place that composes every live API onto the deployed service, and the platform conformance suite reads the same list, so the conformance suite checks the surface against the shared envelope automatically.
 
 A surface's `capability_version` is stamped only on its responses, including routing-generated 404s and 405s under its `prefix`, since those go through the same envelope. The platform stamps its `PLATFORM_CAPABILITY_VERSION` on everything it owns: the `/codes/{code}` refusal for an unknown code, and any request matching no mounted surface's `prefix`. A successful `/codes/{code}` lookup returns a bare `CodeRegistryEntry` body with `code`, `classification`, `definition`, `lifecycle`, `mappings`, `title`, and `detail`, and has no `capability_version` field. It resolves codes present in either `dfo_spec_kit.registry.REGISTRY` or the merged refusal catalogue. Registry-derived fields may be null and `mappings` empty, and `title` and `detail` may be null when the merged catalogue has no entry. Only the refusal goes through the envelope. A surface never sets or reads that token itself.
 
@@ -89,7 +89,7 @@ it after merge.
 
 ### Reading the dev graph locally
 
-`just dev`, `just sdmx-live`, and the scripts read the dev Data Commons service on Cloud Run (`SEARCH_GRAPH_BASE`), which admits callers with the `roles/run.invoker` role. `dfo_platform.cloud_run_auth` sends an ID token to every `*.run.app` host and raises `CloudRunAuthError` when it has none. Your user credentials cannot mint one, so sign in as a service account you may impersonate, which mints and refreshes tokens:
+`just dev`, `just sdmx-live`, and the scripts read the dev Data Commons service on Cloud Run (`SEARCH_GRAPH_BASE`), which admits callers with the `roles/run.invoker` role. `dfo_data_tools.platform.cloud_run_auth` sends an ID token to every `*.run.app` host and raises `CloudRunAuthError` when it has none. Your user credentials cannot mint one, so sign in as a service account you may impersonate, which mints and refreshes tokens:
 
 ```bash
 gcloud auth application-default login --impersonate-service-account=<service account>
@@ -108,7 +108,7 @@ just sdmx-live
 
 The service needs an ID token, as in [Reading the dev graph locally](#reading-the-dev-graph-locally). The recipe points at the same graph as `just dev` (`SEARCH_GRAPH_BASE`) and appends the Data Commons service's `/core/api` prefix, because `SdmxClient` appends its `/sdmx/v3/...` paths to the API root. It sets `DFO_SDMX_LIVE_REQUIRED=1`, so a missing base fails the run instead of skipping it. Two tests pass when the deployment serves the SDMX routes and returns observations for `Count_Person` in `country/USA`. A failure on an empty result means the deployment authenticated but served an empty graph. An `SdmxUnexpectedResponseShapeError` means the request was challenged before it reached the mixer, so the token is missing or wrong.
 
-`.github/workflows/sdmx-live.yml` runs the same suite on pull requests touching `packages/dfo-data-tools/src/dc_sdmx/`, `packages/dfo-data-tools/src/dfo_platform/cloud_run_auth.py`, or `tests/dc_sdmx/` once they are out of draft, and on a weekday schedule.
+`.github/workflows/sdmx-live.yml` runs the same suite on pull requests touching `packages/dfo-data-tools/src/dc_sdmx/`, `packages/dfo-data-tools/src/dfo_data_tools/platform/cloud_run_auth.py`, or `tests/dc_sdmx/` once they are out of draft, and on a weekday schedule.
 
 ### Database migrations
 

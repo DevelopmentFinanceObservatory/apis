@@ -70,8 +70,8 @@ from code_index.members import (
     pinned_refs,
 )
 from code_index.types import ComponentRecipe, ComponentRole, CompositeDeclaration, PartyRow
-from dfo_platform.columns import PROVENANCE_COLUMN
-from dfo_platform.roles import role_key_axis
+from dfo_data_tools.platform.vocabulary.columns import PROVENANCE_COLUMN
+from dfo_data_tools.platform.vocabulary.roles import role_key_axis
 from materialise import pipeline
 from materialise.codes import MaterialisationWarning
 from materialise.content_version import mint_version_from_digest, stream_frame_sha256

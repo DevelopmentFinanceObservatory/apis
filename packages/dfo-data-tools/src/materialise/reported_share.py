@@ -47,7 +47,7 @@ from dfo_spec_kit.units import Money, UnpricedMoney, parse_unit
 
 from dc_sdmx.results import VALUE_COLUMN as RAW_VALUE_COLUMN
 from dfo_analysis_engine.sums import ExactTotal
-from dfo_platform.columns import PROVENANCE_COLUMN
+from dfo_data_tools.platform.vocabulary.columns import PROVENANCE_COLUMN
 from materialise.columnar import (
     distinct_combinations,
     grouped_in_row_order,

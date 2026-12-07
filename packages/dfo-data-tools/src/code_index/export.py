@@ -98,7 +98,7 @@ from code_index.types import (
     party_kind,
     unit_pin_to_json,
 )
-from dfo_platform.roles import RoleAxis
+from dfo_data_tools.platform.vocabulary.roles import RoleAxis
 
 if TYPE_CHECKING:
     from dc_graph import SubjectPage

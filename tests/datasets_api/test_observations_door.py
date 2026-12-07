@@ -33,8 +33,8 @@ from datasets_api.doors.observations import build_observations_door, observation
 from datasets_api.doors.pin import pin_artifact
 from datasets_api.ledger import ByteLedger, CallerClass
 from datasets_api.version import DATASETS_CAPABILITY_VERSION
-from dfo_platform.app import Surface, create_app
-from dfo_platform.doors import endpoint_exemplars
+from dfo_data_tools.platform.web.app import Surface, create_app
+from dfo_data_tools.platform.web.doors import endpoint_exemplars
 from materialise.formats import CANONICAL_FRAME_MEDIA_TYPE, FRAME1_MEDIA_TYPE
 from materialise.graph import GraphReadError
 from materialise.series_conversion import SeriesConversion, encode_series_conversions

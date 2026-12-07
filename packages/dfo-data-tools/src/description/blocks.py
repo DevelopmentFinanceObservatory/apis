@@ -39,7 +39,7 @@ from description.facts import (
 from description.steps import ComposedUnit, SimpleUnit, Step, Unit, VariableSide, VersionRef
 from description.vocabulary import MeasureWords, Vocabulary
 from description.world_bank import world_bank_definition
-from dfo_platform.roles import FlowFamily, axis_for_role
+from dfo_data_tools.platform.vocabulary.roles import FlowFamily, axis_for_role
 from unit_words.currency_nouns import CURRENCY_NOUNS
 
 type Wire = dict[str, Any]

@@ -12,7 +12,7 @@ import httpx
 import datasets_api.doors.definition as definition_module
 from datasets_api.doors.definition import DefinitionDeps
 from dc_sdmx import SdmxClient
-from graph_generation import FakeGeneration, GenerationStamp
+from dfo_data_tools.platform.generation import FakeGeneration, GenerationStamp
 from materialise.graph import Facet, FacetDefaultPolicy
 from series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
 from spec_registry import LiveSpecRegistry

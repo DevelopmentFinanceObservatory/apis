@@ -57,7 +57,7 @@ from description.facts import (
     lowest_schema_version,
 )
 from description.stored import FieldPath, canonical_json
-from dfo_platform.store_errors import extract_sqlstate, safe_diagnostics
+from dfo_data_tools.platform.wire.store_errors import extract_sqlstate, safe_diagnostics
 
 logger = logging.getLogger(__name__)
 

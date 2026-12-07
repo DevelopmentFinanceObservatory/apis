@@ -27,7 +27,7 @@ from typing import Any, Protocol
 from pydantic import TypeAdapter
 
 from dc_graph import ArcTarget, FacetDefaultPolicy, parse_arc_targets
-from graph_generation import GenerationStamp
+from dfo_data_tools.platform.generation import GenerationStamp
 from origin_catalogue import current_catalogue
 from origin_catalogue.graph import UnAvailabilityClient
 from search.engine.clients.graph import (

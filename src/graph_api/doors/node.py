@@ -68,11 +68,11 @@ from code_index.query import CodeIndex
 from code_index.shared import get_index, get_measure_index, per_index
 from code_index.types import MeasureIndex
 from dc_graph import display_name
-from dfo_platform import ProblemSpec
-from dfo_platform.doors import DoorContribution, path_registry_endpoints
-from dfo_platform.refusal import TIMEOUT_DEFAULT
-from dfo_platform.state import StateNotSet, StateSlot
-from dfo_platform.static_response import gapped_public_json
+from dfo_data_tools.platform import ProblemSpec
+from dfo_data_tools.platform.web.doors import DoorContribution, path_registry_endpoints
+from dfo_data_tools.platform.web.refusal import TIMEOUT_DEFAULT
+from dfo_data_tools.platform.web.state import StateNotSet, StateSlot
+from dfo_data_tools.platform.web.static_response import gapped_public_json
 from entity_resolution.admission import Admission
 from entity_resolution.membership import (
     AsOfNotRecorded,

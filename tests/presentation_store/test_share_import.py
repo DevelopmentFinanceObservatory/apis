@@ -13,7 +13,7 @@ from pydantic import ValidationError
 
 from assembler.errors import FrameUnavailable, RevisionNotFound
 from assembler.ports import DraftNotFound, FrameRef, RevisionRecord
-from dfo_platform.caller import Caller
+from dfo_data_tools.platform.wire.caller import Caller
 from presentation_store.share_import import ShareImport, SlotDrawsNoFrame, import_website_share
 from presentation_store.shares import (
     MAX_SHARE_PAYLOAD_BYTES,

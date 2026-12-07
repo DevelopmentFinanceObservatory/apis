@@ -13,7 +13,7 @@ import httpx
 import pytest
 
 from dc_graph import GraphClient, GraphReadError
-from dfo_platform import Cause
+from dfo_data_tools.platform import Cause
 from materialise import recipes as recipes_module
 from materialise.errors import UpstreamResponseError
 from materialise.graph import SubjectPage
@@ -508,7 +508,7 @@ def test_role_axis_not_declared_error_is_a_recipe_not_declared_error() -> None:
 
 
 def test_graph_role_for_spec_role_refuses_two_declared_roles_on_one_axis() -> None:
-    """`materialise.roles.roles_by_axis` raises a bare `ValueError` for a
+    """`dfo_data_tools.platform.vocabulary.declared_roles.roles_by_axis` raises a bare `ValueError` for a
     shape whose two declared roles name the same flow axis. This function
     translates it into `RoleAxisConflictError` so a caller's
     `except RecipeNotDeclaredError` catches it.

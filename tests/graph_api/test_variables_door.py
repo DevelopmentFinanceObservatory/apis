@@ -32,8 +32,9 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from dfo_platform.app import Surface, create_app
-from dfo_platform.doors import combine_classifiers, flatten
+from dfo_data_tools.platform.generation import UNKNOWN_GENERATION
+from dfo_data_tools.platform.web.app import Surface, create_app
+from dfo_data_tools.platform.web.doors import combine_classifiers, flatten
 from entity_resolution.shared import SharedResolver
 from graph_api.codes import GRAPH_CODE_CATALOGUE
 from graph_api.deps import GRAPH_DEPS_SLOT, DcpReadExecutor, GraphDeps, new_check_executor
@@ -42,7 +43,6 @@ from graph_api.doors.schema import new_schema_cache
 from graph_api.doors.sources import new_provenance_doc_cache
 from graph_api.doors.variables import VariablesPage, build_variables_door, warm_variables
 from graph_api.version import GRAPH_CAPABILITY_VERSION
-from graph_generation import UNKNOWN_GENERATION
 from origin_catalogue import Catalogue, CatalogueSnapshot, bound_catalogue
 from origin_catalogue.catalogue import UnTables, entry_ref
 from search.catalogue.counts import catalogue_counts

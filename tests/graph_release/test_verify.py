@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from artifact_publication.uri import join_uri, write_uri_bytes
+from dfo_data_tools.platform.publication.uri import join_uri, write_uri_bytes
 from graph_release import job, verify
 from graph_release.declarations import WITHHOLD_DATASETS_ENV
 from graph_release.format import Manifest

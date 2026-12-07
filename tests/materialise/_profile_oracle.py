@@ -14,7 +14,7 @@ from collections.abc import Callable, Iterator, Mapping, Sequence
 from dfo_frame_grammar import Frame
 
 from code_index.types import PartyRow
-from dfo_platform.columns import PROVENANCE_COLUMN
+from dfo_data_tools.platform.vocabulary.columns import PROVENANCE_COLUMN
 from materialise.enrichment import (
     ENRICHMENT_FIELDS,
     PARTY_KIND_FIELD,

@@ -19,7 +19,7 @@ from dataclasses import dataclass
 from enum import StrEnum
 from typing import Final
 
-from artifact_publication.uri import (
+from dfo_data_tools.platform.publication.uri import (
     delete_uri_if_unchanged,
     join_uri,
     list_uri_object_generations,

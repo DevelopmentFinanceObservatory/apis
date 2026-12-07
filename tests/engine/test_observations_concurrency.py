@@ -11,7 +11,7 @@ from unittest.mock import patch
 import pytest
 
 import search.engine.region.observations.fetch as region_fetch
-from dfo_platform.request_deadline import request_deadline
+from dfo_data_tools.platform.runtime.request_deadline import request_deadline
 from materialise import (
     MaterialisationUsageError,
 )

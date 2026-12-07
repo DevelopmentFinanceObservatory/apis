@@ -101,8 +101,8 @@ from dc_sdmx import (
     SdmxTransportError,
     SdmxUnsupportedFilterError,
 )
-from dfo_platform.problem import Alternative, ProblemIssue, Refusal
-from dfo_platform.refusal import classify_default
+from dfo_data_tools.platform.web.refusal import classify_default
+from dfo_data_tools.platform.wire.problem import Alternative, ProblemIssue, Refusal
 from materialise.errors import (
     CollectionProbeCeilingExceededError,
     DatasetDisagreementError,

@@ -8,7 +8,7 @@ from dataclasses import replace
 
 import pytest
 
-from graph_generation import FakeGeneration, GenerationStamp
+from dfo_data_tools.platform.generation import FakeGeneration, GenerationStamp
 from search.engine.clients.graph import Facet
 from search.engine.clients.sdmx_cache import CachingSdmxClient
 from search.engine.errors import GraphInfraError, RoleNotDeclaredError

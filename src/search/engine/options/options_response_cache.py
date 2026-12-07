@@ -82,9 +82,9 @@ from typing import cast
 import rfc8785
 
 import search.engine.config as config  # module-attribute access for runtime-resolved values
-from dfo_platform.single_flight_cache import SingleFlightCache
-from graph_generation import UNKNOWN_GENERATION, GenerationProvider
-from materialise.roles import RoleAxis
+from dfo_data_tools.platform.generation import UNKNOWN_GENERATION, GenerationProvider
+from dfo_data_tools.platform.single_flight_cache import SingleFlightCache
+from dfo_data_tools.platform.vocabulary.declared_roles import RoleAxis
 from origin_catalogue import Catalogue
 from origin_catalogue.read_identity import ReadIdentity
 from search.engine.degraded_reads import recording_degraded_reads

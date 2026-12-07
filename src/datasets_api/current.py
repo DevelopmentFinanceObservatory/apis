@@ -57,7 +57,7 @@ the GET to the work executor.
 
 Each serve sets the `trigger` and `served_from` labels of the call's `datasets.timings` line, the
 `rebuild_reason` label of a rebuild, and starts the counts the clients, the store, the signer and
-the ledger wait add to (`dfo_platform.timings.count`): `sdmx_requests`, `graph_requests`,
+the ledger wait add to (`dfo_data_tools.platform.telemetry.timings.count`): `sdmx_requests`, `graph_requests`,
 `db_transactions`, `sign_blob_calls` and `permit_wait_ms`. `sdmx_requests` counts every SDMX
 request sent, hedge duplicates included. A read that hedges also counts `sdmx_hedges`, the
 duplicates' share, and `sdmx_hedge_wins`, the duplicates whose 2xx CSV response won
@@ -228,7 +228,7 @@ from datasets_api.versions import (
 )
 from datasets_api.warnings import REPORTER_CODES
 from dc_sdmx import SdmxClient
-from dfo_platform.problem import Refusal
+from dfo_data_tools.platform.wire.problem import Refusal
 from graph_release.context import bound_release_or_none, current_release
 from materialise import (
     EnrichmentLookup,

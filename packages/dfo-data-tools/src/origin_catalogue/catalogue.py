@@ -60,7 +60,7 @@ from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Final, Protocol
 from urllib.parse import urlsplit
 
-from artifact_publication.jobs import Ingestion
+from dfo_data_tools.platform.publication.jobs import Ingestion
 from graph_release.context import current_release, served_origin
 from origin_catalogue.arc_tables import (
     EMPTY_ARC_TABLES,

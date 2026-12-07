@@ -47,14 +47,18 @@ from dc_graph.errors import (
 from dc_graph.presence import presence_is_checked
 from dc_graph.read_tally import note_answered, note_probe, note_sent, note_unread
 from dc_graph.visible_arcs import dfo_visible
-from dfo_platform.cloud_run_auth import cloud_run_auth
-from dfo_platform.executor import submit_with_context
-from dfo_platform.lru_memo import LruMemo
-from dfo_platform.request_deadline import bounded_deadline
-from dfo_platform.single_flight_cache import SingleFlightCache, WaitTimeout
-from dfo_platform.timings import count
-from graph_generation import UNKNOWN_GENERATION, GenerationProvider, GenerationStamp
-from graph_generation.stamp import ttu_from_stamp_key
+from dfo_data_tools.platform.cloud_run_auth import cloud_run_auth
+from dfo_data_tools.platform.generation import (
+    UNKNOWN_GENERATION,
+    GenerationProvider,
+    GenerationStamp,
+)
+from dfo_data_tools.platform.generation.stamp import ttu_from_stamp_key
+from dfo_data_tools.platform.runtime.executor import submit_with_context
+from dfo_data_tools.platform.runtime.lru_memo import LruMemo
+from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
+from dfo_data_tools.platform.single_flight_cache import SingleFlightCache, WaitTimeout
+from dfo_data_tools.platform.telemetry.timings import count
 
 logger = logging.getLogger(__name__)
 
@@ -491,7 +495,7 @@ class GraphClient:
     provenance URL hostname ends with one of them. Presence reads select no facet, and the mixer
     ignores the filter there.
 
-    A request to a `*.run.app` host includes a Cloud Run ID token (`dfo_platform.cloud_run_auth`).
+    A request to a `*.run.app` host includes a Cloud Run ID token (`dfo_data_tools.platform.cloud_run_auth`).
     """
 
     def __init__(
@@ -771,7 +775,7 @@ class GraphClient:
         """Send one request with `post`'s retry and deadline rules. With `front_door_refusals`,
         the front door's refusal raises `FrontDoorRefused`; without it, the read error it raises
         has a `FrontDoorRefused` cause (`_post_node`). A bound request deadline narrows
-        `deadline` (`dfo_platform.request_deadline`). A read `_sent_payload` doubled whose answer
+        `deadline` (`dfo_data_tools.platform.runtime.request_deadline`). A read `_sent_payload` doubled whose answer
         includes a `nextToken` is read again as given, and that answer stands. The reread counts
         as an attempt of the same `max_attempts` budget, and always runs once, so a failed
         reread is retried only while attempts remain."""
@@ -1119,7 +1123,7 @@ class GraphClient:
 
         Acquire `semaphore` for this POST and release it before recursive retries. `deadline`
         bounds the wait and raises `_ChunkDeadlineExpired` when time expires. A bound request
-        deadline (`dfo_platform.request_deadline`) also bounds the wait and raises the configured
+        deadline (`dfo_data_tools.platform.runtime.request_deadline`) also bounds the wait and raises the configured
         deadline error when it is the one that expires. `max_bytes` caps each decoded response
         (`_post_node`).
         """
@@ -1902,7 +1906,7 @@ class GraphClient:
 
     def _acquire_node_arc_slot(self, deadline: float | None) -> None:
         """Acquire a `node_arcs_many` slot, with `deadline` and a bound request deadline
-        (`dfo_platform.request_deadline`) bounding the wait."""
+        (`dfo_data_tools.platform.runtime.request_deadline`) bounding the wait."""
         deadline = bounded_deadline(deadline)
         if deadline is None:
             self._node_arc_many_semaphore.acquire()

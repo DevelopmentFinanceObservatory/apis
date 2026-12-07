@@ -14,7 +14,7 @@ from assembler.catalogue import CatalogueRelease
 from assembler.fakes import FakeFrameStore, FakeRevisionStore
 from assembler.ports import FrameRef
 from assembler.testing import build_resolved_frame
-from dfo_platform.build import build_commit
+from dfo_data_tools.platform.runtime.build import build_commit
 from presentation_api.codes import CODE_RETRY_MODE
 from presentation_api.version import compute_presentation_capability_version
 

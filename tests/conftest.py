@@ -21,7 +21,7 @@ from unittest.mock import patch
 import httpx
 import pytest
 
-import dfo_platform.heap as heap_module
+import dfo_data_tools.platform.runtime.heap as heap_module
 import graph_release.context as release_context_module
 import origin_catalogue.service as catalogue_service_module
 from graph_release.context import URI_ENV_VAR, bound_release, bound_served_release
@@ -367,7 +367,7 @@ def _fresh_member_groups() -> Iterator[None]:
 @pytest.fixture(autouse=True)
 def _fresh_heap() -> Iterator[None]:
     """Start and end each test with no heap freeze held and no refreeze due
-    (`dfo_platform.heap`), so a freeze assertion does not depend on test order."""
+    (`dfo_data_tools.platform.runtime.heap`), so a freeze assertion does not depend on test order."""
     _release_heap()
     yield
     _release_heap()

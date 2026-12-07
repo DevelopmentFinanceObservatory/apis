@@ -34,7 +34,7 @@ from dc_graph.errors import GraphCapExceededError, GraphReadError
 from dc_graph.visible_arcs import mixer_target, visible_mask
 from dc_sdmx.errors import SdmxClientError, SdmxQueryError
 from dc_sdmx.results import SdmxDataResult
-from dfo_platform.roles import RoleAxis
+from dfo_data_tools.platform.vocabulary.roles import RoleAxis
 from entity_resolution.shared import PackRefused, check_pack
 from graph_release.coverage import coverage_rows, role_map
 from graph_release.declarations import Declarations

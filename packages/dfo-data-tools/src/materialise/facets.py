@@ -34,9 +34,9 @@ from code_index.shared import dataset_of
 from dc_graph import earliest_date as _earliest
 from dc_graph import latest_date as _latest
 from dc_sdmx import Among, ContainedIn, EntityFilter
-from dfo_platform.lru_memo import LruMemo
-from dfo_platform.named import cut
-from dfo_platform.problem import Alternative
+from dfo_data_tools.platform.runtime.lru_memo import LruMemo
+from dfo_data_tools.platform.wire.named import cut
+from dfo_data_tools.platform.wire.problem import Alternative
 from materialise.continued_series import ContinuedSeries
 from materialise.errors import (
     CollectionProbeCeilingExceededError,

@@ -42,7 +42,7 @@ from description.stored import (
     VersionId,
     same_version_family,
 )
-from dfo_platform.roles import FlowFamily
+from dfo_data_tools.platform.vocabulary.roles import FlowFamily
 
 SchemaVersion = Literal[1, 2, 3, 4, 5, 6, 7]
 """A record's schema version. Version 2 adds `DimensionFacts.within_set`, version 3

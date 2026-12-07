@@ -68,7 +68,7 @@ from description.steps_text import _ranked_totals
 from description.vocabulary import Vocabulary, build_vocabulary
 from dfo_analysis_engine.calls import admit, build_op_spec, call_verb, derive_frame_content_version
 from dfo_analysis_engine.steps import TotalMembers
-from dfo_platform.cloud_logging import JSON_FIELDS_ATTR
+from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
 from graph_release.context import current_release
 from materialise.continued_series import continued_series_of_entries
 from materialise.frame_build import build_frame

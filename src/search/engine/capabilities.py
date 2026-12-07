@@ -11,7 +11,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from code_index.query import CodeIndex
 from code_index.shared import get_index
-from dfo_platform.build import build_commit
+from dfo_data_tools.platform.runtime.build import build_commit
 from graph_release.context import current_release
 from search.engine.config import (
     SEARCH_MAX_CODE_PARTS,

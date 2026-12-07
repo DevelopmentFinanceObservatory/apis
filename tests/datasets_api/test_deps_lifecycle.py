@@ -21,7 +21,7 @@ from datasets_api.door_executor import DoorExecutor
 from datasets_api.operations.task_client import FakeTaskClient, LiveTaskClient
 from datasets_api.shutdown import ShutdownBudget
 from dc_sdmx import DATA_HEDGE_AFTER_SECONDS
-from graph_generation.fake import FakeGeneration
+from dfo_data_tools.platform.generation.fake import FakeGeneration
 from graph_release.service import get_release_service
 from materialise.rate_tables import RateTableCache
 from origin_catalogue.graph import (

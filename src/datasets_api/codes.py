@@ -13,7 +13,7 @@ from datasets_api.codes_materialise import MATERIALISE_DOOR_CODE_CATALOGUE
 from datasets_api.codes_publish import PUBLISH_DOOR_CODE_CATALOGUE
 from datasets_api.codes_refresh import REFRESH_DOOR_CODE_CATALOGUE
 from datasets_api.codes_snapshot import SNAPSHOT_DOOR_CODE_CATALOGUE
-from dfo_platform.codes import PLATFORM_CODE_CATALOGUE, merge_catalogues
+from dfo_data_tools.platform.wire.codes import PLATFORM_CODE_CATALOGUE, merge_catalogues
 
 DATASETS_CODE_CATALOGUE: dict[str, tuple[str, str]] = merge_catalogues(
     CORE_CODE_CATALOGUE,

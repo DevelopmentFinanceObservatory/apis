@@ -14,14 +14,14 @@ from cachetools import TLRUCache
 
 from dc_graph import GraphClient
 from dc_graph.errors import GraphDeadlineExceededError
-from entity_resolution import Admission
-from entity_resolution.admission import _PARENTS_CACHE_MAXSIZE, _RANGE_CACHE_MAXSIZE, _ttu
-from graph_generation import FakeGeneration
-from graph_generation.config import (
+from dfo_data_tools.platform.generation import FakeGeneration
+from dfo_data_tools.platform.generation.config import (
     GRAPH_CACHE_MAX_AGE_SECONDS,
     GRAPH_CACHE_UNKNOWN_GENERATION_MAX_AGE_SECONDS,
 )
-from graph_generation.stamp import UNKNOWN_KEY
+from dfo_data_tools.platform.generation.stamp import UNKNOWN_KEY
+from entity_resolution import Admission
+from entity_resolution.admission import _PARENTS_CACHE_MAXSIZE, _RANGE_CACHE_MAXSIZE, _ttu
 from origin_catalogue.graph import OriginGraphClient, UnGeneration
 from tests.dc_graph.lone_name_mixer import wire_nodes
 from tests.entity_resolution.conftest import FakeGraphLookup

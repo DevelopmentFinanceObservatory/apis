@@ -1,4 +1,4 @@
-"""Compose the Datasets API doors into one `dfo_platform.app.Surface`.
+"""Compose the Datasets API doors into one `dfo_data_tools.platform.web.app.Surface`.
 
 `datasets_surface()` combines each door's router, classifier, exception types, and admission
 checks, and owns the one lifespan that builds the doors' shared `Deps` (`datasets_api.deps`). The
@@ -97,8 +97,8 @@ from datasets_api.store_errors import classify_store_exception
 from datasets_api.version import DATASETS_CAPABILITY_VERSION
 from datasets_api.versions import HeadStore, VersionLister, VersionRecordWriter
 from dc_sdmx import SdmxClient
-from dfo_platform.app import Surface
-from dfo_platform.doors import (
+from dfo_data_tools.platform.web.app import Surface
+from dfo_data_tools.platform.web.doors import (
     DoorContribution,
     check_endpoint_exemplars,
     combine_classifiers,
@@ -250,7 +250,7 @@ def datasets_surface(
     Raises:
         LookupError: A door's exemplars do not cover the endpoints it binds and the types it
             declares, or the code registry maps no one status for a code on the endpoint whose
-            routes raise it (`dfo_platform.doors.check_endpoint_exemplars`).
+            routes raise it (`dfo_data_tools.platform.web.doors.check_endpoint_exemplars`).
     """
     _settings = settings if settings is not None else DatasetsBuildSettings.from_env()
     _catalogue = catalogue if catalogue is not None else get_catalogue_service()

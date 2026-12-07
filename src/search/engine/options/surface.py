@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING, cast
 
 from code_index.shared import get_index
 from dc_sdmx import SdmxClient as MaterialiseSdmxClient
-from dfo_platform.build import build_commit
+from dfo_data_tools.platform.runtime.build import build_commit
 from entity_resolution import shared_membership_policy
 from materialise import GraphReader
 from materialise.enrichment import read_party_kinds

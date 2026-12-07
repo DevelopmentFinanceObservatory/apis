@@ -776,7 +776,6 @@ from google.auth.exceptions import TransportError
 from pydantic import Field, ValidationError
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-from artifact_publication.jobs import emit
 from artifact_store import (
     ArtifactInventoryError,
     ArtifactNotFoundError,
@@ -971,10 +970,11 @@ from dfo_analysis_engine.place_type import type_column
 from dfo_analysis_engine.recipe import check_rolling_entries, derived_nodes
 from dfo_analysis_engine.refusal import AnalysisRefused
 from dfo_analysis_engine.rolling import rolling_roots
-from dfo_platform.caller import CALLER_KEY_DIGEST_LENGTH, CALLER_KEY_PREFIXES
-from dfo_platform.columns import REPORTING_ORGANISATION_COLUMN
-from dfo_platform.roles import AXIS_LABELS, ROLE_AXES
-from dfo_platform.store_errors import extract_sqlstate, store_failure_is_permanent
+from dfo_data_tools.platform.publication.jobs import emit
+from dfo_data_tools.platform.vocabulary.columns import REPORTING_ORGANISATION_COLUMN
+from dfo_data_tools.platform.vocabulary.roles import AXIS_LABELS, ROLE_AXES
+from dfo_data_tools.platform.wire.caller import CALLER_KEY_DIGEST_LENGTH, CALLER_KEY_PREFIXES
+from dfo_data_tools.platform.wire.store_errors import extract_sqlstate, store_failure_is_permanent
 from graph_release.context import bound_served_release
 from graph_release.service import get_release_service
 from materialise.codes import MaterialisationWarning
@@ -4477,7 +4477,7 @@ def _upgraded_columns(options: Mapping[str, Any], *, roles: Collection[str]) -> 
 # The role sets a version whose roles the run cannot read may have, for the outcome of its
 # rewrite: none on a flow axis, or any one of the flow party roles the mint door admits
 # (`materialise.enrichment.is_party_role`): the axis labels and every graph role the spec kit
-# places on an axis (`dfo_platform.roles.ROLE_AXES`), a closed set. The rewrite adds each present
+# places on an axis (`dfo_data_tools.platform.vocabulary.roles.ROLE_AXES`), a closed set. The rewrite adds each present
 # party role's type column and the kind columns, so a set of several adds what its members add
 # alone, and the single roles cover every set.
 _UNREAD_ROLE_SETS: tuple[tuple[str, ...], ...] = (

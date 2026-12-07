@@ -19,7 +19,7 @@ from __future__ import annotations
 import threading
 from collections.abc import Iterable, Mapping, Sequence
 
-from graph_generation import GenerationStamp
+from dfo_data_tools.platform.generation import GenerationStamp
 from materialise.graph import (
     ArcTarget,
     Facet,

@@ -7,8 +7,8 @@ from pathlib import PurePosixPath
 
 from pydantic import Field
 
-from dfo_platform import WarningSeverity
-from dfo_platform.wire import ResponseModel
+from dfo_data_tools.platform import WarningSeverity
+from dfo_data_tools.platform.wire.response_model import ResponseModel
 from skills_api.codes import WIRE_SEVERITY
 from skills_index import (
     FrontMatterValue,

@@ -11,7 +11,7 @@ import time
 import pytest
 
 from code_index.shared import get_index, get_measure_index
-from graph_generation import FakeGeneration
+from dfo_data_tools.platform.generation import FakeGeneration
 from origin_catalogue import bound_catalogue
 from search.engine import core
 from search.engine.binders import GeminiBinder

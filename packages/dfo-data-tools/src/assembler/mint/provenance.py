@@ -24,7 +24,7 @@ from assembler.resolve import ResolvedSeries
 from description.citation import citation_line, figures_processed
 from description.compose import change_step
 from description.steps import Step
-from dfo_platform.columns import PROVENANCE_COLUMN
+from dfo_data_tools.platform.vocabulary.columns import PROVENANCE_COLUMN
 from materialise.partial_period import reaches
 
 DESCRIPTION_PROVENANCE_MEMBERS = ("sources", "freshness", "warnings", "citation")

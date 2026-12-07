@@ -14,7 +14,7 @@ import pytest
 import graph_release.service as release_service
 import origin_catalogue.service as catalogue_service
 import search.engine.app as app_module
-from dfo_platform.cloud_logging import JSON_FIELDS_ATTR
+from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
 from graph_release.service import ReleaseService
 from origin_catalogue.service import CatalogueUriMissingError
 from statvar_members import shared_enumerator

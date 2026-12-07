@@ -9,8 +9,8 @@ from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, cast
 
-from dfo_platform import Cause
-from materialise.roles import axis_for_role, axis_noun
+from dfo_data_tools.platform import Cause
+from dfo_data_tools.platform.vocabulary.declared_roles import axis_for_role, axis_noun
 from search.engine.clients.graph import Facet
 from search.engine.departures import (
     NO_ENTITY_WORDS,

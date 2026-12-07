@@ -16,7 +16,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 import origin_catalogue.service as catalogue_service_module
-from graph_generation import FakeGeneration, GenerationStamp
+from dfo_data_tools.platform.generation import FakeGeneration, GenerationStamp
 from graph_release.context import bound_release
 from materialise.facets import bound_variable_breadth
 from materialise.graph import Facet as MaterialiseFacet

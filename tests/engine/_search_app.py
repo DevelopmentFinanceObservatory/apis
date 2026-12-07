@@ -5,8 +5,8 @@ from __future__ import annotations
 from fastapi import FastAPI
 
 from dc_sdmx import SdmxClient as MaterialiseSdmxClient
+from dfo_data_tools.platform.generation import GenerationProvider
 from entity_resolution import Admission, EntityResolver
-from graph_generation import GenerationProvider
 from materialise import GraphReader
 from materialise.rate_tables import RateTableCache
 from search.engine.app import create_app, search_documents

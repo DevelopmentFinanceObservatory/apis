@@ -8,7 +8,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from artifact_publication.uri import join_uri, read_uri_bytes_and_generation
+from dfo_data_tools.platform.publication.uri import join_uri, read_uri_bytes_and_generation
 from origin_catalogue import BASE, DFO, UN_SYSTEM, CatalogueTables, ScanLevel
 from origin_catalogue.arc_tables import ArcTableName, ArcTables, ArcTablesBuilder, WireArcs
 from origin_catalogue.artifact import EncodedBuild, encode_build, publish_build

@@ -255,7 +255,7 @@ jobs:
       # The graph service admits only callers holding roles/run.invoker. This
       # step writes the workload identity credentials that both apps read as
       # Application Default Credentials. For each *.run.app host,
-      # dfo_platform.cloud_run_auth mints an ID token as the eval reader, which
+      # dfo_data_tools.platform.cloud_run_auth mints an ID token as the eval reader, which
       # holds roles/iam.serviceAccountOpenIdTokenCreator on itself, and
       # refreshes it before it expires.
       - name: Authenticate to Google Cloud as the eval reader

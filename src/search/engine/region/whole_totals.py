@@ -41,7 +41,7 @@ from code_index.types import (
     PartyClass,
     PartyRow,
 )
-from dfo_platform.roles import role_key_axis
+from dfo_data_tools.platform.vocabulary.roles import role_key_axis
 from entity_resolution.shared import shared_membership_policy
 from search.engine.extract import DateRequest
 from search.engine.region.codes import WHOLE_TOTAL_AVAILABLE

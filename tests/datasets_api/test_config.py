@@ -46,7 +46,7 @@ from datasets_api.operations.task_client import FakeTaskClient
 from datasets_api.operations.worker_app import build_worker_app
 from datasets_api.pricing import class_cap, facts_refill, stored_render_charge
 from datasets_api.versions import NullHeadWriter, NullVersionRecordWriter
-from dfo_platform.config import env_validation_errors
+from dfo_data_tools.platform.runtime.config import env_validation_errors
 from graph_release.context import bound_release
 from graph_release.service import Release
 from materialise.errors import OverCeilingError

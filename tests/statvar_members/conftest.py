@@ -6,7 +6,7 @@ import threading
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
-from graph_generation import GenerationStamp
+from dfo_data_tools.platform.generation import GenerationStamp
 
 
 @dataclass(frozen=True)

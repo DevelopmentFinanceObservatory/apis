@@ -18,7 +18,7 @@ from dataset_store.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
 from datasets_api.config import DatasetsBuildSettings
 from datasets_api.store_errors import DatasetsStoreUnavailable
 from dc_sdmx import SdmxClient
-from graph_generation import FakeGeneration
+from dfo_data_tools.platform.generation import FakeGeneration
 from materialise.graph import Facet
 from series_coverage.index import CoverageIndex
 from series_coverage.schema import ABSENT_ENTITY, CoverageManifest, FacetMetadata, RoleNames
@@ -424,7 +424,7 @@ def test_unregistered_spec_id_refuses_spec_not_found():
 
     assert resp.status_code == 404
     assert resp.json()["code"] == "spec_not_found"
-    # `dfo_platform.problem` sets `Cache-Control: no-store` on every
+    # `dfo_data_tools.platform.wire.problem` sets `Cache-Control: no-store` on every
     # problem-details response.
     assert resp.headers["cache-control"] == "no-store"
 

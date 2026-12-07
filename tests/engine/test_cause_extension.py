@@ -4,7 +4,7 @@ Also tests propagation from EngineInputError to ProblemDetails.
 
 from __future__ import annotations
 
-from dfo_platform import Cause, Envelope, ProblemSpec
+from dfo_data_tools.platform import Cause, Envelope, ProblemSpec
 from search.engine.app import classify_search_exception
 from search.engine.codes import CODE_CATALOG
 from search.engine.errors import EngineInputError

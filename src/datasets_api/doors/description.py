@@ -107,9 +107,9 @@ from description.blocks import Words, input_evidence
 from description.compose import describe_version, version_title
 from description.facts import DescriptionRecord, DimensionValue
 from description.vocabulary import SourceDocumentFacts, Vocabulary, build_vocabulary
-from dfo_platform.doors import DoorContribution, route_registry_endpoints
-from dfo_platform.problem import Refusal
-from dfo_platform.static_response import dynamic_public_json
+from dfo_data_tools.platform.web.doors import DoorContribution, route_registry_endpoints
+from dfo_data_tools.platform.web.static_response import dynamic_public_json
+from dfo_data_tools.platform.wire.problem import Refusal
 from materialise import EnrichmentLookup
 from materialise.graph import GraphReader
 from materialise.provenance_doc import read_source_citations

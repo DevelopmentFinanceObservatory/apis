@@ -24,8 +24,8 @@ from typing import Final
 
 from pydantic import Field
 
-from artifact_publication.jobs import AliasOnlySettings
-from dfo_platform.cloud_logging import JSON_FIELDS_ATTR
+from dfo_data_tools.platform.publication.jobs import AliasOnlySettings
+from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
 from search.catalogue.artifact import (
     FORMAT_ROOT,
     FORMAT_VERSION,

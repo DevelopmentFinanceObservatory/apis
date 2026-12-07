@@ -8,7 +8,7 @@ from __future__ import annotations
 import time
 from collections.abc import Iterator, Mapping
 
-from dfo_platform.trace import get_trace_id
+from dfo_data_tools.platform.telemetry.trace import get_trace_id
 from search.engine.events import (
     DoneEvent,
     DoneTelemetry,

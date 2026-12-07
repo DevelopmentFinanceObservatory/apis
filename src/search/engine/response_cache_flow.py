@@ -19,7 +19,7 @@ from typing import Literal
 
 import search.engine.config as config  # module-attribute access for runtime-resolved values
 from code_index.shared import get_index, get_measure_index
-from graph_generation import UNKNOWN_GENERATION, GenerationProvider
+from dfo_data_tools.platform.generation import UNKNOWN_GENERATION, GenerationProvider
 from origin_catalogue import current_catalogue
 from search.engine.bind_repair import (
     declared_default_slots_named,
@@ -352,7 +352,7 @@ class CacheScope:
         self._deadline = deadline
         # Captured once, here, never re-read: a computation that started
         # under this stamp publishes under this stamp's key even if the
-        # generation moves on mid-request (see the `graph_generation.stamp`
+        # generation moves on mid-request (see the `dfo_data_tools.platform.generation.stamp`
         # docstring). `_stamp.key` folds into `_scope` below, and
         # `_stamp.max_age_s` becomes every entry this request publishes
         # (`_publish`).

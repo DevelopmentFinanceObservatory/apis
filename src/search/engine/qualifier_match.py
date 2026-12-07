@@ -47,7 +47,7 @@ from code_index.types import (
     MeasureValueRow,
     StatVarRow,
 )
-from dfo_platform.lru_memo import LruMemo
+from dfo_data_tools.platform.runtime.lru_memo import LruMemo
 from search.engine.function_words import FUNCTION_WORDS, NEGATION_CUE
 from search.engine.role_text import ROLE_PREPOSITIONS
 

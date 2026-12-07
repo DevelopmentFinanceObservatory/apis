@@ -16,7 +16,6 @@ from datetime import UTC, date, datetime, timedelta
 import httpx
 import pytest
 
-from artifact_publication.jobs import Ingestion
 from dc_graph import (
     ArcSubject,
     ArcSubjectPage,
@@ -28,7 +27,8 @@ from dc_graph import (
     SubjectPage,
     parse_arcs,
 )
-from graph_generation import FakeGeneration
+from dfo_data_tools.platform.generation import FakeGeneration
+from dfo_data_tools.platform.publication.jobs import Ingestion
 from graph_release.context import ReleaseNotBound, bound_release, current_release
 from materialise.arc_memo import MemoGraphReader
 from materialise.graph import GraphReader

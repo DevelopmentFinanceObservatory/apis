@@ -29,7 +29,6 @@ from fastapi import APIRouter
 from fastapi.testclient import TestClient
 
 import graph_release.service as service_module
-from artifact_publication.uri import write_uri_bytes
 from code_index.composites import PopulationCheck, UnclassifiedDestinations, population_check
 from code_index.shared import get_index
 from datasets_api.app import datasets_surface
@@ -40,8 +39,9 @@ from datasets_api.manifest import _code_index_stamp_entry
 from datasets_api.operation_store import LiveOperationStore
 from datasets_api.operations.oidc import FakeOidcVerifier
 from datasets_api.operations.worker_app import RUN_ROUTE_PATH, build_worker_app
-from dfo_platform.app import Surface, create_app
-from dfo_platform.heap import FREEZE_HEAP_ENV, freeze_heap, unfreeze_heap
+from dfo_data_tools.platform.publication.uri import write_uri_bytes
+from dfo_data_tools.platform.runtime.heap import FREEZE_HEAP_ENV, freeze_heap, unfreeze_heap
+from dfo_data_tools.platform.web.app import Surface, create_app
 from graph_api.app import graph_surface
 from graph_release.context import ReleaseNotBound, bound_release, current_release
 from graph_release.format import (
@@ -423,7 +423,7 @@ class TestService:
     def test_a_swap_collects_a_frozen_cycle_holding_the_replaced_release(
         self, root: str, local_dir: Path
     ):
-        """Under a frozen heap (`dfo_platform.heap.freeze_heap`), a reference cycle that
+        """Under a frozen heap (`dfo_data_tools.platform.runtime.heap.freeze_heap`), a reference cycle that
         holds the replaced release is collected by its swap, and the new heap is frozen."""
         build_test_release(root, tables=sample_tables())
         clock = _Clock()

@@ -101,7 +101,7 @@ from datasets_api.warnings import (
 )
 from dc_graph import GraphReadError
 from description.citation import citation_line, figures_processed
-from dfo_platform.roles import FlowFamily, axis_for_role, role_wording
+from dfo_data_tools.platform.vocabulary.roles import FlowFamily, axis_for_role, role_wording
 from graph_release.context import current_release
 from materialise import MaterialisationRequest
 from materialise.bundle import BUNDLE_CODE_CATALOGUE

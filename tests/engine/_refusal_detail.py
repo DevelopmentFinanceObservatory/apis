@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 from collections.abc import Sequence
 
-from dfo_platform.named import MAX_NAMED, MAX_VALUE_CHARS
+from dfo_data_tools.platform.wire.named import MAX_NAMED, MAX_VALUE_CHARS
 
 _WRAPPERS = frozenset("'\"[]()")
 

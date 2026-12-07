@@ -6,7 +6,7 @@ from pathlib import Path
 
 from assembler.catalogue import BakedReleaseRegistry
 from assembler.fakes import FakeReleaseRegistry
-from dfo_platform.codes import bound_registry_endpoint
+from dfo_data_tools.platform.wire.codes import bound_registry_endpoint
 from presentation_api.codes import (
     CODE_RETRY_MODE,
     SHARE_CODE_CATALOGUE,

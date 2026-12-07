@@ -20,8 +20,8 @@ import pytest
 
 from dc_graph import GraphReadError
 from dc_sdmx import SdmxClient
-from dfo_platform.timings import PhaseTimings, collecting, record_elapsed
-from graph_generation import FakeGeneration
+from dfo_data_tools.platform.generation import FakeGeneration
+from dfo_data_tools.platform.telemetry.timings import PhaseTimings, collecting, record_elapsed
 from materialise import MaterialisationRequest, facet_profile, materialise_preview
 from materialise.errors import VariableBreadthUnreadError
 from materialise.facet_profile import (

@@ -20,7 +20,7 @@ import time
 from collections.abc import Callable
 from typing import TYPE_CHECKING
 
-from dfo_platform.singleton import RefCountedSingleton
+from dfo_data_tools.platform.runtime.singleton import RefCountedSingleton
 from graph_release.context import bound_release
 from origin_catalogue import Catalogue, bound_catalogue
 from skills_index.build import build_index

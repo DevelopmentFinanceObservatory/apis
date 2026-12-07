@@ -69,8 +69,8 @@ from typing import Any
 import httpx
 
 from dc_graph import GraphDeadlineExceededError, GraphReadError
-from dfo_platform.executor import map_in_threads
-from dfo_platform.request_deadline import bounded_deadline, request_deadline
+from dfo_data_tools.platform.runtime.executor import map_in_threads
+from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline, request_deadline
 from materialise.graph import reject_unsafe_property_token
 from skills_index.config import (
     CONSTRAINT_PROPERTIES_ARC,

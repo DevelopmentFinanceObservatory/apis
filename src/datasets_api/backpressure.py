@@ -3,7 +3,7 @@
 
 from __future__ import annotations
 
-from dfo_platform.problem import BACKPRESSURE_HEADERS, Refusal
+from dfo_data_tools.platform.wire.problem import BACKPRESSURE_HEADERS, Refusal
 
 
 class Backpressure(Refusal):

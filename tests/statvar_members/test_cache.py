@@ -21,12 +21,12 @@ from typing import Any, cast
 import pytest
 
 from dc_graph import parse_arcs
-from dfo_platform.request_deadline import request_deadline
-from graph_generation.config import (
+from dfo_data_tools.platform.generation.config import (
     GRAPH_CACHE_MAX_AGE_SECONDS,
     GRAPH_CACHE_UNKNOWN_GENERATION_MAX_AGE_SECONDS,
 )
-from graph_generation.stamp import UNKNOWN_KEY
+from dfo_data_tools.platform.generation.stamp import UNKNOWN_KEY
+from dfo_data_tools.platform.runtime.request_deadline import request_deadline
 from graph_release.context import ReleaseNotBound, bound_release
 from graph_release.service import Release, ReleaseService
 from origin_catalogue import bound_catalogue

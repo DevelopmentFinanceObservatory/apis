@@ -27,6 +27,7 @@ from dc_graph import (
     parse_arcs,
 )
 from dc_graph.client import UNRESOLVED_NODE, _dedup_wire_arcs
+from dfo_data_tools.platform.generation import FakeGeneration, GenerationStamp
 from entity_resolution import EntityResolver, GraphLookup, acquire_shared
 from entity_resolution.membership import (
     COUNTRY_CLASS,
@@ -37,7 +38,6 @@ from entity_resolution.membership import (
     Sovereignty,
 )
 from entity_resolution.shared import shared_memberships
-from graph_generation import FakeGeneration, GenerationStamp
 from origin_catalogue import current_catalogue
 from origin_catalogue.context import current_unit_hold
 from origin_catalogue.graph import held_facets

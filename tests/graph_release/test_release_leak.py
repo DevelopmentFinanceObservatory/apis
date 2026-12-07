@@ -25,7 +25,7 @@ from fastapi.testclient import TestClient
 
 import graph_release.service as service_module
 from datasets_api.app import datasets_surface
-from dfo_platform.app import Surface, create_app
+from dfo_data_tools.platform.web.app import Surface, create_app
 from graph_api.app import graph_surface
 from graph_release.context import current_release
 from graph_release.service import ReleaseService

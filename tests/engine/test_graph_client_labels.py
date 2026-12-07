@@ -6,7 +6,7 @@ import pytest
 
 import dc_graph
 import search.engine.clients.graph_client as graph_client_module
-from graph_generation.stamp import UNKNOWN_KEY
+from dfo_data_tools.platform.generation.stamp import UNKNOWN_KEY
 from search.engine.clients.graph_client import LiveGraphClient
 from search.engine.errors import EngineInputError, GraphInfraError
 from search.engine.region.refs import confirm_dcids_present

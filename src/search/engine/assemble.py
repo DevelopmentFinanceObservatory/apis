@@ -8,8 +8,8 @@ from types import MappingProxyType
 from typing import TYPE_CHECKING, cast
 
 from code_index.shared import get_index
-from dfo_platform import Cause
-from dfo_platform.roles import FlowFamily
+from dfo_data_tools.platform import Cause
+from dfo_data_tools.platform.vocabulary.roles import FlowFamily
 from search.engine.asked import QuestionInputs, part_asked
 from search.engine.closest_match import spec_closest_match_fact, substituted_readings_fact
 from search.engine.departures import (

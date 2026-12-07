@@ -26,7 +26,7 @@ import re
 import threading
 import weakref
 
-from dfo_platform.named import named_capped
+from dfo_data_tools.platform.wire.named import named_capped
 from materialise.rate_tables import RateTableInvalidError
 from materialise.recipe_bodies import RECIPE_BODIES
 from search.engine.clients.graph import EngineGraphClient

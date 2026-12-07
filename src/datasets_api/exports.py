@@ -153,10 +153,10 @@ from datasets_api.retention_admission import (
 )
 from datasets_api.subject_ids import served_subject_ids
 from datasets_api.timings import phase
-from dfo_platform.caller import Caller
-from dfo_platform.codes import bound_registry_endpoint, registered_status
-from dfo_platform.problem import Refusal
-from dfo_platform.trace import get_trace_id
+from dfo_data_tools.platform.telemetry.trace import get_trace_id
+from dfo_data_tools.platform.wire.caller import Caller
+from dfo_data_tools.platform.wire.codes import bound_registry_endpoint, registered_status
+from dfo_data_tools.platform.wire.problem import Refusal
 from materialise.formats import DATA_SHEET_TITLE
 
 EXPORT_MAX_ROWS = PUBLISH_MAX_ROWS

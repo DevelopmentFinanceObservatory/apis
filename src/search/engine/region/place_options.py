@@ -42,8 +42,8 @@ from typing import Literal
 
 from code_index.composites import binds_composite
 from dc_sdmx import SdmxClient as MaterialiseSdmxClient
-from dfo_platform.build import build_commit
-from dfo_platform.executor import submit_with_context
+from dfo_data_tools.platform.runtime.build import build_commit
+from dfo_data_tools.platform.runtime.executor import submit_with_context
 from materialise import GraphReader
 from origin_catalogue import current_catalogue
 from origin_catalogue.read_identity import reader_identity

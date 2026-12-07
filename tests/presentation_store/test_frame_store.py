@@ -101,9 +101,9 @@ from description.facts import (
 )
 from description.steps import Step
 from description.vocabulary import SourceDocumentFacts
-from dfo_platform.caller import Caller
-from dfo_platform.timings import PhaseTimings, collecting
-from graph_generation import FakeGeneration, GenerationStamp
+from dfo_data_tools.platform.generation import FakeGeneration, GenerationStamp
+from dfo_data_tools.platform.telemetry.timings import PhaseTimings, collecting
+from dfo_data_tools.platform.wire.caller import Caller
 from graph_release.context import bound_release, current_release
 from materialise import provenance_doc
 from materialise.continued_series import ContinuedSeries

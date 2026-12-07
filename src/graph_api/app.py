@@ -47,7 +47,7 @@ which a request under the same builds joins and a later build makes on its first
 injected graph builds on the first request.
 
 Door classifiers return `ProblemSpec`. The door whose route raised classifies
-first (`dfo_platform.doors.classify_by_door`), so a graph read failure is logged
+first (`dfo_data_tools.platform.web.doors.classify_by_door`), so a graph read failure is logged
 by its door, and the platform renders RFC 9457 responses. Callers reach the API through the
 website's proxy, which answers `429` once an IP passes its limit, 120 calls a minute on
 `/api/*` by default, counted in a fixed window that every proxy instance shares in Postgres. A
@@ -68,10 +68,17 @@ from fastapi import FastAPI
 
 from code_index.shared import get_index
 from dc_sdmx import SdmxClient
-from dfo_platform import ProblemSpec
-from dfo_platform.app import Surface
-from dfo_platform.doors import DoorContribution, classify_by_door, flatten
-from dfo_platform.problem import BACKPRESSURE_HEADERS
+from dfo_data_tools.platform import ProblemSpec
+from dfo_data_tools.platform.generation import (
+    UNKNOWN_GENERATION,
+    GenerationProvider,
+    RegistrationHandle,
+)
+from dfo_data_tools.platform.generation import acquire_shared as acquire_shared_generation
+from dfo_data_tools.platform.generation import release_shared as release_shared_generation
+from dfo_data_tools.platform.web.app import Surface
+from dfo_data_tools.platform.web.doors import DoorContribution, classify_by_door, flatten
+from dfo_data_tools.platform.wire.problem import BACKPRESSURE_HEADERS
 from entity_resolution import (
     EntityResolver,
     SharedResolver,
@@ -130,9 +137,6 @@ from graph_api.origin_usage import CatalogueGeneration
 from graph_api.reader import GraphNodeReader
 from graph_api.un_terms import UnTermsReader
 from graph_api.version import GRAPH_CAPABILITY_VERSION
-from graph_generation import UNKNOWN_GENERATION, GenerationProvider, RegistrationHandle
-from graph_generation import acquire_shared as acquire_shared_generation
-from graph_generation import release_shared as release_shared_generation
 from graph_release.context import bound_served_release
 from graph_release.service import get_release_service
 from materialise.facet_profile import (

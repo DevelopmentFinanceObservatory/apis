@@ -8,7 +8,7 @@ from pydantic import ValidationError
 
 from assembler.fakes import FakeFrameStore
 from assembler.ports import FrameRef
-from dfo_platform import HealthResponse, ProblemDetails
+from dfo_data_tools.platform import HealthResponse, ProblemDetails
 from presentation_api.models import (
     CapabilitiesResponse,
     ComponentReadResponse,

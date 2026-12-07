@@ -13,7 +13,7 @@ import pyarrow.compute as pc
 import pytest
 
 from dc_sdmx import SdmxObservation
-from dfo_platform.timings import PhaseTimings, collecting
+from dfo_data_tools.platform.telemetry.timings import PhaseTimings, collecting
 from materialise.facet_collapse import (
     CollapseCell,
     FacetRank,

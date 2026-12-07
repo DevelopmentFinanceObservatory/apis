@@ -17,7 +17,7 @@
 # The service admits only callers holding roles/run.invoker. The job signs in
 # through eval-gate.yml's workload identity pair (EVAL_WIF_PROVIDER and the
 # EVAL_WIF_SA service account). For each *.run.app host,
-# dfo_platform.cloud_run_auth mints an ID token from those credentials, which
+# dfo_data_tools.platform.cloud_run_auth mints an ID token from those credentials, which
 # needs roles/iam.serviceAccountOpenIdTokenCreator for the account on itself.
 #
 # DFO_SDMX_LIVE_REQUIRED makes a missing live base a collection error rather
@@ -49,7 +49,7 @@ on:
     types: [opened, synchronize, reopened, edited, ready_for_review]
     paths:
       - packages/dfo-data-tools/src/dc_sdmx/**
-      - packages/dfo-data-tools/src/dfo_platform/cloud_run_auth.py
+      - packages/dfo-data-tools/src/dfo_data_tools/platform/cloud_run_auth.py
       - tests/dc_sdmx/**
       - packages/dfo-data-tools/src/code_index/declarations.py
       - tests/code_index/test_implied_values_live.py

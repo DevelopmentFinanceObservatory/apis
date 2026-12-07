@@ -24,7 +24,7 @@ from fastapi.testclient import TestClient
 from code_index.shared import get_index
 from datasets_api.adapter import resolve_definition_members
 from dc_graph import GraphDeadlineExceededError, GraphReadError
-from dfo_platform.request_deadline import request_deadline
+from dfo_data_tools.platform.runtime.request_deadline import request_deadline
 from origin_catalogue import BASE
 from search.engine.degraded_reads import fail_open_reads, recording_degraded_reads
 from search.engine.errors import GraphInfraError

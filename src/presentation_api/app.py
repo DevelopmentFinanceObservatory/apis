@@ -38,10 +38,9 @@ from datasets_api.door_executor import build_door_executor
 from datasets_api.live_refresh import LiveRefreshPrincipal
 from datasets_api.principals import Principals
 from datasets_api.recipe_store import RecipeReader
-from dfo_platform.app import Surface
-from dfo_platform.codes import merge_catalogues
-from dfo_platform.config import CallerSettings
-from dfo_platform.doors import (
+from dfo_data_tools.platform.runtime.config import CallerSettings
+from dfo_data_tools.platform.web.app import Surface
+from dfo_data_tools.platform.web.doors import (
     DoorContribution,
     check_endpoint_exemplars,
     classify_by_door,
@@ -49,6 +48,7 @@ from dfo_platform.doors import (
     endpoint_exemplars,
     flatten,
 )
+from dfo_data_tools.platform.wire.codes import merge_catalogues
 from graph_release.context import bound_served_release
 from graph_release.service import get_release_service
 from origin_catalogue import bound_catalogue

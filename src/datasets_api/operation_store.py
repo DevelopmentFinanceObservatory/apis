@@ -143,8 +143,8 @@ from datasets_api.config import DatasetsBuildSettings
 from datasets_api.operations.lease import LEASE_SECONDS
 from datasets_api.store_errors import DatasetsStoreUnavailable
 from datasets_api.version_store import rendering_key
-from dfo_platform import ProblemSpec
-from dfo_platform.store_errors import extract_sqlstate, safe_diagnostics
+from dfo_data_tools.platform import ProblemSpec
+from dfo_data_tools.platform.wire.store_errors import extract_sqlstate, safe_diagnostics
 from materialise.trace import (
     RecordedFamily,
     StatedFamily,

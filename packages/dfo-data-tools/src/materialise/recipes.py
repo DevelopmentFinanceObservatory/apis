@@ -32,14 +32,14 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from typing import Literal
 
-from dfo_platform.executor import submit_with_context
-from dfo_platform.named import cut
-from dfo_platform.problem import Cause
+from dfo_data_tools.platform.runtime.executor import submit_with_context
+from dfo_data_tools.platform.vocabulary.declared_roles import declared_roles, roles_by_axis
+from dfo_data_tools.platform.wire.named import cut
+from dfo_data_tools.platform.wire.problem import Cause
 from materialise.errors import MaterialisationError, UpstreamResponseError
 from materialise.graph import GraphReader, SubjectPage
 from materialise.member_folds import dataset_recipe_id, members_of
 from materialise.recipe_bodies import RECIPE_BODIES, ConversionRecipe, DeflationBasis
-from materialise.roles import declared_roles, roles_by_axis
 
 logger = logging.getLogger(__name__)
 

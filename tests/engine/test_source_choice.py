@@ -15,7 +15,7 @@ import pytest
 
 from code_index.scope_conventions import BASIS_MEASURES
 from code_index.shared import get_index
-from dfo_platform.roles import role_wording
+from dfo_data_tools.platform.vocabulary.roles import role_wording
 from origin_catalogue import BASE, UN_SYSTEM, Catalogue, DatasetRef, ProvenanceRow, SourceRef
 from origin_catalogue.context import current_source_scope
 from search.engine.clients.graph import (

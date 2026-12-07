@@ -11,7 +11,7 @@ from pydantic import (
     model_validator,
 )
 
-from dfo_platform.roles import FlowAccount
+from dfo_data_tools.platform.vocabulary.roles import FlowAccount
 
 from .base import StrictModel
 from .coverage import Coverage, Headline, HeldBack, YearsWithData

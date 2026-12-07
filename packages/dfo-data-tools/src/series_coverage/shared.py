@@ -14,7 +14,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Protocol
 
-from artifact_publication.jobs import Ingestion
+from dfo_data_tools.platform.publication.jobs import Ingestion
 from graph_release.context import current_release
 from series_coverage.index import CoverageIndex
 from series_coverage.schema import CoverageManifest

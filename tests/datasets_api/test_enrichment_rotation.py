@@ -33,7 +33,7 @@ from datasets_api.version_store import (
 )
 from datasets_api.versions import carries_party_kind, enrichment_stamp, link_digest
 from dc_sdmx import SdmxClient
-from dfo_platform import roles
+from dfo_data_tools.platform.vocabulary import roles
 from series_coverage.schema import FacetMetadata, RoleNames
 from spec_registry import LiveSpecRegistry
 from spec_registry.reader import LiveSpecReader

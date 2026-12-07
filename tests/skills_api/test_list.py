@@ -5,8 +5,8 @@ from __future__ import annotations
 import pytest
 from fastapi.testclient import TestClient
 
-from dfo_platform.app import create_app
-from dfo_platform.problem import ProblemDetails
+from dfo_data_tools.platform.web.app import create_app
+from dfo_data_tools.platform.wire.problem import ProblemDetails
 from skills_api.app import skills_surface
 from skills_index.build import build_index
 from skills_index.types import SkillIssue

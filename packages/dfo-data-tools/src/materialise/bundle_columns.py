@@ -5,7 +5,7 @@ count, which columns have any cell, each coded column's distinct cells and the y
 `time_period` spans. From one scan per data file:
 
 - `column_docs` gives each column a title and a description, naming roles and reserved columns
-  with the nouns of `dfo_platform.columns` (a role's camelCase graph name stays out of prose).
+  with the nouns of `dfo_data_tools.platform.vocabulary.columns` (a role's camelCase graph name stays out of prose).
 - `bundle_codes` builds the codes table: every distinct cell of every coded column, and each
   heading of a pivot that spread a coded column, labelled.
 - `summary_line` and `year_window` give the coverage facts a bundle heads with.
@@ -41,7 +41,7 @@ from dfo_frame_grammar import (
 )
 
 from dc_graph import GraphReadError
-from dfo_platform.columns import (
+from dfo_data_tools.platform.vocabulary.columns import (
     PROVENANCE_COLUMN,
     REPORTING_ORGANISATION_COLUMN,
     column_noun,
@@ -49,7 +49,7 @@ from dfo_platform.columns import (
     plural_noun,
     role_noun,
 )
-from dfo_platform.roles import role_key_axis
+from dfo_data_tools.platform.vocabulary.roles import role_key_axis
 from materialise.bundle import CODES_PATH, CodeEntry, ColumnDoc
 from materialise.bundle_naming import years_text
 from materialise.cell_safety import spreadsheet_safe

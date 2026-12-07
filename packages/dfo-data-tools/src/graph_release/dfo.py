@@ -82,7 +82,7 @@ from series_coverage.schema import (
 
 if TYPE_CHECKING:
     from dc_graph import SubjectPage
-    from dfo_platform.roles import RoleAxis
+    from dfo_data_tools.platform.vocabulary.roles import RoleAxis
 
 GRAPH_ENDPOINT: Final[str] = "graph_release"
 """The code index stamp's `graph_endpoint`: the release's own `edges` and `nodes` parts."""

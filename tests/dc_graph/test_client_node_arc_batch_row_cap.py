@@ -9,7 +9,7 @@ import pytest
 
 import dc_graph.client as graph_module
 from dc_graph import GraphClient, GraphReadError
-from graph_generation.stamp import UNKNOWN_KEY
+from dfo_data_tools.platform.generation.stamp import UNKNOWN_KEY
 
 _CAP_ROWS = 500
 

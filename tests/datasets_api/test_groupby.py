@@ -23,9 +23,9 @@ from datasets_api.groupby import (
     refuse_unknown_by_axes,
     yields_grammar_frame,
 )
+from dfo_data_tools.platform.vocabulary.declared_roles import KNOWN_ROLE_NAMES
 from materialise.profile import ColumnProfile, OutputProfile
 from materialise.reshape import RollupNotSummableError, Table
-from materialise.roles import KNOWN_ROLE_NAMES
 from series_coverage.index import CoverageIndex
 from series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
 from tests.series_coverage.support import coverage_table

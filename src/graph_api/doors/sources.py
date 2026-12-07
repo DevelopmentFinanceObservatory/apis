@@ -38,7 +38,7 @@ exactly one observation period with a `materialise.cadence` label and the
 union of their variables' role axes is the flow pair. The union is the finest
 granularity. A Provenance with one-role totals and by-creditor variables
 reads as a two-axis source, and one whose variables all sit on one axis
-serves null. The nouns come from `materialise.roles.axis_noun`.
+serves null. The nouns come from `dfo_data_tools.platform.vocabulary.declared_roles.axis_noun`.
 Anything else serves null and gaps the path, and the request still succeeds.
 Both facts come from one index snapshot per response. A failure reading it logs
 one WARNING and empties both facts, and a failure deriving one fact logs a
@@ -64,7 +64,7 @@ expiry to 504, and DCP 4xx or other errors to
 
 A documentation response answers `public, max-age=300` with an `ETag` over its body, or
 `no-store` when it asked for coverage facts while the coverage index was unreadable
-(`dfo_platform.static_response.gapped_public_json`). The source index answers
+(`dfo_data_tools.platform.web.static_response.gapped_public_json`). The source index answers
 `public, max-age=300` with a strong `ETag` and a gzip representation, both encoded once per
 origin catalogue `build_id`.
 """
@@ -81,11 +81,16 @@ from typing import TYPE_CHECKING, Annotated
 from dfo_provenance_docs import DocumentErrorReason
 from fastapi import APIRouter, Path, Request, Response
 
-from dfo_platform import ProblemSpec
-from dfo_platform.doors import DoorContribution, path_registry_endpoints
-from dfo_platform.refusal import TIMEOUT_DEFAULT
-from dfo_platform.single_flight_cache import SingleFlightCache
-from dfo_platform.static_response import FrozenJSON, freeze_public_json, gapped_public_json
+from dfo_data_tools.platform import ProblemSpec
+from dfo_data_tools.platform.generation import GenerationProvider
+from dfo_data_tools.platform.single_flight_cache import SingleFlightCache
+from dfo_data_tools.platform.web.doors import DoorContribution, path_registry_endpoints
+from dfo_data_tools.platform.web.refusal import TIMEOUT_DEFAULT
+from dfo_data_tools.platform.web.static_response import (
+    FrozenJSON,
+    freeze_public_json,
+    gapped_public_json,
+)
 from graph_api import routing
 from graph_api.config import GRAPH_NODE_TIMEOUT_SECONDS, GRAPH_PROVENANCE_DOC_CACHE_SIZE
 from graph_api.deps import GraphDeps, GraphDepsDep, log_queue_wait
@@ -109,7 +114,6 @@ from graph_api.source_models import (
     VersionHistoryEntry,
 )
 from graph_api.usage import usage_document
-from graph_generation import GenerationProvider
 from materialise.cadence import cadence_label
 from materialise.graph import GraphDeadlineExceededError, GraphReadError
 from materialise.provenance_doc import (

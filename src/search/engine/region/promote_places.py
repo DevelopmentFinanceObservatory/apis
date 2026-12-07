@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from code_index.flow_family import flow_family
 from code_index.shared import get_index
-from dfo_platform.named import named_capped
-from dfo_platform.roles import FlowFamily
+from dfo_data_tools.platform.vocabulary.roles import FlowFamily
+from dfo_data_tools.platform.wire.named import named_capped
 from search.engine.envelope import now_ms
 from search.engine.errors import EngineInputError, RoleEntityUnplaced
 from search.engine.place import read_default_presence

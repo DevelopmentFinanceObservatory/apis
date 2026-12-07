@@ -27,17 +27,19 @@ from google.auth.exceptions import RefreshError
 from pydantic import ValidationError
 
 import code_index.export as code_index_export
-from artifact_publication.jobs import acquire_lease, read_import_key, release_lease
-from artifact_publication.uri import (
+from dc_graph.client import SubjectPage
+from dc_graph.errors import GraphReadError
+from dc_sdmx.results import SdmxDataResult, SdmxObservation
+from dfo_data_tools.platform.generation import serving_revision
+from dfo_data_tools.platform.generation.serving_revision import CloudRunAdmin, ServingRevisionError
+from dfo_data_tools.platform.publication.jobs import acquire_lease, read_import_key, release_lease
+from dfo_data_tools.platform.publication.uri import (
     join_uri,
     read_uri_bytes,
     read_uri_bytes_and_generation,
     write_uri_bytes,
 )
-from dc_graph.client import SubjectPage
-from dc_graph.errors import GraphReadError
-from dc_sdmx.results import SdmxDataResult, SdmxObservation
-from graph_release import job, serving_revision, verify
+from graph_release import job, verify
 from graph_release.declarations import (
     DECLARATIONS,
     WITHHOLD_DATASETS_ENV,
@@ -56,8 +58,7 @@ from graph_release.gate import (
 from graph_release.hold import main as hold_main
 from graph_release.origin import origin_view
 from graph_release.publish import clear_hold, hold_release
-from graph_release.serving_revision import CloudRunAdmin, ServingRevisionError
-from tests.graph_generation.conftest import FakeCredentials
+from tests.data_tools.platform.generation.conftest import FakeCredentials
 from tests.graph_release.recorded import (
     MIXER_PARTIES,
     RELEASE_PARTIES,

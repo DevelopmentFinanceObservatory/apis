@@ -19,7 +19,7 @@ from pathlib import Path
 import httpx
 
 from dc_graph import GraphClient
-from graph_generation import FakeGeneration
+from dfo_data_tools.platform.generation import FakeGeneration
 from origin_catalogue import BASE, CatalogueSnapshot
 from origin_catalogue.arc_tables import ArcTables
 from origin_catalogue.artifact import decode_arc_tables, encode_build

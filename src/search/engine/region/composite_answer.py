@@ -48,7 +48,7 @@ from typing import TYPE_CHECKING, cast
 import dc_graph
 from code_index.shared import get_index
 from dc_sdmx import SdmxClient as MaterialiseSdmxClient
-from dfo_platform.cloud_logging import JSON_FIELDS_ATTR
+from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
 from materialise import GraphReader
 from materialise.held_runs import HeldRun, merged_runs
 from materialise.rate_tables import RateTableCache

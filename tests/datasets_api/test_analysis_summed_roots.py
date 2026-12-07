@@ -65,7 +65,7 @@ from datasets_api.recipe_store import LiveRecipeStore
 from datasets_api.version_store import LiveVersionLister
 from dfo_analysis_engine.frame_ref import FrameRef as EngineFrameRef
 from dfo_analysis_engine.op_spec import Verb
-from dfo_platform.cloud_logging import JSON_FIELDS_ATTR
+from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
 from materialise import method_status
 from materialise.trace import ResolvedStatVar
 from presentation_api.newest_frames import DatasetsNewestFrames, NewestPending

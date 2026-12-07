@@ -87,7 +87,7 @@ from typing import TYPE_CHECKING, Literal
 
 import cachetools
 
-from dfo_platform.request_deadline import bounded_deadline
+from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
 from statvar_members.enumerate import (
     CANDIDATE_CAP,
     DEFAULT_MEMBER_CAP,
@@ -388,7 +388,7 @@ def _ttu[K: (_CacheKey, _PageKey)](key: K, value: object, now: float) -> float:
     # Importing `graph_generation` loads httpx, which only the `sdmx` and `generation` extras
     # install. A walk reads a live graph client, which needs httpx too, so the import waits
     # for the first stored group and `statvar_members` imports without extras.
-    from graph_generation.stamp import ttu_from_stamp_key
+    from dfo_data_tools.platform.generation.stamp import ttu_from_stamp_key
 
     return ttu_from_stamp_key((key[0].generation,), value, now)
 

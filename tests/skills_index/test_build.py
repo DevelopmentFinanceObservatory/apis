@@ -15,7 +15,7 @@ import pytest
 import skills_index.build as build_module
 import skills_index.frontmatter as frontmatter_module
 from dc_graph import GraphDeadlineExceededError, GraphReadError
-from dfo_platform.request_deadline import bounded_deadline
+from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
 from skills_index.build import build_index
 from skills_index.config import (
     HIERARCHY_PROPERTIES,

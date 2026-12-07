@@ -24,8 +24,8 @@ from datasets_api.door_executor import build_door_executor
 from datasets_api.operations.move_facts_refill import REFILL_OFFER_JOIN_SECONDS
 from datasets_api.operations.task_create_pool import TaskCreatePool, offered_creates
 from datasets_api.shutdown import ShutdownBudget
-from dfo_platform.app import create_app
-from dfo_platform.doors import DoorContribution
+from dfo_data_tools.platform.web.app import create_app
+from dfo_data_tools.platform.web.doors import DoorContribution
 from presentation_api.app import presentation_surface
 from presentation_api.doors.components import build_components_door
 from presentation_api.doors.frames import build_frames_door

@@ -32,7 +32,7 @@ from code_index.types import (
     StatedWord,
     StatVarRow,
 )
-from dfo_platform.timings import PhaseTimings
+from dfo_data_tools.platform.telemetry.timings import PhaseTimings
 from origin_catalogue import current_catalogue
 from search.engine.bind import (
     CandidateMenu,

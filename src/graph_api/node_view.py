@@ -92,7 +92,7 @@ from dc_graph import (
     InArcSubject,
     display_name,
 )
-from dfo_platform.executor import submit_with_context
+from dfo_data_tools.platform.runtime.executor import submit_with_context
 from graph_api.node_view_models import CappedListing, SchemaNodeView
 from graph_api.schema_document import (
     NODE_PROPERTIES,

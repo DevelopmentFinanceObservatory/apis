@@ -138,14 +138,14 @@ def test_matching_if_none_match_answers_304_off_the_cached_etag():
 
 
 def test_cache_module_uses_the_public_static_response_seam():
-    """This module reaches `dfo_platform.static_response` through its two
+    """This module reaches `dfo_data_tools.platform.web.static_response` through its two
     public functions only -- `encode_json_body` and `serve_encoded_json`,
     the same names `dynamic_public_json` itself is built from -- never
     through `_conditional_response`/`_strong_etag`, so a refactor inside
     `static_response` that keeps the public seam's contract cannot break
     this module silently.
     """
-    import dfo_platform.static_response as static_response
+    import dfo_data_tools.platform.web.static_response as static_response
 
     assert response_cache.encode_json_body is static_response.encode_json_body
     assert response_cache.serve_encoded_json is static_response.serve_encoded_json

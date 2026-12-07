@@ -11,7 +11,7 @@ callers use `asyncio.to_thread()`.
 A store records each write's inventory row in its transaction. A view from
 `deferred(batch)` adds the row to an `InventoryBatch` instead, for the caller to
 write in a separate transaction before it links the artefact. A signing that misses the URL
-cache adds one to the call's `sign_blob_calls` count (`dfo_platform.timings`).
+cache adds one to the call's `sign_blob_calls` count (`dfo_data_tools.platform.telemetry.timings`).
 """
 
 from __future__ import annotations
@@ -48,7 +48,7 @@ from artifact_store.inventory import ArtifactLocation, InventoryBatch, Inventory
 from artifact_store.signing import SIGNED_URL_REUSE_WINDOW, emulator_host, sign_get_url
 from dataset_store.clock import Clock, utc_now
 from dataset_store.snapshot import working_tier_expired
-from dfo_platform.timings import count
+from dfo_data_tools.platform.telemetry.timings import count
 
 if TYPE_CHECKING:
     from _typeshed import ReadableBuffer

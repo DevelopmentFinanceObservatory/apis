@@ -54,7 +54,7 @@ from code_index.declarations import CONTAINING_TOTALS
 from code_index.query import CodeIndex
 from code_index.scope_conventions import BILATERAL_SOURCES
 from code_index.shared import get_index
-from dfo_platform.roles import role_key_axis
+from dfo_data_tools.platform.vocabulary.roles import role_key_axis
 from search.catalogue.counts import COUNTRY_PREFIX
 from search.engine.region.coverage_series import series_held, series_span
 from search.engine.retrieval.bound_values import identity_dataset, served_members

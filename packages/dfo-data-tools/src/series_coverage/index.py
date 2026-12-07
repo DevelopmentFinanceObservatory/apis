@@ -32,8 +32,9 @@ from dfo_frame_grammar.rolling import ANCHOR_SHARE
 from code_index.query import CodeIndex
 from code_index.shared import get_index
 from dc_sdmx import DEFAULT_PLANNING_LANES, plan_request_chunks
-from dfo_platform.lru_memo import LruMemo
-from dfo_platform.roles import RoleAxis
+from dfo_data_tools.platform.runtime.lru_memo import LruMemo
+from dfo_data_tools.platform.vocabulary.declared_roles import axis_for_role
+from dfo_data_tools.platform.vocabulary.roles import RoleAxis
 from materialise.held_back import (
     HELD_KINDS,
     cut_catalogue,
@@ -42,7 +43,6 @@ from materialise.held_back import (
     last_period_before,
 )
 from materialise.member_folds import is_projection
-from materialise.roles import axis_for_role
 from origin_catalogue.context import current_catalogue, current_source_scope
 from series_coverage._bits import bit_length64, lowest_set_bit_index64, popcount64
 from series_coverage.coverage_types import (
@@ -189,7 +189,7 @@ class ProvenanceShape:
     `observation_periods` has each facet's ISO 8601 period, with `None`
     for a facet that has none. `role_axes` has one set per variable: the
     flow axes of its declared roles (one axis for a one-role variable), with
-    `None` for a role that `materialise.roles.axis_for_role` places on no
+    `None` for a role that `dfo_data_tools.platform.vocabulary.declared_roles.axis_for_role` places on no
     axis.
     """
 

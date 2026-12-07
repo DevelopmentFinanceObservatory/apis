@@ -22,9 +22,9 @@ import pytest
 
 import search.engine.place as place
 from dc_graph import GraphCapExceededError, GraphDeadlineExceededError
-from dfo_platform.executor import submit_with_context
-from dfo_platform.request_deadline import bounded_deadline, request_deadline
-from dfo_platform.single_flight_cache import WaitTimeout
+from dfo_data_tools.platform.runtime.executor import submit_with_context
+from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline, request_deadline
+from dfo_data_tools.platform.single_flight_cache import WaitTimeout
 from origin_catalogue.catalogue import Catalogue
 from origin_catalogue.families import FamilyKey
 from search.engine import degraded_reads

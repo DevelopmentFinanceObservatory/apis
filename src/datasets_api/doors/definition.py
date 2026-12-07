@@ -168,11 +168,11 @@ from dc_sdmx import (
     SdmxTransportError,
     SdmxUnsupportedFilterError,
 )
-from dfo_platform import ProblemIssue, ProblemSpec
-from dfo_platform.doors import DoorContribution, path_registry_endpoints
-from dfo_platform.problem import Refusal
-from dfo_platform.request_deadline import request_deadline
-from dfo_platform.trace import get_trace_id
+from dfo_data_tools.platform import ProblemIssue, ProblemSpec
+from dfo_data_tools.platform.runtime.request_deadline import request_deadline
+from dfo_data_tools.platform.telemetry.trace import get_trace_id
+from dfo_data_tools.platform.web.doors import DoorContribution, path_registry_endpoints
+from dfo_data_tools.platform.wire.problem import Refusal
 from materialise import (
     MaterialisationRequest,
 )
@@ -726,7 +726,7 @@ async def _run_retrieval[T](
     **kwargs: object,
 ) -> T:
     """Run `fn(deps=deps, **kwargs)` on `executor` under `deps.deadline`, bound as the request
-    deadline (`dfo_platform.request_deadline`) so every graph and SDMX read inside takes it.
+    deadline (`dfo_data_tools.platform.runtime.request_deadline`) so every graph and SDMX read inside takes it.
     `wait_seconds` is `DoorExecutor.run`'s wait for a permit, `headroom` the permits that
     must stay free after it takes one, and `keep_waiting` what ends the wait early. With
     `timed_hop`, `timings` also records the hop's `queue` and `handoff` (`DoorExecutor.run`).

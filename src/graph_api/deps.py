@@ -36,9 +36,10 @@ from typing import TYPE_CHECKING, Annotated, Any, override
 
 from fastapi import Depends
 
-from dfo_platform.executor import SaturationTrackingExecutor, submit_with_context
-from dfo_platform.single_flight_cache import SingleFlightCache
-from dfo_platform.state import StateSlot
+from dfo_data_tools.platform.generation import GenerationProvider
+from dfo_data_tools.platform.runtime.executor import SaturationTrackingExecutor, submit_with_context
+from dfo_data_tools.platform.single_flight_cache import SingleFlightCache
+from dfo_data_tools.platform.web.state import StateSlot
 from entity_resolution import EntityResolver
 from graph_api.config import (
     DCP_QUEUE_WAIT_WARN_SECONDS,
@@ -46,12 +47,11 @@ from graph_api.config import (
 )
 from graph_api.node_cache import NodeEntryCache
 from graph_api.reader import GraphNodeReader
-from graph_generation import GenerationProvider
 from materialise.facet_profile import FacetProfileCache
 
 if TYPE_CHECKING:
     # `card_reads` imports this module's executor refusals.
-    from dfo_platform.static_response import FrozenJSON
+    from dfo_data_tools.platform.web.static_response import FrozenJSON
     from graph_api.card_reads import CardReadCaches
     from graph_api.doors.schema import (
         NodeViewEntry,

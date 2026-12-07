@@ -37,7 +37,7 @@ from datasets_api.shape import resolve_shape
 from datasets_api.version_store import LiveHeadStore, LiveVersionRecordWriter
 from datasets_api.versions import Trigger, VersionRecord
 from dc_sdmx import SdmxClient
-from dfo_platform.timings import PhaseTimings, collecting
+from dfo_data_tools.platform.telemetry.timings import PhaseTimings, collecting
 from materialise import EnrichmentLookup, MaterialisationRequest, MaterialisationResult
 from materialise.graph import Facet
 from materialise.rate_tables import RateTableCache

@@ -34,7 +34,7 @@ from typing import Any, Final
 from description.steps import Step
 from description.steps_text import StepLeftOut, counted, left_out_of, series_text
 from description.vocabulary import Vocabulary
-from dfo_platform.roles import FlowFamily
+from dfo_data_tools.platform.vocabulary.roles import FlowFamily
 
 NAMED: Final = 3
 """How many series, entities or periods a sentence names before counting the rest."""

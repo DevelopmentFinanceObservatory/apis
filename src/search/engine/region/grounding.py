@@ -19,11 +19,15 @@ from code_index.members import offers_slot
 from code_index.party_kinds import PartySplit, party_split
 from code_index.shared import get_index
 from code_index.types import ANY_AXIS
-from dfo_platform.columns import plural_noun, role_noun
-from dfo_platform.executor import submit_with_context
-from dfo_platform.roles import GENERIC_ROLE_WORDING, residual_members_text, role_key_axis
+from dfo_data_tools.platform.runtime.executor import submit_with_context
+from dfo_data_tools.platform.vocabulary.columns import plural_noun, role_noun
+from dfo_data_tools.platform.vocabulary.declared_roles import axis_noun, roles_by_axis
+from dfo_data_tools.platform.vocabulary.roles import (
+    GENERIC_ROLE_WORDING,
+    residual_members_text,
+    role_key_axis,
+)
 from materialise import GraphReader
-from materialise.roles import axis_noun, roles_by_axis
 from search.engine.bind import SlotBindingDraft, sole_option_properties
 from search.engine.clients.graph import EngineGraphClient
 from search.engine.clients.sdmx import EngineSdmxClient
@@ -312,7 +316,7 @@ NO_ROLE_NAMES: AxisRoleNames = MappingProxyType({})
 
 def _role_noun(axis: EntityRoleKey, role_names: AxisRoleNames) -> str:
     """The noun of the role `role_names` uses on `axis`, the one its frame column is named
-    by (`dfo_platform.columns.role_noun`), such as "agency" for `financingExtender`, or the
+    by (`dfo_data_tools.platform.vocabulary.columns.role_noun`), such as "agency" for `financingExtender`, or the
     axis's generic noun where `role_names` has no role on it."""
     role = role_names.get(axis)
     return axis_noun(axis) if role is None else role_noun(role)

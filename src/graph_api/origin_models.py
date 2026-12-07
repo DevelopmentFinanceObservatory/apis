@@ -10,7 +10,7 @@ from typing import Literal
 
 from pydantic import ConfigDict
 
-from dfo_platform.wire import ResponseModel
+from dfo_data_tools.platform.wire.response_model import ResponseModel
 from origin_catalogue import DataCommons, SourceRef
 
 

@@ -26,8 +26,8 @@ from dc_sdmx import (
     SdmxHttpError,
     SdmxTransportError,
 )
-from dfo_platform.request_deadline import bounded_deadline, request_deadline
-from graph_generation import FakeGeneration, GenerationStamp
+from dfo_data_tools.platform.generation import FakeGeneration, GenerationStamp
+from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline, request_deadline
 from materialise import place_scope
 from materialise.errors import MaterialisationUsageError
 from materialise.place_scope import (

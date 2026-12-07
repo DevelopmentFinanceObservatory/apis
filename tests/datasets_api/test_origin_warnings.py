@@ -36,7 +36,7 @@ from dc_graph import (
     GraphReadError,
 )
 from dc_sdmx import Among, ContainedIn, SdmxCapExceededError, SdmxClient, SdmxTransportError
-from graph_generation import FakeGeneration, GenerationStamp
+from dfo_data_tools.platform.generation import FakeGeneration, GenerationStamp
 from materialise import FacetBinding, MaterialisationRequest
 from materialise.errors import DefaultFacetUndefinedError
 from materialise.facets import ElectedDataset

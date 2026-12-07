@@ -24,7 +24,7 @@ import dataclasses
 from collections.abc import Sequence
 from typing import Final, Protocol, runtime_checkable
 
-from dfo_platform.named import named_capped
+from dfo_data_tools.platform.wire.named import named_capped
 from materialise.provenance_doc import ProvenanceNameReader
 from search.engine.concurrency import current_scope
 from search.engine.config import settings

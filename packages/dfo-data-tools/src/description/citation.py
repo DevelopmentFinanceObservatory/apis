@@ -16,7 +16,7 @@ from description.blocks import Wire, Words, data_link, source_name
 from description.facts import DescriptionRecord, SourceEvidence
 from description.steps import Step
 from description.stored import clipped
-from dfo_platform.publisher import DFO_NAME
+from dfo_data_tools.platform.vocabulary.publisher import DFO_NAME
 
 FIGURE_CHANGING_OPS: frozenset[str] = frozenset(
     {

@@ -21,7 +21,7 @@ from typing import TYPE_CHECKING, NamedTuple
 from code_index.composites import binds_composite
 from code_index.labels import PricesKind
 from code_index.shared import get_index
-from dfo_platform.request_deadline import bounded_deadline, request_deadline
+from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline, request_deadline
 from search.engine.config import settings
 from search.engine.degraded_reads import recording_degraded_reads
 from search.engine.envelope import now_ms

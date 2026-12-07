@@ -20,8 +20,9 @@ from fastapi.testclient import TestClient
 
 from code_index import CodeIndex
 from code_index.shared import get_index
-from dfo_platform.app import Surface, create_app
-from dfo_platform.doors import combine_classifiers, flatten
+from dfo_data_tools.platform.generation import UNKNOWN_GENERATION
+from dfo_data_tools.platform.web.app import Surface, create_app
+from dfo_data_tools.platform.web.doors import combine_classifiers, flatten
 from entity_resolution.membership import (
     COUNTRY_CLASS,
     Authority,
@@ -41,7 +42,6 @@ from graph_api.doors.node import NODE_MEMBERSHIP_SLOT, build_node_door
 from graph_api.doors.schema import new_schema_cache
 from graph_api.doors.sources import new_provenance_doc_cache
 from graph_api.version import GRAPH_CAPABILITY_VERSION
-from graph_generation import UNKNOWN_GENERATION
 from materialise.graph import GraphReadError
 from origin_catalogue import (
     BASE,

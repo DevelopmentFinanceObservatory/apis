@@ -28,7 +28,7 @@ from typing import Final
 
 from pydantic import Field
 
-from artifact_publication.jobs import (
+from dfo_data_tools.platform.publication.jobs import (
     AliasOnlySettings,
     acquire_lease,
     emit,

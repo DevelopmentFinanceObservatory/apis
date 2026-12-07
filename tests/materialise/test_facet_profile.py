@@ -16,7 +16,7 @@ import pytest
 
 from dc_graph import GraphCapExceededError, GraphReadError
 from dc_sdmx import EntityFilter, SdmxClient, SdmxHttpError
-from graph_generation import FakeGeneration
+from dfo_data_tools.platform.generation import FakeGeneration
 from graph_release.context import bound_release, bound_release_or_none
 from graph_release.service import ReleaseService
 from materialise import (

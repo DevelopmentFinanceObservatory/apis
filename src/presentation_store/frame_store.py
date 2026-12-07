@@ -272,11 +272,14 @@ from description.steps import Step
 from description.steps_text import bound_entities, composed_names, step_output_names
 from description.vocabulary import SourceDocumentFacts, Vocabulary, build_vocabulary
 from description.world_bank import WORLD_BANK_NAMESPACE
-from dfo_platform.caller import Caller
-from dfo_platform.columns import PROVENANCE_COLUMN, REPORTING_ORGANISATION_COLUMN
-from dfo_platform.executor import submit_with_context
-from dfo_platform.timings import phase
-from graph_generation import GenerationStamp
+from dfo_data_tools.platform.generation import GenerationStamp
+from dfo_data_tools.platform.runtime.executor import submit_with_context
+from dfo_data_tools.platform.telemetry.timings import phase
+from dfo_data_tools.platform.vocabulary.columns import (
+    PROVENANCE_COLUMN,
+    REPORTING_ORGANISATION_COLUMN,
+)
+from dfo_data_tools.platform.wire.caller import Caller
 from materialise.formats import (
     FRAME1_MEDIA_TYPE,
     STORED_FRAME_DECODE_ERRORS,
@@ -507,7 +510,7 @@ def _graph_deadline(seconds: float) -> float:
 @contextmanager
 def frame_reads_bounded_by(*, timeout_seconds: float) -> Generator[None]:
     """Bound the graph reads of every `LiveFrameStore.load()` run in this context, or in a copy
-    of it such as `dfo_platform.executor.submit_with_context` takes, to `timeout_seconds` from
+    of it such as `dfo_data_tools.platform.runtime.executor.submit_with_context` takes, to `timeout_seconds` from
     now, less the grace. A door enters it before it submits a job it waits `timeout_seconds`
     for."""
     token = _door_deadline.set(_graph_deadline(timeout_seconds))
@@ -1625,7 +1628,7 @@ class LiveFrameStore:
         caches decide for their entries: once the graph generation or the bound catalogue
         build differs from the one they were read under (`_read_under`, read without I/O), or
         once they are older than that generation's cache lifetime
-        (`graph_generation.stamp.GenerationStamp.max_age_s`: a day for a known generation, an
+        (`dfo_data_tools.platform.generation.stamp.GenerationStamp.max_age_s`: a day for a known generation, an
         hour for an unknown one). Words whose last read failed are stale from `words_retry_at`
         on, and not before. A store with no graph reads no words that can change."""
         if self._graph is None:

@@ -20,10 +20,14 @@ from concurrent.futures import Executor
 from cachetools import TLRUCache
 
 from dc_graph.errors import GraphDeadlineExceededError
-from dfo_platform.executor import run_in_executor_with_context
+from dfo_data_tools.platform.generation import (
+    UNKNOWN_GENERATION,
+    GenerationProvider,
+    GenerationStamp,
+)
+from dfo_data_tools.platform.generation.stamp import ttu_from_stamp_key
+from dfo_data_tools.platform.runtime.executor import run_in_executor_with_context
 from entity_resolution.types import GraphLookup
-from graph_generation import UNKNOWN_GENERATION, GenerationProvider, GenerationStamp
-from graph_generation.stamp import ttu_from_stamp_key
 
 # Cache entries expire with their generation stamp.
 _RANGE_CACHE_MAXSIZE = 4096

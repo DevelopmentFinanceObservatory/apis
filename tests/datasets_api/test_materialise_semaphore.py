@@ -42,7 +42,7 @@ from datasets_api.operation_store import NullOperationStore
 from datasets_api.operations.task_client import NullTaskClient
 from datasets_api.versions import NullHeadWriter, SubjectHead
 from dc_sdmx import SdmxClient
-from dfo_platform.app import create_app
+from dfo_data_tools.platform.web.app import create_app
 from graph_release.context import bound_release, current_release
 from graph_release.service import Release, ReleaseService, ReleaseViews
 from graph_release.views import ViewBuild

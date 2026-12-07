@@ -75,7 +75,15 @@ from google.auth.exceptions import GoogleAuthError
 from pydantic import Field
 from pydantic_settings import SettingsConfigDict
 
-from artifact_publication.jobs import (
+from dc_graph import GraphClient, SubjectPage
+from dc_graph.errors import GraphCapExceededError, GraphReadError
+from dc_sdmx.client import SdmxClient
+from dfo_data_tools.platform.generation.serving_revision import (
+    CloudRunAdmin,
+    ServingRevision,
+    ServingRevisionError,
+)
+from dfo_data_tools.platform.publication.jobs import (
     AliasOnlySettings,
     ImportKey,
     Lease,
@@ -85,16 +93,13 @@ from artifact_publication.jobs import (
     read_import_key,
     release_lease,
 )
-from artifact_publication.uri import (
+from dfo_data_tools.platform.publication.uri import (
     ArtifactUriError,
     join_uri,
     read_uri_bytes,
     read_uri_bytes_and_generation,
     write_uri_bytes_if_unchanged,
 )
-from dc_graph import GraphClient, SubjectPage
-from dc_graph.errors import GraphCapExceededError, GraphReadError
-from dc_sdmx.client import SdmxClient
 from graph_release.declarations import (
     DECLARATIONS,
     WITHHOLD_DATASETS_ENV,
@@ -133,7 +138,6 @@ from graph_release.gate import (
 from graph_release.platform import PlatformRefusal, build_platform_parts, stage_platform_parts
 from graph_release.publish import PublishStatus, prune_releases, publish_release
 from graph_release.reads import Snapshot, read_ingested_imports, read_inputs, snapshot_at
-from graph_release.serving_revision import CloudRunAdmin, ServingRevision, ServingRevisionError
 from materialise.errors import UpstreamResponseError
 from origin_catalogue.graph import DUPLICATE_LONE_NODE_READS_ENV, duplicate_lone_node_reads_from_env
 
@@ -181,9 +185,9 @@ BUILDER_MODULES: Final[Mapping[str, tuple[str, ...]]] = {
         "platform.py",
         "publish.py",
         "reads.py",
-        "serving_revision.py",
         "views.py",
     ),
+    "dfo_data_tools.platform.generation": ("serving_revision.py",),
     "code_index": ("export.py", "loader.py", "query.py", "scope_conventions.py", "types.py"),
     "dc_graph": ("visible_arcs.py",),
     "origin_catalogue": ("arc_tables.py", "families.py"),

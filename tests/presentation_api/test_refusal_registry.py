@@ -14,10 +14,15 @@ from fastapi import APIRouter
 from assembler.errors import FrameUnavailable, WriteRefused
 from assembler.fakes import FakeReleaseRegistry
 from assembler.ports import FrameUnavailableReason
-from dfo_platform import Alternative, ProblemSpec, codes
-from dfo_platform import refusal as platform_refusal
-from dfo_platform.codes import bound_registry_endpoint
-from dfo_platform.doors import DoorContribution, check_endpoint_exemplars, combine_classifiers
+from dfo_data_tools.platform import Alternative, ProblemSpec
+from dfo_data_tools.platform.web import refusal as platform_refusal
+from dfo_data_tools.platform.web.doors import (
+    DoorContribution,
+    check_endpoint_exemplars,
+    combine_classifiers,
+)
+from dfo_data_tools.platform.wire import codes
+from dfo_data_tools.platform.wire.codes import bound_registry_endpoint
 from presentation_api import refusals
 from presentation_api.app import presentation_surface
 from presentation_api.codes import (

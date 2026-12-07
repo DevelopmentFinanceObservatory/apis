@@ -53,7 +53,7 @@ from dc_sdmx.client import (
     _pack_variable_chunks,
     _time_period_param,
 )
-from dfo_platform.roles import axis_for_role
+from dfo_data_tools.platform.vocabulary.roles import axis_for_role
 from materialise.place_scope import AWAITED_RESERVE
 from origin_catalogue import DFO, current_catalogue
 from origin_catalogue.origins import UN_ID_PREFIX

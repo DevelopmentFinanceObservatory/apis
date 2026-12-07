@@ -112,8 +112,8 @@ from datasets_api.ledger import ByteLedger, CallerClass, rss_bytes
 from datasets_api.mint_models import GroupbyOptions, MintOptions
 from datasets_api.move_facts import facts_stamp
 from datasets_api.store_errors import read_stored_frame
-from dfo_platform.config import PublicSiteSettings
-from graph_generation import GenerationStamp
+from dfo_data_tools.platform.generation import GenerationStamp
+from dfo_data_tools.platform.runtime.config import PublicSiteSettings
 from graph_release.context import bind_release
 from graph_release.service import Release
 from materialise.enrichment import EnrichmentLookup, GraphReader

@@ -22,7 +22,10 @@ from assembler.errors import BindingInvalid
 from assembler.limits import LABEL_MAX, PER_DIMENSION_LISTING_CAP
 from assembler.ports import Continuation, DimensionView, StructuralView
 from assembler.series_id import Coordinates
-from dfo_platform.columns import PROVENANCE_COLUMN, REPORTING_ORGANISATION_COLUMN
+from dfo_data_tools.platform.vocabulary.columns import (
+    PROVENANCE_COLUMN,
+    REPORTING_ORGANISATION_COLUMN,
+)
 from materialise.bundle_columns import MEASUREMENT_METHOD_COLUMN
 from materialise.continued_series import (
     continuation_leads,

@@ -24,9 +24,9 @@ from typing import Annotated
 from fastapi import APIRouter, Body, Request
 from fastapi.responses import JSONResponse
 
-from dfo_platform import ProblemSpec
-from dfo_platform.doors import DoorContribution, route_registry_endpoints
-from dfo_platform.refusal import TIMEOUT_DEFAULT
+from dfo_data_tools.platform import ProblemSpec
+from dfo_data_tools.platform.web.doors import DoorContribution, route_registry_endpoints
+from dfo_data_tools.platform.web.refusal import TIMEOUT_DEFAULT
 from entity_resolution import (
     Ambiguous,
     Entity,

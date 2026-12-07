@@ -10,7 +10,7 @@ from typing import get_args
 from dfo_spec_kit.registry import LIMIT_NAMES
 
 import assembler
-from dfo_platform.codes import RegisteredLimitName
+from dfo_data_tools.platform.wire.codes import RegisteredLimitName
 
 _SOURCES = Path(assembler.__file__).parent
 

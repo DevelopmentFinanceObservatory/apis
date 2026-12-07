@@ -133,9 +133,9 @@ from dc_sdmx import (
     SdmxClientError,
     claiming,
 )
-from dfo_platform.request_deadline import detached_context
-from graph_generation import GenerationStamp
-from graph_generation.stamp import ttu_from_stamp_key
+from dfo_data_tools.platform.generation import GenerationStamp
+from dfo_data_tools.platform.generation.stamp import ttu_from_stamp_key
+from dfo_data_tools.platform.runtime.request_deadline import detached_context
 from materialise.errors import MaterialisationUsageError
 from origin_catalogue.context import current_source_scope, unit_lifted_reads
 from origin_catalogue.graph import is_un_dcid

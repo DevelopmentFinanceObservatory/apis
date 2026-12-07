@@ -93,8 +93,8 @@ from datasets_api.allowance import (
     utc_day,
 )
 from datasets_api.store_errors import DatasetsStoreUnavailable
-from dfo_platform.caller import Caller
-from dfo_platform.problem import Refusal
+from dfo_data_tools.platform.wire.caller import Caller
+from dfo_data_tools.platform.wire.problem import Refusal
 
 PREPARE_LEASE_MARGIN = timedelta(seconds=30)
 """How long a prepare's claim outlives its `definition_timeout_seconds`, for the writes begun

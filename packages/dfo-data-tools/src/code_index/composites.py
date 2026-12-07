@@ -36,11 +36,11 @@ from code_index.types import (
     StatVarRow,
     YearPeriod,
 )
-from dfo_platform.roles import role_key_axis
+from dfo_data_tools.platform.vocabulary.roles import role_key_axis
 
 if TYPE_CHECKING:
     from code_index.query import CodeIndex
-    from dfo_platform.roles import FlowAccount, RoleAxis
+    from dfo_data_tools.platform.vocabulary.roles import FlowAccount, RoleAxis
     from series_coverage.index import CoverageIndex
 
 _PROVENANCE = "provenance"

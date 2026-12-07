@@ -18,7 +18,7 @@ import materialise.facets as facets_module
 from dc_graph import earliest_date, latest_date
 from dc_graph.client import _build_facet, _parse_ordered_facets
 from dc_sdmx import Among, SdmxCapExceededError
-from dfo_platform.problem import Alternative
+from dfo_data_tools.platform.wire.problem import Alternative
 from materialise.errors import (
     CollectionProbeCeilingExceededError,
     DefaultFacetUndefinedError,

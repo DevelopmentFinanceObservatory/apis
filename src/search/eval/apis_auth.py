@@ -7,7 +7,7 @@ script shares. It sends a token on every ``https`` request and none on plain ``h
 local app, an in-process app, or ``gcloud run services proxy`` on localhost gets none.
 
 The token comes from ``DFO_APIS_ID_TOKEN`` when it is set. Otherwise the process's one
-``dfo_platform.cloud_run_auth.IdTokenMinter`` mints it for the request's origin from
+``dfo_data_tools.platform.cloud_run_auth.IdTokenMinter`` mints it for the request's origin from
 Application Default Credentials and refreshes it before it expires, so a run can outlast one
 token. That module lists the credentials that can mint.
 
@@ -26,7 +26,7 @@ from typing import override
 
 import httpx
 
-from dfo_platform.cloud_run_auth import (
+from dfo_data_tools.platform.cloud_run_auth import (
     TOKEN_HEADER,
     CloudRunAuthError,
     IdTokenMinter,

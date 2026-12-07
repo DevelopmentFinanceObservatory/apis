@@ -34,10 +34,10 @@ from datasets_api.door_executor import DoorExecutor, build_door_executor
 from datasets_api.operations.task_create_pool import joining_creates
 from datasets_api.shutdown import ShutdownBudget
 from datasets_api.store_errors import DatasetsStoreUnavailable
-from dfo_platform import ProblemSpec, refused
-from dfo_platform.doors import DoorContribution
-from dfo_platform.store_errors import store_failure_is_permanent
-from dfo_platform.timings import PhaseTimings
+from dfo_data_tools.platform import ProblemSpec, refused
+from dfo_data_tools.platform.telemetry.timings import PhaseTimings
+from dfo_data_tools.platform.web.doors import DoorContribution
+from dfo_data_tools.platform.wire.store_errors import store_failure_is_permanent
 from presentation_api.codes import retryable_for
 from presentation_api.config import (
     PRESENTATION_FRAMES_MAX_CONCURRENCY,

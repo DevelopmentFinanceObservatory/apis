@@ -54,7 +54,12 @@ from description.steps import (
 )
 from description.stored import LONG_TEXT_MAX_LENGTH, clipped
 from description.vocabulary import UNIT_PLURALS, Vocabulary
-from dfo_platform.roles import FlowFamily, RoleNoun, residual_members_text, role_key_axis
+from dfo_data_tools.platform.vocabulary.roles import (
+    FlowFamily,
+    RoleNoun,
+    residual_members_text,
+    role_key_axis,
+)
 from unit_words.currency_nouns import CURRENCY_NOUNS
 
 type _Json = dict[str, Any]
@@ -766,7 +771,7 @@ def _pooled_parties_text(words: _Words, index: int, gap: LeftOut) -> str:
     """One count of a pooled role's parties left out: party totals as "14 group totals", the
     noun dfo-ai's get_data lead gives them, residuals in the words Search gives them, "25
     unallocated amounts" on the destination axis and "1 unspecified creditor" on the origin
-    axis (`dfo_platform.roles.residual_members_text`), and any other count by the role's noun
+    axis (`dfo_data_tools.platform.vocabulary.roles.residual_members_text`), and any other count by the role's noun
     with its reason."""
     assert gap.role is not MISSING
     if gap.reason == _PARTY_TOTAL:

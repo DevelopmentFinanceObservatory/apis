@@ -31,7 +31,7 @@ from datasets_api.doors.pin import build_pin_door, pin_artifact
 from datasets_api.doors.refresh import build_refresh_door
 from datasets_api.doors.snapshot import build_snapshot_door
 from datasets_api.kinds.spec_id import resolve_served_definition
-from dfo_platform.problem import Refusal
+from dfo_data_tools.platform.wire.problem import Refusal
 from spec_registry import (
     IdentityQuarantined,
     LiveSpecReader,

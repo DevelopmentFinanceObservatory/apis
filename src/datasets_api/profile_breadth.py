@@ -13,7 +13,7 @@ import asyncio
 from contextlib import AsyncExitStack
 
 from datasets_api.config import DatasetsBuildSettings, DatasetsSettings
-from graph_generation import GenerationProvider
+from dfo_data_tools.platform.generation import GenerationProvider
 from materialise.facets import VariableBreadthReader
 from materialise.shared_profiles import (
     ProfileSource,

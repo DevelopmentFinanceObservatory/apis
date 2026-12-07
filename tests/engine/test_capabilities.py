@@ -14,7 +14,7 @@ from fastapi.responses import JSONResponse
 from fastapi.testclient import TestClient
 
 from code_index.shared import get_index
-from dfo_platform.build import build_commit
+from dfo_data_tools.platform.runtime.build import build_commit
 from graph_release.context import current_release
 from search.engine import config, schema
 from search.engine.capabilities import build_capabilities
@@ -450,7 +450,7 @@ class TestCodesEndpoint:
 
 class TestSchemaAndCapabilitiesAreFrozenDocuments:
     """`/api/search/json-schema` and `/api/search/capabilities` are each served by
-    a `dfo_platform.static_response.FrozenJSON` built once per surface (see
+    a `dfo_data_tools.platform.web.static_response.FrozenJSON` built once per surface (see
     `search.engine.app.search_surface`'s `freeze_public_json` call sites), so both
     routes carry an ETag and `Cache-Control`, honor gzip negotiation and
     `If-None-Match`, and serve exactly the same JSON a plain `JSONResponse`

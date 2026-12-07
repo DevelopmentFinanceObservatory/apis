@@ -83,7 +83,7 @@ from datasets_api.output_options import movable_totals_roles
 from datasets_api.pricing import Price
 from datasets_api.timings import count, label, phase
 from dc_sdmx import Among, ContainedIn
-from dfo_platform.cloud_logging import JSON_FIELDS_ATTR
+from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
 from graph_release.context import current_release
 from materialise.errors import OverCeilingError
 from materialise.formats import EXCEL_MAX_ROWS, ExcelLimitError, check_excel_rows

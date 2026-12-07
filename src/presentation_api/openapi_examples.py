@@ -20,8 +20,11 @@ from typing import Annotated
 
 from fastapi import Path
 
-from dfo_platform.examples import openapi_example
-from dfo_platform.sample_data import KENYA_ODA_CONTENT_VERSION, KENYA_ODA_SPEC_ID
+from dfo_data_tools.platform.vocabulary.sample_data import (
+    KENYA_ODA_CONTENT_VERSION,
+    KENYA_ODA_SPEC_ID,
+)
+from dfo_data_tools.platform.web.examples import openapi_example
 
 _UNKNOWN_COMPONENT_ID = "cmp_" + "0" * 26
 _UNKNOWN_SHARE_ID = "0" * 8

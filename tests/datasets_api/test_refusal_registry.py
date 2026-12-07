@@ -39,15 +39,15 @@ from datasets_api.doors.snapshot import build_snapshot_door
 from datasets_api.doors.versions import build_versions_door
 from datasets_api.operation_store import classify_operation_store_exception
 from datasets_api.store_errors import classify_store_exception
-from dfo_platform import codes
-from dfo_platform.codes import bound_registry_endpoint, registered_status
-from dfo_platform.doors import (
+from dfo_data_tools.platform.web.doors import (
     DoorContribution,
     combine_classifiers,
     endpoint_exemplars,
     route_keys,
 )
-from dfo_platform.problem import Refusal
+from dfo_data_tools.platform.wire import codes
+from dfo_data_tools.platform.wire.codes import bound_registry_endpoint, registered_status
+from dfo_data_tools.platform.wire.problem import Refusal
 from spec_registry import IdentityQuarantined
 from tests.code_registry import problem_statuses
 

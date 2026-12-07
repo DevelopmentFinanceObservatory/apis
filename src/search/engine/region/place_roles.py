@@ -35,8 +35,8 @@ from code_index.members import family_declares_roles, reports_overlapping_accoun
 from code_index.shared import get_index, get_measure_index
 from code_index.tokens import Token, tokenize, word_tokens
 from code_index.types import PartyRow, PartyWord
+from dfo_data_tools.platform.vocabulary.declared_roles import axis_for_role
 from entity_resolution.types import Group, Kind, Resolved, entity_kind
-from materialise.roles import axis_for_role
 from search.engine.bind import SlotBindingDraft
 from search.engine.bind_repair import word_stated
 from search.engine.function_words import (

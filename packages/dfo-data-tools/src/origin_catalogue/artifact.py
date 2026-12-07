@@ -116,10 +116,14 @@ import pyarrow as pa
 import pyarrow.compute as pc
 import pyarrow.parquet as pq
 
-from artifact_publication.jobs import Ingestion
-from artifact_publication.uri import join_uri, read_uri_bytes, write_uri_bytes_if_unchanged
-from dfo_platform.cloud_logging import log_event
-from dfo_platform.executor import map_in_threads
+from dfo_data_tools.platform.publication.jobs import Ingestion
+from dfo_data_tools.platform.publication.uri import (
+    join_uri,
+    read_uri_bytes,
+    write_uri_bytes_if_unchanged,
+)
+from dfo_data_tools.platform.runtime.executor import map_in_threads
+from dfo_data_tools.platform.telemetry.cloud_logging import log_event
 from origin_catalogue.arc_tables import (
     DENOMINATOR_PROPERTY,
     EMPTY_ARC_TABLES,

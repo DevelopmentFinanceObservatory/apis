@@ -1,6 +1,6 @@
 """The process's facet profile caches, one per source, shared by every surface and worker
 that reads facet profiles and reference-counted like the shared graph generation
-(`graph_generation.shared`).
+(`dfo_data_tools.platform.generation.shared`).
 
 A source is the graph, SDMX and UN roots a cache reads and the generation it is keyed under.
 Surfaces naming the same source share one cache, so their profile reads share one flight per
@@ -32,7 +32,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
 from dc_sdmx import SdmxClient
-from graph_generation import GenerationProvider
+from dfo_data_tools.platform.generation import GenerationProvider
 from materialise.facet_profile import (
     FLIGHT_TIMEOUT_S,
     MAX_BYTES,

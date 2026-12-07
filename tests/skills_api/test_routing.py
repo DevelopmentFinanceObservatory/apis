@@ -7,9 +7,9 @@ import re
 import pytest
 from fastapi.testclient import TestClient
 
-from dfo_platform import HealthResponse
-from dfo_platform.app import Surface, create_app
-from dfo_platform.doors import DoorContribution, combine_classifiers, flatten
+from dfo_data_tools.platform import HealthResponse
+from dfo_data_tools.platform.web.app import Surface, create_app
+from dfo_data_tools.platform.web.doors import DoorContribution, combine_classifiers, flatten
 from skills_api.codes import SKILLS_CODE_CATALOGUE
 from skills_api.deps import SKILLS_DEPS_SLOT, SkillsDeps
 from skills_api.doors._response_cache import GenerationBodyCache

@@ -26,8 +26,8 @@ from code_index.composites import provenance_datasets
 from code_index.query import CodeIndex
 from code_index.shared import get_index
 from code_index.types import WholeMarker
-from dfo_platform.roles import RoleNoun, role_key_axis, role_wording
-from materialise.roles import RoleAxis, roles_by_axis
+from dfo_data_tools.platform.vocabulary.declared_roles import RoleAxis, roles_by_axis
+from dfo_data_tools.platform.vocabulary.roles import RoleNoun, role_key_axis, role_wording
 from origin_catalogue import UN_SYSTEM, Catalogue, current_catalogue, scoped_reads
 from search.engine.clients.graph import DetectedSV, EngineGraphClient
 from search.engine.departures import (
@@ -268,7 +268,7 @@ def organisation_exclusion_warning(
 
 
 def _role_nouns(spec: Spec, axes: Sequence[RoleAxis]) -> tuple[RoleNoun, ...]:
-    """The noun of each of `axes` in `spec`'s flow family (`dfo_platform.roles.role_wording`),
+    """The noun of each of `axes` in `spec`'s flow family (`dfo_data_tools.platform.vocabulary.roles.role_wording`),
     as its `open_role` assumptions name it: a creditor in a debt answer, a provider in aid."""
     wording = role_wording(heading_for(spec).heading.family)
     return tuple(wording.noun(axis) for axis in axes)

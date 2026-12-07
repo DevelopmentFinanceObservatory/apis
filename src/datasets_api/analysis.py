@@ -52,7 +52,7 @@ the same entities, or lists columns both name alike. `compare` and `sum_of` take
 `join_keys` and, where a pair names two columns, `right_keys`. A column may be named by its role.
 `place` reads as `observationAbout`, and `origin` or `destination` as the one column of that flow
 axis the side's frame includes
-(`dfo_platform.roles.role_key_axis`), so `{"destination": "place"}` pairs a recipient with a
+(`dfo_data_tools.platform.vocabulary.roles.role_key_axis`), so `{"destination": "place"}` pairs a recipient with a
 place. A side's columns are those of the root its `data` chain reaches, since every verb names
 its output's keys as `data` names them. A window bound or a threshold may be a relative year
 (`dfo_analysis_engine.op_spec.RelativeYear`, `{"anchor": "latest", "offset": -4}`, which states
@@ -370,10 +370,10 @@ from dfo_analysis_engine.rolling import (
     canonical_populations,
 )
 from dfo_analysis_engine.steps import TotalMembers
-from dfo_platform.cloud_logging import JSON_FIELDS_ATTR
-from dfo_platform.config import PublicSiteSettings
-from dfo_platform.problem import Refusal
-from dfo_platform.roles import RoleAxis, role_key_axis
+from dfo_data_tools.platform.runtime.config import PublicSiteSettings
+from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
+from dfo_data_tools.platform.vocabulary.roles import RoleAxis, role_key_axis
+from dfo_data_tools.platform.wire.problem import Refusal
 from materialise import EnrichmentLookup
 from materialise.errors import OverCeilingError
 

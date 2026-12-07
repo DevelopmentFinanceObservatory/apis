@@ -89,7 +89,7 @@ from pydantic import (
     StringConstraints,
 )
 
-from dfo_platform.wire import ResponseModel, is_none
+from dfo_data_tools.platform.wire.response_model import ResponseModel, is_none
 from graph_api.routing import DCID_MAX_LENGTH
 from origin_catalogue import OriginId
 

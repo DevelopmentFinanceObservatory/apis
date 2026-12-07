@@ -12,8 +12,8 @@ from __future__ import annotations
 
 from fastapi import APIRouter, Request
 
-from dfo_platform import ProblemSpec
-from dfo_platform.doors import DoorContribution, route_registry_endpoints
+from dfo_data_tools.platform import ProblemSpec
+from dfo_data_tools.platform.web.doors import DoorContribution, route_registry_endpoints
 from skills_api.deps import (
     CACHE_CONTROL,
     SkillsDepsDep,

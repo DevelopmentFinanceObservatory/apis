@@ -53,8 +53,8 @@ from code_index.types import (
     party_ancestors,
     party_kind,
 )
-from dfo_platform.columns import UNKNOWN_ROLE_NOUN, role_noun
-from dfo_platform.roles import RoleAxis, axis_for_role
+from dfo_data_tools.platform.vocabulary.columns import UNKNOWN_ROLE_NOUN, role_noun
+from dfo_data_tools.platform.vocabulary.roles import RoleAxis, axis_for_role
 from statvar_members import FiveTuple
 
 _NO_IMPLIED: Mapping[str, str] = MappingProxyType({})
@@ -1065,7 +1065,7 @@ class CodeIndex:
 
     def declared_role_noun(self, datasets: Collection[str], axis: RoleAxis) -> str:
         """The noun of the role the statistical variables of `datasets` declare on `axis`
-        (`dfo_platform.columns.role_noun`): "agency" for IATI's `financingExtender`.
+        (`dfo_data_tools.platform.vocabulary.columns.role_noun`): "agency" for IATI's `financingExtender`.
         `UNKNOWN_ROLE_NOUN` where they declare no role there or more than one."""
         roles = {
             role

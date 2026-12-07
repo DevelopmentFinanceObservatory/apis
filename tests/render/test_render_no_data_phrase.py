@@ -6,7 +6,7 @@ from typing import get_args
 
 import pytest
 
-from dfo_platform.roles import role_axis_for_text
+from dfo_data_tools.platform.vocabulary.roles import role_axis_for_text
 from search.engine.source_code import SourceCodeRefusal
 from search.engine.source_scope import SourceReference
 from search.models import GraphRef, NoDataReason, ResolvedQualifier

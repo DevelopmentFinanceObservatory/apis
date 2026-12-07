@@ -100,10 +100,10 @@ from datasets_api.render import (
 )
 from datasets_api.store_errors import stored_frame_rows
 from datasets_api.timings import door_call, phase, run_with_timings
-from dfo_platform import ProblemSpec
-from dfo_platform.columns import REPORTING_ORGANISATION_COLUMN
-from dfo_platform.doors import DoorContribution, route_registry_endpoints
-from dfo_platform.problem import Refusal
+from dfo_data_tools.platform import ProblemSpec
+from dfo_data_tools.platform.vocabulary.columns import REPORTING_ORGANISATION_COLUMN
+from dfo_data_tools.platform.web.doors import DoorContribution, route_registry_endpoints
+from dfo_data_tools.platform.wire.problem import Refusal
 from materialise.errors import OverCeilingError
 from materialise.formats import (
     frame_entity_columns,

@@ -20,7 +20,7 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, computed_field
 
-from dfo_platform.wire import ResponseModel, optional_in_schema
+from dfo_data_tools.platform.wire.response_model import ResponseModel, optional_in_schema
 from entity_resolution.membership import DEFAULT_PROJECTION, Projection
 from graph_api import routing
 from graph_api.availability import Availability

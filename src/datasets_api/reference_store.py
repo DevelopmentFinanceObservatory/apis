@@ -30,7 +30,7 @@ from dataset_store.snapshot import (
 )
 from datasets_api.store_errors import DatasetsStoreUnavailable
 from datasets_api.version_store import lock_version_links
-from dfo_platform.store_errors import extract_sqlstate, safe_diagnostics
+from dfo_data_tools.platform.wire.store_errors import extract_sqlstate, safe_diagnostics
 
 # The pin door writes `pin` to the free-text kind column.
 PIN_REFERENCE_KIND = "pin"

@@ -93,7 +93,7 @@ from dc_graph import (
     SubjectsCoverageFlag,
     display_name,
 )
-from dfo_platform.executor import ContextCarryingExecutor
+from dfo_data_tools.platform.runtime.executor import ContextCarryingExecutor
 from graph_api.dataset_usage import SHAPE_FIELDS
 from graph_api.reader import GraphNodeReader
 from graph_api.schema_models import (

@@ -19,8 +19,8 @@ import cachetools
 from code_index.party_kinds import party_kind_of
 from code_index.types import ANY_AXIS, AnyAxis, PartyKind, PartyRow, WholeMarker
 from dc_graph import label_or_self_name
-from dfo_platform.roles import RoleAxis, role_key_axis
-from graph_generation.stamp import ttu_from_stamp_key
+from dfo_data_tools.platform.generation.stamp import ttu_from_stamp_key
+from dfo_data_tools.platform.vocabulary.roles import RoleAxis, role_key_axis
 from graph_release.context import served_content_key
 from materialise.graph import GraphReader
 
@@ -339,7 +339,7 @@ def _in_window(years: tuple[int, int] | None, year: int | None) -> bool:
 
 def is_party_role(role: str) -> bool:
     """Whether an entity in `role` is a party of a flow: a role on a flow axis (`origin`,
-    `destination`, or a graph role placed on one, `dfo_platform.roles.role_key_axis`). A subject
+    `destination`, or a graph role placed on one, `dfo_data_tools.platform.vocabulary.roles.role_key_axis`). A subject
     role (`observationAbout`) has no party."""
     return role_key_axis(role) is not None
 

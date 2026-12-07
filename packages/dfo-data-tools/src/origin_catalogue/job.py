@@ -5,7 +5,7 @@ A run:
 1. skips while `IngestionLock` is active, after checking that the identity
    the last unlocked run saw is published.
 2. computes the build identity from the registry file's hash, the import
-   key's stamp (`artifact_publication.jobs.ImportKey`, over the newest
+   key's stamp (`dfo_data_tools.platform.publication.jobs.ImportKey`, over the newest
    `IngestionHistory` row and the newest successful one), the ISO week,
    the artefact format version and a hash of the job's modules
    (`JOB_MODULES`). It skips while the newest `IngestionHistory` row is
@@ -132,7 +132,8 @@ from urllib.parse import urlsplit
 from pydantic import Field, field_validator, model_validator
 from pydantic_settings import SettingsConfigDict
 
-from artifact_publication.jobs import (
+from dc_graph import UNRESOLVED_NODE, Facet, GraphClient, GraphReadError, SubjectPage
+from dfo_data_tools.platform.publication.jobs import (
     AliasOnlySettings,
     BigQueryReader,
     LiveBigQuery,
@@ -145,8 +146,7 @@ from artifact_publication.jobs import (
     tracked_stamp,
     unpublished_seconds,
 )
-from artifact_publication.uri import join_uri, read_uri_bytes_and_generation
-from dc_graph import UNRESOLVED_NODE, Facet, GraphClient, GraphReadError, SubjectPage
+from dfo_data_tools.platform.publication.uri import join_uri, read_uri_bytes_and_generation
 from origin_catalogue.arc_reads import (
     ResolverIndex,
     iter_base_index,

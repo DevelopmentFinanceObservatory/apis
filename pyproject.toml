@@ -44,7 +44,7 @@ eval = [
 # engine, datasets, and graph all pull this in rather than pinning fastapi
 # themselves, so the whole repo resolves to one fastapi version. 0.139.2 is the
 # first release that locks the route table an included router builds on its first
-# request (tests/platform/test_route_table_race.py). The upper bound holds the private
+# request (tests/data_tools/platform/web/test_route_table_race.py). The upper bound holds the private
 # `fastapi._compat` API that src/datasets_api/doors/publish.py's publish route imports
 # (`ModelField`, `get_missing_field_error`); raise it after checking that route on the new minor.
 api = ["fastapi>=0.165.0,<0.166", "starlette", "uvicorn[standard]"]
@@ -90,7 +90,7 @@ engine = [
     "dfo-spec-kit",
 ]
 datasets = [
-    # datasets_api mounts a FastAPI door and imports dfo_platform.app
+    # datasets_api mounts a FastAPI door and imports dfo_data_tools.platform.web.app
     # unconditionally at module top level.
     "search[api]",
     # materialise.formats's spreadsheet/Parquet writers, and the coverage
@@ -128,7 +128,7 @@ datasets = [
     "dfo-analysis-engine",
 ]
 graph = [
-    # graph_api mounts a FastAPI door and imports dfo_platform.app
+    # graph_api mounts a FastAPI door and imports dfo_data_tools.platform.web.app
     # unconditionally at module top level.
     "search[api]",
     # graph_api's resolve door: offline, deterministic entity matching, via
@@ -395,7 +395,7 @@ dfo-analysis-engine = { workspace = true }
 # request spelling of the cut, is recorded at dfo-apis 7af2d8dd, and its
 # role-keys rule names the frame party columns of each role key.
 # It holds `dfo_spec_kit.registry.FLOW_ROLE_AXES`, the map of graph role names to the
-# `origin` and `destination` flow axes that `dfo_platform.roles.ROLE_AXES` reads.
+# `origin` and `destination` flow axes that `dfo_data_tools.platform.vocabulary.roles.ROLE_AXES` reads.
 # It maps the share slot reads' frame refusals on presentation.shares,
 # `frame_not_served` (404) and `frame_expired` (410), and the client contract
 # adds their action rows.
@@ -525,4 +525,4 @@ ban-relative-imports = "all"
 "tests/engine/test_unit_bind.py" = ["RUF001", "RUF003"]
 # FastAPI's own body-parameter marker, the same idiom as `Depends()`, evaluated
 # once at route-registration time by construction, not a mutable-default bug.
-"tests/platform/test_validation.py" = ["B008"]
+"tests/data_tools/platform/wire/test_validation.py" = ["B008"]

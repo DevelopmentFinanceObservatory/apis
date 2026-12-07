@@ -7,7 +7,8 @@ from types import SimpleNamespace
 from fastapi.testclient import TestClient
 
 from code_index.shared import get_index
-from dfo_platform.build import build_commit
+from dfo_data_tools.platform.generation.fake import FakeGeneration
+from dfo_data_tools.platform.runtime.build import build_commit
 from graph_api import version
 from graph_api.capabilities import Capabilities, DataBuilds, build_capabilities
 from graph_api.config import (
@@ -25,7 +26,6 @@ from graph_api.schema_models import (
     SEARCH_QUERY_MAX_LENGTH,
 )
 from graph_api.version import GRAPH_CAPABILITY_VERSION
-from graph_generation.fake import FakeGeneration
 from tests.origin_catalogue.fake_catalogue import restrictive_catalogue
 
 from .conftest import FakeGraphNodeReader, make_app, make_client

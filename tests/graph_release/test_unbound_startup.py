@@ -29,9 +29,9 @@ from datasets_api.operation_store import LiveOperationStore
 from datasets_api.operations import worker_app as worker_module
 from datasets_api.operations.oidc import FakeOidcVerifier
 from datasets_api.operations.worker_app import RUN_ROUTE_PATH, build_worker_app
-from dfo_platform.app import create_app
+from dfo_data_tools.platform.generation.fake import FakeGeneration
+from dfo_data_tools.platform.web.app import create_app
 from graph_api.app import graph_surface
-from graph_generation.fake import FakeGeneration
 from graph_release.service import ReleaseService
 from presentation_api.app import presentation_surface
 from search.engine.app import search_surface

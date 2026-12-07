@@ -25,7 +25,7 @@ from datasets_api.operations.dispatch import ENQUEUE_RECOVERY_SECONDS
 from datasets_api.operations.head_check import HEAD_CHECK_OPTIONS
 from datasets_api.operations.task_client import ENQUEUE_TIMEOUT_SECONDS, FakeTaskClient
 from datasets_api.operations.task_create_pool import TaskCreatePool
-from dfo_platform.cloud_logging import JSON_FIELDS_ATTR
+from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
 from graph_release.context import current_release
 
 from ._operation_store import FakeOperationDatasetStore

@@ -18,7 +18,7 @@ from pathlib import Path
 from typing import Any
 
 from dc_graph import ArcTarget, FacetDefaultPolicy
-from graph_generation import UNKNOWN_STAMP, GenerationStamp
+from dfo_data_tools.platform.generation import UNKNOWN_STAMP, GenerationStamp
 from promptlab.bindmenu import parse_menu
 from promptlab.expectations import LegExpectation, leg_expectation
 from promptlab.graphcache import CacheMiss, GraphCache

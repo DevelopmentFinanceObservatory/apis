@@ -11,12 +11,12 @@ from pathlib import Path
 
 import pytest
 
+from dfo_data_tools.platform.generation import FakeGeneration
 from graph_api import app as app_module
 from graph_api import deps as deps_module
 from graph_api.config import DCP_QUEUE_WAIT_WARN_SECONDS
 from graph_api.doors import sources as sources_door
 from graph_api.version import GRAPH_CAPABILITY_VERSION
-from graph_generation import FakeGeneration
 from materialise import provenance_doc
 from materialise.graph import GraphDeadlineExceededError, GraphReadError, SubjectPage, parse_arcs
 from materialise.provenance_doc import (

@@ -22,7 +22,7 @@ import pyarrow as pa
 import pyarrow.compute as pc
 
 from code_index.donor_classes import OfficialExclusions, excluded_rows
-from dfo_platform.roles import RoleAxis
+from dfo_data_tools.platform.vocabulary.roles import RoleAxis
 from graph_release.format import MASK_EPOCH, MASK_WORDS
 from graph_release.platform import PlatformRefusal
 from series_coverage.schema import (

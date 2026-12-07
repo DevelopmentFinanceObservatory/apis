@@ -10,9 +10,9 @@ import logging
 
 import pytest
 
-from artifact_publication.jobs import Ingestion
 from code_index.query import CodeIndex
 from code_index.types import IndexStamp, StatVarRow
+from dfo_data_tools.platform.publication.jobs import Ingestion
 from origin_catalogue.arc_tables import ArcTables
 from origin_catalogue.un_mirror import UnArc
 from search.engine import core as search_core

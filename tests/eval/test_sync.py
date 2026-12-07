@@ -20,8 +20,8 @@ from pydantic_evals.reporting import EvaluationReport
 
 import graph_release.service as release_service
 import search.eval.sync as m
-from dfo_platform.app import COMMIT_HEADER
-from dfo_platform.singleton import RefCountedSingleton
+from dfo_data_tools.platform.runtime.singleton import RefCountedSingleton
+from dfo_data_tools.platform.web.app import COMMIT_HEADER
 from graph_release.context import URI_ENV_VAR, current_release
 from search.engine.errors import GraphReadFailure
 from search.eval.cases import load_case_files

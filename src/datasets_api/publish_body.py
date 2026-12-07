@@ -30,7 +30,7 @@ Each slice is checked as `PublishFrameRequest` checks its rows: the raw-key boun
 index offset by the rows before the slice, then the unit bounds
 (`publish_models.check_row_units`). Every other member is validated by the route's body
 field with an empty `rows` in place of the posted one. The first error and any `schema_version`
-error are all `dfo_platform.validation.validation_problem` reads, so the refusal gives the code,
+error are all `dfo_data_tools.platform.wire.validation.validation_problem` reads, so the refusal gives the code,
 pointer and detail the whole-body model gives: errors of members before `rows` in the model's
 field order, then the rows' first error by the model's precedence (a raw-key refusal, then more
 than `MAX_ROWS` rows, then the first row that fails its type, then the unit bounds), then the

@@ -37,7 +37,7 @@ from types import MappingProxyType
 
 from dc_graph import label_or_self_name
 from dc_sdmx import SdmxClient
-from dfo_platform.executor import submit_with_context
+from dfo_data_tools.platform.runtime.executor import submit_with_context
 from materialise.convert import converted_facets, deflator_key
 from materialise.errors import UpstreamResponseError
 from materialise.facets import unit_currency_code

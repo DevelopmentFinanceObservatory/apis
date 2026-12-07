@@ -9,8 +9,8 @@ from typing import Annotated
 
 from fastapi import Depends
 
-from dfo_platform import ProblemSpec, refused
-from dfo_platform.state import StateSlot
+from dfo_data_tools.platform import ProblemSpec, refused
+from dfo_data_tools.platform.web.state import StateSlot
 from skills_api.doors._response_cache import GenerationBodyCache
 from skills_api.routing import SKILL_ID_MAX_LENGTH
 from skills_index import SharedSkillsIndex, SkillsIndex

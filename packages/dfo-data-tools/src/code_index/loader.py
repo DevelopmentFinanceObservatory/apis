@@ -70,7 +70,7 @@ from code_index.types import (
     marked_datasets,
     misplaced_when_open,
 )
-from dfo_platform.roles import AXIS_LABELS, FlowAccount
+from dfo_data_tools.platform.vocabulary.roles import AXIS_LABELS, FlowAccount
 
 logger = logging.getLogger(__name__)
 
