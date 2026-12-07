@@ -1800,7 +1800,7 @@ def test_a_rank_states_whether_its_values_add_up(
     summable: bool | None,
 ) -> None:
     """The ranked values add up when the measure is additive and no two ranked entities
-    overlap: no party total is ranked beside another party, a column holding one value
+    overlap: no party total is ranked beside another party, a column with one value
     keeps nothing apart, and places sit at one level. An unknown measure leaves the fact
     unstated."""
     result = run_rank(

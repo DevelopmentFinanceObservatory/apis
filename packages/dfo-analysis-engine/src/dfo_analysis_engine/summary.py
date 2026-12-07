@@ -386,7 +386,7 @@ class _RankTotals:
     """A rank's totals, read when its result states `entities_summable`, for each block and
     partition a summary shows: `ranked_total` over every rank, those past `limit` included,
     `kept_total` over the ranks within `limit`, both null when the values do not add up
-    (`summable`) or either sum is not a finite number, `negative_count`, the ranks holding a
+    (`summable`) or either sum is not a finite number, `negative_count`, the ranks with a
     negative value, and `ranked_count`, the ranks totalled.
 
     `kept_values` are the values of the ranks within `limit`, and `period_runs` maps each

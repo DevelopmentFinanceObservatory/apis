@@ -564,7 +564,7 @@ def _with_stated_units(
     `stated_units` names for its bare `StatVar` dcid. The caller resolves the map: a live
     preview from each member's `statType`, as a mint of it would state
     (`search.engine.region.observations.fetch._stated_units`), and a stored version's read
-    passes an empty map, since its frame holds the unit its mint stated."""
+    passes an empty map, since its frame has the unit its mint stated."""
     stated: dict[SeriesKey, SeriesRead] = {}
     for key, read in reads.items():
         unit = (

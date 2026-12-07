@@ -321,7 +321,7 @@ class RankResult:
     `entities_summable` is whether the ranked values add up to a total
     (`entities_summable`): the measure is additive across entities and no two ranked
     entities overlap. No party total is ranked beside another party of its column, and
-    places sit at one level. One entity overlaps nothing, so a column holding one value is
+    places sit at one level. One entity overlaps nothing, so a column with one value is
     summable even when that value is a party total. It is a fact only when the
     caller states whether the measure is additive (`FACT_WHEN_KNOWN`).
     """
@@ -375,9 +375,9 @@ def entities_summable(
     keep its values apart: a flow party role whose `{role}_party_kind` cells name no
     `total` (a party total such as "DAC countries" contains other parties), a place role
     whose `{role}_type` cells put its places at one level
-    (`dfo_analysis_engine.place_type.at_one_level`), or a column holding one value, which
-    is checked first, so it needs no enrichment column. A column with several values and
-    neither enrichment column may hold values containing one another, so the values do not
+    (`dfo_analysis_engine.place_type.at_one_level`), or a column with one value, which
+    is checked first, so it does not need an enrichment column. A column with several values and
+    neither enrichment column may have values containing one another, so the values do not
     add up."""
     if measure_additive is None:
         return None

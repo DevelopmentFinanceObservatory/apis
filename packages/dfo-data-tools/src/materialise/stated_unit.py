@@ -1,11 +1,11 @@
 """The unit a mint states for a row whose facet states none, read from its `StatVar`'s
 `statType`.
 
-Data Commons serves some series with no unit although the measure fixes one. The World Bank's
+Data Commons serves some indicators with no unit although the measure fixes one. The World Bank's
 growth rates (`GrowthRate_Amount_EconomicActivity_GrossDomesticProduction`, from
 `NY.GDP.MKTP.KD.ZG`, "annual percentage growth rate") are the case in hand: a row of a
 `growthRate` `StatVar` with no unit reads as per cent, so it is in `Percent`. Some `growthRate`
-series state another unit, such as the index points of BLS price-index series; those rows keep
+indicators state another unit, such as the index points of BLS price-index indicators; those rows keep
 it, because only empty cells are filled. The mint writes the stated unit into the row's `unit`
 cell (`frame_build`), records it in the trace (`StatedUnit.as_trace_entry`), and the version's
 description states it as a `state_unit` step (`datasets_api.description_record.mint_steps`).
@@ -24,7 +24,7 @@ import pyarrow.compute as pc
 # The `statType` of each measure whose unit is fixed by what it measures, and that unit.
 _UNIT_BY_STAT_TYPE: Final[Mapping[str, str]] = MappingProxyType({"growthRate": "Percent"})
 
-# The words a description names each unit of `_UNIT_BY_STAT_TYPE` by. The graph labels
+# The words a description uses for each unit of `_UNIT_BY_STAT_TYPE`. The graph labels
 # `Percent` "Percent", which reads as a code in a sentence.
 _UNIT_LABELS: Final[Mapping[str, str]] = MappingProxyType({"Percent": "per cent"})
 

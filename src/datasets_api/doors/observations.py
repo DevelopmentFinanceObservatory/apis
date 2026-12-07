@@ -529,7 +529,7 @@ def _snapshot_observations(
     shown = series if order is None else role_bulk_shown(series, order=order)
     try:
         with phase("assemble"):
-            # A version's frame holds the unit its mint stated, so the assembly infers none
+            # A version's frame has the unit its mint stated, so the assembly infers none
             # (`stated_units={}`) and shows the stored cell.
             constraints = _member_constraints(
                 (sv for sv, _roles in shown), index=deps.code_index, graph=deps.graph

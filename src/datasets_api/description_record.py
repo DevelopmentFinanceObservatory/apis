@@ -1924,13 +1924,13 @@ def _step_caveats(steps: Sequence[Step]) -> list[CaveatFact]:
 def _left_out_gap(step: Step, left_out: LeftOut) -> bool:
     """Whether `left_out`, what `step` left out, is a gap in the data. Every reason is but
     one: the party totals a ranking leaves out of a role it ranks (`rank_by`). The rule
-    assumes the frame holds every member of each such total beside it, so leaving the total
-    out keeps a figure from counting twice and leaves out no row a ranked party holds. The
+    assumes the frame contains every member of each such total beside it, so leaving the total
+    out keeps a figure from counting twice and leaves out no row a ranked party has. The
     step names only the reason, count and role of what it left out, so a total ranked beside
     part of its members ("DAC countries" beside the United Kingdom and France alone) also
-    raises no caveat, though its absent members' rows are gone. A total left out of any
+    does not raise a caveat, though its absent members' rows are gone. A total left out of any
     other role, such as one pooled under each ranked entity beside part of its members,
-    held rows no kept row holds, and so did an unallocated residual."""
+    had rows no kept row has, and so did an unallocated residual."""
     if left_out.reason != _PARTY_TOTAL_REASON or step.op != _RANK_OP:
         return True
     ranked = step.params.get("rank_by") if isinstance(step.params, dict) else None
