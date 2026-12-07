@@ -68,9 +68,11 @@ if TYPE_CHECKING:
         BoundRoles,
         CoverageIndex,
         FacetCoverage,
-        PairRows,
     )
     from dfo_data_tools.indexes.series_coverage.index import Role as CoverageRole
+    from dfo_data_tools.indexes.series_coverage.reads.pair_rows import (
+        PairRows,
+    )
     from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata
     from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
     from search.engine.clients.sdmx import RoleTuple

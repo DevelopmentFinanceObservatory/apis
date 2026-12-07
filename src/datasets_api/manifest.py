@@ -111,8 +111,10 @@ from dfo_data_tools.indexes.series_coverage.coverage_types import (
 )
 from dfo_data_tools.indexes.series_coverage.index import (
     CoverageIndex,
-    LatestRead,
     Role,
+)
+from dfo_data_tools.indexes.series_coverage.reads.latest import (
+    LatestRead,
     series_keys,
 )
 from dfo_data_tools.indexes.series_coverage.schema import (
@@ -827,7 +829,7 @@ def with_held_back(
 def _served_keys(
     latest_served: Mapping[str, pa.Table], *, recipient: str | None, donor: str | None
 ) -> pa.Table:
-    """The key table for observation groups (`dfo_data_tools.indexes.series_coverage.index.series_keys`) of each `StatVar`'s served
+    """The key table for observation groups (`dfo_data_tools.indexes.series_coverage.reads.latest.series_keys`) of each `StatVar`'s served
     role rows in `latest_served`, whose `recipient` and `donor` columns are the coverage
     index's recipient and provider roles, `ABSENT_ENTITY` for one a row does not include."""
 
@@ -880,7 +882,7 @@ def year_members(
 
     Under `latest`, `missing_year` counts the observation groups read that the frame's cross-section
     leaves out of the year it serves (`MaterialisationResult.latest_served`), each at its
-    newest indexed year before that year (`dfo_data_tools.indexes.series_coverage.index.missing_year`), and is
+    newest indexed year before that year (`dfo_data_tools.indexes.series_coverage.reads.latest.missing_year`), and is
     `None` when none is left out. A frame that served another year than it elected, or
     elected none, states it alone. A named year states none.
 
@@ -1023,7 +1025,7 @@ def year_members(
 
 def _missing_year(found: MissingYear | None) -> MissingYearCoverage | None:
     """The `coverage.missing_year` of the observation groups a `latest` read left out of the year it
-    serves (`dfo_data_tools.indexes.series_coverage.index.missing_year`). None when no observation group is missing it."""
+    serves (`dfo_data_tools.indexes.series_coverage.reads.latest.missing_year`). None when no observation group is missing it."""
     if found is None:
         return None
     return MissingYearCoverage(

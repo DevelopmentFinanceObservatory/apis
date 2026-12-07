@@ -532,7 +532,7 @@ def test_search_predicts_the_year_and_the_series_a_mint_serves(
     latest years before it (`missing_year`), and the coverage of a Datasets version states
     the same (`year_members`), whether the mint read the StatVars as a group or one alone:
     every surface counts the series the index dates against the ones its cross-section
-    serves (`dfo_data_tools.indexes.series_coverage.index.missing_year`). Where SDMX ends one of five series in
+    serves (`dfo_data_tools.indexes.series_coverage.reads.latest.missing_year`). Where SDMX ends one of five series in
     2022 that the index holds to 2023, the read still serves 2023 from four series and
     states the fifth at 2022. So it does for a series whose 2023 row holds no value, and at
     2021 for one whose newest year, 2024, its source marks partial. With 2024 elected, a

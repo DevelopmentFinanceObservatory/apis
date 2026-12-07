@@ -72,8 +72,9 @@ from search.models import (
 )
 
 if TYPE_CHECKING:
-    from dfo_data_tools.indexes.series_coverage.index import BoundRoles, CoverageIndex, LatestRead
+    from dfo_data_tools.indexes.series_coverage.index import BoundRoles, CoverageIndex
     from dfo_data_tools.indexes.series_coverage.index import Role as CoverageRole
+    from dfo_data_tools.indexes.series_coverage.reads.latest import LatestRead
     from search.engine.extract import DateRequest
 
 # Shared label for served-variable coverage.
@@ -420,7 +421,7 @@ def latest_missing_year(
 ) -> MissingYear | None:
     """Describe groups missing from a role-bearing `latest` read in `year`. Consider
     `held_rows` minus conversion omissions and use each missing group's newest indexed
-    year before `year` (`dfo_data_tools.indexes.series_coverage.index.missing_year`). `latest_read` keys groups
+    year before `year` (`dfo_data_tools.indexes.series_coverage.reads.latest.missing_year`). `latest_read` keys groups
     by `(variable, recipient, donor)`. Use the index for groups the preview did not read,
     or for every group if `latest_read` is `None`. Return `None` if no group is missing."""
     assert plan.roles is not None

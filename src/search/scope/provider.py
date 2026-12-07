@@ -87,7 +87,7 @@ from dfo_data_tools.indexes.code_index.views.members import (
     identity_family_query,
     index_family,
 )
-from dfo_data_tools.indexes.series_coverage.index import elected_year
+from dfo_data_tools.indexes.series_coverage.reads.latest import elected_year
 from dfo_data_tools.materialise.run.composite import spans
 from dfo_data_tools.platform.vocabulary.roles import RoleAxis, role_key_axis
 from search.catalogue.counts import COUNTRY_PREFIX
@@ -256,7 +256,7 @@ class InclusiveReach:
     answer reads it, and `covered`, those of them the composite serves, in
     the years both tables cover (`composite.served_components`). For a part asking for the
     latest year, `latest` is the year a `latest` read elects
-    (`dfo_data_tools.indexes.series_coverage.index.elected_year`) over `covered`, counting both tables' observation
+    (`dfo_data_tools.indexes.series_coverage.reads.latest.elected_year`) over `covered`, counting both tables' observation
     groups each year. It is None for other windows or when `covered` is empty."""
 
     asked: frozenset[int]
