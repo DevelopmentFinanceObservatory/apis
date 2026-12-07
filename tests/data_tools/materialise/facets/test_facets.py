@@ -58,7 +58,7 @@ from dfo_data_tools.materialise.facets.facets import (
 from dfo_data_tools.materialise.rates.recipes import NonCurrencyUnitError
 from dfo_data_tools.materialise.reads.graph import Facet, FacetDefaultPolicy
 from dfo_data_tools.materialise.reads.place_scope import DefaultPlaceScope, DefaultPresence
-from dfo_data_tools.materialise.run.pipeline import MaterialisationRequest
+from dfo_data_tools.materialise.run.request import MaterialisationRequest
 from dfo_data_tools.materialise.vocabulary.errors import (
     CollectionProbeCeilingExceededError,
     DefaultFacetUndefinedError,

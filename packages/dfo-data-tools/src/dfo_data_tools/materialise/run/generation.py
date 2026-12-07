@@ -167,7 +167,7 @@ if TYPE_CHECKING:
     # from `materialise`'s pure install.
     from dfo_data_tools.indexes.series_coverage.coverage_types import BoundRoles, Role
     from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
-    from dfo_data_tools.materialise.run.pipeline import MaterialisationRequest
+    from dfo_data_tools.materialise.run.request import MaterialisationRequest
 
 logger = logging.getLogger(__name__)
 

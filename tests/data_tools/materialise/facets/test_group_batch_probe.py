@@ -29,8 +29,10 @@ from dfo_data_tools.materialise.facets.facets import (
 )
 from dfo_data_tools.materialise.reads.graph import Facet
 from dfo_data_tools.materialise.run.pipeline import (
-    MaterialisationRequest,
     materialise_group,
+)
+from dfo_data_tools.materialise.run.request import (
+    MaterialisationRequest,
 )
 from dfo_data_tools.materialise.vocabulary.errors import CollectionProbeCeilingExceededError
 from dfo_data_tools.materialise.vocabulary.window import RequestedWindow

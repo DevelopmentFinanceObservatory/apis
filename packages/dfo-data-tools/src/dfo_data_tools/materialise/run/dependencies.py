@@ -88,7 +88,7 @@ from dfo_data_tools.materialise.vocabulary.window import LatestYear, RequestedWi
 if TYPE_CHECKING:
     from dfo_data_tools.indexes.code_index.model.query import CodeIndex
     from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
-    from dfo_data_tools.materialise.run.pipeline import MaterialisationRequest
+    from dfo_data_tools.materialise.run.request import MaterialisationRequest
 
 DEPENDENCIES_SCHEMA = 3
 """The version of `Dependencies.as_json`'s shape. A stored fingerprint of another schema

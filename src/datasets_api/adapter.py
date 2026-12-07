@@ -105,7 +105,7 @@ from dfo_data_tools.materialise.rates.recipes import (
     graph_role_for_spec_role,
 )
 from dfo_data_tools.materialise.reads.graph import GraphReader
-from dfo_data_tools.materialise.run.pipeline import MaterialisationRequest
+from dfo_data_tools.materialise.run.request import MaterialisationRequest
 from dfo_data_tools.materialise.vocabulary.errors import (
     DestinationUnclassifiedError,
     FacetNotAvailableError,

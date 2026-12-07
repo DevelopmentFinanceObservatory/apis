@@ -12,7 +12,7 @@ from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNam
 from dfo_data_tools.materialise.facets.facets import CoverageAdmission, FacetBinding, MemberProbe
 from dfo_data_tools.materialise.facets.group_facets import group_served
 from dfo_data_tools.materialise.reads.graph import Facet
-from dfo_data_tools.materialise.run.pipeline import MaterialisationRequest
+from dfo_data_tools.materialise.run.request import MaterialisationRequest
 from dfo_data_tools.materialise.vocabulary.window import RequestedWindow
 from tests.engine._fake_coverage import build_coverage_index
 

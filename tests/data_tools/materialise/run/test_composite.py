@@ -49,7 +49,7 @@ from dfo_data_tools.materialise.run.composite import (
 )
 from dfo_data_tools.materialise.run.dependencies import Dependencies
 from dfo_data_tools.materialise.run.finish import _coverage_below_scope_warning
-from dfo_data_tools.materialise.run.pipeline import MaterialisationRequest, MaterialisationResult
+from dfo_data_tools.materialise.run.request import MaterialisationRequest, MaterialisationResult
 from dfo_data_tools.materialise.vocabulary.errors import MaterialisationUsageError, ZeroRowUnitError
 from dfo_data_tools.materialise.vocabulary.trace import ManifestTrace
 from dfo_data_tools.materialise.vocabulary.window import Coverage, RequestedWindow

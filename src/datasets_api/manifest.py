@@ -155,7 +155,7 @@ from dfo_data_tools.materialise.reads.provenance_doc import (
     read_source_citations,
 )
 from dfo_data_tools.materialise.run.generation import bare_stat_var_ref
-from dfo_data_tools.materialise.run.pipeline import MaterialisationRequest
+from dfo_data_tools.materialise.run.request import MaterialisationRequest
 from dfo_data_tools.materialise.vocabulary.codes import MaterialisationWarning
 from dfo_data_tools.materialise.vocabulary.trace import ManifestTrace
 from dfo_data_tools.materialise.vocabulary.window import (
@@ -204,7 +204,7 @@ class LatestServedFacts(Protocol):
 
 class MintFacts(Protocol):
     """What a manifest, a version record and a judged record read of a materialisation: the
-    members of `dfo_data_tools.materialise.run.pipeline.MaterialisationResult` other than its frame and its statistics
+    members of `dfo_data_tools.materialise.run.request.MaterialisationResult` other than its frame and its statistics
     file's bytes. A `MaterialisationResult` is one, and so is `serve.BuiltVersion`, which a
     mint retains once its frame is stored and freed."""
 

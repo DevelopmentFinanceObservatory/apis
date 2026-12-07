@@ -30,7 +30,7 @@ from dfo_data_tools.materialise.output.reshape import (
     groupby_sum,
 )
 from dfo_data_tools.materialise.reads.graph import Facet
-from dfo_data_tools.materialise.run.pipeline import MaterialisationResult, PreviewResult
+from dfo_data_tools.materialise.run.request import MaterialisationResult, PreviewResult
 from dfo_data_tools.materialise.vocabulary.window import RequestedWindow
 from tests.data_tools.materialise._weo_recorded import (
     ECUADOR,

@@ -38,7 +38,7 @@ from dfo_data_tools.indexes.origin_catalogue.serving.card_facts import source_do
 from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import Catalogue
 from dfo_data_tools.indexes.origin_catalogue.tables.origins import UN_SYSTEM
 from dfo_data_tools.materialise.facets.held_runs import HeldRun
-from dfo_data_tools.materialise.run.pipeline import MaterialisationRequest, MaterialisationResult
+from dfo_data_tools.materialise.run.request import MaterialisationRequest, MaterialisationResult
 from dfo_data_tools.materialise.vocabulary.window import RequestedWindow
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
     FAKE_BUILT_AT,

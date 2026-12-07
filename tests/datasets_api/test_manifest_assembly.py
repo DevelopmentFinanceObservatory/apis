@@ -87,7 +87,7 @@ from dfo_data_tools.materialise.reads.provenance_doc import (
     read_source_citations,
 )
 from dfo_data_tools.materialise.run.dependencies import Dependencies
-from dfo_data_tools.materialise.run.pipeline import (
+from dfo_data_tools.materialise.run.request import (
     MaterialisationResult,
 )
 from dfo_data_tools.materialise.vocabulary.trace import ManifestTrace

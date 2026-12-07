@@ -31,8 +31,10 @@ from dfo_data_tools.materialise.reads.graph import Facet
 from dfo_data_tools.materialise.reads.place_scope import DefaultPlaceScope
 from dfo_data_tools.materialise.run import finish as finish_module
 from dfo_data_tools.materialise.run.pipeline import (
-    MaterialisationRequest,
     materialise_spec,
+)
+from dfo_data_tools.materialise.run.request import (
+    MaterialisationRequest,
 )
 from dfo_data_tools.materialise.vocabulary.codes import (
     CountedEntityYears,

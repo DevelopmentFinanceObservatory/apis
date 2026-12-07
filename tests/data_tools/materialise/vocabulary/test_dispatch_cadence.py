@@ -37,7 +37,8 @@ from dfo_data_tools.materialise.run.generation import (
     _RawRowBudget,
     _select_member_facets,
 )
-from dfo_data_tools.materialise.run.pipeline import MaterialisationRequest, materialise_group
+from dfo_data_tools.materialise.run.pipeline import materialise_group
+from dfo_data_tools.materialise.run.request import MaterialisationRequest
 from dfo_data_tools.materialise.vocabulary.codes import MaterialisationWarning
 from dfo_data_tools.materialise.vocabulary.errors import MixedGrainError
 from dfo_data_tools.materialise.vocabulary.window import RequestedWindow

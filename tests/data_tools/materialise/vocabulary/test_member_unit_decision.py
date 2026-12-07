@@ -26,9 +26,11 @@ from dfo_data_tools.materialise.rates.recipes import (
 from dfo_data_tools.materialise.reads.graph import Facet
 from dfo_data_tools.materialise.run.generation import _generate_member
 from dfo_data_tools.materialise.run.pipeline import (
-    MaterialisationRequest,
     decide_group_unit,
     decide_member_unit,
+)
+from dfo_data_tools.materialise.run.request import (
+    MaterialisationRequest,
 )
 from dfo_data_tools.materialise.vocabulary.ceiling import DEFAULT_SYNC_CEILING_ROWS
 from dfo_data_tools.materialise.vocabulary.errors import DefaultFacetUndefinedError

@@ -96,7 +96,7 @@ from dfo_data_tools.materialise.run.generation import (
     request_batch_key,
     stat_var_chunk_positions,
 )
-from dfo_data_tools.materialise.run.pipeline import MaterialisationRequest
+from dfo_data_tools.materialise.run.request import MaterialisationRequest
 from dfo_data_tools.materialise.vocabulary.errors import OverCeilingError
 from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
 

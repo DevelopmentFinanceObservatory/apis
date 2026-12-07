@@ -28,7 +28,7 @@ from dfo_data_tools.materialise.output.formats import FRAME1_MEDIA_TYPE
 from dfo_data_tools.materialise.output.profile import compute_output_profile
 from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
 from dfo_data_tools.materialise.run.dependencies import Dependencies
-from dfo_data_tools.materialise.run.pipeline import MaterialisationResult
+from dfo_data_tools.materialise.run.request import MaterialisationResult
 from dfo_data_tools.materialise.vocabulary.trace import ManifestTrace
 from dfo_data_tools.materialise.vocabulary.window import Coverage
 from spec_registry.reader import StoredDefinition

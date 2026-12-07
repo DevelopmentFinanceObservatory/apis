@@ -58,7 +58,8 @@ from dfo_data_tools.materialise.facets.group_facets import (
     select_group_facets,
 )
 from dfo_data_tools.materialise.reads.graph import Facet
-from dfo_data_tools.materialise.run.pipeline import MaterialisationRequest, materialise_preview
+from dfo_data_tools.materialise.run.pipeline import materialise_preview
+from dfo_data_tools.materialise.run.request import MaterialisationRequest
 from dfo_data_tools.materialise.vocabulary.errors import VariableBreadthUnreadError
 from dfo_data_tools.materialise.vocabulary.window import RequestedWindow
 from dfo_data_tools.platform.generation.fake import FakeGeneration

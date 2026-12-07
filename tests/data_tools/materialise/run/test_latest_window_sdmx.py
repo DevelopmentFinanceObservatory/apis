@@ -20,11 +20,13 @@ from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNam
 from dfo_data_tools.materialise.facets.facets import FacetBinding
 from dfo_data_tools.materialise.reads.graph import Facet
 from dfo_data_tools.materialise.run.pipeline import (
-    MaterialisationRequest,
-    MaterialisationResult,
     materialise_group,
     materialise_preview,
     materialise_spec,
+)
+from dfo_data_tools.materialise.run.request import (
+    MaterialisationRequest,
+    MaterialisationResult,
 )
 from dfo_data_tools.materialise.vocabulary.window import RequestedWindow
 from tests.data_tools.materialise.conftest import FakeGraphReader, only_chunk

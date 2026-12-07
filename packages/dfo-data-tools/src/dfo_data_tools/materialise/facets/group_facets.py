@@ -69,7 +69,7 @@ from dfo_data_tools.materialise.vocabulary.errors import (
 from dfo_data_tools.materialise.vocabulary.window import RequestedWindow
 
 if TYPE_CHECKING:
-    from dfo_data_tools.materialise.run.pipeline import MaterialisationRequest
+    from dfo_data_tools.materialise.run.request import MaterialisationRequest
 
 
 # Index-sourced groups agree on provenance and unit. CRS can split a shared

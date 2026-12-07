@@ -18,11 +18,13 @@ from dfo_data_tools.materialise.rates.recipe_bodies import RECIPE_BODIES
 from dfo_data_tools.materialise.rates.recipes import RateCoverageGapError
 from dfo_data_tools.materialise.reads.graph import Facet
 from dfo_data_tools.materialise.run.pipeline import (
-    MaterialisationRequest,
     finish_materialise_preview,
     materialise_preview,
     materialise_spec,
     prepare_materialise_preview,
+)
+from dfo_data_tools.materialise.run.request import (
+    MaterialisationRequest,
 )
 from dfo_data_tools.materialise.vocabulary.errors import (
     DefaultFacetUndefinedError,

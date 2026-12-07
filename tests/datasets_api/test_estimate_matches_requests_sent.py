@@ -24,8 +24,10 @@ from dfo_data_tools.materialise.run.generation import (
     stat_var_chunk_positions,
 )
 from dfo_data_tools.materialise.run.pipeline import (
-    MaterialisationRequest,
     materialise_group,
+)
+from dfo_data_tools.materialise.run.request import (
+    MaterialisationRequest,
 )
 from dfo_data_tools.materialise.vocabulary.window import RequestedWindow
 from tests.data_tools.materialise.conftest import FakeGraphReader

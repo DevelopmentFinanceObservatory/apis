@@ -36,7 +36,8 @@ from dfo_data_tools.materialise.rates.recipes import (
 )
 from dfo_data_tools.materialise.reads.graph import Facet
 from dfo_data_tools.materialise.run.generation import _convert_by_series, _split_by_roles
-from dfo_data_tools.materialise.run.pipeline import MaterialisationRequest, decide_group_unit
+from dfo_data_tools.materialise.run.pipeline import decide_group_unit
+from dfo_data_tools.materialise.run.request import MaterialisationRequest
 from dfo_data_tools.materialise.vocabulary.errors import MaterialisationUsageError
 from dfo_data_tools.materialise.vocabulary.window import RequestedWindow
 from tests.data_tools.materialise._rate_table_support import (

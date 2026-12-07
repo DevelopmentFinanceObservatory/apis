@@ -29,9 +29,11 @@ from dfo_data_tools.materialise.rates.rate_tables import RateTableCache, RateTab
 from dfo_data_tools.materialise.rates.recipe_bodies import RECIPE_BODIES
 from dfo_data_tools.materialise.rates.recipes import RateCoverageGapError
 from dfo_data_tools.materialise.run.pipeline import (
+    materialise_preview,
+)
+from dfo_data_tools.materialise.run.request import (
     MaterialisationRequest,
     PreviewResult,
-    materialise_preview,
 )
 from dfo_data_tools.materialise.vocabulary.window import RequestedWindow
 from search.engine.clients.graph import Facet
