@@ -847,7 +847,7 @@ class ExclusionRecord:
     """Rows one narrowing step dropped, and why. The raw material an
     `dfo_analysis_engine.run.artifact.Exclusion` is built from, once the tool layer
     wraps it in that pydantic model
-    (`dfo_analysis_engine.run.calls.call_verb`). A plain dataclass,
+    (`dfo_analysis_engine.run.checked_calls.call_verb`). A plain dataclass,
     not the pydantic model itself, keeping every engine function free of a
     pydantic dependency.
 

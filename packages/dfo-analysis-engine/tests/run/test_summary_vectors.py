@@ -29,8 +29,10 @@ from dfo_analysis_engine.run import calls
 from dfo_analysis_engine.run.calls import (
     admit,
     build_op_spec,
-    call_verb,
     derive_frame_content_version,
+)
+from dfo_analysis_engine.run.checked_calls import (
+    call_verb,
 )
 from dfo_analysis_engine.run.summary import facts_json
 

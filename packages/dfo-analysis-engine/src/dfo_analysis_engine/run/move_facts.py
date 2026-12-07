@@ -1,7 +1,7 @@
 """The facts a caller needs to offer ready-to-send analysis calls on a frame (`MoveFacts`):
 the windowed calls the engine checked over it, each with its exact arguments and the code it
 refuses with, whether each sum would refuse, and what the frame's measure and periods are.
-`dfo_analysis_engine.run.calls.move_facts` states them, reading each code from the checks
+`dfo_analysis_engine.run.checked_calls.move_facts` states them, reading each code from the checks
 `calls.call_verb` makes before it computes a value (`calls.checked_call`), and a growth's by
 running the verb.
 

@@ -13,7 +13,8 @@ from dfo_frame_grammar.grammar import FrameError
 
 from datasets_api.frame_layout import frame_from_frame_layout_table
 from dfo_analysis_engine.refusal import AnalysisRefused, RefusalCode
-from dfo_analysis_engine.run.calls import Input, admit, build_op_spec, call_verb
+from dfo_analysis_engine.run.calls import Input, admit, build_op_spec
+from dfo_analysis_engine.run.checked_calls import call_verb
 
 from .test_analysis_summed_roots import _aggregate, _post, _rig
 

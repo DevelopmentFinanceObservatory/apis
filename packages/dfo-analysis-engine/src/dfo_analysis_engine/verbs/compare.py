@@ -221,7 +221,7 @@ class PeriodComparison:
 
 @dataclass(frozen=True, kw_only=True)
 class CompareResult:
-    """Everything `dfo_analysis_engine.run.calls.call_verb` needs to mint identity, write the store,
+    """Everything `dfo_analysis_engine.run.checked_calls.call_verb` needs to mint identity, write the store,
     and render the digest -- the frame is here for the store write and
     replay; the digest itself renders from `period_comparisons`, never
     `frame.rows`. `stat_var` labels every result row; `left_stat_vars` and

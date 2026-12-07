@@ -307,7 +307,7 @@ class PeriodShare:
 
 @dataclass(frozen=True, kw_only=True)
 class ShareOfResult:
-    """Everything `dfo_analysis_engine.run.calls.call_verb` needs to mint identity, write the
+    """Everything `dfo_analysis_engine.run.checked_calls.call_verb` needs to mint identity, write the
     store, and render the digest.
 
     Periods, coverage and the periods one side has alone read as
