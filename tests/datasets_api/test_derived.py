@@ -309,7 +309,7 @@ def test_the_manifest_of_a_stored_tree_leaving_out_a_literal_latest_fills_serves
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A stored anchored tree may leave out a window bound its verb declares, which a
-    `latest` run fills (`dfo_analysis_engine.op_spec.latest_fills`)."""
+    `latest` run fills (`dfo_analysis_engine.spec.op_spec.latest_fills`)."""
     stores = Stores()
     tree = step(
         "growth",

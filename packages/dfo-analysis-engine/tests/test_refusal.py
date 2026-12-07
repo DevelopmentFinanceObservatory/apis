@@ -6,11 +6,12 @@ from __future__ import annotations
 import pytest
 from dfo_frame_grammar.grammar import ComposedUnit, StatVarPart, UnitRequest
 
-from dfo_analysis_engine.engine.aggregate import ComposedUnitSumError
-from dfo_analysis_engine.engine.common import StatVarUnresolvedError
-from dfo_analysis_engine.engine.compare import CompareAmbiguousSliceError, CompareUnitMismatchError
-from dfo_analysis_engine.engine.paired import PairedNoKeyMatchedError, PairedUnknownColumnError
-from dfo_analysis_engine.engine.two_sided import NonFiniteCellError
+from dfo_analysis_engine.kernel.common import StatVarUnresolvedError
+from dfo_analysis_engine.paired_verbs.paired import (
+    PairedNoKeyMatchedError,
+    PairedUnknownColumnError,
+)
+from dfo_analysis_engine.paired_verbs.two_sided import NonFiniteCellError
 from dfo_analysis_engine.refusal import (
     CompositeComponent,
     Refusal,
@@ -19,6 +20,8 @@ from dfo_analysis_engine.refusal import (
     composite_refusal,
     refusal_for_engine_error,
 )
+from dfo_analysis_engine.verbs.aggregate import ComposedUnitSumError
+from dfo_analysis_engine.verbs.compare import CompareAmbiguousSliceError, CompareUnitMismatchError
 
 _PER_HEAD = ComposedUnit(numerator="dcid:USDollar", denominator=StatVarPart("dcid:Count_Person"))
 _NGN_DONOR = UnitRequest("NGN", "constant", 2024, deflation_basis="donor")

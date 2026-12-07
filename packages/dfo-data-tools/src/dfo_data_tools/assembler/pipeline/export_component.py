@@ -38,7 +38,7 @@ at those periods, group totals, aggregates and `untyped` members included, in fr
 `series` cell empty on rows the card does not show. On a party role whose kind column has `total`
 in one of those rows, its description identifies that column as marking the totals. On the place role,
 where those rows' places sit at more than one level
-(`dfo_analysis_engine.place_type.at_one_level`), it names the type column as giving each row's
+(`dfo_analysis_engine.vocabulary.place_type.at_one_level`), it names the type column as giving each row's
 place type (`_column_note`). `stat_var` is limited to the statistical variables in the card's shown observation groups, at
 the periods it shows them, even where `select` leaves it unbound. Every other dimension `select`
 leaves unbound, `unit`, `measurementMethod` and `provenance` among them when unbound, is free, so a
@@ -85,7 +85,7 @@ from dfo_frame_grammar import (
 )
 from dfo_frame_grammar.grammar import unit_cell_from_json
 
-from dfo_analysis_engine.place_type import (
+from dfo_analysis_engine.vocabulary.place_type import (
     PARTY_ROLES,
     PLACE_ROLE,
     TOTAL_KIND,

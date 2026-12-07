@@ -469,7 +469,7 @@ Every tree is rewritten to the canonical form the analysis route stores
 "root"}`, and its roots numbered as the route numbers them. A top node naming `anchor_roots`
 keeps them. Otherwise the top node takes, along each rolling path, the anchor roots of the
 nearest node below it that names them, else that path's rolling roots
-(`dfo_analysis_engine.rolling.anchor_roots_of`), and every inner `anchor_roots` is removed. A
+(`dfo_analysis_engine.spec.rolling.anchor_roots_of`), and every inner `anchor_roots` is removed. A
 tree over a derived root the route stored with that root's anchor roots on its node is hoisted
 (`anchors_hoisted`), and where the roots its period is taken over change from the union the
 engine read before (`periods_moved`), the stored frame was computed under another period: an
@@ -541,7 +541,7 @@ the holder check, taking the same key, trips that index, and the run rolls back 
 alone and lists it as `replay_key_held` naming the row that took the key. A row is left at
 version 1 for each reason that applies (`RecipeSkip`), counted under the first in this order:
 `rolling_entry_invalid`, a stored tree whose rolling entries do not parse
-(`dfo_analysis_engine.recipe.check_rolling_entries`), the one reason such a row takes, naming
+(`dfo_analysis_engine.spec.recipe.check_rolling_entries`), the one reason such a row takes, naming
 where in `at`; `unreproducible`, its stored hashes not reproduced by its recipe; `count_unrecorded`, a row
 recorded before `INSTANT` whose roots have no `stat_var_count`, a data-mcp row from before the
 count whose copies cannot be judged; `root_unresolved`, a root whose rewrite needs its version's
@@ -950,12 +950,12 @@ from datasets_api.warning_backfill import (
     select_rows,
 )
 from datasets_api.warnings import REPORTER_CODES, REPORTERS_SUMMED, with_verdict_in_place
-from dfo_analysis_engine.engine.columnar import named_reporters
-from dfo_analysis_engine.op_spec import ParameterInvalid
-from dfo_analysis_engine.place_type import type_column
-from dfo_analysis_engine.recipe import check_rolling_entries, derived_nodes
+from dfo_analysis_engine.kernel.columnar import named_reporters
 from dfo_analysis_engine.refusal import AnalysisRefused
-from dfo_analysis_engine.rolling import rolling_roots
+from dfo_analysis_engine.spec.op_spec import ParameterInvalid
+from dfo_analysis_engine.spec.recipe import check_rolling_entries, derived_nodes
+from dfo_analysis_engine.spec.rolling import rolling_roots
+from dfo_analysis_engine.vocabulary.place_type import type_column
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.description.records.facts import (
     SCHEMA_VERSION,
@@ -4288,7 +4288,7 @@ class RecipeSkip(StrEnum):
     """Why `normalise-recipes` leaves a row at schema version 1, in the order a row with several
     takes its outcome."""
 
-    # A corrupt recipe (`dfo_analysis_engine.recipe.check_rolling_entries`): a rolling entry
+    # A corrupt recipe (`dfo_analysis_engine.spec.recipe.check_rolling_entries`): a rolling entry
     # or predicate list that does not parse, or a tree node without the object the walk reads.
     ROLLING_ENTRY_INVALID = "rolling_entry_invalid"
     # The stored hashes differ from those the analysis route computes from the stored recipe,
@@ -4368,7 +4368,7 @@ class AnchorCause(StrEnum):
     (`RecipeSkip.ANCHOR_UNDETERMINED`)."""
 
     # The engine refuses to give the roots its rolling periods are taken over
-    # (`dfo_analysis_engine.rolling.rolling_roots`), as for a predicate that is no object.
+    # (`dfo_analysis_engine.spec.rolling.rolling_roots`), as for a predicate that is no object.
     ROLLING_ROOTS_REFUSED = "rolling_roots_refused"
 
 

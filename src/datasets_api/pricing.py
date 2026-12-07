@@ -111,7 +111,7 @@ from datasets_api.config import (
     stored_render_rows_fitting,
 )
 from datasets_api.ledger import ByteLedger, CallerClass, CapacityOverCeiling, caller_class
-from dfo_analysis_engine.op_spec import Verb
+from dfo_analysis_engine.spec.op_spec import Verb
 from dfo_data_tools.materialise.output.formats import FRAME1_MEDIA_TYPE
 
 
@@ -523,7 +523,7 @@ def engine_bytes_per_row(steps: Iterable[Step], roots: Sequence[RootRead]) -> in
 def join_output_rows(step: Step, *, max_join_rows: int) -> int:
     """The most rows the join `step` writes, from the row counts of its inputs (`Step.input_rows`).
 
-    The engine's join (`dfo_analysis_engine.engine.join.run_join`) is an inner join, its only
+    The engine's join (`dfo_analysis_engine.verbs.join.run_join`) is an inner join, its only
     kind, on the join keys and `time_period`. It refuses `JoinAmbiguousKeyError` when a key
     repeats on either side, before it matches, so every key it matches pairs one row of each
     side, and it writes two rows a matched key, one a side. It therefore writes at most twice

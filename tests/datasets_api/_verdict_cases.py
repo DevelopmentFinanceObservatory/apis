@@ -21,7 +21,7 @@ import pytest
 from datasets_api import recipe_store
 from datasets_api.analysis import AnalysisRequest, run_analysis
 from datasets_api.replay_verdict import Frozen, Replayable, Settleable, Verdict
-from dfo_analysis_engine.frame_ref import FrameRef
+from dfo_analysis_engine.spec.frame_ref import FrameRef
 
 from ._analysis_doubles import AID, AID_V1, FakeRootSource, Stores, dataset, step
 
@@ -153,7 +153,7 @@ CASES: tuple[VerdictCase, ...] = (
     ),
     # A root with no `options` member reads the same, but the normal form reads each root's
     # `options`, so its row has no hashes to reproduce and the sweep leaves it
-    # `unreproducible` (`dfo_analysis_engine.recipe.normal_form`).
+    # `unreproducible` (`dfo_analysis_engine.spec.recipe.normal_form`).
     VerdictCase(
         "options-left-out",
         _without_options,

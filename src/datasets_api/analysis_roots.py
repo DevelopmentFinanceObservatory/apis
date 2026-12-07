@@ -238,8 +238,8 @@ from datasets_api.versions import (
     sums,
 )
 from datasets_api.warnings import REPORTERS_SUMMED
-from dfo_analysis_engine.calls import CarriedFacts
-from dfo_analysis_engine.frame_ref import FrameRef
+from dfo_analysis_engine.run.calls import CarriedFacts
+from dfo_analysis_engine.spec.frame_ref import FrameRef
 from dfo_data_tools.indexes.binding.catalogue import (
     CatalogueNotBound,
     bound_catalogue,
@@ -284,7 +284,7 @@ def frame_ref_for(
     format or sum rule (dfo-ai `common.materialisation.frame_name.frame_ref_for`). The two
     keys differ by design: data-mcp reads neither of this build's constants, and this build
     has no file digest for a deferred root (`LiveRootSource._deferred`). A join across the
-    services keys on a root's identity (`dfo_analysis_engine.recipe.root_identity`) and
+    services keys on a root's identity (`dfo_analysis_engine.spec.recipe.root_identity`) and
     options, never on a frame pair.
 
     The pair names what a recipe replays: a cut that leaves nothing out serves its base

@@ -30,7 +30,7 @@ from fastapi import Path
 
 from datasets_api.recipe_store import RECIPE_FORM, recipe_hashes
 from datasets_api.root_options import canonical_options
-from dfo_analysis_engine.execution_identity import current_execution_identity
+from dfo_analysis_engine.identity.execution_identity import current_execution_identity
 from dfo_data_tools.platform.vocabulary.sample_data import (
     KENYA_ODA_CONTENT_VERSION,
     KENYA_ODA_DEFINITION,

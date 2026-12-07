@@ -22,7 +22,7 @@ from collections.abc import Collection, Sequence
 from datasets_api.manifest_models import CoverageModel
 from datasets_api.mint_models import MintOptions
 from datasets_api.party_totals import YEARS_DIMENSION
-from dfo_analysis_engine.place_type import PARTY_ROLES, TYPED_ROLES, type_column
+from dfo_analysis_engine.vocabulary.place_type import PARTY_ROLES, TYPED_ROLES, type_column
 
 __all__ = [
     "KIND_COLUMNS",

@@ -50,8 +50,8 @@ from datasets_api.recipe_store import LiveRecipeStore
 from datasets_api.render import stored_artifact_entry
 from datasets_api.store_errors import DatasetsStoreUnavailable
 from datasets_api.version_store import LiveVersionLister, LiveVersionRecordWriter
-from dfo_analysis_engine import calls as engine_calls
-from dfo_analysis_engine.calls import CarriedFacts
+from dfo_analysis_engine.run import calls as engine_calls
+from dfo_analysis_engine.run.calls import CarriedFacts
 from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
 from dfo_data_tools.platform.telemetry.timings import count
 from spec_registry.identity import recompute_identity

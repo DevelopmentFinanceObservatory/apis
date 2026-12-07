@@ -19,7 +19,7 @@ from typing import cast
 
 from dfo_frame_grammar import TIME_PERIOD_COLUMN, UNIT_COLUMN
 
-from dfo_analysis_engine.place_type import is_type_column, levels_of
+from dfo_analysis_engine.vocabulary.place_type import is_type_column, levels_of
 from dfo_data_tools.assembler.catalogue.limits import (
     COMPONENT_SERIES_LIMIT,
     MAX_SELECTORS,

@@ -56,7 +56,7 @@ from datasets_api.recipe_store import (
 )
 from datasets_api.version_store import LiveVersionLister
 from datasets_api.warnings import reporters_combined_message, reporters_summed_message
-from dfo_analysis_engine.engine.columnar import REPORTER_SEPARATOR
+from dfo_analysis_engine.kernel.columnar import REPORTER_SEPARATOR
 from dfo_data_tools.description.records.facts import CaveatFact
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from tests.data_tools.description._kit import validate_description

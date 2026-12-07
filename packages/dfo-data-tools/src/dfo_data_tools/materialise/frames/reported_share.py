@@ -7,7 +7,7 @@ and the year before, unconverted and before its window and exclusion filters
 (`fold_observations`), into `YearTotals` per `(provenance, stat_var)` pair and calendar year:
 
 - `value` basis: the summed value at the year divided by the summed value at the year before,
-  Use `dfo_analysis_engine.sums.summed_total` over all applicable groups, reads and pairs.
+  Use `dfo_analysis_engine.vocabulary.sums.summed_total` over all applicable groups, reads and pairs.
   Round each total once.
   The result is 0 or greater, and can exceed 1 when the year exceeds the year before. A
   non-positive prior total or a negative current total (net flows can be) has no share. This
@@ -45,7 +45,7 @@ from dfo_frame_grammar import (
 )
 from dfo_spec_kit.units import Money, UnpricedMoney, parse_unit
 
-from dfo_analysis_engine.sums import ExactTotal
+from dfo_analysis_engine.vocabulary.sums import ExactTotal
 from dfo_data_tools.datacommons.sdmx.results import VALUE_COLUMN as RAW_VALUE_COLUMN
 from dfo_data_tools.indexes.source_facts.held_back import source_of
 from dfo_data_tools.indexes.source_facts.member_folds import is_projection

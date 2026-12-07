@@ -20,11 +20,11 @@ from typing import Any
 import pytest
 
 from datasets_api.manifest import held_back_coverage, incomplete_after
-from dfo_analysis_engine.anchor import latest_period
-from dfo_analysis_engine.calls import admit
-from dfo_analysis_engine.engine.aggregate import run_aggregate
-from dfo_analysis_engine.engine.growth import run_growth
-from dfo_analysis_engine.op_spec import RootPopulation
+from dfo_analysis_engine.run.anchor import latest_period
+from dfo_analysis_engine.run.calls import admit
+from dfo_analysis_engine.spec.op_spec import RootPopulation
+from dfo_analysis_engine.verbs.aggregate import run_aggregate
+from dfo_analysis_engine.verbs.growth import run_growth
 from dfo_data_tools.indexes.binding import catalogue as catalogue_context
 from dfo_data_tools.indexes.binding.catalogue import CatalogueNotBound, bound_catalogue
 from dfo_data_tools.indexes.source_facts import held_back as held_back_module
