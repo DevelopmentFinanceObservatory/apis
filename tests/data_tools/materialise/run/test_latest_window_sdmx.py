@@ -13,12 +13,12 @@ import httpx
 import pyarrow as pa
 import pytest
 
-import dfo_data_tools.materialise.run.generation as generation_module
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
 from dfo_data_tools.materialise.facets.candidates import FacetBinding
 from dfo_data_tools.materialise.reads.graph import Facet
+from dfo_data_tools.materialise.run import group_generation
 from dfo_data_tools.materialise.run.pipeline import (
     materialise_group,
     materialise_preview,
@@ -865,13 +865,13 @@ def _open_group_mint(
         build_year=build_year,
     )
     if on_record is not None:
-        recording = generation_module._GroupRowStreamer._record_member
+        recording = group_generation._GroupRowStreamer._record_member
 
         def sampling(self, index, member):
             on_record()
             return recording(self, index, member)
 
-        generation_module._GroupRowStreamer._record_member = sampling
+        group_generation._GroupRowStreamer._record_member = sampling
     if before_mint is not None:
         before_mint()
     try:
@@ -895,7 +895,7 @@ def _open_group_mint(
         )
     finally:
         if on_record is not None:
-            generation_module._GroupRowStreamer._record_member = recording
+            group_generation._GroupRowStreamer._record_member = recording
     return result, reads
 
 

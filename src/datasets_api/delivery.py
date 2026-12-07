@@ -45,7 +45,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from dataset_store.snapshot import ManifestFacts
-from dfo_data_tools.materialise.run.generation import bare_stat_var_ref
+from dfo_data_tools.materialise.run.served_rows import bare_stat_var_ref
 from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
 from dfo_data_tools.platform.telemetry.trace import get_trace_id
 from dfo_data_tools.platform.wire.caller import current_delivery_identity

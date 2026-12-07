@@ -10,7 +10,7 @@ import pytest
 from dfo_data_tools.materialise.facets.candidates import FacetBinding
 from dfo_data_tools.materialise.frames.content_version import mint_version
 from dfo_data_tools.materialise.reads.graph import Facet
-from dfo_data_tools.materialise.run.generation import _generate_group
+from dfo_data_tools.materialise.run.group_generation import _generate_group
 from dfo_data_tools.materialise.run.pipeline import materialise_group, materialise_spec
 from dfo_data_tools.materialise.vocabulary.ceiling import DEFAULT_SYNC_CEILING_ROWS
 from dfo_data_tools.materialise.vocabulary.errors import MaterialisationUsageError

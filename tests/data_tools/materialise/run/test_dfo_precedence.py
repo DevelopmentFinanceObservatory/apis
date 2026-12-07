@@ -33,7 +33,6 @@ from dfo_data_tools.materialise.facets.selection import (
     select_facet,
 )
 from dfo_data_tools.materialise.reads.graph import Facet
-from dfo_data_tools.materialise.run.generation import _select_member_facets
 from dfo_data_tools.materialise.run.pipeline import (
     materialise_group,
     materialise_preview,
@@ -41,6 +40,7 @@ from dfo_data_tools.materialise.run.pipeline import (
 from dfo_data_tools.materialise.run.request import (
     MaterialisationRequest,
 )
+from dfo_data_tools.materialise.run.served_rows import _select_member_facets
 from dfo_data_tools.materialise.vocabulary.window import RequestedWindow
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
     provenance_row,

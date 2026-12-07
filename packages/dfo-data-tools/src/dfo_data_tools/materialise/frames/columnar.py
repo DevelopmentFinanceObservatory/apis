@@ -337,7 +337,7 @@ def elected_rows(table: pa.Table, *, year: int | None) -> pa.Table:
 def family_rows(table: pa.Table, *, year: int) -> pa.Table:
     """The rows a `latest` read of a family of statistical variables serves of one member's `table`: those
     at the newest period in `year`, the year the family elected
-    (`dfo_data_tools.materialise.run.generation.family_latest_year`), and none when no row falls in `year`. A
+    (`dfo_data_tools.materialise.run.served_rows.family_latest_year`), and none when no row falls in `year`. A
     member with no row in the family's year serves nothing, so every member of the read
     serves the same year."""
     periods = table[_TIME_PERIOD_COLUMN]

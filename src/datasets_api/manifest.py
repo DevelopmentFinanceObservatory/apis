@@ -154,8 +154,8 @@ from dfo_data_tools.materialise.reads.provenance_doc import (
     coverage_facts_from_index,
     read_source_citations,
 )
-from dfo_data_tools.materialise.run.generation import bare_stat_var_ref
 from dfo_data_tools.materialise.run.request import MaterialisationRequest
+from dfo_data_tools.materialise.run.served_rows import bare_stat_var_ref
 from dfo_data_tools.materialise.vocabulary.codes import MaterialisationWarning
 from dfo_data_tools.materialise.vocabulary.trace import ManifestTrace
 from dfo_data_tools.materialise.vocabulary.window import (

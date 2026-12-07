@@ -78,7 +78,7 @@ from dfo_data_tools.materialise.conversion.convert import ConversionRecord
 from dfo_data_tools.materialise.facets.candidates import _probe_provenance_refresh
 from dfo_data_tools.materialise.frames.content_version import recipe_dependency_fingerprint
 from dfo_data_tools.materialise.reads.graph import GraphReader, ProvenanceRefresh
-from dfo_data_tools.materialise.run.generation import (
+from dfo_data_tools.materialise.run.served_rows import (
     MemberElection,
     bare_stat_var_ref,
     family_latest_year,

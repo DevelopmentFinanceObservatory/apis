@@ -22,9 +22,6 @@ from dfo_data_tools.materialise.run.finish import (
     _conversion_trace,
     _sorted_converted_members,
 )
-from dfo_data_tools.materialise.run.generation import (
-    elected_latest_year,
-)
 from dfo_data_tools.materialise.run.pipeline import (
     materialise_group,
     materialise_preview,
@@ -34,6 +31,9 @@ from dfo_data_tools.materialise.run.request import (
     MaterialisationRequest,
     MaterialisationResult,
     PreviewResult,
+)
+from dfo_data_tools.materialise.run.served_rows import (
+    elected_latest_year,
 )
 from dfo_data_tools.materialise.vocabulary.ceiling import DEFAULT_SYNC_CEILING_ROWS
 from dfo_data_tools.materialise.vocabulary.errors import MaterialisationUsageError, OverCeilingError

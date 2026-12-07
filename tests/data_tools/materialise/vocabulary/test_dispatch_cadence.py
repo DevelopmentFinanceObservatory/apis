@@ -32,17 +32,19 @@ from dfo_data_tools.materialise.facets.selection import (
     joint_dispatch_facet_ids,
 )
 from dfo_data_tools.materialise.reads.graph import Facet, FacetDefaultPolicy
-from dfo_data_tools.materialise.run import generation
+from dfo_data_tools.materialise.run import group_generation
 from dfo_data_tools.materialise.run.generation import (
     AbsentRule,
     _generate_chunk,
     _MemberFetchPlan,
     _plan_collection_chunks,
-    _RawRowBudget,
-    _select_member_facets,
 )
 from dfo_data_tools.materialise.run.pipeline import materialise_group
 from dfo_data_tools.materialise.run.request import MaterialisationRequest
+from dfo_data_tools.materialise.run.served_rows import (
+    _RawRowBudget,
+    _select_member_facets,
+)
 from dfo_data_tools.materialise.vocabulary.codes import MaterialisationWarning
 from dfo_data_tools.materialise.vocabulary.errors import MixedGrainError
 from dfo_data_tools.materialise.vocabulary.window import RequestedWindow
@@ -468,7 +470,7 @@ def test_a_chunk_serves_nothing_for_a_member_whose_populated_probe_dispatches_no
 )
 def test_a_mint_refuses_rows_of_two_grains(rows, chunk_rows, monkeypatch):
     if chunk_rows is not None:
-        monkeypatch.setattr(generation, "_FRAME_CHUNK_TARGET_ROWS", chunk_rows)
+        monkeypatch.setattr(group_generation, "_FRAME_CHUNK_TARGET_ROWS", chunk_rows)
     # The facet states no period, and its bounds, `2019` and `2020-06`, are no evidence of
     # one grain, so nothing tells the election its rows mix until they arrive.
     facet = Facet(

@@ -6,7 +6,7 @@ Every consumer uses the `ReadPlan` on `Materialised.read_plan`.
   facets and the facet group selected for each. All members and places share
   the group serving the most members. The election uses `PairPlan.probes` and
   `dfo_data_tools.materialise.facets.group_facets.elect_probes`, as a mint of the Spec does. With one
-  member, elect its method as well (`dfo_data_tools.materialise.run.generation._select_member_facets`),
+  member, elect its method as well (`dfo_data_tools.materialise.run.served_rows._select_member_facets`),
   whether or not the index resolved it. `series_facets` records the lead facet
   of each candidate's group. `PairPlan.uncovered` lists eligible groups with
   data in the requested years only outside the selected facet group. They serve
@@ -1518,7 +1518,7 @@ def role_election(
     continuing the lead there (`facet_election.role_continuation`), or None and nothing
     with no candidate. `index_sourced` lets several members agree on provenance and unit
     alone. One member elects its method too, as a mint of one `StatVar` does
-    (`dfo_data_tools.materialise.run.generation._select_member_facets`), so every election and re-election of
+    (`dfo_data_tools.materialise.run.served_rows._select_member_facets`), so every election and re-election of
     a one-member read serves the facets that mint serves. Each reads the window opting in
     to `include`, the read's excluded years (`opt_in`)."""
     declared_defaults = plan_declared_defaults(

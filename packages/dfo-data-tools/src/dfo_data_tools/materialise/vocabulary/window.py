@@ -119,7 +119,7 @@ def latest_period(periods: Iterable[str | None], *, year: int | None = None) -> 
 @dataclass(frozen=True)
 class LatestYear:
     """The year a `latest` window served one `StatVar`. `elected` is the year the coverage
-    index elected for it (`dfo_data_tools.materialise.run.generation.elected_latest_year`), None for a `StatVar`
+    index elected for it (`dfo_data_tools.materialise.run.served_rows.elected_latest_year`), None for a `StatVar`
     that elects none: one outside the index, one with a facet finer than a year, one
     with years only after the index's build year. `served` is the year of the rows the
     read kept, None when it kept none, and `served_period` their newest period as the source

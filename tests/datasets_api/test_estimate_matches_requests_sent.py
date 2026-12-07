@@ -19,9 +19,11 @@ from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNam
 from dfo_data_tools.materialise.facets.candidates import CoverageAdmission, FacetBinding
 from dfo_data_tools.materialise.run.generation import (
     _MemberFetchPlan,
+    stat_var_chunk_positions,
+)
+from dfo_data_tools.materialise.run.group_generation import (
     _order_group_by_dcid,
     dispatch_lanes,
-    stat_var_chunk_positions,
 )
 from dfo_data_tools.materialise.run.pipeline import (
     materialise_group,
