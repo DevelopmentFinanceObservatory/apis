@@ -36,7 +36,7 @@ from typing import TYPE_CHECKING
 from dfo_data_tools.indexes.binding.catalogue import (
     current_catalogue,
 )
-from dfo_data_tools.indexes.code_index.model.query import IndexFamily
+from dfo_data_tools.indexes.code_index.model.five_tuples import IndexFamily
 from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
 from dfo_data_tools.indexes.code_index.views.labels import index_family_label
 from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import (

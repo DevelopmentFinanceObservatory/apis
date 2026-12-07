@@ -17,7 +17,8 @@ from datetime import date
 from typing import Literal, NamedTuple
 
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
-from dfo_data_tools.indexes.code_index.model.query import CodeIndex, IndexFamily, fold_word
+from dfo_data_tools.indexes.code_index.model.five_tuples import IndexFamily, fold_word
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
 from dfo_data_tools.indexes.code_index.model.types import (
     CodeRow,

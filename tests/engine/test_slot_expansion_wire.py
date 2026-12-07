@@ -10,7 +10,8 @@ from fastapi.testclient import TestClient
 
 import search.engine.region.promote_reread as promote_reread_module
 import search.engine.retrieval.bound_values as bound_values_module
-from dfo_data_tools.indexes.code_index.model.query import CodeIndex, row_five_tuple
+from dfo_data_tools.indexes.code_index.model.five_tuples import row_five_tuple
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.model.types import DatasetDeclaration, StatVarRow
 from dfo_data_tools.indexes.series_coverage.schema import RoleNames

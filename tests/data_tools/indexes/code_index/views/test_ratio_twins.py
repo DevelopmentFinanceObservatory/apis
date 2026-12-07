@@ -9,7 +9,8 @@ from dataclasses import replace
 
 import pytest
 
-from dfo_data_tools.indexes.code_index.model.query import CodeIndex, row_five_tuple
+from dfo_data_tools.indexes.code_index.model.five_tuples import row_five_tuple
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import IndexStamp, StatVarRow
 from dfo_data_tools.indexes.code_index.views.ratio_twins import ratio_twins
 from tests.data_tools.indexes.code_index.support import INDEX_FIXTURE, load_index

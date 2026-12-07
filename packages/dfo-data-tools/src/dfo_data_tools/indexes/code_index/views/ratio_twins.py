@@ -23,7 +23,7 @@ from dataclasses import dataclass, replace
 from itertools import permutations
 from typing import TYPE_CHECKING
 
-from dfo_data_tools.indexes.code_index.model.query import row_five_tuple
+from dfo_data_tools.indexes.code_index.model.five_tuples import row_five_tuple
 from dfo_data_tools.indexes.code_index.model.shared import per_index
 
 if TYPE_CHECKING:

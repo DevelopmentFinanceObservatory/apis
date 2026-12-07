@@ -21,7 +21,7 @@ from dfo_data_tools.indexes.binding.catalogue import (
     unit_held_reads,
 )
 from dfo_data_tools.indexes.code_index.model.composites import binds_composite
-from dfo_data_tools.indexes.code_index.model.query import IndexFamily
+from dfo_data_tools.indexes.code_index.model.five_tuples import IndexFamily
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.model.types import PartyWord
 from dfo_data_tools.indexes.entity_resolution.admission import Admission

@@ -9,7 +9,8 @@ from types import MappingProxyType
 from typing import cast
 
 from dfo_data_tools.indexes.code_index.model.composites import composite_ref, without_composite
-from dfo_data_tools.indexes.code_index.model.query import CodeIndex, IndexFamily
+from dfo_data_tools.indexes.code_index.model.five_tuples import IndexFamily
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import (
     MeasureIndex,
     MeasureValueRow,
