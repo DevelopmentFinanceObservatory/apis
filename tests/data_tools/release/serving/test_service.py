@@ -884,7 +884,7 @@ def _held_datasets(release: Release) -> dict[str, str]:
     by facet id, read with `release` bound."""
     coverage = release.views.coverage
     with bound_release(release):
-        held = coverage._held_facets()
+        held = coverage._cut.held_facets()
     facet_ids = cast("list[str]", coverage._rows.facet_ids.to_pylist())
     return {
         facet_ids[code]: held.provenances[at]

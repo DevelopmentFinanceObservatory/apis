@@ -2479,7 +2479,7 @@ def test_series_filers_counts_and_names_what_series_provenances_lists(
 
 
 class _StandInCodeIndex:
-    """Stands for a `CodeIndex`: `CoverageIndex._held_facets` reads only `dataset_of`."""
+    """Stands for a `CodeIndex`: `HeldBackCut.held_facets` reads only `dataset_of`."""
 
     def dataset_of(self, provenance_id: str) -> str:
         return provenance_id
@@ -2499,7 +2499,7 @@ def test_a_code_index_reused_across_coverage_swaps_keeps_no_dead_coverage_facets
 
     for years in range(1, 4):
         view = _election_index(_donor_rows(_WINDOW_SV, {2025: years}), metadata)
-        built.append(weakref.ref(view._held_facets().provenance))
+        built.append(weakref.ref(view._cut.held_facets().provenance))
         del view
         gc.collect()
 
