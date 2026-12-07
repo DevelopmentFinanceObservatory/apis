@@ -21,7 +21,7 @@ from dfo_data_tools.indexes.code_index.model.types import (
     IndexStamp,
     StatVarRow,
 )
-from dfo_data_tools.materialise.output import groupby_codes, reshape
+from dfo_data_tools.materialise.output import groupby_codes, pivot, reshape
 from dfo_data_tools.materialise.output.reshape import RollupNotSummableError, Table
 from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
 
@@ -321,7 +321,7 @@ def test_a_collapse_over_frame_slices_folds_as_arrow_and_matches_the_whole_table
     slices = _slices(monkeypatch, frame, rows=2)
     assert [type(chunk) for chunk in slices] == [render._FrameSlice, render._FrameSlice]
     row_folds: list[int] = []
-    for module in (reshape, groupby_codes):
+    for module in (reshape, groupby_codes, pivot):
         original = module.groupby_sum
 
         def recording(table, /, *args, _original=original, **kwargs):

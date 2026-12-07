@@ -13,8 +13,10 @@ from dfo_frame_grammar import canonical_frame_schema, derive_columns, unit_cell_
 
 from dfo_data_tools.materialise.output import groupby_codes
 from dfo_data_tools.materialise.output.groupby_codes import collapse_codes
-from dfo_data_tools.materialise.output.reshape import (
+from dfo_data_tools.materialise.output.pivot import (
     DecodePlan,
+)
+from dfo_data_tools.materialise.output.reshape import (
     ExpectedPopulation,
     RollupNotSummableError,
 )

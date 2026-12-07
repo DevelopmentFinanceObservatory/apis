@@ -19,6 +19,11 @@ from dfo_data_tools.indexes.code_index.model.types import PartyRow
 from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
 from dfo_data_tools.materialise.facets.facets import FacetBinding
+from dfo_data_tools.materialise.output.pivot import (
+    PivotAnalysis,
+    analyse_pivot,
+    enrich_columns,
+)
 from dfo_data_tools.materialise.output.profile import (
     ColumnProfile,
     OutputProfile,
@@ -27,11 +32,8 @@ from dfo_data_tools.materialise.output.profile import (
     with_party_kind_coverage,
 )
 from dfo_data_tools.materialise.output.reshape import (
-    PivotAnalysis,
     Table,
-    analyse_pivot,
     classify_columns,
-    enrich_columns,
 )
 from dfo_data_tools.materialise.reads.enrichment import (
     EnrichmentLookup,

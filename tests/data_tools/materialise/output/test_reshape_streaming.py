@@ -7,6 +7,12 @@ from typing import ClassVar
 
 import pytest
 
+from dfo_data_tools.materialise.output.pivot import (
+    analyse_pivot,
+    fold_pivot_chunks,
+    pivot,
+    pivot_chunks,
+)
 from dfo_data_tools.materialise.output.profile import PivotFeasibility
 from dfo_data_tools.materialise.output.reshape import (
     ColumnClassification,
@@ -14,10 +20,6 @@ from dfo_data_tools.materialise.output.reshape import (
     PivotOverCellCapError,
     PivotOverColumnCapError,
     Table,
-    analyse_pivot,
-    fold_pivot_chunks,
-    pivot,
-    pivot_chunks,
 )
 from dfo_data_tools.materialise.vocabulary.errors import MaterialisationUsageError
 

@@ -288,6 +288,19 @@ from dfo_data_tools.materialise.output.groupby_codes import (
     collapse_codes,
     rows_table,
 )
+from dfo_data_tools.materialise.output.pivot import (
+    DecodePlan,
+    EnrichmentPlan,
+    GroupbyPlan,
+    ParsedColumns,
+    PivotPlan,
+    ReshapePlan,
+    apply_reshapes,
+    check_decode_requests,
+    fold_pivot_chunks,
+    known_pivot_cap_violation,
+    parse_column_tokens,
+)
 from dfo_data_tools.materialise.output.profile import OutputProfile, PivotFeasibility
 from dfo_data_tools.materialise.output.projection import (
     LongProjection,
@@ -303,22 +316,11 @@ from dfo_data_tools.materialise.output.projection import (
 from dfo_data_tools.materialise.output.reshape import (
     SUPPORTED_ENRICHMENTS,
     ColumnUnknownError,
-    DecodePlan,
-    EnrichmentPlan,
     EnrichmentUnavailableWarning,
     ExpectedPopulation,
-    GroupbyPlan,
-    ParsedColumns,
-    PivotPlan,
-    ReshapePlan,
-    apply_reshapes,
-    check_decode_requests,
     classify_columns,
     enrichment_unavailable_warning,
-    fold_pivot_chunks,
-    known_pivot_cap_violation,
     lookup_cell,
-    parse_column_tokens,
     select_columns,
 )
 from dfo_data_tools.materialise.output.reshape import Table as ReshapeTable
@@ -1626,7 +1628,7 @@ def _reshape(
 def _decode_in_arrow(
     table: _FrameSlice, *, plan: DecodePlan
 ) -> tuple[ArrowRows, tuple[MaterialisationWarning, ...]] | None:
-    """`dfo_data_tools.materialise.output.reshape.decode_columns` of `table`, its decoded columns built in Arrow: each
+    """`dfo_data_tools.materialise.output.pivot.decode_columns` of `table`, its decoded columns built in Arrow: each
     request's cells are `lookup_cell` of each distinct ref of its entity column, taken back to
     the rows, a ref the lookup gives nothing for an empty cell. The result's rows, warnings and
     refusals are those `decode_columns` gives, and the writers read it without building a row.

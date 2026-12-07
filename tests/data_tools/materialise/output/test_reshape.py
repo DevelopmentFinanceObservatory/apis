@@ -8,6 +8,21 @@ from typing import cast
 import pytest
 
 from dfo_data_tools.indexes.code_index.model.types import PartyRow, WholeMarker
+from dfo_data_tools.materialise.output.pivot import (
+    DecodePlan,
+    EnrichmentPlan,
+    GroupbyPlan,
+    ParsedColumns,
+    PivotAnalysis,
+    PivotPlan,
+    ReshapePlan,
+    analyse_pivot,
+    apply_reshapes,
+    decode_columns,
+    enrich_columns,
+    parse_column_tokens,
+    pivot,
+)
 from dfo_data_tools.materialise.output.projection import long_kind_cell
 from dfo_data_tools.materialise.output.reshape import (
     _MAX_HOMOGENEITY_VALUES_PER_GROUP,
@@ -15,29 +30,16 @@ from dfo_data_tools.materialise.output.reshape import (
     SUPPORTED_ENRICHMENTS,
     ColumnNotDroppableError,
     ColumnUnknownError,
-    DecodePlan,
-    EnrichmentPlan,
     EnrichmentUnavailableWarning,
     ExpectedPopulation,
-    GroupbyPlan,
-    ParsedColumns,
-    PivotAnalysis,
     PivotNotHomogeneousError,
     PivotNotUniqueError,
     PivotOverCellCapError,
     PivotOverColumnCapError,
-    PivotPlan,
-    ReshapePlan,
     RollupNotSummableError,
     Table,
-    analyse_pivot,
-    apply_reshapes,
     classify_columns,
-    decode_columns,
-    enrich_columns,
     groupby_sum,
-    parse_column_tokens,
-    pivot,
     select_columns,
     summed_total,
 )
