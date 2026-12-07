@@ -13,7 +13,7 @@ import httpx
 import pyarrow.parquet as pq
 import pytest
 
-from dc_sdmx import SdmxClient, SdmxResponseError
+from dfo_data_tools.datacommons.sdmx import SdmxClient, SdmxResponseError
 from dfo_data_tools.platform.wire.problem import Alternative
 from materialise import (
     MaterialisationCancelled,
@@ -808,8 +808,8 @@ def test_raw_fetch_guard_trip_refuses_over_ceiling_naming_the_raw_abort():
 def test_counted_early_refusal_aborts_the_stream_before_reading_every_chunk():
     # Every row matches; the survivor count crosses 5 before the raw guard of 100.
     # The 80-block body exceeds Arrow read-ahead, so `chunks_yielded` proves reading stops early.
-    from dc_sdmx.client import _STREAM_BATCH_BLOCK_SIZE
-    from tests.dc_sdmx.conftest import StreamingTransport
+    from dfo_data_tools.datacommons.sdmx.client import _STREAM_BATCH_BLOCK_SIZE
+    from tests.data_tools.datacommons.sdmx.conftest import StreamingTransport
 
     ceiling = 5
     one_row = _csv_row(recipient="country/TGO", year="2000", value="1000")

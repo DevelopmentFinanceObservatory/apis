@@ -16,7 +16,7 @@ from datetime import UTC, date, datetime, timedelta
 import httpx
 import pytest
 
-from dc_graph import (
+from dfo_data_tools.datacommons.graph import (
     ArcSubject,
     ArcSubjectPage,
     FacetDefaultPolicy,
@@ -72,7 +72,7 @@ from statvar_members.enumerate import (
     _enumerate_resolved,
 )
 from statvar_members.types import EMPTY_READINGS, FiveTuple
-from tests.dc_graph.lone_name_mixer import wire_nodes
+from tests.data_tools.datacommons.graph.lone_name_mixer import wire_nodes
 from tests.graph_release.support import origin_release
 from tests.origin_catalogue.fake_catalogue import restrictive_catalogue, un_mirror, un_variable
 from tests.origin_catalogue.support import build_arc_tables

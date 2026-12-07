@@ -52,7 +52,7 @@ api = ["fastapi>=0.165.0,<0.166", "starlette", "uvicorn[standard]"]
 # engine's other dependencies -- sdmx-live.yml syncs with this extra and
 # `coverage` (no `api`/`engine`) so that dc_sdmx's and materialise.graph's own
 # imports work without pulling in FastAPI or the Search engine, which
-# tests/dc_sdmx/test_independence.py asserts stays true.
+# tests/data_tools/datacommons/sdmx/test_independence.py asserts stays true.
 sdmx = ["dfo-data-tools[sdmx]"]
 # series_coverage's own dependencies (numpy, google-cloud-storage,
 # google-cloud-bigquery, and sdmx's), with no FastAPI. tests/conftest.py

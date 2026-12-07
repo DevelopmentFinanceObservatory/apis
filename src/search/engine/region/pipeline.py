@@ -11,12 +11,12 @@ from collections.abc import Awaitable, Callable, Iterable, Mapping, Sequence
 from contextlib import ExitStack
 from typing import Final
 
-import dc_graph
+import dfo_data_tools.datacommons.graph as dc_graph
 from code_index.composites import binds_composite
 from code_index.query import IndexFamily
 from code_index.shared import get_index
 from code_index.types import PartyWord
-from dc_sdmx import SdmxCapExceededError
+from dfo_data_tools.datacommons.sdmx import SdmxCapExceededError
 from entity_resolution import Admission, EntityResolver, Resolution
 from materialise import place_scope
 from materialise.member_conversion import request_conversion_reader

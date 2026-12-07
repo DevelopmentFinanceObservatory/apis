@@ -10,7 +10,7 @@ import time
 import httpx
 import pytest
 
-import dc_graph
+import dfo_data_tools.datacommons.graph as dc_graph
 import search.engine.clients.materialise_bridge as materialise_bridge
 from dfo_data_tools.platform.runtime.request_deadline import request_deadline
 from materialise.graph import Facet as MaterialiseFacet
@@ -494,7 +494,7 @@ def test_waited_gets_reach_the_configured_total_once_unwaited_claims_hold_the_or
     """Reads whose callers left hold every ordinary slot, and GETs a caller waits on take the
     reserve past them. The most in flight is the configured total, for the small setting and
     the default alike: the cap is reachable, and no GET is admitted past it."""
-    from dc_sdmx import GetClaim, claiming
+    from dfo_data_tools.datacommons.sdmx import GetClaim, claiming
     from search.engine.clients.sdmx import total_slots
 
     slots = total_slots(total, chunk)
@@ -534,7 +534,7 @@ def test_ordinary_sdmx_gets_keep_the_chunk_width(total: int) -> None:
 def test_unwaited_sdmx_gets_cannot_take_the_reserve(total: int, chunk: int) -> None:
     """GETs no caller waits on stop a reserve short of the ordinary slots, so the reserve stays
     free, and a GET a caller waits on still gets a slot."""
-    from dc_sdmx import GetClaim, claiming
+    from dfo_data_tools.datacommons.sdmx import GetClaim, claiming
     from materialise.place_scope import AWAITED_RESERVE
     from search.engine.clients.sdmx import total_slots
 

@@ -19,7 +19,7 @@ from concurrent.futures import ThreadPoolExecutor
 import httpx
 
 import search.engine.config as config  # module-attribute access for runtime-resolved values
-from dc_graph import (
+from dfo_data_tools.datacommons.graph import (
     Facet,
     GraphDeadlineExceededError,
     GraphReadError,

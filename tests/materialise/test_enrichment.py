@@ -24,7 +24,7 @@ from code_index.party_kinds import party_split
 from code_index.shared import get_index
 from code_index.types import PartyRow, WholeMarker
 from datasets_api.render import _RenderReads
-from dc_graph import GraphClient
+from dfo_data_tools.datacommons.graph import GraphClient
 from dfo_data_tools.platform.generation.config import (
     GRAPH_CACHE_MAX_AGE_SECONDS,
     GRAPH_CACHE_UNKNOWN_GENERATION_MAX_AGE_SECONDS,
@@ -765,7 +765,7 @@ def test_budget_bounds_individual_probes_and_the_graph_logs_the_unprobed_count(m
     )
     lookup = EnrichmentLookup(graph)
 
-    with caplog.at_level("INFO", logger="dc_graph.client"):
+    with caplog.at_level("INFO", logger="dfo_data_tools.datacommons.graph.client"):
         result = lookup.lookup(["country/AAA", "country/BBB"])
 
     assert len(requests) == 3

@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import httpx
 
-from dc_sdmx import SdmxClient as MaterialiseSdmxClient
+from dfo_data_tools.datacommons.sdmx import SdmxClient as MaterialiseSdmxClient
 from materialise.rate_tables import RateTableCache
 from search.engine.region import resolve_spec_resubmit
 from search.engine.region.codes import DEFLATOR_PROJECTED

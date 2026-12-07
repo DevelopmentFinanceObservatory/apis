@@ -17,7 +17,7 @@ from resolvekit.core.model.result import CandidateSummary
 import entity_resolution.resolver as resolver_module
 import entity_resolution.shared as shared_module
 from code_index.shared import get_index
-from dc_graph.errors import GraphDeadlineExceededError
+from dfo_data_tools.datacommons.graph.errors import GraphDeadlineExceededError
 from entity_resolution import (
     Ambiguous,
     CodeHit,

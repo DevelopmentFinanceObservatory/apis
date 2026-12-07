@@ -4,7 +4,7 @@ paths."""
 from __future__ import annotations
 
 import statvar_members
-from dc_sdmx import SdmxObservation
+from dfo_data_tools.datacommons.sdmx import SdmxObservation
 from origin_catalogue import BASE, ProvenanceRow, SourceRef
 from origin_catalogue.graph import admit_facets
 from search.engine.clients.graph import Facet

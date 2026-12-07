@@ -3192,7 +3192,7 @@ def test_a_card_over_summed_variables_the_graph_holds_no_name_for_probes_at_most
     still draws, naming each summed variable by the label its record kept at mint."""
     from presentation_api.vocabulary import LiveVocabularySource
     from presentation_store import frame_store as frame_store_module
-    from tests.dc_graph.lone_name_mixer import lone_name_client, wire_nodes
+    from tests.data_tools.datacommons.graph.lone_name_mixer import lone_name_client, wire_nodes
     from tests.presentation_store import test_frame_store
 
     budget = 8

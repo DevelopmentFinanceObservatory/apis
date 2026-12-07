@@ -13,7 +13,7 @@ from dataclasses import dataclass
 import httpx
 import pytest
 
-from dc_sdmx import SdmxClient as MaterialiseSdmxClient
+from dfo_data_tools.datacommons.sdmx import SdmxClient as MaterialiseSdmxClient
 from materialise.facets import FacetSelection, UnitRequest
 from materialise.graph import SubjectPage
 from materialise.rate_tables import RateTableCache

@@ -91,7 +91,7 @@ from unit_words.unit_class import denominator_noun
 if TYPE_CHECKING:
     from code_index.ratio_twins import RatioTwins
     from code_index.types import StatVarRow
-    from dc_graph import Facet
+    from dfo_data_tools.datacommons.graph import Facet
     from series_coverage.index import CoverageIndex
 
 logger = logging.getLogger(__name__)

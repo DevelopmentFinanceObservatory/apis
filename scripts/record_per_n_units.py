@@ -22,7 +22,7 @@ import re
 import sys
 from pathlib import Path
 
-from dc_graph.client import GraphClient
+from dfo_data_tools.datacommons.graph.client import GraphClient
 from origin_catalogue.graph import (
     DUPLICATE_LONE_NODE_READS_ENV,
     UN_DUPLICATE_LONE_NODE_READS_ENV,

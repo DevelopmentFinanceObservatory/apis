@@ -14,7 +14,7 @@ import pytest
 
 from code_index.composites import DECLARED_COMPOSITES
 from code_index.declarations import CRS_INCLUSIVE
-from dc_graph.client import SubjectPage
+from dfo_data_tools.datacommons.graph.client import SubjectPage
 from materialise.convert import require_conversion_coverage
 from materialise.errors import UpstreamResponseError
 from materialise.rate_tables import RATE_TABLE_SCHEMA, RateTable, RateTableCache

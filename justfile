@@ -351,7 +351,7 @@ sdmx-live *ARGS:
     export DFO_SDMX_LIVE_TOKEN="$token"
     export DFO_SDMX_LIVE_REQUIRED=1
     echo "SDMX live → $DFO_SDMX_LIVE_BASE"
-    uv run {{SYNC_ARGS}} pytest -q tests/dc_sdmx/test_live.py {{ARGS}}
+    uv run {{SYNC_ARGS}} pytest -q tests/data_tools/datacommons/sdmx/test_live.py {{ARGS}}
 
 # Lint and check formatting, exactly as CI does
 lint:

@@ -29,13 +29,19 @@ from datasets_api.origin import (
     withheld_warnings,
 )
 from datasets_api.warnings import DATASETS_WARNING_CATALOGUE
-from dc_graph import (
+from dfo_data_tools.datacommons.graph import (
     Facet,
     GraphCapExceededError,
     GraphDeadlineExceededError,
     GraphReadError,
 )
-from dc_sdmx import Among, ContainedIn, SdmxCapExceededError, SdmxClient, SdmxTransportError
+from dfo_data_tools.datacommons.sdmx import (
+    Among,
+    ContainedIn,
+    SdmxCapExceededError,
+    SdmxClient,
+    SdmxTransportError,
+)
 from dfo_data_tools.platform.generation import FakeGeneration, GenerationStamp
 from materialise import FacetBinding, MaterialisationRequest
 from materialise.errors import DefaultFacetUndefinedError

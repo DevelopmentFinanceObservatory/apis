@@ -49,7 +49,7 @@ repos:
         args: [--fix=lf]
         # SDMX-CSV wire fixtures and the materialise CSV goldens are byte-exact
         # CRLF recordings (see .gitattributes).
-        exclude: ^tests/(dc_sdmx|materialise)/fixtures/.*\.csv$
+        exclude: ^tests/(data_tools/datacommons/sdmx|materialise)/fixtures/.*\.csv$
 
       # Conflicts & platform quirks
       - id: check-case-conflict

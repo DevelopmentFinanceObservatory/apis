@@ -31,7 +31,7 @@ from datasets_api.mint_models import GroupbyOptions, MintOptions
 from datasets_api.move_facts import serving_facts_stamp
 from datasets_api.output_options import movable_totals_roles
 from datasets_api.render import RenderedDefinition, reads_graph_names, render_and_store
-from dc_graph import GraphDeadlineExceededError, GraphReadError
+from dfo_data_tools.datacommons.graph import GraphDeadlineExceededError, GraphReadError
 from materialise.enrichment import EnrichmentLookup
 from materialise.frame_build import ParquetFrameChunks
 

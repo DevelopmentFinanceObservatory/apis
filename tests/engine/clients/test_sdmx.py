@@ -9,8 +9,8 @@ import httpx
 import pytest
 
 import search.engine.clients.sdmx as sdmx_module
-from dc_sdmx.errors import SdmxQueryError
-from dc_sdmx.results import SdmxObservation
+from dfo_data_tools.datacommons.sdmx.errors import SdmxQueryError
+from dfo_data_tools.datacommons.sdmx.results import SdmxObservation
 from search.engine.clients.sdmx import (
     LiveSdmxClient,
     _facets_from_sdmx_rows,
@@ -701,7 +701,7 @@ def test_role_series_rejects_entities_without_a_filter(entities):
 
 
 def test_role_series_max_rows_cap_propagates_uncaught():
-    from dc_sdmx.errors import SdmxCapExceededError
+    from dfo_data_tools.datacommons.sdmx.errors import SdmxCapExceededError
 
     rows = [_csv_row(time_period=str(2018 + i)) for i in range(3)]
     client = _client(_csv_transport(rows))
@@ -811,7 +811,7 @@ def test_availability_values_passes_absolute_deadline_to_sdmx_client():
 
 
 def test_availability_values_max_values_cap_propagates_uncaught():
-    from dc_sdmx.errors import SdmxCapExceededError
+    from dfo_data_tools.datacommons.sdmx.errors import SdmxCapExceededError
 
     availability_body = {
         "data": {
@@ -1074,7 +1074,7 @@ def _subject_csv_transport(
 
 
 def test_subject_observations_max_rows_cap_propagates_uncaught():
-    from dc_sdmx.errors import SdmxCapExceededError
+    from dfo_data_tools.datacommons.sdmx.errors import SdmxCapExceededError
 
     rows = [_subject_csv_row(entity=f"country/E{i}") for i in range(3)]
     client = _client(_subject_csv_transport(rows))
@@ -1122,7 +1122,7 @@ def test_subject_observations_reads_a_long_place_list_in_url_budget_slices():
     assert [place for slice_places in named for place in slice_places] == places
     assert set(result["Count_Person"]) == {slice_places[0] for slice_places in named}
 
-    from dc_sdmx.errors import SdmxCapExceededError
+    from dfo_data_tools.datacommons.sdmx.errors import SdmxCapExceededError
 
     with pytest.raises(SdmxCapExceededError):
         client.subject_observations(

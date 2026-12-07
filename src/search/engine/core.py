@@ -23,8 +23,8 @@ from typing import Protocol
 
 import search.engine.config as config  # module-attribute access: SEARCH_ENGINE_MODEL/SEARCH_LLM_SEED are runtime-resolved
 from code_index.shared import get_index
-from dc_graph.read_tally import ReadTally, tallying_reads
-from dc_sdmx import SdmxClient as MaterialiseSdmxClient
+from dfo_data_tools.datacommons.graph.read_tally import ReadTally, tallying_reads
+from dfo_data_tools.datacommons.sdmx import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.platform.generation import UNKNOWN_GENERATION, GenerationProvider
 from dfo_data_tools.platform.runtime.build import build_commit
 from dfo_data_tools.platform.runtime.executor import submit_with_context
@@ -142,7 +142,7 @@ class ResolveRecord:
     for every other request. `studio_route` records a routed request's decision
     (`studio_router.RouteRecord`), None for a request that is not routed. `graph_reads`
     tallies the graph requests the pipeline sent, by the leg phase that sent them
-    (`dc_graph.read_tally`), None until `resolve_events` binds it.
+    (`dfo_data_tools.datacommons.graph.read_tally`), None until `resolve_events` binds it.
     """
 
     cache: str = "inactive"

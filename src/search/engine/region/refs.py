@@ -17,7 +17,7 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping, Sequence
 
 from code_index.shared import get_index
-from dc_graph.presence import presence_checked
+from dfo_data_tools.datacommons.graph.presence import presence_checked
 from dfo_data_tools.platform.vocabulary.roles import FlowFamily
 from dfo_data_tools.platform.wire.named import named_capped
 from materialise.provenance_doc import ProvenanceNameReader, provenance_names
@@ -87,7 +87,7 @@ def confirm_dcids_present[V](
 
     The first group with absent or unlabelled DCIDs raises `invalid_role_ref`
     (422), using its sorted missing values and `pointer_for`'s pointer. The read
-    runs inside `dc_graph.presence.presence_checked()`, so `read` leaves out only
+    runs inside `dfo_data_tools.datacommons.graph.presence.presence_checked()`, so `read` leaves out only
     a DCID the graph answered without the value, and a read that fails or drops
     a requested DCID raises `GraphInfraError` (503, retryable).
     """

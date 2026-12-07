@@ -10,7 +10,7 @@ import dataclasses
 import httpx
 import pytest
 
-from dc_sdmx import SdmxClient
+from dfo_data_tools.datacommons.sdmx import SdmxClient
 from materialise import decide_group_unit, decide_member_unit
 from materialise.ceiling import DEFAULT_SYNC_CEILING_ROWS
 from materialise.errors import DefaultFacetUndefinedError

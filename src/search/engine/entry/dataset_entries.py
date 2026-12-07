@@ -16,7 +16,7 @@ import asyncio
 import dataclasses
 
 from code_index.shared import get_index
-from dc_sdmx import SdmxClient as MaterialiseSdmxClient
+from dfo_data_tools.datacommons.sdmx import SdmxClient as MaterialiseSdmxClient
 from entity_resolution import Admission, EntityResolver
 from materialise import GraphReader
 from materialise.rate_tables import RateTableCache

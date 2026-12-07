@@ -96,7 +96,7 @@ from datasets_api.routing import build_id_grammar_refusal_router
 from datasets_api.store_errors import classify_store_exception
 from datasets_api.version import DATASETS_CAPABILITY_VERSION
 from datasets_api.versions import HeadStore, VersionLister, VersionRecordWriter
-from dc_sdmx import SdmxClient
+from dfo_data_tools.datacommons.sdmx import SdmxClient
 from dfo_data_tools.platform.web.app import Surface
 from dfo_data_tools.platform.web.doors import (
     DoorContribution,

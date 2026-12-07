@@ -27,9 +27,9 @@ import os
 import sys
 from pathlib import Path
 
-from dc_graph import GraphClient
-from dc_graph.client import NODE_PATH
 from description.world_bank import WORLD_BANK_NAMESPACE
+from dfo_data_tools.datacommons.graph import GraphClient
+from dfo_data_tools.datacommons.graph.client import NODE_PATH
 from origin_catalogue.graph import DUPLICATE_LONE_NODE_READS_ENV, duplicate_lone_node_reads_from_env
 
 _FIXTURE = (

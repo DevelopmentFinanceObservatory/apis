@@ -21,7 +21,7 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from dc_sdmx import SdmxClient
+from dfo_data_tools.datacommons.sdmx import SdmxClient
 from origin_catalogue import BASE, UN_SYSTEM, CatalogueSnapshot
 from origin_catalogue.graph import OriginGraphClient, build_graph_client
 from search.engine.clients.graph_client import LiveGraphClient

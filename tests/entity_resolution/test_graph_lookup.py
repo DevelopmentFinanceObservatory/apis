@@ -6,7 +6,7 @@ import json
 
 import httpx
 
-from dc_graph import GraphClient
+from dfo_data_tools.datacommons.graph import GraphClient
 from entity_resolution.types import GraphLookup
 
 

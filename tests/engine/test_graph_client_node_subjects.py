@@ -5,7 +5,7 @@ from typing import cast
 
 import pytest
 
-import dc_graph
+import dfo_data_tools.datacommons.graph as dc_graph
 from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline, request_deadline
 from dfo_data_tools.platform.single_flight_cache import WaitTimeout
 from search.engine.clients.graph import EngineGraphClient, SubjectsCoverage, SubjectsPage

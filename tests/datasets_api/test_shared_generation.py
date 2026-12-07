@@ -23,7 +23,7 @@ from datasets_api.operation_store import OperationStore
 from datasets_api.operations import worker_app as worker_module
 from datasets_api.operations.task_client import FakeTaskClient
 from datasets_api.operations.worker_app import WORKER_PLACE_SCOPE_MEMO_NAME, build_worker_app
-from dc_sdmx import DATA_HEDGE_AFTER_SECONDS
+from dfo_data_tools.datacommons.sdmx import DATA_HEDGE_AFTER_SECONDS
 from dfo_data_tools.platform.generation import GraphGeneration
 from dfo_data_tools.platform.generation.fake import FakeGeneration
 from graph_release.service import get_release_service

@@ -10,7 +10,7 @@ import asyncio
 import httpx
 import pytest
 
-from dc_sdmx import SdmxClient as MaterialiseSdmxClient
+from dfo_data_tools.datacommons.sdmx import SdmxClient as MaterialiseSdmxClient
 from materialise.errors import MaterialisationUsageError
 from materialise.rate_tables import RateTableCache
 from materialise.recipe_bodies import RECIPE_BODIES

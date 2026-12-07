@@ -31,8 +31,13 @@ import pyarrow as pa
 
 from code_index.donor_classes import excluded_rows
 from code_index.shared import dataset_of, get_index
-from dc_graph import Facet, GraphCapExceededError, GraphDeadlineExceededError, GraphReadError
-from dc_sdmx import (
+from dfo_data_tools.datacommons.graph import (
+    Facet,
+    GraphCapExceededError,
+    GraphDeadlineExceededError,
+    GraphReadError,
+)
+from dfo_data_tools.datacommons.sdmx import (
     REPORTING_ORGANISATION_COLUMN,
     Among,
     ContainedIn,

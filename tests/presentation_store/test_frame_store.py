@@ -84,7 +84,6 @@ from datasets_api.recipe_store import RecipeRecord, RunWarnings
 from datasets_api.reference_store import ReferenceWrite
 from datasets_api.retention_admission import OpenPinBudgetExhausted, PinBudgetExhausted
 from datasets_api.store_errors import DatasetsStoreUnavailable
-from dc_graph.read_tally import note_unread
 from description.citation import citation_line
 from description.facts import (
     Builds,
@@ -101,6 +100,7 @@ from description.facts import (
 )
 from description.steps import Step
 from description.vocabulary import SourceDocumentFacts
+from dfo_data_tools.datacommons.graph.read_tally import note_unread
 from dfo_data_tools.platform.generation import FakeGeneration, GenerationStamp
 from dfo_data_tools.platform.telemetry.timings import PhaseTimings, collecting
 from dfo_data_tools.platform.wire.caller import Caller
@@ -127,8 +127,8 @@ from spec_registry.errors import (
 )
 from spec_registry.reader import StoredDefinition
 from tests.code_index.aid_identity import IMPUTED_PROVENANCE, imputed_education_aid_identity
+from tests.data_tools.datacommons.graph.lone_name_mixer import lone_name_client
 from tests.datasets_api._version_record_store import FakeVersionRecordDatasetStore
-from tests.dc_graph.lone_name_mixer import lone_name_client
 from tests.fixtures.provenance import arc_targets
 from tests.graph_release.support import release_at_revision
 from tests.materialise._canonical_frame import (

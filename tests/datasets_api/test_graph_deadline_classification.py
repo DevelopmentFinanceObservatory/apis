@@ -7,7 +7,7 @@ from __future__ import annotations
 import httpx
 
 from datasets_api.doors.mint_errors import classify_mint_exception
-from dc_sdmx import SdmxClient
+from dfo_data_tools.datacommons.sdmx import SdmxClient
 from materialise.graph import Facet, GraphDeadlineExceededError, GraphReadError
 from spec_registry import LiveSpecRegistry
 from spec_registry.reader import LiveSpecReader

@@ -18,7 +18,7 @@ import pytest
 from fastapi.exceptions import RequestValidationError
 from fastapi.testclient import TestClient
 
-import dc_graph
+import dfo_data_tools.datacommons.graph as dc_graph
 import search.engine.app as app_module
 from code_index.shared import get_index
 from dfo_data_tools.platform import Cause, ProblemSpec

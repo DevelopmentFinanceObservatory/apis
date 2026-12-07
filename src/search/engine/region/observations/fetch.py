@@ -38,8 +38,8 @@ from functools import partial
 from typing import TYPE_CHECKING, Protocol, Self, cast
 
 from code_index.shared import get_index
-from dc_sdmx import SdmxClient as MaterialiseSdmxClient
-from dc_sdmx import SdmxClientError
+from dfo_data_tools.datacommons.sdmx import SdmxClient as MaterialiseSdmxClient
+from dfo_data_tools.datacommons.sdmx import SdmxClientError
 from dfo_data_tools.platform.runtime.executor import submit_with_context
 from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
 from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR

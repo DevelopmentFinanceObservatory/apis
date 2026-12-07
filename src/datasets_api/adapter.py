@@ -69,7 +69,7 @@ from datasets_api.mint_models import (
 )
 from datasets_api.models import CanonicalDefinition
 from datasets_api.shape import StatVarShape, resolve_shape
-from dc_sdmx import Among, EntityFilter
+from dfo_data_tools.datacommons.sdmx import Among, EntityFilter
 from dfo_data_tools.platform.vocabulary.declared_roles import (
     axis_ambiguous_for,
     axis_for_role,

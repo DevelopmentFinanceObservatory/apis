@@ -16,7 +16,7 @@ from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass
 from typing import Any, Final, Literal, cast
 
-import dc_graph
+import dfo_data_tools.datacommons.graph as dc_graph
 from code_index.members import FamilyQuery
 from code_index.shared import get_index
 from code_index.types import NationalCurrency, UnitPin

@@ -16,7 +16,7 @@ from typing import Any
 
 import httpx
 
-from dc_sdmx import SdmxClient
+from dfo_data_tools.datacommons.sdmx import SdmxClient
 from materialise import (
     MaterialisationRequest,
     materialise_group,

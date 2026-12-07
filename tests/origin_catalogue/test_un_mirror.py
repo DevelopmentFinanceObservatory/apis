@@ -7,12 +7,12 @@ import time
 import httpx
 import pytest
 
-from dc_graph import GraphReadError
+from dfo_data_tools.datacommons.graph import GraphReadError
 from origin_catalogue import node_reads, un_mirror
 from origin_catalogue.registry import Registry, parse_registry
 from origin_catalogue.schema import UnAgencyCounts
 from origin_catalogue.un_mirror import UnMirror, UnMirrorBuild, UnSiteClient, UnVariable
-from tests.dc_graph.lone_name_mixer import wire_nodes
+from tests.data_tools.datacommons.graph.lone_name_mixer import wire_nodes
 from tests.origin_catalogue.un_fake import (
     MORT,
     MORT_BY_SEX,

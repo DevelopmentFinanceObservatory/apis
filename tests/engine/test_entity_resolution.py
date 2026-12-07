@@ -8,7 +8,7 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 
-import dc_graph
+import dfo_data_tools.datacommons.graph as dc_graph
 from entity_resolution import Group, Resolution, Resolved
 from entity_resolution.membership import MembershipPolicy
 from search.engine.clients.graph_client import LiveGraphClient

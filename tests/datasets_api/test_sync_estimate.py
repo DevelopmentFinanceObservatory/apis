@@ -25,7 +25,7 @@ from datasets_api.config import DatasetsBuildSettings
 from datasets_api.current import DefinitionDeps, plan_stored_render
 from datasets_api.manifest_models import Manifest
 from datasets_api.mint_models import MintOptions
-from dc_sdmx import Among, ContainedIn
+from dfo_data_tools.datacommons.sdmx import Among, ContainedIn
 from materialise.errors import MaterialisationError, OverCeilingError
 from materialise.facets import ElectedDataset, FacetBinding
 from materialise.formats import EXCEL_MAX_ROWS

@@ -9,7 +9,7 @@ import unicodedata
 import httpx
 import pytest
 
-from dc_graph import GraphClient
+from dfo_data_tools.datacommons.graph import GraphClient
 from entity_resolution.graph import DASHES, resolve_fallback, resolve_sharing
 from tests.entity_resolution.conftest import FakeGraphLookup
 

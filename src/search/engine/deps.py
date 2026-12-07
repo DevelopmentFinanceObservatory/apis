@@ -12,7 +12,7 @@ from typing import Annotated, NamedTuple
 from fastapi import Depends
 
 from code_index.query import CodeIndex
-from dc_sdmx import SdmxClient as MaterialiseSdmxClient
+from dfo_data_tools.datacommons.sdmx import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.platform.generation import UNKNOWN_GENERATION, GenerationProvider
 from dfo_data_tools.platform.web.state import StateSlot
 from dfo_data_tools.platform.web.static_response import FrozenJSON

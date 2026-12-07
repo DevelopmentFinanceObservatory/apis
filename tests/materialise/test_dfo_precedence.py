@@ -13,8 +13,8 @@ from urllib.parse import unquote
 import httpx
 import pytest
 
-from dc_sdmx import SdmxClient
-from dc_sdmx.errors import SdmxResponseError
+from dfo_data_tools.datacommons.sdmx import SdmxClient
+from dfo_data_tools.datacommons.sdmx.errors import SdmxResponseError
 from materialise import (
     MaterialisationRequest,
     materialise_group,

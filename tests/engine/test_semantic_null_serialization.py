@@ -11,7 +11,7 @@ import json
 import pytest
 from fastapi.testclient import TestClient
 
-from dc_sdmx import SdmxClient as MaterialiseSdmxClient
+from dfo_data_tools.datacommons.sdmx import SdmxClient as MaterialiseSdmxClient
 from materialise import GraphReader
 from search.engine.events import EntityOptionsEvent, SlotOptionsEvent, serialize_sse
 from search.models import (

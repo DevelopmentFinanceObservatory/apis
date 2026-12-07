@@ -11,7 +11,7 @@ from datetime import date
 
 import pytest
 
-from dc_graph import ArcSubject, GraphReadError
+from dfo_data_tools.datacommons.graph import ArcSubject, GraphReadError
 from dfo_data_tools.platform.web.static_response import FrozenJSON
 from graph_api import un_terms as un_terms_module
 from graph_api.doors.schema import UN_TERMS_KEY, RefusedSchema

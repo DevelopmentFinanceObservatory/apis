@@ -19,7 +19,7 @@ from datasets_api.reference_store import ReferenceWrite
 from datasets_api.render import render_and_store_canonical_frame
 from datasets_api.version_store import LiveVersionRecordWriter
 from datasets_api.versions import VersionRecord
-from dc_sdmx import SdmxClient
+from dfo_data_tools.datacommons.sdmx import SdmxClient
 from materialise.formats import CANONICAL_FRAME_MEDIA_TYPE, read_canonical_frame
 from materialise.graph import Facet
 from presentation_store.frame_store import LiveFrameStore

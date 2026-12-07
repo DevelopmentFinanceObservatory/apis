@@ -3,7 +3,7 @@ resolve. The UN origin is off here; test_detect_two_resolves.py covers the UN re
 
 import pytest
 
-import dc_graph
+import dfo_data_tools.datacommons.graph as dc_graph
 from code_index.query import CodeIndex
 from code_index.types import IndexStamp
 from search.engine.clients.graph_client import LiveGraphClient

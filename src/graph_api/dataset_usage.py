@@ -31,7 +31,7 @@ from typing import NamedTuple, Protocol
 
 from code_index import CodeIndex, StatVarRow
 from code_index.query import row_five_tuple
-from dc_graph import display_name
+from dfo_data_tools.datacommons.graph import display_name
 from graph_api.schema_models import (
     DatasetUsage,
     ProvenanceUsage,

@@ -11,7 +11,7 @@ from concurrent.futures import wait as futures_wait
 import httpx
 import pytest
 
-from dc_sdmx import SdmxClient, SdmxResponseError
+from dfo_data_tools.datacommons.sdmx import SdmxClient, SdmxResponseError
 from materialise import generation, materialise_group
 from materialise.errors import OverCeilingError
 from materialise.generation import _DISPATCH_LOOK_AHEAD_POOLS, _GroupRowStreamer

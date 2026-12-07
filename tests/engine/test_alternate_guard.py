@@ -43,7 +43,7 @@ from search.engine.region.requirements import judge, meets_stray_values
 from search.engine.region.state import Requirement, ValueRule, unapplied_departure
 from search.engine.shape import ShapeDraft
 from search.models import GraphRef, ResolvedQualifier
-from tests.dc_graph.lone_name_mixer import lone_name_client
+from tests.data_tools.datacommons.graph.lone_name_mixer import lone_name_client
 from tests.engine._binders import elected_reply
 from tests.engine._fake_coverage import empty_coverage_snapshot
 from tests.engine._fake_sdmx import FakeSdmxClient

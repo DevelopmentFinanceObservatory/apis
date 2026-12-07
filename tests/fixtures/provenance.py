@@ -7,7 +7,7 @@ from functools import cache
 
 from code_index.query import CodeIndex
 from code_index.shared import get_index
-from dc_graph import ArcTarget
+from dfo_data_tools.datacommons.graph import ArcTarget
 
 
 @cache

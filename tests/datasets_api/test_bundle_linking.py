@@ -37,7 +37,7 @@ from datasets_api.versions import (
     VersionWrite,
     WrittenVersion,
 )
-from dc_graph import GraphReadError
+from dfo_data_tools.datacommons.graph import GraphReadError
 from materialise import EnrichmentLookup, provenance_doc
 from materialise.enrichment import _PROPERTIES as _LABEL_PROPERTIES
 from materialise.provenance_doc import SourceDocumentNotFound

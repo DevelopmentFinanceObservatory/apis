@@ -27,8 +27,8 @@ from dfo_frame_grammar import (
 from dfo_frame_grammar.arrow import build_frame_from_arrow
 from dfo_frame_grammar.grammar import ComposedUnit, UnitRequest, unit_cell_to_json
 
-from dc_sdmx import SdmxDataResult
-from dc_sdmx.results import VALUE_COLUMN, VARIABLE_COLUMN
+from dfo_data_tools.datacommons.sdmx import SdmxDataResult
+from dfo_data_tools.datacommons.sdmx.results import VALUE_COLUMN, VARIABLE_COLUMN
 from materialise.columnar import _as_boolean_array, _as_dictionary_array, observed_values
 from materialise.errors import MaterialisationUsageError, UpstreamResponseError
 

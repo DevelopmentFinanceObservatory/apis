@@ -214,7 +214,7 @@ def test_sdmx_transport_error_degrades_pair_and_warns_but_other_pairs_still_cont
     The test uses a real `SdmxClient` with `httpx.MockTransport`."""
     import httpx
 
-    from dc_sdmx import SdmxClient as MaterialiseSdmxClient
+    from dfo_data_tools.datacommons.sdmx import SdmxClient as MaterialiseSdmxClient
 
     graph = FakeGraphReader(
         facets={
@@ -325,7 +325,7 @@ def _assert_all_fail_names(exc: Exception, expected: str) -> None:
 
 def test_all_pairs_sdmx_client_error_names_the_sdmx_read():
     """When every pair fails with `SdmxClientError`, the message names the SDMX read."""
-    from dc_sdmx import SdmxClientError
+    from dfo_data_tools.datacommons.sdmx import SdmxClientError
 
     _assert_all_fail_names(SdmxClientError("simulated SDMX failure"), _ALL_SDMX_FAILURE)
 
@@ -344,7 +344,7 @@ def test_all_pairs_upstream_response_error_names_the_upstream_response_read():
 
 def test_all_pairs_mixed_failures_name_every_failing_read():
     """Mixed graph and SDMX failures appear in the fixed graph-then-SDMX order."""
-    from dc_sdmx import SdmxClientError
+    from dfo_data_tools.datacommons.sdmx import SdmxClientError
     from materialise.graph import GraphReadError
 
     spy = _make_raising_spy(

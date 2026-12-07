@@ -48,7 +48,7 @@ from datasets_api.version_store import (
     LiveVersionRecordWriter,
     rendering_key,
 )
-from dc_sdmx import SdmxClient
+from dfo_data_tools.datacommons.sdmx import SdmxClient
 from materialise import EnrichmentLookup
 from materialise.rate_tables import RateTableCache
 from spec_registry import LiveSpecRegistry

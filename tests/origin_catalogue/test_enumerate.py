@@ -10,7 +10,7 @@ from dataclasses import dataclass, field, replace
 
 import pytest
 
-from dc_graph import (
+from dfo_data_tools.datacommons.graph import (
     GraphCapExceededError,
     GraphDeadlineExceededError,
     GraphReadError,

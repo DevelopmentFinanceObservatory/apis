@@ -14,7 +14,7 @@ import pytest
 
 from datasets_api.admission import sync_estimate
 from datasets_api.config import DatasetsBuildSettings
-from dc_sdmx import SdmxClient
+from dfo_data_tools.datacommons.sdmx import SdmxClient
 from materialise import (
     MaterialisationRequest,
     materialise_group,

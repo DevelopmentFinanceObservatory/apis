@@ -135,7 +135,7 @@ from dfo_provenance_docs import (
 )
 
 from code_index.composites import DECLARED_COMPOSITES
-from dc_graph import ArcTarget, GraphReadError, display_name
+from dfo_data_tools.datacommons.graph import ArcTarget, GraphReadError, display_name
 from dfo_data_tools.platform.vocabulary.declared_roles import axis_noun
 from dfo_data_tools.platform.vocabulary.roles import RoleAxis
 from materialise.cadence import known_cadence_label

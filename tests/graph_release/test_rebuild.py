@@ -11,8 +11,8 @@ from pathlib import Path
 
 import pytest
 
-from dc_graph import SubjectPage
-from dc_graph.errors import GraphReadError
+from dfo_data_tools.datacommons.graph import SubjectPage
+from dfo_data_tools.datacommons.graph.errors import GraphReadError
 from graph_release import rebuild
 from graph_release.declarations import WITHHOLD_DATASETS_ENV, Declarations, withhold_setting
 from graph_release.dfo import build_dfo_parts, dfo_inputs

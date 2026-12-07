@@ -75,9 +75,9 @@ from google.auth.exceptions import GoogleAuthError
 from pydantic import Field
 from pydantic_settings import SettingsConfigDict
 
-from dc_graph import GraphClient, SubjectPage
-from dc_graph.errors import GraphCapExceededError, GraphReadError
-from dc_sdmx.client import SdmxClient
+from dfo_data_tools.datacommons.graph import GraphClient, SubjectPage
+from dfo_data_tools.datacommons.graph.errors import GraphCapExceededError, GraphReadError
+from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.platform.generation.serving_revision import (
     CloudRunAdmin,
     ServingRevision,
@@ -187,9 +187,9 @@ BUILDER_MODULES: Final[Mapping[str, tuple[str, ...]]] = {
         "reads.py",
         "views.py",
     ),
+    "dfo_data_tools.datacommons.graph": ("visible_arcs.py",),
     "dfo_data_tools.platform.generation": ("serving_revision.py",),
     "code_index": ("export.py", "loader.py", "query.py", "scope_conventions.py", "types.py"),
-    "dc_graph": ("visible_arcs.py",),
     "origin_catalogue": ("arc_tables.py", "families.py"),
     "series_coverage": ("index.py", "loader.py", "schema.py"),
 }

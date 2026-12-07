@@ -216,7 +216,7 @@ from datasets_api.warnings import (
     reporters_combined_message,
     reporters_summed_message,
 )
-from dc_graph import GraphReadError
+from dfo_data_tools.datacommons.graph import GraphReadError
 from dfo_data_tools.platform import Alternative
 from dfo_data_tools.platform.runtime.config import PublicSiteSettings
 from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR

@@ -42,8 +42,12 @@ from enum import StrEnum
 from functools import partial
 from typing import TYPE_CHECKING, NamedTuple, Protocol
 
-from dc_graph import GraphCapExceededError, GraphDeadlineExceededError, GraphReadError
-from dc_sdmx import SdmxClientError
+from dfo_data_tools.datacommons.graph import (
+    GraphCapExceededError,
+    GraphDeadlineExceededError,
+    GraphReadError,
+)
+from dfo_data_tools.datacommons.sdmx import SdmxClientError
 from dfo_data_tools.platform.generation import GenerationProvider
 from dfo_data_tools.platform.runtime.executor import submit_with_context
 from dfo_data_tools.platform.runtime.request_deadline import request_deadline

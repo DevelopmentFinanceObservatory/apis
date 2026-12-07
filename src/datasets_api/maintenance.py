@@ -957,7 +957,6 @@ from datasets_api.warning_backfill import (
     select_rows,
 )
 from datasets_api.warnings import REPORTER_CODES, REPORTERS_SUMMED, with_verdict_in_place
-from dc_sdmx import SdmxClient
 from description.facts import SCHEMA_VERSION, DescriptionRecord, VariableFacts
 from description.stored import (
     CONTENT_VERSION_PATTERN,
@@ -970,6 +969,7 @@ from dfo_analysis_engine.place_type import type_column
 from dfo_analysis_engine.recipe import check_rolling_entries, derived_nodes
 from dfo_analysis_engine.refusal import AnalysisRefused
 from dfo_analysis_engine.rolling import rolling_roots
+from dfo_data_tools.datacommons.sdmx import SdmxClient
 from dfo_data_tools.platform.publication.jobs import emit
 from dfo_data_tools.platform.vocabulary.columns import REPORTING_ORGANISATION_COLUMN
 from dfo_data_tools.platform.vocabulary.roles import AXIS_LABELS, ROLE_AXES

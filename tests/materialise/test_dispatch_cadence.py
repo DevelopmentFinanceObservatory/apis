@@ -18,7 +18,7 @@ import pytest
 from dfo_frame_grammar import count_periods
 
 from assembler.frame_view import compute_structural_view
-from dc_sdmx import SdmxClient
+from dfo_data_tools.datacommons.sdmx import SdmxClient
 from materialise import MaterialisationRequest, generation, materialise_group
 from materialise.codes import MaterialisationWarning
 from materialise.errors import MixedGrainError

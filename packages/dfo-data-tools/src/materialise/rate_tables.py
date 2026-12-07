@@ -44,8 +44,8 @@ from typing import Literal, cast, override
 
 import pyarrow as pa
 
-from dc_sdmx import SdmxClient, SdmxQueryError
-from dc_sdmx.results import SdmxObservation
+from dfo_data_tools.datacommons.sdmx import SdmxClient, SdmxQueryError
+from dfo_data_tools.datacommons.sdmx.results import SdmxObservation
 from graph_release.context import bound_release_or_none
 from materialise.errors import (
     MaterialisationError,

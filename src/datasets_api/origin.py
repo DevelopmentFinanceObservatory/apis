@@ -61,8 +61,8 @@ from code_index.donor_classes import private_donors_left_out, provenance_exclusi
 from datasets_api.codes_materialise import ExcludedByRegistry, UnSystemUnavailable
 from datasets_api.manifest_models import CountedRefsModel, WarningModel
 from datasets_api.warnings import DATASETS_WARNING_CATALOGUE
-from dc_graph import GraphCapExceededError, GraphReadError
-from dc_sdmx import Among, ContainedIn
+from dfo_data_tools.datacommons.graph import GraphCapExceededError, GraphReadError
+from dfo_data_tools.datacommons.sdmx import Among, ContainedIn
 from dfo_data_tools.platform.vocabulary.roles import axis_for_role
 from materialise import MaterialisationRequest
 from materialise.facets import binds_no_place

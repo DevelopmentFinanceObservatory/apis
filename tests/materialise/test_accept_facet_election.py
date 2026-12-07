@@ -18,8 +18,8 @@ from datetime import UTC, datetime
 import httpx
 import pytest
 
-from dc_graph import GraphReadError
-from dc_sdmx import SdmxClient
+from dfo_data_tools.datacommons.graph import GraphReadError
+from dfo_data_tools.datacommons.sdmx import SdmxClient
 from dfo_data_tools.platform.generation import FakeGeneration
 from dfo_data_tools.platform.telemetry.timings import PhaseTimings, collecting, record_elapsed
 from materialise import MaterialisationRequest, facet_profile, materialise_preview

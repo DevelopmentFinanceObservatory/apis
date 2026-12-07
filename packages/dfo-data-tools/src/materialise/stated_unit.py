@@ -25,7 +25,7 @@ from typing import Final, Literal
 import pyarrow as pa
 import pyarrow.compute as pc
 
-from dc_sdmx.results import VARIABLE_COLUMN
+from dfo_data_tools.datacommons.sdmx.results import VARIABLE_COLUMN
 from origin_catalogue.stat_type_units import unit_for_stat_type
 
 # The words a description uses for each unit of `UNIT_BY_STAT_TYPE`. The graph labels

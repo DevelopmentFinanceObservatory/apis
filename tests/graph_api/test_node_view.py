@@ -9,7 +9,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
-from dc_graph import (
+from dfo_data_tools.datacommons.graph import (
     ArcTarget,
     GraphCapExceededError,
     GraphClient,

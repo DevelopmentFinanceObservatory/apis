@@ -1,6 +1,6 @@
-# Runs tests/dc_sdmx/test_live.py against the dev Data Commons Cloud Run
+# Runs tests/data_tools/datacommons/sdmx/test_live.py against the dev Data Commons Cloud Run
 # service, the deployment that serves the mixer's SDMX routes. Everything else
-# under tests/dc_sdmx/ runs offline against recorded wire fixtures, so a change
+# under tests/data_tools/datacommons/sdmx/ runs offline against recorded wire fixtures, so a change
 # in what the deployment actually puts on the wire is invisible to ci.yml.
 #
 # It also runs tests/code_index/test_implied_values_live.py against the same
@@ -48,9 +48,9 @@ on:
     # the run then.
     types: [opened, synchronize, reopened, edited, ready_for_review]
     paths:
-      - packages/dfo-data-tools/src/dc_sdmx/**
+      - packages/dfo-data-tools/src/dfo_data_tools/datacommons/sdmx/**
       - packages/dfo-data-tools/src/dfo_data_tools/platform/cloud_run_auth.py
-      - tests/dc_sdmx/**
+      - tests/data_tools/datacommons/sdmx/**
       - packages/dfo-data-tools/src/code_index/declarations.py
       - tests/code_index/test_implied_values_live.py
       - tests/code_index/support.py
@@ -105,7 +105,7 @@ jobs:
 
       # The `sdmx` extra carries only dc_sdmx's own dependency
       # (httpx, pyarrow, google-auth), with no FastAPI and no engine extras, which holds
-      # dc_sdmx to the independence contract tests/dc_sdmx/test_independence.py
+      # dc_sdmx to the independence contract tests/data_tools/datacommons/sdmx/test_independence.py
       # asserts. The `coverage` extra (numpy, also free of FastAPI) serves the
       # session release tests/conftest.py binds.
       - name: Install dependencies
@@ -131,7 +131,7 @@ jobs:
           DFO_SDMX_LIVE_BASE: ${{ vars.SEARCH_GRAPH_BASE }}/core/api
           DFO_SDMX_LIVE_TOKEN: ${{ secrets.SEARCH_GRAPH_TOKEN }}
           DFO_SDMX_LIVE_REQUIRED: "1"
-        run: uv run pytest -q tests/dc_sdmx/test_live.py
+        run: uv run pytest -q tests/data_tools/datacommons/sdmx/test_live.py
 
       - name: Check every implied value against the dev graph
         env:

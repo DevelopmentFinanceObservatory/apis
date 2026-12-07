@@ -68,7 +68,7 @@ from typing import Any
 
 import httpx
 
-from dc_graph import GraphDeadlineExceededError, GraphReadError
+from dfo_data_tools.datacommons.graph import GraphDeadlineExceededError, GraphReadError
 from dfo_data_tools.platform.runtime.executor import map_in_threads
 from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline, request_deadline
 from materialise.graph import reject_unsafe_property_token

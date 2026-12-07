@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING, Protocol
 from dfo_frame_grammar import FRAME_GRAMMAR_VERSION, frame_sha256
 
 from code_index.types import PartyRow
-from dc_sdmx import Among, ContainedIn, EntityFilter
+from dfo_data_tools.datacommons.sdmx import Among, ContainedIn, EntityFilter
 
 # `pipeline` imports this module during initialisation. `MaterialisationResult` resolves when
 # `_finish_member` runs, after `pipeline` has loaded.

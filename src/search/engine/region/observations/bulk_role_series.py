@@ -36,7 +36,7 @@ from functools import partial
 from typing import NamedTuple
 
 from code_index.shared import get_index
-from dc_sdmx import SdmxCapExceededError, is_observed
+from dfo_data_tools.datacommons.sdmx import SdmxCapExceededError, is_observed
 from materialise.facet_collapse import (
     CollapseCell,
     FacetRank,

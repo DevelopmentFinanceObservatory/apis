@@ -10,7 +10,7 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from typing import Protocol
 
-from dc_graph import (
+from dfo_data_tools.datacommons.graph import (
     UNRESOLVED_NODE,
     ArcTarget,
     Facet,

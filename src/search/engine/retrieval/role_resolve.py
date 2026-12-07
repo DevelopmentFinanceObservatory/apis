@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING
 
 from code_index import absent_readings
 from code_index.shared import get_index
-from dc_graph import declared_role_refresh_deadline
+from dfo_data_tools.datacommons.graph import declared_role_refresh_deadline
 from dfo_data_tools.platform.vocabulary.declared_roles import roles_by_axis
 from search.engine.clients.graph import EngineGraphClient, Facet
 from search.engine.errors import GraphInfraError, RoleSignatureError

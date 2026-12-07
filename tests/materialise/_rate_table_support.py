@@ -22,7 +22,7 @@ from collections.abc import Callable, Collection, Mapping, Sequence
 
 import httpx
 
-from dc_sdmx import SdmxClient
+from dfo_data_tools.datacommons.sdmx import SdmxClient
 from materialise.recipe_bodies import RECIPE_BODIES
 
 SDMX_BASE_URL = "https://datacommons.one.org/core/api"

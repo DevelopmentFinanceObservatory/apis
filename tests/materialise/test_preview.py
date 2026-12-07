@@ -8,7 +8,7 @@ import unicodedata
 import httpx
 import pytest
 
-from dc_sdmx import SdmxCapExceededError, SdmxClient
+from dfo_data_tools.datacommons.sdmx import SdmxCapExceededError, SdmxClient
 from materialise import (
     MaterialisationRequest,
     finish_materialise_preview,
