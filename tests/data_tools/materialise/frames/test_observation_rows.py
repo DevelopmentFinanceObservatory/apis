@@ -26,6 +26,8 @@ from dfo_data_tools.datacommons.sdmx.errors import (
 from dfo_data_tools.indexes.binding.catalogue import recording_un_blocked_places
 from dfo_data_tools.indexes.origin_catalogue.serving.graph import (
     OriginGraphClient,
+)
+from dfo_data_tools.indexes.origin_catalogue.serving.graph_options import (
     build_graph_client,
 )
 from dfo_data_tools.materialise.facets.facets import FacetBinding, PlaceAdmission, probe_facets

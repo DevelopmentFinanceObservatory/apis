@@ -471,7 +471,6 @@ def test_a_failed_catalogue_start_is_logged_and_the_tick_still_publishes(builder
     ("package", "module"),
     [
         ("dfo_data_tools.indexes.code_index.exchange", "loader.py"),
-        ("dfo_data_tools.indexes.code_index.exchange", "loader_checks.py"),
         ("dfo_data_tools.indexes.code_index.model", "query.py"),
         ("dfo_data_tools.indexes.code_index.model", "types.py"),
         ("dfo_data_tools.indexes.series_coverage", "index.py"),

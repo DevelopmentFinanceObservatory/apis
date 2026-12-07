@@ -611,7 +611,7 @@ class Catalogue(Protocol):
     @property
     def unit_hold(self) -> UnitHold | None:
         """The unit pin restricts each pair's admitted facets to
-        (`dfo_data_tools.indexes.origin_catalogue.serving.graph.admit_facets`), or `None` for none. `scoped` keeps it and
+        (`dfo_data_tools.indexes.origin_catalogue.serving.graph_reads.admit_facets`), or `None` for none. `scoped` keeps it and
         `unscoped` clears it. Every other answer of the catalogue ignores it."""
         ...
 

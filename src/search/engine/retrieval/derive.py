@@ -42,7 +42,7 @@ from dfo_data_tools.indexes.code_index.views.labels import index_family_label
 from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import (
     SourceRef,
 )
-from dfo_data_tools.indexes.origin_catalogue.serving.graph import arcs_mirrored
+from dfo_data_tools.indexes.origin_catalogue.serving.graph_reads import arcs_mirrored
 from dfo_data_tools.indexes.origin_catalogue.tables.families import FamilyKey, FamilySummary
 from dfo_data_tools.indexes.origin_catalogue.tables.origins import (
     DFO,

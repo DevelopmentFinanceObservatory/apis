@@ -33,7 +33,7 @@ from search.engine.retrieval.code_reads import carried_values, reads_code
 from search.scope.basis import CONVENTION_DATASETS, names_a_basis, sibling_measures
 
 if TYPE_CHECKING:
-    from dfo_data_tools.indexes.origin_catalogue.serving.graph import UnAvailabilityClient
+    from dfo_data_tools.indexes.origin_catalogue.serving.graph_reads import UnAvailabilityClient
     from dfo_data_tools.platform.generation.stamp import GenerationStamp
 
 # Let coverage probes and later observation reads share a cache key within one request.

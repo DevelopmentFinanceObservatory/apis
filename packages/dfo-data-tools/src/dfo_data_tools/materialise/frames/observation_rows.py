@@ -56,7 +56,7 @@ from dfo_data_tools.datacommons.sdmx.results import (
 )
 from dfo_data_tools.indexes.code_index.model.shared import dataset_of, get_index
 from dfo_data_tools.indexes.code_index.views.donor_classes import excluded_rows
-from dfo_data_tools.indexes.origin_catalogue.serving.graph import is_un_dcid
+from dfo_data_tools.indexes.origin_catalogue.serving.graph_reads import is_un_dcid
 from dfo_data_tools.materialise.frames.columnar import dataset_cells
 from dfo_data_tools.materialise.reads.graph import GraphReader, UnObservationReader
 from dfo_data_tools.materialise.vocabulary.errors import MaterialisationUsageError

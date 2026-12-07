@@ -21,7 +21,8 @@ import httpx
 from dfo_data_tools.datacommons.graph.client import GraphClient
 from dfo_data_tools.indexes.origin_catalogue.serving.artifact import decode_arc_tables, encode_build
 from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import CatalogueSnapshot
-from dfo_data_tools.indexes.origin_catalogue.serving.graph import OriginGraphClient, UnGeneration
+from dfo_data_tools.indexes.origin_catalogue.serving.graph import OriginGraphClient
+from dfo_data_tools.indexes.origin_catalogue.serving.graph_reads import UnGeneration
 from dfo_data_tools.indexes.origin_catalogue.tables.arc_tables import ArcTables
 from dfo_data_tools.indexes.origin_catalogue.tables.origins import BASE
 from dfo_data_tools.platform.generation.fake import FakeGeneration

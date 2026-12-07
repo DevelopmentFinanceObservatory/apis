@@ -23,7 +23,8 @@ from datasets_api import generation as generation_module
 from datasets_api.app import datasets_surface
 from datasets_api.operations.task_client import LiveTaskClient
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
-from dfo_data_tools.indexes.origin_catalogue.serving.graph import UN_BASE_URL, OriginGraphClient
+from dfo_data_tools.indexes.origin_catalogue.serving.graph import OriginGraphClient
+from dfo_data_tools.indexes.origin_catalogue.serving.graph_options import UN_BASE_URL
 from dfo_data_tools.platform.generation.fake import FakeGeneration
 from dfo_data_tools.platform.web.app import create_app
 

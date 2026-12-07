@@ -23,7 +23,7 @@ import sys
 from pathlib import Path
 
 from dfo_data_tools.datacommons.graph.client import GraphClient
-from dfo_data_tools.indexes.origin_catalogue.serving.graph import (
+from dfo_data_tools.indexes.origin_catalogue.serving.graph_options import (
     DUPLICATE_LONE_NODE_READS_ENV,
     UN_DUPLICATE_LONE_NODE_READS_ENV,
     duplicate_lone_node_reads_from_env,

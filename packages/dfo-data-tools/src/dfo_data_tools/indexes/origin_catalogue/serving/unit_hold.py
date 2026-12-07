@@ -1,7 +1,7 @@
 """A unit binding applied at facet admission.
 
 A catalogue's `Catalogue.unit_hold` filters the facets its provenance admission allows
-(`dfo_data_tools.indexes.origin_catalogue.serving.graph.admit_facets`) for each (`StatVar`, entity) pair in scope
+(`dfo_data_tools.indexes.origin_catalogue.serving.graph_reads.admit_facets`) for each (`StatVar`, entity) pair in scope
 (`UnitHold.stat_vars`). The filter applies to availability, window gaps, year spans,
 coverage and variable election. Variables outside its scope keep all admitted facets.
 The facet filter can select a set of unit dcids

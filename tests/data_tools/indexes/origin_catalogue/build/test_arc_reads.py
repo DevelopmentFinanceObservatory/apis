@@ -27,7 +27,7 @@ from dfo_data_tools.indexes.origin_catalogue.build.arc_reads import (
     schema_closure,
 )
 from dfo_data_tools.indexes.origin_catalogue.serving.artifact_tables import _encode_arc_tables
-from dfo_data_tools.indexes.origin_catalogue.serving.graph import _table_arcs, arcs_mirrored
+from dfo_data_tools.indexes.origin_catalogue.serving.graph_reads import _table_arcs, arcs_mirrored
 from dfo_data_tools.indexes.origin_catalogue.tables.arc_tables import ArcTablesBuilder
 from dfo_data_tools.indexes.origin_catalogue.tables.families import family_tables
 from dfo_data_tools.indexes.origin_catalogue.tables.node_reads import (

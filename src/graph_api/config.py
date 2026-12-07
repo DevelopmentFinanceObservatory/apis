@@ -12,7 +12,10 @@ from __future__ import annotations
 from pydantic import Field, ValidationError
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-from dfo_data_tools.indexes.origin_catalogue.serving.graph import UN_BASE_URL, UN_BASE_URL_ENV
+from dfo_data_tools.indexes.origin_catalogue.serving.graph_options import (
+    UN_BASE_URL,
+    UN_BASE_URL_ENV,
+)
 from dfo_data_tools.platform.runtime.config import env_validation_error_message
 
 

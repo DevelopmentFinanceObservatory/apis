@@ -41,7 +41,7 @@ from dfo_data_tools.indexes.binding.catalogue import (
     recording_un_blocked_places,
 )
 from dfo_data_tools.indexes.code_index.model.shared import dataset_of
-from dfo_data_tools.indexes.origin_catalogue.serving.graph import is_un_dcid
+from dfo_data_tools.indexes.origin_catalogue.serving.graph_reads import is_un_dcid
 from dfo_data_tools.indexes.origin_catalogue.tables.origins import BASE, DFO
 from dfo_data_tools.indexes.series_coverage.coverage_types import BoundRoles, FacetCoverage, Role
 from dfo_data_tools.indexes.series_coverage.facets import FacetCandidate as _CoverageFacetCandidate
