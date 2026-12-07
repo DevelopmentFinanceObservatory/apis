@@ -175,6 +175,11 @@ from dfo_data_tools.datacommons.graph import (
     GraphReadError,
 )
 from dfo_data_tools.datacommons.sdmx import SdmxClient
+from dfo_data_tools.indexes.binding.catalogue import (
+    UnBlockedPlaces,
+    current_catalogue,
+    recording_un_blocked_places,
+)
 from materialise import (
     CollectionFacetProbe,
     EnrichmentLookup,
@@ -223,7 +228,6 @@ from materialise.statistics import (
 )
 from materialise.trace import ManifestTrace, StatedFamily
 from materialise.window import Coverage, LatestYear, ReadSeries
-from origin_catalogue import UnBlockedPlaces, current_catalogue, recording_un_blocked_places
 from series_coverage.index import CoverageIndex, Estimate
 from spec_registry.reader import StoredDefinition
 

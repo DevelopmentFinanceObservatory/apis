@@ -217,6 +217,7 @@ from datasets_api.warnings import (
     reporters_summed_message,
 )
 from dfo_data_tools.datacommons.graph import GraphReadError
+from dfo_data_tools.indexes.statvar_members import FiveTuple
 from dfo_data_tools.platform import Alternative
 from dfo_data_tools.platform.runtime.config import PublicSiteSettings
 from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
@@ -318,7 +319,6 @@ from materialise.reshape import (
 )
 from materialise.reshape import Table as ReshapeTable
 from series_coverage.index import CoverageIndex
-from statvar_members import FiveTuple
 
 logger = logging.getLogger(__name__)
 

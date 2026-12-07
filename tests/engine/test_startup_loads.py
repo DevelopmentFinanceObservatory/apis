@@ -14,10 +14,10 @@ import pytest
 import graph_release.service as release_service
 import origin_catalogue.service as catalogue_service
 import search.engine.app as app_module
+from dfo_data_tools.indexes.statvar_members import shared_enumerator
 from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
 from graph_release.service import ReleaseService
 from origin_catalogue.service import CatalogueUriMissingError
-from statvar_members import shared_enumerator
 from tests.graph_release.support import build_view_release
 
 _BOUND: contextvars.ContextVar[str | None] = contextvars.ContextVar("_BOUND", default=None)

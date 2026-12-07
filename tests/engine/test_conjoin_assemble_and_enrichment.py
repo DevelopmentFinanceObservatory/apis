@@ -978,7 +978,7 @@ def test_each_part_of_a_fold_gets_its_own_late_departures_over_sse(monkeypatch):
     import json
     from typing import Any, cast
 
-    from origin_catalogue import current_catalogue
+    from dfo_data_tools.indexes.binding.catalogue import current_catalogue
     from search.engine.departures import warning_key
     from search.engine.events import DoneEvent, DoneTelemetry, ObservationsEvent, serialize_sse
     from search.engine.region import composite_answer

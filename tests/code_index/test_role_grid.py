@@ -1,5 +1,5 @@
 """`index_family` and `dataset_declares_roles` decide the role grid as the rule in
-`tests.statvar_members.role_grid` does.
+`tests.data_tools.indexes.statvar_members.role_grid` does.
 
 Each population is one dataset's rows of one family. The fixture populations are read
 from the fixture index, and each synthetic one from an index that holds it alone. A
@@ -27,7 +27,7 @@ from code_index.members import (
     index_family,
 )
 from code_index.query import CodeIndex
-from tests.statvar_members.role_grid import (
+from tests.data_tools.indexes.statvar_members.role_grid import (
     BOUND_KEYS,
     DATASET_CASES,
     DESTINATION,

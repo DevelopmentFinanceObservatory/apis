@@ -21,7 +21,8 @@ import pytest
 
 from code_index.members import absent_reads_zero_in
 from dfo_data_tools.datacommons.sdmx import observation_schema
-from graph_release.context import bound_release
+from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
+from dfo_data_tools.indexes.binding.release import bound_release
 from materialise import materialise_group
 from materialise.columnar import dataset_cells, held_back_mask, held_back_through
 from materialise.facets import (
@@ -38,7 +39,6 @@ from materialise.group_facets import select_group_facets
 from materialise.held_runs import read_runs
 from materialise.observation_rows import UN_OBSERVATION_ROLES, _variable_batch
 from materialise.window import AppliedWindow, RequestedWindow
-from origin_catalogue import bound_catalogue
 from series_coverage.schema import FacetMetadata, RoleNames
 from tests.engine._fake_coverage import build_coverage_index
 from tests.materialise._group_support import (

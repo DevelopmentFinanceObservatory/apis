@@ -7,7 +7,8 @@ import pytest
 from code_index.composites import DECLARED_COMPOSITES
 from code_index.declarations import CRS, CRS_INCLUSIVE, DAC2A_BILATERAL
 from code_index.shared import get_index
-from origin_catalogue import BASE, DFO, UN_SYSTEM, ProvenanceRow, SourceRef
+from origin_catalogue.catalogue import ProvenanceRow, SourceRef
+from origin_catalogue.origins import BASE, DFO, UN_SYSTEM
 from search.engine.region.refs import provenance_labels
 from search.models import DataCommonsRef, ProvenanceRef
 from search.models import SourceRef as WireSourceRef

@@ -168,6 +168,7 @@ from dfo_data_tools.datacommons.sdmx import (
     SdmxTransportError,
     SdmxUnsupportedFilterError,
 )
+from dfo_data_tools.indexes.statvar_members import MemberReadDeadline, shared_enumerator
 from dfo_data_tools.platform import ProblemIssue, ProblemSpec
 from dfo_data_tools.platform.runtime.request_deadline import request_deadline
 from dfo_data_tools.platform.telemetry.trace import get_trace_id
@@ -209,7 +210,6 @@ from search.scope_window import WindowTooLong
 from spec_registry import SpecIdMismatch, SpecRegistryUnavailable
 from spec_registry.errors import IdentityCollision, IdentityQuarantined
 from spec_registry.reader import StoredDefinition
-from statvar_members import MemberReadDeadline, shared_enumerator
 
 logger = logging.getLogger(__name__)
 

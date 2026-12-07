@@ -34,6 +34,23 @@ from code_index.shared import dataset_of
 from dfo_data_tools.datacommons.graph import earliest_date as _earliest
 from dfo_data_tools.datacommons.graph import latest_date as _latest
 from dfo_data_tools.datacommons.sdmx import Among, ContainedIn, EntityFilter
+from dfo_data_tools.indexes.binding.catalogue import (
+    UnUnserved,
+    current_catalogue,
+    current_source_scope,
+    record_un_read_failure,
+    recording_un_blocked_places,
+)
+from dfo_data_tools.indexes.source_facts.member_folds import (
+    dataset_policies,
+    is_projection,
+    member_set_digest,
+    members_of,
+    members_revision,
+    newest_refresh,
+    refresh_nodes,
+    status_of,
+)
 from dfo_data_tools.platform.runtime.lru_memo import LruMemo
 from dfo_data_tools.platform.wire.named import cut
 from dfo_data_tools.platform.wire.problem import Alternative
@@ -53,16 +70,6 @@ from materialise.graph import (
     GraphReadError,
     ProvenanceRefresh,
 )
-from materialise.member_folds import (
-    dataset_policies,
-    is_projection,
-    member_set_digest,
-    members_of,
-    members_revision,
-    newest_refresh,
-    refresh_nodes,
-    status_of,
-)
 from materialise.place_scope import (
     AvailabilityReader,
     DefaultPlaceScope,
@@ -72,13 +79,6 @@ from materialise.place_scope import (
 )
 from materialise.recipes import NonCurrencyUnitError
 from materialise.window import RequestedWindow
-from origin_catalogue import (
-    UnUnserved,
-    current_catalogue,
-    record_un_read_failure,
-    recording_un_blocked_places,
-)
-from origin_catalogue.context import current_source_scope
 from origin_catalogue.graph import is_un_dcid
 from origin_catalogue.origins import BASE, DFO
 from series_coverage.coverage_types import BoundRoles, FacetCoverage, Role
@@ -312,7 +312,7 @@ def read_as_datasets(candidates: Iterable[Facet]) -> list[Facet]:
     is its dataset, is returned as it is.
 
     Raises:
-        graph_release.context.ReleaseNotBound: no graph release is bound."""
+        dfo_data_tools.indexes.binding.release.ReleaseNotBound: no graph release is bound."""
     read: list[Facet] = []
     for candidate in candidates:
         provenance = candidate.provenance_id
@@ -1631,7 +1631,7 @@ def _probe_at_own_places(
     """Each `StatVar`'s facets at its places, one graph batch per distinct place list.
 
     A batch of UN variables alone that fails with `GraphReadError` is a UN read alongside ours
-    when `scopes` also names our variables, so `origin_catalogue.record_un_read_failure`
+    when `scopes` also names our variables, so `dfo_data_tools.indexes.binding.catalogue.record_un_read_failure`
     records it and it reads as empty, as a UN read inside a batch with ours does in
     `origin_catalogue.graph.OriginGraphClient`. Otherwise it raises."""
     stat_vars_by_places: dict[tuple[str, ...], list[str]] = {}

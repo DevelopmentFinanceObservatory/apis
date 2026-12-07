@@ -103,13 +103,13 @@ from dfo_analysis_engine.engine.columnar import distinct
 from dfo_analysis_engine.engine.common import Units, entity_roles
 from dfo_analysis_engine.engine.move_facts import MoveFacts, SummedRead
 from dfo_analysis_engine.place_type import TYPED_ROLES, enrichment_role
-from graph_release.context import current_release
+from dfo_data_tools.indexes.binding.release import current_release
+from dfo_data_tools.indexes.statvar_members import FiveTuple
 from graph_release.service import Release
 from graph_release.views import ViewRefused
 from materialise.errors import OverCeilingError
 from materialise.groupby_codes import CodesCollapse
 from materialise.reshape import RollupNotSummableError
-from statvar_members import FiveTuple
 
 __all__ = [
     "MOVE_FACTS_MAX_CELLS",
@@ -193,7 +193,7 @@ def serving_facts_stamp(index: CodeIndex) -> str:
     worker run computes once and hands on (`current.DefinitionDeps.facts_stamp`).
 
     Raises:
-        graph_release.context.ReleaseNotBound: No release is bound.
+        dfo_data_tools.indexes.binding.release.ReleaseNotBound: No release is bound.
     """
     return facts_stamp(index, coverage_key(current_release()))
 

@@ -28,7 +28,7 @@ from datasets_api.ledger import CallerClass, admitting_as
 from datasets_api.operation_store import LiveOperationStore, OperationBacklogFull
 from datasets_api.operations.task_client import FakeTaskClient
 from datasets_api.version_store import LiveHeadStore
-from graph_release.context import bound_release
+from dfo_data_tools.indexes.binding.release import bound_release
 from graph_release.service import Release
 from series_coverage.index import Estimate
 

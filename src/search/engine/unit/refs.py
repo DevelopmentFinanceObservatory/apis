@@ -22,12 +22,12 @@ from dfo_spec_kit.units import Money, UnpricedMoney, parse_unit
 
 import dfo_data_tools.datacommons.graph as dc_graph
 from code_index.labels import PRICES_BY_QUALIFIER, PricesKind
+from dfo_data_tools.indexes.unit_words.currency_codes import ISO_4217_CODES
+from dfo_data_tools.indexes.unit_words.unit_class import is_known_non_currency, is_purchasing_power
 from search.engine.clients.graph import EngineGraphClient
 from search.engine.degraded_reads import note_degraded_read
 from search.engine.errors import GraphInfraError
 from search.models import IdentityCurrencyRole, IdentityUnitRequest
-from unit_words.currency_codes import ISO_4217_CODES
-from unit_words.unit_class import is_known_non_currency, is_purchasing_power
 
 logger = logging.getLogger(__name__)
 

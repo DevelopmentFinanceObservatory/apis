@@ -6,6 +6,7 @@ import functools
 from typing import cast
 
 from code_index.shared import get_index, get_measure_index
+from dfo_data_tools.indexes.binding.catalogue import unit_lifted_reads
 from materialise.errors import (
     DefaultFacetUndefinedError,
     FacetBindingUnsupportedError,
@@ -20,7 +21,6 @@ from materialise.recipes import (
     RoleAxisNotDeclaredError,
     cause_from_recipe_error,
 )
-from origin_catalogue import unit_lifted_reads
 from search.engine.clients.graph import Facet
 from search.engine.departures import window_gap_fact
 from search.engine.envelope import now_ms
@@ -789,7 +789,7 @@ def _raise_facet_refusal(state: _PromoteState, mat_result: Materialised) -> None
     no-data gate. Role-bearing method and unit pins use globally admitted candidates in the
     requested window. Provenance uses their lifetime candidates. The subject path reads
     entity-keyed facets unwindowed, with the unit filter lifted
-    (`origin_catalogue.unit_lifted_reads`), so a refusal identifies the units present there.
+    (`dfo_data_tools.indexes.binding.catalogue.unit_lifted_reads`), so a refusal identifies the units present there.
     """
     with unit_lifted_reads():
         _raise_unheld_facet_refusal(state, mat_result)

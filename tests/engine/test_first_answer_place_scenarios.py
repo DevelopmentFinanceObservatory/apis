@@ -64,8 +64,8 @@ from unittest import mock
 
 import pytest
 
+from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
 from materialise import place_scope
-from origin_catalogue import bound_catalogue
 from search.engine.clients import materialise_bridge
 from search.engine.concurrency import scoped_concurrency
 from search.engine.conjoin import assemble_region

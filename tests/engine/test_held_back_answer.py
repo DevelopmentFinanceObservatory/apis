@@ -16,7 +16,7 @@ from typing import Any, cast
 
 import pytest
 
-from origin_catalogue import bound_catalogue
+from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
 from origin_catalogue.origins import DFO
 from search.engine.departures import DepartureFact, spec_departure_facts
 from search.engine.errors import EngineInputError

@@ -9,7 +9,7 @@ builds `entities` and canonical JSON `facet` from each group's first row. Unit c
 version-wide counts for groups reaching the latest period, groups per source and unit, span
 and grain, role entities and variables, and estimated and provisional values. Status counts
 class each group's `measurementMethod` and, when no method is stated, its provenance through
-`materialise.method_status`. When estimates continue a reported group
+`dfo_data_tools.indexes.source_facts.method_status`. When estimates continue a reported group
 (`FacetSelection.continued_by`), the file has a row for each method but the counts include the
 group once.
 
@@ -42,6 +42,9 @@ from dfo_frame_grammar import (
     unit_codes,
 )
 
+from dfo_data_tools.indexes.source_facts.held_back import source_of
+from dfo_data_tools.indexes.source_facts.member_folds import is_projection, reported_sources
+from dfo_data_tools.indexes.source_facts.method_status import StatusClass, method_status_classes
 from dfo_data_tools.platform.vocabulary.columns import (
     PROVENANCE_COLUMN,
     REPORTING_ORGANISATION_COLUMN,
@@ -49,9 +52,6 @@ from dfo_data_tools.platform.vocabulary.columns import (
 from materialise.columnar import _as_dictionary_array, row_positions
 from materialise.continued_series import ContinuedSeries, continuation_leads
 from materialise.frame_build import Frame
-from materialise.held_back import source_of
-from materialise.member_folds import is_projection, reported_sources
-from materialise.method_status import StatusClass, method_status_classes
 
 _STAT_VAR_COLUMN = "stat_var"
 _TIME_PERIOD_COLUMN = "time_period"

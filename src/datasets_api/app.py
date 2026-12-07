@@ -95,6 +95,8 @@ from datasets_api.store_errors import classify_store_exception
 from datasets_api.version import DATASETS_CAPABILITY_VERSION
 from datasets_api.versions import HeadStore, VersionLister, VersionRecordWriter
 from dfo_data_tools.datacommons.sdmx import SdmxClient
+from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
+from dfo_data_tools.indexes.binding.release import bound_served_release
 from dfo_data_tools.platform.web.app import Surface
 from dfo_data_tools.platform.web.doors import (
     DoorContribution,
@@ -103,11 +105,9 @@ from dfo_data_tools.platform.web.doors import (
     endpoint_exemplars,
     flatten,
 )
-from graph_release.context import bound_served_release
 from graph_release.service import ReleaseService, get_release_service
 from materialise.graph import GraphReader
 from materialise.rate_tables import RateTableCache
-from origin_catalogue import bound_catalogue
 from origin_catalogue.service import CatalogueService, get_catalogue_service
 from series_coverage.shared import ServedCoverage, get_coverage_service
 from spec_registry import SpecRegistry

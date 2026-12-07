@@ -24,7 +24,7 @@ Each drawn observation group includes:
   (`materialise.statistics.count_statuses`), so a point whose status is unknown makes both
   counts `null`.
 - its latest reported value: the last valued point the card draws that is no projection
-  (`materialise.member_folds.is_projection`), with whether a partial period the version
+  (`dfo_data_tools.indexes.source_facts.member_folds.is_projection`), with whether a partial period the version
   recorded for the row reaches it (`assembler.mint.provenance.drawn_partial_entries`). The
   points the card draws are the periods its builder drew for the observation group
   (`assembler.mint.dispatch.MintedComponent.drawn_periods`), the same the card shows and its
@@ -70,12 +70,12 @@ from description.facts import (
 )
 from description.steps import ComposedUnit, SimpleUnit, Unit, VariableSide
 from dfo_analysis_engine.engine.columnar import named_reporters
+from dfo_data_tools.indexes.source_facts.member_folds import is_projection, reported_sources
+from dfo_data_tools.indexes.source_facts.method_status import method_status_classes
 from dfo_data_tools.platform.vocabulary.columns import (
     PROVENANCE_COLUMN,
     REPORTING_ORGANISATION_COLUMN,
 )
-from materialise.member_folds import is_projection, reported_sources
-from materialise.method_status import method_status_classes
 from materialise.statistics import count_statuses
 from materialise.unit_cells import composed_unit_sides
 

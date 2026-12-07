@@ -18,8 +18,8 @@ from resolvekit import ResolutionContext, Resolver
 from resolvekit.core.api import RoutingMode
 from resolvekit.core.module_registry import register_module
 
+from dfo_data_tools.indexes.binding.release import bound_release, current_release, current_views
 from entity_resolution import pack
-from graph_release.context import bound_release, current_release, current_views
 from graph_release.entities import EntityRecord, ReleaseEntities
 
 _MODULE_IDS = (

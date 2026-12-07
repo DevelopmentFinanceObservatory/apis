@@ -6,8 +6,10 @@ from __future__ import annotations
 from dataclasses import replace
 from pathlib import Path
 
-from origin_catalogue import ORIGINS, CatalogueManifest, entry_ref
 from origin_catalogue.artifact import load_catalogue
+from origin_catalogue.catalogue import entry_ref
+from origin_catalogue.origins import ORIGINS
+from origin_catalogue.schema import CatalogueManifest
 from origin_catalogue.service import DEFAULT_MAX_RESIDENT_BYTES
 from scripts.stage_origin_catalogue_fixture import stage_fixture
 from tests.origin_catalogue.support import (

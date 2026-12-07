@@ -68,6 +68,8 @@ from fastapi import FastAPI
 
 from code_index.shared import get_index
 from dfo_data_tools.datacommons.sdmx import SdmxClient
+from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
+from dfo_data_tools.indexes.binding.release import bound_served_release
 from dfo_data_tools.platform import ProblemSpec
 from dfo_data_tools.platform.generation import (
     UNKNOWN_GENERATION,
@@ -137,7 +139,6 @@ from graph_api.origin_usage import CatalogueGeneration
 from graph_api.reader import GraphNodeReader
 from graph_api.un_terms import UnTermsReader
 from graph_api.version import GRAPH_CAPABILITY_VERSION
-from graph_release.context import bound_served_release
 from graph_release.service import get_release_service
 from materialise.facet_profile import (
     FLIGHT_TIMEOUT_S,
@@ -155,7 +156,6 @@ from materialise.shared_profiles import (
     acquire_shared_profiles,
     release_shared_profiles,
 )
-from origin_catalogue import bound_catalogue
 from origin_catalogue.graph import (
     ARCS_CACHE_SIZE,
     LABEL_TYPE_CACHE_SIZE,

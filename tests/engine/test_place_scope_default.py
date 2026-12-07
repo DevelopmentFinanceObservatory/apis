@@ -19,6 +19,7 @@ import dfo_data_tools.datacommons.graph as dc_graph
 import search.engine.region.candidate_collapse as candidate_collapse
 from code_index.shared import get_index
 from datasets_api.adapter import resolve_definition_members
+from dfo_data_tools.indexes.statvar_members import MemberEnumerator
 from materialise import place_scope
 from search.engine.bind import SlotBindingDraft
 from search.engine.departures import spec_departure_facts
@@ -38,7 +39,6 @@ from search.engine.stated_words_read import StatedWordsOutput
 from search.models import CoverageExact, TimeWindow
 from search.render.plan import render_sentence_plan
 from search.render.tokens import sentence_from_plan
-from statvar_members import MemberEnumerator
 from tests.datasets_api._member_bounds import mint_bounds
 from tests.engine._binders import elected_reply
 from tests.engine._fake_coverage import empty_coverage_snapshot

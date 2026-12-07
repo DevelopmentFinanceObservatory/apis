@@ -102,13 +102,14 @@ from datasets_api.recipe_store import LiveRecipeStore
 from datasets_api.reference_store import LiveArtifactReferenceWriter
 from datasets_api.version_store import LiveHeadStore, LiveVersionLister, LiveVersionRecordWriter
 from dfo_data_tools.datacommons.sdmx import SdmxClient
+from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
+from dfo_data_tools.indexes.binding.release import URI_ENV_VAR, bound_served_release
+from dfo_data_tools.indexes.statvar_members import MemberEnumerator
 from dfo_data_tools.platform.web.app import create_app
-from graph_release.context import URI_ENV_VAR, bound_served_release
 from graph_release.service import get_release_service, reset_release_service
 from materialise import EnrichmentLookup
 from materialise.graph import Facet
 from materialise.rate_tables import RateTableCache
-from origin_catalogue import bound_catalogue
 from presentation_api.app import presentation_surface
 from presentation_api.config import PRESENTATION_COMPONENTS_TIMEOUT_SECONDS
 from presentation_api.newest_frames import DatasetsNewestFrames
@@ -119,7 +120,6 @@ from series_coverage.shared import CoverageSnapshot
 from spec_registry import LiveSpecRegistry
 from spec_registry.identity import recompute_identity
 from spec_registry.reader import LiveSpecReader
-from statvar_members import MemberEnumerator
 from tests.artifact_store.conftest import FakeGCSClient
 from tests.datasets_api._graph_doubles import FakeMintGraphReader
 from tests.datasets_api._version_record_store import FakeVersionRecordDatasetStore

@@ -29,7 +29,7 @@ from code_index.scope_conventions import (
     PUBLISHED_PROVIDER_SCOPES,
 )
 from code_index.shared import get_index, get_measure_index
-from origin_catalogue import bound_catalogue, scoped_reads
+from dfo_data_tools.indexes.binding.catalogue import bound_catalogue, scoped_reads
 from search.engine import departures
 from search.engine.asked import excluded_datasets_of
 from search.engine.assemble import ScopeNotServedError, with_scope_choices

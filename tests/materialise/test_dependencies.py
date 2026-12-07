@@ -19,7 +19,8 @@ from code_index.declarations import COMPOSITES, CRS_INCLUSIVE, DAC2A_BILATERAL
 from code_index.loader import parse_index
 from code_index.scope_conventions import destination_side
 from dfo_data_tools.datacommons.sdmx import SdmxClient
-from graph_release.context import current_release
+from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
+from dfo_data_tools.indexes.binding.release import current_release
 from materialise import MaterialisationRequest, materialise_group
 from materialise.content_version import recipe_dependency_fingerprint
 from materialise.convert import ConversionRecord
@@ -45,8 +46,7 @@ from materialise.facets import (
 from materialise.graph import Facet
 from materialise.recipe_bodies import RECIPE_BODIES
 from materialise.window import LatestYear, RequestedWindow, election_window
-from origin_catalogue import DataCommons, bound_catalogue
-from origin_catalogue.origins import BASE, DFO, UN_SYSTEM
+from origin_catalogue.origins import BASE, DFO, UN_SYSTEM, DataCommons
 from series_coverage.schema import FacetMetadata, RoleNames
 from tests.code_index.support import INDEX_FIXTURE
 from tests.engine._fake_coverage import build_coverage_index

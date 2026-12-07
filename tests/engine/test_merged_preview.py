@@ -15,7 +15,7 @@ from typing import Any, cast
 
 import pytest
 
-from origin_catalogue import current_catalogue, note_un_blocked_places
+from dfo_data_tools.indexes.binding.catalogue import current_catalogue, note_un_blocked_places
 from search.engine import same_shape
 from search.engine.concurrency import create_owned_task, scoped_concurrency
 from search.engine.config import settings

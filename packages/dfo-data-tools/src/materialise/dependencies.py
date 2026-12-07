@@ -29,7 +29,7 @@ unchanged definition, each member a token that exists today.
   `measurementMethod`s declared its projections (`projected:<ref>`, the sorted methods joined by
   commas). A source with no mark or declaration has no entry. The catalogue is built apart from
   the graph, so a mark can change while `lastDataRefreshDate` stays the same, and this member moves the
-  head with it (`materialise.held_back`).
+  head with it (`dfo_data_tools.indexes.source_facts.held_back`).
 - `composites`: for a composite run, the composite provenance with the digest of the
   declaration the run composed it by (`code_index.composites.composite_digest`).
 - `imported_data`: the bound graph release's digest of the import it copied and the serving
@@ -65,15 +65,19 @@ from code_index.composites import (
     provenance_datasets,
 )
 from code_index.scope_conventions import OFFICIAL_DONOR_MEASURES
-from graph_release.context import bound_release_or_none
+from dfo_data_tools.indexes.binding.catalogue import CatalogueNotBound, current_catalogue
+from dfo_data_tools.indexes.binding.release import bound_release_or_none
+from dfo_data_tools.indexes.source_facts.member_folds import (
+    members_of,
+    partial_marks,
+    projection_methods,
+)
 from materialise.content_version import recipe_dependency_fingerprint
 from materialise.convert import ConversionRecord
 from materialise.facets import ProvenanceRefresh, _probe_provenance_refresh
 from materialise.generation import MemberElection, bare_stat_var_ref, family_latest_year
 from materialise.graph import GraphReader
-from materialise.member_folds import members_of, partial_marks, projection_methods
 from materialise.window import LatestYear, RequestedWindow
-from origin_catalogue import CatalogueNotBound, current_catalogue
 from origin_catalogue.catalogue import Undocumented
 from origin_catalogue.origins import DFO
 

@@ -13,16 +13,17 @@ from typing import cast
 import pytest
 
 from code_index.shared import get_index
+from dfo_data_tools.indexes.binding.release import bound_release
 from graph_api import deps as deps_module
 from graph_api.dataset_usage import build_usage
 from graph_api.doors import schema as schema_door
 from graph_api.origin_usage import build_origin_usage
 from graph_release import service as release_service_module
-from graph_release.context import bound_release
 from graph_release.service import Release, ReleaseService
-from origin_catalogue import BASE, UN_SYSTEM, CardFacts, Catalogue, CatalogueSnapshot
 from origin_catalogue import service as catalogue_service_module
 from origin_catalogue.arc_tables import ArcTables
+from origin_catalogue.catalogue import CardFacts, Catalogue, CatalogueSnapshot
+from origin_catalogue.origins import BASE, UN_SYSTEM
 from origin_catalogue.service import CatalogueService
 from origin_catalogue.un_mirror import UnArc
 from tests.graph_release.support import (

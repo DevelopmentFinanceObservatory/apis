@@ -13,13 +13,13 @@ import pytest
 from code_index import members
 from code_index.members import DatasetScope, FamilyQuery, family_query_digest
 from code_index.shared import get_index
+from dfo_data_tools.indexes.statvar_members import FiveTuple, SlotBinding
 from search.engine.bind import DraftBindingEvidence, DraftBindingKind, SlotBindingDraft
 from search.engine.retrieval import bound_values
 from search.engine.retrieval.bound_values import (
     _resolved_family,
     bound_values_from_bindings,
 )
-from statvar_members import FiveTuple, SlotBinding
 
 
 def _binding(

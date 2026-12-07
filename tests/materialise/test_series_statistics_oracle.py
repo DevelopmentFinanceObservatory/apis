@@ -24,11 +24,11 @@ import pyarrow.parquet as pq
 import pytest
 from dfo_frame_grammar import Frame, parse_time_period, unit_cell_to_json, unit_cells, unit_codes
 
+from dfo_data_tools.indexes.source_facts.held_back import source_of
+from dfo_data_tools.indexes.source_facts.member_folds import is_projection
 from dfo_data_tools.platform.vocabulary.columns import PROVENANCE_COLUMN
 from materialise.continued_series import ContinuedSeries, continuation_leads
 from materialise.frame_build import build_frame
-from materialise.held_back import source_of
-from materialise.member_folds import is_projection
 from materialise.statistics import (
     _FIXED_COLUMNS,
     _NULL_SENTINEL,

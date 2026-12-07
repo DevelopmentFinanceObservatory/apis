@@ -12,6 +12,7 @@ import dataclasses
 
 import pytest
 
+from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
 from materialise import materialise_group
 from materialise.errors import DatasetDisagreementError
 from materialise.facets import (
@@ -30,7 +31,7 @@ from materialise.facets import (
 from materialise.generation import _select_member_facets
 from materialise.graph import Facet
 from materialise.group_facets import select_group_facets
-from origin_catalogue import BASE, DFO, UN_SYSTEM, bound_catalogue
+from origin_catalogue.origins import BASE, DFO, UN_SYSTEM
 from series_coverage.schema import FacetMetadata, RoleNames
 from tests.engine._fake_coverage import build_coverage_index
 from tests.materialise._group_support import (

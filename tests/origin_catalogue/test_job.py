@@ -25,24 +25,35 @@ from dfo_data_tools.datacommons.graph import (
 from dfo_data_tools.platform.publication.jobs import LEASE_FILE, Ingestion, acquire_lease
 from materialise.provenance_doc import read_source_citations
 from origin_catalogue import (
-    BASE,
-    DFO,
-    UN_SYSTEM,
-    BaseTables,
-    BaseVariable,
-    CardFacts,
-    DatasetRef,
-    ScanLevel,
     artifact,
     node_reads,
 )
 from origin_catalogue import job as catalogue_job
 from origin_catalogue.artifact import DEFAULT_MAX_RESIDENT_BYTES, load_catalogue, read_un_mirror
-from origin_catalogue.catalogue import Licence, SourceDocumentation, partial_period_of
+from origin_catalogue.catalogue import (
+    BaseTables,
+    BaseVariable,
+    CardFacts,
+    DatasetRef,
+    Licence,
+    SourceDocumentation,
+    partial_period_of,
+)
 from origin_catalogue.enumerate import EnumerationError
 from origin_catalogue.graph import UN_BASE_URL
+from origin_catalogue.origins import (
+    BASE,
+    DFO,
+    UN_SYSTEM,
+)
 from origin_catalogue.registry import parse_registry
-from origin_catalogue.schema import FORMAT_ROOT, CataloguePointer, IndexPresence, UnAgencyCounts
+from origin_catalogue.schema import (
+    FORMAT_ROOT,
+    CataloguePointer,
+    IndexPresence,
+    ScanLevel,
+    UnAgencyCounts,
+)
 from origin_catalogue.successors import Successors
 from origin_catalogue.un_mirror import UnMirror
 from origin_catalogue.walk_table import SELECTED_UNLISTED

@@ -80,7 +80,7 @@ from pydantic import TypeAdapter
 
 from code_index.shared import get_measure_index
 from code_index.types import label_for_pairs
-from graph_release.context import bound_served_release
+from dfo_data_tools.indexes.binding.release import bound_served_release
 from search.models import (
     Assumption,
     CandidatesPart,

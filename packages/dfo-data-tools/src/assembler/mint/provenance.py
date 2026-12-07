@@ -24,8 +24,8 @@ from assembler.resolve import ResolvedSeries
 from description.citation import citation_line, figures_processed
 from description.compose import change_step
 from description.steps import Step
+from dfo_data_tools.indexes.source_facts.partial_period import reaches
 from dfo_data_tools.platform.vocabulary.columns import PROVENANCE_COLUMN
-from materialise.partial_period import reaches
 
 DESCRIPTION_PROVENANCE_MEMBERS = ("sources", "freshness", "warnings", "citation")
 """The provenance members a lineage-only provenance leaves out, since a description carries
@@ -473,7 +473,7 @@ def drawn_partial_entries(
     """The `partial` entries of the frame's version record (`recorded_incomplete_after`) that a
     row the card draws, from `rows` or else the whole frame, reaches: a row whose
     `provenance` and `stat_var` cells the entry names, and whose period reaches the entry's
-    `partial_period` (`materialise.partial_period.reaches`). A row with no `provenance` cell is
+    `partial_period` (`dfo_data_tools.indexes.source_facts.partial_period.reaches`). A row with no `provenance` cell is
     named by an entry with none. `unmarked` and `unknown` entries are never drawn partial.
     `[]` when the card draws none. `None` when the version stores no record. Nothing is read
     beyond the frame's manifest."""

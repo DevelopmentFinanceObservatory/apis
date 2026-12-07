@@ -28,12 +28,12 @@ from datasets_api.codes_materialise import (
 from datasets_api.kinds.spec_id import _resolve_members
 from datasets_api.mint_models import Scope
 from datasets_api.shape import StatVarShape
+from dfo_data_tools.indexes.statvar_members import MemberEnumerator
 from graph_release.dfo import ReleaseGraphReader
 from materialise.errors import FacetNotAvailableError
 from materialise.facets import ElectedDataset
 from materialise.graph import Facet
 from materialise.group_facets import select_group_facets
-from statvar_members import MemberEnumerator
 from tests.code_index.aid_identity import (
     AID_TYPE,
     CRS_MEMBER_COUNT,

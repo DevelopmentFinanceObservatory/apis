@@ -48,8 +48,11 @@ from datasets_api.manifest_models import (
 from datasets_api.render import DerivedVersion
 from datasets_api.versions import ArtifactRecord, NullVersionRecordWriter, VersionRecord
 from description.citation import citation_line
+from dfo_data_tools.indexes.binding.catalogue import (
+    bound_catalogue,
+)
+from dfo_data_tools.indexes.binding.release import current_release
 from dfo_data_tools.platform.vocabulary.roles import FlowFamily, role_wording
-from graph_release.context import current_release
 from materialise import (
     EnrichmentLookup,
     MaterialisationResult,
@@ -63,16 +66,18 @@ from materialise.series_conversion import SeriesConversion, SeriesKey
 from materialise.statistics import SeriesStatisticsSink, compute_series_statistics_table
 from materialise.trace import ManifestTrace
 from materialise.window import Coverage
-from origin_catalogue import (
-    BASE,
+from origin_catalogue.catalogue import (
     CardFacts,
     CatalogueSnapshot,
+    Licence,
     ProvenanceRow,
+    SourceDocumentation,
     SourceRef,
-    bound_catalogue,
 )
-from origin_catalogue.catalogue import Licence, SourceDocumentation
 from origin_catalogue.job import build_provenance_table
+from origin_catalogue.origins import (
+    BASE,
+)
 from origin_catalogue.registry import parse_registry
 from series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
 from spec_registry import LiveSpecRegistry

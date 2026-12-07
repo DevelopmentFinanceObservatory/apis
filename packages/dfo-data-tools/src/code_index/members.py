@@ -25,8 +25,7 @@ from typing import TYPE_CHECKING, Protocol, cast
 
 from code_index.composites import composite_ref, refuse_composite_refs
 from code_index.query import CodeIndex, IndexFamily, row_five_tuple
-from dfo_data_tools.platform.vocabulary.roles import declared_role_for
-from statvar_members import (
+from dfo_data_tools.indexes.statvar_members import (
     AbsentReading,
     FiveTuple,
     MemberGroup,
@@ -44,6 +43,7 @@ from statvar_members import (
     role_class_facts,
     slot_bindings_from_identity,
 )
+from dfo_data_tools.platform.vocabulary.roles import declared_role_for
 
 if TYPE_CHECKING:
     from code_index.types import StatVarRow

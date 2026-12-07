@@ -1,8 +1,8 @@
 """Reads the member walk's table: the first page of the largest base families' reverse
 reads and the `->*` arcs of the subjects on them that no other arc table has.
 
-The member walk (`statvar_members.enumerate`) of a base family reads the first
-`CANDIDATE_CAP` subjects of its reverse request (`statvar_members.reverse.reverse_request`
+The member walk (`dfo_data_tools.indexes.statvar_members.enumerate`) of a base family reads the first
+`CANDIDATE_CAP` subjects of its reverse request (`dfo_data_tools.indexes.statvar_members.reverse.reverse_request`
 with no slot bound), then the `->*` arcs of each subject. Most subjects of the largest
 families are variables the build does not list, withheld ones among them, so a cold walk
 reads them from our mixer. This stage stores both reads in the build:
@@ -58,6 +58,7 @@ from types import MappingProxyType
 from typing import Final, Protocol
 
 from dfo_data_tools.datacommons.graph import GraphReadError, SubjectPage
+from dfo_data_tools.indexes.statvar_members import CANDIDATE_CAP, FiveTuple, reverse_request
 from origin_catalogue.arc_tables import (
     DENOMINATOR_PROPERTY,
     ArcTables,
@@ -70,7 +71,6 @@ from origin_catalogue.node_reads import READ_CONCURRENCY, iter_node_arcs, iter_n
 from origin_catalogue.origins import UN_ID_PREFIX
 from origin_catalogue.schema import WalkRequest, WalkSelection
 from origin_catalogue.un_mirror import UnArc
-from statvar_members import CANDIDATE_CAP, FiveTuple, reverse_request
 
 logger = logging.getLogger(__name__)
 

@@ -39,7 +39,7 @@ topic names, passes, since every facet read still admits facet by facet, and
 `data_commons` names base for it.
 
 `CatalogueSnapshot` reads its DFO half from the request's graph release
-(`graph_release.context.served_origin`): a DFO variable's arcs come from the release's origin
+(`dfo_data_tools.indexes.binding.release.served_origin`): a DFO variable's arcs come from the release's origin
 view, and so do the DFO members of each family, joined to the build's base summaries
 (`families.ReleaseFamilies`), which leave out a base variable already in the release. The build's
 base and schema arcs, and its empty node entries, still answer, and a DFO variable absent from the release is read from the graph.
@@ -60,8 +60,8 @@ from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Final, Protocol
 from urllib.parse import urlsplit
 
+from dfo_data_tools.indexes.binding.release import current_release, served_origin
 from dfo_data_tools.platform.publication.jobs import Ingestion
-from graph_release.context import current_release, served_origin
 from origin_catalogue.arc_tables import (
     EMPTY_ARC_TABLES,
     EMPTY_WALK_PAGES,
@@ -694,7 +694,7 @@ class Catalogue(Protocol):
     def walk_current(self) -> bool:
         """Whether the build's walk table answers: the bound graph release comes from the
         ingestion the build read (`release_walk_current`, which raises
-        `graph_release.context.ReleaseNotBound` with no release bound and an ingestion
+        `dfo_data_tools.indexes.binding.release.ReleaseNotBound` with no release bound and an ingestion
         recorded) and the build is within `STALE_AFTER`. `walk_arcs` and `walk_page` answer
         only while it does."""
         ...
@@ -930,7 +930,7 @@ class CatalogueSnapshot:
         """Whether the walk table answers: the bound release's ingestion is the one the pages
         were read for (`release_walk_current`) and the build is within `STALE_AFTER`. The
         release check runs first, so with no release bound a stale build that recorded an
-        ingestion raises `graph_release.context.ReleaseNotBound` too. The
+        ingestion raises `dfo_data_tools.indexes.binding.release.ReleaseNotBound` too. The
         public base graph publishes no revision, so age alone bounds how long its stored
         members serve."""
         release_current = release_walk_current(self.walk_pages, build_id=self.build_id)
@@ -1024,7 +1024,7 @@ class CatalogueSnapshot:
 def release_held_arcs(arcs: ArcTables, dcid: str) -> tuple[UnArc, ...] | None:
     """`dcid`'s arcs from the bound graph release's origin view, else from a build's `arcs`,
     whose DFO rows give way to the release's. A DFO variable absent from the release is
-    read from the graph. Raises `graph_release.context.ReleaseNotBound` with no release
+    read from the graph. Raises `dfo_data_tools.indexes.binding.release.ReleaseNotBound` with no release
     bound."""
     released = served_origin().arcs.get(dcid)
     if released is not None:
@@ -1041,7 +1041,7 @@ def release_walk_current(pages: WalkPages, *, build_id: str) -> bool:
     answers. Either case logs one WARNING line, `origin_catalogue_walk_stale` followed by a
     JSON object. A mismatch logs once per catalogue build and release. A build with no
     ingestion logs once per build, with `catalogue_ingestion` null and no release fields. Raises
-    `graph_release.context.ReleaseNotBound` with no release bound and an ingestion recorded.
+    `dfo_data_tools.indexes.binding.release.ReleaseNotBound` with no release bound and an ingestion recorded.
 
     The check covers the DFO import alone. The pages and walk rows were read through our mixer
     from the public base Data Commons graph, which publishes no revision, so they serve under
@@ -1106,7 +1106,7 @@ def release_held_family(
 ) -> FamilySummary | None:
     """Family `key`'s summary: the bound graph release's DFO members joined to a build's base
     ones, `base_families` over its `arcs.base`, excluding members in the release, then its UN ones
-    from `families` with the UN origin on. Raises `graph_release.context.ReleaseNotBound` with
+    from `families` with the UN origin on. Raises `dfo_data_tools.indexes.binding.release.ReleaseNotBound` with
     no release bound."""
     origin = served_origin()
     return families.family(

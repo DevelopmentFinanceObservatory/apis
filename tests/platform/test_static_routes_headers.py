@@ -13,9 +13,9 @@ from datasets_api.capabilities import build_capabilities as build_datasets_capab
 from datasets_api.config import DatasetsBuildSettings
 from datasets_api.version import DATASETS_CAPABILITY_VERSION
 from dfo_apis.app import create_app
+from dfo_data_tools.indexes.binding.release import current_release
 from dfo_data_tools.platform.runtime.build import build_commit
 from dfo_data_tools.platform.telemetry.trace import TRACE_ID_HEADER
-from graph_release.context import current_release
 from search.engine.capabilities import build_capabilities as build_search_capabilities
 from tests.engine._search_app import with_fake_search_deps
 

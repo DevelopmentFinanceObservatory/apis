@@ -19,7 +19,7 @@ from typing import Final, Literal
 from code_index.query import CodeIndex
 from code_index.types import StatVarRow
 from dfo_data_tools.datacommons.graph import dfo_visible
-from origin_catalogue import Catalogue
+from origin_catalogue.catalogue import Catalogue
 from origin_catalogue.un_mirror import UnArc
 from search.engine.region.codes import ARTIFACT_PAIR_STALE, CATALOGUE_INDEX_DRIFT
 from search.models import (

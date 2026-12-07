@@ -196,6 +196,8 @@ from fastapi import APIRouter, Body, Path, Request, Response
 from code_index import CodeIndex
 from code_index.shared import get_index
 from dfo_data_tools.datacommons.graph import GraphCapExceededError, GraphNotAdvancingError
+from dfo_data_tools.indexes.binding.catalogue import current_catalogue
+from dfo_data_tools.indexes.binding.release import served_content_key
 from dfo_data_tools.platform import ProblemSpec
 from dfo_data_tools.platform.generation import GenerationProvider, GenerationStamp
 from dfo_data_tools.platform.generation.stamp import UNKNOWN_KEY
@@ -246,9 +248,8 @@ from graph_api.un_terms import (
     UnTermsRateLimitedError,
     build_un_terms,
 )
-from graph_release.context import served_content_key
 from materialise.graph import GraphDeadlineExceededError, GraphReadError
-from origin_catalogue import Catalogue, CatalogueSnapshot, current_catalogue
+from origin_catalogue.catalogue import Catalogue, CatalogueSnapshot
 from origin_catalogue.graph import is_un_dcid
 
 logger = logging.getLogger(__name__)

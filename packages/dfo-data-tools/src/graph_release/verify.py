@@ -40,9 +40,9 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Final
 
+from dfo_data_tools.indexes.binding.release import URI_ENV_VAR, release_uri
 from dfo_data_tools.platform.publication.jobs import emit
 from graph_release import job
-from graph_release.context import URI_ENV_VAR, release_uri
 from graph_release.format import FORMAT, LoadedRelease, open_release, pointer_uri, read_pointer
 from graph_release.service import Release, ReleaseService
 

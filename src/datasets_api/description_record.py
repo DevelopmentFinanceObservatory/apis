@@ -103,10 +103,10 @@ from description.steps import (
 from description.steps_text import bound_entities
 from description.stored import LONG_TEXT_MAX_LENGTH, TEXT_MAX_LENGTH, clipped
 from description.vocabulary import Vocabulary
+from dfo_data_tools.indexes.binding.release import current_release
 from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
 from dfo_data_tools.platform.vocabulary.columns import PROVENANCE_COLUMN
 from dfo_data_tools.platform.vocabulary.roles import FlowFamily, axis_for_role, declared_role_for
-from graph_release.context import current_release
 from materialise.continued_series import continued_series_of_entries
 from materialise.statistics import (
     RoleFigure,
@@ -196,7 +196,7 @@ _SHAPE_PROPERTIES = {
     "stat_type": "statType",
     "measurement_qualifier": "measurementQualifier",
 }
-_METHOD_STATUS_PACKAGE = "materialise"
+_METHOD_STATUS_PACKAGE = "dfo_data_tools.indexes.source_facts"
 _METHOD_STATUS_FILE = "method_status.json"
 
 ROLE_VALUES_MAX = 500

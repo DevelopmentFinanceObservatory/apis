@@ -14,7 +14,7 @@ import httpx
 import pytest
 
 from dfo_data_tools.datacommons.sdmx import SdmxClient
-from graph_release.context import current_release
+from dfo_data_tools.indexes.binding.release import current_release
 from materialise import (
     MaterialisationRequest,
     materialise_group,

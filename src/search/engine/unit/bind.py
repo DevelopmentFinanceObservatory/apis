@@ -62,6 +62,8 @@ from typing import Literal, cast
 from dfo_spec_kit import identity
 
 from code_index.labels import PricesKind
+from dfo_data_tools.indexes.unit_words.currency_codes import ISO_4217_CODES
+from dfo_data_tools.indexes.unit_words.currency_nouns import CURRENCY_SINGULAR_NOUNS
 from dfo_data_tools.platform.vocabulary.declared_roles import axis_noun
 from search.models import (
     EntityRoleKey,
@@ -69,8 +71,6 @@ from search.models import (
     IdentityCurrencyRole,
     Spec,
 )
-from unit_words.currency_codes import ISO_4217_CODES
-from unit_words.currency_nouns import CURRENCY_SINGULAR_NOUNS
 
 from .lexicon import (
     AMBIGUOUS_CURRENCY_NAMES,

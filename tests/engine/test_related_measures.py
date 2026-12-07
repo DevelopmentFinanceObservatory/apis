@@ -25,6 +25,7 @@ import pytest
 from code_index.query import CodeIndex
 from datasets_api.adapter import resolve_definition_members
 from dfo_data_tools.datacommons.sdmx import SdmxClient
+from dfo_data_tools.indexes.statvar_members import MemberEnumerator
 from search.engine import related
 from search.engine.clients.graph import SubjectsPage
 from search.engine.concurrency import scoped_concurrency
@@ -53,7 +54,6 @@ from search.models import (
     Spec,
     TimeWindow,
 )
-from statvar_members import MemberEnumerator
 from tests.datasets_api._graph_doubles import FakeMintGraphReader
 from tests.datasets_api._member_bounds import mint_bounds
 from tests.datasets_api.test_resolve_definition_members_index import _STAMP
@@ -368,7 +368,7 @@ def test_a_series_code_s_unit_pin_leaves_its_related_measures_every_unit(pin):
     from types import MappingProxyType
 
     from code_index.types import NationalCurrency
-    from origin_catalogue import bound_catalogue, unit_held_reads
+    from dfo_data_tools.indexes.binding.catalogue import bound_catalogue, unit_held_reads
     from search.engine.region import pipeline
     from search.engine.source_code import SeriesCodeMembers
     from search.engine.unit.conversion_catalogue import (

@@ -26,10 +26,10 @@ from __future__ import annotations
 from collections.abc import Callable, Collection, Iterable, Iterator, Sequence
 from typing import TYPE_CHECKING
 
+from dfo_data_tools.indexes.source_facts.held_back import HELD_KINDS, cut_catalogue
+from dfo_data_tools.indexes.source_facts.member_folds import dataset_name
 from materialise.facets import bound_coverage_facets_of
-from materialise.held_back import HELD_KINDS, cut_catalogue
 from materialise.held_runs import HeldRun, merged_runs, read_runs
-from materialise.member_folds import dataset_name
 from search.engine.retrieval.read_plan import (
     BulkPlan,
     PairPlan,
@@ -174,7 +174,7 @@ def _window_read(window: IdentityWindow) -> tuple[PlanYears, frozenset[HeldKind]
 
 def _catalogue_names() -> Callable[[str], str | None]:
     """The name the bound origin catalogue's provenance table gives each source, as a mint's
-    excluded run names it (`materialise.member_folds.dataset_name`): for a declared dataset's
+    excluded run names it (`dfo_data_tools.indexes.source_facts.member_folds.dataset_name`): for a declared dataset's
     id, the name its members' rows share, else its declared label."""
     catalogue = cut_catalogue()
     return lambda source: dataset_name(source, catalogue=catalogue)

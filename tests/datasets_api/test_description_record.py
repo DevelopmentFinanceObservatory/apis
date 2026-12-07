@@ -61,8 +61,8 @@ from description.facts import (
 )
 from description.steps import ComposedUnit, LeftOut, SimpleUnit, Step, VariableSide
 from description.vocabulary import Vocabulary, build_vocabulary
+from dfo_data_tools.indexes.binding.release import current_release
 from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
-from graph_release.context import current_release
 from materialise.continued_series import continued_series_of_entries
 from materialise.frame_build import build_frame
 from materialise.statistics import (

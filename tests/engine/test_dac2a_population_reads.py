@@ -24,7 +24,7 @@ from code_index.composites import (
 from code_index.declarations import DAC2A_INCLUSIVE
 from code_index.shared import get_index
 from dfo_data_tools.datacommons.sdmx import Among
-from origin_catalogue.read_identity import ReadIdentity
+from dfo_data_tools.indexes.binding.read_identity import ReadIdentity
 from search.engine import identity_edit
 from search.engine.clients.materialise_sdmx_cache import _entities_key
 from search.engine.entry import dataset_entries

@@ -22,9 +22,10 @@ from typing import cast
 
 import pytest
 
+from dfo_data_tools.indexes.binding.catalogue import note_un_blocked_places
 from dfo_data_tools.platform.telemetry.timings import record_elapsed
 from materialise.errors import UpstreamVersionChangedError
-from origin_catalogue import BASE, note_un_blocked_places
+from origin_catalogue.origins import BASE
 from search.engine.bind import ShapeRating, SlotBindingDraft, _UniversalBindOutput
 from search.engine.binders import GeminiBinder
 from search.engine.clients.graph import DetectedSV, Detection

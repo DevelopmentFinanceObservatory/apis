@@ -35,9 +35,9 @@ import httpx
 import pytest
 
 from dfo_data_tools.datacommons.sdmx import SdmxClient
+from dfo_data_tools.indexes.binding.catalogue import note_un_blocked_places
 from entity_resolution import Admission
 from materialise.graph import Facet as MaterialiseFacet
-from origin_catalogue import note_un_blocked_places
 from search.engine.core import resolve_async
 from search.engine.departures import spec_departure_facts
 from search.engine.errors import GraphInfraError

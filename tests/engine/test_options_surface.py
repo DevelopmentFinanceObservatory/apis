@@ -11,11 +11,14 @@ import pydantic
 import pytest
 from fastapi.testclient import TestClient
 
+from dfo_data_tools.indexes.binding.catalogue import (
+    UnReadFailure,
+    note_un_blocked_places,
+    un_unavailability_record,
+)
 from materialise.facets import ElectedDataset, bound_variable_breadth
 from materialise.graph import Facet as MaterialiseFacet
 from materialise.graph import GraphReadError, SubjectPage
-from origin_catalogue import UnReadFailure, note_un_blocked_places
-from origin_catalogue.context import un_unavailability_record
 from search.engine.config import settings
 from search.engine.errors import EngineInputError, GraphCapExceededError, GraphInfraError
 from search.engine.options import surface

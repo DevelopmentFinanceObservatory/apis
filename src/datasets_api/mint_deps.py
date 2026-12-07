@@ -27,6 +27,7 @@ from datasets_api.versions import (
     VersionRecordWriter,
 )
 from dfo_data_tools.datacommons.sdmx import SdmxClient
+from dfo_data_tools.indexes.statvar_members import MemberEnumerator
 from materialise import EnrichmentLookup
 from materialise.facets import VariableBreadthReader
 from materialise.graph import GraphReader
@@ -34,7 +35,6 @@ from materialise.rate_tables import RateTableCache
 from series_coverage.shared import ServedCoverage
 from spec_registry import SpecRegistry
 from spec_registry.reader import SpecReader
-from statvar_members import MemberEnumerator
 
 
 @dataclass

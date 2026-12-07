@@ -8,8 +8,8 @@ from typing import Any, cast
 
 import pytest
 
+from dfo_data_tools.indexes.binding.catalogue import current_catalogue
 from materialise.facets import bound_variable_breadth
-from origin_catalogue import current_catalogue
 from search.engine import same_shape
 from search.engine.clients.graph import Facet
 from search.engine.region.composite_answer import ComponentReads

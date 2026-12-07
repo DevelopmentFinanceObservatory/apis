@@ -44,6 +44,8 @@ from functools import cached_property
 from typing import TYPE_CHECKING, NamedTuple
 
 from code_index.shared import get_index
+from dfo_data_tools.indexes.binding.catalogue import current_unit_hold
+from dfo_data_tools.indexes.statvar_members import AbsentReading, antichain_minimal_ids
 from materialise.facets import (
     FACET_AXES,
     FacetBinding,
@@ -57,7 +59,6 @@ from materialise.facets import (
 from materialise.group_facets import elect_probes, is_populated
 from materialise.national_currency import NationalCurrencyHold
 from materialise.window import RequestedWindow, latest_period
-from origin_catalogue.context import current_unit_hold
 from search.engine import extract as _extract
 from search.engine.clients.graph import Facet
 from search.engine.extract import read_window
@@ -84,7 +85,6 @@ from search.scope_window import role_read_years
 from series_coverage.coverage_types import COVERAGE_ROLE_AXES
 from series_coverage.index import served_until
 from series_coverage.schema import ABSENT_ENTITY
-from statvar_members import AbsentReading, antichain_minimal_ids
 
 if TYPE_CHECKING:
     from materialise.graph import FacetDefaultPolicy

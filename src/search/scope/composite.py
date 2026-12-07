@@ -45,6 +45,7 @@ from code_index.members import pinned_refs
 from code_index.query import CodeIndex
 from code_index.scope_conventions import RolePopulation
 from code_index.types import CompositeDeclaration
+from dfo_data_tools.indexes.binding.catalogue import bound_catalogue, pinned_reads, scoped_reads
 from materialise.composite import (
     ComponentYears,
     bound_roles,
@@ -56,7 +57,7 @@ from materialise.composite import (
     window_include,
 )
 from materialise.enrichment import PartySplit, party_split
-from origin_catalogue import Catalogue, bound_catalogue, pinned_reads, scoped_reads
+from origin_catalogue.catalogue import Catalogue
 from search.engine.identity_edit import open_within
 from search.engine.retrieval.bound_values import served_members
 from search.engine.source_scope import read_provenances
@@ -134,7 +135,7 @@ def component_years(identity: Mapping[str, object], *, facts: ScopeFacts) -> Yea
     the index does not decide, or one whose named dataset does not publish it. An identity
     that pins provenances reads under them, within the caller's source scope
     (`_pinned_reads`). A composite's component read clears that scope first
-    (`origin_catalogue.pinned_reads`), as a mint of it reads its rows. Read once per
+    (`dfo_data_tools.indexes.binding.catalogue.pinned_reads`), as a mint of it reads its rows. Read once per
     identity and source scope for one `facts`."""
     key = json.dumps(identity, sort_keys=True, separators=(",", ":"))
     return facts.remembered(key, lambda: _component_years(identity, facts=facts))
@@ -187,9 +188,9 @@ def _pinned_reads(
     identity: Mapping[str, object], index: CodeIndex
 ) -> AbstractContextManager[object]:
     """Binds the caller's catalogue narrowed to the provenances `identity` pins, within its
-    source scope (`origin_catalogue.scoped_reads`), as a plain pinned table reads under a
+    source scope (`dfo_data_tools.indexes.binding.catalogue.scoped_reads`), as a plain pinned table reads under a
     part's scope. It binds nothing where `identity` pins none. A composite's component reads run under
-    `origin_catalogue.pinned_reads(None)` first, so there the pins replace the part's
+    `dfo_data_tools.indexes.binding.catalogue.pinned_reads(None)` first, so there the pins replace the part's
     scope."""
     return scoped_reads(_pins(identity, index))
 
@@ -332,7 +333,7 @@ def served_components(
     every component that treats a missing row as unknown has data for some of its places
     in those years. The mint gets those years from source rows, which may be newer than
     the snapshot. Every component reads with no source scope but the
-    provenances its identity pins (`origin_catalogue.pinned_reads`), whatever scope the caller reads under,
+    provenances its identity pins (`dfo_data_tools.indexes.binding.catalogue.pinned_reads`), whatever scope the caller reads under,
     so a part's scope build and its composite answer
     (`region.composite_answer.composite_served`) read the tables the mint reads. In them, a
     component serves its years with data. A zero-filling component
@@ -1130,7 +1131,7 @@ def _headline_year(
 ) -> HeadlineYear | None:
     """The counts of `year` over `reads`, the statistical variables of the components serving it grouped
     by the places they bind and the provenances they pin (`_ReadKey`), each group read under
-    its pins alone (`origin_catalogue.pinned_reads`). That is `CoverageIndex.headline` of one
+    its pins alone (`dfo_data_tools.indexes.binding.catalogue.pinned_reads`). That is `CoverageIndex.headline` of one
     group. For several groups, which have different statistical variables, sum the observations
     and observation groups, and count distinct parties per role across the groups for that year. None when no row has `year`."""
     found: list[
@@ -1175,7 +1176,7 @@ def _distinct_parties(
     year: int,
 ) -> dict[Role, int]:
     """Count distinct providers and recipients with data in `year` under each read's bound
-    places, provenance pins (`origin_catalogue.pinned_reads`) and opt-ins. Omit roles without parties."""
+    places, provenance pins (`dfo_data_tools.indexes.binding.catalogue.pinned_reads`) and opt-ins. Omit roles without parties."""
     parties: dict[Role, set[str]] = {"recipient": set(), "donor": set()}
     for bound, pins, include, variables in reads:
         with pinned_reads(pins):

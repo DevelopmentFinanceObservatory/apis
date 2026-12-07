@@ -433,7 +433,9 @@ class TestInconsistentCandidatesRefuseMemberNotResolvableNotASilentNarrowing:
         self, monkeypatch: pytest.MonkeyPatch, reprobe_budget: int | None, retryable: bool
     ):
         if reprobe_budget is not None:
-            monkeypatch.setattr("statvar_members.enumerate._REPROBE_BUDGET", reprobe_budget)
+            monkeypatch.setattr(
+                "dfo_data_tools.indexes.statvar_members.enumerate._REPROBE_BUDGET", reprobe_budget
+            )
         store = FakeDatasetStore()
         graph = _InconsistentReadGraphReader(
             FakeMintGraphReader(
@@ -468,7 +470,9 @@ class TestInconsistentCandidatesRefuseMemberNotResolvableNotASilentNarrowing:
         self, monkeypatch: pytest.MonkeyPatch, reprobe_budget: int | None, retryable: bool
     ):
         if reprobe_budget is not None:
-            monkeypatch.setattr("statvar_members.enumerate._REPROBE_BUDGET", reprobe_budget)
+            monkeypatch.setattr(
+                "dfo_data_tools.indexes.statvar_members.enumerate._REPROBE_BUDGET", reprobe_budget
+            )
         graph = _InconsistentReadGraphReader(
             FakeMintGraphReader(
                 arcs={

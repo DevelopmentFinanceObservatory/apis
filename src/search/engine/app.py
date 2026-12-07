@@ -52,6 +52,9 @@ import search.engine.clients.llm as _llm_mod
 from code_index.query import CodeIndex
 from code_index.shared import get_index, per_index_read
 from dfo_data_tools.datacommons.sdmx import SdmxClient as MaterialiseSdmxClient
+from dfo_data_tools.indexes.binding.catalogue import bound_catalogue, current_catalogue
+from dfo_data_tools.indexes.binding.read_identity import reader_identity
+from dfo_data_tools.indexes.binding.release import bound_release, bound_served_release
 from dfo_data_tools.platform import Envelope, HealthResponse, ProblemSpec, health_response
 from dfo_data_tools.platform.generation import GenerationProvider
 from dfo_data_tools.platform.generation import acquire_shared as acquire_shared_generation
@@ -77,7 +80,6 @@ from entity_resolution import (
     follow_swaps,
     release_shared,
 )
-from graph_release.context import bound_release, bound_served_release
 from graph_release.service import (
     Release,
     ReleaseService,
@@ -93,8 +95,6 @@ from materialise.shared_profiles import (
     acquire_shared_profiles,
     release_shared_profiles,
 )
-from origin_catalogue import bound_catalogue, current_catalogue
-from origin_catalogue.read_identity import reader_identity
 from origin_catalogue.service import (
     CatalogueService,
     get_catalogue_service,

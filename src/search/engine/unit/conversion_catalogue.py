@@ -37,12 +37,13 @@ from types import MappingProxyType
 
 from dfo_data_tools.datacommons.graph import label_or_self_name
 from dfo_data_tools.datacommons.sdmx import SdmxClient
+from dfo_data_tools.indexes.source_facts.member_folds import dataset_recipe_id
+from dfo_data_tools.indexes.unit_words.currency_codes import ISO_4217_CODES
 from dfo_data_tools.platform.runtime.executor import submit_with_context
 from materialise.convert import converted_facets, deflator_key
 from materialise.errors import UpstreamResponseError
 from materialise.facets import unit_currency_code
 from materialise.graph import GraphReader
-from materialise.member_folds import dataset_recipe_id
 from materialise.national_currency import read_national_currencies
 from materialise.rate_tables import (
     RateTable,
@@ -61,7 +62,6 @@ from materialise.recipes import (
 )
 from search.engine.clients.graph import EngineGraphClient
 from search.engine.unit.base_year import declared_base_year
-from unit_words.currency_codes import ISO_4217_CODES
 
 logger = logging.getLogger(__name__)
 
@@ -136,7 +136,7 @@ class ConversionCatalogue:
         """The recipe `provenance` converts under, as a mint resolves it
         (`materialise.recipes.resolve_recipe`). For a declared dataset's id or a member's, that
         is the dataset node's recipe, else the one every member names
-        (`materialise.member_folds.dataset_recipe_id`). None when it names none."""
+        (`dfo_data_tools.indexes.source_facts.member_folds.dataset_recipe_id`). None when it names none."""
         recipe_id = dataset_recipe_id(provenance, recipe_of=self.recipes.get)
         return RECIPE_BODIES[recipe_id] if recipe_id is not None else None
 

@@ -939,7 +939,7 @@ def test_materialisation_role_bearing_counts_the_estimates_continuing_a_tuple(
 ):
     """China's reported claims on Kenya run to 2022 and IDS's `Estimated` facet to 2030, so
     2015 to 2026 serves eight reported years and the four estimated years after them. Where
-    the provenance declares `Estimated` a projection (`materialise.member_folds.is_projection`),
+    the provenance declares `Estimated` a projection (`dfo_data_tools.indexes.source_facts.member_folds.is_projection`),
     the estimated years count only under a requested window that opts in to projected years,
     an opt-in coverage states on the identity alone."""
     rows = (

@@ -106,8 +106,8 @@ from graph_api.schema_models import (
     SchemaTerm,
     SchemaTerms,
 )
-from origin_catalogue import Catalogue, OriginId
-from origin_catalogue.origins import UN_ID_PREFIX
+from origin_catalogue.catalogue import Catalogue
+from origin_catalogue.origins import UN_ID_PREFIX, OriginId
 
 logger = logging.getLogger(__name__)
 

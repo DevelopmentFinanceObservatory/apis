@@ -46,6 +46,8 @@ from code_index.scope_conventions import (
     WindowClass,
 )
 from code_index.shared import per_index
+from dfo_data_tools.indexes.unit_words.price_basis import deflation_phrase
+from dfo_data_tools.indexes.unit_words.unit_class import is_per_head_denominator
 from materialise.recipe_bodies import DeflationBasis
 from search.models import (
     BaseIdentity,
@@ -69,8 +71,6 @@ from search.scope.edits import HEADLINE_PROVENANCE, ScopeTableError, apply_bindi
 from search.scope.state import AxisRecord
 from search.scope.tables import AxisTable, ScopeFacts, allowed_values
 from search.scope.vocabulary import measure_basis_option_id
-from unit_words.price_basis import deflation_phrase
-from unit_words.unit_class import is_per_head_denominator
 
 BASIS_RULE = "measure_basis_convention"
 """The declared rule the measure-basis axis applies."""

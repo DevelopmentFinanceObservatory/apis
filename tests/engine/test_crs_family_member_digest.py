@@ -11,19 +11,19 @@ import hashlib
 import rfc8785
 
 from code_index.shared import get_index
+from dfo_data_tools.indexes.statvar_members import FiveTuple, enumerate_members
 from search.engine.bind import SlotBindingDraft
 from search.engine.clients.graph import Facet
 from search.engine.quantity_read import QuantityOutput
 from search.engine.region import resolve_variable
 from series_coverage.schema import RoleNames
-from statvar_members import FiveTuple, enumerate_members
+from tests.data_tools.indexes.statvar_members.conftest import FakeMemberArcReader
 from tests.engine._binders import elected_reply
 from tests.engine._fake_coverage import FakeCoverageService, patch_coverage
 from tests.engine._fake_sdmx import FakeSdmxClient
 from tests.engine._harness import door_roles_for_test_query
 from tests.engine._quantity import NO_QUANTITY
 from tests.fixtures import FakeGraph, make_resolver
-from tests.statvar_members.conftest import FakeMemberArcReader
 
 _QUERY = "financial obligation commitments to Kenya"
 _KEN_DCID = "country/KEN"

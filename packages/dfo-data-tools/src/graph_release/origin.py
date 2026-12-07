@@ -44,8 +44,8 @@ from origin_catalogue.families import FamilyKey, FamilySummary, base_without, su
 from origin_catalogue.un_mirror import UnArc
 
 if TYPE_CHECKING:
+    from dfo_data_tools.indexes.statvar_members.types import FiveTuple
     from origin_catalogue.catalogue import Catalogue
-    from statvar_members.types import FiveTuple
 
 _TYPE_OF: Final[str] = "typeOf"
 # Catalogue builds `ReleaseOrigin.base_families_without_dfo` keeps: the served one and the one

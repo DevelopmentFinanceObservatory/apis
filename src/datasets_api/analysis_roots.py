@@ -49,7 +49,7 @@ statistical variables names them (`ResolvedRoot.stat_vars_summed`). The first re
 records it on the version's records (`VersionLister.record_sum_refused`), keyed by the root's
 mint options, the code index and render format it was folded under, the version of the fold
 (`materialise.reshape.SUM_FOLD_VERSION`) and the measurement-method classification the fold
-reads (`materialise.method_status.method_status_classes_digest`), and the first read that
+reads (`dfo_data_tools.indexes.source_facts.method_status.method_status_classes_digest`), and the first read that
 counts the statistical variables of a version whose trace counts no observations from its stored frame
 records them (`VersionLister.record_frame_stat_vars`). Every later read, in every mode, takes
 those statistical variables from the records, reading no frame, and reads a recorded refusal before any
@@ -241,8 +241,8 @@ from datasets_api.versions import (
 from datasets_api.warnings import REPORTERS_SUMMED
 from dfo_analysis_engine.calls import CarriedFacts
 from dfo_analysis_engine.frame_ref import FrameRef
+from dfo_data_tools.indexes.source_facts.method_status import method_status_classes_digest
 from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
-from materialise.method_status import method_status_classes_digest
 from materialise.profile import OutputProfile
 from materialise.reshape import SUM_FOLD_VERSION, RollupNotSummableError
 from spec_registry.reader import StoredDefinition

@@ -13,7 +13,7 @@ dependencies = [
     # assembler.catalogue loads the description and step schemas the envelope references
     # by `$id`; datasets_api checks a publish's steps with `check_steps`.
     "dfo-spec-kit-descriptions",
-    # unit_words.unit_class reads a unit ref's typed value from dfo_spec_kit.units.
+    # dfo_data_tools.indexes.unit_words.unit_class reads a unit ref's typed value from dfo_spec_kit.units.
     "dfo-spec-kit",
     # graph_generation's TLRU caches key their lifetime on the
     # captured GenerationStamp; cachetools.TLRUCache is the shared
@@ -107,14 +107,12 @@ build-backend = "uv_build"
 module-name = [
     "dfo_data_tools",
     "materialise",
-    "statvar_members",
     "assembler",
     "entity_resolution",
     "code_index",
     "skills_index",
     "series_coverage",
     "origin_catalogue",
-    "unit_words",
     "description",
     "graph_release",
 ]

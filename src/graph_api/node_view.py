@@ -102,7 +102,7 @@ from graph_api.schema_document import (
     schema_node,
 )
 from graph_api.schema_models import SchemaInstances, SchemaNode, SchemaNodeReference
-from origin_catalogue import Catalogue
+from origin_catalogue.catalogue import Catalogue
 
 logger = logging.getLogger(__name__)
 

@@ -22,8 +22,10 @@ import pytest
 from fastapi.testclient import TestClient
 
 from dfo_data_tools.datacommons.sdmx import SdmxClient
-from origin_catalogue import BASE, UN_SYSTEM, CatalogueSnapshot
+from dfo_data_tools.indexes.statvar_members import shared_enumerator
+from origin_catalogue.catalogue import CatalogueSnapshot
 from origin_catalogue.graph import OriginGraphClient, build_graph_client
+from origin_catalogue.origins import BASE, UN_SYSTEM
 from search.engine.clients.graph_client import LiveGraphClient
 from search.engine.region import resolve_spec_resubmit
 from search.engine.region.pipeline import resolve_variable
@@ -33,7 +35,6 @@ from search.engine.retrieval.derive import derive_shapes
 from search.models import ResubmitIdentityPayload, Spec
 from spec_registry import LiveSpecRegistry
 from spec_registry.reader import LiveSpecReader
-from statvar_members import shared_enumerator
 from tests.datasets_api._app_factories import make_client
 from tests.datasets_api._artifact_doubles import FakeArtifactStore
 from tests.datasets_api._snapshot_doubles import FakeSnapshotReader

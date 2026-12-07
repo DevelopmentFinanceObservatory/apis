@@ -48,11 +48,13 @@ from dfo_data_tools.datacommons.graph import (
     GraphReadError,
 )
 from dfo_data_tools.datacommons.sdmx import SdmxClientError
+from dfo_data_tools.indexes.binding.catalogue import bound_catalogue, current_catalogue
+from dfo_data_tools.indexes.binding.release import bound_release, current_release
+from dfo_data_tools.indexes.source_facts.member_folds import dataset_policies
 from dfo_data_tools.platform.generation import GenerationProvider
 from dfo_data_tools.platform.runtime.executor import submit_with_context
 from dfo_data_tools.platform.runtime.request_deadline import request_deadline
 from dfo_data_tools.platform.single_flight_cache import SingleFlightCache
-from graph_release.context import bound_release, current_release
 from materialise.facets import (
     FACET_AXES,
     BreadthUnread,
@@ -65,14 +67,13 @@ from materialise.facets import (
 )
 from materialise.graph import Facet, FacetDefaultPolicy
 from materialise.group_facets import group_served
-from materialise.member_folds import dataset_policies
 from materialise.place_scope import (
     MAX_EVERY_PLACE,
     AvailabilityReader,
     PresenceReader,
     read_default_presence,
 )
-from origin_catalogue import Catalogue, bound_catalogue, current_catalogue
+from origin_catalogue.catalogue import Catalogue
 
 if TYPE_CHECKING:
     # Keep coverage annotation-only. Importing its modules adds NumPy to the pure install.
@@ -459,7 +460,7 @@ class FacetProfileCache:
         profile is `ProfileUnavailable` with its `ProfileGap` and is not stored, while the
         profiles of the variables that finished are: its probe raised, its scope was
         unsettled, its flight failed, or its flight or the wait for it ended. Any other error of
-        a flight propagates. Raises `graph_release.context.ReleaseNotBound` with no release
+        a flight propagates. Raises `dfo_data_tools.indexes.binding.release.ReleaseNotBound` with no release
         bound."""
         keys, fetch = self._flight(stat_vars, catalogue=catalogue, coverage=coverage)
         found = self._cache.get_or_fetch_many(

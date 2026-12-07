@@ -32,6 +32,7 @@ from typing import NamedTuple, Protocol
 from code_index import CodeIndex, StatVarRow
 from code_index.query import row_five_tuple
 from dfo_data_tools.datacommons.graph import display_name
+from dfo_data_tools.indexes.statvar_members import FiveTuple
 from graph_api.schema_models import (
     DatasetUsage,
     ProvenanceUsage,
@@ -42,7 +43,6 @@ from graph_api.schema_models import (
     ShapeField,
 )
 from series_coverage.schema import FacetMetadata
-from statvar_members import FiveTuple
 
 EXAMPLES_PER_PATTERN = 3
 """How many StatVar dcids a pattern lists as examples."""

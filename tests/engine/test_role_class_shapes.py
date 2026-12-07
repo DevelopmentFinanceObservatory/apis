@@ -25,8 +25,9 @@ from code_index.members import DatasetScope
 from code_index.shared import get_index, get_measure_index
 from code_index.types import CodeRow, CodeSystemDeclaration
 from datasets_api.adapter import resolve_definition_members
+from dfo_data_tools.indexes.statvar_members import MemberEnumerator, member_digest
 from entity_resolution import Admission
-from origin_catalogue import BASE
+from origin_catalogue.origins import BASE
 from search.engine import core as search_core
 from search.engine.bind import SlotBindingDraft, _UniversalBindOutput
 from search.engine.binders import Binder, GeminiBinder
@@ -108,7 +109,6 @@ from search.models import (
 from search.scope.state import ScopeState
 from series_coverage.schema import ABSENT_ENTITY, RoleNames
 from series_coverage.shared import CoverageSnapshot
-from statvar_members import MemberEnumerator, member_digest
 from tests.datasets_api._graph_doubles import FakeMintGraphReader
 from tests.datasets_api._member_bounds import mint_bounds
 from tests.engine._binders import RatingBinder, elected_reply

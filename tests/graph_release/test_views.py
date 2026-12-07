@@ -20,7 +20,7 @@ import pytest
 
 from code_index.export import index_bytes
 from code_index.loader import ContentHashMismatch, IndexFormatError, content_hash
-from graph_release.context import current_release
+from dfo_data_tools.indexes.binding.release import current_release
 from graph_release.dfo import build_dfo_parts, dfo_inputs
 from graph_release.format import DFO, LoadedRelease, PartRef, open_release
 from graph_release.origin import release_origin

@@ -48,6 +48,7 @@ from code_index.composites import binds_composite, provenance_datasets
 from code_index.declarations import CODE_SYSTEMS, DeclaredParent
 from code_index.scope_conventions import destination_side
 from code_index.shared import get_index
+from dfo_data_tools.indexes.unit_words.currency_nouns import currency_noun
 from dfo_data_tools.platform.vocabulary.roles import role_key_axis
 from search.engine.retrieval.bound_values import identity_dataset
 from search.heading.departure_fact import (
@@ -84,7 +85,6 @@ from search.models import (
 from search.render.labels import join_labels
 from search.scope.edits import counted_bilateral_source
 from search.scope.region import is_residual
-from unit_words.currency_nouns import currency_noun
 
 if TYPE_CHECKING:
     from code_index.types import CodeRow, PartyRow

@@ -9,7 +9,8 @@ from pathlib import Path
 
 import pytest
 
-from origin_catalogue import STALE_AFTER, artifact
+from origin_catalogue import artifact
+from origin_catalogue.catalogue import STALE_AFTER
 from origin_catalogue.schema import FORMAT_ROOT, UN_VARIABLES_FILE, UnCarryForward
 from origin_catalogue.verify import main
 from tests.origin_catalogue.support import BUILT_AT, publish_sample, sample_un_mirror

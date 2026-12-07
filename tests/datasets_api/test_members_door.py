@@ -330,7 +330,9 @@ def test_an_unsettled_member_refuses_retryable_only_where_a_later_read_can_settl
     settle on a live graph, so the refusal is retryable. A reader that holds every arc reads
     the same contradiction again, so it is final."""
     if reprobe_budget is not None:
-        monkeypatch.setattr("statvar_members.enumerate._REPROBE_BUDGET", reprobe_budget)
+        monkeypatch.setattr(
+            "dfo_data_tools.indexes.statvar_members.enumerate._REPROBE_BUDGET", reprobe_budget
+        )
     graph = reader_type(_graph(with_root=False), stale_dcids=(_MALE,))
 
     resp = _members(_members_client(graph=graph), _described())  # ty: ignore[invalid-argument-type]

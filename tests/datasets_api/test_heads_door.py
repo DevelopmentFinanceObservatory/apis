@@ -34,8 +34,8 @@ from datasets_api.operations.task_client import FakeTaskClient
 from datasets_api.operations.task_create_pool import InlineTaskCreates
 from datasets_api.version_store import LiveHeadStore
 from datasets_api.versions import StoredHeadRead
+from dfo_data_tools.indexes.binding.release import current_release
 from dfo_data_tools.platform.telemetry.timings import count
-from graph_release.context import current_release
 from materialise.dependencies import DONOR_MEMBERSHIP
 from materialise.trace import UNKNOWN_FAMILY
 from spec_registry import LiveSpecRegistry, recompute_identity

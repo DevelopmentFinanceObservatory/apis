@@ -1,5 +1,5 @@
 """Search states the members of a role-bearing answer as the rule in
-`tests.statvar_members.role_grid` elects them and as the members door serves them.
+`tests.data_tools.indexes.statvar_members.role_grid` elects them and as the members door serves them.
 
 Three statements are read per cell of the role grid, each asked with the cell's bound axes
 and the open axes the request asks for:
@@ -47,6 +47,12 @@ import pytest
 
 from code_index.types import StatVarRow
 from datasets_api.adapter import resolve_definition_members
+from dfo_data_tools.indexes.statvar_members import (
+    MemberEnumerator,
+    MemberRoleDisagreement,
+    enumerate_members,
+    member_digest,
+)
 from dfo_data_tools.platform.vocabulary.roles import ROLE_AXES
 from search.engine.bind import SlotBindingDraft
 from search.engine.quantity_read import QuantityOutput
@@ -71,34 +77,7 @@ from search.engine.role_text import DoorRole
 from search.engine.shape import ShapeDraft, SlotKeyDraft, role_names_by_axis
 from search.models import BaseIdentity, RoleAxis
 from series_coverage.schema import ABSENT_ENTITY, RoleNames
-from statvar_members import (
-    MemberEnumerator,
-    MemberRoleDisagreement,
-    enumerate_members,
-    member_digest,
-)
-from tests.datasets_api._graph_doubles import FakeMintGraphReader
-from tests.datasets_api._member_bounds import mint_bounds
-from tests.datasets_api.test_role_grid_members import (
-    FIXTURE,
-    NOT_REPRODUCIBLE,
-    SYNTHETIC_INDEX,
-    TIED,
-    WALK,
-    expected_served,
-    minted_identity,
-    population_graph,
-    served,
-    shared_identity,
-    shared_served,
-)
-from tests.engine._binders import elected_reply
-from tests.engine._fake_coverage import FakeCoverageService, build_coverage_index
-from tests.engine._fake_sdmx import FakeSdmxClient
-from tests.engine._quantity import NO_QUANTITY
-from tests.fixtures import FakeGraph, make_resolver
-from tests.graph_release.support import serving_index
-from tests.statvar_members.role_grid import (
+from tests.data_tools.indexes.statvar_members.role_grid import (
     ASKED_AGAIN,
     DESTINATION,
     LABELS,
@@ -128,6 +107,27 @@ from tests.statvar_members.role_grid import (
     synthetic_cells,
     synthetic_index,
 )
+from tests.datasets_api._graph_doubles import FakeMintGraphReader
+from tests.datasets_api._member_bounds import mint_bounds
+from tests.datasets_api.test_role_grid_members import (
+    FIXTURE,
+    NOT_REPRODUCIBLE,
+    SYNTHETIC_INDEX,
+    TIED,
+    WALK,
+    expected_served,
+    minted_identity,
+    population_graph,
+    served,
+    shared_identity,
+    shared_served,
+)
+from tests.engine._binders import elected_reply
+from tests.engine._fake_coverage import FakeCoverageService, build_coverage_index
+from tests.engine._fake_sdmx import FakeSdmxClient
+from tests.engine._quantity import NO_QUANTITY
+from tests.fixtures import FakeGraph, make_resolver
+from tests.graph_release.support import serving_index
 
 if TYPE_CHECKING:
     from materialise.graph import GraphReader

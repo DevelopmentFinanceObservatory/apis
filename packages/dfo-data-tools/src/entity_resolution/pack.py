@@ -21,7 +21,7 @@ from importlib.resources.abc import Traversable
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from graph_release.context import current_views
+from dfo_data_tools.indexes.binding.release import current_views
 from graph_release.entities import EntityRecord, ReleaseEntities
 
 if TYPE_CHECKING:
@@ -385,7 +385,7 @@ def names_of(entities: ReleaseEntities) -> StoredNames:
 
 
 def _bound_names() -> StoredNames:
-    """The `StoredNames` of the bound release. Raises `graph_release.context.ReleaseNotBound`
+    """The `StoredNames` of the bound release. Raises `dfo_data_tools.indexes.binding.release.ReleaseNotBound`
     when no release is bound."""
     return names_of(current_views().entities)
 

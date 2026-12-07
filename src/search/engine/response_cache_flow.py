@@ -19,8 +19,8 @@ from typing import Literal
 
 import search.engine.config as config  # module-attribute access for runtime-resolved values
 from code_index.shared import get_index, get_measure_index
+from dfo_data_tools.indexes.binding.catalogue import current_catalogue
 from dfo_data_tools.platform.generation import UNKNOWN_GENERATION, GenerationProvider
-from origin_catalogue import current_catalogue
 from search.engine.bind_repair import (
     declared_default_slots_named,
     declared_default_words_named,

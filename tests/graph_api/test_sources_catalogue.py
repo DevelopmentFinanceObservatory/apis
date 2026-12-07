@@ -12,9 +12,10 @@ from graph_api.doors.sources import _to_wire, build_source_catalogue
 from graph_api.source_models import DatasetEntry, SourceCatalogue, SourceDocumentation
 from materialise.graph import SubjectPage
 from materialise.provenance_doc import read_provenance_doc
-from origin_catalogue import BASE, DFO, UN_SYSTEM, CardFacts, DatasetRef, load_registry
+from origin_catalogue.catalogue import CardFacts, DatasetRef
 from origin_catalogue.job import Refusal, _un_rows, build_provenance_table
-from origin_catalogue.registry import parse_registry
+from origin_catalogue.origins import BASE, DFO, UN_SYSTEM
+from origin_catalogue.registry import load_registry, parse_registry
 from tests.origin_catalogue.fake_catalogue import (
     provenance_row,
     restrictive_catalogue,

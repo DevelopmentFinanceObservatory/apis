@@ -2485,7 +2485,7 @@ def test_a_monthly_facet_is_cut_at_its_source_partial_month(complete):
     """A monthly source marked partial from June 2025 serves its facet through May 2025, as a
     mint judging each row keeps 2025-01 to 2025-05 of a range and serves 2025-05 under
     `latest`, whether the facet lists every date or only its span."""
-    from origin_catalogue import bound_catalogue
+    from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
     from tests.origin_catalogue.fake_catalogue import documenting
 
     source = "provenance/SomeMonthlySource"
@@ -2517,7 +2517,7 @@ def test_a_continuation_starts_after_the_selection_s_last_year_its_partial_cut_k
     2020, and `fE`, an estimate of CRS in the same unit, to 2026. A mint over 2015 to 2026
     cuts `fM1`'s 2025 and every `fE` row from 2025, so `fM1` ends at `_AAA` in 2024 and `fE`
     continues it with no row, and no continuation year is counted."""
-    from origin_catalogue import bound_catalogue
+    from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
     from tests.origin_catalogue.fake_catalogue import dev_provenance_nodes, documenting
 
     crs = "provenance/OECDCreditorReportingSystem"
@@ -2565,7 +2565,7 @@ def test_a_continuation_starts_after_the_selection_s_last_year_its_partial_cut_k
 def test_a_download_counting_kept_years_leaves_out_the_partial_year():
     """A CRS series to 2025, a year CRS marks partial, read from 2020 with a conversion
     keeping 2020 to 2025 writes the five rows to 2024 a mint keeps, and serves those years."""
-    from origin_catalogue import bound_catalogue
+    from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
     from search.engine.retrieval.download import _series_years, series_rows
     from tests.origin_catalogue.fake_catalogue import dev_provenance_nodes, documenting
 

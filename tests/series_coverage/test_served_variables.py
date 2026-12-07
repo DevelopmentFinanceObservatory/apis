@@ -12,16 +12,19 @@ import pytest
 
 from code_index import CodeIndex
 from code_index.shared import get_index
+from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
+from dfo_data_tools.indexes.binding.release import bound_release
 from graph_api.doors import members
-from graph_release.context import bound_release
-from origin_catalogue import DFO, CatalogueSnapshot, DatasetRef, bound_catalogue
 from origin_catalogue.catalogue import (
     BaseVariable,
     CardFacts,
+    CatalogueSnapshot,
+    DatasetRef,
     SourceDocumentation,
     UnTables,
     entry_ref,
 )
+from origin_catalogue.origins import DFO
 from search.catalogue.counts import catalogue_counts
 from series_coverage.served_variables import (
     ORIGIN_GROUPS,

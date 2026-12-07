@@ -14,7 +14,7 @@ read in flight per key, and each running its reads on the DCP-read executor:
   read once per generation.
 - each unit's, method's and place's `name` and `typeOf`, cached per dcid and shared by every
   variable, and per bound release's content key too, as the release answers a DFO variable's
-  (`graph_release.context.served_content_key`). A place counts under the kind its
+  (`dfo_data_tools.indexes.binding.release.served_content_key`). A place counts under the kind its
   node reports (`graph_api.kinds.classify`).
 
 Both reads outlive the request that starts them. The request waits until its deadline. The
@@ -55,6 +55,8 @@ from typing import TYPE_CHECKING
 
 from code_index.query import CodeIndex
 from dfo_data_tools.datacommons.graph import display_name
+from dfo_data_tools.indexes.binding.catalogue import current_catalogue
+from dfo_data_tools.indexes.binding.release import served_content_key
 from dfo_data_tools.platform.generation import GenerationProvider
 from dfo_data_tools.platform.runtime.executor import submit_with_context
 from dfo_data_tools.platform.single_flight_cache import SingleFlightCache
@@ -74,12 +76,11 @@ from graph_api.availability import (
 from graph_api.deps import DcpExecutorSaturated, DcpExecutorShutDown
 from graph_api.kinds import Kind, classify
 from graph_api.reader import GraphNodeReader
-from graph_release.context import served_content_key
 from materialise.errors import UpstreamResponseError
 from materialise.facet_profile import FacetProfile, ProfileOutcome
 from materialise.graph import GraphReadError
 from materialise.national_currency import read_national_currencies
-from origin_catalogue import Catalogue, current_catalogue
+from origin_catalogue.catalogue import Catalogue
 
 if TYPE_CHECKING:
     from graph_api.deps import GraphDeps

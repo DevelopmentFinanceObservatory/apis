@@ -18,6 +18,7 @@ import pytest
 from code_index.query import CodeIndex
 from code_index.types import CodeSystemDeclaration, DatasetDeclaration, IndexStamp, StatVarRow
 from datasets_api.adapter import resolve_definition_members
+from dfo_data_tools.indexes.statvar_members import MemberEnumerator
 from materialise.errors import FacetNotAvailableError
 from materialise.facets import ElectedDataset
 from search.engine.clients.graph import EngineGraphClient
@@ -32,10 +33,9 @@ from search.engine.retrieval.bound_values import (
 )
 from search.engine.spec_id import mint_identity
 from search.models import IdentityBindingUnbound, OptionsFor, OptionsRequest
-from statvar_members import MemberEnumerator
+from tests.data_tools.indexes.statvar_members.conftest import FakeMemberArcReader
 from tests.datasets_api._graph_doubles import FakeMintGraphReader
 from tests.datasets_api._member_bounds import mint_bounds
-from tests.statvar_members.conftest import FakeMemberArcReader
 
 _FIRST = "provenance/First"
 _SECOND = "provenance/Second"

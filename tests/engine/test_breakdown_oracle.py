@@ -10,12 +10,13 @@ from dataclasses import dataclass
 
 import pytest
 
-from statvar_members import (
+from dfo_data_tools.indexes.statvar_members import (
     enumerate_members,
     five_tuple_from_identity,
     member_digest,
     slot_bindings_from_identity,
 )
+from tests.data_tools.indexes.statvar_members.conftest import FakeMemberArcReader
 from tests.engine.test_standard_resolve import (
     _UN_FEMALE_U5,
     _UN_MALE_U5,
@@ -41,7 +42,6 @@ from tests.engine.test_un_tables_serving import (
     _resolve_two_breakdowns,
     _two_breakdowns_graph,
 )
-from tests.statvar_members.conftest import FakeMemberArcReader
 
 type _Constraints = Mapping[str, str]
 

@@ -18,9 +18,9 @@ import search.engine.retrieval.bound_values as bound_values_module
 from code_index.members import FamilyQuery
 from code_index.shared import get_index
 from datasets_api.adapter import resolve_definition_members, to_materialisation_request
+from dfo_data_tools.indexes.statvar_members import MemberEnumerator, MemberGroup, member_digest
 from search.engine.retrieval.bound_values import StatedMembers, WalkedMembers, stated_members
 from search.models import BaseIdentity
-from statvar_members import MemberEnumerator, MemberGroup, member_digest
 from tests.engine.test_crs_family_member_digest import _EXTRA_SV, _RECALLED_SV
 from tests.engine.test_crs_family_member_digest import _run as _search_resolve
 from tests.engine.test_resubmit_alternative_measure_axis_gap import (

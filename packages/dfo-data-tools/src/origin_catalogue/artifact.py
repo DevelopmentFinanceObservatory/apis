@@ -78,7 +78,7 @@ tables' shape:
 `walk_pages.parquet` has the walk pages (`arc_tables.WalkPages`): one row
 per stored walk request, `dcid`, `property` and `filters` (a list of
 `property` and `value` pairs sorted by property) as
-`statvar_members.reverse.reverse_request` forms them, `subjects` in the
+`dfo_data_tools.indexes.statvar_members.reverse.reverse_request` forms them, `subjects` in the
 graph's order, `truncated` and `cap`. Every subject of a page that is not a UN
 dcid is stored by an arc table.
 

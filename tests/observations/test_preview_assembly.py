@@ -10,7 +10,7 @@ from code_index import CodeIndex, IndexStamp
 from code_index.types import PartyRow, RoleAxis
 from materialise.graph import GraphReadError
 from materialise.series_conversion import SeriesConversion
-from origin_catalogue import BASE
+from origin_catalogue.origins import BASE
 from search.observations import (
     PreviewMode,
     SeriesRead,

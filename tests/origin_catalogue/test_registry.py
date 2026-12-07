@@ -9,7 +9,6 @@ from pathlib import Path
 
 import pytest
 
-from origin_catalogue import ScanLevel
 from origin_catalogue.registry import (
     DfoSupersededProvenance,
     RegistryError,
@@ -19,6 +18,7 @@ from origin_catalogue.registry import (
     parse_registry,
     registry_hash,
 )
+from origin_catalogue.schema import ScanLevel
 
 _PYPROJECT = Path(__file__).resolve().parents[2] / "packages" / "dfo-data-tools" / "pyproject.toml"
 
