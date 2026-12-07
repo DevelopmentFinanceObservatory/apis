@@ -209,7 +209,7 @@ class ZeroDenominatorCell:
 
 @dataclass(frozen=True, kw_only=True)
 class QuotientOfResult:
-    """Everything `dfo_analysis_engine.run.calls.call_verb` needs to mint identity, write the
+    """Everything `dfo_analysis_engine.run.checked_calls.call_verb` needs to mint identity, write the
     store and render the digest.
 
     `facet_selections` are the axes both sides agree on, the ones the result

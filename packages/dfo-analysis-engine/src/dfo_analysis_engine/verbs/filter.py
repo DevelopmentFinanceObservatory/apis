@@ -232,7 +232,7 @@ class FilterRowSummary:
 
 @dataclass(frozen=True, kw_only=True)
 class FilterResult:
-    """Everything `dfo_analysis_engine.run.calls.call_verb` needs to mint identity, write the store,
+    """Everything `dfo_analysis_engine.run.checked_calls.call_verb` needs to mint identity, write the store,
     and render the digest -- the frame is here for the store write and
     replay; the digest itself renders from `kept_row_summaries`, never
     `frame.rows`. `units` is every distinct unit the kept rows declare, with

@@ -50,7 +50,7 @@ from datasets_api.recipe_store import LiveRecipeStore
 from datasets_api.render import stored_artifact_entry
 from datasets_api.store_errors import DatasetsStoreUnavailable
 from datasets_api.version_store import LiveVersionLister, LiveVersionRecordWriter
-from dfo_analysis_engine.run import calls as engine_calls
+from dfo_analysis_engine.run import checked_calls
 from dfo_analysis_engine.run.calls import CarriedFacts
 from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
 from dfo_data_tools.platform.telemetry.timings import count
@@ -1095,9 +1095,9 @@ def test_every_door_states_the_record_the_last_computing_run_stored(
             ),
         )
     if case == "no-facts":
-        monkeypatch.setattr(engine_calls, "_result_facts", lambda *a, **k: None)
+        monkeypatch.setattr(checked_calls, "_result_facts", lambda *a, **k: None)
     if case == "unchecked":
-        monkeypatch.setattr(engine_calls, "RESULT_FACTS_MAX_CELLS", 0)
+        monkeypatch.setattr(checked_calls, "RESULT_FACTS_MAX_CELLS", 0)
     root = _root_link(rig)
     if case == "unread-then-refilled":
         _store_link(rig, root, None)

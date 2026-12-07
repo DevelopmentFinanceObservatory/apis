@@ -62,9 +62,11 @@ from dfo_analysis_engine.run.calls import (
     admit,
     build_op_spec,
     build_op_spec_request,
-    call_verb,
     carry,
     refused_parameter,
+)
+from dfo_analysis_engine.run.checked_calls import (
+    call_verb,
 )
 from dfo_analysis_engine.run.engine_refusals import CompositeComponent
 from dfo_analysis_engine.run.result import VerbResult
