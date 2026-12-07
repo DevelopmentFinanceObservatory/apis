@@ -6,8 +6,8 @@ import pytest
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
-from assembler.fakes import FakeFrameStore
-from assembler.ports import FrameRef
+from dfo_data_tools.assembler.core.ports import FrameRef
+from dfo_data_tools.assembler.testing.fakes import FakeFrameStore
 from dfo_data_tools.platform.wire.health import HealthResponse
 from dfo_data_tools.platform.wire.problem import ProblemDetails
 from presentation_api.models import (
@@ -24,7 +24,7 @@ from presentation_api.models import (
     ReleaseDocumentResponse,
     WriteReplyResponse,
 )
-from tests.assembler._pipeline_support import _stored_resolved_frame
+from tests.data_tools.assembler._pipeline_support import _stored_resolved_frame
 from tests.presentation_api.conftest import BARE_SPEC_ID
 
 _FRAME_REF = {

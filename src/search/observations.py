@@ -27,7 +27,7 @@ from typing import Protocol
 from pydantic import model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-from description.blocks import documentation_link
+from dfo_data_tools.description.text.blocks import documentation_link
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
 from dfo_data_tools.indexes.code_index.model.composites import DECLARED_COMPOSITES
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex

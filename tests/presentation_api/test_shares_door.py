@@ -22,16 +22,6 @@ from fastapi.testclient import TestClient
 from pydantic import SecretStr
 
 from artifact_store import Tier
-from assembler.errors import FrameUnavailable
-from assembler.fakes import FakeFrameStore, FakeReleaseRegistry, FakeRevisionStore
-from assembler.ports import FrameRef
-from assembler.testing import malaria_ethiopia_resolved_frame
-from assembler.write_token import (
-    SHARE_WRITE_TOKEN_PREFIX,
-    mint_write_token,
-    request_digest,
-    write_token_digest,
-)
 from datasets_api import maintenance
 from datasets_api.allowance import AllowanceExhausted, AllowanceKind, LiveAllowanceLedger
 from datasets_api.principals import Grant, Principals
@@ -41,6 +31,20 @@ from datasets_api.retention_admission import (
     PinUnitHeld,
     copy_to_pinned,
 )
+from dfo_data_tools.assembler.core.errors import FrameUnavailable
+from dfo_data_tools.assembler.core.ports import FrameRef
+from dfo_data_tools.assembler.core.write_token import (
+    SHARE_WRITE_TOKEN_PREFIX,
+    mint_write_token,
+    request_digest,
+    write_token_digest,
+)
+from dfo_data_tools.assembler.testing.fakes import (
+    FakeFrameStore,
+    FakeReleaseRegistry,
+    FakeRevisionStore,
+)
+from dfo_data_tools.assembler.testing.frames import malaria_ethiopia_resolved_frame
 from dfo_data_tools.platform.runtime.config import CallerSettings
 from dfo_data_tools.platform.web.app import create_app
 from dfo_data_tools.platform.wire.caller import Caller, address_key

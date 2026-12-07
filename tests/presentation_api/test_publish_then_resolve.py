@@ -16,8 +16,6 @@ import rfc8785
 from fastapi.testclient import TestClient
 
 from artifact_store import LiveArtifactInventory, LiveArtifactStore, Tier
-from assembler.catalogue import CatalogueRelease
-from assembler.fakes import FakeReleaseRegistry, FakeRevisionStore
 from dataset_store.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
 from datasets_api.codes import DATASETS_CODE_CATALOGUE
 from datasets_api.config import DatasetsBuildSettings
@@ -25,6 +23,8 @@ from datasets_api.description_store import LiveDescriptionStore
 from datasets_api.doors.publish import build_publish_door
 from datasets_api.version import DATASETS_CAPABILITY_VERSION
 from datasets_api.version_store import LiveVersionRecordWriter
+from dfo_data_tools.assembler.catalogue import CatalogueRelease
+from dfo_data_tools.assembler.testing.fakes import FakeReleaseRegistry, FakeRevisionStore
 from dfo_data_tools.platform.web.app import Surface, create_app
 from dfo_data_tools.platform.web.doors import endpoint_exemplars
 from presentation_api.app import presentation_surface

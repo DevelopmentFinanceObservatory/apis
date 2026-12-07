@@ -320,7 +320,7 @@ count-vectors:
         exit 1
     fi
     just _spec-kit-pin-check "$dir"
-    DFO_SPEC_KIT_DIR="$dir" uv run {{SYNC_ARGS}} python -m tests.assembler.count_vectors
+    DFO_SPEC_KIT_DIR="$dir" uv run {{SYNC_ARGS}} python -m tests.data_tools.assembler.count_vectors
 
 # Run the whole suite in parallel without testmon's selection.
 test-all:

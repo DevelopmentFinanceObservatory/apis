@@ -297,8 +297,8 @@ dfo-analysis-engine = { workspace = true }
 # whose client contract is recorded at dfo-apis 70c2157aa, where each answered Search part
 # carries `asked.question`. It contains 47958e7, whose
 # frame grammar counts and lists the periods a window spans at a frame's grain
-# (`dfo_frame_grammar.count_periods`, `period_sequence`), which `assembler.bind` and
-# `assembler.pipeline.candidate` read, and whose client contract posts every part a
+# (`dfo_frame_grammar.count_periods`, `period_sequence`), which `dfo_data_tools.assembler.intents.bind` and
+# `dfo_data_tools.assembler.pipeline.candidate` read, and whose client contract posts every part a
 # several-part choice leaves as the part's own `entry`. It contains cca44be, whose served document carries each Search
 # part's `sources`, `entry` and `asked`, and whose `search-sources-offered` scenario
 # replays a `follow_source` click on an offered row. It contains 7955fef, which keeps a relative growth a fraction under the unit

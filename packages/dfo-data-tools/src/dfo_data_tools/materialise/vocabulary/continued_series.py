@@ -7,7 +7,7 @@ stores the entries for its input versions (`ContinuedSeries.as_entry`,
 `datasets_api.lineage_continuations`). `continued_series_of_entries` reads them back.
 
 `continuation_leads` applies the matching rule shared by Presentation's
-`assembler.frame_view.series_keys` and the statistics fold (`statistics.SeriesStatisticsSink`).
+`dfo_data_tools.assembler.core.frame_view.series_keys` and the statistics fold (`statistics.SeriesStatisticsSink`).
 """
 
 from __future__ import annotations

@@ -13,12 +13,12 @@ A stored row whose JSON fails to validate as a `DescriptionRecord` counts as no 
 `read_description` logs it as `DESCRIPTION_RECORD_INVALID_MARKER` and returns `None`, so every
 reader takes its absent-record path, and `insert_description` replaces it, so any writer that
 builds the version's record, the `backfill-descriptions` task included, repairs it. A row whose
-`schema_version` is above this image's (`description.facts.SCHEMA_VERSION`) was written by a
+`schema_version` is above this image's (`dfo_data_tools.description.records.facts.SCHEMA_VERSION`) was written by a
 later image: it reads as no record here too, without the marker, and nothing here overwrites
 it, so a rollback keeps the later image's records, their basis and late fields included.
 
 Every write stores a record at the lowest schema version that describes it
-(`description.facts.lowest_schema_version`), so a rollback to an image of an earlier version
+(`dfo_data_tools.description.records.facts.lowest_schema_version`), so a rollback to an image of an earlier version
 loses only the records with a member that version lacks. A row of an earlier schema version
 reads as this image's version (`upgraded_record`). Reading it writes nothing, so the row keeps
 its version until a write replaces or fills it, and every write stores the record's JSON and
@@ -49,14 +49,14 @@ from pydantic import JsonValue, ValidationError
 from dataset_store import DatasetStore, Transaction
 from dataset_store.clock import Clock, utc_now
 from datasets_api.store_errors import DatasetsStoreUnavailable
-from description.facts import (
+from dfo_data_tools.description.records.facts import (
     SCHEMA_VERSION,
     Basis,
     DescriptionRecord,
     LateField,
     lowest_schema_version,
 )
-from description.stored import FieldPath, canonical_json
+from dfo_data_tools.description.records.stored import FieldPath, canonical_json
 from dfo_data_tools.platform.wire.store_errors import extract_sqlstate, safe_diagnostics
 
 logger = logging.getLogger(__name__)

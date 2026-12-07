@@ -129,10 +129,10 @@ def bind_unit_key(key: str, *, held: Collection[str]) -> str:
     has it under none. A composed unit's key binds by the same rule on each converted side,
     so a key whose sides name no basis binds the one composed cell that differs from it only
     by its sides' bases. This binds the one cell the frame has for the fields a key names,
-    as a stored select's facet binds a frame's one value (`assembler.rolling.StoredSelect`).
+    as a stored select's facet binds a frame's one value (`dfo_data_tools.assembler.intents.rolling.StoredSelect`).
     It applies alike to select values and to stored observation group coordinates: select matching
-    (`assembler.resolve`) and export coordinate matching
-    (`assembler.pipeline.export_component`) both call it.
+    (`dfo_data_tools.assembler.intents.resolve`) and export coordinate matching
+    (`dfo_data_tools.assembler.pipeline.export_component`) both call it.
 
     Raises:
         UnitKeyAmbiguous: the frame has the unit under more than one basis.

@@ -12,15 +12,15 @@ from datetime import UTC, datetime
 import pytest
 
 from artifact_store import LiveArtifactInventory
-from assembler.frame_view import (
+from dataset_store.snapshot import EVERY_FACTS_ROW, FrameLineage, LiveSnapshotReader
+from datasets_api.maintenance import run_backfill_descriptions
+from datasets_api.manifest import version_document
+from dfo_data_tools.assembler.core.frame_view import (
     compute_structural_view,
     continuation_known,
     frame_continuation,
 )
-from assembler.testing import build_frame_doc
-from dataset_store.snapshot import EVERY_FACTS_ROW, FrameLineage, LiveSnapshotReader
-from datasets_api.maintenance import run_backfill_descriptions
-from datasets_api.manifest import version_document
+from dfo_data_tools.assembler.testing.frames import build_frame_doc
 from dfo_data_tools.materialise.vocabulary.continued_series import ContinuedSeries
 
 from ._description_doubles import datasets_client, forget_record, publish, read_record

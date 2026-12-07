@@ -7,7 +7,7 @@ from datetime import UTC, datetime
 import pytest
 
 import presentation_store.store as store_module
-from assembler.ports import (
+from dfo_data_tools.assembler.core.ports import (
     CompositionAppend,
     DraftNotFound,
     EditConflict,
@@ -55,7 +55,7 @@ def _create(store: LivePresentationStore, *, composition_id: str | None = None):
         record = _minimal_record(component_id=ctx.component_id, revision=1)
         composition_entry = None
         if ctx.composition_id is not None:
-            from assembler.ports import CompositionAppend
+            from dfo_data_tools.assembler.core.ports import CompositionAppend
 
             composition_entry = CompositionAppend(composition_id=ctx.composition_id, actor="model")
         ctx.composition_revision = ctx.append(record=record, composition_entry=composition_entry)
@@ -146,7 +146,7 @@ def test_a_create_stores_the_component_and_new_composition_write_token_digests()
         write_token_sha256=component_digest,
         composition_write_token_sha256=composition_digest,
     ) as ctx:
-        from assembler.ports import CompositionAppend
+        from dfo_data_tools.assembler.core.ports import CompositionAppend
 
         ctx.append(
             record=_minimal_record(component_id=ctx.component_id, revision=1),
@@ -411,7 +411,7 @@ def test_composition_of_returns_none_for_a_component_outside_any_composition():
 
 
 def test_composition_of_reports_the_composition_s_latest_revision_after_a_second_write():
-    from assembler.ports import CompositionAppend
+    from dfo_data_tools.assembler.core.ports import CompositionAppend
 
     store, _fake = _make_store()
     first = _create(store, composition_id="new")
@@ -594,7 +594,7 @@ def test_composition_touch_creates_a_first_revision_with_one_block():
 
 
 def test_a_second_component_in_the_same_composition_appends_a_second_block():
-    from assembler.ports import CompositionAppend
+    from dfo_data_tools.assembler.core.ports import CompositionAppend
 
     store, fake = _make_store()
     first = _create(store, composition_id="new")
@@ -620,7 +620,7 @@ def test_a_second_component_in_the_same_composition_appends_a_second_block():
 
 
 def test_revising_a_component_already_in_a_composition_updates_its_block_in_place():
-    from assembler.ports import CompositionAppend
+    from dfo_data_tools.assembler.core.ports import CompositionAppend
 
     store, fake = _make_store()
     ctx = _create(store, composition_id="new")
@@ -667,7 +667,7 @@ def test_revise_of_a_standalone_component_leaves_composition_id_none():
 
 
 def test_append_returns_the_minted_composition_revision_number():
-    from assembler.ports import CompositionAppend
+    from dfo_data_tools.assembler.core.ports import CompositionAppend
 
     store, _fake = _make_store()
     first = _create(store, composition_id="new")

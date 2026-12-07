@@ -45,8 +45,9 @@ from datasets_api.description_record import (
 )
 from datasets_api.version_descriptions import mint_title
 from datasets_api.versions import VersionRecord
-from description.compose import describe_version, version_title
-from description.facts import (
+from dfo_analysis_engine.calls import admit, build_op_spec, call_verb, derive_frame_content_version
+from dfo_analysis_engine.steps import TotalMembers
+from dfo_data_tools.description.records.facts import (
     CaveatFact,
     CodeIndexStamp,
     DescriptionRecord,
@@ -60,11 +61,16 @@ from description.facts import (
     Span,
     StatusCounts,
 )
-from description.steps import ComposedUnit, LeftOut, SimpleUnit, Step, VariableSide
-from description.steps_text import _ranked_totals
-from description.vocabulary import Vocabulary, build_vocabulary
-from dfo_analysis_engine.calls import admit, build_op_spec, call_verb, derive_frame_content_version
-from dfo_analysis_engine.steps import TotalMembers
+from dfo_data_tools.description.records.steps import (
+    ComposedUnit,
+    LeftOut,
+    SimpleUnit,
+    Step,
+    VariableSide,
+)
+from dfo_data_tools.description.text.compose import describe_version, version_title
+from dfo_data_tools.description.text.steps_text import _ranked_totals
+from dfo_data_tools.description.words.vocabulary import Vocabulary, build_vocabulary
 from dfo_data_tools.indexes.binding.release import current_release
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
@@ -86,9 +92,9 @@ from dfo_data_tools.materialise.frames.statistics import (
 )
 from dfo_data_tools.materialise.vocabulary.continued_series import continued_series_of_entries
 from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
-from tests.description._kit import validate_description
-from tests.description.test_accept_compose import _PROVIDERS as _WORKED_PROVIDERS
-from tests.description.test_accept_compose import _WORKED_DIMENSIONS
+from tests.data_tools.description._kit import validate_description
+from tests.data_tools.description.text.test_accept_compose import _PROVIDERS as _WORKED_PROVIDERS
+from tests.data_tools.description.text.test_accept_compose import _WORKED_DIMENSIONS
 
 from . import test_serve_groupby_collapse as family_fixture
 from ._description_doubles import (

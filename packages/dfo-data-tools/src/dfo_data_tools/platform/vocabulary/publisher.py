@@ -1,6 +1,6 @@
 """The name the platform publishes and is cited under.
 
-`description.citation` writes it into citation lines and `dfo_data_tools.materialise.download.bundle` into a bundle's
+`dfo_data_tools.description.text.citation` writes it into citation lines and `dfo_data_tools.materialise.download.bundle` into a bundle's
 contributors, CFF author and contact. Both import `dfo_platform` already, and this
 standard-library module does not add any dependency between them.
 """

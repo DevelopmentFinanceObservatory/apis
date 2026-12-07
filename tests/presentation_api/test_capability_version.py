@@ -7,8 +7,7 @@ from contextvars import copy_context
 
 import pytest
 
-from assembler import limits
-from assembler.catalogue import CatalogueRelease
+from dfo_data_tools.assembler.catalogue import CatalogueRelease, limits
 from presentation_api import version
 from presentation_api.routes import COMPONENT_PATH
 

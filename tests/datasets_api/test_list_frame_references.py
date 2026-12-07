@@ -17,7 +17,6 @@ import pg8000.exceptions
 import pytest
 from google.api_core.exceptions import Forbidden, ServiceUnavailable
 
-from assembler.ports import FrameRef, FrameUnavailable
 from datasets_api import maintenance
 from datasets_api.doors.publish import PUBLISH_MAX_ROWS
 from datasets_api.maintenance import (
@@ -31,6 +30,7 @@ from datasets_api.maintenance import (
     run_list_frame_references,
 )
 from datasets_api.recipe_store import RecipeRecord, recipe_hashes
+from dfo_data_tools.assembler.core.ports import FrameRef, FrameUnavailable
 from presentation_store import provider as presentation_provider
 from presentation_store.frame_store import LiveFrameStore
 from spec_registry.reader import LiveSpecReader

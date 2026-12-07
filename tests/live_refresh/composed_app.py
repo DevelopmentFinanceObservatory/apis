@@ -79,9 +79,6 @@ from pydantic import BaseModel, ConfigDict
 
 import dfo_data_tools.indexes.origin_catalogue.serving.service as catalogue_service_module
 from artifact_store import ArtifactNotFoundError, LiveArtifactInventory, LiveArtifactStore, Tier
-from assembler.catalogue import BakedReleaseRegistry
-from assembler.fakes import FakeRevisionStore
-from assembler.ports import ReleaseRegistry
 from dataset_store.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
 from datasets_api.allowance import LiveAllowanceLedger, allowance_limits
 from datasets_api.app import datasets_surface
@@ -99,6 +96,9 @@ from datasets_api.principals import Principals
 from datasets_api.recipe_store import LiveRecipeStore
 from datasets_api.reference_store import LiveArtifactReferenceWriter
 from datasets_api.version_store import LiveHeadStore, LiveVersionLister, LiveVersionRecordWriter
+from dfo_data_tools.assembler.catalogue import BakedReleaseRegistry
+from dfo_data_tools.assembler.core.ports import ReleaseRegistry
+from dfo_data_tools.assembler.testing.fakes import FakeRevisionStore
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
 from dfo_data_tools.indexes.binding.release import URI_ENV_VAR, bound_served_release
