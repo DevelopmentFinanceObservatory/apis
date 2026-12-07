@@ -715,13 +715,13 @@ def test_close_keeps_an_already_admitted_availability_call_safe_while_queued(mon
         total_concurrency=semaphore,
     )
     admitted = threading.Event()
-    original_begin = client._begin_request
+    original_begin = client._requests.begin
 
     def mark_admitted() -> None:
         admitted.set()
         original_begin()
 
-    monkeypatch.setattr(client, "_begin_request", mark_admitted)
+    monkeypatch.setattr(client._requests, "begin", mark_admitted)
     outcome: list[BaseException] = []
 
     def read() -> None:

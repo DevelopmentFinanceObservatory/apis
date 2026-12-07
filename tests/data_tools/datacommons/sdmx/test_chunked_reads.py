@@ -59,7 +59,9 @@ def test_controller_result_returns_a_future_that_completes_at_the_poll_boundary(
         base_url=_BASE_URL,
         transport=httpx.MockTransport(lambda _request: httpx.Response(200)),
     )
-    controller = _ConcurrentChunkRead(client, _DeadlineGuard(), max_workers=1)
+    controller = _ConcurrentChunkRead(
+        client._requests, client._total_semaphore, _DeadlineGuard(), max_workers=1
+    )
     try:
         assert controller.result(_PollBoundaryFuture()) == "completed"
     finally:
@@ -1022,13 +1024,13 @@ def test_abort_retains_the_guard_and_defers_close_for_a_late_response(
 
     # Signal the request's completion to know when the late worker closes httpx.
     settled = threading.Event()
-    original_end_request = client._end_request
+    original_end_request = client._requests.end
 
     def _end_request_and_signal() -> None:
         original_end_request()
         settled.set()
 
-    monkeypatch.setattr(client, "_end_request", _end_request_and_signal)
+    monkeypatch.setattr(client._requests, "end", _end_request_and_signal)
 
     with pytest.raises(SdmxHttpError, match="internal mixer failure"):
         client.data(variables=[_VAR_A, _VAR_B], entities=_ENTITIES)
@@ -1060,13 +1062,13 @@ def test_close_keeps_an_already_admitted_data_call_safe_while_queued(
         total_concurrency=semaphore,
     )
     admitted = threading.Event()
-    original_begin = client._begin_request
+    original_begin = client._requests.begin
 
     def mark_admitted() -> None:
         admitted.set()
         original_begin()
 
-    monkeypatch.setattr(client, "_begin_request", mark_admitted)
+    monkeypatch.setattr(client._requests, "begin", mark_admitted)
     outcome: list[BaseException] = []
 
     def read() -> None:
