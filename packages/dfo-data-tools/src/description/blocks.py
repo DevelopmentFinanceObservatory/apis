@@ -19,7 +19,6 @@ from dfo_descriptions import description_schema
 from dfo_frame_grammar import STAT_VAR_COLUMN
 from pydantic import MISSING
 
-from code_index.query import CodeIndex
 from description.caveats_text import caveat_text
 from description.facts import (
     CaveatFact,
@@ -38,6 +37,7 @@ from description.facts import (
 from description.steps import ComposedUnit, SimpleUnit, Step, Unit, VariableSide, VersionRef
 from description.vocabulary import MeasureWords, Vocabulary
 from description.world_bank import world_bank_definition
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.unit_words.currency_nouns import CURRENCY_NOUNS
 from dfo_data_tools.platform.vocabulary.roles import FlowFamily, axis_for_role
 

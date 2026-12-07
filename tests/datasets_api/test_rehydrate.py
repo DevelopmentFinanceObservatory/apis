@@ -6,7 +6,6 @@ import time
 
 import pytest
 
-from code_index.shared import get_index
 from datasets_api.adapter import MemberReadBounds, build_identity_document, rehydrate_definition
 from datasets_api.codes_materialise import (
     DefinitionNotReproducible,
@@ -15,6 +14,7 @@ from datasets_api.codes_materialise import (
 )
 from datasets_api.mint_models import Scope
 from datasets_api.shape import resolve_shape
+from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
 from spec_registry import LiveSpecRegistry
 from spec_registry.identity import recompute_identity

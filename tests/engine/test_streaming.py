@@ -20,7 +20,7 @@ from fastapi.testclient import TestClient
 
 import dfo_data_tools.datacommons.graph.client
 import search.engine.app as app_module
-from code_index.shared import get_index
+from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
 from dfo_data_tools.platform.web import refusal
 from dfo_data_tools.platform.wire.problem import Cause, ProblemSpec

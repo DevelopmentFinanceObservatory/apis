@@ -8,12 +8,12 @@ from fastapi.testclient import TestClient
 
 import datasets_api.schema
 import search.engine.schema
-from code_index.shared import get_index
 from datasets_api.capabilities import build_capabilities as build_datasets_capabilities
 from datasets_api.config import DatasetsBuildSettings
 from datasets_api.version import DATASETS_CAPABILITY_VERSION
 from dfo_apis.app import create_app
 from dfo_data_tools.indexes.binding.release import current_release
+from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.platform.runtime.build import build_commit
 from dfo_data_tools.platform.telemetry.trace import TRACE_ID_HEADER
 from search.engine.capabilities import build_capabilities as build_search_capabilities

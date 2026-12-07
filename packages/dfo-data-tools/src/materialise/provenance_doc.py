@@ -134,9 +134,9 @@ from dfo_provenance_docs import (
     parse_transformations,
 )
 
-from code_index.composites import DECLARED_COMPOSITES
 from dfo_data_tools.datacommons.graph.client import ArcTarget, display_name
 from dfo_data_tools.datacommons.graph.errors import GraphReadError
+from dfo_data_tools.indexes.code_index.model.composites import DECLARED_COMPOSITES
 from dfo_data_tools.indexes.source_facts.member_folds import dataset_origin, row_licence
 from dfo_data_tools.platform.vocabulary.declared_roles import axis_noun
 from dfo_data_tools.platform.vocabulary.roles import RoleAxis
@@ -900,7 +900,7 @@ def cited_name(
 
 def unnamed_provenances(dcids: Sequence[str], *, catalogue: Catalogue) -> list[str]:
     """The distinct dcids of `dcids` that `provenance_names` reads the graph for: those neither
-    a declared composite (`code_index.composites`) nor a row of `catalogue`, in first-seen
+    a declared composite (`dfo_data_tools.indexes.code_index.model.composites`) nor a row of `catalogue`, in first-seen
     order."""
     return [
         dcid

@@ -9,8 +9,8 @@ import io
 
 import httpx
 
-from code_index.shared import get_index
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
+from dfo_data_tools.indexes.code_index.model.shared import get_index
 from materialise.graph import Facet
 from series_coverage.schema import FacetMetadata, RoleNames
 from spec_registry import LiveSpecRegistry

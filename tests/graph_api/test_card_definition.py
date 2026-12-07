@@ -8,7 +8,7 @@ from collections.abc import Mapping, Sequence
 
 import pytest
 
-from code_index.shared import get_index, get_measure_index
+from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
 from graph_api.card_definition import CardDefinition, build_definitions
 from graph_api.reader import NodeArcsByDcid
 from materialise.graph import GraphReadError

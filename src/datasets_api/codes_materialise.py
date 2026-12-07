@@ -346,7 +346,7 @@ class CurrencyRoleUndeclared(Refusal):
 
 class CompositeUnservable(Refusal):
     """A composite identity whose components cannot be served
-    (`code_index.composites.CompositeNotServable`), because it binds a slot a component's rows
+    (`dfo_data_tools.indexes.code_index.model.composites.CompositeNotServable`), because it binds a slot a component's rows
     do not declare, pins a `StatVar`, names its composite in a provenance set, or has a
     component that resolves off the code index or from another table than its recipe names.
     Wire mapping:

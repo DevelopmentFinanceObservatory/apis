@@ -55,9 +55,6 @@ from dfo_frame_grammar import (
 )
 from pydantic import MISSING
 
-from code_index.flow_family import flow_family
-from code_index.query import CodeIndex
-from code_index.types import StatVarRow
 from dataset_store.snapshot import FrameLineage, ManifestFacts, StoredVersion
 from datasets_api.groupby import selected_contributors
 from datasets_api.mint_models import GroupbyOptions
@@ -104,6 +101,9 @@ from description.steps_text import bound_entities
 from description.stored import LONG_TEXT_MAX_LENGTH, TEXT_MAX_LENGTH, clipped
 from description.vocabulary import Vocabulary
 from dfo_data_tools.indexes.binding.release import current_release
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.model.types import StatVarRow
+from dfo_data_tools.indexes.code_index.views.flow_family import flow_family
 from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
 from dfo_data_tools.platform.vocabulary.columns import PROVENANCE_COLUMN
 from dfo_data_tools.platform.vocabulary.roles import FlowFamily, axis_for_role, declared_role_for

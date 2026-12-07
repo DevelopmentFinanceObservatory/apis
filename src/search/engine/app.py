@@ -49,12 +49,12 @@ from pydantic import ValidationError
 
 import dfo_data_tools.platform.generation.config as generation_config
 import search.engine.clients.llm as _llm_mod
-from code_index.query import CodeIndex
-from code_index.shared import get_index, per_index_read
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue, current_catalogue
 from dfo_data_tools.indexes.binding.read_identity import reader_identity
 from dfo_data_tools.indexes.binding.release import bound_release, bound_served_release
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.model.shared import get_index, per_index_read
 from dfo_data_tools.platform.generation.protocol import GenerationProvider
 from dfo_data_tools.platform.generation.shared import acquire_shared as acquire_shared_generation
 from dfo_data_tools.platform.generation.shared import release_shared as release_shared_generation

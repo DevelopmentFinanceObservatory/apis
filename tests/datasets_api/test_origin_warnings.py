@@ -11,7 +11,6 @@ from collections.abc import Mapping, Sequence
 import httpx
 import pytest
 
-from code_index.shared import get_index
 from datasets_api.codes_materialise import ExcludedByRegistry, UnSystemUnavailable
 from datasets_api.doors.definition import classify_definition_exception
 from datasets_api.doors.mint_errors import classify_mint_exception
@@ -52,6 +51,7 @@ from dfo_data_tools.indexes.binding.catalogue import (
     recording_un_blocked_places,
     un_unavailability_record,
 )
+from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.platform.generation.fake import FakeGeneration
 from dfo_data_tools.platform.generation.stamp import GenerationStamp
 from materialise.errors import DefaultFacetUndefinedError

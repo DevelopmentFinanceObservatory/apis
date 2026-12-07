@@ -18,7 +18,7 @@ import dataclasses
 
 import pytest
 
-from code_index.shared import get_index
+from dfo_data_tools.indexes.code_index.model.shared import get_index
 from search.engine.bind import ShapeRating, _UniversalBindOutput
 from search.engine.binders import GeminiBinder
 from search.engine.config import settings

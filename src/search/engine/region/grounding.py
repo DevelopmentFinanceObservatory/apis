@@ -14,9 +14,9 @@ from concurrent.futures import ThreadPoolExecutor
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Final
 
-from code_index.members import offers_slot
-from code_index.shared import get_index
-from code_index.types import ANY_AXIS, LevelOption
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.code_index.model.types import ANY_AXIS, LevelOption
+from dfo_data_tools.indexes.code_index.views.members import offers_slot
 from dfo_data_tools.platform.runtime.executor import submit_with_context
 from dfo_data_tools.platform.vocabulary.columns import plural_noun, role_noun
 from dfo_data_tools.platform.vocabulary.declared_roles import axis_noun, roles_by_axis
@@ -714,7 +714,7 @@ def _ground_answer_lookup(
     the lookup.
     A slot gets an index-sourced menu only when a dataset that can serve the family
     `bindings`, the roles' keys and `open_axes` state publishes a row including its property
-    (`code_index.members.offers_slot`), so a table without the slot's code system does not offer any
+    (`dfo_data_tools.indexes.code_index.views.members.offers_slot`), so a table without the slot's code system does not offer any
     menu when it is the one that serves.
     Sources are the citable provenance ids of the facets `plan` serves (`cited_facets`), and
     the methods and units `facets.answer_facets` reports join the batch

@@ -18,8 +18,8 @@ from collections.abc import Iterable, Mapping, Sequence
 
 import pytest
 
-from code_index.declarations import DAC2A_INCLUSIVE
-from code_index.shared import get_index, per_index
+from dfo_data_tools.indexes.code_index.model.declarations import DAC2A_INCLUSIVE
+from dfo_data_tools.indexes.code_index.model.shared import get_index, per_index
 from dfo_data_tools.platform.runtime.lru_memo import LruMemo
 from search.engine import core as search_core
 from search.engine.extract import ExtractedDate, ExtractedEntity

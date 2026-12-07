@@ -22,7 +22,7 @@ from collections.abc import Iterable, Mapping
 from dataclasses import replace
 from typing import TYPE_CHECKING, Protocol
 
-from code_index.shared import get_index
+from dfo_data_tools.indexes.code_index.model.shared import get_index
 from materialise.facets import DatasetCandidate, ElectedDataset
 from search.engine.clients.graph import Facet
 from search.engine.clients.sdmx import RoleFacetCandidate

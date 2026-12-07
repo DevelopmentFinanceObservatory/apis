@@ -19,7 +19,7 @@ from __future__ import annotations
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from typing import TYPE_CHECKING
 
-from code_index.shared import get_index, get_measure_index
+from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
 from search.engine.extract import DateRequest
 from search.engine.region.place_set import PlaceSet
 from search.engine.retrieval.bound_values import (

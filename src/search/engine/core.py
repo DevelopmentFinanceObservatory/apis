@@ -22,10 +22,10 @@ from functools import partial
 from typing import Protocol
 
 import search.engine.config as config  # module-attribute access: SEARCH_ENGINE_MODEL/SEARCH_LLM_SEED are runtime-resolved
-from code_index.shared import get_index
 from dfo_data_tools.datacommons.graph.read_tally import ReadTally, tallying_reads
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
+from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.platform.generation.protocol import GenerationProvider
 from dfo_data_tools.platform.generation.provider import UNKNOWN_GENERATION
 from dfo_data_tools.platform.runtime.build import build_commit

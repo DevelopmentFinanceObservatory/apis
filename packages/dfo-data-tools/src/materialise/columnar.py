@@ -11,7 +11,6 @@ import pyarrow.compute as pc
 from dfo_frame_grammar import FrameError, array_kernel, scalar_kernel
 from dfo_frame_grammar.grammar import parse_time_period
 
-from code_index.shared import dataset_of
 from dfo_data_tools.datacommons.sdmx.errors import SdmxResponseError
 from dfo_data_tools.datacommons.sdmx.results import (
     ATTRIBUTE_COLUMNS,
@@ -20,6 +19,7 @@ from dfo_data_tools.datacommons.sdmx.results import (
     VARIABLE_COLUMN,
     observed_value,
 )
+from dfo_data_tools.indexes.code_index.model.shared import dataset_of
 from dfo_data_tools.indexes.source_facts.held_back import (
     Judgement,
     cut_catalogue,
@@ -121,7 +121,7 @@ def _map_dictionary_values(
 
 def dataset_cells(batch: pa.RecordBatch) -> pa.RecordBatch:
     """`batch` with each `provenance` cell with its dataset's id in the bound release's
-    code index (`code_index.shared.dataset_of`), and the `reporting_organisation` cell of
+    code index (`dfo_data_tools.indexes.code_index.model.shared.dataset_of`), and the `reporting_organisation` cell of
     each row whose cell that rewrites with the member provenance it had. A row of a
     declared dataset's member provenance has the dataset's id and names its member, and a
     plain table's row has its provenance and names none. Each distinct cell is mapped

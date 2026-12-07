@@ -15,7 +15,7 @@ A read excludes two kinds of years unless its window's `include` names them
   facets, as one binding the projection method, is projected over their years.
 
 A run's source is the dataset a facet's provenance is a member of
-(`code_index.shared.dataset_of`), the provenance itself for a plain table, as a row's
+(`dfo_data_tools.indexes.code_index.model.shared.dataset_of`), the provenance itself for a plain table, as a row's
 `provenance` cell has it, and a declared dataset's partial period is the earliest its members
 mark (`member_folds.partial_mark`).
 
@@ -37,7 +37,7 @@ from dataclasses import dataclass
 from functools import partial
 from typing import Protocol
 
-from code_index.shared import dataset_of
+from dfo_data_tools.indexes.code_index.model.shared import dataset_of
 from dfo_data_tools.indexes.source_facts.held_back import HeldKind, cut_catalogue, partial_mark
 from dfo_data_tools.indexes.source_facts.member_folds import is_projection
 from dfo_data_tools.indexes.source_facts.partial_period import start_of

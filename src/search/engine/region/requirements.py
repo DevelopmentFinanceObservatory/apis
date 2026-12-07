@@ -22,8 +22,8 @@ from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal
 
-from code_index.labels import PRICE_BASIS_AXIS, PRICES_BY_QUALIFIER
-from code_index.shared import get_index, get_measure_index
+from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
+from dfo_data_tools.indexes.code_index.views.labels import PRICE_BASIS_AXIS, PRICES_BY_QUALIFIER
 from search.engine.bind import SlotBindingDraft
 from search.engine.departures import (
     WarningKey,

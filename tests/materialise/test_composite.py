@@ -21,9 +21,13 @@ from dfo_frame_grammar import (
     stream_frame_sha256,
 )
 
-from code_index.composites import DECLARED_COMPOSITES
-from code_index.declarations import COMPOSITES, CRS_INCLUSIVE
-from code_index.types import ComponentRecipe, ComponentRole, CompositeDeclaration
+from dfo_data_tools.indexes.code_index.model.composites import DECLARED_COMPOSITES
+from dfo_data_tools.indexes.code_index.model.declarations import COMPOSITES, CRS_INCLUSIVE
+from dfo_data_tools.indexes.code_index.model.types import (
+    ComponentRecipe,
+    ComponentRole,
+    CompositeDeclaration,
+)
 from materialise import composite as composite_module
 from materialise.composite import (
     ComponentResult,

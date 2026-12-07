@@ -40,8 +40,8 @@ from __future__ import annotations
 from collections.abc import Sequence
 from dataclasses import dataclass
 
-from code_index.labels import without_property_suffix
-from code_index.shared import get_index
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.code_index.views.labels import without_property_suffix
 from dfo_data_tools.platform.vocabulary.roles import role_key_axis, role_wording
 from search.models import (
     MAX_ASSUMPTION_TEXT_CHARS,

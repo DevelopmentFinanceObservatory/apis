@@ -6,16 +6,6 @@ from __future__ import annotations
 import pytest
 from dfo_frame_grammar import Frame
 
-from code_index.query import CodeIndex
-from code_index.types import (
-    CodeRow,
-    CodeSystemDeclaration,
-    IndexStamp,
-    PartyRow,
-    RoleAxis,
-    StatVarRow,
-    WholeMarker,
-)
 from datasets_api import render
 from datasets_api.mint_models import GroupbyOptions, MintOptions
 from datasets_api.move_facts import serving_facts_stamp
@@ -27,6 +17,16 @@ from datasets_api.render import (
     rendering_options,
 )
 from datasets_api.version_store import rendering_key
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.model.types import (
+    CodeRow,
+    CodeSystemDeclaration,
+    IndexStamp,
+    PartyRow,
+    RoleAxis,
+    StatVarRow,
+    WholeMarker,
+)
 from materialise.content_version import mint_version
 from materialise.enrichment import EnrichmentLookup
 from materialise.errors import OverCeilingError

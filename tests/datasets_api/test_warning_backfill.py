@@ -14,8 +14,6 @@ from typing import Any
 
 import pytest
 
-from code_index.query import CodeIndex
-from code_index.types import DatasetDeclaration, IndexStamp, StatVarRow
 from dataset_store.bounds import TransactionBounds
 from dataset_store.errors import PoolTimeoutError
 from dataset_store.warning_formats import _OLD_FORMAT_ROWS, OLD_FORMATS
@@ -36,6 +34,8 @@ from dfo_data_tools.datacommons.graph.errors import (
 )
 from dfo_data_tools.datacommons.sdmx.errors import SdmxHttpError, SdmxUnsupportedFilterError
 from dfo_data_tools.indexes.binding.catalogue import record_un_read_failure
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.model.types import DatasetDeclaration, IndexStamp, StatVarRow
 from materialise import facets as facets_module
 from materialise.codes import MATERIALISE_CODE_CATALOGUE
 from materialise.errors import DestinationUnclassifiedError, FacetNotAvailableError

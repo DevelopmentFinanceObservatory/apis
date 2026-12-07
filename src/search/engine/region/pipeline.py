@@ -12,10 +12,6 @@ from contextlib import ExitStack
 from typing import Final
 
 import dfo_data_tools.datacommons.graph.errors
-from code_index.composites import binds_composite
-from code_index.query import IndexFamily
-from code_index.shared import get_index
-from code_index.types import PartyWord
 from dfo_data_tools.datacommons.sdmx.errors import SdmxCapExceededError
 from dfo_data_tools.indexes.binding.catalogue import (
     current_catalogue,
@@ -24,6 +20,10 @@ from dfo_data_tools.indexes.binding.catalogue import (
     scoped_reads,
     unit_held_reads,
 )
+from dfo_data_tools.indexes.code_index.model.composites import binds_composite
+from dfo_data_tools.indexes.code_index.model.query import IndexFamily
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.code_index.model.types import PartyWord
 from entity_resolution.admission import Admission
 from entity_resolution.resolver import EntityResolver
 from entity_resolution.types import Resolution

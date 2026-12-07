@@ -18,10 +18,13 @@ from typing import Any
 import pytest
 
 import dfo_data_tools.datacommons.graph.errors
-from code_index.composites import CompositeNotServable, destination_population
-from code_index.declarations import DAC2A_INCLUSIVE
-from code_index.shared import get_index
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
+from dfo_data_tools.indexes.code_index.model.composites import (
+    CompositeNotServable,
+    destination_population,
+)
+from dfo_data_tools.indexes.code_index.model.declarations import DAC2A_INCLUSIVE
+from dfo_data_tools.indexes.code_index.model.shared import get_index
 from origin_catalogue.origins import DFO
 from search.engine.clients.graph import Facet
 from search.engine.errors import EngineInputError
@@ -1037,7 +1040,7 @@ def test_a_fresh_bilateral_answer_s_component_carries_the_bound_population() -> 
 
 
 # A DAC2a destination the code index holds no row for, so `destination_side` cannot place it and
-# the bilateral population is unavailable (`code_index.composites.population_check`).
+# the bilateral population is unavailable (`dfo_data_tools.indexes.code_index.model.composites.population_check`).
 _UNCLASSIFIED = "DACRecipientOnNoSide"
 
 

@@ -19,10 +19,15 @@ from collections.abc import Mapping
 
 from pydantic import BaseModel, Field
 
-from code_index.types import CodeSystemDeclaration, IndexStamp, level_axes, summable_axes
 from dataset_store.snapshot import WORKING_TIER_RETENTION
 from datasets_api.config import DatasetsBuildSettings
 from dfo_analysis_engine.execution_identity import current_execution_identity
+from dfo_data_tools.indexes.code_index.model.types import (
+    CodeSystemDeclaration,
+    IndexStamp,
+    level_axes,
+    summable_axes,
+)
 from dfo_data_tools.indexes.statvar_members.enumerate import CANDIDATE_CAP
 from materialise.facets import DEPLOYMENT_FACET_POLICY, DEPLOYMENT_FACET_POLICY_VERSION
 from materialise.recipe_bodies import RECIPE_CLASSES

@@ -7,7 +7,7 @@ these functions, so a release the gate passes is one a serving process can open.
 `coverage_index` builds the coverage rows of `series` under the role map `edges` and the
 declared role axes give (`graph_release.coverage`), takes each covered facet's metadata from
 `facets`, and checks the rows as `series_coverage.loader` checks a published coverage build.
-`code_indexes` parses the `code_index_blocks` document with `code_index.loader`.
+`code_indexes` parses the `code_index_blocks` document with `dfo_data_tools.indexes.code_index.exchange.loader`.
 `release_entities` parses the `entities` part (`graph_release.entities`). The gate
 reads a staged document through `staged_code_indexes`, which first checks that its blocks hash
 to the `content_hash` its stamp states, so an exporter that stamps the wrong hash fails the
@@ -31,7 +31,7 @@ request time stays outside its key, and the view reads it from the release each 
 The coverage index's exclusion filter, for one, maps each provenance to its dataset in the bound
 code index (`series_coverage.index.CoverageIndex._held_facets`). The code index view's key
 identifies the `code_index_blocks` part alone, so a swap that leaves the blocks equal keeps the served
-index object and every memo keyed by index (`code_index.shared.per_index`).
+index object and every memo keyed by index (`dfo_data_tools.indexes.code_index.model.shared.per_index`).
 """
 
 from __future__ import annotations
@@ -47,14 +47,18 @@ from typing import Final, cast
 import pyarrow as pa
 import pyarrow.compute as pc
 
-from code_index.donor_classes import (
+from dfo_data_tools.indexes.code_index.exchange.loader import (
+    check_content_hash,
+    parse_index,
+    parse_measure_axes,
+)
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.model.types import MeasureIndex
+from dfo_data_tools.indexes.code_index.views.donor_classes import (
     ProvenanceExclusions,
     exclusions_by_provenance,
     provenance_exclusions,
 )
-from code_index.loader import check_content_hash, parse_index, parse_measure_axes
-from code_index.query import CodeIndex
-from code_index.types import MeasureIndex
 from dfo_data_tools.platform.vocabulary.roles import RoleAxis
 from graph_release.coverage import HORIZON, coverage_rows, role_map, withheld_rows
 from graph_release.entities import ENTITIES_PART, EntityRefused, ReleaseEntities, parse_entities
@@ -136,7 +140,7 @@ def coverage_index(
 ) -> CoverageIndex:
     """The `CoverageIndex` of the `series`, `edges` and `facets` parts under `role_axes`, less
     the rows of each provider an official-finance variable leaves out on a provenance
-    (`exclusions`, `code_index.donor_classes.provenance_exclusions`,
+    (`exclusions`, `dfo_data_tools.indexes.code_index.views.donor_classes.provenance_exclusions`,
     `graph_release.coverage.withheld_rows`), which the index records by provenance
     (`CoverageIndex.withheld_donors`).
 
@@ -237,7 +241,7 @@ def coverage_view_build(
     """`coverage_index` over a published release, with the role axes of its `declarations`
     part, the year of its `read_timestamp` as the build year, and the providers its code index
     leaves out of official-finance variables, by provenance
-    (`code_index.donor_classes.provenance_exclusions`). The key reads those exclusions in
+    (`dfo_data_tools.indexes.code_index.views.donor_classes.provenance_exclusions`). The key reads those exclusions in
     place of the `code_index_blocks` part, so a code index that leaves out the same providers
     keeps the view. `code_index` is the index already built from that part
     (`code_indexes_view_build`), read in place of parsing it again. Raises `ViewRefused` for a

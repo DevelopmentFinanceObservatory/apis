@@ -10,7 +10,7 @@ from typing import Any
 
 import pytest
 
-from code_index.types import PartyRow
+from dfo_data_tools.indexes.code_index.model.types import PartyRow
 from search.engine import departures, spec_build
 from search.engine.region import resubmit_request
 from search.engine.region.resubmit_request import resubmit_named_groups

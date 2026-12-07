@@ -18,7 +18,6 @@ from dfo_frame_grammar import UNIT_COLUMN, frame_sha256
 import datasets_api.current as current_module
 import datasets_api.render as render_module
 from artifact_store import LiveArtifactInventory, Tier
-from code_index.query import CodeIndex
 from datasets_api.background_admission import BACKGROUND_HEADER
 from datasets_api.config import (
     DEFAULT_FRAME1_DECODE_MAX_BYTES,
@@ -29,6 +28,7 @@ from datasets_api.config import (
 from datasets_api.ledger import ByteLedger
 from datasets_api.render import CANONICAL_FRAME_RENDERING
 from datasets_api.version_store import rendering_key
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from materialise.formats import (
     CANONICAL_FRAME_MEDIA_TYPE,
     EXCEL_MAX_ROWS,

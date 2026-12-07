@@ -10,7 +10,6 @@ from datetime import timedelta
 from typing import cast
 
 from artifact_store import ArtifactStore
-from code_index.query import CodeIndex
 from dataset_store.clock import Clock, utc_now
 from dataset_store.snapshot import SnapshotReader
 from datasets_api.admission import RebuildFlights
@@ -27,6 +26,7 @@ from datasets_api.versions import (
     VersionRecordWriter,
 )
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
 from materialise.enrichment import EnrichmentLookup
 from materialise.facets import VariableBreadthReader

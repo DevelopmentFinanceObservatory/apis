@@ -20,7 +20,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
-from code_index.shared import dataset_of
+from dfo_data_tools.indexes.code_index.model.shared import dataset_of
 from dfo_data_tools.platform.vocabulary.declared_roles import RoleAxis, axis_for_role
 from dfo_data_tools.platform.vocabulary.roles import GENERIC_ROLE_WORDING
 from materialise.errors import DatasetDisagreementError
@@ -468,7 +468,7 @@ def check_minted_role_members(
 
 def _refuse_split_dataset(stat_var: str, facets: Sequence[Facet]) -> None:
     """Raise `DatasetDisagreementError` when `facets`, a member's facets, belong to two or
-    more member provenances of one declared dataset (`code_index.shared.dataset_of`)."""
+    more member provenances of one declared dataset (`dfo_data_tools.indexes.code_index.model.shared.dataset_of`)."""
     members: dict[str, set[str]] = {}
     for facet in facets:
         provenance = facet.provenance_id
@@ -831,7 +831,7 @@ def discover_role_scope(
     one.
 
     ``within`` narrows the open axis to those parties: the population a composite binds the
-    role to (`code_index.composites.ComponentIdentity.populations`), which the caller posted
+    role to (`dfo_data_tools.indexes.code_index.model.composites.ComponentIdentity.populations`), which the caller posted
     open. It joins the one bound every read below takes, so the members, the plan, the
     coverage and the headline all count the population alone.
 

@@ -10,8 +10,8 @@ import asyncio
 from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING, Protocol
 
-from code_index.shared import get_index, get_measure_index
-from code_index.tokens import Token, tokenize
+from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
+from dfo_data_tools.indexes.code_index.tokens import Token, tokenize
 from search.engine.config import settings
 from search.engine.degraded_reads import fail_open_reads
 from search.engine.qualifier_match import QualifierMatch, token_occurrences

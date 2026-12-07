@@ -22,9 +22,6 @@ import datasets_api.current as current_module
 import datasets_api.doors.refresh as refresh_module
 import datasets_api.serve as serve_module
 from artifact_store import LiveArtifactInventory, Tier
-from code_index.query import CodeIndex
-from code_index.shared import get_index
-from code_index.types import DatasetDeclaration
 from dataset_store.snapshot import (
     EVERY_FACTS_ROW,
     WORKING_TIER_RETENTION,
@@ -50,6 +47,9 @@ from datasets_api.version_store import (
     rendering_key,
 )
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.code_index.model.types import DatasetDeclaration
 from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
 from materialise.enrichment import EnrichmentLookup
 from materialise.rate_tables import RateTableCache

@@ -21,7 +21,6 @@ import pytest
 from fastapi.testclient import TestClient
 
 import graph_release.service as service_module
-from code_index.query import CodeIndex
 from datasets_api import generation as generation_module
 from datasets_api.app import datasets_surface
 from datasets_api.config import DatasetsBuildSettings
@@ -29,6 +28,7 @@ from datasets_api.operation_store import LiveOperationStore
 from datasets_api.operations import worker_app as worker_module
 from datasets_api.operations.oidc import FakeOidcVerifier
 from datasets_api.operations.worker_app import RUN_ROUTE_PATH, build_worker_app
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.platform.generation.fake import FakeGeneration
 from dfo_data_tools.platform.web.app import create_app
 from graph_api.app import graph_surface

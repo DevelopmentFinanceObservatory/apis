@@ -16,12 +16,10 @@ from dataclasses import asdict, dataclass, field, fields, replace
 from datetime import date
 from typing import Literal, NamedTuple
 
-from code_index.labels import without_property_suffix
-from code_index.members import ProvenanceScope, eligible_among, is_opt_in
-from code_index.query import CodeIndex, IndexFamily, fold_word
-from code_index.shared import get_index, get_measure_index
-from code_index.tokens import Token, singular, tokenize, word_tokens
-from code_index.types import (
+from dfo_data_tools.indexes.binding.catalogue import current_catalogue
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex, IndexFamily, fold_word
+from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
+from dfo_data_tools.indexes.code_index.model.types import (
     CodeRow,
     CodeSystemDeclaration,
     DatasetDeclaration,
@@ -32,7 +30,13 @@ from code_index.types import (
     StatedWord,
     StatVarRow,
 )
-from dfo_data_tools.indexes.binding.catalogue import current_catalogue
+from dfo_data_tools.indexes.code_index.tokens import Token, singular, tokenize, word_tokens
+from dfo_data_tools.indexes.code_index.views.labels import without_property_suffix
+from dfo_data_tools.indexes.code_index.views.members import (
+    ProvenanceScope,
+    eligible_among,
+    is_opt_in,
+)
 from dfo_data_tools.indexes.statvar_members.types import FiveTuple
 from dfo_data_tools.platform.telemetry.timings import PhaseTimings
 from search.engine.bind import (
@@ -620,7 +624,7 @@ def _value_label_spans(
     a graph label (`ShapeDraft.value_labels`) for a constraint value of a member of one of
     `shapes` occurs (`shape_constraint_values`). The label omits the trailing name of its
     property, which `value_labels` also includes and
-    the graph adds to tell code lists apart (`code_index.labels.without_property_suffix`). A code-index
+    the graph adds to tell code lists apart (`dfo_data_tools.indexes.code_index.views.labels.without_property_suffix`). A code-index
     label includes none. "private creditors (IDS creditor type)" owns "private creditors"
     in "debt service to private creditors", and "holders of GDP-linked bonds" owns nothing
     in "debt to GDP"."""
@@ -2070,7 +2074,7 @@ def _without_unasked_opt_in(state: ResolveState, shapes: Sequence[ShapeDraft]) -
     "health expenditure", which read IATI's disbursements parent and type 4 on its shape, leave
     IATI out. A part naming a source keeps every shape its
     scope allows. An excluding part keeps the rule as it stands without the exclusion,
-    so excluding a table opens no opt-in one, as `code_index.members.eligible_among`
+    so excluding a table opens no opt-in one, as `dfo_data_tools.indexes.code_index.views.members.eligible_among`
     keeps within one family."""
     if state.scope is not None and state.scope.named:
         return list(shapes)
@@ -2203,7 +2207,7 @@ def _in_scope(shape: ShapeDraft, scope: ProvenanceScope, index: CodeIndex) -> bo
     its member provenances.
 
     A shape of a family the index declares stays when a dataset publishing it is eligible
-    under the scope (`part_datasets`, `code_index.members.eligible_among`). On a family a
+    under the scope (`part_datasets`, `dfo_data_tools.indexes.code_index.views.members.eligible_among`). On a family a
     dataset that is not opt-in publishes, an opt-in publisher answers only a part naming a
     source. A shape whose five-tuple the index lists without declaring a dataset
     (`shape_listed_rows`) stays when a listed row's dataset is one the scope allows.
@@ -2717,7 +2721,7 @@ def _bears_roles(family: IndexFamily) -> bool:
 
 def _serving_datasets(families: Sequence[IndexFamily], index: CodeIndex) -> list[GraphRef]:
     """The declared datasets an unscoped question answers `families` from
-    (`code_index.members.eligible_among`), lowest rank first within each family, each once,
+    (`dfo_data_tools.indexes.code_index.views.members.eligible_among`), lowest rank first within each family, each once,
     by provenance and label. For the climate finance family that is ONE Data Climate Finance,
     whose other publishers are opt-in."""
     served: dict[str, GraphRef] = {}
@@ -5976,7 +5980,7 @@ def _slot_vocabulary(
     """The casefolded words of `slot`'s name (`bind._slot_name`) and of its values' labels,
     less function words and filler nouns. A value's label is its code row's on a shape
     whose taxonomy the index sources, else its graph label (`ShapeDraft.value_labels`)
-    without its property's name (`code_index.labels.without_property_suffix`)."""
+    without its property's name (`dfo_data_tools.indexes.code_index.views.labels.without_property_suffix`)."""
     index = get_index()
     graph_labels = shape_draft.value_labels or {}
     values = (shape_draft.slot_taxonomy or {}).get(f"{slot.axis}:{slot.property_dcid}", [])

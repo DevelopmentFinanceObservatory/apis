@@ -14,10 +14,6 @@ from pathlib import Path
 import frictionless
 import pytest
 
-from code_index.declarations import CRS_INCLUSIVE
-from code_index.query import CodeIndex
-from code_index.shared import get_index
-from code_index.types import CodeRow, CodeSystemDeclaration, IndexStamp, StatVarRow
 from datasets_api.manifest_models import (
     CitationSource,
     CitedDocumentation,
@@ -30,6 +26,15 @@ from datasets_api.render import (
     render_and_store,
 )
 from dfo_data_tools.datacommons.graph.errors import GraphReadError
+from dfo_data_tools.indexes.code_index.model.declarations import CRS_INCLUSIVE
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.code_index.model.types import (
+    CodeRow,
+    CodeSystemDeclaration,
+    IndexStamp,
+    StatVarRow,
+)
 from dfo_data_tools.platform.runtime.config import PublicSiteSettings
 from materialise.bundle import ReproducingCall
 from materialise.enrichment import EnrichmentLookup

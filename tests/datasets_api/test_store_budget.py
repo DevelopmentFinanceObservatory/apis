@@ -37,7 +37,7 @@ from dfo_data_tools.platform.telemetry.timings import count
 from spec_registry import LiveSpecRegistry, recompute_identity
 from spec_registry.reader import LiveSpecReader
 from tests.artifact_store.conftest import FakeGCSClient
-from tests.code_index.aid_identity import IMPUTED_PROVENANCE
+from tests.data_tools.indexes.code_index.aid_identity import IMPUTED_PROVENANCE
 
 from . import test_mint_canonical_identity as canonical_fixture
 from ._app_factories import make_client

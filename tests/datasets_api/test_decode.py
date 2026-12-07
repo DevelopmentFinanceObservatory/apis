@@ -11,10 +11,16 @@ import pyarrow as pa
 import pytest
 from dfo_frame_grammar import Frame
 
-from code_index.query import CodeIndex
-from code_index.types import AbsentReading, CodeRow, CodeSystemDeclaration, IndexStamp, StatVarRow
 from datasets_api.decode import build_decode_plan
 from datasets_api.render import _enrichment_refs
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.model.types import (
+    AbsentReading,
+    CodeRow,
+    CodeSystemDeclaration,
+    IndexStamp,
+    StatVarRow,
+)
 from materialise.reshape import Table
 
 _STAMP = IndexStamp(

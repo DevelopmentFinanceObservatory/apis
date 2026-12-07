@@ -40,7 +40,7 @@ from typing import TYPE_CHECKING, Literal
 
 from pydantic import ConfigDict, Field
 
-from code_index.types import PartyRow
+from dfo_data_tools.indexes.code_index.model.types import PartyRow
 from dfo_data_tools.indexes.unit_words.currency_nouns import currency_noun
 from dfo_data_tools.indexes.unit_words.price_basis import price_basis, price_basis_phrase
 from dfo_data_tools.indexes.unit_words.unit_class import classify_unit

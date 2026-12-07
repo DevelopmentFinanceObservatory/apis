@@ -47,9 +47,9 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Literal
 
-from code_index.query import CodeIndex
-from code_index.shared import get_index, per_index
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue, current_source_scope
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.model.shared import get_index, per_index
 from origin_catalogue.catalogue import Catalogue, ProvenanceRow
 from origin_catalogue.registry import Alias, load_registry
 from search.engine.errors import EngineInputError

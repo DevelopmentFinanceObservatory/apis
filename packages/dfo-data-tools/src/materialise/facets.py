@@ -30,7 +30,6 @@ from typing import TYPE_CHECKING, Final, Literal, Protocol, cast, final
 
 from dfo_spec_kit.units import Money, UnpricedMoney, parse_unit
 
-from code_index.shared import dataset_of
 from dfo_data_tools.datacommons.graph.client import earliest_date as _earliest
 from dfo_data_tools.datacommons.graph.client import latest_date as _latest
 from dfo_data_tools.datacommons.sdmx.client import Among, ContainedIn, EntityFilter
@@ -41,6 +40,7 @@ from dfo_data_tools.indexes.binding.catalogue import (
     record_un_read_failure,
     recording_un_blocked_places,
 )
+from dfo_data_tools.indexes.code_index.model.shared import dataset_of
 from dfo_data_tools.indexes.source_facts.member_folds import (
     dataset_policies,
     is_projection,
@@ -224,7 +224,7 @@ class ElectedDataset:
     """The dataset elected for an index-resolved family, as one member includes it.
 
     `provenance` is the elected dataset's id, shared by every member of the family, and
-    `provenances` its member provenances (`code_index.query.CodeIndex.provenances_of`), which
+    `provenances` its member provenances (`dfo_data_tools.indexes.code_index.model.query.CodeIndex.provenances_of`), which
     are the dataset itself for a plain table or the provenances that are part of a graph
     `Dataset`.
     `recorded_provenances` has the member provenances of every dataset the code index
@@ -246,7 +246,7 @@ class ElectedDataset:
     ) -> ElectedDataset:
         """The election of `dataset` for a member the code index records under the datasets
         `recorded`, each dataset's member provenances read through `provenances_of`
-        (`code_index.query.CodeIndex.provenances_of`)."""
+        (`dfo_data_tools.indexes.code_index.model.query.CodeIndex.provenances_of`)."""
         return cls(
             provenance=dataset,
             provenances=tuple(provenances_of(dataset)),
@@ -305,7 +305,7 @@ class ElectedDataset:
 
 def read_as_datasets(candidates: Iterable[Facet]) -> list[Facet]:
     """`candidates` in order, each facet whose provenance is a member of a declared dataset
-    in the bound release's code index (`code_index.shared.dataset_of`) with the dataset's
+    in the bound release's code index (`dfo_data_tools.indexes.code_index.model.shared.dataset_of`) with the dataset's
     id as its `dataset_id`, so every reader of the provenance axis (`facet_axis_value`) reads
     the dataset. The stamp is a function of the provenance alone, whatever dataset an election
     selects and however many members that dataset has. A facet of a plain table, whose provenance

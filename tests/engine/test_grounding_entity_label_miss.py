@@ -397,7 +397,7 @@ class _FakeCodeRow:
 
 
 class _FakeCodeIndex:
-    """Minimal code_index.query.CodeIndex stand-in: only code_by_dcid, the
+    """Minimal dfo_data_tools.indexes.code_index.model.query.CodeIndex stand-in: only code_by_dcid, the
     one method _ground_answer's node_labels_batch-miss fallback reads."""
 
     def __init__(self, rows: dict[str, str]) -> None:

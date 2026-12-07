@@ -24,7 +24,7 @@ from typing import cast
 import numpy as np
 import pyarrow as pa
 
-from code_index.types import PartyKind, PartyRow
+from dfo_data_tools.indexes.code_index.model.types import PartyKind, PartyRow
 from dfo_data_tools.platform.vocabulary.roles import RoleAxis
 from series_coverage.coverage_types import COVERAGE_ROLE_AXES, Role
 from series_coverage.schema import (

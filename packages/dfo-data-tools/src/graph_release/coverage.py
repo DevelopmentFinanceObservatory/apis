@@ -21,7 +21,7 @@ import numpy as np
 import pyarrow as pa
 import pyarrow.compute as pc
 
-from code_index.donor_classes import OfficialExclusions, excluded_rows
+from dfo_data_tools.indexes.code_index.views.donor_classes import OfficialExclusions, excluded_rows
 from dfo_data_tools.platform.vocabulary.roles import RoleAxis
 from graph_release.format import MASK_EPOCH, MASK_WORDS
 from graph_release.platform import PlatformRefusal
@@ -183,7 +183,7 @@ def withheld_rows(
     rows: pa.Table, provenances: Mapping[str, str | None], exclusions: OfficialExclusions
 ) -> tuple[pa.Table, dict[tuple[str, str], frozenset[str]]]:
     """`rows`, coverage rows, less each row whose provider its `(variable, provenance)` excludes
-    (`code_index.donor_classes.excluded_rows`, `exclusions_by_provenance`), and the providers
+    (`dfo_data_tools.indexes.code_index.views.donor_classes.excluded_rows`, `exclusions_by_provenance`), and the providers
     left out, by each `(variable, provenance)` that left one out. `provenances` gives each
     facet's provenance. Rows keep their order, and each dictionary-encoded key column names
     only the values its rows contain."""

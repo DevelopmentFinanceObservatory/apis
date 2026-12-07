@@ -17,7 +17,6 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from code_index.shared import get_index
 from datasets_api.config import DatasetsBuildSettings
 from datasets_api.doors.meta import OperationFailed, _resolve_operation
 from datasets_api.mint_models import MintOptions
@@ -29,6 +28,7 @@ from datasets_api.operations.submit import OperationSubmitted, submit_over_budge
 from datasets_api.operations.task_client import ENQUEUE_TIMEOUT_SECONDS
 from datasets_api.operations.worker import RUN_DEADLINE_SECONDS, run_operation
 from datasets_api.versions import NullVersionRecordWriter
+from dfo_data_tools.indexes.code_index.model.shared import get_index
 from materialise.trace import UNKNOWN_FAMILY
 from series_coverage.index import Estimate
 

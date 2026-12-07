@@ -6,7 +6,7 @@ grantEquivalent publishes no alternatives, so the test pads the elected identity
 
 from __future__ import annotations
 
-from code_index.shared import get_index
+from dfo_data_tools.indexes.code_index.model.shared import get_index
 from search.engine.clients.graph import Facet
 from search.engine.region import resolve_spec_resubmit
 from search.engine.region.state import EngineOptions

@@ -42,8 +42,6 @@ import datasets_api.doors.exports as exports_door
 import datasets_api.exports as exports_module
 from artifact_store import ArtifactNotFoundError, LiveArtifactInventory, Tier
 from artifact_store.errors import ArtifactInventoryError, ArtifactWriteError
-from code_index.query import CodeIndex
-from code_index.types import IndexStamp, PartyRow, StatVarRow
 from dataset_store.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
 from datasets_api.allowance import (
     BUDGET_KEY,
@@ -76,6 +74,8 @@ from datasets_api.retention_admission import PinUnitHeld, PreparingCopy
 from datasets_api.store_errors import DatasetsStoreUnavailable
 from datasets_api.version_store import LiveVersionLister, LiveVersionRecordWriter
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.model.types import IndexStamp, PartyRow, StatVarRow
 from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
 from dfo_data_tools.platform.wire.caller import CallerUnresolved, address_key
 from materialise.formats import (

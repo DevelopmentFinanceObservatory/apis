@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import pytest
 
-from code_index.shared import get_index
+from dfo_data_tools.indexes.code_index.model.shared import get_index
 from search.models import BaseIdentity, EntityGroup
 from search.scope.rules import AXIS_RULES
 from search.scope.tables import ScopeFacts

@@ -32,7 +32,6 @@ import httpx
 import pytest
 
 from artifact_store import LiveArtifactInventory
-from code_index.shared import get_index
 from dataset_store.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
 from datasets_api.current import (
     DefinitionDeps,
@@ -51,6 +50,7 @@ from dfo_data_tools.datacommons.graph.client import GraphClient
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue, current_catalogue
 from dfo_data_tools.indexes.binding.release import bound_release, current_release
+from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
 from dfo_data_tools.indexes.statvar_members.digest import MemberFamily
 from dfo_data_tools.platform.generation.fake import FakeGeneration

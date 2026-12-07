@@ -33,12 +33,12 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from code_index.labels import index_family_label
-from code_index.query import IndexFamily
-from code_index.shared import get_index, get_measure_index
 from dfo_data_tools.indexes.binding.catalogue import (
     current_catalogue,
 )
+from dfo_data_tools.indexes.code_index.model.query import IndexFamily
+from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
+from dfo_data_tools.indexes.code_index.views.labels import index_family_label
 from dfo_data_tools.platform.telemetry.timings import phase
 from dfo_data_tools.platform.vocabulary.declared_roles import (
     DegenerateObservationProperties,
@@ -93,9 +93,9 @@ from search.engine.shape import (
 from search.heading.measure_noun import denominator_noun
 
 if TYPE_CHECKING:
-    from code_index.ratio_twins import RatioTwins
-    from code_index.types import StatVarRow
     from dfo_data_tools.datacommons.graph.client import Facet
+    from dfo_data_tools.indexes.code_index.model.types import StatVarRow
+    from dfo_data_tools.indexes.code_index.views.ratio_twins import RatioTwins
     from series_coverage.index import CoverageIndex
 
 logger = logging.getLogger(__name__)

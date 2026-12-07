@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import asyncio
 
-from code_index.shared import get_index
+from dfo_data_tools.indexes.code_index.model.shared import get_index
 from materialise.rate_tables import RateTableCache
 from search.engine.bind import SlotBindingDraft
 from search.engine.binders import Binder

@@ -22,12 +22,6 @@ from dfo_descriptions import description_schema
 from dfo_frame_grammar import FACET_IDENTITY_COLUMNS, REPORTING_ORGANISATION_COLUMN, STAT_VAR_COLUMN
 from pydantic import MISSING
 
-from code_index.labels import (
-    HOW_CONNECTIVES,
-    connective_for_phrase,
-    how_value_text,
-    role_class_text,
-)
 from description import blocks
 from description.blocks import Wire, Words
 from description.citation import cite, join_names
@@ -50,6 +44,12 @@ from description.steps import (
 from description.steps_text import describe_steps, name_computed, stored_chain
 from description.stored import clipped
 from description.vocabulary import Vocabulary
+from dfo_data_tools.indexes.code_index.views.labels import (
+    HOW_CONNECTIVES,
+    connective_for_phrase,
+    how_value_text,
+    role_class_text,
+)
 from dfo_data_tools.platform.vocabulary.roles import axis_for_role
 
 logger = logging.getLogger(__name__)

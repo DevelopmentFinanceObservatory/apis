@@ -7,8 +7,8 @@ routes, so a node has one kind whichever route serves it.
 
 from __future__ import annotations
 
-from code_index.query import CodeIndex
-from code_index.types import CodeSystemDeclaration
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.model.types import CodeSystemDeclaration
 from entity_resolution.kinds import classify
 from entity_resolution.types import KINDS, PLACE_KINDS, Kind, PlaceKind
 

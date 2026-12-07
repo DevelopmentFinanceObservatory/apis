@@ -16,8 +16,8 @@ from collections.abc import Iterator, Mapping, Sequence, Set
 from dataclasses import dataclass, field
 from typing import Protocol, TypeGuard
 
-from code_index.types import PartyRow
 from dfo_analysis_engine.sums import summed_total
+from dfo_data_tools.indexes.code_index.model.types import PartyRow
 from dfo_data_tools.indexes.source_facts.method_status import method_status_classes
 from dfo_data_tools.platform.vocabulary.columns import (
     PROVENANCE_COLUMN,

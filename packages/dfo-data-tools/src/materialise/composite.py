@@ -1,6 +1,6 @@
 """Composes a composite definition's component materialisations into one frame.
 
-A composite provenance (`code_index.types.CompositeDeclaration`) names the observation group it is
+A composite provenance (`dfo_data_tools.indexes.code_index.model.types.CompositeDeclaration`) names the observation group it is
 served from. Each component materialises through `pipeline.materialise_group` alone, and
 `compose_components` makes one result of them:
 
@@ -63,14 +63,19 @@ from dfo_frame_grammar import (
 )
 from dfo_frame_grammar.arrow import build_frame_from_arrow
 
-from code_index.members import (
+from dfo_data_tools.indexes.binding.catalogue import pinned_reads
+from dfo_data_tools.indexes.code_index.model.types import (
+    ComponentRecipe,
+    ComponentRole,
+    CompositeDeclaration,
+    PartyRow,
+)
+from dfo_data_tools.indexes.code_index.views.members import (
     SourceNotInFamily,
     identity_family_query,
     index_family,
     pinned_refs,
 )
-from code_index.types import ComponentRecipe, ComponentRole, CompositeDeclaration, PartyRow
-from dfo_data_tools.indexes.binding.catalogue import pinned_reads
 from dfo_data_tools.platform.vocabulary.columns import PROVENANCE_COLUMN
 from dfo_data_tools.platform.vocabulary.roles import role_key_axis
 from materialise import pipeline
@@ -98,8 +103,8 @@ from materialise.window import AppliedWindow, Coverage, RequestedWindow, compute
 from series_coverage.coverage_types import AXIS_COVERAGE_ROLES
 
 if TYPE_CHECKING:
-    from code_index.composites import ComponentIdentity
-    from code_index.query import CodeIndex
+    from dfo_data_tools.indexes.code_index.model.composites import ComponentIdentity
+    from dfo_data_tools.indexes.code_index.model.query import CodeIndex
     from materialise.pipeline import MaterialisationRequest, MaterialisationResult
     from series_coverage.coverage_types import BoundRoles, Role
     from series_coverage.index import CoverageIndex
@@ -164,7 +169,7 @@ class ComponentResult:
 
 
 def family_variables(index: CodeIndex, identity: Mapping[str, object]) -> list[str]:
-    """The statistical variables of the index family `identity` reads (`code_index.members.index_family`).
+    """The statistical variables of the index family `identity` reads (`dfo_data_tools.indexes.code_index.views.members.index_family`).
     Empty for a family the index does not decide, or one its named dataset does not
     publish."""
     try:
@@ -179,7 +184,7 @@ def family_variables(index: CodeIndex, identity: Mapping[str, object]) -> list[s
 def bound_roles(identity: Mapping[str, object]) -> BoundRoles:
     """The places `identity` binds on each coverage role, every entities key read by the
     coverage role of the flow axis it names (`role_key_axis`, `AXIS_COVERAGE_ROLES`), as
-    `code_index.composites` binds a component's destinations."""
+    `dfo_data_tools.indexes.code_index.model.composites` binds a component's destinations."""
     entities = cast("Mapping[str, Sequence[str]]", identity.get("entities") or {})
     bound: dict[Role, frozenset[str]] = {}
     for key, dcids in entities.items():
@@ -226,7 +231,7 @@ def window_include(identity: Mapping[str, object]) -> frozenset[str]:
 
 def component_reads(identity: Mapping[str, object]) -> AbstractContextManager[object]:
     """Binds the caller's catalogue with no source scope but the provenances component
-    `identity` pins (`code_index.members.pinned_refs`, `dfo_data_tools.indexes.binding.catalogue.pinned_reads`),
+    `identity` pins (`dfo_data_tools.indexes.code_index.views.members.pinned_refs`, `dfo_data_tools.indexes.binding.catalogue.pinned_reads`),
     whatever source scope the caller reads under, as a Datasets mint of the composite reads
     the component's rows. Raises `dfo_data_tools.indexes.binding.catalogue.CatalogueNotBound` for a component that
     pins provenances with no catalogue bound to the caller's context."""
@@ -274,7 +279,7 @@ def stacked_years(components: Iterable[ComponentYears]) -> frozenset[int]:
     source publishes before the snapshot rebuilds can appear in the mint before Search
     states it.
 
-    A change to this rule bumps `code_index.composites.STACKED_YEARS_RULE`, so stored heads
+    A change to this rule bumps `dfo_data_tools.indexes.code_index.model.composites.STACKED_YEARS_RULE`, so stored heads
     composed under the old one re-mint."""
     return frozenset.intersection(
         *(
@@ -375,7 +380,7 @@ def compose_components(
     """One result composed from `components`, each materialised under its role, as the
     module docstring states. `window` is the composite's requested window, `role_columns`
     the role columns every component's frame has, and `digest` the composite's digest under
-    the code index the run read (`code_index.composites.composite_digest`), which the
+    the code index the run read (`dfo_data_tools.indexes.code_index.model.composites.composite_digest`), which the
     dependency fingerprint records. The result's output profile is measured, its graph fields
     left to the caller (`profile.MeasuredProfile.labelled`), so composing reads no graph.
 

@@ -27,8 +27,8 @@ from typing import Any, cast
 import pytest
 
 import search.scope_window as scope_window_module
-from code_index.declarations import DAC2A_BILATERAL
-from code_index.shared import get_index
+from dfo_data_tools.indexes.code_index.model.declarations import DAC2A_BILATERAL
+from dfo_data_tools.indexes.code_index.model.shared import get_index
 from search.engine.bind import SlotBindingDraft
 from search.engine.binders import BindRequest, BindResult, GeminiBinder
 from search.engine.departures import OPERATIONS_NOT_RUN
@@ -82,7 +82,7 @@ from search.scope.basis import BASIS_RULE, identity_basis_record
 from search.scope_window import ScopeWindowSettings
 from series_coverage.index import ABSENT_ENTITY
 from series_coverage.schema import FacetMetadata, RoleNames
-from tests.code_index.aid_identity import CRS_PROVENANCE, IMPUTED_PROVENANCE
+from tests.data_tools.indexes.code_index.aid_identity import CRS_PROVENANCE, IMPUTED_PROVENANCE
 from tests.engine._alternate_replay import bound_slots
 from tests.engine._binders import FixedBinder, ReplyBinder, elected_reply
 from tests.engine._fake_coverage import patch_coverage
@@ -311,7 +311,7 @@ def _group(spec: Spec, role: str) -> dict[str, Any] | None:
 _TO_ETHIOPIA = {"role": "to", "text": "Ethiopia"}
 _FROM_FRANCE = {"role": "from", "text": "France"}
 # DAC2a's ODA donor side holds official and residual donors: its private donors are no
-# members of it (`code_index.donor_classes`).
+# members of it (`dfo_data_tools.indexes.code_index.views.donor_classes`).
 _OFFICIAL_GROUP = {
     "label": "official donors (DAC)",
     "side_classes": ["official", "residual"],
@@ -620,7 +620,7 @@ def test_all_donors_binds_the_official_donors_total_on_oda(
     ]
 
 
-# The CRS's ODA donor side holds its official donors alone (`code_index.donor_classes`), so
+# The CRS's ODA donor side holds its official donors alone (`dfo_data_tools.indexes.code_index.views.donor_classes`), so
 # the text names no private donor among them.
 _CRS_DONORS_COVERED = (
     "OECD Creditor Reporting System (CRS) publishes no total of every donor, so this covers "

@@ -10,7 +10,7 @@ import functools
 
 import pytest
 
-from code_index.shared import get_index
+from dfo_data_tools.indexes.code_index.model.shared import get_index
 from materialise import place_scope
 from materialise.graph import GraphReadError, SubjectPage
 from materialise.place_scope import DefaultPlaceScope, DefaultPresence, scope_of_places

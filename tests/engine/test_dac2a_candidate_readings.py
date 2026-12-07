@@ -17,9 +17,9 @@ from typing import Any, cast
 
 import pytest
 
-from code_index.composites import destination_population
-from code_index.shared import get_index
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue, scoped_reads
+from dfo_data_tools.indexes.code_index.model.composites import destination_population
+from dfo_data_tools.indexes.code_index.model.shared import get_index
 from search.engine.events import ResponseEvent
 from search.engine.region import (
     RegionResult,

@@ -2,7 +2,7 @@
 
 `dfo_inputs` reads a release's coverage view and a `ReleaseGraphReader` once, for both
 `base_party_ids` and `build_dfo_parts`. `build_dfo_parts` returns each DFO part's bytes. `declarations` is `declarations_json`.
-`code_index_blocks` is the code index document, built by `code_index.export.export_index` over
+`code_index_blocks` is the code index document, built by `dfo_data_tools.indexes.code_index.exchange.export.export_index` over
 `ReleaseGraphReader`, a reader over the `edges` and `nodes` parts. It takes each variable's
 datasets, and so the listed datasets' variables, from every row of `series`, whatever roles
 the variable declares, and the parties from `coverage_rows` over `series`, so the code index and
@@ -52,7 +52,8 @@ import numpy as np
 import pyarrow as pa
 import pyarrow.compute as pc
 
-from code_index.export import (
+from dfo_data_tools.datacommons.graph.visible_arcs import mixer_target, visible_mask
+from dfo_data_tools.indexes.code_index.exchange.export import (
     CoverageJoin,
     DatasetMembers,
     ExportRefused,
@@ -62,8 +63,7 @@ from code_index.export import (
     index_bytes,
     resolve_dataset_members,
 )
-from code_index.loader import parse_index
-from dfo_data_tools.datacommons.graph.visible_arcs import mixer_target, visible_mask
+from dfo_data_tools.indexes.code_index.exchange.loader import parse_index
 from graph_release.coverage import coverage_rows, role_map
 from graph_release.declarations import Declarations, Withheld
 from graph_release.entities import ENTITY_TYPES, EntityRefused, entities_json, entity_records
@@ -186,7 +186,7 @@ class DfoInputs:
     (`coverage_rows` over `series`), each facet's provenance, each variable's sorted
     provenances and facet units from every indicator of it, the places of its indicator
     (`PlaceUnits`), a `ReleaseGraphReader` over `edges` and `nodes`, and each declared
-    dataset's member provenances (`datasets`, `code_index.export.resolve_dataset_members`)."""
+    dataset's member provenances (`datasets`, `dfo_data_tools.indexes.code_index.exchange.export.resolve_dataset_members`)."""
 
     declarations: Declarations
     coverage: pa.Table
@@ -488,7 +488,7 @@ def _code_index_document(
     party_reader: _PartyReader,
     national_currencies: Mapping[str, Sequence[str]],
 ) -> dict:
-    """The code index document (`code_index.export.export_index`) over the release, each
+    """The code index document (`dfo_data_tools.indexes.code_index.exchange.export.export_index`) over the release, each
     variable's datasets from every indicator (`_variable_datasets`), parties from the coverage
     view, party types and names from `party_reader`, and `GRAPH_ENDPOINT` as its source."""
     declarations = inputs.declarations
@@ -739,7 +739,7 @@ def _variable_facets(
 class PlaceUnits(Mapping[str, Mapping[str, frozenset[tuple[str, str | None]]]]):
     """The `(place, unit)` pair of each indicator of a variable (`entity1` and its facet's unit)
     under each provenance, by variable. Only a national-currency indicator-code pin reads it
-    (`code_index.export._check_national_currency_pins`), for its code's few statistical variables, so a
+    (`dfo_data_tools.indexes.code_index.exchange.export._check_national_currency_pins`), for its code's few statistical variables, so a
     variable's indicators are grouped by place when it is first asked for (`grouped`), and the
     release's millions of indicators are never grouped by place whole."""
 
@@ -823,7 +823,7 @@ def _parties(inputs: DfoInputs, datasets: set[str]) -> dict[str, PartyPublicatio
 
 
 class ReleaseGraphReader:
-    """`code_index.export.ExportReader` over the `edges` and `nodes` parts, answering as the
+    """`dfo_data_tools.indexes.code_index.exchange.export.ExportReader` over the `edges` and `nodes` parts, answering as the
     mixer's `/v2/node` reads do after `dfo_data_tools.datacommons.graph.visible_arcs.visible_mask`.
 
     A node counts as present when it has an edge or its `Node` row includes a name, value or types. A

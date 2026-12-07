@@ -6,7 +6,7 @@ from datetime import date
 
 import pytest
 
-from code_index.declarations import TOTAL_GROUPS
+from dfo_data_tools.indexes.code_index.model.declarations import TOTAL_GROUPS
 from entity_resolution.groups import GroupRegistry, build_group_registry
 from entity_resolution.membership import (
     COUNTRY_PROJECTIONS,

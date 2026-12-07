@@ -9,7 +9,6 @@ from __future__ import annotations
 import dataclasses
 from collections.abc import Collection, Mapping, Sequence
 
-from code_index.types import ANY_DATASET, PartyRow
 from datasets_api.capabilities import Capabilities
 from datasets_api.manifest_models import (
     BundleOptionModel,
@@ -24,6 +23,7 @@ from datasets_api.manifest_models import (
     UnavailableFormatModel,
     VaryingColumnModel,
 )
+from dfo_data_tools.indexes.code_index.model.types import ANY_DATASET, PartyRow
 from dfo_data_tools.platform.vocabulary.roles import RoleAxis, role_key_axis
 from materialise.enrichment import PARTY_FIELDS, PARTY_KIND_FIELD
 from materialise.formats import FORMAT_COLUMN_CAPS

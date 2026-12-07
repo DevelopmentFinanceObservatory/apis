@@ -12,9 +12,9 @@ from typing import TYPE_CHECKING
 
 import pyarrow as pa
 
-from code_index.types import ComponentRole, PartyRow
 from dfo_data_tools.datacommons.sdmx.client import EntityFilter, SdmxClient
 from dfo_data_tools.indexes.binding.catalogue import note_un_unserved
+from dfo_data_tools.indexes.code_index.model.types import ComponentRole, PartyRow
 from dfo_data_tools.indexes.statvar_members.digest import MemberFamily
 from materialise.ceiling import DEFAULT_SYNC_CEILING_ROWS
 from materialise.codes import MaterialisationWarning
@@ -127,7 +127,7 @@ class MaterialisationRequest:
     # no source.
     requires_provenance: bool = True
     # The component of a composite definition the request reads
-    # (`code_index.composites.component_identities`), or None for a plain definition. The
+    # (`dfo_data_tools.indexes.code_index.model.composites.component_identities`), or None for a plain definition. The
     # requests of one component materialise together, and a composite's components compose
     # into one frame (`materialise.composite.compose_components`).
     component: ComponentRole | None = None
@@ -383,7 +383,7 @@ def materialise_group(
 
     `absent_reads_zero` says whether a dataset reads an absent observation of a member
     provenance in a year as zero (`generation.AbsentRule`,
-    `code_index.members.absent_reads_zero_in`), the rule a sum over the frame reads. A group
+    `dfo_data_tools.indexes.code_index.views.members.absent_reads_zero_in`), the rule a sum over the frame reads. A group
     served from one dataset does not raise any warning for a member with no observation in the
     requested years that it reads as zero in each of them (`generation.absent_zero_members`,
     `finish._build_warnings`). Without it every dataset reads unknown.

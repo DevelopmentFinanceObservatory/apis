@@ -12,9 +12,9 @@ from dataclasses import dataclass, field
 
 import pytest
 
-from code_index.query import CodeIndex
-from code_index.shared import get_index
-from code_index.types import DatasetDeclaration, IndexStamp, StatVarRow
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.code_index.model.types import DatasetDeclaration, IndexStamp, StatVarRow
 from dfo_data_tools.indexes.statvar_members.types import FiveTuple
 from dfo_data_tools.platform.generation.fake import FakeGeneration
 from graph_api import app as app_module

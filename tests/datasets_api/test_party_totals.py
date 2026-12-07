@@ -10,7 +10,6 @@ import pytest
 from dfo_frame_grammar import Frame, frame_sha256
 from pydantic import TypeAdapter
 
-from code_index.types import PartyRow, RoleAxis, WholeMarker
 from datasets_api import party_totals
 from datasets_api.manifest_models import Trace, TraceModel
 from datasets_api.party_totals import (
@@ -20,6 +19,7 @@ from datasets_api.party_totals import (
     cut_party_totals,
     open_party_roles,
 )
+from dfo_data_tools.indexes.code_index.model.types import PartyRow, RoleAxis, WholeMarker
 
 _PROVIDER = "financingProvider"
 _RECIPIENT = "financingRecipient"

@@ -14,7 +14,12 @@ import pytest
 
 import search.engine.spec_build as spec_build_module
 import tests.engine.test_resubmit_promote_elected_unit_narrowing as narrowing
-from code_index.types import MeasureAxis, MeasureIndex, MeasurePartitionLabel, MeasureValueRow
+from dfo_data_tools.indexes.code_index.model.types import (
+    MeasureAxis,
+    MeasureIndex,
+    MeasurePartitionLabel,
+    MeasureValueRow,
+)
 from search.engine.region.result import RegionResult
 from search.engine.retrieval.bound_values import MeasurePartition
 from search.engine.spec_build import _measure_alternatives

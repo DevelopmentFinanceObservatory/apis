@@ -22,9 +22,9 @@ from typing import Any, cast
 
 import pytest
 
-from code_index.query import CodeIndex
 from datasets_api.adapter import resolve_definition_members
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
 from search.engine import related
 from search.engine.clients.graph import SubjectsPage
@@ -367,8 +367,8 @@ def test_a_series_code_s_unit_pin_leaves_its_related_measures_every_unit(pin):
     reporting growth in percent keeps its facet at Kenya and is offered."""
     from types import MappingProxyType
 
-    from code_index.types import NationalCurrency
     from dfo_data_tools.indexes.binding.catalogue import bound_catalogue, unit_held_reads
+    from dfo_data_tools.indexes.code_index.model.types import NationalCurrency
     from search.engine.region import pipeline
     from search.engine.source_code import SeriesCodeMembers
     from search.engine.unit.conversion_catalogue import (

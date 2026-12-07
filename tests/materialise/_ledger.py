@@ -4,7 +4,7 @@ Both declare their members reporting organisations whose accounts can overlap
 (`DatasetDeclaration.members_report_overlapping_accounts`).
 
 `bound_ledger_index` binds a release whose code index declares both, so every reader of a
-provenance's dataset (`code_index.shared.dataset_of`) reads them. `provenance/Plain` is a
+provenance's dataset (`dfo_data_tools.indexes.code_index.model.shared.dataset_of`) reads them. `provenance/Plain` is a
 plain table, its own sole member, in either release.
 """
 
@@ -14,9 +14,13 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import replace
 
-from code_index.query import CodeIndex
-from code_index.types import AbsentObservation, DatasetDeclaration, IndexStamp
 from dfo_data_tools.indexes.binding.release import bound_release, current_release
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.model.types import (
+    AbsentObservation,
+    DatasetDeclaration,
+    IndexStamp,
+)
 
 LEDGER = "dataset/Ledger"
 NORTH = "provenance/LedgerNorth"

@@ -26,12 +26,12 @@ from typing import Any, cast
 
 import pytest
 
-from code_index import shared as shared_module
-from code_index.members import canonical_identity, elected_pins
-from code_index.query import CodeIndex, row_five_tuple
-from code_index.shared import get_index
-from code_index.types import DatasetDeclaration
 from datasets_api.adapter import resolve_definition_members
+from dfo_data_tools.indexes.code_index.model import shared as shared_module
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex, row_five_tuple
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.code_index.model.types import DatasetDeclaration
+from dfo_data_tools.indexes.code_index.views.members import canonical_identity, elected_pins
 from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
 from dfo_data_tools.indexes.statvar_members.digest import member_digest
 from entity_resolution.group_wordings import EntityResolutionError
@@ -80,7 +80,7 @@ from search.models import (
 from search.models.response import Part
 from series_coverage.index import ABSENT_ENTITY
 from series_coverage.schema import FacetMetadata, RoleNames
-from tests.code_index.aid_identity import (
+from tests.data_tools.indexes.code_index.aid_identity import (
     AID_TYPE,
     CRS_MEMBER_COUNT,
     CRS_PROVENANCE,
@@ -310,7 +310,7 @@ def _bound(spec: Spec) -> dict[str, str]:
 
 def _pinned(spec: Spec) -> dict[str, str]:
     """Each slot the spec binds to a pin of the dataset elected for its family
-    (`code_index.members.elected_pins`), mapped to the pinned value."""
+    (`dfo_data_tools.indexes.code_index.views.members.elected_pins`), mapped to the pinned value."""
     bound = _bound(spec)
     pins = elected_pins(get_index(), identity_query(spec.definition.identity))
     return {prop: value for prop, value in pins.items() if bound.get(prop) == value}

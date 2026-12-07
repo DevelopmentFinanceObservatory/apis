@@ -31,16 +31,16 @@ from pathlib import Path
 
 import pytest
 
-from code_index.loader import content_hash, parse_index
-from code_index.members import absent_member_reads_zero
-from code_index.query import CodeIndex
-from code_index.shared import get_index
-from code_index.types import PartyWord, summable_axes
 from dfo_data_tools.indexes.binding.catalogue import (
     bound_catalogue,
     current_catalogue,
 )
 from dfo_data_tools.indexes.binding.release import bound_release, current_release
+from dfo_data_tools.indexes.code_index.exchange.loader import content_hash, parse_index
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.code_index.model.types import PartyWord, summable_axes
+from dfo_data_tools.indexes.code_index.views.members import absent_member_reads_zero
 from dfo_data_tools.platform.vocabulary.columns import plural_noun, role_noun
 from entity_resolution.shared import shared_membership_policy
 from materialise.reshape import (

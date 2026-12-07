@@ -7,9 +7,9 @@ import string
 from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING, NamedTuple
 
-from code_index.composites import provenance_datasets
-from code_index.labels import PRICE_BASIS_AXIS, is_price_basis
-from code_index.shared import get_index
+from dfo_data_tools.indexes.code_index.model.composites import provenance_datasets
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.code_index.views.labels import PRICE_BASIS_AXIS, is_price_basis
 from dfo_data_tools.indexes.unit_words.unit_class import UnitClass, classify_unit, rate_phrase
 from dfo_data_tools.platform.vocabulary.roles import RoleWording
 from search.heading.measure_noun import MeasureNoun as AuthoredNoun
@@ -542,7 +542,7 @@ def _ratio_base_owner(facets: Mapping[str, ResolvedFacet], wording: RoleWording)
     """The noun of the party whose total the answer's ratio divides by, as the one
     dataset it serves from declares it (`DatasetDeclaration.ratio_base_axis`), else `None`:
     for a dataset that declares none, and for observations from several datasets, as a composite's
-    are when its components read several (`code_index.composites.provenance_datasets`)."""
+    are when its components read several (`dfo_data_tools.indexes.code_index.model.composites.provenance_datasets`)."""
     provenance = facets.get("provenance")
     if provenance is None or provenance.ref is None:
         return None

@@ -5,8 +5,8 @@ from __future__ import annotations
 import copy
 import dataclasses
 
-from code_index.members import DatasetScope
-from code_index.shared import get_index, get_measure_index
+from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
+from dfo_data_tools.indexes.code_index.views.members import DatasetScope
 from search.engine.retrieval import bound_values
 from search.engine.retrieval.bound_values import (
     measure_family_cache_key,

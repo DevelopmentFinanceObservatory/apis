@@ -73,7 +73,6 @@ from pydantic import Field, ValidationError
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from artifact_store import ArtifactStore, LiveArtifactInventory, LiveArtifactStore, Tier
-from code_index.shared import get_index
 from dataset_store import DatasetStore, LiveDatasetStore, close_shared_pool, shared_pool
 from dataset_store.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
 from datasets_api.admission import RebuildFlights
@@ -117,6 +116,7 @@ from datasets_api.version_store import (
 from dfo_data_tools.datacommons.sdmx.client import DATA_HEDGE_AFTER_SECONDS, SdmxClient
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
 from dfo_data_tools.indexes.binding.release import bound_served_release
+from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.statvar_members.cache import shared_enumerator
 from dfo_data_tools.platform.runtime.build import build_commit
 from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR

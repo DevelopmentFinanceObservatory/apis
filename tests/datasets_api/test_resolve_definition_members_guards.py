@@ -8,9 +8,6 @@ from collections.abc import Callable, Mapping, Sequence
 import pytest
 from pydantic import ValidationError
 
-from code_index.query import CodeIndex
-from code_index.shared import get_index
-from code_index.types import IndexStamp, StatVarRow
 from datasets_api.adapter import (
     MemberReadBounds,
     check_reproducible,
@@ -23,6 +20,9 @@ from datasets_api.codes_materialise import (
     SpecNotExportable,
 )
 from datasets_api.mint_models import StatVarSetInput
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.code_index.model.types import IndexStamp, StatVarRow
 from dfo_data_tools.indexes.statvar_members.cache import (
     MemberEnumerator,
 )

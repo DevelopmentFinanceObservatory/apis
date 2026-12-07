@@ -189,7 +189,8 @@ BUILDER_MODULES: Final[Mapping[str, tuple[str, ...]]] = {
     ),
     "dfo_data_tools.datacommons.graph": ("visible_arcs.py",),
     "dfo_data_tools.platform.generation": ("serving_revision.py",),
-    "code_index": ("export.py", "loader.py", "query.py", "scope_conventions.py", "types.py"),
+    "dfo_data_tools.indexes.code_index.exchange": ("export.py", "loader.py"),
+    "dfo_data_tools.indexes.code_index.model": ("query.py", "scope_conventions.py", "types.py"),
     "origin_catalogue": ("arc_tables.py", "families.py"),
     "series_coverage": ("index.py", "loader.py", "schema.py"),
 }

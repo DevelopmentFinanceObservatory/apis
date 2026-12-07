@@ -17,12 +17,12 @@ import httpx
 import pyarrow as pa
 import pytest
 
-from code_index.query import CodeIndex
-from code_index.types import CodeRow
 from datasets_api import analysis_roots, version_store, versions
 from datasets_api.move_facts import MOVE_FACTS_FAILED_MARKER
 from datasets_api.recipe_store import LiveRecipeStore
 from datasets_api.version_store import LiveVersionLister
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.model.types import CodeRow
 from materialise import groupby_codes, reshape
 from spec_registry.identity import recompute_identity
 

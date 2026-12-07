@@ -51,9 +51,9 @@ from typing import Final, cast
 import numpy as np
 import pyarrow as pa
 
-from code_index.multilaterals import COUNTRY_PREFIX
-from code_index.shared import dataset_of
-from code_index.types import PartyRow
+from dfo_data_tools.indexes.code_index.model.multilaterals import COUNTRY_PREFIX
+from dfo_data_tools.indexes.code_index.model.shared import dataset_of
+from dfo_data_tools.indexes.code_index.model.types import PartyRow
 from origin_catalogue.catalogue import CatalogueSnapshot, ProvenanceRow, entry_ref
 from search.catalogue.artifact import (
     AidCounts,
@@ -122,7 +122,7 @@ def catalogue_counts(
     table and every row of `coverage`. `datasets` has the ids of the
     declared datasets (`CodeIndex.datasets`). Their coverage rows are the
     aid rows, a member provenance's rows read as its dataset's in the bound
-    release's code index (`code_index.shared.dataset_of`). The aid counts
+    release's code index (`dfo_data_tools.indexes.code_index.model.shared.dataset_of`). The aid counts
     leave out each aid row's party that totals other parties on its role's
     axis in the row's dataset (`parties`, `PartyRow.kind_over` of `total` on
     `COVERAGE_ROLE_AXES` for the facet's dataset), so the IMF trust funds, a

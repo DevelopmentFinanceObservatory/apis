@@ -22,8 +22,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-from code_index.composites import ComponentIdentity
 from datasets_api.codes_materialise import MemberNotResolvable
+from dfo_data_tools.indexes.code_index.model.composites import ComponentIdentity
 from dfo_data_tools.indexes.statvar_members.digest import MemberFamily
 from dfo_data_tools.platform.vocabulary.declared_roles import DegenerateObservationProperties
 from dfo_data_tools.platform.vocabulary.declared_roles import (
@@ -58,9 +58,9 @@ class StatVarShape:
     (`MemberGroup.multi_valued_candidates`), empty when `family` is `None`. Its entries keep
     batch-read standing: their `typeOf` is unchecked.
     `component` is the component of a composite identity the shape was resolved for
-    (`code_index.composites.component_identities`), and `None` for a plain identity's shape.
+    (`dfo_data_tools.indexes.code_index.model.composites.component_identities`), and `None` for a plain identity's shape.
     `stat_type` and `measurement_denominator` are the `StatVar`'s arcs as `resolve_shape` reads
-    them, which the trace states for the move facts (`code_index.additivity`); `None` on a
+    them, which the trace states for the move facts (`dfo_data_tools.indexes.code_index.views.additivity`); `None` on a
     shape member resolution builds, whose arcs the identity or the code index states.
     """
 

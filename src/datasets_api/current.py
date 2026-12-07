@@ -90,7 +90,6 @@ from typing import TypeGuard, cast
 from artifact_store import ArtifactSink, ArtifactStore, StoredArtifact, Tier
 from artifact_store.errors import ArtifactIntegrityError, ArtifactNotFoundError
 from artifact_store.inventory import InventoryBatch
-from code_index.query import CodeIndex
 from dataset_store.clock import Clock, utc_now
 from dataset_store.snapshot import (
     ManifestFacts,
@@ -228,6 +227,7 @@ from datasets_api.versions import (
 from datasets_api.warnings import REPORTER_CODES
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.indexes.binding.release import bound_release_or_none, current_release
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
 from dfo_data_tools.platform.wire.problem import Refusal
 from materialise.bundle import ReproducingCall

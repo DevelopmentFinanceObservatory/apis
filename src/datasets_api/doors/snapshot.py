@@ -44,7 +44,6 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 
 from artifact_store import Tier
-from code_index.query import CodeIndex
 from dataset_store.clock import Clock
 from dataset_store.snapshot import (
     ArtifactNotFound,
@@ -103,6 +102,7 @@ from datasets_api.subject_ids import served_subject_ids
 from datasets_api.timings import door_call, run_with_timings
 from datasets_api.version import DATASETS_CAPABILITY_VERSION
 from dfo_data_tools.indexes.binding.release import current_release
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.platform.runtime.build import build_commit
 from dfo_data_tools.platform.web.doors import DoorContribution, route_registry_endpoints
 from spec_registry import IdentityQuarantined

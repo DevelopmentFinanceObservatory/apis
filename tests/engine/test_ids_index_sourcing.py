@@ -13,11 +13,11 @@ from typing import Any, cast
 
 import pytest
 
-from code_index.members import index_covers_slot_keys, index_family
-from code_index.query import CodeIndex
-from code_index.shared import get_index, get_measure_index
-from code_index.types import StatVarRow
 from dfo_data_tools.indexes.binding.release import bound_release
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
+from dfo_data_tools.indexes.code_index.model.types import StatVarRow
+from dfo_data_tools.indexes.code_index.views.members import index_covers_slot_keys, index_family
 from dfo_data_tools.indexes.statvar_members.enumerate import DEFAULT_MEMBER_CAP, MemberGroup
 from dfo_data_tools.indexes.statvar_members.types import FiveTuple
 from promptlab.expectations import case_stat_vars

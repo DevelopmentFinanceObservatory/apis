@@ -2,7 +2,7 @@
 grant equivalents or commitments), and the bases its dataset could count them on instead.
 
 The basis is a declared product default, after the OECD's reporting
-(`code_index.scope_conventions.MEASURE_BASIS_CONVENTIONS`): it is read from the part's shape
+(`dfo_data_tools.indexes.code_index.model.scope_conventions.MEASURE_BASIS_CONVENTIONS`): it is read from the part's shape
 and the years it asks for. A provider's total is the OECD headline: grant equivalents for years
 from 2018, net flows for years before it, and for a window on both sides of it the headline
 per year, net flows to 2017 and grant equivalents from 2018, served by the headline
@@ -28,11 +28,9 @@ from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Literal
 
-from code_index.composites import provenance_datasets
-from code_index.labels import PRICES_BY_QUALIFIER
-from code_index.members import identity_family_query, query_family
-from code_index.query import CodeIndex
-from code_index.scope_conventions import (
+from dfo_data_tools.indexes.code_index.model.composites import provenance_datasets
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.model.scope_conventions import (
     BASIS_MEASURES,
     BASIS_RESTRICTIONS,
     CONVENTION_CURRENCY,
@@ -45,7 +43,9 @@ from code_index.scope_conventions import (
     PartShape,
     WindowClass,
 )
-from code_index.shared import per_index
+from dfo_data_tools.indexes.code_index.model.shared import per_index
+from dfo_data_tools.indexes.code_index.views.labels import PRICES_BY_QUALIFIER
+from dfo_data_tools.indexes.code_index.views.members import identity_family_query, query_family
 from dfo_data_tools.indexes.unit_words.price_basis import deflation_phrase
 from dfo_data_tools.indexes.unit_words.unit_class import is_per_head_denominator
 from materialise.recipe_bodies import DeflationBasis
@@ -252,7 +252,7 @@ def applicable_convention(
     Otherwise the row of the first of `datasets` a convention reads applies, that dataset's
     default for `window`: gross disbursements for the CRS (the sector row), net
     receipts for DAC2a, the headline for DAC1. A composite among `datasets` stands for its
-    component tables (`code_index.composites.provenance_datasets`), so the OECD headline
+    component tables (`dfo_data_tools.indexes.code_index.model.composites.provenance_datasets`), so the OECD headline
     composite reads as DAC1. None when no convention reads any of them."""
     datasets = tuple(dict.fromkeys(d for ref in datasets for d in provenance_datasets(ref)))
     row = convention(shape, window)

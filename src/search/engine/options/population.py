@@ -9,7 +9,7 @@ identities use the mint's graph walk, through the enumerator every surface share
 page that truncates without proof reads the whole filtered set up to
 `settings().resubmit_subject_ceiling` subjects, as the mint and a resubmit do. A family
 with a row the index lists outside its code systems, as IDS families do, is elected
-from the index in place of the walk (`code_index.members.listed_group`), as the mint
+from the index in place of the walk (`dfo_data_tools.indexes.code_index.views.members.listed_group`), as the mint
 elects it.
 
 Index populations are uncapped; the ODA-to-Kenya family has 3,812 members.
@@ -32,9 +32,9 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Literal, cast
 
-from code_index.members import FamilyQuery, listed_group
-from code_index.query import dedupe_first_seen
-from code_index.shared import get_index
+from dfo_data_tools.indexes.code_index.model.query import dedupe_first_seen
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.code_index.views.members import FamilyQuery, listed_group
 from dfo_data_tools.indexes.statvar_members.cache import (
     shared_enumerator,
 )

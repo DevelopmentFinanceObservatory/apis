@@ -222,7 +222,7 @@ class Expansion(StrictModel):
     """Codes a hierarchical value/set binding resolved to beyond its own bound
     value(s): the descendant codes admitted by walking the code index's
     `specializationOf` closure for a dimension the index declares
-    `hierarchical` (code_index.query.CodeIndex.descendants).
+    `hierarchical` (dfo_data_tools.indexes.code_index.model.query.CodeIndex.descendants).
 
     Additive only. Never a substitute for `binding`, and never fed into spec
     identity -- `BindingValue`/`BindingSet` are the sole identity-bearing wire

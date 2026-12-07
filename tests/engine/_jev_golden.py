@@ -35,7 +35,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, cast
 
-from code_index.shared import get_index
+from dfo_data_tools.indexes.code_index.model.shared import get_index
 from entity_resolution.admission import Admission
 from entity_resolution.resolver import EntityResolver
 from search.engine.bind import (

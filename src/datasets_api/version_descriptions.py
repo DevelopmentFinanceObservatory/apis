@@ -36,8 +36,6 @@ from typing import Final
 
 from pydantic import MISSING, BaseModel, JsonValue
 
-from code_index.query import CodeIndex
-from code_index.shared import get_measure_index
 from dataset_store.clock import utc_now
 from dataset_store.snapshot import FrameLineage
 from datasets_api.description_record import (
@@ -61,6 +59,8 @@ from description.facts import DescriptionRecord
 from description.steps import Step
 from description.vocabulary import build_vocabulary
 from dfo_data_tools.datacommons.graph.errors import GraphCapExceededError, GraphReadError
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.model.shared import get_measure_index
 from materialise.enrichment import EnrichmentLookup
 from materialise.statistics import SeriesFigures
 

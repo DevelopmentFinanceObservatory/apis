@@ -16,7 +16,7 @@ from pathlib import Path
 
 import pytest
 
-from code_index.shared import get_index
+from dfo_data_tools.indexes.code_index.model.shared import get_index
 from scripts.sentence_golden import golden_parts
 from search.engine import measure_verdict
 from search.engine.closest_match import closest_match_fact, reading_inputs, spec_closest_match_fact

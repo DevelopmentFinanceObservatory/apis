@@ -20,7 +20,11 @@ from __future__ import annotations
 
 from typing import Literal
 
-from code_index.labels import PRICE_BASIS_AXIS, PRICES_BY_QUALIFIER, PricesKind
+from dfo_data_tools.indexes.code_index.views.labels import (
+    PRICE_BASIS_AXIS,
+    PRICES_BY_QUALIFIER,
+    PricesKind,
+)
 from search.models import IdentityFacetValueRequest, PriceBasisRoute, Spec
 
 type Route = Literal["served", "alternative", "unit_request"]

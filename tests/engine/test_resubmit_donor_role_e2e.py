@@ -83,7 +83,7 @@ def _bilateral_arcs() -> dict:
 
 def _debt_service_arcs() -> dict:
     """`_bilateral_arcs` as World Bank IDS debt service, a `FinancialFlow` whose
-    `financialFlowType` is `ServicingPayment` (`code_index.flow_family`)."""
+    `financialFlowType` is `ServicingPayment` (`dfo_data_tools.indexes.code_index.views.flow_family`)."""
     return {
         **_bilateral_arcs(),
         "populationType": {"nodes": [{"dcid": "FinancialFlow"}]},

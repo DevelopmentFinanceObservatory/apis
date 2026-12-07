@@ -91,8 +91,6 @@ from assembler.mint.provenance import _UNATTRIBUTED_SOURCE_NAME, _citation_sourc
 from assembler.pipeline.render import render_on_frame
 from assembler.pipeline.stored_revision import read_stored_revision
 from assembler.ports import FrameRef, FrameStore, ReleaseRegistry, ResolvedFrame, RevisionStore
-from code_index.composites import provenance_datasets
-from code_index.shared import get_index
 from dfo_analysis_engine.place_type import (
     PARTY_ROLES,
     PLACE_ROLE,
@@ -101,6 +99,8 @@ from dfo_analysis_engine.place_type import (
     kind_column,
     type_column,
 )
+from dfo_data_tools.indexes.code_index.model.composites import provenance_datasets
+from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.platform.vocabulary.columns import PROVENANCE_COLUMN
 from materialise.bundle import (
     ArtifactEntry,
@@ -836,7 +836,7 @@ def _sources(
     *, resolved_frame: ResolvedFrame, provenance_refs: Sequence[str | None]
 ) -> tuple[SourceProvenance, ...]:
     """One source per provenance ref, cited from the frame manifest's citation. A declared
-    composite's rows are cited by its component tables (`code_index.composites
+    composite's rows are cited by its component tables (`dfo_data_tools.indexes.code_index.model.composites
     .provenance_datasets`), as its citation names them, each once. Rows without a provenance
     cite one unattributed source."""
     cited_by_ref = _citation_sources_by_ref(resolved_frame.manifest)

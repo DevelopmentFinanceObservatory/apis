@@ -43,8 +43,8 @@ from dataclasses import dataclass, field, replace
 from functools import cached_property
 from typing import TYPE_CHECKING, NamedTuple
 
-from code_index.shared import get_index
 from dfo_data_tools.indexes.binding.catalogue import current_unit_hold
+from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.statvar_members.enumerate import antichain_minimal_ids
 from dfo_data_tools.indexes.statvar_members.types import AbsentReading
 from materialise.facets import (

@@ -13,8 +13,8 @@ from dataclasses import replace
 
 import pytest
 
-from code_index.shared import get_index
 from dfo_data_tools.indexes.binding.release import bound_release
+from dfo_data_tools.indexes.code_index.model.shared import get_index
 from materialise.facets import unit_currency_code
 from materialise.rate_tables import RateTableCache
 from search.engine.bind import SlotBindingDraft
@@ -939,7 +939,7 @@ _INSTRUMENT = "idsInstrument"
 
 
 def _instrument_pick(value: str, *roles: str):
-    from code_index.types import StatVarRow
+    from dfo_data_tools.indexes.code_index.model.types import StatVarRow
     from search.engine.region.option_coverage import _IndexPick
     from search.engine.retrieval.member_facts import IndexMemberFacts
 

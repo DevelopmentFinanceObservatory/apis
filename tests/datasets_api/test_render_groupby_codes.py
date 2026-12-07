@@ -17,11 +17,11 @@ import pyarrow.compute as pc
 import pytest
 from dfo_frame_grammar import Frame, build_frame_from_arrow, canonical_frame_bytes
 
-from code_index.query import CodeIndex
-from code_index.types import AbsentObservation, CodeRow
 from datasets_api import render
 from datasets_api.mint_models import GroupbyOptions, MintOptions
 from datasets_api.query_options import QueryOptionsInvalid
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.model.types import AbsentObservation, CodeRow
 from materialise import groupby_codes
 from materialise.enrichment import EnrichmentLookup
 from materialise.reshape import RollupNotSummableError

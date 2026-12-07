@@ -5,7 +5,7 @@ window, destination, and rollup/leaf edits without a posted seed.
 
 from __future__ import annotations
 
-from code_index.shared import get_index, get_measure_index
+from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
 from search.engine.clients.graph import Facet
 from search.engine.region import resolve_spec_resubmit
 from search.engine.region.state import EngineOptions

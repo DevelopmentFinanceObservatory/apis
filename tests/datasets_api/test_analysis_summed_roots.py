@@ -21,8 +21,6 @@ import pytest
 from artifact_store import LiveArtifactInventory
 from artifact_store.errors import ArtifactNotFoundError
 from assembler.ports import FrameRef
-from code_index.query import CodeIndex
-from code_index.types import CodeRow
 from dataset_store import snapshot
 from dataset_store.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
 from datasets_api import (
@@ -66,6 +64,8 @@ from datasets_api.recipe_store import LiveRecipeStore
 from datasets_api.version_store import LiveVersionLister
 from dfo_analysis_engine.frame_ref import FrameRef as EngineFrameRef
 from dfo_analysis_engine.op_spec import Verb
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.model.types import CodeRow
 from dfo_data_tools.indexes.source_facts import method_status
 from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
 from materialise.trace import ResolvedStatVar

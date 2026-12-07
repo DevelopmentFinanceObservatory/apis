@@ -18,9 +18,13 @@ from typing import cast
 
 import pytest
 
-from code_index.export import index_bytes
-from code_index.loader import ContentHashMismatch, IndexFormatError, content_hash
 from dfo_data_tools.indexes.binding.release import current_release
+from dfo_data_tools.indexes.code_index.exchange.export import index_bytes
+from dfo_data_tools.indexes.code_index.exchange.loader import (
+    ContentHashMismatch,
+    IndexFormatError,
+    content_hash,
+)
 from graph_release.dfo import build_dfo_parts, dfo_inputs
 from graph_release.format import DFO, LoadedRelease, PartRef, open_release
 from graph_release.origin import release_origin
@@ -41,7 +45,7 @@ from origin_catalogue.arc_tables import ArcTablesBuilder
 from origin_catalogue.families import summarise_table
 from presentation_api.app import presentation_surface
 from series_coverage.index import CoverageIndex
-from tests.code_index.support import INDEX_FIXTURE, load_index, load_measure_axes
+from tests.data_tools.indexes.code_index.support import INDEX_FIXTURE, load_index, load_measure_axes
 from tests.graph_release.recorded import (
     SLICE_BASE_PARTIES,
     SLICE_DECLARATIONS,
@@ -183,7 +187,7 @@ def test_a_view_build_is_keyed_only_on_parts_and_json(
 
 def test_the_coverage_view_key_moves_with_the_donors_left_out_alone(tmp_path: Path) -> None:
     """The coverage view keys on the donors its code index leaves out of official-finance
-    variables, by provenance (`code_index.donor_classes.provenance_exclusions`): another index
+    variables, by provenance (`dfo_data_tools.indexes.code_index.views.donor_classes.provenance_exclusions`): another index
     leaving out the same donors keeps the key, and one leaving out fewer moves it."""
     manifest = build_view_release(tmp_path.as_uri())
     loaded = _open(tmp_path, manifest.release_id)

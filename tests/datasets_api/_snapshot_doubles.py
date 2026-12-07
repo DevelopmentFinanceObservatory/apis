@@ -13,7 +13,6 @@ from typing import cast
 from fastapi.testclient import TestClient
 
 from artifact_store import Tier
-from code_index.shared import get_index
 from dataset_store.clock import Clock, utc_now
 from dataset_store.snapshot import (
     Revocation,
@@ -36,6 +35,7 @@ from datasets_api.versions import (
     unlinked_state,
 )
 from dfo_data_tools.indexes.binding.release import bound_served_release
+from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.platform.web.app import Surface, create_app
 from dfo_data_tools.platform.web.doors import DoorContribution, endpoint_exemplars
 from graph_release.service import get_release_service
@@ -49,7 +49,7 @@ _NOW = datetime(2026, 6, 1, tzinfo=UTC)
 
 class FakeSpecReader:
     """Return a pinned-arm definition for known IDs, whose identity is its own canonical form
-    (`code_index.members.canonical_identity`), so each id is its own served id and no served
+    (`dfo_data_tools.indexes.code_index.views.members.canonical_identity`), so each id is its own served id and no served
     id is bound to it."""
 
     def __init__(self, *, spec_ids: Sequence[str] = ()) -> None:

@@ -24,9 +24,6 @@ import pyarrow as pa
 import pytest
 from dfo_frame_grammar import Frame, FrameError
 
-from code_index.declarations import CRS, DATASETS
-from code_index.query import CodeIndex
-from code_index.types import CodeRow, CodeSystemDeclaration, IndexStamp, PartyRow, StatVarRow
 from datasets_api import render
 from datasets_api.mint_models import GroupbyOptions, MintOptions
 from datasets_api.render import ReshapeResult, _RenderReads, _reshape
@@ -36,6 +33,15 @@ from dfo_analysis_engine.engine import common as engine_common
 from dfo_analysis_engine.engine.aggregate import run_aggregate
 from dfo_analysis_engine.engine.common import pooled_parties
 from dfo_analysis_engine.engine.two_sided import sum_side
+from dfo_data_tools.indexes.code_index.model.declarations import CRS, DATASETS
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.model.types import (
+    CodeRow,
+    CodeSystemDeclaration,
+    IndexStamp,
+    PartyRow,
+    StatVarRow,
+)
 from materialise import groupby_codes
 from materialise import reshape as reshape_module
 from materialise.enrichment import EnrichmentLookup

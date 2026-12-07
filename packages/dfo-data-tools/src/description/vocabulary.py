@@ -24,16 +24,16 @@ from functools import cache
 from types import MappingProxyType
 from typing import Final
 
-from code_index.labels import (
+from description.stored import DEFINITION_MAX_LENGTH, clipped
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.model.types import MeasureIndex, label_for_pairs
+from dfo_data_tools.indexes.code_index.views.labels import (
     HOW_CONNECTIVES,
     ROLE_CLASS_PROPERTIES,
     bound_code_label,
     compose_measure_label,
     held_codes,
 )
-from code_index.query import CodeIndex
-from code_index.types import MeasureIndex, label_for_pairs
-from description.stored import DEFINITION_MAX_LENGTH, clipped
 from dfo_data_tools.indexes.unit_words.currency_nouns import CURRENCY_NOUNS, CURRENCY_SINGULAR_NOUNS
 from dfo_data_tools.indexes.unit_words.unit_class import classify_unit
 from dfo_data_tools.platform.vocabulary.roles import (
@@ -147,10 +147,10 @@ class Vocabulary:
             constraints: the values the definition fixes, by property.
 
         The measure is the partition label over the measure axes and the codes in `constraints`
-        (`code_index.labels.held_codes`), each axis read from `shape` or `constraints`
+        (`dfo_data_tools.indexes.code_index.views.labels.held_codes`), each axis read from `shape` or `constraints`
         by its kind as Search keys a partition (`measure_label_for_partition`) and worded by
-        `code_index.labels.compose_measure_label` ("gross disbursements"). A bound code that
-        names the measure renames the partition (`code_index.labels.bound_code_label`,
+        `dfo_data_tools.indexes.code_index.views.labels.compose_measure_label` ("gross disbursements"). A bound code that
+        names the measure renames the partition (`dfo_data_tools.indexes.code_index.views.labels.bound_code_label`,
         "expenditure" for IATI's type 4). Without a partition label the measure is the
         measure noun (`MeasureIndex.nouns`) over the shape and constraints ("external debt
         service"), as the Graph service names a variable's measure. Its definition is the

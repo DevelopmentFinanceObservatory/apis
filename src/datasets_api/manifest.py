@@ -50,7 +50,6 @@ import pyarrow as pa
 from dfo_frame_grammar import FRAME_GRAMMAR_VERSION
 from dfo_frame_grammar.rolling import ANCHOR_SHARE
 
-from code_index.query import CodeIndex
 from dataset_store.snapshot import FrameLineage, ManifestFacts, StoredVersion, stored_coverage
 from datasets_api.admission import bound_roles
 from datasets_api.capabilities import build_capabilities
@@ -103,6 +102,7 @@ from description.citation import citation_line, figures_processed
 from dfo_data_tools.datacommons.graph.errors import GraphReadError
 from dfo_data_tools.indexes.binding.catalogue import CatalogueNotBound, current_catalogue
 from dfo_data_tools.indexes.binding.release import current_release
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.source_facts.held_back import (
     HeldKind,
     Judgement,

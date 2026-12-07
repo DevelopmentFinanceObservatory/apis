@@ -10,14 +10,17 @@ from dataclasses import replace
 from typing import Final, cast
 
 import dfo_data_tools.datacommons.graph.errors
-from code_index.scope_conventions import bilateral_side_total, lists_bilateral_destinations
-from code_index.shared import get_index
-from code_index.types import PartyClass
 from dfo_data_tools.indexes.binding.catalogue import (
     current_catalogue,
     note_un_unserved,
     recording_un_blocked_places,
 )
+from dfo_data_tools.indexes.code_index.model.scope_conventions import (
+    bilateral_side_total,
+    lists_bilateral_destinations,
+)
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.code_index.model.types import PartyClass
 from dfo_data_tools.platform.telemetry.timings import PhaseTimings, collecting
 from entity_resolution.membership import MembershipPolicy
 from entity_resolution.types import Ambiguous, Entity, Group, Resolved
@@ -279,7 +282,7 @@ def oecd_reading(place_set: PlaceSet, *, membership: MembershipPolicy) -> PlaceS
     """The OECD's reading of `place_set` (`PlaceSet.oecd`), None for a do not set any row of
     `scope_conventions.REGION_READINGS` names or whose DAC group the membership policy applies
     no members for: the set with the members of the group the row's DAC total sums
-    (`code_index.declarations.TOTAL_GROUPS`), that total, and the group's registry id and
+    (`dfo_data_tools.indexes.code_index.model.declarations.TOTAL_GROUPS`), that total, and the group's registry id and
     label, the label a resubmit confirms it under (`resubmit_request._registry_named_group`)."""
     if place_set.node is None or place_set.members is None:
         return None

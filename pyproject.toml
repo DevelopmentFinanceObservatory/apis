@@ -80,7 +80,7 @@ engine = [
     # `coverage` is the series_coverage package's own extra (numpy,
     # google-cloud-storage) that the release's coverage view, which
     # search_surface() reads through series_coverage.shared.get_coverage_service,
-    # needs; same fail-at-startup discipline as code_index.shared.get_index().
+    # needs; same fail-at-startup discipline as dfo_data_tools.indexes.code_index.model.shared.get_index().
     # `sdmx` is materialise's and dc_sdmx's own dependency (httpx, pyarrow):
     # search.engine imports both directly (dc_sdmx clients, materialise's
     # bridge/entries).

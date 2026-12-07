@@ -8,8 +8,6 @@ import pyarrow as pa
 import pytest
 
 import datasets_api.groupby as groupby_module
-from code_index.query import CodeIndex
-from code_index.types import CodeRow, CodeSystemDeclaration, IndexStamp, StatVarRow
 from datasets_api.groupby import (
     MemberCoverage,
     ReporterCheck,
@@ -22,6 +20,13 @@ from datasets_api.groupby import (
     refuse_stat_var_collision,
     refuse_unknown_by_axes,
     yields_grammar_frame,
+)
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.model.types import (
+    CodeRow,
+    CodeSystemDeclaration,
+    IndexStamp,
+    StatVarRow,
 )
 from dfo_data_tools.platform.vocabulary.declared_roles import KNOWN_ROLE_NAMES
 from materialise.profile import ColumnProfile, OutputProfile

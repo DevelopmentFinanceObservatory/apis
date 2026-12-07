@@ -8,7 +8,7 @@ from dataclasses import replace
 
 import pytest
 
-from code_index.types import PartyRow
+from dfo_data_tools.indexes.code_index.model.types import PartyRow
 from origin_catalogue.catalogue import BaseVariable, UnTables
 from search.catalogue.artifact import AidCounts, PlaceCounts, YearRange
 from search.catalogue.counts import catalogue_counts

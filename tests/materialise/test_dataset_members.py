@@ -19,10 +19,10 @@ from functools import partial
 import pyarrow as pa
 import pytest
 
-from code_index.members import absent_reads_zero_in
 from dfo_data_tools.datacommons.sdmx.results import observation_schema
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
 from dfo_data_tools.indexes.binding.release import bound_release
+from dfo_data_tools.indexes.code_index.views.members import absent_reads_zero_in
 from materialise.columnar import dataset_cells, held_back_mask, held_back_through
 from materialise.facets import (
     ElectedDataset,

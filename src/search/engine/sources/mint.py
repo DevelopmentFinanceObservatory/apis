@@ -22,12 +22,12 @@ from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Literal, cast, get_args
 
-from code_index.composites import composite_ref
-from code_index.measure_basis import edit_basis
-from code_index.members import canonical_identity
-from code_index.query import CodeIndex, IndexFamily
-from code_index.shared import get_index, get_measure_index
-from code_index.types import MeasureAxis, Quantity, StatVarRow
+from dfo_data_tools.indexes.code_index.model.composites import composite_ref
+from dfo_data_tools.indexes.code_index.model.measure_basis import edit_basis
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex, IndexFamily
+from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
+from dfo_data_tools.indexes.code_index.model.types import MeasureAxis, Quantity, StatVarRow
+from dfo_data_tools.indexes.code_index.views.members import canonical_identity
 from dfo_data_tools.indexes.statvar_members.enumerate import (
     DegenerateObservationProperties,
     MemberEnumerationTooLarge,

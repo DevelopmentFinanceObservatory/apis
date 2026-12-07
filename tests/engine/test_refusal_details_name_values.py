@@ -13,7 +13,7 @@ from collections.abc import Callable
 import pytest
 from fastapi.testclient import TestClient
 
-from code_index.members import SourceNotInFamily
+from dfo_data_tools.indexes.code_index.views.members import SourceNotInFamily
 from dfo_data_tools.indexes.statvar_members.enumerate import (
     DEFAULT_MEMBER_CAP,
     MemberRoleDisagreement,

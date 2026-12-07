@@ -109,7 +109,6 @@ module-name = [
     "materialise",
     "assembler",
     "entity_resolution",
-    "code_index",
     "skills_index",
     "series_coverage",
     "origin_catalogue",

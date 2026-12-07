@@ -13,15 +13,20 @@ import dataclasses
 
 import pytest
 
-from code_index.members import (
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.code_index.model.types import (
+    CodeSystemDeclaration,
+    DatasetDeclaration,
+    IndexStamp,
+    StatVarRow,
+)
+from dfo_data_tools.indexes.code_index.views.members import (
     DatasetScope,
     canonical_identity,
     family_for_five_tuple,
     invariant_bindings,
 )
-from code_index.query import CodeIndex
-from code_index.shared import get_index
-from code_index.types import CodeSystemDeclaration, DatasetDeclaration, IndexStamp, StatVarRow
 from search.engine import bind as bind_module
 from search.engine.bind import (
     SlotBindingDraft,
@@ -59,7 +64,7 @@ from search.models import (
     IdentityShapeSchema,
     ProvenanceRef,
 )
-from tests.code_index.aid_identity import (
+from tests.data_tools.indexes.code_index.aid_identity import (
     AID_TYPE,
     CRS_PROVENANCE,
     IMPUTED_MULTILATERAL,

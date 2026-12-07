@@ -22,11 +22,11 @@ from collections.abc import Set as AbstractSet
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal
 
-from code_index.composites import provenance_datasets
-from code_index.query import CodeIndex
-from code_index.shared import get_index
-from code_index.types import WholeMarker
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue, scoped_reads
+from dfo_data_tools.indexes.code_index.model.composites import provenance_datasets
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.code_index.model.types import WholeMarker
 from dfo_data_tools.platform.vocabulary.declared_roles import RoleAxis, roles_by_axis
 from dfo_data_tools.platform.vocabulary.roles import RoleNoun, role_key_axis, role_wording
 from origin_catalogue.catalogue import Catalogue
@@ -307,7 +307,7 @@ def answer_provenances(specs: Sequence[Spec]) -> frozenset[str] | None:
     source (`facets.provenance`, `spec_build.with_served_provenance`) and its dataset
     (`CodeIndex.dataset_of`), so a member's pin serves the dataset a mention expands to, and
     for a declared composite its component datasets too
-    (`code_index.composites.provenance_datasets`), so the OECD headline serves DAC1. `None`
+    (`dfo_data_tools.indexes.code_index.model.composites.provenance_datasets`), so the OECD headline serves DAC1. `None`
     when one binds none, so what served it is unknown."""
     bound: set[str] = set()
     for spec in specs:

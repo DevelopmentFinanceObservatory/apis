@@ -22,8 +22,6 @@ from dfo_frame_grammar import Frame
 from pydantic import MISSING
 
 import datasets_api.description_record as description_record
-from code_index.shared import get_index, get_measure_index
-from code_index.types import MeasureAxis, MeasureIndex, MeasurePartitionLabel
 from dataset_store.snapshot import FrameLineage, ManifestFacts
 from datasets_api.description_record import (
     CHOICE_RANKING,
@@ -62,6 +60,12 @@ from description.facts import (
 from description.steps import ComposedUnit, LeftOut, SimpleUnit, Step, VariableSide
 from description.vocabulary import Vocabulary, build_vocabulary
 from dfo_data_tools.indexes.binding.release import current_release
+from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
+from dfo_data_tools.indexes.code_index.model.types import (
+    MeasureAxis,
+    MeasureIndex,
+    MeasurePartitionLabel,
+)
 from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
 from materialise.continued_series import continued_series_of_entries
 from materialise.frame_build import build_frame

@@ -16,9 +16,9 @@ from types import MappingProxyType
 import httpx
 import pytest
 
-from code_index.types import StatVarRow
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.datacommons.sdmx.results import SdmxObservation
+from dfo_data_tools.indexes.code_index.model.types import StatVarRow
 from materialise.facets import joint_dispatch_facet_ids, probe_facets
 from materialise.generation import _select_member_facets
 from materialise.graph import Facet as MaterialiseFacet

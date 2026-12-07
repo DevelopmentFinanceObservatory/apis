@@ -12,14 +12,14 @@ import pyarrow.parquet as pq
 import pytest
 from dfo_frame_grammar import Frame
 
-from code_index.declarations import CRS, DAC2A, DAC2A_BILATERAL
-from code_index.query import CodeIndex
-from code_index.types import IndexStamp, PartyRow, RoleAxis
 from datasets_api.analysis_roots import frame_from_frame_layout
 from datasets_api.mint_models import MintOptions
 from datasets_api.move_facts import serving_facts_stamp
 from datasets_api.render import render_and_store
 from dfo_analysis_engine.engine.rank import run_rank
+from dfo_data_tools.indexes.code_index.model.declarations import CRS, DAC2A, DAC2A_BILATERAL
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.model.types import IndexStamp, PartyRow, RoleAxis
 from materialise.content_version import mint_version
 
 from ._artifact_doubles import FakeArtifactStore

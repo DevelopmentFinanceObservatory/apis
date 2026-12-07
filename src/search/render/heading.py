@@ -13,9 +13,9 @@ from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import Literal, NamedTuple, Protocol
 
-from code_index.flow_family import flow_family
-from code_index.labels import PRICE_BASIS_AXIS
-from code_index.shared import get_index
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.code_index.views.flow_family import flow_family
+from dfo_data_tools.indexes.code_index.views.labels import PRICE_BASIS_AXIS
 from dfo_data_tools.indexes.unit_words.currency_nouns import currency_noun
 from dfo_data_tools.indexes.unit_words.price_basis import (
     PriceBasis,

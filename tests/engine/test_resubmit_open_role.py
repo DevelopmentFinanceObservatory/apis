@@ -8,7 +8,7 @@ and posts it beside the part. The answer stays one dataset with the part's scope
 which publishes no total of either side, it reads every party there with the group totals
 left out: every donor for a donor whole, and the regional and unallocated rows beside the
 countries for a recipient whole. On DAC1 it binds the containing total its declaration names
-(`code_index.declarations.CONTAINING_TOTALS`), "DAC countries, total", where coverage holds a
+(`dfo_data_tools.indexes.code_index.model.declarations.CONTAINING_TOTALS`), "DAC countries, total", where coverage holds a
 series there, and the group lists the DAC members the membership registry holds, so a caller
 can tell whether the part's donor sits inside the total.
 
@@ -25,8 +25,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from code_index.declarations import CONTAINING_TOTALS, DAC1
-from code_index.types import PartyRow
+from dfo_data_tools.indexes.code_index.model.declarations import CONTAINING_TOTALS, DAC1
+from dfo_data_tools.indexes.code_index.model.types import PartyRow
 from search.engine.departures import served_datasets
 from search.engine.region import scope_decision, whole_totals
 from search.engine.region.whole_totals import containing_reading, with_containing_total

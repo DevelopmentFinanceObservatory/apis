@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from collections.abc import Collection, Iterable, Sequence
 
-from code_index.shared import get_index, get_measure_index
+from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
 from search.engine.bind import SlotBindingDraft
 from search.engine.bind_repair import _label_named_in_text
 from search.engine.qualifier_match import (

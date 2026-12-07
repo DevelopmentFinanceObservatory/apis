@@ -9,7 +9,7 @@ prompts. `matched_text` is raw query text and stays out of prompts. The normalis
 form of `matched_text` is the phrase a match reads, which the five-tuple family
 election compares across tables (`bound_values.query_phrases_read`).
 
-Matching reads token sequences (`code_index.tokens`): a span is a run of query words,
+Matching reads token sequences (`dfo_data_tools.indexes.code_index.tokens`): a span is a run of query words,
 and a separator between two of them must match the label's separator. Only an
 exact miss may try one trailing `s`. An exact ambiguous match stays ambiguous. Bare
 codes require an earlier word unique to the code system, derived from its camelCase
@@ -28,11 +28,20 @@ from functools import lru_cache, partial
 from itertools import pairwise
 from typing import Literal, Protocol
 
-from code_index.declarations import CODE_SYNONYMS_WITHIN_VOCABULARY, MEASURE_VALUE_TEXT
-from code_index.labels import PRICE_BASIS_AXIS
-from code_index.query import CodeIndex, fold_word
-from code_index.shared import get_index, get_measure_index, per_index
-from code_index.tokens import (
+from dfo_data_tools.indexes.code_index.model.declarations import (
+    CODE_SYNONYMS_WITHIN_VOCABULARY,
+    MEASURE_VALUE_TEXT,
+)
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex, fold_word
+from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index, per_index
+from dfo_data_tools.indexes.code_index.model.types import (
+    CodeRow,
+    MeasureIndex,
+    MeasurePartitionLabel,
+    MeasureValueRow,
+    StatVarRow,
+)
+from dfo_data_tools.indexes.code_index.tokens import (
     Token,
     TokenLookup,
     singular,
@@ -40,13 +49,7 @@ from code_index.tokens import (
     tokenize,
     word_tokens,
 )
-from code_index.types import (
-    CodeRow,
-    MeasureIndex,
-    MeasurePartitionLabel,
-    MeasureValueRow,
-    StatVarRow,
-)
+from dfo_data_tools.indexes.code_index.views.labels import PRICE_BASIS_AXIS
 from dfo_data_tools.platform.runtime.lru_memo import LruMemo
 from search.engine.function_words import FUNCTION_WORDS, NEGATION_CUE
 from search.engine.role_text import ROLE_PREPOSITIONS
@@ -58,7 +61,7 @@ MatchSource = Literal["code", "label", "synonym"]
 # reaches past that shared shape to translate each into the axis identity
 # `QualifierMatch.code_system` includes -- `CodeRow.code_system` for one,
 # `MeasureValueRow.axis` for the other (see that field's docstring in
-# `code_index.types`).
+# `dfo_data_tools.indexes.code_index.model.types`).
 MatchableRow = CodeRow | MeasureValueRow
 
 
@@ -381,7 +384,7 @@ _POSSESSIVE_RE = re.compile(r"['\u2019]s$", re.IGNORECASE)
 
 def token_occurrences(tokens: Sequence[Token], text: str) -> list[tuple[int, int]]:
     """The character range of each span of `tokens` that `text` matches as a code label
-    matches a query span (`code_index.tokens.text_matches`): the same words, casefolded,
+    matches a query span (`dfo_data_tools.indexes.code_index.tokens.text_matches`): the same words, casefolded,
     and matching separators where `text` specifies them, so "Hong Kong SAR, China"
     has the entity "Hong Kong SAR, China". The span's last word may add a possessive
     ending: "France's" has the entity "France"."""
@@ -1192,7 +1195,7 @@ def _recognise_raw(
     every vocabulary.
 
     First, try the widest run of words matching a label or synonym at each position
-    (`code_index.tokens`). Any match claims the words, even when ambiguous; a span of
+    (`dfo_data_tools.indexes.code_index.tokens`). Any match claims the words, even when ambiguous; a span of
     several code rows is a tie (`_project`). Measure-row conflicts are left to
     `_measure_query_matches`. Then resolve unclaimed single words as bare codes,
     restricted to systems named by earlier query words. Bare-code ambiguity leaves the

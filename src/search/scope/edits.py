@@ -14,11 +14,17 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Literal
 
-from code_index.composites import DECLARED_COMPOSITES, provenance_datasets
-from code_index.declarations import COMPOSITES
-from code_index.measure_basis import edit_basis
-from code_index.scope_conventions import BILATERAL_SOURCES, BilateralSource
-from code_index.types import CompositeKind
+from dfo_data_tools.indexes.code_index.model.composites import (
+    DECLARED_COMPOSITES,
+    provenance_datasets,
+)
+from dfo_data_tools.indexes.code_index.model.declarations import COMPOSITES
+from dfo_data_tools.indexes.code_index.model.measure_basis import edit_basis
+from dfo_data_tools.indexes.code_index.model.scope_conventions import (
+    BILATERAL_SOURCES,
+    BilateralSource,
+)
+from dfo_data_tools.indexes.code_index.model.types import CompositeKind
 from dfo_data_tools.platform.vocabulary.roles import role_key_axis
 from search.models import (
     BaseIdentity,
@@ -119,7 +125,7 @@ def _edit_shape(
     identity: BaseIdentity, binding: OptionBinding, siblings: Sequence[OptionBinding]
 ) -> BaseIdentity:
     """Set the measured property, and bind the netting basis, or drop it for a measure
-    that includes none (`code_index.measure_basis.edit_basis`). Bind the option's composite
+    that includes none (`dfo_data_tools.indexes.code_index.model.measure_basis.edit_basis`). Bind the option's composite
     provenance as the identity's source (`ShapeBinding.provenance`, the OECD headline), or
     remove a spliced composite another basis option bound. Raises `ScopeTableError` for a
     pinned shape."""
@@ -141,7 +147,7 @@ def _edit_provider(
     identity's source, with the option's window when it sets one (`ProviderBinding.window`):
     the bilateral and imputed multilateral spending of the inclusive scope, or the bilateral
     destinations alone of the bilateral scope on a published total that counts core
-    contributions (`code_index.scope_conventions.BILATERAL_SOURCES`). Such a composite reads
+    contributions (`dfo_data_tools.indexes.code_index.model.scope_conventions.BILATERAL_SOURCES`). Such a composite reads
     a destination total of both sides as the total of the bilateral side
     (`rebound_destinations`). An option naming no composite removes a stacked composite,
     leaving the window as it is: the bilateral scope on a part the CRS serves, and the

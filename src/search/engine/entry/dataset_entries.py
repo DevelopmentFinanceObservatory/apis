@@ -15,8 +15,8 @@ from __future__ import annotations
 import asyncio
 import dataclasses
 
-from code_index.shared import get_index
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
+from dfo_data_tools.indexes.code_index.model.shared import get_index
 from entity_resolution.admission import Admission
 from entity_resolution.resolver import EntityResolver
 from materialise.graph import GraphReader

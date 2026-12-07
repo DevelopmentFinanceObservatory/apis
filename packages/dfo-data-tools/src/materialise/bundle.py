@@ -195,7 +195,7 @@ class SourceProvenance:
 
 @dataclass(frozen=True)
 class CompositeNote:
-    """A composite provenance (`code_index.composites`) a member's rows include in their
+    """A composite provenance (`dfo_data_tools.indexes.code_index.model.composites`) a member's rows include in their
     `provenance` column. Its component tables are the member's `sources`."""
 
     ref: str

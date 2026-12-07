@@ -8,10 +8,10 @@ import dataclasses
 import pytest
 
 import search.engine.retrieval.bound_values as bound_values_module
-from code_index.query import CodeIndex
-from code_index.shared import get_index
-from code_index.types import StatVarRow
 from datasets_api.groupby import collapse_axes
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.code_index.model.types import StatVarRow
 from search.engine.bind import SlotBindingDraft
 from search.engine.retrieval.bound_values import (
     apply_slot_expansions,
@@ -29,7 +29,7 @@ from search.models import (
     SlotKey,
     StatVar,
 )
-from tests.code_index.aid_identity import (
+from tests.data_tools.indexes.code_index.aid_identity import (
     AID_TYPE,
     CRS_PROVENANCE,
     IMPUTED_PROVENANCE,

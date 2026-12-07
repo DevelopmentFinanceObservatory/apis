@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from code_index.composites import provenance_datasets
+from dfo_data_tools.indexes.code_index.model.composites import provenance_datasets
 from search.models import BindingSet, BindingValue
 from skills_index.match import match_dcids
 from skills_index.types import SkillsIndex
@@ -28,7 +28,7 @@ def project_spec_dcids(spec: Spec) -> set[str]:
     Slots on ``where``, ``when``, and ``source`` add nothing, even when a
     constraint property backs them, and neither does an unbound slot.
     The provenance facet adds its ``ref``, the shared provenance across all served groups, or a composite's component tables in its place
-    (``code_index.composites.provenance_datasets``), which match skills attached
+    (``dfo_data_tools.indexes.code_index.model.composites.provenance_datasets``), which match skills attached
     on ``skillAppliesToProvenance``.
     A provenance facet selected per observation group, and every other facet axis, add
     nothing. ``expansion.added``, entities, and the resolved statistical variables add

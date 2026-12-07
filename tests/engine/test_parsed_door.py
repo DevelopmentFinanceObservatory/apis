@@ -12,9 +12,9 @@ from fastapi.testclient import TestClient
 
 import origin_catalogue.service as catalogue_service_module
 import search.engine.schema as schema_module
-from code_index.declarations import DATASETS
-from code_index.shared import get_index
-from code_index.types import DatasetDeclaration
+from dfo_data_tools.indexes.code_index.model.declarations import DATASETS
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.code_index.model.types import DatasetDeclaration
 from entity_resolution.resolver import EntityResolver
 from entity_resolution.types import NotFound
 from materialise.errors import UpstreamVersionChangedError

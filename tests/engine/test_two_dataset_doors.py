@@ -1,7 +1,7 @@
 """An index member recorded under two datasets is read from its elected one on every door.
 
 The answer-invariants world's `overlap` rows hold a broad `Ids` source and a narrower `Alt`
-one for one flow variable. `code_index.members.index_family` is replaced where Search calls
+one for one flow variable. `dfo_data_tools.indexes.code_index.views.members.index_family` is replaced where Search calls
 it, so the family elects `Alt` for a row recorded under both and `shape_member_facts` runs
 as written, on the first answer's recall and on a resubmit's posted member alike. Ranking
 alone would serve `Ids`.
@@ -13,9 +13,9 @@ import dataclasses
 
 import pytest
 
-from code_index.members import DatasetFamily
-from code_index.shared import get_index
-from code_index.types import DatasetDeclaration, StatVarRow
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.code_index.model.types import DatasetDeclaration, StatVarRow
+from dfo_data_tools.indexes.code_index.views.members import DatasetFamily
 from materialise.errors import MaterialisationError
 from materialise.facets import ElectedDataset, FacetBinding
 from materialise.pipeline import MaterialisationRequest, materialise_preview

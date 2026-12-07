@@ -23,7 +23,7 @@ from dfo_provenance_docs import (
 )
 
 import materialise.provenance_doc as provenance_doc_module
-from code_index.composites import DECLARED_COMPOSITES
+from dfo_data_tools.indexes.code_index.model.composites import DECLARED_COMPOSITES
 from materialise.graph import UNRESOLVED_NODE, GraphReadError, SubjectPage, parse_arcs
 from materialise.provenance_doc import (
     _DATASET_PROPERTIES,

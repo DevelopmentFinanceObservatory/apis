@@ -7,9 +7,9 @@ from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
-from code_index.members import absent_readings
-from code_index.shared import get_index
 from dfo_data_tools.datacommons.graph.client import declared_role_refresh_deadline
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.code_index.views.members import absent_readings
 from dfo_data_tools.indexes.statvar_members.enumerate import (
     constraints_resolve,
     elect_role_class,
@@ -72,7 +72,7 @@ from search.models import CoverageBare
 from search.scope_window import WindowTooLong
 
 if TYPE_CHECKING:
-    from code_index.members import FamilyQuery
+    from dfo_data_tools.indexes.code_index.views.members import FamilyQuery
     from dfo_data_tools.platform.vocabulary.declared_roles import RoleAxis
     from search.engine.bind import SlotBindingDraft
     from search.engine.clients.sdmx import EngineSdmxClient
@@ -737,7 +737,7 @@ def _admit_population(
     it joins every open axis its role set places. The election that chose the family among
     every candidate can have set one of them aside (`statvar_members.electing_role_keys`),
     and the mint is sure to elect the same dataset and members only under the open keys
-    that joined that election (`code_index.members.elect_dataset`). The identity's open
+    that joined that election (`dfo_data_tools.indexes.code_index.views.members.elect_dataset`). The identity's open
     roles (`_AdmittedPopulation.open_axes`) are therefore those keys where the index
     elected the family (`index_open_role_keys`), and the open axes the survivors declare
     a role on where a walk or the recall did.

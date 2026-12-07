@@ -28,8 +28,8 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping, Sequence
 from typing import TYPE_CHECKING, Protocol
 
-from code_index.shared import per_index
-from code_index.types import ANY_DATASET
+from dfo_data_tools.indexes.code_index.model.shared import per_index
+from dfo_data_tools.indexes.code_index.model.types import ANY_DATASET
 from dfo_data_tools.platform.vocabulary.roles import (
     FlowFamily,
     RoleAxis,
@@ -38,7 +38,7 @@ from dfo_data_tools.platform.vocabulary.roles import (
 )
 
 if TYPE_CHECKING:
-    from code_index.query import CodeIndex
+    from dfo_data_tools.indexes.code_index.model.query import CodeIndex
     from entity_resolution.types import Kind
 
 TYPE_OF = "typeOf"

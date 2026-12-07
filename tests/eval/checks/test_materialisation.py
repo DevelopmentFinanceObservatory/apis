@@ -8,8 +8,8 @@ from typing import Literal
 
 import pytest
 
-from code_index.shared import get_index
 from dfo_data_tools.datacommons.graph.client import Facet
+from dfo_data_tools.indexes.code_index.model.shared import get_index
 from search.eval.checks import CHECKS, MODAL_ONLY_CHECKS, Result, ScoreContext, Verdict, WireSchema
 from search.eval.checks.materialisation import _clipped
 from search.eval.gate import Observation, Outcome, judge

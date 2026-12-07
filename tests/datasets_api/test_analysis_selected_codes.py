@@ -12,10 +12,10 @@ from typing import Any
 import httpx
 import pytest
 
-from code_index.query import CodeIndex
 from datasets_api import analysis_roots
 from datasets_api.config import DatasetsBuildSettings
 from dfo_analysis_engine.engine import filter as engine_filter
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 
 from ._deps_doubles import settings_with
 from ._description_doubles import read_record

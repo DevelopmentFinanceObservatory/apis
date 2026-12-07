@@ -10,7 +10,7 @@ import asyncio
 
 import pytest
 
-from code_index.shared import get_index
+from dfo_data_tools.indexes.code_index.model.shared import get_index
 from origin_catalogue.origins import UN_SYSTEM
 from search.engine.bind import SlotBindingDraft
 from search.engine.quantity_read import QuantityOutput

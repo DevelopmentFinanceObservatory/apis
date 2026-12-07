@@ -9,8 +9,11 @@ from collections.abc import Mapping, Sequence
 
 import pytest
 
-from code_index.donor_classes import exclusions_by_provenance, provenance_exclusions
-from code_index.shared import get_index
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.code_index.views.donor_classes import (
+    exclusions_by_provenance,
+    provenance_exclusions,
+)
 from graph_release.coverage import withheld_rows
 from search.engine import app as search_app
 from search.engine import core as search_core
