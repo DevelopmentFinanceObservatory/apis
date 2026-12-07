@@ -22,7 +22,7 @@ from tests.data_tools.materialise._table_support import table_from_observations
 if TYPE_CHECKING:
     from _typeshed import WriteableBuffer
 
-import dfo_data_tools.datacommons.sdmx.response
+from dfo_data_tools.datacommons.sdmx import response as sdmx_response
 from tests.data_tools.datacommons.sdmx.conftest import read_fixture_bytes
 
 _BASE_URL = "https://datacommons.one.org/core/api"
@@ -314,7 +314,7 @@ def test_max_rows_exceeded_raises_with_cumulative_observed(streaming_transport):
 def test_max_rows_early_abort_bounds_bytes_pulled_to_one_read_ahead_window(streaming_transport):
     # PyArrow reads ahead about 34 blocks before the first batch; 64 blocks
     # safely bounds that buffer while remaining below this body's size.
-    block_size = dfo_data_tools.datacommons.sdmx.response._STREAM_BATCH_BLOCK_SIZE
+    block_size = sdmx_response._STREAM_BATCH_BLOCK_SIZE
     one_row = _row(2000)
     rows = -(-80 * block_size // len(one_row))  # well over the 64-block bound
     chunk_size = 4096
