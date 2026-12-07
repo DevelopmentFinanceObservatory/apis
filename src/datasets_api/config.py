@@ -20,14 +20,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 from artifact_store.signing import SIGNED_URL_REUSE_WINDOW
 from dataset_store.connection import ConnectionSettings
 from dataset_store.snapshot import WORKING_TIER_RETENTION
-from dfo_data_tools.indexes.statvar_members.enumerate import DEFAULT_SUBJECT_CEILING
-from dfo_data_tools.platform.runtime.config import (
-    CallerSettings,
-    PublicSiteSettings,
-    env_validation_error_message,
-)
-from materialise.pipeline import DEFAULT_MEMBER_CONCURRENCY
-from origin_catalogue.graph import (
+from dfo_data_tools.indexes.origin_catalogue.serving.graph import (
     ARCS_CACHE_SIZE,
     LABEL_TYPE_CACHE_SIZE,
     OBS_CACHE_SIZE,
@@ -36,6 +29,13 @@ from origin_catalogue.graph import (
     UN_BASE_URL_ENV,
     GraphClientOptions,
 )
+from dfo_data_tools.indexes.statvar_members.enumerate import DEFAULT_SUBJECT_CEILING
+from dfo_data_tools.platform.runtime.config import (
+    CallerSettings,
+    PublicSiteSettings,
+    env_validation_error_message,
+)
+from materialise.pipeline import DEFAULT_MEMBER_CONCURRENCY
 
 # `DATASETS_OPERATION_DEADLINE_SECONDS` where the environment sets none, derived at
 # `DatasetsBuildSettings.operation_deadline_seconds`.

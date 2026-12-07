@@ -103,6 +103,9 @@ from dfo_data_tools.indexes.code_index.views.members import (
     shared_pins,
 )
 from dfo_data_tools.indexes.code_index.views.ratio_twins import RatioClass, RatioTwins, ratio_twins
+from dfo_data_tools.indexes.origin_catalogue.serving.graph import mirrored_arcs
+from dfo_data_tools.indexes.origin_catalogue.tables.families import FamilyKey
+from dfo_data_tools.indexes.origin_catalogue.tables.origins import UN_ID_PREFIX
 from dfo_data_tools.indexes.statvar_members.cache import (
     shared_enumerator,
 )
@@ -135,9 +138,6 @@ from dfo_data_tools.platform.vocabulary.declared_roles import (
     declared_role_for,
 )
 from dfo_data_tools.platform.wire.named import cut, named_capped
-from origin_catalogue.families import FamilyKey
-from origin_catalogue.graph import mirrored_arcs
-from origin_catalogue.origins import UN_ID_PREFIX
 from search.engine.degraded_reads import note_lost_read
 from search.engine.errors import (
     EngineInputError,
@@ -186,11 +186,11 @@ from search.models import (
 if TYPE_CHECKING:
     from dfo_data_tools.indexes.code_index.model.query import CodeIndex
     from dfo_data_tools.indexes.code_index.model.types import MeasureIndex, StatVarRow
+    from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import Catalogue
+    from dfo_data_tools.indexes.origin_catalogue.tables.families import FamilySummary
     from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
     from dfo_data_tools.indexes.statvar_members.enumerate import MemberGroup
     from materialise.graph import GraphReader
-    from origin_catalogue.catalogue import Catalogue
-    from origin_catalogue.families import FamilySummary
     from search.engine.bind import SlotBindingDraft
     from search.engine.clients.graph import EngineGraphClient
     from search.engine.qualifier_match import QualifierMatch, QualifierTie
@@ -3114,7 +3114,7 @@ async def read_held_families(shapes: Iterable[ShapeDraft]) -> None:
 
 def _held_members(key: FamilyKey) -> _HeldMembers:
     """Every member of family `key` included in the bound catalogue's tables, in table order, with
-    the arcs the tables provide for it (`origin_catalogue.graph.mirrored_arcs`), read once a
+    the arcs the tables provide for it (`dfo_data_tools.indexes.origin_catalogue.serving.graph.mirrored_arcs`), read once a
     request (`held_family_memo`) and shared by every request that references it (`_held_decodes`),
     with one decode at a time per family. Reads no graph. Empty when the tables have no
     member."""

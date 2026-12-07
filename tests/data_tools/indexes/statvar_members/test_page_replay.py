@@ -7,8 +7,8 @@ for the same tuple after a walk with other seeds stored the page, over the same 
 `MemberGroup` field matches, an exception matches by type and message, and the replay makes
 no page read and no read the walk over the tape did not make.
 
-A walk through `origin_catalogue.graph.OriginGraphClient` over a catalogue whose walk table
-holds the tape's page and the arcs its forward reads returned (`origin_catalogue.walk_table`)
+A walk through `dfo_data_tools.indexes.origin_catalogue.serving.graph.OriginGraphClient` over a catalogue whose walk table
+holds the tape's page and the arcs its forward reads returned (`dfo_data_tools.indexes.origin_catalogue.build.walk_table`)
 returns what the walk over the tape returns, and sends the mixer nothing."""
 
 from __future__ import annotations
@@ -30,6 +30,10 @@ from dfo_data_tools.datacommons.graph.client import GraphClient
 from dfo_data_tools.datacommons.graph.errors import GraphReadError
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
 from dfo_data_tools.indexes.binding.release import bound_release, current_release
+from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import CatalogueSnapshot
+from dfo_data_tools.indexes.origin_catalogue.serving.graph import OriginGraphClient, UnGeneration
+from dfo_data_tools.indexes.origin_catalogue.tables.arc_tables import WalkPage, WalkPages
+from dfo_data_tools.indexes.origin_catalogue.tables.schema import WalkRequest
 from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
 from dfo_data_tools.indexes.statvar_members.enumerate import (
     CANDIDATE_CAP,
@@ -52,10 +56,8 @@ from dfo_data_tools.indexes.statvar_members.types import (
 )
 from dfo_data_tools.platform.generation.fake import FakeGeneration
 from dfo_data_tools.platform.publication.jobs import Ingestion
-from origin_catalogue.arc_tables import WalkPage, WalkPages
-from origin_catalogue.catalogue import CatalogueSnapshot
-from origin_catalogue.graph import OriginGraphClient, UnGeneration
-from origin_catalogue.schema import WalkRequest
+from tests.data_tools.indexes.origin_catalogue.fake_catalogue import restrictive_catalogue
+from tests.data_tools.indexes.origin_catalogue.support import build_arc_tables
 from tests.data_tools.indexes.statvar_members.conftest import (
     _KENYA_LIFE_EXPECTANCY_ARCS,
     FakeMemberArcReader,
@@ -63,8 +65,6 @@ from tests.data_tools.indexes.statvar_members.conftest import (
     FlakyMemberArcReader,
 )
 from tests.graph_release.support import release_keyed_alike, release_of_import
-from tests.origin_catalogue.fake_catalogue import restrictive_catalogue
-from tests.origin_catalogue.support import build_arc_tables
 
 _RECORDED = Path(__file__).parents[3] / "fixtures" / "member_walk_unemployment_rate.json"
 """The dev graph's reads for the walk behind "unemployment rate in South Africa": a 47-subject

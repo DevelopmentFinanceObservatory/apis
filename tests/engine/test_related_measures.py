@@ -375,7 +375,7 @@ def test_a_series_code_s_unit_pin_leaves_its_related_measures_every_unit(pin):
         ConversionCatalogue,
         bound_conversion_catalogue,
     )
-    from tests.origin_catalogue.fake_catalogue import FakeCatalogue
+    from tests.data_tools.indexes.origin_catalogue.fake_catalogue import FakeCatalogue
 
     nodes = {_SV: _var("g/a"), "g/a": _group("g/a"), "Growth": _var("g/a", measured="growth")}
     obs = {

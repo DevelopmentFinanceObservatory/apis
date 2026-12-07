@@ -36,7 +36,10 @@ from materialise.statistics import (
 )
 from materialise.window import RequestedWindow
 from tests._group_order import reverse_group_by
-from tests.origin_catalogue.fake_catalogue import dev_provenance_nodes, documenting
+from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
+    dev_provenance_nodes,
+    documenting,
+)
 
 from ._version_record_store import FakeVersionRecordDatasetStore
 from .test_elected_year import _AID as _ELECTED_AID

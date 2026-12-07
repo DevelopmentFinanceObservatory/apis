@@ -11,6 +11,8 @@ from pathlib import Path
 
 import pytest
 
+from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import DatasetRef
+from dfo_data_tools.indexes.origin_catalogue.tables.origins import BASE, DFO, UN_SYSTEM
 from dfo_data_tools.platform.generation.fake import FakeGeneration
 from graph_api import app as app_module
 from graph_api import deps as deps_module
@@ -29,11 +31,12 @@ from materialise.provenance_doc import (
     SourceDocumentNotFound,
     TooManyChildProvenances,
 )
-from origin_catalogue.catalogue import DatasetRef
-from origin_catalogue.origins import BASE, DFO, UN_SYSTEM
 from series_coverage.index import ProvenanceShape
+from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
+    provenance_row,
+    restrictive_catalogue,
+)
 from tests.materialise._ledger import LEDGER, NORTH, SOUTH
-from tests.origin_catalogue.fake_catalogue import provenance_row, restrictive_catalogue
 
 from .conftest import FakeGraphNodeReader, make_client, send_past_a_full_pool, wait_until
 

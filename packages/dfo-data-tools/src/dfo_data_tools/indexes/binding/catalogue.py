@@ -16,8 +16,8 @@ from contextvars import ContextVar, Token
 from dataclasses import dataclass
 
 from dfo_data_tools.indexes.binding.release import served_origin_key
-from origin_catalogue.catalogue import Catalogue
-from origin_catalogue.unit_hold import UnitHold
+from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import Catalogue
+from dfo_data_tools.indexes.origin_catalogue.serving.unit_hold import UnitHold
 
 _BOUND: ContextVar[Catalogue | None] = ContextVar("origin_catalogue", default=None)
 

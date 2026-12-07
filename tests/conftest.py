@@ -21,15 +21,19 @@ import httpx
 import pytest
 
 import dfo_data_tools.indexes.binding.release as release_context_module
+import dfo_data_tools.indexes.origin_catalogue.serving.service as catalogue_service_module
 import dfo_data_tools.platform.runtime.heap as heap_module
-import origin_catalogue.service as catalogue_service_module
 from dfo_data_tools.indexes.binding.catalogue import bind_catalogue as _bind
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue, unbind_catalogue
 from dfo_data_tools.indexes.binding.release import URI_ENV_VAR, bound_release, bound_served_release
+from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import Catalogue
 from dfo_data_tools.indexes.statvar_members.cache import shared_enumerator
 from graph_release.service import Release, get_release_service, reset_release_service
 from materialise import place_scope
-from origin_catalogue.catalogue import Catalogue
+from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
+    FakeCatalogue,
+    fake_catalogue_service,
+)
 from tests.file_shards import (  # noqa: F401  (hooks pytest collects here)
     pytest_addoption,
     pytest_collect_file,
@@ -40,7 +44,6 @@ from tests.llm_miss_guard import (  # noqa: F401  (hooks pytest collects here)
     pytest_runtest_makereport,
     pytest_runtest_setup,
 )
-from tests.origin_catalogue.fake_catalogue import FakeCatalogue, fake_catalogue_service
 
 if TYPE_CHECKING:
     from entity_resolution.shared import SharedResolver
@@ -448,7 +451,7 @@ def published_catalogue_uri(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> 
 
     For code that builds its own catalogue service, such as a subprocess.
     """
-    from tests.origin_catalogue.support import publish_sample
+    from tests.data_tools.indexes.origin_catalogue.support import publish_sample
 
     uri = f"file://{tmp_path / 'origin-catalogue'}"
     publish_sample(uri)

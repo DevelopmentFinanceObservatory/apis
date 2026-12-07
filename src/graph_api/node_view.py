@@ -94,6 +94,7 @@ from dfo_data_tools.datacommons.graph.errors import (
     GraphCapExceededError,
     GraphReadError,
 )
+from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import Catalogue
 from dfo_data_tools.platform.runtime.executor import submit_with_context
 from graph_api.node_view_models import CappedListing, SchemaNodeView
 from graph_api.schema_document import (
@@ -104,7 +105,6 @@ from graph_api.schema_document import (
     schema_node,
 )
 from graph_api.schema_models import SchemaInstances, SchemaNode, SchemaNodeReference
-from origin_catalogue.catalogue import Catalogue
 
 logger = logging.getLogger(__name__)
 

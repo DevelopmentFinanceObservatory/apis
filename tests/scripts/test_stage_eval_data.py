@@ -9,8 +9,8 @@ from pathlib import Path
 import pytest
 
 import scripts.stage_eval_data as m
+from dfo_data_tools.indexes.origin_catalogue.tables.schema import FORMAT_ROOT as CATALOGUE_ROOT
 from graph_release.format import FORMAT, UPGRADES_FROM, open_release, pointer_path
-from origin_catalogue.schema import FORMAT_ROOT as CATALOGUE_ROOT
 from tests.graph_release.support import build_fixture_index_release
 
 REPO = Path(__file__).resolve().parents[2]

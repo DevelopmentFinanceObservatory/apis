@@ -52,6 +52,7 @@ from search.models import (
 )
 from series_coverage.index import CoverageIndex
 from series_coverage.schema import FacetMetadata
+from tests.data_tools.indexes.origin_catalogue.fake_catalogue import FakeCatalogue
 from tests.engine._fake_coverage import FakeCoverageService, patch_coverage
 from tests.engine._harness import offline_resolve
 from tests.engine.test_aid_dataset_bind_e2e import _ScriptedLLM
@@ -77,7 +78,6 @@ from tests.engine.test_whole_total_bind_e2e import (
     _VARIABLE,
 )
 from tests.materialise.conftest import FakeGraphReader
-from tests.origin_catalogue.fake_catalogue import FakeCatalogue
 
 _USA = "country/USA"
 _DEVELOPING = "DACDevelopingCountries"

@@ -26,7 +26,7 @@ and their observation counts can overlap or run past the range (`_points_exact`)
 conversion keeps only some of the years they span. The window is null when a counted observation group's facets leave its first or
 last year unknown, since the file's years could then run past either bound. The licence is
 the one served provenance's source-index entry's, as the origin catalogue contains it
-(`origin_catalogue.catalogue.CardFacts`), and a declared dataset's the one its members' entries share
+(`dfo_data_tools.indexes.origin_catalogue.serving.catalogue.CardFacts`), and a declared dataset's the one its members' entries share
 (`dfo_data_tools.indexes.source_facts.member_folds.entry_licence`), so stating it reads nothing over the network.
 
 The years with data (`ResolvedSpec.years_with_data`, `answer_years`) read the same sources
@@ -504,7 +504,7 @@ def coverage_kept_years(
 
 
 def provenance_licence(provenance: str) -> DownloadLicence | None:
-    """The licence of `provenance`'s source-index entry (`origin_catalogue.catalogue.entry_ref`), or for
+    """The licence of `provenance`'s source-index entry (`dfo_data_tools.indexes.origin_catalogue.serving.catalogue.entry_ref`), or for
     a declared dataset's id the licence its members' entries share
     (`dfo_data_tools.indexes.source_facts.member_folds.entry_licence`). None when the catalogue does not list any member, the
     entries state none, or the members' entries name different ones."""

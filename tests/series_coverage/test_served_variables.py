@@ -14,8 +14,7 @@ from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
 from dfo_data_tools.indexes.binding.release import bound_release
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.shared import get_index
-from graph_api.doors import members
-from origin_catalogue.catalogue import (
+from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import (
     BaseVariable,
     CardFacts,
     CatalogueSnapshot,
@@ -24,7 +23,8 @@ from origin_catalogue.catalogue import (
     UnTables,
     entry_ref,
 )
-from origin_catalogue.origins import DFO
+from dfo_data_tools.indexes.origin_catalogue.tables.origins import DFO
+from graph_api.doors import members
 from search.catalogue.counts import catalogue_counts
 from series_coverage.served_variables import (
     ORIGIN_GROUPS,
@@ -32,10 +32,8 @@ from series_coverage.served_variables import (
     served_variables,
     variable_rows,
 )
-from tests.graph_release.support import origin_release
-from tests.materialise._ledger import LEDGER, NORTH, PLAIN, SOLO, SOLO_MEMBER, SOUTH, ledger_index
-from tests.origin_catalogue.fake_catalogue import provenance_row
-from tests.origin_catalogue.support import (
+from tests.data_tools.indexes.origin_catalogue.fake_catalogue import provenance_row
+from tests.data_tools.indexes.origin_catalogue.support import (
     CRS,
     CRS_VARIABLE,
     EUROSTAT_GDP,
@@ -48,6 +46,8 @@ from tests.origin_catalogue.support import (
     WDI_DATASET,
     sample_un_mirror,
 )
+from tests.graph_release.support import origin_release
+from tests.materialise._ledger import LEDGER, NORTH, PLAIN, SOLO, SOLO_MEMBER, SOUTH, ledger_index
 from tests.search_catalogue.support import origin_snapshot
 from tests.series_coverage.support import V1, V2, V3, V5, build_test_index
 

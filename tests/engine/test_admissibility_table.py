@@ -20,9 +20,9 @@ from typing import Literal, NamedTuple, cast
 import pytest
 
 from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
+from dfo_data_tools.indexes.origin_catalogue.tables.families import FamilyKey
 from entity_resolution.admission import Admission
 from entity_resolution.resolver import EntityResolver
-from origin_catalogue.families import FamilyKey
 from search.engine.bind import DraftBindingEvidence, SlotBindingDraft, _UniversalBindOutput
 from search.engine.binders import Binder
 from search.engine.clients.graph import EngineGraphClient

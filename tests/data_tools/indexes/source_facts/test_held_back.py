@@ -32,10 +32,13 @@ from materialise.facets import FacetBinding, NationalCurrency
 from materialise.graph import Facet
 from materialise.pipeline import MaterialisationResult
 from materialise.window import RequestedWindow, election_window
+from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
+    dev_provenance_nodes,
+    documenting,
+)
 from tests.materialise import _weo_recorded
 from tests.materialise._weo_recorded import Values, mint, mint_group, preview, rows
 from tests.materialise.conftest import only_chunk
-from tests.origin_catalogue.fake_catalogue import dev_provenance_nodes, documenting
 
 _CRS = "provenance/OECDCreditorReportingSystem"
 _IDS = "provenance/WorldBankInternationalDebtStatistics"

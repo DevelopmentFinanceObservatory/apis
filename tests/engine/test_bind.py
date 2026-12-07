@@ -21,7 +21,7 @@ from dfo_data_tools.indexes.code_index.model.types import (
     PartlyStatedValue,
     StatVarRow,
 )
-from origin_catalogue.families import FamilyKey
+from dfo_data_tools.indexes.origin_catalogue.tables.families import FamilyKey
 from search.engine import bind as bind_module
 from search.engine.bind import (
     SlotBindingDraft,

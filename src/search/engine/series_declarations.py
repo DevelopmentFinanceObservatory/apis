@@ -10,8 +10,12 @@ from __future__ import annotations
 import functools
 from collections.abc import Mapping
 
+from dfo_data_tools.indexes.origin_catalogue.tables.registry import (
+    SeriesDeclaration,
+    SeriesSide,
+    load_registry,
+)
 from dfo_data_tools.platform.vocabulary.declared_roles import RoleAxis
-from origin_catalogue.registry import SeriesDeclaration, SeriesSide, load_registry
 from search.engine.shape import ShapeDraft
 
 _SIDE_AXES: Mapping[SeriesSide, RoleAxis] = {"provider": "origin", "recipient": "destination"}

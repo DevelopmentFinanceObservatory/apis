@@ -172,7 +172,7 @@ def national_currency_facets(
 
 @dataclass(frozen=True)
 class NationalCurrencyHold:
-    """A facet filter (`origin_catalogue.unit_hold.UnitHold`) selecting, at each place, the facets
+    """A facet filter (`dfo_data_tools.indexes.origin_catalogue.serving.unit_hold.UnitHold`) selecting, at each place, the facets
     of `stat_vars` in its one national currency (`national_currency_facets`). `codes` lists the
     ISO codes of the currencies whose `nationalCurrencyOf` names each place. The filter key
     includes a digest of `codes` and `stat_vars`, so a memo keyed on it never serves a read

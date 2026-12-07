@@ -19,6 +19,8 @@ import pytest
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.datacommons.sdmx.results import SdmxObservation
 from dfo_data_tools.indexes.code_index.model.types import StatVarRow
+from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import Catalogue
+from dfo_data_tools.indexes.origin_catalogue.tables.origins import BASE, DFO
 from materialise.facets import joint_dispatch_facet_ids, probe_facets
 from materialise.generation import _select_member_facets
 from materialise.graph import Facet as MaterialiseFacet
@@ -26,8 +28,6 @@ from materialise.graph import FacetDefaultPolicy
 from materialise.group_facets import select_group_facets
 from materialise.pipeline import MaterialisationRequest, materialise_preview
 from materialise.window import RequestedWindow
-from origin_catalogue.catalogue import Catalogue
-from origin_catalogue.origins import BASE, DFO
 from search.engine.clients.graph import Facet
 from search.engine.departures import spec_departure_facts
 from search.engine.extract import DateRequest
@@ -53,6 +53,10 @@ from search.heading.departure_fact import DepartureFact
 from search.models import Spec, TimeWindow
 from series_coverage.coverage_types import BoundRoles
 from series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
+from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
+    provenance_row,
+    restrictive_catalogue,
+)
 from tests.engine import test_latest_projection_facet as latest_projection
 from tests.engine import test_place_scope_default as place_scope
 from tests.engine import test_role_bearing_pipeline_e2e as role_bearing
@@ -74,7 +78,6 @@ from tests.engine._harness import (
 from tests.fixtures import FakeGraph, make_resolver
 from tests.materialise._scope_availability import NO_SCOPE_READ
 from tests.materialise.conftest import FakeGraphReader
-from tests.origin_catalogue.fake_catalogue import provenance_row, restrictive_catalogue
 
 _SV = "TESTFIXTURE/ElectionAgreement/Flow"
 _DONOR = "TESTFIXTURE/ElectionAgreement/UnboundDonor"

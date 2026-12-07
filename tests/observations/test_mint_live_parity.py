@@ -41,11 +41,11 @@ from datasets_api.doors.observations import observations_body
 from datasets_api.version_store import LiveVersionRecordWriter
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.datacommons.sdmx.results import SdmxObservation
+from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import Catalogue
+from dfo_data_tools.indexes.origin_catalogue.tables.arc_tables import WireArcs
+from dfo_data_tools.indexes.origin_catalogue.tables.origins import BASE
 from materialise.graph import Facet
 from materialise.rate_tables import RateTableCache
-from origin_catalogue.arc_tables import WireArcs
-from origin_catalogue.catalogue import Catalogue
-from origin_catalogue.origins import BASE
 from search.engine.clients.graph import Facet as EngineFacet
 from search.engine.quantity_read import QuantityOutput
 from search.engine.region.pipeline import resolve_variable
@@ -55,6 +55,11 @@ from search.observations import OBSERVATIONS_PREVIEW_TOO_LARGE, ObservationSetti
 from series_coverage.schema import FacetMetadata, RoleNames
 from spec_registry import LiveSpecRegistry
 from spec_registry.reader import LiveSpecReader
+from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
+    fake_catalogue_service,
+    provenance_row,
+)
+from tests.data_tools.indexes.origin_catalogue.support import listing_base_variables
 from tests.datasets_api._app_factories import make_client
 from tests.datasets_api._graph_doubles import FakeMintGraphReader
 from tests.datasets_api._version_record_store import FakeVersionRecordDatasetStore
@@ -73,11 +78,6 @@ from tests.materialise._rate_table_support import (
     recipe_table_bodies,
 )
 from tests.materialise._scope_availability import ScopeAvailability
-from tests.origin_catalogue.fake_catalogue import (
-    fake_catalogue_service,
-    provenance_row,
-)
-from tests.origin_catalogue.support import listing_base_variables
 
 _SDMX_CSV = "application/vnd.sdmx.data+csv;version=2.0.0"
 _SDMX_BASE_URL = "https://example.org/core/api"

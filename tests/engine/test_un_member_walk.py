@@ -15,6 +15,12 @@ import pytest
 
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.views.members import FamilyQuery, absent_readings
+from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import CatalogueSnapshot
+from dfo_data_tools.indexes.origin_catalogue.serving.graph import (
+    OriginGraphClient,
+    build_graph_client,
+)
+from dfo_data_tools.indexes.origin_catalogue.tables.origins import UN_SYSTEM
 from dfo_data_tools.indexes.statvar_members.cache import (
     MemberEnumerator,
 )
@@ -27,11 +33,8 @@ from dfo_data_tools.indexes.statvar_members.reverse import (
 from dfo_data_tools.indexes.statvar_members.types import (
     FiveTuple,
 )
-from origin_catalogue.catalogue import CatalogueSnapshot
-from origin_catalogue.graph import OriginGraphClient, build_graph_client
-from origin_catalogue.origins import UN_SYSTEM
 from search.engine.retrieval.bound_values import MembershipAuthority, RoleClassWalks
-from tests.origin_catalogue.fake_catalogue import (
+from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
     provenance_row,
     restrictive_catalogue,
     un_mirror,

@@ -24,14 +24,14 @@ from dfo_data_tools.indexes.code_index.model.composites import binds_composite
 from dfo_data_tools.indexes.code_index.model.query import IndexFamily
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.model.types import PartyWord
+from dfo_data_tools.indexes.origin_catalogue.serving.unit_hold import (
+    UnitHold,
+)
 from entity_resolution.admission import Admission
 from entity_resolution.resolver import EntityResolver
 from entity_resolution.types import Resolution
 from materialise import place_scope
 from materialise.member_conversion import request_conversion_reader
-from origin_catalogue.unit_hold import (
-    UnitHold,
-)
 from search.catalogue.check import REFUSING_DEPARTURES
 from search.engine.asked import named_measure_values, noted_warnings
 from search.engine.bind import SlotBindingDraft
@@ -310,7 +310,7 @@ async def resolve_variable(
     response (`sentence_events.response_sentence_events`). `source_scope` is the provenances the part's source mentions allow
     (`search.engine.source_scope`). Shape candidacy and election read it
     (`ResolveState.scope`), both passes read through the request's catalogue scoped to it
-    (`origin_catalogue.catalogue.Catalogue.scoped`), from the start when it names a source and once
+    (`dfo_data_tools.indexes.origin_catalogue.serving.catalogue.Catalogue.scoped`), from the start when it names a source and once
     the pass's menu stands when it only excludes, each answer's identity binds the
     provenances that served it, and a no-data result includes the scope
     (`RegionResult.source_scope`). `source_code` identifies the statistical variables for the part's publisher code

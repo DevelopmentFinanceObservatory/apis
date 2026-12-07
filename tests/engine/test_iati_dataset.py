@@ -41,6 +41,16 @@ from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.model.types import PartyWord, summable_axes
 from dfo_data_tools.indexes.code_index.views.members import absent_member_reads_zero
+from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import (
+    Catalogue,
+    DatasetRef,
+    ProvenanceRow,
+    SourceRef,
+)
+from dfo_data_tools.indexes.origin_catalogue.tables.origins import (
+    BASE,
+    DFO,
+)
 from dfo_data_tools.platform.vocabulary.columns import plural_noun, role_noun
 from entity_resolution.shared import shared_membership_policy
 from materialise.reshape import (
@@ -49,16 +59,6 @@ from materialise.reshape import (
     Table,
     classify_columns,
     groupby_sum,
-)
-from origin_catalogue.catalogue import (
-    Catalogue,
-    DatasetRef,
-    ProvenanceRow,
-    SourceRef,
-)
-from origin_catalogue.origins import (
-    BASE,
-    DFO,
 )
 from search.engine import response_cache_flow
 from search.engine.bind import ShapeRating, SlotBindingDraft
@@ -105,6 +105,7 @@ from search.models import (
 from search.render.heading import heading_for
 from search.render.tokens import plan_words
 from series_coverage.schema import FacetMetadata, RoleNames
+from tests.data_tools.indexes.origin_catalogue.fake_catalogue import FakeCatalogue, provenance_row
 from tests.engine._alternate_replay import assert_stand_in_replays
 from tests.engine._binders import ReplyBinder
 from tests.engine._builders import conjoin_spec, shape_five_tuple
@@ -126,7 +127,6 @@ from tests.engine.test_aid_dataset_bind_e2e import (
 )
 from tests.engine.test_aid_dataset_bind_e2e import _graph as _aid_graph
 from tests.fixtures import FakeGraph
-from tests.origin_catalogue.fake_catalogue import FakeCatalogue, provenance_row
 
 _IATI = "dataset/InternationalAidTransparencyInitiative"
 _CRS = "provenance/OECDCreditorReportingSystem"

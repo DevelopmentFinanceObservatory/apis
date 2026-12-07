@@ -49,11 +49,11 @@ import dfo_data_tools.datacommons.graph.errors
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue, recording_un_blocked_places
 from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import Catalogue
 from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
 from materialise.graph import GraphReader
 from materialise.held_runs import HeldRun, merged_runs
 from materialise.rate_tables import RateTableCache
-from origin_catalogue.catalogue import Catalogue
 from search.engine.clients.graph import EngineGraphClient
 from search.engine.clients.sdmx import EngineSdmxClient
 from search.engine.concurrency import (

@@ -2,16 +2,16 @@
 
 from __future__ import annotations
 
-from origin_catalogue.origins import BASE, UN_SYSTEM
+from dfo_data_tools.indexes.origin_catalogue.tables.origins import BASE, UN_SYSTEM
 from search.engine.config import settings
 from search.engine.retrieval.topics import expand_topics
-from tests.fixtures import FakeGraph
-from tests.origin_catalogue.fake_catalogue import (
+from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
     provenance_row,
     restrictive_catalogue,
     un_mirror,
     un_variable,
 )
+from tests.fixtures import FakeGraph
 
 _BASE_PROVENANCE = "dc/base/WHO_GHO"
 _UN_PROVENANCE = "undata/p/WHO"

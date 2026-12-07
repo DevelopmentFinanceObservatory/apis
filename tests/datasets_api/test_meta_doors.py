@@ -63,7 +63,10 @@ from dfo_data_tools.platform.wire.problem import Alternative, Cause, ProblemIssu
 from materialise.trace import UNKNOWN_FAMILY, StatedFamily, parse_recorded_family
 from series_coverage.index import Estimate
 from spec_registry import IdentityQuarantined, LiveSpecRegistry
-from tests.origin_catalogue.fake_catalogue import FakeCatalogue, fake_catalogue_service
+from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
+    FakeCatalogue,
+    fake_catalogue_service,
+)
 
 from ._app_factories import make_client
 from ._artifact_doubles import FakeArtifactStore

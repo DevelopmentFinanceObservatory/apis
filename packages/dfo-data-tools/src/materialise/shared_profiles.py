@@ -32,6 +32,14 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
+from dfo_data_tools.indexes.origin_catalogue.serving.graph import (
+    ARCS_CACHE_SIZE,
+    LABEL_TYPE_CACHE_SIZE,
+    OBS_CACHE_SIZE,
+    OBS_PROPERTIES_CACHE_SIZE,
+    OriginGraphClient,
+    build_graph_client,
+)
 from dfo_data_tools.platform.generation.protocol import GenerationProvider
 from materialise.facet_profile import (
     FLIGHT_TIMEOUT_S,
@@ -39,14 +47,6 @@ from materialise.facet_profile import (
     PROFILE_CACHE_MAXSIZE,
     FacetProfileCache,
     ProfileBreadth,
-)
-from origin_catalogue.graph import (
-    ARCS_CACHE_SIZE,
-    LABEL_TYPE_CACHE_SIZE,
-    OBS_CACHE_SIZE,
-    OBS_PROPERTIES_CACHE_SIZE,
-    OriginGraphClient,
-    build_graph_client,
 )
 
 if TYPE_CHECKING:

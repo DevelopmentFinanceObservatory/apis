@@ -8,8 +8,8 @@ from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import IndexStamp
 from search.engine.clients.graph_client import LiveGraphClient
 from search.engine.errors import GraphInfraError
+from tests.data_tools.indexes.origin_catalogue.fake_catalogue import FakeCatalogue
 from tests.graph_release.support import serving_index
-from tests.origin_catalogue.fake_catalogue import FakeCatalogue
 
 
 @pytest.fixture(autouse=True)

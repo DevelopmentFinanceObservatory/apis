@@ -21,6 +21,8 @@ from dfo_data_tools.indexes.binding.release import (
     current_release,
     served_content_key,
 )
+from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import Catalogue
+from dfo_data_tools.indexes.origin_catalogue.tables.origins import DFO
 from dfo_data_tools.platform.generation.provider import UNKNOWN_GENERATION
 from graph_api.availability import AVAILABILITY_GAP, COUNTRIES_ONLY_GAP
 from graph_api.card_reads import (
@@ -38,13 +40,14 @@ from materialise.graph import Facet, GraphReadError, SubjectPage
 from materialise.pipeline import MaterialisationRequest, materialise_spec
 from materialise.place_scope import DEFAULT_SCOPE_CHILD_TYPE, DEFAULT_SCOPE_PARENT
 from materialise.window import RequestedWindow
-from origin_catalogue.catalogue import Catalogue
-from origin_catalogue.origins import DFO
 from series_coverage.schema import FacetMetadata, RoleNames
+from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
+    provenance_row,
+    restrictive_catalogue,
+)
 from tests.engine._fake_coverage import FakeCoverageService, build_coverage_index
 from tests.graph_release.support import KEYED_ALIKE_CHANGES, release_keyed_alike
 from tests.materialise.conftest import FakeGraphReader
-from tests.origin_catalogue.fake_catalogue import provenance_row, restrictive_catalogue
 
 from .conftest import FakeGraphNodeReader, make_client, wait_until
 

@@ -2910,7 +2910,7 @@ class GraphClient:
 
     def un_observation_reader(self) -> None:
         """Always `None`. UN System Data Commons rows are read through
-        `origin_catalogue.graph.OriginGraphClient`, which admits them."""
+        `dfo_data_tools.indexes.origin_catalogue.serving.graph.OriginGraphClient`, which admits them."""
         return None
 
     def generation_stamp(self) -> GenerationStamp:
@@ -2924,7 +2924,7 @@ class GraphClient:
 
     def un_availability(self) -> None:
         """Always `None`. The UN deployment's availability read sits on
-        `origin_catalogue.graph.OriginGraphClient`."""
+        `dfo_data_tools.indexes.origin_catalogue.serving.graph.OriginGraphClient`."""
         return None
 
     def child_dcids(self, parent_dcid: str) -> list[str]:

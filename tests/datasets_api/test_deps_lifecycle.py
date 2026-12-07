@@ -21,16 +21,16 @@ from datasets_api.shutdown import ShutdownBudget
 from dfo_data_tools.datacommons.sdmx.client import DATA_HEDGE_AFTER_SECONDS
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.shared import get_index
-from dfo_data_tools.platform.generation.fake import FakeGeneration
-from graph_release.service import get_release_service
-from materialise.rate_tables import RateTableCache
-from origin_catalogue.graph import (
+from dfo_data_tools.indexes.origin_catalogue.serving.graph import (
     ARCS_CACHE_SIZE,
     LABEL_TYPE_CACHE_SIZE,
     OBS_CACHE_SIZE,
     OBS_PROPERTIES_CACHE_SIZE,
     UN_BASE_URL,
 )
+from dfo_data_tools.platform.generation.fake import FakeGeneration
+from graph_release.service import get_release_service
+from materialise.rate_tables import RateTableCache
 from series_coverage.shared import get_coverage_service
 from tests.data_tools.indexes.code_index.conftest import FIXTURE_PATH
 from tests.data_tools.indexes.code_index.support import load_index

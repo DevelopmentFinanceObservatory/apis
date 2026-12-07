@@ -22,10 +22,13 @@ import pytest
 from fastapi.testclient import TestClient
 
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
+from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import CatalogueSnapshot
+from dfo_data_tools.indexes.origin_catalogue.serving.graph import (
+    OriginGraphClient,
+    build_graph_client,
+)
+from dfo_data_tools.indexes.origin_catalogue.tables.origins import BASE, UN_SYSTEM
 from dfo_data_tools.indexes.statvar_members.cache import shared_enumerator
-from origin_catalogue.catalogue import CatalogueSnapshot
-from origin_catalogue.graph import OriginGraphClient, build_graph_client
-from origin_catalogue.origins import BASE, UN_SYSTEM
 from search.engine.clients.graph_client import LiveGraphClient
 from search.engine.region import resolve_spec_resubmit
 from search.engine.region.pipeline import resolve_variable
@@ -35,6 +38,13 @@ from search.engine.retrieval.derive import derive_shapes
 from search.models import ResubmitIdentityPayload, Spec
 from spec_registry import LiveSpecRegistry
 from spec_registry.reader import LiveSpecReader
+from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
+    fake_catalogue_service,
+    provenance_row,
+    restrictive_catalogue,
+    un_mirror,
+    un_variable,
+)
 from tests.datasets_api._app_factories import make_client
 from tests.datasets_api._artifact_doubles import FakeArtifactStore
 from tests.datasets_api._snapshot_doubles import FakeSnapshotReader
@@ -69,13 +79,6 @@ from tests.materialise.un_deployment import (
     UN_UNIT,
     UN_VARIABLE,
     UnDeployments,
-)
-from tests.origin_catalogue.fake_catalogue import (
-    fake_catalogue_service,
-    provenance_row,
-    restrictive_catalogue,
-    un_mirror,
-    un_variable,
 )
 
 _OURS_HOST = httpx.URL(OURS_API).host

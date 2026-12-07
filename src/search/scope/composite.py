@@ -46,6 +46,7 @@ from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.scope_conventions import RolePopulation
 from dfo_data_tools.indexes.code_index.model.types import CompositeDeclaration
 from dfo_data_tools.indexes.code_index.views.members import pinned_refs
+from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import Catalogue
 from materialise.composite import (
     ComponentYears,
     bound_roles,
@@ -57,7 +58,6 @@ from materialise.composite import (
     window_include,
 )
 from materialise.enrichment import PartySplit, party_split
-from origin_catalogue.catalogue import Catalogue
 from search.engine.identity_edit import open_within
 from search.engine.retrieval.bound_values import served_members
 from search.engine.source_scope import read_provenances

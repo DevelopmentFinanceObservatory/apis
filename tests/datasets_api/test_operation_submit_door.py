@@ -25,13 +25,13 @@ from datasets_api.operations.submit import (
 from datasets_api.operations.task_client import ENQUEUE_TIMEOUT_SECONDS, FakeTaskClient
 from datasets_api.store_errors import DatasetsStoreUnavailable
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
+from dfo_data_tools.indexes.origin_catalogue.serving.service import get_catalogue_service
 from materialise.errors import OverCeilingError
 from materialise.trace import UNKNOWN_FAMILY
-from origin_catalogue.service import get_catalogue_service
 from series_coverage.index import Estimate
 from spec_registry import LiveSpecRegistry
 from spec_registry.reader import LiveSpecReader
-from tests.origin_catalogue.fake_catalogue import FakeCatalogue
+from tests.data_tools.indexes.origin_catalogue.fake_catalogue import FakeCatalogue
 
 from ._app_factories import make_client
 from ._artifact_doubles import FakeArtifactStore

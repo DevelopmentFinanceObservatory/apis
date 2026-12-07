@@ -229,7 +229,7 @@ Writes `tests/fixtures/origin_catalogue/`, the sample origin catalogue build the
 uv run python scripts/record_origin_catalogue_fixture.py
 ```
 
-No credentials needed; the build is `tests.origin_catalogue.support.sample_tables()` with the UN tables of `sample_un_mirror()`.
+No credentials needed; the build is `tests.data_tools.indexes.origin_catalogue.support.sample_tables()` with the UN tables of `sample_un_mirror()`.
 
 With `--eval-from`, it replaces `tests/fixtures/origin_catalogue_eval/` with the build a local catalogue root publishes, once the loader accepts that build under the services' memory budget:
 
@@ -237,7 +237,7 @@ With `--eval-from`, it replaces `tests/fixtures/origin_catalogue_eval/` with the
 uv run python scripts/record_origin_catalogue_fixture.py --eval-from /tmp/catalogue-eval
 ```
 
-By hand, when `tests/origin_catalogue/test_fixture.py` reports that a committed build stopped loading or matching, as after a change to `origin_catalogue.schema.CATALOGUE_FORMAT_VERSION`. The eval build comes from `python -m origin_catalogue.job --local-dir` (see `tests/fixtures/origin_catalogue_eval/README.md`).
+By hand, when `tests/data_tools/indexes/origin_catalogue/serving/test_fixture.py` reports that a committed build stopped loading or matching, as after a change to `dfo_data_tools.indexes.origin_catalogue.tables.schema.CATALOGUE_FORMAT_VERSION`. The eval build comes from `python -m dfo_data_tools.indexes.origin_catalogue.build.job --local-dir` (see `tests/fixtures/origin_catalogue_eval/README.md`).
 
 ## `record_per_n_units.py`
 
@@ -301,7 +301,7 @@ Run by `.github/workflows/ci.yml`'s `package-install` job and `just smoke`, whic
 
 ## `stage_eval_data.py`
 
-Stages the deployed graph release and origin catalogue for the eval apps, and rebuilds the release's DFO layer in each tree. For the head and base trees it asks `graph_release.format.FORMAT` for the release format and copies the release that format's deployed pointer names, with its manifest and parts, so a base and a head on different formats each find their pointer. It also asks `origin_catalogue.schema.FORMAT_ROOT` for the format root, reads each distinct root's current pointer from the deployed bucket and downloads that one version into a local root. Each tree then runs head's `graph_release/rebuild.py`, copied outside both checkouts and run as a script in that tree's own environment. It writes a release beside the staged one with the deployed platform parts hard-linked and the declarations, code index and base parties that tree's DFO code builds, so a base that predates the rebuild module still rebuilds. Each tree reads its base parties from the graph at `DATASETS_GRAPH_BASE_URL`, with `DATASETS_GRAPH_TOKEN` if set, as the release builder does, so a tree that reads other arcs for its base parties builds its code index from its own read. It prints `GRAPH_RELEASE_URI` (head's rebuilt release), `BASE_GRAPH_RELEASE_URI` (base's) and `ORIGIN_CATALOGUE_URI` as `file://` URIs.
+Stages the deployed graph release and origin catalogue for the eval apps, and rebuilds the release's DFO layer in each tree. For the head and base trees it asks `graph_release.format.FORMAT` for the release format and copies the release that format's deployed pointer names, with its manifest and parts, so a base and a head on different formats each find their pointer. It also asks `dfo_data_tools.indexes.origin_catalogue.tables.schema.FORMAT_ROOT` for the format root, reads each distinct root's current pointer from the deployed bucket and downloads that one version into a local root. Each tree then runs head's `graph_release/rebuild.py`, copied outside both checkouts and run as a script in that tree's own environment. It writes a release beside the staged one with the deployed platform parts hard-linked and the declarations, code index and base parties that tree's DFO code builds, so a base that predates the rebuild module still rebuilds. Each tree reads its base parties from the graph at `DATASETS_GRAPH_BASE_URL`, with `DATASETS_GRAPH_TOKEN` if set, as the release builder does, so a tree that reads other arcs for its base parties builds its code index from its own read. It prints `GRAPH_RELEASE_URI` (head's rebuilt release), `BASE_GRAPH_RELEASE_URI` (base's) and `ORIGIN_CATALOGUE_URI` as `file://` URIs.
 
 ```bash
 uv run python scripts/stage_eval_data.py --head <head-checkout> --base <base-checkout> \
@@ -314,7 +314,7 @@ Run by `.github/workflows/eval-gate.yml` before the apps start.
 
 ## `stage_origin_catalogue_fixture.py`
 
-Links a committed origin catalogue build (`tests/fixtures/origin_catalogue/` or `tests/fixtures/origin_catalogue_eval/`) into a root directory under the name `origin_catalogue.schema.FORMAT_ROOT` carries, and prints the `ORIGIN_CATALOGUE_URI` that reads it.
+Links a committed origin catalogue build (`tests/fixtures/origin_catalogue/` or `tests/fixtures/origin_catalogue_eval/`) into a root directory under the name `dfo_data_tools.indexes.origin_catalogue.tables.schema.FORMAT_ROOT` carries, and prints the `ORIGIN_CATALOGUE_URI` that reads it.
 
 ```bash
 export ORIGIN_CATALOGUE_URI="$(uv run python scripts/stage_origin_catalogue_fixture.py \
@@ -323,7 +323,7 @@ export ORIGIN_CATALOGUE_URI="$(uv run python scripts/stage_origin_catalogue_fixt
 
 No credentials needed.
 
-By hand, to serve or score against a committed build. `tests/origin_catalogue/test_fixture.py` and `record_origin_catalogue_fixture.py` call its `stage_fixture`.
+By hand, to serve or score against a committed build. `tests/data_tools/indexes/origin_catalogue/serving/test_fixture.py` and `record_origin_catalogue_fixture.py` call its `stage_fixture`.
 
 ## `survey_unresolved_arcs.py`
 

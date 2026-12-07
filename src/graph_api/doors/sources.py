@@ -47,14 +47,14 @@ observation groups for variables that declare roles, so a Provenance without cov
 reads as unknown, and the index cannot see the Provenance's other groups.
 
 The source index is a literal route on the same router and does not make any graph
-reads. It joins the packaged origin registry (`origin_catalogue.registry`) to
+reads. It joins the packaged origin registry (`dfo_data_tools.indexes.origin_catalogue.tables.registry`) to
 the request's origin catalogue. One entry per DFO source comes first, then each
 registry entry, each with the provenances the catalogue admits under it,
 grouped by Dataset, and the provenances the registry excludes under a base
 source, each with its reason. A provenance the registry excludes is never also
 listed as admitted. Each Dataset
 group includes the card facts the catalogue job computed for it
-(`origin_catalogue.card_facts`), with the cadence token mapped to its label
+(`dfo_data_tools.indexes.origin_catalogue.serving.card_facts`), with the cadence token mapped to its label
 here as the documentation route maps it. Existing codes
 are reused because a new code needs a `spec-kit`
 registry row and a `rev` bump. They map missing nodes to 404, invalid source nodes and
@@ -83,6 +83,24 @@ from fastapi import APIRouter, Path, Request, Response
 
 from dfo_data_tools.indexes.binding.catalogue import (
     current_catalogue,
+)
+from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import (
+    CardFacts,
+    Catalogue,
+    ProvenanceRow,
+    SourceRef,
+    entry_ref,
+)
+from dfo_data_tools.indexes.origin_catalogue.tables.origins import (
+    BASE,
+    DFO,
+    UN_SYSTEM,
+    DataCommons,
+)
+from dfo_data_tools.indexes.origin_catalogue.tables.registry import Exclusion as RegistryExclusion
+from dfo_data_tools.indexes.origin_catalogue.tables.registry import (
+    Registry,
+    load_registry,
 )
 from dfo_data_tools.platform.generation.protocol import GenerationProvider
 from dfo_data_tools.platform.single_flight_cache import SingleFlightCache
@@ -128,24 +146,6 @@ from materialise.provenance_doc import (
     coverage_facts_from_index,
     read_provenance_doc,
     with_coverage_facts,
-)
-from origin_catalogue.catalogue import (
-    CardFacts,
-    Catalogue,
-    ProvenanceRow,
-    SourceRef,
-    entry_ref,
-)
-from origin_catalogue.origins import (
-    BASE,
-    DFO,
-    UN_SYSTEM,
-    DataCommons,
-)
-from origin_catalogue.registry import Exclusion as RegistryExclusion
-from origin_catalogue.registry import (
-    Registry,
-    load_registry,
 )
 
 if TYPE_CHECKING:

@@ -2213,7 +2213,7 @@ def _in_scope(shape: ShapeDraft, scope: ProvenanceScope, index: CodeIndex) -> bo
     (`shape_listed_rows`) stays when a listed row's dataset is one the scope allows.
     Any other shape, a table the index does not declare, stays when the scope allows a
     dataset the index does not declare, and the read applies the scope's member
-    provenances to it (`SourceScope.provenances`, `origin_catalogue.catalogue.Catalogue.scoped`): a
+    provenances to it (`SourceScope.provenances`, `dfo_data_tools.indexes.origin_catalogue.serving.catalogue.Catalogue.scoped`): a
     provenance the part excludes serves none of its data, and the availability read sees
     none of it. A declared dataset publishes only the index's rows, so a scope of declared
     datasets alone contains none of its data. A UN

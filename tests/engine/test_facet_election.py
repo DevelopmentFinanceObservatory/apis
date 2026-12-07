@@ -13,9 +13,9 @@ from dataclasses import dataclass, field, replace
 
 import pytest
 
+from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import Catalogue
+from dfo_data_tools.indexes.origin_catalogue.tables.origins import BASE, DFO
 from materialise.window import RequestedWindow
-from origin_catalogue.catalogue import Catalogue
-from origin_catalogue.origins import BASE, DFO
 from search.engine.clients.graph import Facet
 from search.engine.clients.sdmx import RoleFacetCandidate
 from search.engine.retrieval import facet_election
@@ -26,8 +26,11 @@ from search.engine.retrieval.facet_election import (
     rank_scope_candidates,
     role_continuation,
 )
+from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
+    provenance_row,
+    restrictive_catalogue,
+)
 from tests.engine._role_candidates import ListedRolePairs, role_candidate
-from tests.origin_catalogue.fake_catalogue import provenance_row, restrictive_catalogue
 
 _SV = "Count_Person"
 _DFO_PROVENANCE = "provenance/DfoImport"

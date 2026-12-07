@@ -15,8 +15,11 @@ import pytest
 
 import search.engine.clients.graph_client as graph_client_module
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
+from dfo_data_tools.indexes.origin_catalogue.serving.graph import (
+    OriginGraphClient,
+    build_graph_client,
+)
 from materialise.graph import GraphReader
-from origin_catalogue.graph import OriginGraphClient, build_graph_client
 from search.engine.clients.graph_client import LiveGraphClient
 from search.engine.clients.materialise_bridge import build_materialise_sdmx_client
 from search.engine.concurrency import scoped_concurrency

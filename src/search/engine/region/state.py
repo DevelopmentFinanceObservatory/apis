@@ -26,6 +26,7 @@ from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measur
 from dfo_data_tools.indexes.code_index.model.types import BroadReading, summable_axes
 from dfo_data_tools.indexes.code_index.tokens import word_tokens
 from dfo_data_tools.indexes.code_index.views.members import FamilyQuery
+from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import Catalogue
 from dfo_data_tools.platform.wire.problem import Cause
 from entity_resolution.admission import Admission
 from entity_resolution.resolver import EntityResolver
@@ -33,7 +34,6 @@ from entity_resolution.types import Resolution
 from materialise.facets import FacetSelection
 from materialise.graph import GraphReader
 from materialise.rate_tables import RateTableCache
-from origin_catalogue.catalogue import Catalogue
 from search.engine.bind import SlotBindingDraft, _UniversalBindOutput
 from search.engine.binders import Binder, BindResult, GeminiBinder
 from search.engine.clients.graph import EngineGraphClient

@@ -24,6 +24,7 @@ from fastapi.testclient import TestClient
 from datasets_api.adapter import resolve_definition_members
 from dfo_data_tools.datacommons.graph.errors import GraphDeadlineExceededError, GraphReadError
 from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.origin_catalogue.tables.origins import BASE
 from dfo_data_tools.indexes.statvar_members.cache import (
     MemberEnumerator,
 )
@@ -37,7 +38,6 @@ from dfo_data_tools.indexes.statvar_members.enumerate import (
     five_tuple_from_identity,
 )
 from dfo_data_tools.platform.runtime.request_deadline import request_deadline
-from origin_catalogue.origins import BASE
 from search.engine.degraded_reads import fail_open_reads, recording_degraded_reads
 from search.engine.errors import GraphInfraError
 from search.engine.region import promote_reread, resolve_spec_resubmit, resolve_variable
@@ -62,6 +62,11 @@ from search.engine.role_text import DoorRole
 from search.engine.shape import ShapeDraft
 from search.models import BaseIdentity, EntityGroup, ResubmitIdentityPayload
 from series_coverage.shared import CoverageSnapshot
+from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
+    provenance_row,
+    restrictive_catalogue,
+)
+from tests.data_tools.indexes.origin_catalogue.support import build_arc_tables
 from tests.datasets_api._graph_doubles import FakeMintGraphReader, _FakeSubjectPage
 from tests.datasets_api._member_bounds import mint_bounds
 from tests.engine._builders import bound_place_context, materialise_alternates, subject_place_roles
@@ -97,8 +102,6 @@ from tests.engine.test_role_class_shapes import (
     _walk_reader,
 )
 from tests.fixtures import FakeGraph, FakeLLM, make_resolver
-from tests.origin_catalogue.fake_catalogue import provenance_row, restrictive_catalogue
-from tests.origin_catalogue.support import build_arc_tables
 
 _WDI = "dc/base/WorldDevelopmentIndicators"
 _KENYA = {"Kenya": [DoorRole(axis="destination", span="Kenya")]}

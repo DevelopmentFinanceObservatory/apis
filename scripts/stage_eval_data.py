@@ -3,7 +3,7 @@
 the release's DFO layer in each tree.
 
 ``--head`` and ``--base`` name dfo-apis trees with synced environments. The script asks each
-tree, through its own environment, for ``origin_catalogue.schema.FORMAT_ROOT`` and
+tree, through its own environment, for ``dfo_data_tools.indexes.origin_catalogue.tables.schema.FORMAT_ROOT`` and
 ``graph_release.format.FORMAT``, so a base and a head on different artifact formats each get
 the root and release format they read. For every distinct root it reads the deployed
 ``current.json``, copies the one build that pointer names, and writes the pointer beside it.

@@ -11,6 +11,7 @@ import pytest
 from dfo_data_tools.datacommons.graph.client import UNRESOLVED_NODE, ArcTarget
 from dfo_data_tools.datacommons.graph.errors import GraphReadError
 from dfo_data_tools.indexes.code_index.model.types import StatVarRow
+from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import Catalogue, UnTables
 from graph_api import schema_check, schema_document
 from graph_api.reader import NodeArcsByDcid
 from graph_api.schema_check import CheckedRows, SchemaLookup, check_rows, plan_reads
@@ -25,8 +26,11 @@ from graph_api.schema_models import (
     SchemaCheckResponse,
     SchemaCheckRow,
 )
-from origin_catalogue.catalogue import Catalogue, UnTables
-from tests.origin_catalogue.fake_catalogue import FakeCatalogue, un_mirror, un_variable
+from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
+    FakeCatalogue,
+    un_mirror,
+    un_variable,
+)
 
 from .conftest import FakeGraphNodeReader
 from .schema_fixture import (

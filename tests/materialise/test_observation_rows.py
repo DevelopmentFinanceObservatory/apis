@@ -24,6 +24,10 @@ from dfo_data_tools.datacommons.sdmx.errors import (
     SdmxTransportError,
 )
 from dfo_data_tools.indexes.binding.catalogue import recording_un_blocked_places
+from dfo_data_tools.indexes.origin_catalogue.serving.graph import (
+    OriginGraphClient,
+    build_graph_client,
+)
 from materialise import (
     columnar,
     observation_rows,
@@ -43,7 +47,6 @@ from materialise.pipeline import (
     materialise_spec,
 )
 from materialise.window import RequestedWindow
-from origin_catalogue.graph import OriginGraphClient, build_graph_client
 from tests.materialise._scope_availability import NO_SCOPE_READ
 from tests.materialise.conftest import FakeGraphReader
 from tests.materialise.un_deployment import (

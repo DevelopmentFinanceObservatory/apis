@@ -56,6 +56,19 @@ from dfo_data_tools.indexes.code_index.model.types import (
     IndexStamp,
     StatVarRow,
 )
+from dfo_data_tools.indexes.origin_catalogue.build.job import build_provenance_table
+from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import (
+    CardFacts,
+    CatalogueSnapshot,
+    Licence,
+    ProvenanceRow,
+    SourceDocumentation,
+    SourceRef,
+)
+from dfo_data_tools.indexes.origin_catalogue.tables.origins import (
+    BASE,
+)
+from dfo_data_tools.indexes.origin_catalogue.tables.registry import parse_registry
 from dfo_data_tools.platform.vocabulary.roles import FlowFamily, role_wording
 from materialise.dependencies import Dependencies
 from materialise.enrichment import (
@@ -72,24 +85,11 @@ from materialise.series_conversion import SeriesConversion, SeriesKey
 from materialise.statistics import SeriesStatisticsSink, compute_series_statistics_table
 from materialise.trace import ManifestTrace
 from materialise.window import Coverage
-from origin_catalogue.catalogue import (
-    CardFacts,
-    CatalogueSnapshot,
-    Licence,
-    ProvenanceRow,
-    SourceDocumentation,
-    SourceRef,
-)
-from origin_catalogue.job import build_provenance_table
-from origin_catalogue.origins import (
-    BASE,
-)
-from origin_catalogue.registry import parse_registry
 from series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
 from spec_registry import LiveSpecRegistry
 from spec_registry.reader import LiveSpecReader, StoredDefinition
+from tests.data_tools.indexes.origin_catalogue.fake_catalogue import restrictive_catalogue
 from tests.engine._fake_coverage import FakeCoverageService, build_coverage_index
-from tests.origin_catalogue.fake_catalogue import restrictive_catalogue
 
 from ._app_factories import make_client
 from ._artifact_doubles import FakeArtifactStore

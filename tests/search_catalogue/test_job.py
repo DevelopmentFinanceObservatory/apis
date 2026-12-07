@@ -45,8 +45,13 @@ from search.engine.errors import EngineInputError
 from series_coverage.index import CoverageIndex
 from series_coverage.schema import CoverageManifest
 from series_coverage.shared import CoverageSnapshot
+from tests.data_tools.indexes.origin_catalogue.support import (
+    CENSUS_POVERTY,
+    CRS_VARIABLE,
+    GDP,
+    POPULATION,
+)
 from tests.graph_release.support import build_fixture_index_release, build_view_release
-from tests.origin_catalogue.support import CENSUS_POVERTY, CRS_VARIABLE, GDP, POPULATION
 from tests.search_catalogue.support import (
     Elected,
     FakeEngine,

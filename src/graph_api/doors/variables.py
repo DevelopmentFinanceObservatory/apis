@@ -131,6 +131,7 @@ from dfo_data_tools.indexes.binding.catalogue import current_catalogue
 from dfo_data_tools.indexes.binding.release import served_origin_key
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import CatalogueSnapshot
 from dfo_data_tools.platform.web.compression import EncodedJSON, encode_json
 from dfo_data_tools.platform.web.doors import DoorContribution, path_registry_endpoints
 from dfo_data_tools.platform.web.static_response import FrozenBody, freeze_public_body
@@ -146,7 +147,6 @@ from graph_api.doors.members import (
 )
 from graph_api.openapi_examples import VARIABLES_DATASET, VARIABLES_ORIGIN, VARIABLES_SOURCE
 from graph_api.variables_table import TABLE_MEDIA_TYPE, VariablesBuiltFrom, encode_table
-from origin_catalogue.catalogue import CatalogueSnapshot
 from series_coverage.served_variables import (
     ORIGIN_GROUPS,
     OriginGroup,

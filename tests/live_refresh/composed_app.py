@@ -77,7 +77,7 @@ import rfc8785
 from fastapi import APIRouter, FastAPI, HTTPException, Response
 from pydantic import BaseModel, ConfigDict
 
-import origin_catalogue.service as catalogue_service_module
+import dfo_data_tools.indexes.origin_catalogue.serving.service as catalogue_service_module
 from artifact_store import ArtifactNotFoundError, LiveArtifactInventory, LiveArtifactStore, Tier
 from assembler.catalogue import BakedReleaseRegistry
 from assembler.fakes import FakeRevisionStore
@@ -127,10 +127,13 @@ from spec_registry import LiveSpecRegistry
 from spec_registry.identity import recompute_identity
 from spec_registry.reader import LiveSpecReader
 from tests.artifact_store.conftest import FakeGCSClient
+from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
+    FakeCatalogue,
+    fake_catalogue_service,
+)
 from tests.datasets_api._graph_doubles import FakeMintGraphReader
 from tests.datasets_api._version_record_store import FakeVersionRecordDatasetStore
 from tests.graph_release.support import build_session_release
-from tests.origin_catalogue.fake_catalogue import FakeCatalogue, fake_catalogue_service
 from tests.presentation_store.conftest import FakePresentationStore
 from tests.series_coverage.support import coverage_table
 from tests.spec_registry.conftest import FakeDatasetStore

@@ -626,7 +626,7 @@ def _run_nightly(
 ) -> NightlyRun:
     """``nightly`` under the served origin catalogue and ``release``, with live clients."""
     from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
-    from origin_catalogue.service import get_catalogue_service
+    from dfo_data_tools.indexes.origin_catalogue.serving.service import get_catalogue_service
     from search.eval.live_clients import score_clients
 
     # The graph client reads under a bound origin catalogue and graph release. The tasks, the

@@ -9,12 +9,12 @@ from dataclasses import replace
 import pytest
 
 from dfo_data_tools.indexes.code_index.model.types import PartyRow
-from origin_catalogue.catalogue import BaseVariable, UnTables
+from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import BaseVariable, UnTables
 from search.catalogue.artifact import AidCounts, PlaceCounts, YearRange
 from search.catalogue.counts import catalogue_counts
 from series_coverage.index import CoverageIndex
 from series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
-from tests.origin_catalogue.support import (
+from tests.data_tools.indexes.origin_catalogue.support import (
     CRS,
     EUROSTAT_GDP,
     GDP,

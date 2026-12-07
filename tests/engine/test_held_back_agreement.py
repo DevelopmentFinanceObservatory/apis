@@ -29,11 +29,11 @@ from datasets_api.config import DatasetsBuildSettings
 from datasets_api.manifest import _window_holds, held_back_coverage
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue, current_catalogue
 from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import Catalogue
 from materialise.graph import Facet
 from materialise.held_runs import HeldRun
 from materialise.pipeline import MaterialisationRequest, materialise_spec
 from materialise.window import RequestedWindow
-from origin_catalogue.catalogue import Catalogue
 from search.engine.extract import DateRequest
 from search.engine.region.composite_answer import (
     ComponentReads,
@@ -57,6 +57,10 @@ from search.scope.composite import CompositeMint, served_components
 from search.scope.tables import ScopeFacts
 from series_coverage.index import CoverageIndex, served_until
 from series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
+from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
+    dev_provenance_nodes,
+    documenting,
+)
 from tests.data_tools.indexes.source_facts import test_held_back as sources
 from tests.datasets_api import test_composite_download as composite_download
 from tests.datasets_api import test_serve_groupby_collapse as collapse
@@ -72,7 +76,6 @@ from tests.engine._fake_sdmx import FakeSdmxClient
 from tests.fixtures import FakeGraph
 from tests.materialise import _weo_recorded as weo
 from tests.materialise.conftest import FakeGraphReader
-from tests.origin_catalogue.fake_catalogue import dev_provenance_nodes, documenting
 from tests.scope import test_basis as basis
 
 type _Stated = tuple[str, bool, str, int, int]

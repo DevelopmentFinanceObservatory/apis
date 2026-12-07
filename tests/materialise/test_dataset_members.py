@@ -40,6 +40,10 @@ from materialise.observation_rows import UN_OBSERVATION_ROLES, _variable_batch
 from materialise.pipeline import materialise_group
 from materialise.window import AppliedWindow, RequestedWindow
 from series_coverage.schema import FacetMetadata, RoleNames
+from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
+    dev_provenance_nodes,
+    documenting,
+)
 from tests.engine._fake_coverage import build_coverage_index
 from tests.materialise._group_support import (
     _BARE_A,
@@ -65,7 +69,6 @@ from tests.materialise._ledger import (
     ledger_index,
 )
 from tests.materialise.conftest import FakeGraphReader
-from tests.origin_catalogue.fake_catalogue import dev_provenance_nodes, documenting
 
 _LEDGER_DATASET = ElectedDataset(
     provenance=LEDGER, provenances=(NORTH, SOUTH), recorded_provenances=(NORTH, SOUTH)

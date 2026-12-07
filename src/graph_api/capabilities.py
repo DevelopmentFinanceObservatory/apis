@@ -8,7 +8,7 @@ measure's definition of every variable with a measure
 filled where the graph includes it and is not listed as a permanent gap.
 
 `source_catalogue_curated` is true because `GET /api/graph/sources` serves the
-origin registry (`origin_catalogue.registry`), the reviewed list of sources
+origin registry (`dfo_data_tools.indexes.origin_catalogue.tables.registry`), the reviewed list of sources
 this deployment admits. `capability_version` and `build` come from callers
 because `graph_api.version` hashes this module's schema.
 

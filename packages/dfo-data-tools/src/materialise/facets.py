@@ -41,6 +41,8 @@ from dfo_data_tools.indexes.binding.catalogue import (
     recording_un_blocked_places,
 )
 from dfo_data_tools.indexes.code_index.model.shared import dataset_of
+from dfo_data_tools.indexes.origin_catalogue.serving.graph import is_un_dcid
+from dfo_data_tools.indexes.origin_catalogue.tables.origins import BASE, DFO
 from dfo_data_tools.indexes.source_facts.member_folds import (
     dataset_policies,
     is_projection,
@@ -79,8 +81,6 @@ from materialise.place_scope import (
 )
 from materialise.recipes import NonCurrencyUnitError
 from materialise.window import RequestedWindow
-from origin_catalogue.graph import is_un_dcid
-from origin_catalogue.origins import BASE, DFO
 from series_coverage.coverage_types import BoundRoles, FacetCoverage, Role
 from series_coverage.facets import FacetCandidate as _CoverageFacetCandidate
 from series_coverage.facets import facet_candidates as _coverage_facet_candidates
@@ -1633,7 +1633,7 @@ def _probe_at_own_places(
     A batch of UN variables alone that fails with `GraphReadError` is a UN read alongside ours
     when `scopes` also names our variables, so `dfo_data_tools.indexes.binding.catalogue.record_un_read_failure`
     records it and it reads as empty, as a UN read inside a batch with ours does in
-    `origin_catalogue.graph.OriginGraphClient`. Otherwise it raises."""
+    `dfo_data_tools.indexes.origin_catalogue.serving.graph.OriginGraphClient`. Otherwise it raises."""
     stat_vars_by_places: dict[tuple[str, ...], list[str]] = {}
     for stat_var, scope in scopes.items():
         if scope.places:

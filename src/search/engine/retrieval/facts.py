@@ -1,7 +1,7 @@
 """Read shape identity, constraint, and role facts from fetched graph arcs.
 
 An answer the catalogue's tables give is a read-only `FrozenArcs` shared by every request
-of its snapshot (`origin_catalogue.frozen_arcs`), so each reader here that returns an
+of its snapshot (`dfo_data_tools.indexes.origin_catalogue.tables.frozen_arcs`), so each reader here that returns an
 immutable value parses such an answer once and keeps the result on it
 (`FrozenArcs.derived`). Every phase of a resolve that reads a member's facts then reads
 the kept value. A live answer is parsed on every call.
@@ -14,8 +14,8 @@ from collections.abc import Callable, Mapping, Sequence
 from typing import TYPE_CHECKING, NamedTuple
 
 from dfo_data_tools.datacommons.graph.client import label_or_self_name
+from dfo_data_tools.indexes.origin_catalogue.tables.frozen_arcs import FrozenArcs
 from dfo_data_tools.platform.vocabulary.declared_roles import declared_roles, roles_by_axis
-from origin_catalogue.frozen_arcs import FrozenArcs
 from search.engine.errors import RoleSignatureError
 
 if TYPE_CHECKING:

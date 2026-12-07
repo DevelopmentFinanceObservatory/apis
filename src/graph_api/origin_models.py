@@ -1,7 +1,7 @@
 """Wire models naming where a fact comes from, shared by the node and sources doors.
 
 `data_commons` is the wire name for an origin, because the Search contract already uses
-`origin` as a provider role key. `origin_catalogue.origins` has the ids and labels.
+`origin` as a provider role key. `dfo_data_tools.indexes.origin_catalogue.tables.origins` has the ids and labels.
 """
 
 from __future__ import annotations
@@ -10,9 +10,9 @@ from typing import Literal
 
 from pydantic import ConfigDict
 
+from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import SourceRef
+from dfo_data_tools.indexes.origin_catalogue.tables.origins import DataCommons
 from dfo_data_tools.platform.wire.response_model import ResponseModel
-from origin_catalogue.catalogue import SourceRef
-from origin_catalogue.origins import DataCommons
 
 
 class DataCommonsRef(ResponseModel):

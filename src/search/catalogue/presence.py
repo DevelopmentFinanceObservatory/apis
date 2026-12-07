@@ -12,7 +12,7 @@ from __future__ import annotations
 
 from typing import Literal
 
-from origin_catalogue.catalogue import Catalogue
+from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import Catalogue
 from search.catalogue.counts import COUNTRY_PREFIX
 from search.catalogue.examples import Example
 from series_coverage.index import CoverageIndex

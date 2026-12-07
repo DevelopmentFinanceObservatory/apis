@@ -35,7 +35,7 @@
     "materialise.facet_collapse": {
       "level": "INFO"
     },
-    "origin_catalogue": {
+    "dfo_data_tools.indexes.origin_catalogue": {
       "level": "INFO"
     },
     "search": {

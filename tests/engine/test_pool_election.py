@@ -23,9 +23,9 @@ from typing import cast
 import pytest
 
 from dfo_data_tools.indexes.binding.catalogue import note_un_blocked_places
+from dfo_data_tools.indexes.origin_catalogue.tables.origins import BASE
 from dfo_data_tools.platform.telemetry.timings import record_elapsed
 from materialise.errors import UpstreamVersionChangedError
-from origin_catalogue.origins import BASE
 from search.engine.bind import ShapeRating, SlotBindingDraft, _UniversalBindOutput
 from search.engine.binders import GeminiBinder
 from search.engine.clients.graph import DetectedSV, Detection
@@ -42,14 +42,17 @@ from search.engine.shape import Pool, ShapeDraft
 from search.engine.source_scope import SourceScope
 from search.engine.stated_words_read import StatedWord, StatedWordsOutput
 from search.models import Spec, Warning
+from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
+    provenance_row,
+    restrictive_catalogue,
+)
+from tests.data_tools.indexes.origin_catalogue.support import build_arc_tables
 from tests.engine._binders import nominee_ratings
 from tests.engine._fake_coverage import empty_coverage_snapshot
 from tests.engine._fake_sdmx import FakeSdmxClient
 from tests.engine._quantity import NO_RATING
 from tests.engine.test_ids_index_sourcing import _crs_shape
 from tests.fixtures import FakeGraph, make_resolver
-from tests.origin_catalogue.fake_catalogue import provenance_row, restrictive_catalogue
-from tests.origin_catalogue.support import build_arc_tables
 
 _KEN = "country/KEN"
 _TZA = "country/TZA"

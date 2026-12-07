@@ -1,6 +1,6 @@
 """Build and publication machinery shared by the publishing jobs.
 
-`origin_catalogue.job` publishes immutable `versions/<build_id>/` directories
+`dfo_data_tools.indexes.origin_catalogue.build.job` publishes immutable `versions/<build_id>/` directories
 under a format root and commits a `current.json` pointer with a
 generation-conditional write. It reads Spanner through BigQuery
 `EXTERNAL_QUERY`, keys each build on the import workflow's `IngestionHistory`

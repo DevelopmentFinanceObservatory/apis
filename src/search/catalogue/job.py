@@ -96,6 +96,15 @@ from dfo_data_tools.indexes.binding.release import (
     release_uri,
 )
 from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.origin_catalogue.serving.artifact import (
+    CatalogueArtifactError as OriginArtifactError,
+)
+from dfo_data_tools.indexes.origin_catalogue.serving.artifact import load_catalogue
+from dfo_data_tools.indexes.origin_catalogue.serving.artifact import (
+    read_published_pointer as read_origin_pointer,
+)
+from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import CatalogueSnapshot
+from dfo_data_tools.indexes.origin_catalogue.serving.service import CatalogueSettings
 from dfo_data_tools.platform.publication.jobs import (
     AliasOnlySettings,
     Lease,
@@ -106,11 +115,6 @@ from dfo_data_tools.platform.publication.jobs import (
 )
 from dfo_data_tools.platform.publication.uri import ArtifactUriError
 from dfo_data_tools.platform.runtime.build import build_commit
-from origin_catalogue.artifact import CatalogueArtifactError as OriginArtifactError
-from origin_catalogue.artifact import load_catalogue
-from origin_catalogue.artifact import read_published_pointer as read_origin_pointer
-from origin_catalogue.catalogue import CatalogueSnapshot
-from origin_catalogue.service import CatalogueSettings
 from search.catalogue.artifact import (
     FORMAT_VERSION,
     BuildInputs,

@@ -29,9 +29,9 @@ from functools import cache
 from typing import Final, Literal
 
 from dfo_data_tools.indexes.binding.catalogue import CatalogueNotBound, current_catalogue
+from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import Catalogue, Undocumented
 from dfo_data_tools.indexes.source_facts.member_folds import is_projection, partial_mark
 from dfo_data_tools.indexes.source_facts.partial_period import reaches, start_of
-from origin_catalogue.catalogue import Catalogue, Undocumented
 
 __all__ = [
     "HELD_KINDS",

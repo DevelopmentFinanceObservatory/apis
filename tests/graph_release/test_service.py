@@ -45,6 +45,7 @@ from dfo_data_tools.indexes.code_index.model.composites import (
     population_check,
 )
 from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.origin_catalogue.serving.service import CatalogueService
 from dfo_data_tools.indexes.statvar_members.cache import shared_enumerator
 from dfo_data_tools.platform.publication.uri import write_uri_bytes
 from dfo_data_tools.platform.runtime.heap import FREEZE_HEAP_ENV, freeze_heap, unfreeze_heap
@@ -70,11 +71,11 @@ from graph_release.service import (
 )
 from graph_release.views import ViewBuild, ViewRefused
 from materialise.rate_tables import RateTableCache
-from origin_catalogue.service import CatalogueService
 from presentation_api.app import presentation_surface
 from search.engine.app import search_documents, search_surface
 from series_coverage.index import CoverageIndex
 from series_coverage.shared import get_coverage_service
+from tests.data_tools.indexes.origin_catalogue.fake_catalogue import FakeCatalogue
 from tests.datasets_api._artifact_doubles import FakeArtifactStore
 from tests.datasets_api._operation_store import FakeOperationDatasetStore
 from tests.datasets_api.test_worker_app import _complete_run, _submit, _task_body
@@ -85,7 +86,6 @@ from tests.graph_release.support import (
     view_release_parts,
 )
 from tests.graph_release.test_format import _publish_file
-from tests.origin_catalogue.fake_catalogue import FakeCatalogue
 
 _RECHECK = 60.0
 
