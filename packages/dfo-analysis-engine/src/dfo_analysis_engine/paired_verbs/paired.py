@@ -160,7 +160,7 @@ class PairedCell:
 
 @dataclass(frozen=True, kw_only=True)
 class PairedResult:
-    """Everything `dfo_analysis_engine.run.calls.call_verb` needs to mint identity, write the
+    """Everything `dfo_analysis_engine.run.checked_calls.call_verb` needs to mint identity, write the
     store and render the digest for a paired `compare` or `sum_of`.
 
     `data_side` is the side the call's `data` fills, whose column names key

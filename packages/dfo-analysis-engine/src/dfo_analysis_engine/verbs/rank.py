@@ -290,7 +290,7 @@ class Ranking(Sequence[EntityRank]):
 
 @dataclass(frozen=True, kw_only=True)
 class RankResult:
-    """Everything `dfo_analysis_engine.run.calls.call_verb` needs to mint identity, write the store,
+    """Everything `dfo_analysis_engine.run.checked_calls.call_verb` needs to mint identity, write the store,
     and render the digest.
 
     `entity_ranks` is the whole ranking (`Ranking`). `kept_ranks` is the

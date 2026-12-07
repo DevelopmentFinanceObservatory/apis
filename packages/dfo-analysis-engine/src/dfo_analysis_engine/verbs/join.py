@@ -268,7 +268,7 @@ class MatchedKeys:
 
 @dataclass(frozen=True, kw_only=True)
 class JoinResult:
-    """Everything `dfo_analysis_engine.run.calls.call_verb` needs to mint identity, write the store,
+    """Everything `dfo_analysis_engine.run.checked_calls.call_verb` needs to mint identity, write the store,
     and render the digest -- the frame is here for the store write and
     replay; the digest itself renders from `matched_keys`, never
     `frame.rows`.

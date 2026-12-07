@@ -20,13 +20,15 @@ from dfo_frame_grammar import Frame
 from pydantic import TypeAdapter
 
 from dfo_analysis_engine.refusal import AnalysisRefused, RefusalCode
-from dfo_analysis_engine.run import calls
+from dfo_analysis_engine.run import calls, checked_calls
 from dfo_analysis_engine.run.calls import (
     CarriedFacts,
     Input,
     VerbCall,
     admit,
     build_op_spec,
+)
+from dfo_analysis_engine.run.checked_calls import (
     call_verb,
     move_facts,
 )
@@ -592,19 +594,19 @@ def test_a_result_past_its_cell_cap_or_budget_states_its_unchecked_move_facts(
     no growth runs for them."""
     arguments = {"verb": "aggregate", "group_by": [_PLACE, "time_period"], "aggregation": "sum"}
     within = _called(arguments, _places(_COUNTRIES)).summary()["move_facts"]
-    call_growth = calls._growth
+    call_growth = checked_calls._growth
     growths: list[object] = []
 
     def counted(op_spec: Any, frame: Input) -> Any:
         growths.append(op_spec)
         return call_growth(op_spec, frame)
 
-    monkeypatch.setattr(calls, "_growth", counted)
+    monkeypatch.setattr(checked_calls, "_growth", counted)
     if bound == "cells":
-        monkeypatch.setattr(calls, "RESULT_FACTS_MAX_CELLS", 5)
+        monkeypatch.setattr(checked_calls, "RESULT_FACTS_MAX_CELLS", 5)
     else:
         readings = itertools.count(0.0, 1.5)
-        monkeypatch.setattr(calls, "monotonic", lambda: next(readings))
+        monkeypatch.setattr(checked_calls, "monotonic", lambda: next(readings))
 
     call = _called(arguments, _places(_COUNTRIES))
 

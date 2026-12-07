@@ -101,7 +101,7 @@ class PeriodLeftOut:
 
 @dataclass(frozen=True, kw_only=True)
 class SumOfResult:
-    """Everything `dfo_analysis_engine.run.calls.call_verb` needs to write the store and render the
+    """Everything `dfo_analysis_engine.run.checked_calls.call_verb` needs to write the store and render the
     digest. `facet_selections` are the axes both sides agree on, the ones
     the result includes. Each side's selections are kept for the trace.
     `reporters_summed` is the most overlapping reporters (`run_sum_of`'s

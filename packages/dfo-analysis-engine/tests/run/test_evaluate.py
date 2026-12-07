@@ -27,7 +27,7 @@ from dfo_analysis_engine.identity.identity import (
 from dfo_analysis_engine.kernel.columnar import reporter_sets
 from dfo_analysis_engine.paired_verbs.paired import run_paired_compare
 from dfo_analysis_engine.refusal import AnalysisRefused, RefusalCode
-from dfo_analysis_engine.run import calls
+from dfo_analysis_engine.run import calls, checked_calls
 from dfo_analysis_engine.run.calls import derive_frame_content_version
 from dfo_analysis_engine.run.evaluate import (
     Policy,
@@ -760,7 +760,7 @@ def test_a_step_that_cannot_be_built_leaves_the_result_and_omits_the_step(
     def unbuildable(*_args: object, **_kwargs: object) -> None:
         raise error("no step")
 
-    monkeypatch.setattr(calls, "call_step", unbuildable)
+    monkeypatch.setattr(checked_calls, "call_step", unbuildable)
     evaluation = evaluate(tree, roots)
 
     assert evaluation.ref == built.ref

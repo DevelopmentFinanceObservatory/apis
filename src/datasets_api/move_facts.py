@@ -97,7 +97,7 @@ from datasets_api.frame_layout import frame_from_frame_layout_table, frame_layou
 from datasets_api.manifest_models import CoverageModel, FactsKey, MoveFactsModel
 from dfo_analysis_engine.kernel.columnar import distinct
 from dfo_analysis_engine.kernel.common import Units, entity_roles
-from dfo_analysis_engine.run import calls
+from dfo_analysis_engine.run import calls, checked_calls
 from dfo_analysis_engine.run.move_facts import MoveFacts, SummedRead
 from dfo_analysis_engine.vocabulary.place_type import TYPED_ROLES, enrichment_role
 from dfo_data_tools.indexes.binding.release import current_release
@@ -686,7 +686,7 @@ class MoveFactsTap:
             return None
         units = Units.of(frame.table).declared() if frame.num_rows else []
         try:
-            facts = calls.move_facts(
+            facts = checked_calls.move_facts(
                 frame,
                 rows=rows,
                 partial_periods=self._partial_periods(distinct(frame.table, TIME_PERIOD_COLUMN)),

@@ -8,7 +8,8 @@ import json
 import jsonschema
 from dfo_frame_grammar import Frame
 
-from dfo_analysis_engine.run.calls import admit, build_op_spec, call_verb
+from dfo_analysis_engine.run.calls import admit, build_op_spec
+from dfo_analysis_engine.run.checked_calls import call_verb
 from dfo_analysis_engine.run.move_facts import MoveFacts
 from dfo_analysis_engine.run.result import (
     IMPLEMENTATION_VERSIONS,
