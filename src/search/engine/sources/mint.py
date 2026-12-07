@@ -28,6 +28,10 @@ from dfo_data_tools.indexes.code_index.model.query import CodeIndex, IndexFamily
 from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
 from dfo_data_tools.indexes.code_index.model.types import MeasureAxis, Quantity, StatVarRow
 from dfo_data_tools.indexes.code_index.views.members import canonical_identity
+from dfo_data_tools.indexes.series_coverage.coverage_types import Role, SeriesSelection
+from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
+from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata
+from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 from dfo_data_tools.indexes.statvar_members.enumerate import (
     DegenerateObservationProperties,
     MemberEnumerationTooLarge,
@@ -76,10 +80,6 @@ from search.scope.composite import CompositeMint
 from search.scope.provider import elect_latest_window, with_bilateral_default
 from search.scope.region import published_residuals
 from search.scope.tables import PartFacts, ScopeFacts
-from series_coverage.coverage_types import Role, SeriesSelection
-from series_coverage.index import CoverageIndex
-from series_coverage.schema import FacetMetadata
-from series_coverage.shared import CoverageSnapshot
 
 logger = logging.getLogger(__name__)
 

@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import pytest
 
+from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
 from search.engine.departures import served_datasets
 from search.engine.errors import EngineInputError
 from search.models import (
@@ -31,7 +32,6 @@ from search.models import (
     Spec,
     WholeRequest,
 )
-from series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
 from tests.engine._fake_coverage import patch_coverage
 from tests.engine._fake_sdmx import FakeSdmxClient
 from tests.engine._harness import offline_resolve

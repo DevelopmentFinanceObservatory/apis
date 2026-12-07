@@ -34,7 +34,15 @@ from dfo_data_tools.datacommons.graph.visible_arcs import mixer_target, visible_
 from dfo_data_tools.datacommons.sdmx.errors import SdmxClientError, SdmxQueryError
 from dfo_data_tools.datacommons.sdmx.results import SdmxDataResult
 from dfo_data_tools.indexes.code_index.views.donor_classes import provenance_exclusions
+from dfo_data_tools.indexes.entity_resolution.pack.entities import (
+    ENTITIES_PART,
+    EntityRefused,
+    ReleaseEntities,
+    parse_entities,
+)
+from dfo_data_tools.indexes.entity_resolution.shared import PackRefused, check_pack
 from dfo_data_tools.indexes.origin_catalogue.build.arc_reads import DFO_VARIABLE_TYPE
+from dfo_data_tools.indexes.series_coverage.schema import VARIABLE_COLUMN
 from dfo_data_tools.indexes.statvar_members.enumerate import (
     DEFAULT_SUBJECT_CEILING,
     five_tuple_arcs_match,
@@ -47,11 +55,9 @@ from dfo_data_tools.indexes.statvar_members.types import (
     SubjectPage,
 )
 from dfo_data_tools.platform.vocabulary.roles import RoleAxis
-from entity_resolution.shared import PackRefused, check_pack
 from graph_release.coverage import coverage_rows, role_map
 from graph_release.declarations import Declarations
 from graph_release.dfo import build_dfo_parts, dfo_inputs
-from graph_release.entities import ENTITIES_PART, EntityRefused, ReleaseEntities, parse_entities
 from graph_release.format import DFO, PLATFORM, LoadedRelease, StagedPart, join_part_files
 from graph_release.origin import ReleaseOrigin, origin_view
 from graph_release.platform import PlatformParts, PlatformRefusal
@@ -64,7 +70,6 @@ from graph_release.views import (
     read_document,
     staged_code_indexes,
 )
-from series_coverage.schema import VARIABLE_COLUMN
 
 MIXER_CHANGED_CAP: Final[int] = 500
 """The most variables whose arcs changed since the previous release the mixer differential
@@ -503,7 +508,7 @@ def check_views(parts: PlatformParts, *, staged: Sequence[StagedPart]) -> tuple[
     published release, and names each view that does not build: `coverage_view_refused` for
     the `CoverageIndex`, `code_index_unloadable` for the code and measure indexes,
     `origin_view_refused` for the `ReleaseOrigin`, and `entities_refused` for entity records
-    that do not parse or whose resolver pack does not build (`entity_resolution.shared.check_pack`).
+    that do not parse or whose resolver pack does not build (`dfo_data_tools.indexes.entity_resolution.shared.check_pack`).
 
     The coverage view takes its role axes from the staged `declarations` file and the rows it
     leaves out from the staged code index, without any where that does not load. The build

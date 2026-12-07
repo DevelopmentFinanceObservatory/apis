@@ -29,6 +29,7 @@ from dfo_data_tools.indexes.code_index.model.declarations import DAC1
 from dfo_data_tools.indexes.code_index.model.scope_conventions import BASIS_MEASURES
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.origin_catalogue.tables.origins import BASE
+from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
 from materialise.rate_tables import RateTableCache
 from search.engine.assemble import with_scope_choices
 from search.engine.bind import SlotBindingDraft
@@ -90,7 +91,6 @@ from search.scope.basis import (
     with_deflation_basis,
 )
 from search.scope.edits import apply_binding
-from series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import FakeCatalogue, provenance_row
 from tests.engine._binders import FakeAsk, FixedBinder, MenuRecordingBinder, elected_reply
 from tests.engine._fake_coverage import patch_coverage

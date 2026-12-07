@@ -23,8 +23,8 @@ from typing import cast
 import httpx
 
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
+from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
 from materialise.graph import Facet
-from series_coverage.schema import FacetMetadata, RoleNames
 from tests.datasets_api._graph_doubles import FakeMintGraphReader
 from tests.engine._fake_coverage import FakeCoverageService, build_coverage_index
 

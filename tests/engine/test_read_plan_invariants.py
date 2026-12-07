@@ -20,6 +20,7 @@ import search.engine.region.phase_answer as phase_answer
 import search.engine.retrieval.read_plan as read_plan
 import search.engine.retrieval.role_resolve as role_resolve
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
+from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
 from materialise.generation import _select_member_facets
 from materialise.pipeline import MaterialisationRequest
 from materialise.window import RequestedWindow
@@ -39,7 +40,6 @@ from search.engine.retrieval.role_resolve import _role_plan
 from search.engine.retrieval.role_scope import discover_role_scope
 from search.models import BreadthDim, CoverageBreadth, CoverageExact, Spec, TimeWindow
 from search.render.plan import render_sentence
-from series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
 from tests.engine import test_role_bearing_pipeline_e2e as role_bearing
 from tests.engine._fake_coverage import FakeCoverageService, build_coverage_index, patch_coverage
 from tests.engine._fake_sdmx import FakeSdmxClient

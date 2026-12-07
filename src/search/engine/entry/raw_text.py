@@ -23,13 +23,13 @@ from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmx
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.tokens import word_tokens
+from dfo_data_tools.indexes.entity_resolution.admission import Admission
+from dfo_data_tools.indexes.entity_resolution.pack.pack import organisations_named
+from dfo_data_tools.indexes.entity_resolution.resolver import EntityResolver
+from dfo_data_tools.indexes.entity_resolution.types import Resolved
 from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import Catalogue
 from dfo_data_tools.platform.runtime.build import build_commit
 from dfo_data_tools.platform.telemetry.trace import get_trace_id
-from entity_resolution.admission import Admission
-from entity_resolution.pack import organisations_named
-from entity_resolution.resolver import EntityResolver
-from entity_resolution.types import Resolved
 from materialise.graph import GraphReader
 from materialise.rate_tables import RateTableCache
 from search.engine.assemble import (
@@ -1954,7 +1954,7 @@ def _party_readings(
     a `None` entry.
 
     A part's contest records the words for each organisation, with the dcids the entity
-    pack names it (`entity_resolution.pack.organisations_named`), whether the extraction
+    pack names it (`dfo_data_tools.indexes.entity_resolution.pack.pack.organisations_named`), whether the extraction
     states its role in the part (`_role_stated`), the position of its mention among the
     part's sources (`SourceScan.hit_mentions`), and the entity a reading with it as a party
     names it by: the extracted entity of its words where one contains them, else its words

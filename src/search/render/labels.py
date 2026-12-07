@@ -267,7 +267,7 @@ def _is_region(dcid: str | None) -> bool:
     to be in it."""
     # Imported here: Datasets imports `search.render` through `search.models` without the
     # engine extra, which includes resolvekit.
-    from entity_resolution.shared import shared_membership_policy
+    from dfo_data_tools.indexes.entity_resolution.shared import shared_membership_policy
 
     return dcid is not None and shared_membership_policy().holds_region(dcid)
 

@@ -5,10 +5,10 @@ from __future__ import annotations
 
 import pytest
 
+from dfo_data_tools.indexes.skills_index.config import RESOURCE_PATH_MAX_LENGTH
+from dfo_data_tools.indexes.skills_index.manifest import skill_file
 from dfo_data_tools.platform.wire.problem import ProblemDetails
 from skills_api.routing import SKILL_ID_MAX_LENGTH
-from skills_index.config import RESOURCE_PATH_MAX_LENGTH
-from skills_index.manifest import skill_file
 
 from .conftest import NoGraphSharedIndex, client_for, index_of, skill_entry, surface_client
 

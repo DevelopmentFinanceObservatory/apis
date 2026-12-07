@@ -13,6 +13,7 @@ import dataclasses
 
 import pytest
 
+from dfo_data_tools.indexes.series_coverage.schema import RoleNames
 from search.engine.bind import _UniversalBindOutput
 from search.engine.errors import RoleSignatureError
 from search.engine.quantity_read import QuantityOutput
@@ -29,7 +30,6 @@ from search.engine.shape import (
     required_role_names,
     role_names_by_axis,
 )
-from series_coverage.schema import RoleNames
 from tests.engine._fake_coverage import (
     FakeCoverageService,
     build_coverage_index,

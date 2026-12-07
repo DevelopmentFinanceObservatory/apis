@@ -12,6 +12,7 @@ from __future__ import annotations
 
 from fastapi import APIRouter, Request
 
+from dfo_data_tools.indexes.skills_index.types import SkillsIndex
 from dfo_data_tools.platform.web.doors import DoorContribution, route_registry_endpoints
 from dfo_data_tools.platform.wire.problem import ProblemSpec
 from skills_api.deps import (
@@ -22,7 +23,6 @@ from skills_api.deps import (
     index_not_built_problem,
 )
 from skills_api.models import SkillListResponse, skill_summary, split_skill_warnings
-from skills_index.types import SkillsIndex
 
 
 def classify_list_exception(exc: BaseException) -> ProblemSpec | None:

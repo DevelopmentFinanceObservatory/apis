@@ -1,6 +1,6 @@
 """Mints of a role-bearing StatVar that declares one role, through the spec
 door. The coverage index holds a row per entity on that role's axis for such a StatVar, with
-the other column empty (`series_coverage.schema.ABSENT_ENTITY`), so its facets come from
+the other column empty (`dfo_data_tools.indexes.series_coverage.schema.ABSENT_ENTITY`), so its facets come from
 coverage as a two-role StatVar's do. A recipient-only series and a provider-only series run
 each case.
 """
@@ -16,7 +16,7 @@ from datasets_api.adapter import build_identity_document
 from datasets_api.mint_models import Scope
 from datasets_api.shape import resolve_shape
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
-from series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
+from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
 from spec_registry import LiveSpecRegistry
 from spec_registry.identity import recompute_identity
 from spec_registry.reader import LiveSpecReader

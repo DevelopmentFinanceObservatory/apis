@@ -180,6 +180,7 @@ from dfo_data_tools.indexes.code_index.model.composites import (
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import CompositeDeclaration, PartyRow
 from dfo_data_tools.indexes.code_index.views.members import absent_reads_zero_in
+from dfo_data_tools.indexes.series_coverage.index import CoverageIndex, Estimate
 from materialise.ceiling import check_ceiling
 from materialise.codes import MaterialisationWarning
 from materialise.composite import (
@@ -234,7 +235,6 @@ from materialise.statistics import (
 )
 from materialise.trace import ManifestTrace, StatedFamily
 from materialise.window import Coverage, LatestYear, ReadSeries
-from series_coverage.index import CoverageIndex, Estimate
 from spec_registry.reader import StoredDefinition
 
 if TYPE_CHECKING:

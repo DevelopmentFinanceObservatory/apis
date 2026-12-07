@@ -126,6 +126,7 @@ from datasets_api.config import DatasetsBuildSettings
 from datasets_api.operations.lease import LEASE_SECONDS
 from datasets_api.store_errors import DatasetsStoreUnavailable
 from datasets_api.version_store import rendering_key
+from dfo_data_tools.indexes.series_coverage.index import Estimate
 from dfo_data_tools.platform.wire.problem import ProblemSpec
 from dfo_data_tools.platform.wire.store_errors import extract_sqlstate, safe_diagnostics
 from materialise.trace import (
@@ -134,7 +135,6 @@ from materialise.trace import (
     parse_recorded_family,
     recorded_family_json,
 )
-from series_coverage.index import Estimate
 
 logger = logging.getLogger(__name__)
 

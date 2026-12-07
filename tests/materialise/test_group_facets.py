@@ -14,6 +14,8 @@ from typing import NamedTuple
 
 import pytest
 
+from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
+from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
 from materialise.errors import (
     DefaultFacetUndefinedError,
     FacetNotAvailableError,
@@ -34,8 +36,6 @@ from materialise.graph import Facet, FacetDefaultPolicy
 from materialise.group_facets import _group_pool, elect_group, select_group_facets
 from materialise.pipeline import materialise_group
 from materialise.window import RequestedWindow
-from series_coverage.index import CoverageIndex
-from series_coverage.schema import FacetMetadata, RoleNames
 from tests.engine._fake_coverage import build_coverage_index
 from tests.materialise._group_support import (
     _BARE_A,

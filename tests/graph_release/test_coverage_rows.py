@@ -15,12 +15,12 @@ from typing import cast
 import pyarrow as pa
 import pytest
 
+from dfo_data_tools.indexes.series_coverage.schema import RoleNames
 from dfo_data_tools.platform.vocabulary.roles import ROLE_AXES
 from graph_release.coverage import HORIZON, coverage_rows, role_map, withheld_rows
 from graph_release.format import conform_part
 from graph_release.platform import PlatformRefusal
 from graph_release.views import coverage_index
-from series_coverage.schema import RoleNames
 from tests.graph_release.recorded import FIXTURES, platform_parts
 
 _TWO_ROLES = "Amount_FinancialFlow_Disbursement_DAC2aAidType299_Nominal"

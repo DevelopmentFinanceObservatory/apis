@@ -13,8 +13,8 @@ from tests.data_tools.indexes.origin_catalogue.support import (
     GDP,
     POPULATION,
 )
+from tests.data_tools.indexes.series_coverage.support import V1, build_test_index
 from tests.search_catalogue.support import origin_snapshot
-from tests.series_coverage.support import V1, build_test_index
 
 
 @pytest.fixture

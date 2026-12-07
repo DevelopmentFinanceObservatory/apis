@@ -9,6 +9,7 @@ from unittest.mock import patch
 
 import pytest
 
+from dfo_data_tools.indexes.series_coverage.schema import RoleNames
 from dfo_data_tools.platform.generation.fake import (
     FakeGeneration,
 )
@@ -41,7 +42,6 @@ from search.models import (
     ResolveOptions,
     ResolveRequest,
 )
-from series_coverage.schema import RoleNames
 from tests.datasets_api._graph_doubles import FakeMintGraphReader
 from tests.engine._binders import FakeAsk, elected_reply
 from tests.engine._fake_coverage import patch_coverage

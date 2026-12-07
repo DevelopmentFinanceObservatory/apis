@@ -180,7 +180,6 @@ BUILDER_MODULES: Final[Mapping[str, tuple[str, ...]]] = {
         "coverage.py",
         "declarations.py",
         "dfo.py",
-        "entities.py",
         "format.py",
         "gate.py",
         "job.py",
@@ -195,7 +194,8 @@ BUILDER_MODULES: Final[Mapping[str, tuple[str, ...]]] = {
     "dfo_data_tools.indexes.code_index.exchange": ("export.py", "loader.py"),
     "dfo_data_tools.indexes.code_index.model": ("query.py", "scope_conventions.py", "types.py"),
     "dfo_data_tools.indexes.origin_catalogue.tables": ("arc_tables.py", "families.py"),
-    "series_coverage": ("index.py", "loader.py", "schema.py"),
+    "dfo_data_tools.indexes.entity_resolution.pack": ("entities.py",),
+    "dfo_data_tools.indexes.series_coverage": ("index.py", "loader.py", "schema.py"),
 }
 """The modules whose source `builder_code_hash` covers: what reads, builds, gates and publishes
 a release, including the loaders whose refusals `graph_release.gate.check_views` applies. A

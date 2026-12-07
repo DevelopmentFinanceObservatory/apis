@@ -124,10 +124,10 @@ from datasets_api.render import (
 )
 from datasets_api.version_store import current_rendering_keys, enriched_rendering_key
 from datasets_api.versions import ArtifactRecord
+from dfo_data_tools.indexes.series_coverage.index import Estimate
+from dfo_data_tools.indexes.series_coverage.shared import get_coverage_service
 from materialise.formats import FRAME1_MEDIA_TYPE
 from materialise.trace import stated_five_tuples
-from series_coverage.index import Estimate
-from series_coverage.shared import get_coverage_service
 
 if TYPE_CHECKING:
     from dataset_store.snapshot import SnapshotReader, StoredArtifactLocation, StoredVersion

@@ -10,10 +10,10 @@ from __future__ import annotations
 
 import pytest
 
-from entity_resolution import resolver as entity_resolver
-from entity_resolution.group_wordings import QueryAlias
-from entity_resolution.membership import NotRecorded
-from entity_resolution.shared import acquire_shared, release_shared
+from dfo_data_tools.indexes.entity_resolution import resolver as entity_resolver
+from dfo_data_tools.indexes.entity_resolution.group_wordings import QueryAlias
+from dfo_data_tools.indexes.entity_resolution.pack.membership import NotRecorded
+from dfo_data_tools.indexes.entity_resolution.shared import acquire_shared, release_shared
 from search.engine.extract import ExtractedEntity, ExtractedOperation
 from search.models import (
     EntityGroup,

@@ -5,13 +5,13 @@ from __future__ import annotations
 
 import pytest
 
+from dfo_data_tools.indexes.series_coverage.coverage_types import BoundRoles
+from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
+from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata
 from search.engine.region.coverage_series import _filing_provenances
 from search.models import TimeWindow
-from series_coverage.coverage_types import BoundRoles
-from series_coverage.index import CoverageIndex
-from series_coverage.schema import FacetMetadata
-from tests.series_coverage.support import KEN
-from tests.series_coverage.test_index import _WINDOW_SV, _donor, _election_index
+from tests.data_tools.indexes.series_coverage.support import KEN
+from tests.data_tools.indexes.series_coverage.test_index import _WINDOW_SV, _donor, _election_index
 
 
 def _publisher(i: int) -> str:

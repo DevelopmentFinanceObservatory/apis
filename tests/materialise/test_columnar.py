@@ -15,10 +15,10 @@ import pytest
 
 from dfo_data_tools.datacommons.sdmx.errors import SdmxResponseError
 from dfo_data_tools.datacommons.sdmx.results import SdmxObservation
+from dfo_data_tools.indexes.series_coverage.schema import RoleNames
 from materialise import columnar
 from materialise.facets import CoverageAdmission, FacetSelection, PlaceAdmission
 from materialise.window import AppliedWindow, Coverage, RequestedWindow, _leading_year
-from series_coverage.schema import RoleNames
 from tests.materialise import _row_oracle
 from tests.materialise._table_support import table_from_cells, table_from_observations
 

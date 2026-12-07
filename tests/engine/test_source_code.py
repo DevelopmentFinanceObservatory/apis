@@ -32,6 +32,7 @@ from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import Provenance
 from dfo_data_tools.indexes.origin_catalogue.serving.graph import admit_facets
 from dfo_data_tools.indexes.origin_catalogue.tables.families import FamilyKey
 from dfo_data_tools.indexes.origin_catalogue.tables.origins import DFO
+from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
 from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
 from search.engine import fanout, interpret
 from search.engine.bind import CandidateMenu, ShapeRating, SlotBindingDraft, _UniversalBindOutput
@@ -97,7 +98,6 @@ from search.models import (
     SourceMention,
 )
 from search.models.identity import IdentityBindingSet
-from series_coverage.schema import FacetMetadata, RoleNames
 from tests.data_tools.indexes.code_index.support import INDEX_FIXTURE, load_index
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import FakeCatalogue
 from tests.data_tools.indexes.origin_catalogue.support import build_arc_tables

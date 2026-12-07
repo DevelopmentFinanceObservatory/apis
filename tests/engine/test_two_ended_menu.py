@@ -42,7 +42,8 @@ import pytest
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.model.types import DatasetDeclaration, IndexStamp, StatVarRow
-from entity_resolution.shared import shared_membership_policy
+from dfo_data_tools.indexes.entity_resolution.shared import shared_membership_policy
+from dfo_data_tools.indexes.series_coverage.schema import RoleNames
 from search.engine.bind import ShapeRating, SlotBindingDraft, _UniversalBindOutput
 from search.engine.binders import GeminiBinder, JevBinder, gemini_decision
 from search.engine.binders.base import BindRequest, BindResult, PolicyContractError
@@ -59,7 +60,6 @@ from search.engine.region.state import ResolveState
 from search.engine.source_scope import SourceScope
 from search.models import Operation, RoleAxis
 from search.scope.state import AxisRecord
-from series_coverage.schema import RoleNames
 from tests.engine._binders import MenuRecordingBinder, elected_reply
 from tests.engine._fake_coverage import FakeCoverageService, build_coverage_index
 from tests.engine._fake_sdmx import FakeSdmxClient

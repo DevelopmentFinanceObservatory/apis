@@ -23,6 +23,7 @@ from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import (
     SourceRef,
 )
 from dfo_data_tools.indexes.origin_catalogue.tables.origins import BASE, UN_SYSTEM
+from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 from dfo_data_tools.platform.vocabulary.roles import role_wording
 from search.engine.clients.graph import (
     DetectedSV,
@@ -89,7 +90,6 @@ from search.models import (
     Spec,
 )
 from search.observations import provenance_facet_ref
-from series_coverage.shared import CoverageSnapshot
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import FakeCatalogue
 from tests.engine import test_pool_election as pools
 from tests.engine._binders import nominee_ratings

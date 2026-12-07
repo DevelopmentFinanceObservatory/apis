@@ -36,6 +36,7 @@ from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import (
     SourceRef,
 )
 from dfo_data_tools.indexes.origin_catalogue.tables.origins import BASE, DFO
+from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
 from materialise.errors import DatasetDisagreementError
 from materialise.facets import ElectedDataset
 from search.engine import spec_build
@@ -56,7 +57,6 @@ from search.models import (
     SourceMention,
     TimeWindow,
 )
-from series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import FakeCatalogue, provenance_row
 from tests.engine import _answer_invariants_world as world_module
 from tests.engine._answer_invariants_world import ALAND, BLAND, World

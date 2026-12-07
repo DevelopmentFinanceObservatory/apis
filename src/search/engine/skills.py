@@ -1,7 +1,7 @@
 """Project a resolved Spec onto the graph dcids its shape, bound slots, and
 selected provenance name, and match those dcids against the shared skills index.
 
-Pure and dcid-keyed like ``skills_index.match``. Graph access belongs to the skills index.
+Pure and dcid-keyed like ``dfo_data_tools.indexes.skills_index.match``. Graph access belongs to the skills index.
 """
 
 from __future__ import annotations
@@ -9,9 +9,9 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from dfo_data_tools.indexes.code_index.model.composites import provenance_datasets
+from dfo_data_tools.indexes.skills_index.match import match_dcids
+from dfo_data_tools.indexes.skills_index.types import SkillsIndex
 from search.models import BindingSet, BindingValue
-from skills_index.match import match_dcids
-from skills_index.types import SkillsIndex
 
 if TYPE_CHECKING:
     from search.models import Axis, Spec

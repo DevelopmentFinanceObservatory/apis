@@ -36,11 +36,11 @@ from typing import TYPE_CHECKING, Annotated, Any, override
 
 from fastapi import Depends
 
+from dfo_data_tools.indexes.entity_resolution.resolver import EntityResolver
 from dfo_data_tools.platform.generation.protocol import GenerationProvider
 from dfo_data_tools.platform.runtime.executor import SaturationTrackingExecutor, submit_with_context
 from dfo_data_tools.platform.single_flight_cache import SingleFlightCache
 from dfo_data_tools.platform.web.state import StateSlot
-from entity_resolution.resolver import EntityResolver
 from graph_api.config import (
     DCP_QUEUE_WAIT_WARN_SECONDS,
     GRAPH_SCHEMA_CHECK_CONCURRENCY,
@@ -51,6 +51,7 @@ from materialise.facet_profile import FacetProfileCache
 
 if TYPE_CHECKING:
     # `card_reads` imports this module's executor refusals.
+    from dfo_data_tools.indexes.series_coverage.shared import ServedCoverage
     from dfo_data_tools.platform.web.static_response import FrozenJSON
     from graph_api.card_reads import CardReadCaches
     from graph_api.doors.schema import (
@@ -67,7 +68,6 @@ if TYPE_CHECKING:
     from graph_api.origin_usage import OriginUsageKey
     from graph_api.un_terms import UnTermsReader
     from materialise.provenance_doc import ProvenanceDoc
-    from series_coverage.shared import ServedCoverage
 
 
 logger = logging.getLogger(__name__)

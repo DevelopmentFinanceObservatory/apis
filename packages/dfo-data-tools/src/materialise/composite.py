@@ -76,6 +76,7 @@ from dfo_data_tools.indexes.code_index.views.members import (
     index_family,
     pinned_refs,
 )
+from dfo_data_tools.indexes.series_coverage.coverage_types import AXIS_COVERAGE_ROLES
 from dfo_data_tools.platform.vocabulary.columns import PROVENANCE_COLUMN
 from dfo_data_tools.platform.vocabulary.roles import role_key_axis
 from materialise import pipeline
@@ -100,14 +101,13 @@ from materialise.reported_share import YearTotals
 from materialise.statistics import SeriesStatisticsSink, compute_series_statistics_table
 from materialise.trace import ManifestTrace
 from materialise.window import AppliedWindow, Coverage, RequestedWindow, compute_applied_window
-from series_coverage.coverage_types import AXIS_COVERAGE_ROLES
 
 if TYPE_CHECKING:
     from dfo_data_tools.indexes.code_index.model.composites import ComponentIdentity
     from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+    from dfo_data_tools.indexes.series_coverage.coverage_types import BoundRoles, Role
+    from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
     from materialise.pipeline import MaterialisationRequest, MaterialisationResult
-    from series_coverage.coverage_types import BoundRoles, Role
-    from series_coverage.index import CoverageIndex
 
 _PROVENANCE_AXIS = "provenance"
 _UNIT_AXIS = "unit"

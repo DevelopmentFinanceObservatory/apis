@@ -15,6 +15,7 @@ import pytest
 
 from dfo_data_tools.indexes.code_index.model.composites import component_identities, table_identity
 from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.series_coverage.schema import RoleNames
 from search.engine import same_shape, spec_build
 from search.engine.region import (
     candidate_grounding,
@@ -30,7 +31,6 @@ from search.engine.retrieval.role_scope import DiscoveredScope
 from search.engine.spec_id import identity_spec_id
 from search.models import BaseIdentity, CoverageBare, Spec, Warning
 from search.scope import composite
-from series_coverage.schema import RoleNames
 from tests.engine._fake_coverage import FakeCoverageService, build_coverage_index
 from tests.engine._harness import offline_resolve
 from tests.engine.test_aid_dataset_bind_e2e import _ScriptedLLM

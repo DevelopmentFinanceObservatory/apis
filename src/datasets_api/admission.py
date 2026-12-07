@@ -84,6 +84,7 @@ from datasets_api.timings import count, label, phase
 from dfo_data_tools.datacommons.sdmx.client import Among, ContainedIn
 from dfo_data_tools.indexes.binding.release import current_release
 from dfo_data_tools.indexes.code_index.model.types import CompositeDeclaration, PartyRow
+from dfo_data_tools.indexes.series_coverage.index import BoundRoles, CoverageIndex, Estimate, Role
 from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
 from materialise.errors import OverCeilingError
 from materialise.formats import EXCEL_MAX_ROWS, ExcelLimitError, check_excel_rows
@@ -94,7 +95,6 @@ from materialise.generation import (
     stat_var_chunk_positions,
 )
 from materialise.pipeline import MaterialisationRequest
-from series_coverage.index import BoundRoles, CoverageIndex, Estimate, Role
 
 logger = logging.getLogger(__name__)
 

@@ -44,6 +44,7 @@ from dfo_data_tools.datacommons.sdmx.results import SdmxObservation
 from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import Catalogue
 from dfo_data_tools.indexes.origin_catalogue.tables.arc_tables import WireArcs
 from dfo_data_tools.indexes.origin_catalogue.tables.origins import BASE
+from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
 from materialise.graph import Facet
 from materialise.rate_tables import RateTableCache
 from search.engine.clients.graph import Facet as EngineFacet
@@ -52,7 +53,6 @@ from search.engine.region.pipeline import resolve_variable
 from search.engine.region.state import EngineOptions
 from search.models import Spec
 from search.observations import OBSERVATIONS_PREVIEW_TOO_LARGE, ObservationSettings
-from series_coverage.schema import FacetMetadata, RoleNames
 from spec_registry import LiveSpecRegistry
 from spec_registry.reader import LiveSpecReader
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (

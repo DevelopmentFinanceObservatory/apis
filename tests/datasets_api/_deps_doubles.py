@@ -27,9 +27,9 @@ from datasets_api.operations.task_client import FakeTaskClient
 from datasets_api.operations.task_create_pool import InlineTaskCreates
 from datasets_api.versions import NullHeadWriter
 from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.series_coverage.shared import get_coverage_service
 from materialise.enrichment import EnrichmentLookup
 from materialise.rate_tables import RateTableCache
-from series_coverage.shared import get_coverage_service
 
 from ._snapshot_doubles import offline_version_pair
 

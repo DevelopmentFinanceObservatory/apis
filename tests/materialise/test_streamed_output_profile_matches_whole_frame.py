@@ -8,11 +8,11 @@ member in its own chunk; the default never splits these fixtures.
 from __future__ import annotations
 
 import materialise.generation as generation_module
+from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
+from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
 from materialise.enrichment import EnrichmentLookup
 from materialise.pipeline import MaterialisationResult, materialise_group
 from materialise.profile import OutputProfile
-from series_coverage.index import CoverageIndex
-from series_coverage.schema import FacetMetadata, RoleNames
 from tests.engine._fake_coverage import build_coverage_index
 from tests.materialise._group_support import (
     _BARE_A,

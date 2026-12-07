@@ -188,6 +188,8 @@ if TYPE_CHECKING:
     from dfo_data_tools.indexes.code_index.model.types import MeasureIndex, StatVarRow
     from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import Catalogue
     from dfo_data_tools.indexes.origin_catalogue.tables.families import FamilySummary
+    from dfo_data_tools.indexes.series_coverage.coverage_types import BoundRoles
+    from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
     from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
     from dfo_data_tools.indexes.statvar_members.enumerate import MemberGroup
     from materialise.graph import GraphReader
@@ -195,8 +197,6 @@ if TYPE_CHECKING:
     from search.engine.clients.graph import EngineGraphClient
     from search.engine.qualifier_match import QualifierMatch, QualifierTie
     from search.models import Slot, Spec, TimeWindow
-    from series_coverage.coverage_types import BoundRoles
-    from series_coverage.index import CoverageIndex
 
 logger = logging.getLogger(__name__)
 

@@ -41,18 +41,18 @@ from dfo_data_tools.indexes.code_index.model.types import (
     StatVarRow,
     summable_axes,
 )
+from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY
 from dfo_data_tools.platform.vocabulary.columns import PROVENANCE_COLUMN
 from dfo_data_tools.platform.vocabulary.declared_roles import KNOWN_ROLE_NAMES
 from materialise.columnar import grouped_in_row_order
 from materialise.profile import OutputProfile
 from materialise.reshape import RollupNotSummableError, Table, TableLike
-from series_coverage.schema import ABSENT_ENTITY
 
 if TYPE_CHECKING:
     from datasets_api.mint_models import GroupbyOptions
-    from series_coverage.coverage_types import Role
-    from series_coverage.index import CoverageIndex
-    from series_coverage.schema import RoleNames
+    from dfo_data_tools.indexes.series_coverage.coverage_types import Role
+    from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
+    from dfo_data_tools.indexes.series_coverage.schema import RoleNames
 
 _STAT_VAR_COLUMN = "stat_var"
 _STAT_VAR_REF_PREFIX = "dcid:"
@@ -417,7 +417,7 @@ _REPORTER_COLUMN = "__reporter"
 _TOTAL_COLUMN = "__total"
 _YEAR_COLUMN = "__year"
 _SERIES_COLUMN = "__series"
-# `series_coverage.index.CoverageIndex.series_provenances`' provenance column.
+# `dfo_data_tools.indexes.series_coverage.index.CoverageIndex.series_provenances`' provenance column.
 _PROVENANCE_COLUMN = "provenance"
 
 

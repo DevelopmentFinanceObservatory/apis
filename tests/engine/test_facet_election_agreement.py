@@ -21,6 +21,8 @@ from dfo_data_tools.datacommons.sdmx.results import SdmxObservation
 from dfo_data_tools.indexes.code_index.model.types import StatVarRow
 from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import Catalogue
 from dfo_data_tools.indexes.origin_catalogue.tables.origins import BASE, DFO
+from dfo_data_tools.indexes.series_coverage.coverage_types import BoundRoles
+from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
 from materialise.facets import joint_dispatch_facet_ids, probe_facets
 from materialise.generation import _select_member_facets
 from materialise.graph import Facet as MaterialiseFacet
@@ -51,8 +53,6 @@ from search.engine.retrieval.read_plan import (
 from search.engine.retrieval.role_scope import member_probes
 from search.heading.departure_fact import DepartureFact
 from search.models import Spec, TimeWindow
-from series_coverage.coverage_types import BoundRoles
-from series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
     provenance_row,
     restrictive_catalogue,

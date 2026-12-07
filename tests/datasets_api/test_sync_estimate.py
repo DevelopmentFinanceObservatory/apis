@@ -26,13 +26,13 @@ from datasets_api.manifest_models import Manifest
 from datasets_api.mint_models import MintOptions
 from dfo_data_tools.datacommons.sdmx.client import Among, ContainedIn
 from dfo_data_tools.indexes.code_index.model.types import PartyRow
+from dfo_data_tools.indexes.series_coverage.index import Estimate
+from dfo_data_tools.indexes.series_coverage.schema import RoleNames
 from materialise.errors import MaterialisationError, OverCeilingError
 from materialise.facets import ElectedDataset, FacetBinding
 from materialise.formats import EXCEL_MAX_ROWS
 from materialise.pipeline import MaterialisationRequest
 from materialise.window import RequestedWindow
-from series_coverage.index import Estimate
-from series_coverage.schema import RoleNames
 from tests.engine._fake_coverage import build_coverage_index
 
 _CRS_ROLES = RoleNames(donor="financingProvider", recipient="financingRecipient")

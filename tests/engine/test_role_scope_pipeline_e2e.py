@@ -8,6 +8,7 @@ import sys
 
 import pytest
 
+from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
 from dfo_data_tools.platform.vocabulary.declared_roles import axis_for_role
 from search.engine.bind import SlotBindingDraft
 from search.engine.clients.graph import Facet
@@ -24,7 +25,6 @@ from search.engine.region.result import every_member_phrases
 from search.engine.region.state import EngineOptions
 from search.models import CoverageBreadth, DateRange, ResubmitIdentityPayload, TimeWindow
 from search.render.plan import render_sentence
-from series_coverage.schema import FacetMetadata, RoleNames
 from tests.engine._binders import elected_reply
 from tests.engine._fake_coverage import (
     CoverageRow,

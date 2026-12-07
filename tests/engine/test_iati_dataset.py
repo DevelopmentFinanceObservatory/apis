@@ -41,6 +41,7 @@ from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.model.types import PartyWord, summable_axes
 from dfo_data_tools.indexes.code_index.views.members import absent_member_reads_zero
+from dfo_data_tools.indexes.entity_resolution.shared import shared_membership_policy
 from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import (
     Catalogue,
     DatasetRef,
@@ -51,8 +52,8 @@ from dfo_data_tools.indexes.origin_catalogue.tables.origins import (
     BASE,
     DFO,
 )
+from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
 from dfo_data_tools.platform.vocabulary.columns import plural_noun, role_noun
-from entity_resolution.shared import shared_membership_policy
 from materialise.reshape import (
     ExpectedPopulation,
     RollupNotSummableError,
@@ -104,7 +105,6 @@ from search.models import (
 )
 from search.render.heading import heading_for
 from search.render.tokens import plan_words
-from series_coverage.schema import FacetMetadata, RoleNames
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import FakeCatalogue, provenance_row
 from tests.engine._alternate_replay import assert_stand_in_replays
 from tests.engine._binders import ReplyBinder

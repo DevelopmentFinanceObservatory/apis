@@ -41,6 +41,8 @@ from dfo_data_tools.datacommons.sdmx.results import (
 from dfo_data_tools.indexes.binding.catalogue import CatalogueNotBound, current_catalogue
 from dfo_data_tools.indexes.code_index.model.shared import dataset_of
 from dfo_data_tools.indexes.origin_catalogue.serving.graph import is_un_dcid
+from dfo_data_tools.indexes.series_coverage.coverage_types import SeriesSelection
+from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, RoleNames
 from dfo_data_tools.platform.runtime.executor import submit_with_context
 from dfo_data_tools.platform.telemetry.timings import phase, record_elapsed
 from materialise import columnar
@@ -144,16 +146,13 @@ from materialise.window import (
     compute_applied_window,
     latest_period,
 )
-from series_coverage.coverage_types import SeriesSelection
-from series_coverage.schema import ABSENT_ENTITY, RoleNames
 
 if TYPE_CHECKING:
-    from materialise.pipeline import MaterialisationRequest
-
-    # Annotation-only import. `series_coverage.index` requires NumPy, absent
+    # Annotation-only import. `dfo_data_tools.indexes.series_coverage.index` requires NumPy, absent
     # from `materialise`'s pure install.
-    from series_coverage.coverage_types import BoundRoles, Role
-    from series_coverage.index import CoverageIndex
+    from dfo_data_tools.indexes.series_coverage.coverage_types import BoundRoles, Role
+    from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
+    from materialise.pipeline import MaterialisationRequest
 
 logger = logging.getLogger(__name__)
 
@@ -488,7 +487,7 @@ class _MemberOutcome:
     its served actual years, whatever its
     window (`held_runs.read_runs`). `latest_served` records, under a `latest` window, the
     observation group in the member's served rows (`_served_series`), the cross-section its
-    `missing_year` is counted against (`series_coverage.index.missing_year`), and
+    `missing_year` is counted against (`dfo_data_tools.indexes.series_coverage.index.missing_year`), and
     `served_period` their newest period (`columnar.newest_period`).
     """
 
@@ -540,7 +539,7 @@ class _GroupOutcome:
     candidates, which an absent member's zero reads (`absent_zero_members`). A `latest`
     group states each member's served observation group in `latest_served`, one row of its role
     columns each (`_served_series`), for the coverage index to count the rest against
-    (`series_coverage.index.missing_year`).
+    (`dfo_data_tools.indexes.series_coverage.index.missing_year`).
     """
 
     frame_chunks: Callable[[], Iterator[Frame]]

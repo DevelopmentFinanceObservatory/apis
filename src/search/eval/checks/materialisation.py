@@ -72,6 +72,9 @@ from dfo_data_tools.indexes.code_index.views.members import (
     identity_family_query,
     index_family,
 )
+from dfo_data_tools.indexes.series_coverage.coverage_types import BoundRoles, SeriesSelection
+from dfo_data_tools.indexes.series_coverage.coverage_types import Role as CoverageRole
+from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 from materialise.facets import (
     Cadence,
     at_cadence,
@@ -111,9 +114,6 @@ from search.eval.checks.base import (
 )
 from search.eval.checks.specs import SpecView
 from search.models import HeldKind, TimeWindow, in_window
-from series_coverage.coverage_types import BoundRoles, SeriesSelection
-from series_coverage.coverage_types import Role as CoverageRole
-from series_coverage.shared import CoverageSnapshot
 
 _FACET_AXIS_FIELDS = {
     "provenance": "provenance_id",

@@ -20,6 +20,7 @@ import pytest
 
 from dfo_data_tools.indexes.code_index.model.declarations import DAC2A_INCLUSIVE
 from dfo_data_tools.indexes.code_index.model.shared import get_index, per_index
+from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
 from dfo_data_tools.platform.runtime.lru_memo import LruMemo
 from search.engine import core as search_core
 from search.engine.extract import ExtractedDate, ExtractedEntity
@@ -40,7 +41,6 @@ from search.models import (
     ResolveRequest,
     ResubmitIdentityEntry,
 )
-from series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
 from tests.engine._fake_coverage import CoverageRow, patch_coverage
 from tests.engine._fake_sdmx import FakeSdmxClient
 from tests.engine._harness import offline_resolve

@@ -69,13 +69,13 @@ By hand, when comparing a candidate flow-direction scanner against the frozen ba
 
 ## `export_graph_entities.py`
 
-Regenerates `entity_resolution`'s committed graph-derived region data: the resolvekit region-to-dcid mapping (`region_ids.json`) and the place types (`place_types.json`). The organisations and DAC aggregates the resolver names come from the served graph release's `entities` part (`graph_release.entities`).
+Regenerates `entity_resolution`'s committed graph-derived region data: the resolvekit region-to-dcid mapping (`region_ids.json`) and the place types (`place_types.json`). The organisations and DAC aggregates the resolver names come from the served graph release's `entities` part (`dfo_data_tools.indexes.entity_resolution.pack.entities`).
 
 ```bash
 uv run --env-file .env python scripts/export_graph_entities.py regions \
-    --out packages/dfo-data-tools/src/entity_resolution/data/region_ids.json
+    --out packages/dfo-data-tools/src/dfo_data_tools/indexes/entity_resolution/data/region_ids.json
 uv run --env-file .env python scripts/export_graph_entities.py place-types \
-    --out packages/dfo-data-tools/src/entity_resolution/data/place_types.json
+    --out packages/dfo-data-tools/src/dfo_data_tools/indexes/entity_resolution/data/place_types.json
 ```
 
 Needs `SEARCH_GRAPH_BASE`.

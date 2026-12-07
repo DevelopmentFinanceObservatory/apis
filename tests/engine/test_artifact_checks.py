@@ -14,6 +14,7 @@ from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import IndexStamp, StatVarRow
 from dfo_data_tools.indexes.origin_catalogue.tables.arc_tables import ArcTables
 from dfo_data_tools.indexes.origin_catalogue.tables.un_mirror import UnArc
+from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 from dfo_data_tools.platform.publication.jobs import Ingestion
 from search.engine import core as search_core
 from search.engine.artifact_checks import (
@@ -25,7 +26,6 @@ from search.engine.events import ResponseEvent
 from search.engine.region.codes import ARTIFACT_PAIR_STALE, CATALOGUE_INDEX_DRIFT
 from search.engine.response_cache import ResponseCache
 from search.models import ResolveRequest
-from series_coverage.shared import CoverageSnapshot
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import FakeCatalogue
 from tests.data_tools.indexes.origin_catalogue.support import named_labels
 from tests.engine._fake_coverage import empty_coverage_snapshot

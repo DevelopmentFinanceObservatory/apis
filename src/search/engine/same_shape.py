@@ -80,6 +80,7 @@ from search.models import (
 )
 
 if TYPE_CHECKING:
+    from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
     from search.engine.region import RegionResult
     from search.engine.region.composite_answer import (
         ComponentReads,
@@ -109,7 +110,6 @@ if TYPE_CHECKING:
         Warning,
     )
     from search.scope.composite import CompositeMint
-    from series_coverage.index import CoverageIndex
 
 ScopeReader = Callable[["RegionResult", "Sequence[RegionResult]"], "ScopeDecision | None"]
 """Decide the scope of a merged region, and the warnings that scope states, from it and

@@ -10,7 +10,7 @@ estimate against the published `series_coverage` artefact, computed before any n
 request's `MaterialisationRequest`s by dispatch key (`materialise.generation.request_batch_key`) and
 window years, splits each group into the indicator chunks that materialisation dispatches
 (`dispatch_lanes`, `stat_var_chunk_positions`), and calls
-`series_coverage.index.CoverageIndex.estimate` once per chunk, summing the results into an
+`dfo_data_tools.indexes.series_coverage.index.CoverageIndex.estimate` once per chunk, summing the results into an
 `Estimate(rows, requests, uncovered_requests)`. `requests` counts SDMX `/data` GETs the way a real
 fetch sends them. The estimate is exact when the coverage index has rows for an indicator. It safely
 overestimates a `"latest"` window (coverage has no per-window-kind mode, so it prices the full

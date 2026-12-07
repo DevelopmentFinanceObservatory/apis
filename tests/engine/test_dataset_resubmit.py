@@ -16,7 +16,7 @@ from fastapi.testclient import TestClient
 
 from dfo_data_tools.indexes.code_index.model.scope_conventions import REGION_READINGS
 from dfo_data_tools.indexes.code_index.model.shared import get_index
-from entity_resolution.shared import shared_membership_policy
+from dfo_data_tools.indexes.entity_resolution.shared import shared_membership_policy
 from search.engine.app import DEGRADED_LEG_HEADER
 from search.engine.concurrency import create_owned_task
 from search.engine.core import resolve_events

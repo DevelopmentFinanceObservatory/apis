@@ -44,6 +44,7 @@ from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmx
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
 from dfo_data_tools.indexes.binding.read_identity import reader_identity
 from dfo_data_tools.indexes.code_index.model.composites import binds_composite
+from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 from dfo_data_tools.platform.runtime.build import build_commit
 from dfo_data_tools.platform.runtime.executor import submit_with_context
 from materialise.graph import GraphReader
@@ -63,7 +64,6 @@ from search.engine.options.population_memo import OptionsPopulationMemo, Populat
 from search.engine.options.resolve import ResolvedOptionsTarget, resolve_options_target
 from search.engine.options.surface import ComputedOptions, compute_options
 from search.models import BaseIdentity, DefinitePart, OptionsRequest, ResolveResponse, Spec
-from series_coverage.shared import CoverageSnapshot
 
 logger = logging.getLogger(__name__)
 

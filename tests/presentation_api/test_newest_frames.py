@@ -41,6 +41,7 @@ from datasets_api.doors.refresh import (
 from datasets_api.operations import renewal
 from datasets_api.recorded_rendering import MintingOptions
 from datasets_api.replay_verdict import Frozen, FrozenReason
+from dfo_data_tools.indexes.series_coverage.index import Estimate
 from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
 from presentation_api import share_slots
 from presentation_api.newest_frames import (
@@ -48,7 +49,6 @@ from presentation_api.newest_frames import (
     NewestPending,
     NewestUnreplayable,
 )
-from series_coverage.index import Estimate
 from tests.datasets_api._analysis_doubles import Stores, source
 from tests.datasets_api._verdict_cases import CASES, VerdictCase, hold, routed, stored_code
 

@@ -1,7 +1,7 @@
 """Expand the continents and subregions in the membership policy into member countries.
 
 A region's members are the present-day countries the membership policy applies for it
-(`entity_resolution.membership`, `countries` projection), the answer the Graph API's resolve
+(`dfo_data_tools.indexes.entity_resolution.pack.membership`, `countries` projection), the answer the Graph API's resolve
 and members doors give. Graph containment answers a different question (places with data) and
 misplaces sovereign states in several regions, so it stays with `materialise.place_scope`. A
 query that names no place takes the default place scope the datasets mint takes
@@ -16,7 +16,7 @@ from collections.abc import Collection, Iterable, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from entity_resolution.membership import MembershipPolicy, NotRecorded
+from dfo_data_tools.indexes.entity_resolution.pack.membership import MembershipPolicy, NotRecorded
 from materialise import place_scope
 from materialise.place_scope import (
     DefaultPlaceScope,

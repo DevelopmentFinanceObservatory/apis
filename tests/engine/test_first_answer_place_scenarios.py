@@ -65,6 +65,7 @@ from unittest import mock
 import pytest
 
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
+from dfo_data_tools.indexes.series_coverage.schema import RoleNames
 from materialise import place_scope
 from search.engine.clients import materialise_bridge
 from search.engine.concurrency import scoped_concurrency
@@ -86,7 +87,6 @@ from search.engine.region.state import EngineOptions
 from search.engine.retrieval import bound_values
 from search.models import Assumption, Resolution, Spec
 from search.render.assumptions import assumptions_for
-from series_coverage.schema import RoleNames
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import FakeCatalogue, listing
 from tests.datasets_api._graph_doubles import FakeMintGraphReader
 from tests.engine._binders import elected_reply

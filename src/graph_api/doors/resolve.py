@@ -24,19 +24,16 @@ from typing import Annotated
 from fastapi import APIRouter, Body, Request
 from fastapi.responses import JSONResponse
 
-from dfo_data_tools.platform.web.doors import DoorContribution, route_registry_endpoints
-from dfo_data_tools.platform.web.refusal import TIMEOUT_DEFAULT
-from dfo_data_tools.platform.wire.problem import ProblemSpec
-from entity_resolution.group_wordings import (
+from dfo_data_tools.indexes.entity_resolution.group_wordings import (
     EntityResolutionError,
 )
-from entity_resolution.membership import (
+from dfo_data_tools.indexes.entity_resolution.pack.membership import (
     DEFAULT_PROJECTION,
     Membership,
     MembershipPolicy,
     NotRecorded,
 )
-from entity_resolution.types import (
+from dfo_data_tools.indexes.entity_resolution.types import (
     Ambiguous,
     Entity,
     Group,
@@ -45,6 +42,9 @@ from entity_resolution.types import (
     Resolution,
     Resolved,
 )
+from dfo_data_tools.platform.web.doors import DoorContribution, route_registry_endpoints
+from dfo_data_tools.platform.web.refusal import TIMEOUT_DEFAULT
+from dfo_data_tools.platform.wire.problem import ProblemSpec
 from graph_api.config import GRAPH_RESOLVE_TIMEOUT_SECONDS
 from graph_api.deps import GraphDeps, GraphDepsDep
 from graph_api.doors.node import published_membership

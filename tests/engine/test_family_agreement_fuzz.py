@@ -49,6 +49,7 @@ from dfo_data_tools.indexes.code_index.views.members import (
     named_dataset,
     publishers,
 )
+from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
 from dfo_data_tools.indexes.statvar_members.cache import (
     MemberEnumerator,
 )
@@ -94,7 +95,6 @@ from search.models import (
     IdentityShapeSchema,
     ResubmitIdentityPayload,
 )
-from series_coverage.schema import FacetMetadata, RoleNames
 from tests.data_tools.indexes.code_index.family_grid import grid_identities
 from tests.data_tools.indexes.code_index.views.test_elect_dataset import (
     _PLAIN,

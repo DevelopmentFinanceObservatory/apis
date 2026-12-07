@@ -10,6 +10,8 @@ import re
 
 import pytest
 
+from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
+from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 from search.engine.clients.graph import Facet
 from search.engine.config import settings
 from search.engine.errors import EngineInputError
@@ -27,8 +29,6 @@ from search.models import (
     IdentityWindowRange,
     ResubmitIdentityPayload,
 )
-from series_coverage.schema import FacetMetadata, RoleNames
-from series_coverage.shared import CoverageSnapshot
 from tests.engine._base_identity import (
     GDP_SHAPE,
     make_base,

@@ -18,9 +18,10 @@ from pydantic import ValidationError
 
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.indexes.code_index.model.shared import get_index
-from entity_resolution.admission import Admission
-from entity_resolution.resolver import EntityResolver
-from entity_resolution.types import Resolution
+from dfo_data_tools.indexes.entity_resolution.admission import Admission
+from dfo_data_tools.indexes.entity_resolution.resolver import EntityResolver
+from dfo_data_tools.indexes.entity_resolution.types import Resolution
+from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 from materialise.graph import GraphReader
 from materialise.rate_tables import RateTableCache
 from search.engine.binders import Binder
@@ -74,7 +75,6 @@ from search.models import (
     asked_open_axes,
 )
 from search.scope.state import ScopeIntake
-from series_coverage.shared import CoverageSnapshot
 
 if TYPE_CHECKING:
     from search.engine.region.state import PartExclusions

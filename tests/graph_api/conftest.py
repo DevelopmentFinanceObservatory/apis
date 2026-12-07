@@ -20,10 +20,10 @@ from dfo_data_tools.datacommons.graph.client import (
     SubjectsCoverageFlag,
 )
 from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.entity_resolution.resolver import EntityResolver
+from dfo_data_tools.indexes.entity_resolution.shared import SharedResolver
 from dfo_data_tools.platform.generation.protocol import GenerationProvider
 from dfo_data_tools.platform.web.app import create_app
-from entity_resolution.resolver import EntityResolver
-from entity_resolution.shared import SharedResolver
 from graph_api.app import graph_surface
 from graph_api.code_lookup import CodeIndexCodes
 from graph_api.doors.schema_search import IndicatorResolver

@@ -16,6 +16,7 @@ import pytest
 from dfo_data_tools.datacommons.graph.errors import GraphReadError
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.datacommons.sdmx.errors import SdmxCapExceededError
+from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
 from materialise.facets import FacetSelection, UnitRequest
 from materialise.graph import GraphReader
 from materialise.rate_tables import RateTableCache
@@ -66,8 +67,8 @@ from search.observations import (
     OBSERVATIONS_PREVIEW_TOO_LARGE,
     observation_settings,
 )
-from series_coverage.schema import FacetMetadata, RoleNames
 from tests._json_fields import json_fields
+from tests.data_tools.indexes.series_coverage.support import BUILD_EPOCH_YEAR
 from tests.engine._binders import elected_reply
 from tests.engine._fake_coverage import (
     FIXTURE_PROVENANCE,
@@ -93,7 +94,6 @@ from tests.engine._quantity import NO_QUANTITY
 from tests.engine._role_candidates import role_candidate
 from tests.fixtures import FakeGraph, make_resolver
 from tests.materialise.conftest import FakeGraphReader
-from tests.series_coverage.support import BUILD_EPOCH_YEAR
 
 _SV = "TEST/BulkRoleObs_Flow"
 _SV_B = "TEST/BulkRoleObs_FlowB"

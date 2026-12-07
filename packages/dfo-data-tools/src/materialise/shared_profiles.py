@@ -50,7 +50,7 @@ from materialise.facet_profile import (
 )
 
 if TYPE_CHECKING:
-    from series_coverage.shared import CoverageSnapshot
+    from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 
 logger = logging.getLogger(__name__)
 

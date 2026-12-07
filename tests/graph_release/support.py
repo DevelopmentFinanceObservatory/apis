@@ -22,6 +22,7 @@ from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import MeasureIndex
 from dfo_data_tools.indexes.origin_catalogue.build.arc_reads import DFO_VARIABLE_TYPE
 from dfo_data_tools.indexes.origin_catalogue.tables.arc_tables import WireArcs
+from dfo_data_tools.indexes.series_coverage.schema import RoleNames
 from dfo_data_tools.platform.publication.uri import read_uri_bytes_and_generation
 from graph_release.authored import literal_id
 from graph_release.declarations import DECLARATIONS
@@ -39,7 +40,6 @@ from graph_release.format import (
 from graph_release.origin import origin_view
 from graph_release.publish import PublishStatus, hold_release, publish_release
 from graph_release.service import Release, ReleaseService
-from series_coverage.schema import RoleNames
 from tests.data_tools.indexes.code_index.support import INDEX_FIXTURE
 from tests.graph_release.recorded import platform_parts
 

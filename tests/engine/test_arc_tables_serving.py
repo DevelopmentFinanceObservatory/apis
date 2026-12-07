@@ -23,6 +23,8 @@ import pytest
 
 from dfo_data_tools.indexes.binding.release import ReleaseNotBound, bound_release
 from dfo_data_tools.indexes.code_index.tokens import tokenize
+from dfo_data_tools.indexes.entity_resolution.admission import Admission
+from dfo_data_tools.indexes.entity_resolution.resolver import EntityResolver
 from dfo_data_tools.indexes.origin_catalogue.serving.artifact import load_catalogue
 from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import Catalogue, CatalogueSnapshot
 from dfo_data_tools.indexes.origin_catalogue.serving.graph import _table_arcs
@@ -41,8 +43,6 @@ from dfo_data_tools.indexes.origin_catalogue.tables.un_mirror import (
     UnVariable,
 )
 from dfo_data_tools.indexes.statvar_members.enumerate import MultiValuedConstraint
-from entity_resolution.admission import Admission
-from entity_resolution.resolver import EntityResolver
 from graph_release.service import Release, ReleaseService
 from materialise.place_scope import DefaultPlaceScope, DefaultPresence
 from scripts.stage_origin_catalogue_fixture import stage_fixture

@@ -12,9 +12,9 @@ import pytest
 from fastapi.testclient import TestClient
 
 from dfo_data_tools.indexes.code_index.model.shared import get_index
-from entity_resolution.admission import Admission
-from entity_resolution.groups import build_group_registry
-from entity_resolution.membership import (
+from dfo_data_tools.indexes.entity_resolution.admission import Admission
+from dfo_data_tools.indexes.entity_resolution.pack.groups import build_group_registry
+from dfo_data_tools.indexes.entity_resolution.pack.membership import (
     COUNTRY_CLASS,
     Authority,
     Membership,
@@ -24,7 +24,7 @@ from entity_resolution.membership import (
     Sovereignty,
     build_policy,
 )
-from entity_resolution.shared import SharedResolver
+from dfo_data_tools.indexes.entity_resolution.shared import SharedResolver
 from graph_api.deps import DcpReadExecutor
 from graph_api.doors import node as node_door
 from graph_api.doors.node import NODE_MEMBERSHIP_SLOT

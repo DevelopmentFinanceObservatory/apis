@@ -13,14 +13,14 @@ from typing import Final
 
 from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
 from dfo_data_tools.indexes.code_index.tokens import Token, tokenize
-from entity_resolution.pack import (
+from dfo_data_tools.indexes.entity_resolution.pack.pack import (
     geo_name_forms,
     geo_names,
     longest_geo_name_tokens,
     longest_stored_name_tokens,
     stored_name_forms,
 )
-from entity_resolution.types import Group, Resolution, Resolved
+from dfo_data_tools.indexes.entity_resolution.types import Group, Resolution, Resolved
 from search.engine.extract import _span_occurrences
 from search.engine.function_words import FUNCTION_WORDS
 from search.engine.qualifier_match import read_qualifiers

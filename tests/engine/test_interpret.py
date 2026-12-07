@@ -8,7 +8,7 @@ from concurrent.futures import Future
 import pytest
 
 from dfo_data_tools.indexes.code_index.model.shared import get_index
-from entity_resolution.types import Resolved
+from dfo_data_tools.indexes.entity_resolution.types import Resolved
 from search.engine.clients.graph import DetectedSV, Detection, settled_un
 from search.engine.errors import GraphInfraError
 from search.engine.interpret import (

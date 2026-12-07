@@ -12,6 +12,7 @@ from unittest.mock import patch
 import pytest
 
 import search.engine.region.observations.fetch as region_fetch
+from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
 from materialise.convert import ConversionRecord, merged_record
 from materialise.facets import FacetSelection
 from materialise.frame_build import Frame
@@ -24,7 +25,6 @@ from search.engine.retrieval.read_plan import PairPlan, PlanSeries, plan_pairs, 
 from search.engine.retrieval.retrieve import Materialised
 from search.engine.retrieval.role_scope import discover_role_scope
 from search.models import IdentityUnitRequest, TimeWindow
-from series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
 from tests.engine._fake_coverage import FakeCoverageService, build_coverage_index
 from tests.engine._harness import (
     ObsFacetFixture,

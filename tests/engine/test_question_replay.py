@@ -19,7 +19,8 @@ from typing import Any
 import pytest
 from pydantic import ValidationError
 
-from entity_resolution.shared import shared_memberships
+from dfo_data_tools.indexes.entity_resolution.shared import shared_memberships
+from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
 from search.engine.asked import QuestionInputs, asked_question
 from search.engine.entry import dataset_entries, dataset_resubmit
 from search.engine.errors import EngineInputError
@@ -42,7 +43,6 @@ from search.models import (
     ResubmitCandidatesEntry,
     ResubmitIdentityEntry,
 )
-from series_coverage.schema import FacetMetadata, RoleNames
 from tests.data_tools.indexes.code_index.aid_identity import CRS_PROVENANCE
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import listing
 from tests.engine import test_first_answer_place_scenarios as scenarios

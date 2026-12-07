@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import dfo_data_tools.indexes.statvar_members.enumerate
 import search.engine.retrieval.read_plan as read_plan
+from dfo_data_tools.indexes.series_coverage.schema import RoleNames
 from search.engine.clients.graph import Facet
 from search.engine.region.codes import (
     OBSERVATIONS_CLIENTS_UNAVAILABLE,
@@ -14,7 +15,6 @@ from search.engine.region.codes import (
 from search.engine.retrieval.member_facts import ArcsMemberFacts
 from search.engine.retrieval.read_plan import minimal_constraint_svs
 from search.observations import observation_settings
-from series_coverage.schema import RoleNames
 from tests.data_tools.indexes.statvar_members.conftest import FakeMemberArcReader
 from tests.engine._fake_coverage import FakeCoverageService, empty_coverage_snapshot, patch_coverage
 from tests.engine._fake_sdmx import FakeSdmxClient
@@ -283,7 +283,7 @@ def test_a_bulk_role_preview_holds_back_its_source_partial_year(monkeypatch):
     from dataclasses import replace
 
     from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
-    from series_coverage.schema import FacetMetadata
+    from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata
     from tests.engine import test_held_back_answer as held_back_answer
 
     crs = held_back_answer._CRS

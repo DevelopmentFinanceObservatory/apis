@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import pytest
 
+from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata
 from search.engine.extract import DateRequest
 from search.engine.region import _build_observations, resolve_spec_resubmit
 from search.engine.region.facets import FacetAdmission, filter_answer
@@ -23,7 +24,6 @@ from search.models import (
     ResubmitIdentityPayload,
     TimeWindow,
 )
-from series_coverage.schema import FacetMetadata
 from tests.engine._fake_coverage import (
     FakeCoverageService,
     empty_coverage_snapshot,

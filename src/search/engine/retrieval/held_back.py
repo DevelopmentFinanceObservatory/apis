@@ -41,8 +41,8 @@ from search.engine.retrieval.read_plan import (
 from search.models import HeldBack, HeldKind, IdentityWindow, IdentityWindowRange, TimeWindow
 
 if TYPE_CHECKING:
+    from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
     from search.engine.clients.graph import Facet
-    from series_coverage.index import CoverageIndex
 
 __all__ = [
     "HeldRun",

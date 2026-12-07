@@ -17,9 +17,10 @@ import pytest
 from fastapi.testclient import TestClient
 
 import dfo_data_tools.indexes.origin_catalogue.serving.service as catalogue_service_module
+from dfo_data_tools.indexes.entity_resolution.admission import Admission
 from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import ProvenanceRow, SourceRef
 from dfo_data_tools.indexes.origin_catalogue.tables.origins import DFO
-from entity_resolution.admission import Admission
+from dfo_data_tools.indexes.series_coverage.schema import RoleNames
 from search.engine.binders import GeminiBinder
 from search.engine.concurrency import scoped_concurrency
 from search.engine.config import SEARCH_MAX_PARTS
@@ -30,7 +31,6 @@ from search.engine.extract import ExtractedEntity, Extraction
 from search.engine.quantity_read import QuantityOutput
 from search.engine.region.result import RegionResult
 from search.models import DatasetResubmitInput, ParsedPart, ResubmitPlaceholderEntry
-from series_coverage.schema import RoleNames
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
     FakeCatalogue,
     fake_catalogue_service,

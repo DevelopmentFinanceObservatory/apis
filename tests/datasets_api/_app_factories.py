@@ -254,10 +254,10 @@ def mint_deps(
     one-StatVar slice. Inject matching coverage for fake StatVars outside the slice.
     """
     from dfo_data_tools.indexes.code_index.model.shared import get_index
+    from dfo_data_tools.indexes.series_coverage.shared import get_coverage_service
     from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
     from materialise.enrichment import EnrichmentLookup
     from materialise.rate_tables import RateTableCache
-    from series_coverage.shared import get_coverage_service
 
     index = code_index if code_index is not None else get_index()
     return MintDeps(

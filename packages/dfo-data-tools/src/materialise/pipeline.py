@@ -70,7 +70,7 @@ from materialise.window import Coverage, LatestYear, ReadSeries, RequestedWindow
 
 if TYPE_CHECKING:
     # Keep the optional coverage index lazy because it imports NumPy, absent from pure installs.
-    from series_coverage.index import CoverageIndex
+    from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
 
 # Deployment code supplies its configured bound. This is the package fallback. The mixer
 # answers a `/data` request in about 0.09 s whatever its size, so a mint's fetch is bound by

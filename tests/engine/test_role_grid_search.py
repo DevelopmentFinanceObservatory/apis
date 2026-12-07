@@ -47,6 +47,7 @@ import pytest
 
 from datasets_api.adapter import resolve_definition_members
 from dfo_data_tools.indexes.code_index.model.types import StatVarRow
+from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, RoleNames
 from dfo_data_tools.indexes.statvar_members.cache import (
     MemberEnumerator,
 )
@@ -80,7 +81,6 @@ from search.engine.retrieval.role_resolve import (
 from search.engine.role_text import DoorRole
 from search.engine.shape import ShapeDraft, SlotKeyDraft, role_names_by_axis
 from search.models import BaseIdentity, RoleAxis
-from series_coverage.schema import ABSENT_ENTITY, RoleNames
 from tests.data_tools.indexes.statvar_members.role_grid import (
     ASKED_AGAIN,
     DESTINATION,

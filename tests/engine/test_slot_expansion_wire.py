@@ -13,6 +13,7 @@ import search.engine.retrieval.bound_values as bound_values_module
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex, row_five_tuple
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.model.types import DatasetDeclaration, StatVarRow
+from dfo_data_tools.indexes.series_coverage.schema import RoleNames
 from search.engine.bind import SlotBindingDraft
 from search.engine.clients.graph import Facet
 from search.engine.region.grounding import _suggest_nearest_real
@@ -37,7 +38,6 @@ from search.models import (
     StatVar,
 )
 from search.scope.state import ScopeState
-from series_coverage.schema import RoleNames
 from tests.data_tools.indexes.code_index.aid_identity import education_aid_identity
 from tests.engine._builders import bound_place, gref, shape_five_tuple, unbound_slot, value_slot
 from tests.engine._fake_coverage import (

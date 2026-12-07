@@ -110,7 +110,7 @@ class YearCoverage(BaseModel):
 class MissingYearCoverage(BaseModel):
     """The series a `latest` frame's requests read that its rows leave out of the year it
     serves: how many, and the oldest and newest of their own latest years before that year,
-    as the coverage index dates them (`series_coverage.index.missing_year`). A series with a
+    as the coverage index dates them (`dfo_data_tools.indexes.series_coverage.index.missing_year`). A series with a
     gap at that year counts at its newest year before it, and one whose only values are
     after it is left out."""
 

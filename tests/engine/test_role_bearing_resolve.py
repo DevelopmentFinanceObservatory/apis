@@ -7,6 +7,8 @@ import pytest
 from dfo_data_tools.datacommons.graph.client import _declared_role_refresh_deadline
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import IndexStamp, StatVarRow
+from dfo_data_tools.indexes.series_coverage.schema import RoleNames
+from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 from search.engine.bind import SlotBindingDraft
 from search.engine.clients.graph import Facet
 from search.engine.extract import DateRequest
@@ -18,8 +20,6 @@ from search.engine.retrieval.role_resolve import graph_confirm_resolve
 from search.engine.shape import ShapeDraft, SlotKeyDraft
 from search.models import CoverageBare, CoverageExact, GraphRef, TimeWindow
 from search.scope.state import ScopeState
-from series_coverage.schema import RoleNames
-from series_coverage.shared import CoverageSnapshot
 from tests.engine._builders import bound_place
 from tests.engine._fake_coverage import (
     FIXTURE_PROVENANCE,

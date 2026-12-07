@@ -8,8 +8,8 @@ import pytest
 
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.views.members import antichain_minimal_rows
+from dfo_data_tools.indexes.entity_resolution.shared import shared_membership_policy
 from dfo_data_tools.indexes.statvar_members.digest import member_family_of
-from entity_resolution.shared import shared_membership_policy
 from search.engine.bind import SlotBindingDraft
 from search.engine.retrieval.bound_values import (
     StatedMembers,

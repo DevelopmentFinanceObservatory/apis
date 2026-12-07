@@ -12,9 +12,14 @@ import pytest
 from datasets_api.kinds.spec_id import WindowOverCap, check_window_span
 from datasets_api.shape import StatVarShape
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
+from dfo_data_tools.indexes.series_coverage.schema import (
+    ABSENT_ENTITY,
+    FacetMetadata,
+    RoleNames,
+    YearHorizon,
+)
 from materialise import window as window_module
 from materialise.graph import Facet
-from series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames, YearHorizon
 from spec_registry import LiveSpecRegistry
 from spec_registry.reader import LiveSpecReader
 from tests.engine._fake_coverage import FakeCoverageService, build_coverage_index

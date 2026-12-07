@@ -24,11 +24,11 @@ from datasets_api.operations.task_client import FakeTaskClient
 from datasets_api.operations.worker_app import WORKER_PLACE_SCOPE_MEMO_NAME, build_worker_app
 from dfo_data_tools.datacommons.sdmx.client import DATA_HEDGE_AFTER_SECONDS
 from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.series_coverage.shared import get_coverage_service
 from dfo_data_tools.platform.generation.fake import FakeGeneration
 from dfo_data_tools.platform.generation.provider import GraphGeneration
 from graph_release.service import get_release_service
 from materialise.rate_tables import RateTableCache
-from series_coverage.shared import get_coverage_service
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import fake_catalogue_service
 from tests.engine._fake_coverage import FakeCoverageService, build_coverage_index
 

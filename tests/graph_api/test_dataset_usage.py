@@ -15,6 +15,7 @@ import pytest
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.model.types import DatasetDeclaration, IndexStamp, StatVarRow
+from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata
 from dfo_data_tools.indexes.statvar_members.types import FiveTuple
 from dfo_data_tools.platform.generation.fake import FakeGeneration
 from graph_api import app as app_module
@@ -22,7 +23,6 @@ from graph_api.dataset_usage import SHAPE_FIELDS, ProvenanceNodes, build_usage
 from graph_api.doors import schema as schema_door
 from graph_api.reader import NodeArcsByDcid
 from materialise.graph import GraphReadError
-from series_coverage.schema import FacetMetadata
 from tests.materialise._ledger import LEDGER, MEMBERS, NORTH, SOLO, SOLO_MEMBER, SOUTH, ledger_index
 
 from .conftest import FakeGraphNodeReader, make_client, wait_until

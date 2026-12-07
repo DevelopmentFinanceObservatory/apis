@@ -23,6 +23,8 @@ from dfo_data_tools.datacommons.graph.client import (
 )
 from dfo_data_tools.datacommons.sdmx.client import Among
 from dfo_data_tools.datacommons.sdmx.errors import SdmxCapExceededError
+from dfo_data_tools.indexes.series_coverage.facets import facet_candidates
+from dfo_data_tools.indexes.series_coverage.schema import RoleNames
 from dfo_data_tools.platform.wire.problem import Alternative
 from materialise.errors import (
     CollectionProbeCeilingExceededError,
@@ -66,8 +68,6 @@ from materialise.pipeline import MaterialisationRequest
 from materialise.place_scope import DefaultPlaceScope, DefaultPresence
 from materialise.recipes import NonCurrencyUnitError
 from materialise.window import RequestedWindow
-from series_coverage.facets import facet_candidates
-from series_coverage.schema import RoleNames
 from tests.engine._fake_coverage import build_coverage_index
 from tests.materialise._group_support import served_alone
 from tests.materialise._scope_availability import NO_SCOPE_READ

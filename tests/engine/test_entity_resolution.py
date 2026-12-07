@@ -9,8 +9,8 @@ from unittest.mock import AsyncMock, patch
 import pytest
 
 import dfo_data_tools.datacommons.graph.client
-from entity_resolution.membership import MembershipPolicy
-from entity_resolution.types import Group, Resolution, Resolved
+from dfo_data_tools.indexes.entity_resolution.pack.membership import MembershipPolicy
+from dfo_data_tools.indexes.entity_resolution.types import Group, Resolution, Resolved
 from search.engine.clients.graph_client import LiveGraphClient
 from search.engine.core import resolve_async
 from search.engine.degraded_reads import recording_degraded_reads

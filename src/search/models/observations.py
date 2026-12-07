@@ -375,7 +375,7 @@ class ServedLatest:
     (`read_plan.served_latest`). `served` keys every variable and role tuple the preview
     served; `read` keys those it successfully read, or is None when the plan selected them
     but the preview did not read them. The headline's `missing_year` compares the coverage
-    index with these keys (`series_coverage.index.LatestRead`). Keys outside `read` retain
+    index with these keys (`dfo_data_tools.indexes.series_coverage.index.LatestRead`). Keys outside `read` retain
     the index's dating."""
 
     year: int

@@ -17,12 +17,12 @@ from pydantic import ValidationError
 
 from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
 from dfo_data_tools.indexes.code_index.tokens import tokenize
+from dfo_data_tools.indexes.entity_resolution.admission import Admission
+from dfo_data_tools.indexes.entity_resolution.resolver import EntityResolver
+from dfo_data_tools.indexes.entity_resolution.types import Entity, Resolved
 from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import UnTables
 from dfo_data_tools.indexes.origin_catalogue.tables.families import FamilyKey
 from dfo_data_tools.indexes.origin_catalogue.tables.un_mirror import UnVariable
-from entity_resolution.admission import Admission
-from entity_resolution.resolver import EntityResolver
-from entity_resolution.types import Entity, Resolved
 from search.engine.bind import DraftBindingKind, SlotBindingDraft, _UniversalBindOutput
 from search.engine.binders import BindRequest, GeminiBinder, JevBinder
 from search.engine.clients.graph import EngineGraphClient

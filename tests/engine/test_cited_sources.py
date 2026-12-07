@@ -19,6 +19,7 @@ import search.engine.region.candidate_grounding as candidate_grounding
 import search.engine.region.phase_answer as phase_answer
 import search.engine.region.promote_ground as promote_ground
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
+from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
 from materialise.rate_tables import RateTableCache
 from search.engine.clients.graph import Facet
 from search.engine.extract import DateRequest
@@ -36,7 +37,6 @@ from search.models import (
     TimeWindow,
 )
 from search.render.plan import render_sentence, render_sentence_plan
-from series_coverage.schema import FacetMetadata, RoleNames
 from tests.engine import test_parsed_pipeline as parsed
 from tests.engine._binders import elected_reply
 from tests.engine._fake_coverage import (

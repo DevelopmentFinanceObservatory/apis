@@ -77,8 +77,8 @@ from materialise.place_scope import (
 
 if TYPE_CHECKING:
     # Keep coverage annotation-only. Importing its modules adds NumPy to the pure install.
-    from series_coverage.index import CoverageIndex
-    from series_coverage.shared import CoverageSnapshot
+    from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
+    from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 
 logger = logging.getLogger(__name__)
 

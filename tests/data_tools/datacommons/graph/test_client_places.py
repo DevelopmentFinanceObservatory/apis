@@ -13,9 +13,9 @@ from dfo_data_tools.datacommons.graph.errors import (
     GraphOmittedDcidsError,
     GraphReadError,
 )
+from dfo_data_tools.indexes.entity_resolution.types import GraphLookup
 from dfo_data_tools.platform.generation.fake import FakeGeneration
 from dfo_data_tools.platform.generation.stamp import UNKNOWN_STAMP
-from entity_resolution.types import GraphLookup
 from materialise.place_scope import DefaultScopeUnknownError, earth_countries
 
 

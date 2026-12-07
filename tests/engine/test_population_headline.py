@@ -8,11 +8,11 @@ preview neither shrinks their counts nor moves their year.
 
 from __future__ import annotations
 
+from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, RoleNames
 from search.engine.clients.graph import Facet
 from search.engine.extract import DateRequest
 from search.engine.region.codes import OBSERVATIONS_SERIES_TRUNCATED
 from search.models import CoverageBreadth, CoverageExact, TimeWindow
-from series_coverage.schema import ABSENT_ENTITY, RoleNames
 from tests.engine import test_role_bearing_pipeline_e2e as role_bearing
 from tests.engine import test_role_scope_pipeline_e2e as role_scope
 from tests.engine._fake_coverage import CoverageRow, FakeCoverageService, patch_coverage

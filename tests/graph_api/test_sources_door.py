@@ -13,6 +13,7 @@ import pytest
 
 from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import DatasetRef
 from dfo_data_tools.indexes.origin_catalogue.tables.origins import BASE, DFO, UN_SYSTEM
+from dfo_data_tools.indexes.series_coverage.index import ProvenanceShape
 from dfo_data_tools.platform.generation.fake import FakeGeneration
 from graph_api import app as app_module
 from graph_api import deps as deps_module
@@ -31,7 +32,6 @@ from materialise.provenance_doc import (
     SourceDocumentNotFound,
     TooManyChildProvenances,
 )
-from series_coverage.index import ProvenanceShape
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
     provenance_row,
     restrictive_catalogue,

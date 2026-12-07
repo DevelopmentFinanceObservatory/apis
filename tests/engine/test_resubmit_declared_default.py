@@ -6,6 +6,7 @@ The fixture uses two real flow members with ODA and private-finance flow codes.
 from __future__ import annotations
 
 from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.series_coverage.schema import RoleNames
 from search.engine.clients.graph import Facet
 from search.engine.region import resolve_spec_resubmit
 from search.engine.region.state import EngineOptions
@@ -20,7 +21,6 @@ from search.models import (
     SlotKey,
     SlotValue,
 )
-from series_coverage.schema import RoleNames
 from tests.engine._axis_doubles import axis_confirming_reader
 from tests.engine._base_identity import destination_entity, make_identity
 from tests.engine._fake_coverage import FakeCoverageService, patch_coverage
