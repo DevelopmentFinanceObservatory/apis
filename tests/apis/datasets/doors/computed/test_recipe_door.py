@@ -30,8 +30,10 @@ from dfo_apis.datasets.doors.examples import (
     PUBLISHED_SPEC_ID,
     RECIPE_BODY,
 )
-from dfo_apis.datasets.versions.storage.version_store import (
+from dfo_apis.datasets.versions.storage.version_lister import (
     LiveVersionLister,
+)
+from dfo_apis.datasets.versions.storage.version_store import (
     LiveVersionRecordWriter,
 )
 from dfo_apis.datasets.wire.models.publish import MAX_RECIPE_BYTES, Recipe

@@ -16,7 +16,7 @@ from dfo_apis.datasets.serving.operations.store import (
     fail_abandoned_operations,
     utc_now,
 )
-from dfo_apis.datasets.versions.storage.version_store import delete_aged_sum_refusals
+from dfo_apis.datasets.versions.storage.head_store import delete_aged_sum_refusals
 from dfo_apis.datasets.wire.refusals.store_errors import DatasetsStoreUnavailable
 from dfo_apis.maintenance.reconciliation import sweep
 from dfo_apis.stores.artifacts.inventory import LiveArtifactInventory

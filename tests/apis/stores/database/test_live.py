@@ -69,13 +69,17 @@ from dfo_apis.datasets.serving.operations.store import (
     delete_terminal_operations,
     fail_abandoned_operations,
 )
+from dfo_apis.datasets.versions.storage.head_store import (
+    LiveHeadStore,
+)
 from dfo_apis.datasets.versions.storage.reference_store import (
     PIN_REFERENCE_KIND,
     LiveArtifactReferenceWriter,
 )
-from dfo_apis.datasets.versions.storage.version_store import (
-    LiveHeadStore,
+from dfo_apis.datasets.versions.storage.version_lister import (
     LiveVersionLister,
+)
+from dfo_apis.datasets.versions.storage.version_store import (
     LiveVersionRecordWriter,
     enriched_rendering_key,
 )

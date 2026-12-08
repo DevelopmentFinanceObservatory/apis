@@ -61,7 +61,7 @@ from dfo_apis.datasets.doors.deps import DepsCell
 from dfo_apis.datasets.render import renditions
 from dfo_apis.datasets.render.renditions import Frame1PastDecodeBound
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings, Frame1DecodeSettings
-from dfo_apis.datasets.versions.storage.version_store import LiveVersionLister
+from dfo_apis.datasets.versions.storage.version_lister import LiveVersionLister
 from dfo_apis.stores.dataset_records.snapshot import SnapshotRevoked, StoredArtifactLocation
 from dfo_apis.stores.specs.registry import LiveSpecRegistry
 from dfo_data_tools.assembler.core.ports import FrameRef

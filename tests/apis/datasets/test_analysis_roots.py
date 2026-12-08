@@ -71,8 +71,10 @@ from dfo_apis.datasets.serving.heads.head_freshness import StoredHeadVersion
 from dfo_apis.datasets.serving.heads.heads import JudgedHead
 from dfo_apis.datasets.serving.operations.submit import OperationSubmitted
 from dfo_apis.datasets.serving.reads import frame_rendering as current
-from dfo_apis.datasets.versions.storage.version_store import (
+from dfo_apis.datasets.versions.storage.version_lister import (
     LiveVersionLister,
+)
+from dfo_apis.datasets.versions.storage.version_store import (
     current_rendering_keys,
     rendering_key_under,
 )

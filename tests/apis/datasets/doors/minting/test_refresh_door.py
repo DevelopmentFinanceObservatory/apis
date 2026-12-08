@@ -36,8 +36,10 @@ from dfo_apis.datasets.serving.heads import current as heads_current
 from dfo_apis.datasets.serving.heads import head_freshness
 from dfo_apis.datasets.serving.operations.store import LiveOperationStore, OperationBacklogFull
 from dfo_apis.datasets.serving.operations.task_client import FakeTaskClient
-from dfo_apis.datasets.versions.storage.version_store import (
+from dfo_apis.datasets.versions.storage.version_lister import (
     LiveVersionLister,
+)
+from dfo_apis.datasets.versions.storage.version_store import (
     LiveVersionRecordWriter,
     rendering_key,
 )

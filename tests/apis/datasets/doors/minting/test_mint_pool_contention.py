@@ -24,7 +24,8 @@ import pytest
 from fastapi.testclient import TestClient
 
 from dfo_apis.datasets.serving.operations.store import NullOperationStore
-from dfo_apis.datasets.versions.storage.version_store import LiveHeadStore, LiveVersionRecordWriter
+from dfo_apis.datasets.versions.storage.head_store import LiveHeadStore
+from dfo_apis.datasets.versions.storage.version_store import LiveVersionRecordWriter
 from dfo_apis.stores.artifacts.inventory import LiveArtifactInventory
 from dfo_apis.stores.artifacts.store import LiveArtifactStore, Tier
 from dfo_apis.stores.database.pool import ConnectionPool

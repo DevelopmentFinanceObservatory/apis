@@ -43,7 +43,7 @@ from dfo_apis.datasets.doors.computed.publish import publish_charge, publish_dec
 from dfo_apis.datasets.doors.deps import DepsCell, build_ledger
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 from dfo_apis.datasets.serving.operations.store import NullOperationStore
-from dfo_apis.datasets.versions.storage.version_store import LiveHeadStore
+from dfo_apis.datasets.versions.storage.head_store import LiveHeadStore
 from dfo_apis.datasets.wire.refusals.mint import MintBackpressure
 from dfo_apis.stores.specs.reader import LiveSpecReader
 from dfo_apis.stores.specs.registry import LiveSpecRegistry

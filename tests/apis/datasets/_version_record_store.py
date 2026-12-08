@@ -14,7 +14,7 @@ from collections.abc import Generator, Mapping, Sequence
 from contextlib import contextmanager
 from datetime import date, datetime
 
-from dfo_apis.datasets.versions.storage.version_store import _ROLE_COLUMNS_SQL
+from dfo_apis.datasets.versions.storage.version_lister import _ROLE_COLUMNS_SQL
 from dfo_apis.datasets.wire.records.versions import MaterialisationRecord, Trigger
 from dfo_apis.stores.database.bounds import DEFAULT_TRANSACTION_BOUNDS
 from dfo_apis.stores.database.clock import utc_now

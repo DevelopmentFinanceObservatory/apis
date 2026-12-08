@@ -26,7 +26,7 @@ from dfo_apis.datasets.admission.ledger import CallerClass, admitting_as
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 from dfo_apis.datasets.serving.operations.store import LiveOperationStore, OperationBacklogFull
 from dfo_apis.datasets.serving.operations.task_client import FakeTaskClient
-from dfo_apis.datasets.versions.storage.version_store import LiveHeadStore
+from dfo_apis.datasets.versions.storage.head_store import LiveHeadStore
 from dfo_apis.datasets.wire.refusals.mint import MintBackgroundDeclined, MintBackpressure
 from dfo_data_tools.indexes.binding.release import bound_release
 from dfo_data_tools.indexes.series_coverage.index import Estimate

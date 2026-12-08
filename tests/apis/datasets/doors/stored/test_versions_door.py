@@ -22,8 +22,10 @@ from dfo_apis.datasets.frames.frame_name import link_name
 from dfo_apis.datasets.runtime import timings
 from dfo_apis.datasets.runtime.delivery import delivering
 from dfo_apis.datasets.versions.storage.description_store import LiveDescriptionStore
-from dfo_apis.datasets.versions.storage.version_store import (
+from dfo_apis.datasets.versions.storage.version_lister import (
     LiveVersionLister,
+)
+from dfo_apis.datasets.versions.storage.version_store import (
     LiveVersionRecordWriter,
 )
 from dfo_apis.datasets.wire.records.versions import (

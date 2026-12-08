@@ -13,7 +13,8 @@ import pytest
 
 from dfo_apis.datasets.doors.minting import definition as definition_module
 from dfo_apis.datasets.serving.heads import heads
-from dfo_apis.datasets.versions.storage.version_store import LiveHeadStore, LiveVersionRecordWriter
+from dfo_apis.datasets.versions.storage.head_store import LiveHeadStore
+from dfo_apis.datasets.versions.storage.version_store import LiveVersionRecordWriter
 from dfo_apis.datasets.wire.schema import OptionsEnvelope as PublishedOptionsEnvelope
 from dfo_apis.datasets.wire.version import DATASETS_CAPABILITY_VERSION
 from dfo_apis.stores.artifacts.inventory import LiveArtifactInventory
