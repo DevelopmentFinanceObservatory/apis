@@ -96,9 +96,9 @@ from tests.engine._binders import nominee_ratings
 from tests.engine._fake_coverage import empty_coverage_snapshot
 from tests.engine._fake_sdmx import FakeSdmxClient
 from tests.engine._quantity import NO_QUANTITY, NO_RATING
-from tests.engine.test_admissibility_table import _FACETS, _GDP_SOLE_OPTION, _node, _SoleOptionLLM
-from tests.engine.test_ids_index_sourcing import _crs_arcs, _derive_one, _ids_shape
-from tests.engine.test_parsed_pipeline import _fertility_kenya_part
+from tests.engine.test_admissibility_table import FACETS, GDP_SOLE_OPTION, SoleOptionLLM, node
+from tests.engine.test_ids_index_sourcing import crs_arcs, derive_one, ids_shape_draft
+from tests.engine.test_parsed_pipeline import fertility_kenya_part
 from tests.fixtures import FakeGraph, _load_json, make_resolver
 
 _WDI = "dc/base/WorldDevelopmentIndicators"
@@ -161,7 +161,7 @@ def _resolve(parts: list[ParsedPart], graph: FakeGraph):
 
 
 def _answer(graph: FakeGraph, sources: list[SourceMention]):
-    part = _fertility_kenya_part().model_copy(update={"sources": sources})
+    part = fertility_kenya_part().model_copy(update={"sources": sources})
     (answered,) = _resolve([part], graph).parts
     return answered
 
@@ -209,7 +209,7 @@ def test_a_variable_repeating_its_source_s_words_reads_the_measure_s_words_alone
     under that source: the words read as the source are not the measure's too. The part
     answers, restates and mints as the part posting the measure's words alone."""
     census = [SourceMention(text="Kenya Census")]
-    worded = _fertility_kenya_part().model_copy(
+    worded = fertility_kenya_part().model_copy(
         update={"variable_text": "Kenya Census fertility rate", "sources": census}
     )
     (answered,) = _resolve([worded], fertility_sources).parts
@@ -223,7 +223,7 @@ def test_a_variable_repeating_its_source_s_words_reads_the_measure_s_words_alone
 def test_the_deprecated_provenance_field_mints_the_spec_id_of_its_mention(fertility_sources):
     """`provenance` folds into one included mention with that ref, so a part posting it and
     one posting the mention answer under one spec_id, and both restate `sources` alone."""
-    posted = _fertility_kenya_part().model_copy(update={"provenance": _CENSUS})
+    posted = fertility_kenya_part().model_copy(update={"provenance": _CENSUS})
     by_field = _resolve([ParsedPart.model_validate(posted.model_dump())], fertility_sources)
     by_mention = _answer(fertility_sources, [SourceMention(ref=_CENSUS)])
 
@@ -308,7 +308,7 @@ _GDP = "Amount_EconomicActivity_GrossDomesticProduction_Nominal"
 
 def _gdp_shape() -> ShapeDraft:
     """GDP at current prices, a five-tuple the code index holds no row of."""
-    return _derive_one(
+    return derive_one(
         {
             _GDP: {
                 "typeOf": {"nodes": [{"dcid": "StatisticalVariable"}]},
@@ -326,7 +326,7 @@ def _gdp_shape() -> ShapeDraft:
 
 @pytest.mark.parametrize(
     ("shape_of", "provenance"),
-    [(_ids_shape, _IDS), (_gdp_shape, _WEO)],
+    [(ids_shape_draft, _IDS), (_gdp_shape, _WEO)],
     ids=["ids-debt-service", "weo-gdp"],
 )
 def test_a_part_scoped_to_a_source_the_index_holds_no_rows_of_elects_its_pin_s_query(
@@ -879,7 +879,7 @@ _EXCLUSION_CATALOGUE = FakeCatalogue(
 def _index_shape(provenance: str) -> ShapeDraft:
     """A shape derived from three code-index rows of the dataset `provenance` publishes."""
     rows = [row for row in get_index().statvars if provenance in row.datasets][:3]
-    return _derive_one({row.dcid: _crs_arcs(row) for row in rows})
+    return derive_one({row.dcid: crs_arcs(row) for row in rows})
 
 
 # Each row: the excluded words, the provenances publishing the recalled shapes (an index
@@ -1251,7 +1251,7 @@ def test_a_windowed_whole_total_counts_a_party_only_in_its_years(monkeypatch, se
 _NUMERATE = "Percent_Person_Numerate"
 
 
-class _NominatingLLM(pools._ElectLLM):
+class _NominatingLLM(pools.ElectLLM):
     """Elects the literacy rate and nominates the numeracy rate beside it."""
 
     async def generate_structured(self, *, prompt, system, schema):
@@ -1262,7 +1262,7 @@ class _NominatingLLM(pools._ElectLLM):
         output, usage = await super().generate_structured(
             prompt=prompt, system=system, schema=schema
         )
-        nominated = [i for i, block in enumerate(pools._menu_blocks(prompt)) if _NUMERATE in block]
+        nominated = [i for i, block in enumerate(pools.menu_blocks(prompt)) if _NUMERATE in block]
         measuring = [
             *output.measuring,
             *nominee_ratings(nominated, rated={e.index for e in output.measuring}),
@@ -1275,8 +1275,8 @@ class _NominatingLLM(pools._ElectLLM):
 @pytest.mark.parametrize(
     ("sources", "elected"),
     [
-        ([], [pools._OURS, _NUMERATE]),
-        ([SourceMention(ref=_WDI, polarity="exclude")], [pools._OURS]),
+        ([], [pools.OURS, _NUMERATE]),
+        ([SourceMention(ref=_WDI, polarity="exclude")], [pools.OURS]),
     ],
     ids=["no-mention", "exclude-wdi"],
 )
@@ -1296,20 +1296,20 @@ def test_a_reading_whose_only_data_is_an_excluded_source_has_none_where_asked(
     )
     assert scope is None or isinstance(scope, SourceScope)
     graph = _ScopedFakeGraph(
-        nodes={**pools._NODES, _NUMERATE: pools._sv_node(_NUMERATE, meas_prop="numeracyRate")},
+        nodes={**pools.NODES, _NUMERATE: pools.sv_node(_NUMERATE, meas_prop="numeracyRate")},
         obs={
-            f"{pools._OURS}|{pools._KEN}": [{**pools._FACET, "provenanceId": _CENSUS}],
-            f"{_NUMERATE}|{pools._KEN}": [{**pools._FACET, "provenanceId": _WDI}],
+            f"{pools.OURS}|{pools.KEN}": [{**pools.FACET, "provenanceId": _CENSUS}],
+            f"{_NUMERATE}|{pools.KEN}": [{**pools.FACET, "provenanceId": _WDI}],
         },
-        detect={pools._QUERY: pools._leg((pools._OURS, 0.9), (_NUMERATE, 0.88))},
-        un_detect={pools._QUERY: pools._leg()},
-        resolve={"Kenya": pools._KEN},
+        detect={pools.QUERY: pools.leg((pools.OURS, 0.9), (_NUMERATE, 0.88))},
+        un_detect={pools.QUERY: pools.leg()},
+        resolve={"Kenya": pools.KEN},
     )
 
-    result = pools._resolve(graph, llm=_NominatingLLM(pools._OURS), source_scope=scope)
+    result = pools.resolve(graph, llm=_NominatingLLM(pools.OURS), source_scope=scope)
 
     assert result.status == ("candidates" if len(elected) > 1 else "definite"), result
-    assert pools._elected(result) == elected
+    assert pools.elected_stat_vars(result) == elected
 
 
 # ---------------------------------------------------------------------------
@@ -1359,7 +1359,7 @@ def _resolve_flow(
     rows = {row.dcid: row for row in get_index().statvars}
     nodes: dict = {_KEN: {"label": "Kenya", "type": "Country"}}
     nodes |= {
-        sv: {"label": sv, "type": "StatisticalVariable", "arcs": _crs_arcs(rows[sv])}
+        sv: {"label": sv, "type": "StatisticalVariable", "arcs": crs_arcs(rows[sv])}
         for sv in recalled
     }
     nodes[_UN_EDUCATION] = {
@@ -1528,12 +1528,12 @@ def _gdp_graph(
     return _ScopedFakeGraph(
         nodes={
             _KEN: {"label": "Kenya", "type": "Country"},
-            _NOMINAL_GDP: _node(
+            _NOMINAL_GDP: node(
                 "Nominal gross domestic product",
                 "Nominal",
                 {"activitySource": "GrossDomesticProduction"},
             ),
-            _REAL_GDP: _node(
+            _REAL_GDP: node(
                 "Real gross domestic product",
                 "RealValue",
                 {"activitySource": "GrossDomesticProduction"},
@@ -1542,7 +1542,7 @@ def _gdp_graph(
         detect={"GDP of Kenya": {"svs": [_NOMINAL_GDP, _REAL_GDP], "cosine_scores": list(scores)}},
         resolve={"Kenya": _KEN},
         obs={
-            f"{sv}|{_KEN}": [{**facet, "provenanceId": p} for p in provenances for facet in _FACETS]
+            f"{sv}|{_KEN}": [{**facet, "provenanceId": p} for p in provenances for facet in FACETS]
             for sv, provenances in publishers.items()
         },
     )
@@ -1559,7 +1559,7 @@ def _resolve_gdp(graph: _ScopedFakeGraph, scope: SourceScope | None) -> RegionRe
             pac=True,
             graph=graph,
             resolver=make_resolver(graph),
-            llm=_SoleOptionLLM(None, _GDP_SOLE_OPTION),
+            llm=SoleOptionLLM(None, GDP_SOLE_OPTION),
             base_timing={},
             sdmx=FakeSdmxClient(
                 observations={}, availability={}, scope_availability=graph.scope_availability

@@ -27,11 +27,11 @@ from search.engine.retrieval.bound_values import (
 )
 from tests.datasets_api._graph_doubles import FakeMintGraphReader
 from tests.engine.test_role_class_shapes import (
-    _DEBT_NODES,
-    _TOTAL,
-    _TOTAL_GUARANTEED,
-    _debt_shape,
-    _walk_arcs,
+    DEBT_NODES,
+    TOTAL,
+    TOTAL_GUARANTEED,
+    debt_shape,
+    walk_arcs,
 )
 
 _HTTP_TIMEOUT_S = 30.0
@@ -78,9 +78,9 @@ class _Transport:
                 200,
                 json={
                     "data": {
-                        dcid: {"arcs": _DEBT_NODES[dcid]["arcs"]}
+                        dcid: {"arcs": DEBT_NODES[dcid]["arcs"]}
                         for dcid in payload["nodes"]
-                        if dcid in _DEBT_NODES
+                        if dcid in DEBT_NODES
                     }
                 },
             )
@@ -115,7 +115,7 @@ def _assert_bounded(sent: list[_Sent], *, started: float, bound: float) -> None:
 def test_a_paginated_reverse_query_sends_no_page_past_the_walks_bound(live_graph, transport):
     """A 5 ms bound against pages that each take 20 ms: the first page carries a timeout
     within the bound and no later page is sent, so the walk settles nothing."""
-    shape = _debt_shape(_TOTAL_GUARANTEED)
+    shape = debt_shape(TOTAL_GUARANTEED)
     started = time.monotonic()
     bound = started + 0.005
 
@@ -129,11 +129,11 @@ def test_a_paginated_reverse_query_sends_no_page_past_the_walks_bound(live_graph
 
 
 def _walk_reader() -> FakeMintGraphReader:
-    return FakeMintGraphReader(arcs={dcid: _walk_arcs(node) for dcid, node in _DEBT_NODES.items()})
+    return FakeMintGraphReader(arcs={dcid: walk_arcs(node) for dcid, node in DEBT_NODES.items()})
 
 
 def test_the_read_of_the_walked_familys_arcs_carries_the_walks_bound(live_graph, transport):
-    shape = _debt_shape(_TOTAL_GUARANTEED)
+    shape = debt_shape(TOTAL_GUARANTEED)
     started = time.monotonic()
     bound = started + 2.0
 
@@ -146,7 +146,7 @@ def test_the_read_of_the_walked_familys_arcs_carries_the_walks_bound(live_graph,
     )
 
     assert resolution.authority is MembershipAuthority.AUTHORITATIVE
-    assert set(resolution.value.sv_arc_facts or {}) == {_TOTAL, _TOTAL_GUARANTEED}
+    assert set(resolution.value.sv_arc_facts or {}) == {TOTAL, TOTAL_GUARANTEED}
     assert [request.property for request in transport.sent] == ["->*"]
     _assert_bounded(transport.sent, started=started, bound=bound)
 
@@ -154,11 +154,11 @@ def test_the_read_of_the_walked_familys_arcs_carries_the_walks_bound(live_graph,
 def test_a_walk_whose_bound_has_passed_reads_no_arcs_after_it(live_graph, transport):
     """The walk settles inside its bound and is kept for the request. Asked again once the
     bound has passed, the family's arcs are not read and the sample answers."""
-    shape = _debt_shape(_TOTAL_GUARANTEED)
+    shape = debt_shape(TOTAL_GUARANTEED)
     query = shape_query(shape, [], ["destination"])
     walks = RoleClassWalks(_walk_reader())
     bound = time.monotonic() + 0.05
-    walked = walks.family(query, (_TOTAL_GUARANTEED,), deadline=bound)
+    walked = walks.family(query, (TOTAL_GUARANTEED,), deadline=bound)
     assert walked.authority is MembershipAuthority.AUTHORITATIVE
     time.sleep(max(0.0, bound - time.monotonic()) + 0.01)
 

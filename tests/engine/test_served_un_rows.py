@@ -43,7 +43,7 @@ from tests.data_tools.materialise.un_deployment import (
 from tests.engine._fake_coverage import empty_coverage_snapshot
 from tests.engine._fake_sdmx import FakeSdmxClient
 from tests.engine._harness import build_observations_planned
-from tests.engine.test_pool_election import _ElectLLM
+from tests.engine.test_pool_election import ElectLLM
 from tests.fixtures import FakeGraph, make_resolver
 
 _KEN = "country/KEN"
@@ -174,7 +174,7 @@ async def _un_answer(options: EngineOptions) -> RegionResult:
         graph=graph,
         resolver=make_resolver(graph),
         sdmx=FakeSdmxClient(observations={}, availability={}),
-        llm=_ElectLLM(UN_VARIABLE),
+        llm=ElectLLM(UN_VARIABLE),
         base_timing={},
         coverage=empty_coverage_snapshot(),
         options=options,

@@ -74,7 +74,7 @@ class _CandidateUnitBindLLM:
 
 _UNIT_CAND_SV_A = "Test_CandidateUnit_SV_A"
 _UNIT_CAND_SV_B = "Test_CandidateUnit_SV_B"
-_UNIT_CAND_QUERY = "candidate unit test variable in Kenya"
+UNIT_CAND_QUERY = "candidate unit test variable in Kenya"
 _UNIT_CAND_NODES = {
     "country/KEN": {"label": "Kenya", "type": "Country"},
     _UNIT_CAND_SV_A: {
@@ -93,7 +93,7 @@ _UNIT_CAND_NODES = {
     },
 }
 _UNIT_CAND_DETECT = {
-    _UNIT_CAND_QUERY: {
+    UNIT_CAND_QUERY: {
         "svs": [_UNIT_CAND_SV_A, _UNIT_CAND_SV_B],
         "cosine_scores": [0.9, 0.88],
     },
@@ -143,7 +143,7 @@ _LONE_SURVIVOR_WRONG_UNIT_OBS = {
 # SV_A's facet carries USD, so the bound unit matches. SV_B holds data in Kenya too, so the
 # status rule offers it beside SV_A, but only in EUR, which declares no conversion recipe:
 # the bound-unit filter drops it, and SV_A, the lone survivor, collapses to "definite".
-_LONE_SURVIVOR_MATCHED_UNIT_OBS = {
+LONE_SURVIVOR_MATCHED_UNIT_OBS = {
     f"{_UNIT_CAND_SV_A}|country/KEN": [
         {
             "earliestDate": "2020",
@@ -169,7 +169,7 @@ _LONE_SURVIVOR_MATCHED_UNIT_OBS = {
 }
 
 
-def _run_candidate_unit(
+def run_candidate_unit(
     *,
     obs: dict,
     unit_text: str | None,
@@ -207,11 +207,11 @@ def _run_candidate_unit(
         }
     return asyncio.run(
         resolve_variable(
-            _UNIT_CAND_QUERY,
+            UNIT_CAND_QUERY,
             entities=["Kenya"],
             date_request=None,
-            detect_query=_UNIT_CAND_QUERY,
-            role_query=_UNIT_CAND_QUERY,
+            detect_query=UNIT_CAND_QUERY,
+            role_query=UNIT_CAND_QUERY,
             pac=True,
             graph=graph,
             resolver=make_resolver(graph),
@@ -236,11 +236,11 @@ def test_candidates_bound_unit_carries_facets_unit_in_every_spec_identity():
     """A bound unit changes every candidate's identity, so its `spec_id`
     differs from the same query without the binding.
     """
-    result = _run_candidate_unit(obs=_BOTH_MATCH_USD_OBS, unit_text="US dollars")
+    result = run_candidate_unit(obs=_BOTH_MATCH_USD_OBS, unit_text="US dollars")
     assert result.status == "candidates"
     assert len(result.specs) == 2
 
-    baseline = _run_candidate_unit(obs=_BOTH_MATCH_USD_OBS, unit_text=None)
+    baseline = run_candidate_unit(obs=_BOTH_MATCH_USD_OBS, unit_text=None)
     assert baseline.status == "candidates"
     bound_ids = {s.spec_id for s in result.specs}
     baseline_ids = {s.spec_id for s in baseline.specs}
@@ -255,7 +255,7 @@ def test_candidates_bound_unit_stamps_unit_lexicon_version_on_every_spec():
     """A bound-unit request stamps every surviving candidate, including when
     two candidates remain.
     """
-    result = _run_candidate_unit(obs=_BOTH_MATCH_USD_OBS, unit_text="US dollars")
+    result = run_candidate_unit(obs=_BOTH_MATCH_USD_OBS, unit_text="US dollars")
     assert result.status == "candidates"
     assert len(result.specs) == 2
     for spec in result.specs:
@@ -265,7 +265,7 @@ def test_candidates_bound_unit_stamps_unit_lexicon_version_on_every_spec():
 
 
 def test_multi_candidate_response_skips_observations_when_requested():
-    result = _run_candidate_unit(
+    result = run_candidate_unit(
         obs=_BOTH_MATCH_USD_OBS,
         unit_text="US dollars",
         include_observations=True,
@@ -278,7 +278,7 @@ def test_candidates_lone_survivor_matched_unit_collapses_to_definite_with_facets
     """A matching USD facet lets the lone surviving candidate collapse to a
     definite result with bound facet metadata.
     """
-    result = _run_candidate_unit(obs=_LONE_SURVIVOR_MATCHED_UNIT_OBS, unit_text="US dollars")
+    result = run_candidate_unit(obs=LONE_SURVIVOR_MATCHED_UNIT_OBS, unit_text="US dollars")
     assert result.status == "definite"
     spec = result.specs[0]
     assert spec.resolved.facets["unit"].ref == "CurrencyUSD"
@@ -289,8 +289,8 @@ def test_candidates_lone_survivor_matched_unit_buffered_observations_keep_bound_
     """Buffered observation attachment preserves the bound unit basis and
     populates observations on the collapsed definite result.
     """
-    result = _run_candidate_unit(
-        obs=_LONE_SURVIVOR_MATCHED_UNIT_OBS,
+    result = run_candidate_unit(
+        obs=LONE_SURVIVOR_MATCHED_UNIT_OBS,
         unit_text="US dollars",
         include_observations=True,
     )
@@ -308,7 +308,7 @@ def test_candidates_lone_survivor_wrong_unit_refuses_recipe_not_declared():
     the candidates door answers `recipe_not_declared` with its cause, as the single-shape door
     does.
     """
-    result = _run_candidate_unit(obs=_LONE_SURVIVOR_WRONG_UNIT_OBS, unit_text="US dollars")
+    result = run_candidate_unit(obs=_LONE_SURVIVOR_WRONG_UNIT_OBS, unit_text="US dollars")
     assert result.status == "unsupported", result
     assert result.unsupported is not None
     assert result.unsupported.code == "recipe_not_declared"
@@ -333,7 +333,7 @@ def test_candidates_bound_unit_graph_failure_raises_infra_error_not_definite():
             raise GraphInfraError("graph down")
 
     with pytest.raises(GraphInfraError):
-        _run_candidate_unit(
+        run_candidate_unit(
             obs=_BOTH_MATCH_USD_OBS,
             unit_text="US dollars",
             materialise_graph=_RaisingGraphReader(),
@@ -344,7 +344,7 @@ def test_candidates_include_option_coverage_populates_facet_options_per_candidat
     """Each surviving candidate gets facet options from its own StatVars and
     observation entities.
     """
-    result = _run_candidate_unit(
+    result = run_candidate_unit(
         obs=_BOTH_MATCH_USD_OBS,
         unit_text=None,
         include_option_coverage=True,
@@ -363,7 +363,7 @@ def test_candidates_sse_trailing_facet_options_match_buffered_embed():
     """The SSE task emits the same facet-option axes as the buffered path for
     each candidate.
     """
-    buffered = _run_candidate_unit(
+    buffered = run_candidate_unit(
         obs=_BOTH_MATCH_USD_OBS,
         unit_text=None,
         include_option_coverage=True,
@@ -383,11 +383,11 @@ def test_candidates_sse_trailing_facet_options_match_buffered_embed():
         )
         async with scoped_concurrency():
             result = await resolve_variable(
-                _UNIT_CAND_QUERY,
+                UNIT_CAND_QUERY,
                 entities=["Kenya"],
                 date_request=None,
-                detect_query=_UNIT_CAND_QUERY,
-                role_query=_UNIT_CAND_QUERY,
+                detect_query=UNIT_CAND_QUERY,
+                role_query=UNIT_CAND_QUERY,
                 pac=True,
                 graph=graph,
                 resolver=make_resolver(graph),
@@ -427,21 +427,21 @@ def test_single_spec_sse_trailing_facet_options_unchanged():
             nodes=_UNIT_CAND_NODES,
             detect=_UNIT_CAND_DETECT,
             resolve={"Kenya": "country/KEN"},
-            obs=_LONE_SURVIVOR_MATCHED_UNIT_OBS,
+            obs=LONE_SURVIVOR_MATCHED_UNIT_OBS,
         )
         materialise_graph, materialise_sdmx = materialise_double_from_obs(
-            _LONE_SURVIVOR_MATCHED_UNIT_OBS
+            LONE_SURVIVOR_MATCHED_UNIT_OBS
         )
         materialise_graph._arcs = {
             "CurrencyUSD": {"typeOf": ("CurrencyUnit",)},
         }
         async with scoped_concurrency():
             result = await resolve_variable(
-                _UNIT_CAND_QUERY,
+                UNIT_CAND_QUERY,
                 entities=["Kenya"],
                 date_request=None,
-                detect_query=_UNIT_CAND_QUERY,
-                role_query=_UNIT_CAND_QUERY,
+                detect_query=UNIT_CAND_QUERY,
+                role_query=UNIT_CAND_QUERY,
                 pac=True,
                 graph=graph,
                 resolver=make_resolver(graph),
@@ -478,10 +478,10 @@ def test_candidates_lone_survivor_collapse_launches_place_options_task():
             nodes=_UNIT_CAND_NODES,
             detect=_UNIT_CAND_DETECT,
             resolve={"Kenya": "country/KEN"},
-            obs=_LONE_SURVIVOR_MATCHED_UNIT_OBS,
+            obs=LONE_SURVIVOR_MATCHED_UNIT_OBS,
         )
         materialise_graph, materialise_sdmx = materialise_double_from_obs(
-            _LONE_SURVIVOR_MATCHED_UNIT_OBS
+            LONE_SURVIVOR_MATCHED_UNIT_OBS
         )
         materialise_graph._arcs = {
             "CurrencyUSD": {"typeOf": ("CurrencyUnit",)},
@@ -490,11 +490,11 @@ def test_candidates_lone_survivor_collapse_launches_place_options_task():
         try:
             async with scoped_concurrency():
                 result = await resolve_variable(
-                    _UNIT_CAND_QUERY,
+                    UNIT_CAND_QUERY,
                     entities=["Kenya"],
                     date_request=None,
-                    detect_query=_UNIT_CAND_QUERY,
-                    role_query=_UNIT_CAND_QUERY,
+                    detect_query=UNIT_CAND_QUERY,
+                    role_query=UNIT_CAND_QUERY,
                     pac=True,
                     graph=graph,
                     resolver=make_resolver(graph),
@@ -554,21 +554,21 @@ def test_candidates_lone_survivor_cancellation_does_not_leak_observations_task(m
             nodes=_UNIT_CAND_NODES,
             detect=_UNIT_CAND_DETECT,
             resolve={"Kenya": "country/KEN"},
-            obs=_LONE_SURVIVOR_MATCHED_UNIT_OBS,
+            obs=LONE_SURVIVOR_MATCHED_UNIT_OBS,
         )
         materialise_graph, materialise_sdmx = materialise_double_from_obs(
-            _LONE_SURVIVOR_MATCHED_UNIT_OBS
+            LONE_SURVIVOR_MATCHED_UNIT_OBS
         )
         materialise_graph._arcs = {
             "CurrencyUSD": {"typeOf": ("CurrencyUnit",)},
         }
         resolve_task = asyncio.create_task(
             resolve_variable(
-                _UNIT_CAND_QUERY,
+                UNIT_CAND_QUERY,
                 entities=["Kenya"],
                 date_request=None,
-                detect_query=_UNIT_CAND_QUERY,
-                role_query=_UNIT_CAND_QUERY,
+                detect_query=UNIT_CAND_QUERY,
+                role_query=UNIT_CAND_QUERY,
                 pac=True,
                 graph=graph,
                 resolver=make_resolver(graph),
@@ -634,7 +634,7 @@ def _constrained_survivor_graph() -> FakeGraph:
         },
         detect=_UNIT_CAND_DETECT,
         resolve={"Kenya": "country/KEN"},
-        obs=_LONE_SURVIVOR_MATCHED_UNIT_OBS,
+        obs=LONE_SURVIVOR_MATCHED_UNIT_OBS,
     )
 
 
@@ -646,16 +646,16 @@ def test_a_collapsed_survivor_labels_its_preview_from_its_member_facts(stream: b
     async def _run():
         graph = _constrained_survivor_graph()
         materialise_graph, materialise_sdmx = materialise_double_from_obs(
-            _LONE_SURVIVOR_MATCHED_UNIT_OBS
+            LONE_SURVIVOR_MATCHED_UNIT_OBS
         )
         materialise_graph._arcs = {"CurrencyUSD": {"typeOf": ("CurrencyUnit",)}}
         async with scoped_concurrency():
             result = await resolve_variable(
-                _UNIT_CAND_QUERY,
+                UNIT_CAND_QUERY,
                 entities=["Kenya"],
                 date_request=None,
-                detect_query=_UNIT_CAND_QUERY,
-                role_query=_UNIT_CAND_QUERY,
+                detect_query=UNIT_CAND_QUERY,
+                role_query=UNIT_CAND_QUERY,
                 pac=True,
                 graph=graph,
                 resolver=make_resolver(graph),

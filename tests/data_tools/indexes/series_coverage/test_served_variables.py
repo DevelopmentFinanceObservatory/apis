@@ -201,7 +201,7 @@ _PLAIN_PARENT = "dc/d/PlainParent"
 """The catalogue's Dataset of the plain table."""
 
 
-def _ledger_code_index() -> CodeIndex:
+def ledger_code_index() -> CodeIndex:
     """`ledger_index` with variables under each of its datasets and under `_UNLISTED`."""
     index = ledger_index()
     base = get_index().statvars[0]
@@ -224,7 +224,7 @@ def _ledger_code_index() -> CodeIndex:
     )
 
 
-def _ledger_catalogue(
+def ledger_catalogue(
     base: Path, index: CodeIndex, *, north: str = LEDGER, south: str = LEDGER
 ) -> CatalogueSnapshot:
     """The sample build with the Ledger's members under the Datasets `north` and `south`, the
@@ -264,8 +264,8 @@ def fresh_catalogue_lists() -> Iterator[None]:
 
 @pytest.mark.usefixtures("fresh_catalogue_lists")
 def test_each_dataset_s_rows_hold_what_the_members_route_lists(tmp_path):
-    index = _ledger_code_index()
-    catalogue = _ledger_catalogue(tmp_path, index)
+    index = ledger_code_index()
+    catalogue = ledger_catalogue(tmp_path, index)
 
     with bound_catalogue(catalogue):
         out = variable_rows(
@@ -303,9 +303,9 @@ def test_a_dataset_holding_some_members_of_a_declared_dataset_takes_none_of_its_
     Ledger's variables and not which member holds each, so neither Dataset takes them, as
     the members route refuses both. They are listed under the Ledger's own id, where the
     members route lists them. The id takes the sources every member sits under."""
-    index = _ledger_code_index()
+    index = ledger_code_index()
     north, south = "dc/d/LedgerNorthOnly", "dc/d/LedgerSouthOnly"
-    catalogue = _ledger_catalogue(tmp_path, index, north=north, south=south)
+    catalogue = ledger_catalogue(tmp_path, index, north=north, south=south)
 
     out = variable_rows(
         catalogue=catalogue,

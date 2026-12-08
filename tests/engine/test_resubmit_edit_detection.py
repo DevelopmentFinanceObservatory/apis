@@ -19,14 +19,14 @@ from tests.engine._builders import value_slot as _value_slot
 from tests.engine._fake_coverage import FakeCoverageService, patch_coverage
 from tests.engine._fake_sdmx import FakeSdmxClient
 from tests.engine._harness import walk_options
-from tests.engine.test_candidates_measure_alternatives import _ROLE_NAMES, _ROLE_RECIPIENT
-from tests.engine.test_resubmit_alternative_measure_round_trip import _arcs_for_row
+from tests.engine.test_candidates_measure_alternatives import ROLE_NAMES, ROLE_RECIPIENT
+from tests.engine.test_resubmit_alternative_measure_round_trip import arcs_for_row
 from tests.fixtures import FakeGraph
 
 _KEN = "country/KEN"
 _ETH = "country/ETH"
 
-_PURPOSE_ROLLUP = "CRSPurposeCode120"  # "health", a real hierarchical parent
+PURPOSE_ROLLUP = "CRSPurposeCode120"  # "health", a real hierarchical parent
 _PURPOSE_LEAF = "CRSPurposeCode12220"  # one of its real leaf descendants
 
 _HEALTH_SHAPE = identity_shape_for(
@@ -60,10 +60,10 @@ def _synthetic_shape() -> ShapeDraft:
     )
 
 
-def _elected_members(purpose: str) -> tuple[str, ...]:
+def elected_members(purpose: str) -> tuple[str, ...]:
     """Return the fixture-index members of the elected partition of the health-family
     identity under `purpose`, read with the query of that identity."""
-    _spec_id, identity = _health_base(purpose=purpose)
+    _spec_id, identity = health_base(purpose=purpose)
     partitions = measure_family_partitions(
         _synthetic_shape(), get_index(), get_measure_index().axes, identity_query(identity)
     )
@@ -71,7 +71,7 @@ def _elected_members(purpose: str) -> tuple[str, ...]:
     return match.members
 
 
-def _member_rows(dcids) -> list:
+def member_rows_of(dcids) -> list:
     index = get_index()
     by_dcid = {row.dcid: row for row in index.statvars}
     rows = [by_dcid[dcid] for dcid in dcids]
@@ -79,25 +79,25 @@ def _member_rows(dcids) -> list:
     return rows
 
 
-def _health_graph(member_rows, *, places: list[str]) -> FakeGraph:
+def health_graph(member_rows, *, places: list[str]) -> FakeGraph:
     """Build member nodes and the named purpose rollup needed for grounding."""
-    rollup_label = get_index().code_by_dcid(_PURPOSE_ROLLUP).label
-    nodes: dict[str, dict] = {_PURPOSE_ROLLUP: {"label": rollup_label}}
+    rollup_label = get_index().code_by_dcid(PURPOSE_ROLLUP).label
+    nodes: dict[str, dict] = {PURPOSE_ROLLUP: {"label": rollup_label}}
     for place in places:
         nodes[place] = {"label": place, "type": "Country"}
     for row in member_rows:
         nodes[row.dcid] = {
             "label": row.dcid,
             "type": "StatisticalVariable",
-            "arcs": _arcs_for_row(row),
+            "arcs": arcs_for_row(row),
         }
     return FakeGraph(nodes=nodes, obs={})
 
 
-def _sdmx_for(dcids, place_dcid: str) -> FakeSdmxClient:
+def sdmx_for(dcids, place_dcid: str) -> FakeSdmxClient:
     observations = {
         sv: {
-            ((_ROLE_RECIPIENT, place_dcid),): [
+            ((ROLE_RECIPIENT, place_dcid),): [
                 Facet(
                     earliest_date="2020",
                     latest_date="2020",
@@ -113,10 +113,10 @@ def _sdmx_for(dcids, place_dcid: str) -> FakeSdmxClient:
     return FakeSdmxClient(observations=observations, availability={})
 
 
-def _coverage_for(dcids, place_dcid: str, monkeypatch):
+def coverage_for(dcids, place_dcid: str, monkeypatch):
     """Build coverage rows for each dcid at the requested recipient."""
     rows = [(sv, "f1", "country/USA", place_dcid, [2020]) for sv in dcids]
-    index = patch_coverage(monkeypatch, rows, role_names=dict.fromkeys(dcids, _ROLE_NAMES))
+    index = patch_coverage(monkeypatch, rows, role_names=dict.fromkeys(dcids, ROLE_NAMES))
     return FakeCoverageService(index).snapshot()
 
 
@@ -133,7 +133,7 @@ def _health_slots(*, purpose: str) -> list:
     ]
 
 
-def _health_base(*, purpose: str, place: str = _KEN, window: TimeWindow | None = None):
+def health_base(*, purpose: str, place: str = _KEN, window: TimeWindow | None = None):
     return make_base(
         _HEALTH_SHAPE,
         _health_slots(purpose=purpose),
@@ -148,11 +148,11 @@ class TestNoOpAndCoveredEdits:
     membership comes entirely from the fixture code index's own election."""
 
     def test_noop_resubmit_of_the_rollup_bound_identity_resolves_definite(self, monkeypatch):
-        _base_spec_id, base_identity = _health_base(purpose=_PURPOSE_ROLLUP)
-        member_dcids = _elected_members(_PURPOSE_ROLLUP)
-        member_rows = _member_rows(member_dcids)
-        graph = _health_graph(member_rows, places=[_KEN])
-        sdmx = _sdmx_for(member_dcids, _KEN)
+        _base_spec_id, base_identity = health_base(purpose=PURPOSE_ROLLUP)
+        member_dcids = elected_members(PURPOSE_ROLLUP)
+        member_rows = member_rows_of(member_dcids)
+        graph = health_graph(member_rows, places=[_KEN])
+        sdmx = sdmx_for(member_dcids, _KEN)
         materialise_graph = axis_confirming_reader(*member_dcids, graph=graph)
 
         inp = ResubmitIdentityPayload(identity=base_identity)
@@ -160,7 +160,7 @@ class TestNoOpAndCoveredEdits:
             inp=inp,
             graph=graph,
             sdmx=sdmx,
-            coverage=_coverage_for(member_dcids, _KEN, monkeypatch),
+            coverage=coverage_for(member_dcids, _KEN, monkeypatch),
             options=walk_options(graph, EngineOptions(materialise_graph=materialise_graph)),
         )
 
@@ -174,25 +174,25 @@ class TestNoOpAndCoveredEdits:
         )
         assert purpose_slot.binding.kind == "value"
         assert purpose_slot.binding.value.ref is not None
-        assert purpose_slot.binding.value.ref.ref == _PURPOSE_ROLLUP
+        assert purpose_slot.binding.value.ref.ref == PURPOSE_ROLLUP
 
     def test_window_only_edit_over_the_same_rollup_binding_resolves(self, monkeypatch):
         """Narrowing the requested window alone, with `crsPurpose` re-posted
         unedited (still the rollup), must not be blocked by a false
         crsPurpose edit."""
-        _base_spec_id, _base_identity = _health_base(
-            purpose=_PURPOSE_ROLLUP, window=TimeWindow(start_year=2015)
+        _base_spec_id, _base_identity = health_base(
+            purpose=PURPOSE_ROLLUP, window=TimeWindow(start_year=2015)
         )
         edited_identity = make_base(
             _HEALTH_SHAPE,
-            _health_slots(purpose=_PURPOSE_ROLLUP),
+            _health_slots(purpose=PURPOSE_ROLLUP),
             entities=[destination_entity(_KEN)],
             requested_window=TimeWindow(start_year=2016),
         )[1]
-        member_dcids = _elected_members(_PURPOSE_ROLLUP)
-        member_rows = _member_rows(member_dcids)
-        graph = _health_graph(member_rows, places=[_KEN])
-        sdmx = _sdmx_for(member_dcids, _KEN)
+        member_dcids = elected_members(PURPOSE_ROLLUP)
+        member_rows = member_rows_of(member_dcids)
+        graph = health_graph(member_rows, places=[_KEN])
+        sdmx = sdmx_for(member_dcids, _KEN)
         materialise_graph = axis_confirming_reader(*member_dcids, graph=graph)
 
         inp = ResubmitIdentityPayload(identity=edited_identity)
@@ -200,7 +200,7 @@ class TestNoOpAndCoveredEdits:
             inp=inp,
             graph=graph,
             sdmx=sdmx,
-            coverage=_coverage_for(member_dcids, _KEN, monkeypatch),
+            coverage=coverage_for(member_dcids, _KEN, monkeypatch),
             options=walk_options(graph, EngineOptions(materialise_graph=materialise_graph)),
         )
 
@@ -214,17 +214,17 @@ class TestNoOpAndCoveredEdits:
         """Editing the destination alone (KEN -> ETH), with `crsPurpose`
         re-posted unedited (still the rollup), must not be blocked by a
         false crsPurpose edit, and must resolve bound to ETH."""
-        _base_spec_id, _base_identity = _health_base(purpose=_PURPOSE_ROLLUP, place=_KEN)
+        _base_spec_id, _base_identity = health_base(purpose=PURPOSE_ROLLUP, place=_KEN)
         edited_identity = make_base(
             _HEALTH_SHAPE,
-            _health_slots(purpose=_PURPOSE_ROLLUP),
+            _health_slots(purpose=PURPOSE_ROLLUP),
             entities=[destination_entity(_ETH)],
             requested_window=TimeWindow(start_year=2015),
         )[1]
-        member_dcids = _elected_members(_PURPOSE_ROLLUP)
-        member_rows = _member_rows(member_dcids)
-        graph = _health_graph(member_rows, places=[_KEN, _ETH])
-        sdmx = _sdmx_for(member_dcids, _ETH)
+        member_dcids = elected_members(PURPOSE_ROLLUP)
+        member_rows = member_rows_of(member_dcids)
+        graph = health_graph(member_rows, places=[_KEN, _ETH])
+        sdmx = sdmx_for(member_dcids, _ETH)
         materialise_graph = axis_confirming_reader(*member_dcids, graph=graph)
 
         inp = ResubmitIdentityPayload(identity=edited_identity)
@@ -232,7 +232,7 @@ class TestNoOpAndCoveredEdits:
             inp=inp,
             graph=graph,
             sdmx=sdmx,
-            coverage=_coverage_for(member_dcids, _ETH, monkeypatch),
+            coverage=coverage_for(member_dcids, _ETH, monkeypatch),
             options=walk_options(graph, EngineOptions(materialise_graph=materialise_graph)),
         )
 
@@ -253,17 +253,17 @@ class TestRollupLeafEditDetectionBothDirections:
     def test_rollup_to_leaf_edit_is_detected_and_narrows_to_the_leaf_members(self, monkeypatch):
         """Changing the purpose from its rollup to a leaf elects that leaf's
         smaller member set."""
-        _base_spec_id, _base_identity = _health_base(purpose=_PURPOSE_ROLLUP)
+        _base_spec_id, _base_identity = health_base(purpose=PURPOSE_ROLLUP)
         edited_identity = make_base(
             _HEALTH_SHAPE,
             _health_slots(purpose=_PURPOSE_LEAF),
             entities=[destination_entity(_KEN)],
             requested_window=TimeWindow(start_year=2015),
         )[1]
-        member_dcids = _elected_members(_PURPOSE_LEAF)
-        member_rows = _member_rows(member_dcids)
-        graph = _health_graph(member_rows, places=[_KEN])
-        sdmx = _sdmx_for(member_dcids, _KEN)
+        member_dcids = elected_members(_PURPOSE_LEAF)
+        member_rows = member_rows_of(member_dcids)
+        graph = health_graph(member_rows, places=[_KEN])
+        sdmx = sdmx_for(member_dcids, _KEN)
         materialise_graph = axis_confirming_reader(*member_dcids, graph=graph)
 
         inp = ResubmitIdentityPayload(identity=edited_identity)
@@ -271,7 +271,7 @@ class TestRollupLeafEditDetectionBothDirections:
             inp=inp,
             graph=graph,
             sdmx=sdmx,
-            coverage=_coverage_for(member_dcids, _KEN, monkeypatch),
+            coverage=coverage_for(member_dcids, _KEN, monkeypatch),
             options=walk_options(graph, EngineOptions(materialise_graph=materialise_graph)),
         )
 
@@ -291,17 +291,17 @@ class TestRollupLeafEditDetectionBothDirections:
     def test_leaf_to_rollup_edit_is_detected_and_widens_to_the_rollup_members(self, monkeypatch):
         """Changing a leaf to its rollup elects the rollup's full member set,
         then resolves with the rollup binding."""
-        _base_spec_id, _base_identity = _health_base(purpose=_PURPOSE_LEAF)
+        _base_spec_id, _base_identity = health_base(purpose=_PURPOSE_LEAF)
         edited_identity = make_base(
             _HEALTH_SHAPE,
-            _health_slots(purpose=_PURPOSE_ROLLUP),
+            _health_slots(purpose=PURPOSE_ROLLUP),
             entities=[destination_entity(_KEN)],
             requested_window=TimeWindow(start_year=2015),
         )[1]
-        member_dcids = _elected_members(_PURPOSE_ROLLUP)
-        member_rows = _member_rows(member_dcids)
-        graph = _health_graph(member_rows, places=[_KEN])
-        sdmx = _sdmx_for(member_dcids, _KEN)
+        member_dcids = elected_members(PURPOSE_ROLLUP)
+        member_rows = member_rows_of(member_dcids)
+        graph = health_graph(member_rows, places=[_KEN])
+        sdmx = sdmx_for(member_dcids, _KEN)
         materialise_graph = axis_confirming_reader(*member_dcids, graph=graph)
 
         inp = ResubmitIdentityPayload(identity=edited_identity)
@@ -309,7 +309,7 @@ class TestRollupLeafEditDetectionBothDirections:
             inp=inp,
             graph=graph,
             sdmx=sdmx,
-            coverage=_coverage_for(member_dcids, _KEN, monkeypatch),
+            coverage=coverage_for(member_dcids, _KEN, monkeypatch),
             options=walk_options(graph, EngineOptions(materialise_graph=materialise_graph)),
         )
 
@@ -325,4 +325,4 @@ class TestRollupLeafEditDetectionBothDirections:
         )
         assert purpose_slot.binding.kind == "value"
         assert purpose_slot.binding.value.ref is not None
-        assert purpose_slot.binding.value.ref.ref == _PURPOSE_ROLLUP
+        assert purpose_slot.binding.value.ref.ref == PURPOSE_ROLLUP

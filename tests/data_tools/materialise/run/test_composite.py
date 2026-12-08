@@ -79,7 +79,7 @@ def _recipe(composite: CompositeDeclaration, role: ComponentRole) -> ComponentRe
     return next(recipe for recipe in composite.components if recipe.role == role)
 
 
-def _component(
+def component(
     composite: CompositeDeclaration,
     role: ComponentRole,
     rows: Sequence[_Row],
@@ -242,14 +242,14 @@ def _summary(result: MaterialisationResult, role: str) -> dict:
 
 
 def test_a_leading_missing_year_drops_the_years_one_component_does_not_cover():
-    bilateral = _component(
+    bilateral = component(
         _STACKED,
         "bilateral",
         [(_B, "country/KEN", year, 10.0) for year in (2009, 2010, 2011, 2012)],
         provenance=_CRS,
         members=[_B],
     )
-    imputed = _component(
+    imputed = component(
         _STACKED,
         "imputed",
         [(_I, "country/KEN", year, 1.0) for year in (2011, 2012)],
@@ -302,7 +302,7 @@ def test_a_component_that_reads_gaps_as_unknown_holds_the_years_its_rows_hold_fo
     table covers both years. The composite serves both, the years the bilateral rows hold
     for some key of the frame, and drops 2013, which the imputed table covers and no
     bilateral row holds."""
-    bilateral = _component(
+    bilateral = component(
         _STACKED,
         "bilateral",
         [(_B, "country/KEN", 2011, 10.0), (_B, "country/GHA", 2012, 20.0)],
@@ -310,7 +310,7 @@ def test_a_component_that_reads_gaps_as_unknown_holds_the_years_its_rows_hold_fo
         members=[_B],
         covered=(2011, 2012, 2013),
     )
-    imputed = _component(
+    imputed = component(
         _STACKED,
         "imputed",
         [(_I, "country/KEN", year, 1.0) for year in (2011, 2012, 2013)],
@@ -326,14 +326,14 @@ def test_a_component_that_reads_gaps_as_unknown_holds_the_years_its_rows_hold_fo
 
 
 def test_an_internal_gap_leaves_the_year_out_of_every_component():
-    bilateral = _component(
+    bilateral = component(
         _STACKED,
         "bilateral",
         [(_B, "country/KEN", year, 10.0) for year in (2011, 2012, 2013)],
         provenance=_CRS,
         members=[_B],
     )
-    imputed = _component(
+    imputed = component(
         _STACKED,
         "imputed",
         [(_I, "country/KEN", year, 1.0) for year in (2011, 2013)],
@@ -350,14 +350,14 @@ def test_an_internal_gap_leaves_the_year_out_of_every_component():
 def test_a_year_the_imputed_table_covers_and_this_read_lacks_keeps_the_bilateral_figure():
     """The imputed table covers 2011 to 2013, so the composite serves every one of them, and
     a year this read holds no imputed row in is filled with zeros instead of dropped."""
-    bilateral = _component(
+    bilateral = component(
         _STACKED,
         "bilateral",
         [(_B, "country/KEN", year, 10.0) for year in (2011, 2012, 2013)],
         provenance=_CRS,
         members=[_B],
     )
-    imputed = _component(
+    imputed = component(
         _STACKED,
         "imputed",
         [(_I, "country/KEN", year, 1.0) for year in (2011, 2013)],
@@ -379,14 +379,14 @@ def test_an_empty_imputed_read_in_years_its_table_covers_writes_zeros_beside_the
     """No imputed row reaches this read, but the table covers the year: the composite keeps
     the bilateral figure and writes each imputed member's zero row with the method its facet
     selection names."""
-    bilateral = _component(
+    bilateral = component(
         _STACKED,
         "bilateral",
         [(_B, "country/KEN", 2012, 10.0), (_B, "country/GHA", 2012, 20.0)],
         provenance=_CRS,
         members=[_B],
     )
-    imputed = _component(
+    imputed = component(
         _STACKED,
         "imputed",
         [],
@@ -412,14 +412,14 @@ def test_an_empty_imputed_read_in_years_its_table_covers_writes_zeros_beside_the
 
 
 def test_a_covered_cell_the_imputed_table_lacks_gets_one_zero_row():
-    bilateral = _component(
+    bilateral = component(
         _STACKED,
         "bilateral",
         [(_B, "country/KEN", 2012, 10.0), (_B, "country/GHA", 2012, 20.0)],
         provenance=_CRS,
         members=[_B],
     )
-    imputed = _component(
+    imputed = component(
         _STACKED,
         "imputed",
         [(_I, "country/GHA", 2012, 2.0)],
@@ -440,14 +440,14 @@ def test_a_covered_cell_the_imputed_table_lacks_gets_one_zero_row():
 
 
 def test_a_recipient_only_the_imputed_table_serves_keeps_its_rows_and_gets_no_bilateral_row():
-    bilateral = _component(
+    bilateral = component(
         _STACKED,
         "bilateral",
         [(_B, "country/KEN", 2012, 10.0)],
         provenance=_CRS,
         members=[_B],
     )
-    imputed = _component(
+    imputed = component(
         _STACKED,
         "imputed",
         [(_I, "country/KEN", 2012, 1.0), (_I, "country/NGA", 2012, 3.0)],
@@ -465,10 +465,10 @@ def test_a_recipient_only_the_imputed_table_serves_keeps_its_rows_and_gets_no_bi
 
 
 def test_every_row_carries_the_composite_provenance_and_the_trace_names_each_component():
-    bilateral = _component(
+    bilateral = component(
         _STACKED, "bilateral", [(_B, "country/KEN", 2012, 10.0)], provenance=_CRS, members=[_B]
     )
-    imputed = _component(
+    imputed = component(
         _STACKED, "imputed", [(_I, "country/KEN", 2012, 1.0)], provenance=_IMPUTED, members=[_I]
     )
 
@@ -498,7 +498,7 @@ def test_every_row_carries_the_composite_provenance_and_the_trace_names_each_com
 def test_the_composite_keeps_the_import_key_only_when_every_component_shares_it(
     bilateral_key, imputed_key, expected
 ):
-    bilateral = _component(
+    bilateral = component(
         _STACKED,
         "bilateral",
         [(_B, "country/KEN", 2012, 10.0)],
@@ -506,7 +506,7 @@ def test_the_composite_keeps_the_import_key_only_when_every_component_shares_it(
         members=[_B],
         imported_data=bilateral_key,
     )
-    imputed = _component(
+    imputed = component(
         _STACKED,
         "imputed",
         [(_I, "country/KEN", 2012, 1.0)],
@@ -522,7 +522,7 @@ def test_the_composite_keeps_the_import_key_only_when_every_component_shares_it(
 
 
 def test_the_composed_frame_records_each_components_measurement_method_under_one_unit():
-    bilateral = _component(
+    bilateral = component(
         _STACKED,
         "bilateral",
         [(_B, "country/KEN", 2012, 10.0), (_B, "country/GHA", 2012, 4.0)],
@@ -530,7 +530,7 @@ def test_the_composed_frame_records_each_components_measurement_method_under_one
         members=[_B],
         method="OECDCRSReported",
     )
-    imputed = _component(
+    imputed = component(
         _STACKED,
         "imputed",
         [(_I, "country/GHA", 2012, 1.0)],
@@ -556,11 +556,11 @@ def test_the_composed_frame_records_each_components_measurement_method_under_one
 
 
 def test_a_member_holding_no_row_copies_its_components_unit_and_method():
-    bilateral = _component(
+    bilateral = component(
         _STACKED, "bilateral", [(_B, "country/KEN", 2012, 10.0)], provenance=_CRS, members=[_B]
     )
     other = "dcid:AttributedAmount_Other"
-    imputed = _component(
+    imputed = component(
         _STACKED,
         "imputed",
         [(_I, "country/KEN", 2012, 1.0)],
@@ -578,11 +578,11 @@ def test_a_member_holding_no_row_copies_its_components_unit_and_method():
 def test_a_member_its_facet_group_left_out_gets_no_zero_row_and_is_counted():
     """A member the component's facet group election leaves out holds its series under
     another source, unit or method, so its absence from the frame is not a zero."""
-    bilateral = _component(
+    bilateral = component(
         _STACKED, "bilateral", [(_B, "country/KEN", 2012, 10.0)], provenance=_CRS, members=[_B]
     )
     other = "dcid:AttributedAmount_Other"
-    imputed = _component(
+    imputed = component(
         _STACKED,
         "imputed",
         [(_I, "country/KEN", 2012, 1.0)],
@@ -604,10 +604,10 @@ def test_the_merge_rests_on_stat_var_leading_the_sort_key_and_refuses_a_shared_m
     # One pass emits each member's rows and zero rows together only because `stat_var` leads
     # the row sort key and no member belongs to two components.
     assert derive_columns(_ROLES)[0] == "stat_var"
-    bilateral = _component(
+    bilateral = component(
         _STACKED, "bilateral", [(_B, "country/KEN", 2012, 10.0)], provenance=_CRS, members=[_B]
     )
-    shared = _component(
+    shared = component(
         _STACKED, "imputed", [(_B, "country/KEN", 2012, 1.0)], provenance=_IMPUTED, members=[_B]
     )
 
@@ -617,17 +617,17 @@ def test_the_merge_rests_on_stat_var_leading_the_sort_key_and_refuses_a_shared_m
 
 def test_the_composed_frame_is_the_same_whichever_order_the_components_sort_in():
     later = "dcid:ZAttributedAmount_Health"
-    bilateral = _component(
+    bilateral = component(
         _STACKED,
         "bilateral",
         [(_B, "country/KEN", 2012, 10.0), (_B, "country/GHA", 2012, 4.0)],
         provenance=_CRS,
         members=[_B],
     )
-    before = _component(
+    before = component(
         _STACKED, "imputed", [(_I, "country/GHA", 2012, 1.0)], provenance=_IMPUTED, members=[_I]
     )
-    after = _component(
+    after = component(
         _STACKED,
         "imputed",
         [(later, "country/GHA", 2012, 1.0)],
@@ -647,7 +647,7 @@ def test_the_composed_frame_is_the_same_whichever_order_the_components_sort_in()
 
 def test_a_spliced_composite_serves_each_component_in_its_own_years_alone():
     net, ge = "dcid:Amount_Net_ODA", "dcid:GrantEquivalent_ODA"
-    headline_net = _component(
+    headline_net = component(
         _SPLICED,
         "headline_net",
         [(net, "country/KEN", year, 5.0) for year in (2015, 2016, 2017, 2018)],
@@ -655,7 +655,7 @@ def test_a_spliced_composite_serves_each_component_in_its_own_years_alone():
         members=[net],
         years=(2015, 2017),
     )
-    headline_ge = _component(
+    headline_ge = component(
         _SPLICED,
         "headline_ge",
         [(ge, "country/KEN", year, 6.0) for year in (2018, 2019, 2020)],
@@ -684,10 +684,10 @@ def test_a_spliced_composite_serves_each_component_in_its_own_years_alone():
 
 
 def test_no_component_row_in_the_requested_years_is_an_empty_result():
-    bilateral = _component(
+    bilateral = component(
         _STACKED, "bilateral", [(_B, "country/KEN", 2012, 10.0)], provenance=_CRS, members=[_B]
     )
-    imputed = _component(_STACKED, "imputed", [], provenance=_IMPUTED, members=[_I])
+    imputed = component(_STACKED, "imputed", [], provenance=_IMPUTED, members=[_I])
 
     result = _compose([bilateral, imputed])
 
@@ -697,10 +697,10 @@ def test_no_component_row_in_the_requested_years_is_an_empty_result():
 
 
 def test_a_composite_whose_component_declares_other_roles_is_refused():
-    bilateral = _component(
+    bilateral = component(
         _STACKED, "bilateral", [(_B, "country/KEN", 2012, 10.0)], provenance=_CRS, members=[_B]
     )
-    imputed = _component(
+    imputed = component(
         _STACKED, "imputed", [(_I, "country/KEN", 2012, 1.0)], provenance=_IMPUTED, members=[_I]
     )
     other_roles = replace(
@@ -715,7 +715,7 @@ def test_a_composite_whose_component_declares_other_roles_is_refused():
 
 
 def test_zero_rows_take_their_place_in_the_members_row_order():
-    imputed = _component(
+    imputed = component(
         _STACKED,
         "imputed",
         [(_I, "country/KEN", 2011, 1.0), (_I, "country/KEN", 2012, 1.0)],
@@ -723,7 +723,7 @@ def test_zero_rows_take_their_place_in_the_members_row_order():
         members=[_I],
         years=(2011, 2012),
     )
-    bilateral = _component(
+    bilateral = component(
         _STACKED,
         "bilateral",
         [
@@ -780,7 +780,7 @@ def test_a_member_holding_no_row_beside_a_null_role_cell_meets_the_cells_in_row_
     rows state two units the refusal names the null recipient's."""
     second = "dcid:Amount_Education"
     bilateral = _restated(
-        _component(
+        component(
             _STACKED,
             "bilateral",
             [
@@ -793,7 +793,7 @@ def test_a_member_holding_no_row_beside_a_null_role_cell_meets_the_cells_in_row_
         ),
         null_recipient="country/AAA",
         member=second,
-        unit_of=_component(
+        unit_of=component(
             _STACKED,
             "bilateral",
             [(second, "country/KEN", 2012, 1.0)],
@@ -802,7 +802,7 @@ def test_a_member_holding_no_row_beside_a_null_role_cell_meets_the_cells_in_row_
             units={"country/KEN": "EUR"},
         ),
     )
-    imputed = _component(
+    imputed = component(
         _STACKED,
         "imputed",
         [(_I, "country/GHA", 2012, 1.0)],
@@ -838,7 +838,7 @@ def _units_by_cell(result: MaterialisationResult) -> dict[tuple[str, str], set[s
 def test_a_zero_row_states_its_own_cells_unit():
     """The imputed member holds Ghana alone, in cedis. Its Kenya zero is in shillings, the
     unit of the Kenyan cell, so every cell states one unit."""
-    bilateral = _component(
+    bilateral = component(
         _STACKED,
         "bilateral",
         [(_B, "country/KEN", 2012, 10.0), (_B, "country/GHA", 2012, 20.0)],
@@ -846,7 +846,7 @@ def test_a_zero_row_states_its_own_cells_unit():
         members=[_B],
         units=_NATIONAL,
     )
-    imputed = _component(
+    imputed = component(
         _STACKED,
         "imputed",
         [(_I, "country/GHA", 2012, 2.0)],
@@ -872,7 +872,7 @@ def test_a_zero_row_states_its_own_cells_unit():
 
 def test_a_member_holding_no_row_in_a_frame_of_several_currencies_takes_each_cells_unit():
     other = "dcid:AttributedAmount_Other"
-    bilateral = _component(
+    bilateral = component(
         _STACKED,
         "bilateral",
         [(_B, "country/KEN", 2012, 10.0), (_B, "country/GHA", 2012, 20.0)],
@@ -880,7 +880,7 @@ def test_a_member_holding_no_row_in_a_frame_of_several_currencies_takes_each_cel
         members=[_B],
         units=_NATIONAL,
     )
-    imputed = _component(
+    imputed = component(
         _STACKED,
         "imputed",
         [(_I, "country/KEN", 2012, 1.0), (_I, "country/GHA", 2012, 2.0)],
@@ -919,7 +919,7 @@ def test_the_frame_is_composed_once_and_every_later_pass_reads_the_same_rows():
 
         return replace(component, result=replace(component.result, frame_chunks=frame_chunks))
 
-    bilateral = _component(
+    bilateral = component(
         _STACKED,
         "bilateral",
         [
@@ -932,7 +932,7 @@ def test_the_frame_is_composed_once_and_every_later_pass_reads_the_same_rows():
         members=members_b,
         units=_NATIONAL,
     )
-    imputed = _component(
+    imputed = component(
         _STACKED,
         "imputed",
         [(members_i[0], "country/GHA", 2012, 2.0)],
@@ -974,7 +974,7 @@ def test_composed_chunks_keep_each_member_whole_and_hash_as_one_frame(target_row
     statistics the same however its rows are chunked."""
     members_b = [f"dcid:Amount_Health_{i}" for i in range(3)]
     members_i = [f"dcid:AttributedAmount_Health_{i}" for i in range(2)]
-    bilateral = _component(
+    bilateral = component(
         _STACKED,
         "bilateral",
         [
@@ -986,7 +986,7 @@ def test_composed_chunks_keep_each_member_whole_and_hash_as_one_frame(target_row
         provenance=_CRS,
         members=members_b,
     )
-    imputed = _component(
+    imputed = component(
         _STACKED,
         "imputed",
         [(members_i[0], "country/GHA", 2012, 2.0)],
@@ -1021,7 +1021,7 @@ def test_a_chunk_joins_a_member_with_recipe_unit_cells_and_one_without():
     """A member whose cells carry a conversion recipe has a wider `unit` struct than one
     without. Joined in one chunk, the members share the recipe layout, and the frame hashes as
     the two members do as chunks of their own."""
-    bilateral = _component(
+    bilateral = component(
         _STACKED,
         "bilateral",
         [(_B, "country/KEN", 2012, 10.0)],
@@ -1029,7 +1029,7 @@ def test_a_chunk_joins_a_member_with_recipe_unit_cells_and_one_without():
         members=[_B],
         units={"country/KEN": _RECIPE_UNIT},
     )
-    imputed = _component(
+    imputed = component(
         _STACKED,
         "imputed",
         [(_I, "country/KEN", 2012, 2.0)],

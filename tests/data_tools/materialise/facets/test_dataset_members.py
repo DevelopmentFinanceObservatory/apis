@@ -54,16 +54,16 @@ from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
     documenting,
 )
 from tests.data_tools.materialise._group_support import (
-    _BARE_A,
-    _BARE_B,
-    _CSV_HEADER,
-    _ENTITY,
-    _STAT_VAR_A,
-    _STAT_VAR_B,
-    _STAT_VAR_C,
-    _csv_row,
-    _request,
-    _sdmx_client_for,
+    BARE_A,
+    BARE_B,
+    CSV_HEADER,
+    ENTITY,
+    STAT_VAR_A,
+    STAT_VAR_B,
+    STAT_VAR_C,
+    csv_row,
+    group_request,
+    sdmx_client_for,
 )
 from tests.data_tools.materialise._ledger import (
     LEDGER,
@@ -122,7 +122,7 @@ def _facet(
 
 
 def _member(stat_var: str, dataset: ElectedDataset | None = _LEDGER_DATASET):
-    request = _request(stat_var=stat_var, facet_bindings={}, index_sourced=True)
+    request = group_request(stat_var=stat_var, facet_bindings={}, index_sourced=True)
     return dataclasses.replace(request, dataset=dataset)
 
 
@@ -189,7 +189,7 @@ def test_a_member_selects_its_dataset_and_dispatches_every_member_provenance(
     """The members hold different series of one variable, so the election reads them as one
     selection under the dataset's id with no disagreement to report, and the dispatch over the
     facets as read serves each. A StatVar minted with no elected dataset reads the same."""
-    request = _member(_STAT_VAR_A, dataset)
+    request = _member(STAT_VAR_A, dataset)
     candidates = [_facet(provenance, obs_count=3 - i) for i, provenance in enumerate(provenances)]
 
     election = select_member_facets(
@@ -211,7 +211,7 @@ def test_a_member_selects_its_dataset_and_dispatches_every_member_provenance(
 def test_members_held_under_different_provenances_of_one_dataset_form_one_group():
     """Member A holds its series under one provenance and member B under the other. Keyed on
     provenance they would form two groups and leave one member unserved."""
-    requests = [_member(_STAT_VAR_A), _member(_STAT_VAR_B)]
+    requests = [_member(STAT_VAR_A), _member(STAT_VAR_B)]
     candidates = [[_facet(NORTH, obs_count=2)], [_facet(SOUTH)]]
 
     group = select_group_facets(requests, candidates, graph=FakeGraphReader())
@@ -225,7 +225,7 @@ def test_the_unit_both_member_provenances_hold_serves_the_group():
     """Members A and B hold the dataset's series in one unit under different provenances,
     and member C a larger facet in another unit. The key every member but C holds is the
     dataset's in the first unit, so it serves A and B and leaves C out."""
-    requests = [_member(_STAT_VAR_A), _member(_STAT_VAR_B), _member(_STAT_VAR_C)]
+    requests = [_member(STAT_VAR_A), _member(STAT_VAR_B), _member(STAT_VAR_C)]
     candidates = [
         [_facet(NORTH)],
         [_facet(SOUTH)],
@@ -258,7 +258,7 @@ def test_under_national_currency_a_method_counts_the_series_of_both_member_prove
 def test_a_group_of_one_dataset_reads_the_dataset_declaration_on_absent_members():
     """The rule is read for the dataset the selections dispatch, for each member provenance
     among the member's candidates and each year of the window."""
-    requests = [_member(_STAT_VAR_A), _member(_STAT_VAR_B)]
+    requests = [_member(STAT_VAR_A), _member(STAT_VAR_B)]
     candidates = [[_facet(NORTH, obs_count=2)], [_facet(SOUTH)]]
     selections = select_group_facets(
         requests, candidates, graph=FakeGraphReader()
@@ -272,11 +272,11 @@ def test_a_group_of_one_dataset_reads_the_dataset_declaration_on_absent_members(
     zero = absent_zero_members(
         selections,
         absent_reads_zero,
-        member_provenances={_STAT_VAR_B: frozenset({SOUTH, PLAIN})},
+        member_provenances={STAT_VAR_B: frozenset({SOUTH, PLAIN})},
         window=AppliedWindow(kind="range", start_year=2015, end_year=2016, origin="query"),
     )
 
-    assert zero == {_STAT_VAR_B}
+    assert zero == {STAT_VAR_B}
     assert read == [(LEDGER, SOUTH, 2015), (LEDGER, SOUTH, 2016)]
 
 
@@ -298,15 +298,15 @@ def test_a_reporters_member_out_of_the_window_is_marked_where_its_absence_is_unk
     of its members reads it as zero whatever South holds."""
     window = RequestedWindow(kind="range", start_year=2015, end_year=2015)
     rows = [
-        (_BARE_A, _facet_id(NORTH), "country/DONOR", _ENTITY, [2015]),
-        (_BARE_B, _facet_id(SOUTH), "country/DONOR", _ENTITY, [2010]),
+        (BARE_A, _facet_id(NORTH), "country/DONOR", ENTITY, [2015]),
+        (BARE_B, _facet_id(SOUTH), "country/DONOR", ENTITY, [2010]),
     ]
     if south_holds_2015:
-        rows.append((_BARE_B, _facet_id(SOUTH), "country/DONOR", "country/OTHER", [2015]))
+        rows.append((BARE_B, _facet_id(SOUTH), "country/DONOR", "country/OTHER", [2015]))
     coverage = build_coverage_index(
         rows,
         role_names={
-            bare: RoleNames(donor="donor", recipient="recipient") for bare in (_BARE_A, _BARE_B)
+            bare: RoleNames(donor="donor", recipient="recipient") for bare in (BARE_A, BARE_B)
         },
         facet_metadata={
             _facet_id(provenance): FacetMetadata(
@@ -318,10 +318,10 @@ def test_a_reporters_member_out_of_the_window_is_marked_where_its_absence_is_unk
             for provenance in (NORTH, SOUTH)
         },
     )
-    sdmx, _requests = _sdmx_client_for(
+    sdmx, _requests = sdmx_client_for(
         {
-            bare: _CSV_HEADER
-            + _csv_row(
+            bare: CSV_HEADER
+            + csv_row(
                 stat_var=bare,
                 year=year,
                 value="10",
@@ -330,7 +330,7 @@ def test_a_reporters_member_out_of_the_window_is_marked_where_its_absence_is_unk
                 provenance=provenance,
                 facet_id=_facet_id(provenance),
             )
-            for bare, provenance, year in ((_BARE_A, NORTH, "2015"), (_BARE_B, SOUTH, "2010"))
+            for bare, provenance, year in ((BARE_A, NORTH, "2015"), (BARE_B, SOUTH, "2010"))
         }
     )
     index = ledger_index(absent_observation="zero", reporters=reporters)
@@ -339,7 +339,7 @@ def test_a_reporters_member_out_of_the_window_is_marked_where_its_absence_is_unk
     result = materialise_group(
         [
             dataclasses.replace(_member(stat_var), window=window)
-            for stat_var in (_STAT_VAR_A, _STAT_VAR_B)
+            for stat_var in (STAT_VAR_A, STAT_VAR_B)
         ],
         sdmx=sdmx,
         graph=graph,
@@ -357,20 +357,20 @@ def test_a_reporters_member_out_of_the_window_is_marked_where_its_absence_is_unk
         for warning in result.warnings
         if warning["code"] == "coverage_below_scope"
     ]
-    assert marked == ([{"count": 1, "refs": [_STAT_VAR_B]}] if named else [])
+    assert marked == ([{"count": 1, "refs": [STAT_VAR_B]}] if named else [])
 
 
 def _mint(provenances: tuple[str, str], dataset: ElectedDataset | None):
     """A group mint of members A and B, A's series under the first of `provenances` and B's
     under the second."""
-    pairs = ((_BARE_A, provenances[0]), (_BARE_B, provenances[1]))
+    pairs = ((BARE_A, provenances[0]), (BARE_B, provenances[1]))
     coverage = build_coverage_index(
         [
-            (bare, _facet_id(provenance), "country/DONOR", _ENTITY, [2015])
+            (bare, _facet_id(provenance), "country/DONOR", ENTITY, [2015])
             for bare, provenance in pairs
         ],
         role_names={
-            bare: RoleNames(donor="donor", recipient="recipient") for bare in (_BARE_A, _BARE_B)
+            bare: RoleNames(donor="donor", recipient="recipient") for bare in (BARE_A, BARE_B)
         },
         facet_metadata={
             _facet_id(provenance): FacetMetadata(
@@ -382,10 +382,10 @@ def _mint(provenances: tuple[str, str], dataset: ElectedDataset | None):
             for provenance in set(provenances)
         },
     )
-    sdmx, _requests = _sdmx_client_for(
+    sdmx, _requests = sdmx_client_for(
         {
-            bare: _CSV_HEADER
-            + _csv_row(
+            bare: CSV_HEADER
+            + csv_row(
                 stat_var=bare,
                 year="2015",
                 value="10",
@@ -399,7 +399,7 @@ def _mint(provenances: tuple[str, str], dataset: ElectedDataset | None):
     )
     graph = FakeGraphReader()
     return materialise_group(
-        [_member(_STAT_VAR_A, dataset), _member(_STAT_VAR_B, dataset)],
+        [_member(STAT_VAR_A, dataset), _member(STAT_VAR_B, dataset)],
         sdmx=sdmx,
         graph=graph,
         parties={},
@@ -451,13 +451,13 @@ def test_a_mint_of_a_dataset_serves_every_member_row_under_the_dataset_id(
     result = _mint(provenances, dataset)
 
     counts = {entry["ref"]: entry["observation_count"] for entry in result.trace.resolved_stat_vars}
-    assert counts == {_STAT_VAR_A: 1, _STAT_VAR_B: 1}
+    assert counts == {STAT_VAR_A: 1, STAT_VAR_B: 1}
     assert not [w for w in result.warnings if w["code"] == "coverage_below_scope"]
     (provenance,) = [entry for entry in result.trace.facets if entry["axis"] == "provenance"]
     assert provenance["ref"] == ref
     frame1 = _frame1(result)
     assert _provenance_cells(frame1) == {ref}
-    assert _reporters(frame1) == {_STAT_VAR_A: provenances[0], _STAT_VAR_B: provenances[1]}
+    assert _reporters(frame1) == {STAT_VAR_A: provenances[0], STAT_VAR_B: provenances[1]}
     document = json.loads(frame1)
     reporter = document["columns"].index("reporting_organisation")
     rows = [row[:reporter] + row[reporter + 1 :] for row in document["rows"]]

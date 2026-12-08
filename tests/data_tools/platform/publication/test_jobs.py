@@ -183,7 +183,7 @@ def test_a_lease_that_does_not_parse_is_reclaimed(tmp_path):
     assert _lease(tmp_path)["build_id"] == "a"
 
 
-def _conditional_delete(self, if_generation_match: int | None = None) -> None:
+def conditional_delete(self, if_generation_match: int | None = None) -> None:
     stored = self._objects.get(self.name)
     if stored is None:
         raise NotFound(f"gs://{BUCKET}/{self.name} does not exist")
@@ -193,7 +193,7 @@ def _conditional_delete(self, if_generation_match: int | None = None) -> None:
 
 
 def test_gs_lease_release_deletes_only_the_generation_it_took(gs_bucket, monkeypatch):
-    monkeypatch.setattr(FakeBlob, "delete", _conditional_delete)
+    monkeypatch.setattr(FakeBlob, "delete", conditional_delete)
     root = f"gs://{BUCKET}/catalogue/format-1"
     stale = acquire_lease(root, build_id="a", ttl_seconds=60, now=lambda: 1000.0)
     assert stale is not None

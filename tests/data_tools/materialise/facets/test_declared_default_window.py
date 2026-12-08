@@ -32,7 +32,7 @@ from dfo_data_tools.materialise.run.pipeline import materialise_preview
 from dfo_data_tools.materialise.run.request import MaterialisationRequest
 from dfo_data_tools.materialise.run.served_rows import select_member_facets
 from dfo_data_tools.materialise.vocabulary.window import RequestedWindow
-from tests.data_tools.materialise._group_support import _STAT_VAR_A, _STAT_VAR_B, _request
+from tests.data_tools.materialise._group_support import STAT_VAR_A, STAT_VAR_B, group_request
 from tests.data_tools.materialise.conftest import FakeGraphReader
 
 _WINDOW = RequestedWindow(kind="range", start_year=2020, end_year=2024)
@@ -64,7 +64,7 @@ def _graph(axis: str, ref: str) -> FakeGraphReader:
         policy_version="v1",
         selection_reason="graph_declared",
     )
-    return FakeGraphReader(policies={(_STAT_VAR_A, axis): policy, (_STAT_VAR_B, axis): policy})
+    return FakeGraphReader(policies={(STAT_VAR_A, axis): policy, (STAT_VAR_B, axis): policy})
 
 
 def _member_and_group(
@@ -75,15 +75,15 @@ def _member_and_group(
         binding,
         candidates=candidates,
         graph=graph,
-        stat_var=_STAT_VAR_A,
+        stat_var=STAT_VAR_A,
         window=_WINDOW,
-        policies=declared_default_policies({axis: binding}, graph=graph, stat_var=_STAT_VAR_A),
+        policies=declared_default_policies({axis: binding}, graph=graph, stat_var=STAT_VAR_A),
     )
     bindings = {} if binding.state == "unbound" else {axis: binding}
     group = select_group_facets(
         [
-            _request(stat_var=_STAT_VAR_A, facet_bindings=bindings, window=_WINDOW),
-            _request(stat_var=_STAT_VAR_B, facet_bindings=bindings, window=_WINDOW),
+            group_request(stat_var=STAT_VAR_A, facet_bindings=bindings, window=_WINDOW),
+            group_request(stat_var=STAT_VAR_B, facet_bindings=bindings, window=_WINDOW),
         ],
         [candidates, candidates],
         graph=graph,
@@ -162,14 +162,14 @@ def test_axes_left_to_fallback_follow_the_declared_default_as_a_member_and_in_a_
     candidates = [_RECORDED, _PROJECTED]
 
     member = select_member_facets(
-        _request(stat_var=_STAT_VAR_A, facet_bindings={}, window=_YEAR_2027),
+        group_request(stat_var=STAT_VAR_A, facet_bindings={}, window=_YEAR_2027),
         candidates,
         graph=graph,
     ).selections
     group = select_group_facets(
         [
-            _request(stat_var=_STAT_VAR_A, facet_bindings={}, window=_YEAR_2027),
-            _request(stat_var=_STAT_VAR_B, facet_bindings={}, window=_YEAR_2027),
+            group_request(stat_var=STAT_VAR_A, facet_bindings={}, window=_YEAR_2027),
+            group_request(stat_var=STAT_VAR_B, facet_bindings={}, window=_YEAR_2027),
         ],
         [candidates, candidates],
         graph=graph,
@@ -198,9 +198,9 @@ def test_a_2027_preview_fetches_the_declared_facet_alone():
         )
 
     graph = FakeGraphReader(
-        facets={(_STAT_VAR_A.removeprefix("dcid:"), _PLACE): [_RECORDED, _PROJECTED]},
+        facets={(STAT_VAR_A.removeprefix("dcid:"), _PLACE): [_RECORDED, _PROJECTED]},
         policies={
-            (_STAT_VAR_A, "provenance"): FacetDefaultPolicy(
+            (STAT_VAR_A, "provenance"): FacetDefaultPolicy(
                 resolved_ref="PROV_DECLARED",
                 policy_node="policy/declared",
                 policy_version="v1",
@@ -209,7 +209,7 @@ def test_a_2027_preview_fetches_the_declared_facet_alone():
         },
     )
     request = MaterialisationRequest(
-        stat_var=_STAT_VAR_A,
+        stat_var=STAT_VAR_A,
         role_bindings={"observationAbout": [_PLACE]},
         declared_roles=("observationAbout",),
         facet_bindings={},
@@ -238,8 +238,8 @@ def test_a_unit_request_follows_the_other_axes_declared_defaults():
     before the 2027 window narrows it: pounds, dispatched from the declared facet."""
     declared = replace(_RECORDED, unit="CurrencyGBP")
     projected = replace(_PROJECTED, unit="CurrencyEUR")
-    request = _request(
-        stat_var=_STAT_VAR_A,
+    request = group_request(
+        stat_var=STAT_VAR_A,
         facet_bindings={
             "unit": FacetBinding(
                 state="request", request=UnitRequest(currency="USD", prices="current")

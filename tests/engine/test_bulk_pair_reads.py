@@ -51,11 +51,11 @@ from tests.data_tools.materialise._rate_table_support import (
 from tests.data_tools.materialise.conftest import FakeGraphReader
 from tests.engine._fake_coverage import FakeCoverageService, build_coverage_index
 from tests.engine._harness import (
-    _SDMX_CSV_CONTENT_TYPE,
     MATERIALISE_BASE_URL,
+    SDMX_CSV_CONTENT_TYPE,
     ObsFacetFixture,
-    _csv_header,
-    _csv_row,
+    csv_header,
+    csv_row,
 )
 from tests.fixtures import FakeGraph
 
@@ -138,8 +138,8 @@ class _Mixer:
             rows.extend((holding, year) for year in years)
         quirk = self.bulk_quirk if len(variables) > 1 else None
         extra = ("observationAbout",) if quirk == "extra_role" else ()
-        body = _csv_header((*_ROLES, *extra)) + "".join(
-            _csv_row(
+        body = csv_header((*_ROLES, *extra)) + "".join(
+            csv_row(
                 stat_var=holding.stat_var,
                 role_dcids=[holding.creditor, holding.debtor, *("NotApplicable" for _ in extra)],
                 fixture=replace(holding.facet, facet_id=None)
@@ -159,7 +159,7 @@ class _Mixer:
                 ),
             )
         )
-        return httpx.Response(200, text=body, headers={"content-type": _SDMX_CSV_CONTENT_TYPE})
+        return httpx.Response(200, text=body, headers={"content-type": SDMX_CSV_CONTENT_TYPE})
 
 
 def _facet(fixture: ObsFacetFixture, years: Sequence[int]) -> Facet:

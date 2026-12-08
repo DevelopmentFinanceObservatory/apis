@@ -94,7 +94,7 @@ def _write_measurements() -> Iterator[None]:
                 positions[door] += 1
                 row = {
                     "cell": str(run.cell),
-                    "door": grid._DOOR_KEYS[door],
+                    "door": grid.DOOR_KEYS[door],
                     "index": index,
                     **grid.measured(answer),
                 }
@@ -103,7 +103,7 @@ def _write_measurements() -> Iterator[None]:
         def record(run) -> list[str]:
             write_doors(run)
             off = replace(run.cell, preview=False)
-            if run.cell.preview and str(off) not in grid._I9_CELLS:
+            if run.cell.preview and str(off) not in grid.I9_CELLS:
                 write_doors(grid.doors(off))
             return []
 
@@ -157,7 +157,7 @@ def _held(path: Path) -> Doors:
     }
 
 
-def _dump(doors: Doors) -> str:
+def dump(doors: Doors) -> str:
     """`doors` as fixture text: each distinct record once, then each cell's doors as indices
     into the records, one cell a line. A door's list holds null at each position `doors`
     does not hold, so each index stands at its door's position."""
@@ -183,7 +183,7 @@ def _dump(doors: Doors) -> str:
 def uncompared(base: Doors, branch: Doors, *, cells: frozenset[str]) -> Doors:
     """The branch doors of `cells` that `i9_latency` holds to neither a door at c669cc874
     nor their own preview-off door."""
-    from tests.engine.test_answer_invariants import _same_answer
+    from tests.engine.test_answer_invariants import same_answer
 
     doors: Doors = {}
     for key, now in branch.items():
@@ -191,7 +191,7 @@ def uncompared(base: Doors, branch: Doors, *, cells: frozenset[str]) -> Doors:
         if cell not in cells:
             continue
         at_base = base.get(key)
-        if at_base is not None and _same_answer(at_base, now):
+        if at_base is not None and same_answer(at_base, now):
             continue
         if "/preview_on/" in cell:
             off = branch.get((cell.replace("/preview_on/", "/preview_off/"), door, position))
@@ -217,13 +217,13 @@ def rerecord(
     differently, or a door requesting more or running deeper than its held record allows.
     A door that grows takes its measurement."""
     from tests.engine.test_answer_invariants import (
-        _DOOR_KEYS,
-        _beyond,
-        _held_grants,
-        _same_answer,
+        DOOR_KEYS,
+        held_grants,
+        requests_beyond,
+        same_answer,
     )
 
-    door_by_key = {key: door for door, key in _DOOR_KEYS.items()}
+    door_by_key = {key: door for door, key in DOOR_KEYS.items()}
 
     doors: Doors = {}
     grown: list[str] = []
@@ -235,16 +235,18 @@ def rerecord(
             grown.append(f"{name}: not measured")
             continue
         at_base = base.get(key)
-        if at_base is not None and _same_answer(at_base, now):
+        if at_base is not None and same_answer(at_base, now):
             continue
         old = held.get(key)
         if old is None:
             grown.append(f"{name}: added")
-        elif not _same_answer(old, now):
+        elif not same_answer(old, now):
             grown.append(f"{name}: answers {now['outcome']} against {old['outcome']}")
         else:
-            granted, steps = _held_grants(door_by_key[key[1]], now, old)
-            if over := list(_beyond(now, old, "held", granted=granted, granted_steps=steps)):
+            granted, steps = held_grants(door_by_key[key[1]], now, old)
+            if over := list(
+                requests_beyond(now, old, "held", granted=granted, granted_steps=steps)
+            ):
                 grown += [f"{name}: {line}" for line in over]
             else:
                 doors[key] = old
@@ -257,7 +259,7 @@ def write(*, base: Path | None, branch: Path, grow: str | None) -> None:
     """Write the uncompared list from `branch`, and the base fixture from `base` when given."""
     # `search.engine.config` needs a graph base at import; `write` reads no graph.
     os.environ.setdefault("SEARCH_GRAPH_BASE", "https://graph.offline.invalid")
-    from tests.engine.test_answer_invariants import _I9_CELLS
+    from tests.engine.test_answer_invariants import I9_CELLS
 
     base_doors = _measured(base) if base is not None else _held(_BASE_PATH)
     if not base_doors:
@@ -265,9 +267,9 @@ def write(*, base: Path | None, branch: Path, grow: str | None) -> None:
     branch_doors = _measured(branch)
     if _UNCOMPARED_PATH.exists():
         held = _held(_UNCOMPARED_PATH)
-        listed, grown = rerecord(held, base_doors, branch_doors, cells=_I9_CELLS)
+        listed, grown = rerecord(held, base_doors, branch_doors, cells=I9_CELLS)
     else:
-        listed, grown = uncompared(base_doors, branch_doors, cells=_I9_CELLS), []
+        listed, grown = uncompared(base_doors, branch_doors, cells=I9_CELLS), []
     if grown and grow is None:
         shown = "\n  ".join(grown[:20])
         raise SystemExit(
@@ -277,9 +279,9 @@ def write(*, base: Path | None, branch: Path, grow: str | None) -> None:
     if grown:
         print(f"write: {_UNCOMPARED_PATH.name} grows in {len(grown)} ways: {grow}")
     if base is not None:
-        _BASE_PATH.write_text(_dump(base_doors))
+        _BASE_PATH.write_text(dump(base_doors))
         print(f"write: {_BASE_PATH.name}, {len(base_doors)} doors")
-    _UNCOMPARED_PATH.write_text(_dump(listed))
+    _UNCOMPARED_PATH.write_text(dump(listed))
     print(f"write: {_UNCOMPARED_PATH.name}, {len(listed)} doors")
 
 

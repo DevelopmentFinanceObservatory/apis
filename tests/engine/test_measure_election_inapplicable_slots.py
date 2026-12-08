@@ -21,8 +21,8 @@ from tests.engine._harness import door_roles_for_test_query
 from tests.engine._quantity import NO_QUANTITY
 from tests.fixtures import FakeGraph, make_resolver
 
-_QUERY = "grant equivalent flows to Kenya"
-_KEN_DCID = "country/KEN"
+QUERY = "grant equivalent flows to Kenya"
+KEN_DCID = "country/KEN"
 
 _POP_TYPE = "FinancialFlow"
 _MEAS_PROP = "grantEquivalent"
@@ -33,17 +33,17 @@ _RECALLED_SV = (
     "GrantEquivalent_FinancialFlow_Disbursement_CRSTypeOfFlow10_CRSTypeOfFinance110_"
     "CRSCooperationModalityA02_CRSPurposeCode11110_Nominal"
 )
-_EXTRA_SV = (
+EXTRA_SV = (
     "GrantEquivalent_FinancialFlow_Disbursement_CRSTypeOfFlow10_CRSTypeOfFinance110_"
     "CRSCooperationModalityA01_CRSPurposeCode51010_Nominal"
 )
 _NETTING_ONLY_SV = "TESTFIXTURE/MeasureElectionInapplicableSlots/NettingOnlySibling"
 
-_PROP_PURPOSE = "crsPurpose"
-_EXTRA_PURPOSE = "CRSPurposeCode51010"
+PROP_PURPOSE = "crsPurpose"
+EXTRA_PURPOSE = "CRSPurposeCode51010"
 
-_PROP_FLOW_TYPE = "financialFlowType"
-_FORCED_FLOW_TYPE_VALUE = "Disbursement"
+PROP_FLOW_TYPE = "financialFlowType"
+FORCED_FLOW_TYPE_VALUE = "Disbursement"
 _PROP_NETTING = "nettingBasis"
 _NETTING_ONLY_VALUE = "TestGrossValue"
 _PROP_OBLIGATION_TYPE = "financialObligationType"
@@ -87,18 +87,18 @@ def _sv_arcs_from_real_row(dcid: str) -> dict:
     )
 
 
-_NODES = {
-    _KEN_DCID: {"label": "Kenya", "type": "Country"},
+NODES = {
+    KEN_DCID: {"label": "Kenya", "type": "Country"},
     _RECALLED_SV: {
         "label": "test recalled sibling",
         "type": "StatisticalVariable",
         "arcs": _sv_arcs_from_real_row(_RECALLED_SV),
     },
     # Grounding resolves this index-only member by name and reads its declared roles.
-    _EXTRA_SV: {
+    EXTRA_SV: {
         "label": "test index-only sibling",
         "type": "StatisticalVariable",
-        "arcs": _sv_arcs_from_real_row(_EXTRA_SV),
+        "arcs": _sv_arcs_from_real_row(EXTRA_SV),
     },
     # Adds `nettingBasis` to the shape's slot keys without becoming place-available.
     _NETTING_ONLY_SV: {
@@ -110,11 +110,11 @@ _NODES = {
             **{_PROP_NETTING: _NETTING_ONLY_VALUE},
         ),
     },
-    _EXTRA_PURPOSE: {"label": "CRS purpose 51010"},
+    EXTRA_PURPOSE: {"label": "CRS purpose 51010"},
 }
 
-_DETECT = {
-    _QUERY: {
+DETECT = {
+    QUERY: {
         "svs": [_RECALLED_SV, _NETTING_ONLY_SV],
         "cosine_scores": [0.9, 0.8],
     }
@@ -123,15 +123,15 @@ _DETECT = {
 # Only _EXTRA_SV carries observations, keyed under the role-bearing shape's
 # own destination role -- the crsPurpose binding already excludes
 # _RECALLED_SV and _NETTING_ONLY_SV before this role-keyed probe ever runs.
-_OBS = {_EXTRA_SV: {((_ROLE_RECIPIENT, _KEN_DCID),): [_facet()]}}
+OBS = {EXTRA_SV: {((_ROLE_RECIPIENT, KEN_DCID),): [_facet()]}}
 # Only _EXTRA_SV confirms against coverage: the destination axis binds
 # Kenya, the origin axis stays open, so the donor dcid here is a
 # placeholder no assertion depends on.
-_ROLE_NAMES = RoleNames(donor=_ROLES[0], recipient=_ROLES[1])
-_COVERAGE_ROWS = [(_EXTRA_SV, "f1", "country/USA", _KEN_DCID, [2018, 2019, 2020])]
+ROLE_NAMES = RoleNames(donor=_ROLES[0], recipient=_ROLES[1])
+COVERAGE_ROWS = [(EXTRA_SV, "f1", "country/USA", KEN_DCID, [2018, 2019, 2020])]
 
 
-class _BindPurposeToExtraLLM:
+class BindPurposeToExtraLLM:
     """Binds `crsPurpose` to `_EXTRA_SV`, leaving other constraint slots open."""
 
     async def generate_structured(self, *, prompt, system, schema):
@@ -143,33 +143,33 @@ class _BindPurposeToExtraLLM:
             bindings=[
                 SlotBindingDraft(
                     axis="how",
-                    property_dcid=_PROP_PURPOSE,
+                    property_dcid=PROP_PURPOSE,
                     kind="value",
-                    value_dcids=[_EXTRA_PURPOSE],
+                    value_dcids=[EXTRA_PURPOSE],
                 )
             ],
             also_plausible=[],
         ), None
 
 
-def _run(monkeypatch):
+def run(monkeypatch):
     _auto_coverage_index_1 = patch_coverage(
-        monkeypatch, _COVERAGE_ROWS, role_names={_EXTRA_SV: _ROLE_NAMES}
+        monkeypatch, COVERAGE_ROWS, role_names={EXTRA_SV: ROLE_NAMES}
     )
-    graph = FakeGraph(nodes=_NODES, detect=_DETECT, resolve={"Kenya": _KEN_DCID}, obs={})
+    graph = FakeGraph(nodes=NODES, detect=DETECT, resolve={"Kenya": KEN_DCID}, obs={})
     return asyncio.run(
         resolve_variable(
-            _QUERY,
+            QUERY,
             entities=["Kenya"],
             date_request=None,
-            detect_query=_QUERY,
-            role_query=_QUERY,
-            entity_roles=door_roles_for_test_query(_QUERY, ["Kenya"]),
+            detect_query=QUERY,
+            role_query=QUERY,
+            entity_roles=door_roles_for_test_query(QUERY, ["Kenya"]),
             pac=True,
             graph=graph,
             resolver=make_resolver(graph),
-            sdmx=FakeSdmxClient(observations=_OBS, availability={}),
-            llm=_BindPurposeToExtraLLM(),
+            sdmx=FakeSdmxClient(observations=OBS, availability={}),
+            llm=BindPurposeToExtraLLM(),
             base_timing={},
             coverage=FakeCoverageService(_auto_coverage_index_1).snapshot(),
         )
@@ -178,7 +178,7 @@ def _run(monkeypatch):
 
 def test_dropped_axis_absent_from_slot_keys_still_reaches_inapplicable_slots(monkeypatch):
     """`financialObligationType` reaches inapplicable slots only through election drops."""
-    result = _run(monkeypatch)
+    result = run(monkeypatch)
     assert result.status == "definite"
     spec = result.specs[0]
     assert _PROP_OBLIGATION_TYPE in spec.resolved.inapplicable_slots
@@ -190,7 +190,7 @@ def test_dropped_axis_absent_from_slot_keys_still_reaches_inapplicable_slots(mon
 
 def test_a_property_both_sources_report_appears_once(monkeypatch):
     """Both member facts and the election drop `nettingBasis`; the union includes it once."""
-    result = _run(monkeypatch)
+    result = run(monkeypatch)
     assert result.status == "definite"
     spec = result.specs[0]
     assert spec.resolved.inapplicable_slots.count(_PROP_NETTING) == 1
@@ -198,28 +198,28 @@ def test_a_property_both_sources_report_appears_once(monkeypatch):
 
 def test_forced_axis_is_never_reported_inapplicable(monkeypatch):
     """The election forces `financialFlowType=Disbursement`; forced axes stay out of inapplicable slots."""
-    result = _run(monkeypatch)
+    result = run(monkeypatch)
     assert result.status == "definite"
     spec = result.specs[0]
-    assert _PROP_FLOW_TYPE not in spec.resolved.inapplicable_slots
+    assert PROP_FLOW_TYPE not in spec.resolved.inapplicable_slots
     flow_type_slot = next(
         s
         for s in spec.resolved.slots
-        if s.key.property is not None and s.key.property.ref == _PROP_FLOW_TYPE
+        if s.key.property is not None and s.key.property.ref == PROP_FLOW_TYPE
     )
     assert flow_type_slot.binding.kind == "value"
-    assert flow_type_slot.binding.value.ref.ref == _FORCED_FLOW_TYPE_VALUE
+    assert flow_type_slot.binding.value.ref.ref == FORCED_FLOW_TYPE_VALUE
 
 
 def test_inapplicable_slots_order_is_stable_across_runs(monkeypatch):
-    first = _run(monkeypatch).specs[0].resolved.inapplicable_slots
-    second = _run(monkeypatch).specs[0].resolved.inapplicable_slots
+    first = run(monkeypatch).specs[0].resolved.inapplicable_slots
+    second = run(monkeypatch).specs[0].resolved.inapplicable_slots
     assert first == second
 
 
 def test_the_served_measure_partition_reaches_the_definite_response(monkeypatch):
     """The resolved grant-equivalent answer publishes its observed measure partition."""
-    result = _run(monkeypatch)
+    result = run(monkeypatch)
     assert result.status == "definite"
     spec = result.specs[0]
     assert spec.resolved.alternative_measures is not None

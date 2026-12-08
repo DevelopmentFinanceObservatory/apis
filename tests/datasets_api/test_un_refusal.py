@@ -33,9 +33,9 @@ from dfo_data_tools.materialise.vocabulary.errors import DefaultFacetUndefinedEr
 from dfo_data_tools.materialise.vocabulary.window import RequestedWindow
 from tests.data_tools.materialise._scope_availability import ScopeAvailability, ScopeTransport
 from tests.data_tools.materialise.frames.test_observation_rows import (
-    _sdmx_never_called,
     deployments,  # noqa: F401  (fixture)
     graph,  # noqa: F401  (fixture)
+    sdmx_never_called,
 )
 from tests.data_tools.materialise.un_deployment import OURS_API, UN_VARIABLE, UnDeployments
 
@@ -206,7 +206,7 @@ def test_a_preview_of_a_place_with_no_data_refuses_default_facet_undefined(
     # refuses, which its callers handle.
     with pytest.raises(DefaultFacetUndefinedError):
         materialise_preview(
-            _request("country/NGA"), sdmx=_sdmx_never_called(), graph=graph, limit=10
+            _request("country/NGA"), sdmx=sdmx_never_called(), graph=graph, limit=10
         )
 
 

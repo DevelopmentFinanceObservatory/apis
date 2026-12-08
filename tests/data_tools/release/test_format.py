@@ -320,8 +320,8 @@ def test_reader_ignores_unknown_parts_and_columns_and_nulls_absent_optional_ones
         }
     )
     refs = [
-        _publish_file(root, series, name="series"),
-        _publish_file(root, pa.table({"future_column": [7]}), name="future", suffix=".parquet"),
+        publish_file(root, series, name="series"),
+        publish_file(root, pa.table({"future_column": [7]}), name="future", suffix=".parquet"),
     ]
     manifest = Manifest(
         import_execution_id="e",
@@ -344,7 +344,7 @@ def test_reader_ignores_unknown_parts_and_columns_and_nulls_absent_optional_ones
     assert {path.name for path in (tmp_path / "local").iterdir()} == {refs[0].file_name}
 
 
-def _publish_file(root: str, table: pa.Table, *, name: str, suffix: str = ".arrow") -> PartRef:
+def publish_file(root: str, table: pa.Table, *, name: str, suffix: str = ".arrow") -> PartRef:
     sink = pa.BufferOutputStream()
     with pa.ipc.new_file(sink, table.schema) as writer:
         writer.write_table(table)

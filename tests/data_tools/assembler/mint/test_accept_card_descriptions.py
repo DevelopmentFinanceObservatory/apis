@@ -87,7 +87,7 @@ from dfo_data_tools.description.words.vocabulary import (
     vocabulary_revision,
 )
 from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
-from tests.data_tools.assembler._pipeline_support import _malaria_intent, computed_record
+from tests.data_tools.assembler._pipeline_support import computed_record, malaria_intent
 
 _CRS = "provenance/OECDCreditorReportingSystem"
 _CRS_NAME = "OECD Creditor Reporting System (CRS)"
@@ -107,7 +107,7 @@ def _clock() -> datetime.datetime:
 # -- inputs: a frame, its version's record, the vocabulary -----------------------------------
 
 
-def _frame(
+def malaria_frame(
     *,
     frame_ref: FrameRef | None = None,
     recipients: Sequence[str] = _RECIPIENTS,
@@ -136,7 +136,7 @@ def _frame(
     )
 
 
-def _record(
+def description_record(
     frame: ResolvedFrame, *, source: str = _CRS, series: int = len(_RECIPIENTS)
 ) -> DescriptionRecord:
     """The record Datasets wrote for `frame`'s version: one variable, its series, one source.
@@ -200,7 +200,7 @@ def _record(
 
 
 @cache
-def _vocabulary(
+def todays_vocabulary(
     ethiopia: str = "Ethiopia",
     crs: str = _CRS_NAME,
     ghana: str = "Ghana",
@@ -237,11 +237,11 @@ def _vocabulary_port() -> Any:
     return FakeVocabularySource
 
 
-def _vocabulary_source(vocabulary: Vocabulary) -> Any:
+def vocabulary_source(vocabulary: Vocabulary) -> Any:
     return _vocabulary_port()(vocabulary=vocabulary)
 
 
-def _described(
+def described_frame(
     frame: ResolvedFrame,
     record: DescriptionRecord | None = None,
     *,
@@ -253,7 +253,7 @@ def _described(
     _vocabulary_port()
     return dataclasses.replace(
         frame,
-        description_record=record or _record(frame),
+        description_record=record or description_record(frame),
         graph_generation=graph_generation,
         catalogue_build=catalogue_build,
     )
@@ -268,7 +268,7 @@ def _revision(frame: ResolvedFrame) -> str:
     )
 
 
-def _intent(frame: ResolvedFrame, member: str, **fields: object) -> dict[str, object]:
+def member_intent(frame: ResolvedFrame, member: str, **fields: object) -> dict[str, object]:
     ref = frame.frame_ref
     intent: dict[str, object] = {
         "type": member,
@@ -282,7 +282,7 @@ def _intent(frame: ResolvedFrame, member: str, **fields: object) -> dict[str, ob
     return intent | fields
 
 
-def _write(
+def write(
     intent: Mapping[str, object],
     *,
     vocabulary: Vocabulary,
@@ -299,7 +299,7 @@ def _write(
         frame_store=frame_store,
         revision_store=revision_store,
         release_registry=release_registry,
-        vocabulary_source=_vocabulary_source(vocabulary),
+        vocabulary_source=vocabulary_source(vocabulary),
         clock=_clock,
     )
 
@@ -361,11 +361,11 @@ def test_an_issued_revision_keeps_its_payload_through_a_vocabulary_change(
     source the card names, or the place its lead names, is reworded, it writes a revision with
     the new words."""
     measure = "Malaria grant disbursements"
-    today, later = _vocabulary(measure=measure), _vocabulary(measure=measure, **words)
-    frame = _described(_frame())
+    today, later = todays_vocabulary(measure=measure), todays_vocabulary(measure=measure, **words)
+    frame = described_frame(malaria_frame())
     frame_store.put(resolved_frame=frame)
-    created = _write(
-        _intent(frame, "line_chart", title="Malaria grants to Ethiopia"),
+    created = write(
+        member_intent(frame, "line_chart", title="Malaria grants to Ethiopia"),
         vocabulary=today,
         frame_store=frame_store,
         revision_store=revision_store,
@@ -373,10 +373,10 @@ def test_an_issued_revision_keeps_its_payload_through_a_vocabulary_change(
     )
     issued = _bytes(created.resolved_payload)
 
-    reread = _described(_frame(), graph_generation="gen-2")
+    reread = described_frame(malaria_frame(), graph_generation="gen-2")
     assert _revision(reread) != _revision(frame)
     frame_store.put(resolved_frame=reread)
-    revised = _write(
+    revised = write(
         {"title": "Malaria grants to Ethiopia"},
         vocabulary=later,
         component_id=created.component_id,
@@ -392,7 +392,7 @@ def test_an_issued_revision_keeps_its_payload_through_a_vocabulary_change(
         frame_store=frame_store,
         revision_store=revision_store,
         release_registry=release_registry,
-        vocabulary_source=_vocabulary_source(later),
+        vocabulary_source=vocabulary_source(later),
         clock=_clock,
     )
 
@@ -423,11 +423,11 @@ def test_a_card_created_before_its_versions_record_gains_a_description_at_its_ne
     legacy provenance members and no `description`. Once the record exists, the next
     content-changing revision carries a description and lineage-only provenance, and a
     refresh renders one."""
-    source = _vocabulary_source(_vocabulary())
-    bare = _frame()
+    source = vocabulary_source(todays_vocabulary())
+    bare = malaria_frame()
     frame_store.put(resolved_frame=bare)
     created = write_component(
-        intent=_intent(bare, "line_chart", title="Malaria grants to Ethiopia"),
+        intent=member_intent(bare, "line_chart", title="Malaria grants to Ethiopia"),
         frame_store=frame_store,
         revision_store=revision_store,
         release_registry=release_registry,
@@ -438,7 +438,7 @@ def test_a_card_created_before_its_versions_record_gains_a_description_at_its_ne
     assert "description" not in created.resolved_payload
     assert _MOVED_PROVENANCE.issubset(cast("dict", created.resolved_payload["provenance"]))
 
-    frame_store.put(resolved_frame=_described(bare))
+    frame_store.put(resolved_frame=described_frame(bare))
     revised = write_component(
         intent={"title": "Malaria grants to Ethiopia, 2020 to 2022"},
         component_id=created.component_id,
@@ -473,12 +473,12 @@ def test_an_issued_revision_keeps_its_payload_when_its_versions_record_arrives_l
     issued before it keeps its stored bytes and a read returns them. A revise with the intent
     it was issued with writes a revision that carries the description, and a live render
     describes the card from the record."""
-    vocabulary = _vocabulary()
-    source = _vocabulary_source(vocabulary)
-    bare = _frame()
+    vocabulary = todays_vocabulary()
+    source = vocabulary_source(vocabulary)
+    bare = malaria_frame()
     frame_store.put(resolved_frame=bare)
     created = write_component(
-        intent=_intent(bare, "line_chart", title="Malaria grants to Ethiopia"),
+        intent=member_intent(bare, "line_chart", title="Malaria grants to Ethiopia"),
         frame_store=frame_store,
         revision_store=revision_store,
         release_registry=release_registry,
@@ -487,8 +487,8 @@ def test_an_issued_revision_keeps_its_payload_when_its_versions_record_arrives_l
     )
     issued = _bytes(created.resolved_payload)
 
-    frame_store.put(resolved_frame=_described(bare))
-    revised = _write(
+    frame_store.put(resolved_frame=described_frame(bare))
+    revised = write(
         {"title": "Malaria grants to Ethiopia"},
         vocabulary=vocabulary,
         component_id=created.component_id,
@@ -586,7 +586,7 @@ def test_a_revise_of_a_head_issued_before_descriptions(
     the mint writes (`citation`), and a head keeping the line it was issued with
     (`None`) gains a revision."""
     legacy_text = _LEGACY.read_text()
-    frame, _ = _malaria_intent()
+    frame, _ = malaria_intent()
     if ops_frame is not None:
         legacy_text = legacy_text.replace(frame.frame_ref.spec_id, ops_frame.spec_id).replace(
             frame.frame_ref.content_version, ops_frame.content_version
@@ -597,7 +597,9 @@ def test_a_revise_of_a_head_issued_before_descriptions(
     if citation is not None:
         legacy["resolved_payload"]["provenance"]["citation"] = citation
     frame_store.put(
-        resolved_frame=_described(frame, _record(frame, source="src_oecd_dac", series=1))
+        resolved_frame=described_frame(
+            frame, description_record(frame, source="src_oecd_dac", series=1)
+        )
         if recorded
         else frame
     )
@@ -628,9 +630,9 @@ def test_a_revise_of_a_head_issued_before_descriptions(
             composition_entry=None,
         )
 
-    revised = _write(
+    revised = write(
         {"title": legacy["stored_intent"]["title"]},
-        vocabulary=_vocabulary(),
+        vocabulary=todays_vocabulary(),
         component_id=component_id,
         write_token=token,
         frame_store=frame_store,
@@ -668,11 +670,11 @@ def test_a_revise_over_a_version_without_a_record_writes_a_changed_provenance(
     had failed, names its source by dcid with no url or licence. A same-intent revise on the
     frame read again writes a revision when the citation has healed or the manifest names a
     warning, and is a no-op on the same manifest."""
-    bare = _frame()
+    bare = malaria_frame()
     frame_store.put(resolved_frame=bare)
-    created = _write(
-        _intent(bare, "line_chart", title="Malaria grants to Ethiopia"),
-        vocabulary=_vocabulary(),
+    created = write(
+        member_intent(bare, "line_chart", title="Malaria grants to Ethiopia"),
+        vocabulary=todays_vocabulary(),
         frame_store=frame_store,
         revision_store=revision_store,
         release_registry=release_registry,
@@ -681,9 +683,9 @@ def test_a_revise_over_a_version_without_a_record_writes_a_changed_provenance(
         resolved_frame=dataclasses.replace(bare, manifest={"schema_version": 1, **manifest})
     )
 
-    revised = _write(
+    revised = write(
         {"title": "Malaria grants to Ethiopia"},
-        vocabulary=_vocabulary(),
+        vocabulary=todays_vocabulary(),
         component_id=created.component_id,
         write_token=created.write_token,
         frame_store=frame_store,
@@ -731,15 +733,15 @@ def test_the_envelope_size_bound_counts_the_description(
     frame_store, revision_store, release_registry, monkeypatch, headroom, refused, computed
 ):
     if computed:
-        bare = _computed_frame()
-        frame = _described(bare, _computed_record(bare))
+        bare = computed_frame()
+        frame = described_frame(bare, _computed_record(bare))
     else:
-        frame = _described(_frame())
+        frame = described_frame(malaria_frame())
     frame_store.put(resolved_frame=frame)
-    intent = _intent(frame, "line_chart", title="Malaria grants to Ethiopia")
-    first = _write(
+    intent = member_intent(frame, "line_chart", title="Malaria grants to Ethiopia")
+    first = write(
         intent,
-        vocabulary=_vocabulary(),
+        vocabulary=todays_vocabulary(),
         frame_store=frame_store,
         revision_store=revision_store,
         release_registry=release_registry,
@@ -750,9 +752,9 @@ def test_the_envelope_size_bound_counts_the_description(
     )
 
     def again() -> WriteReply:
-        return _write(
+        return write(
             intent,
-            vocabulary=_vocabulary(),
+            vocabulary=todays_vocabulary(),
             frame_store=frame_store,
             revision_store=revision_store,
             release_registry=release_registry,
@@ -815,7 +817,7 @@ def test_a_card_whose_drawn_definitions_overrun_the_envelope_degrades_and_mints(
     frame = build_resolved_frame(
         frame_ref=malaria_ethiopia_frame_ref(), role_keys=("recipient",), rows=rows
     )
-    record = _record(frame, series=_OVERSIZE_SERIES)
+    record = description_record(frame, series=_OVERSIZE_SERIES)
     assert record.variables is not None
     record = record.model_copy(
         update={
@@ -842,7 +844,7 @@ def test_a_card_whose_drawn_definitions_overrun_the_envelope_degrades_and_mints(
         }
     )
     codes = [_oversize_code(prop, n) for prop in _OVERSIZE_DIMENSIONS for n in range(24)]
-    base = _vocabulary()
+    base = todays_vocabulary()
     index = CodeIndex(
         stamp=base.index.stamp,
         declarations=base.index.declarations.values(),
@@ -873,10 +875,10 @@ def test_a_card_whose_drawn_definitions_overrun_the_envelope_degrades_and_mints(
         catalogue_build=None,
         definitions=dict.fromkeys(codes, "d" * 4096),
     )
-    frame_store.put(resolved_frame=_described(frame, record))
+    frame_store.put(resolved_frame=described_frame(frame, record))
 
-    created = _write(
-        _intent(frame, "table", select={"stat_var": [f"dcid:{v}" for v in variables]}),
+    created = write(
+        member_intent(frame, "table", select={"stat_var": [f"dcid:{v}" for v in variables]}),
         vocabulary=vocabulary,
         frame_store=frame_store,
         revision_store=revision_store,
@@ -907,17 +909,17 @@ def test_a_card_whose_drawn_definitions_overrun_the_envelope_degrades_and_mints(
 def test_create_and_revise_store_a_description_with_its_vocabulary_revision(
     frame_store, revision_store, release_registry
 ):
-    vocabulary = _vocabulary()
-    frame = _described(_frame())
+    vocabulary = todays_vocabulary()
+    frame = described_frame(malaria_frame())
     frame_store.put(resolved_frame=frame)
-    created = _write(
-        _intent(frame, "line_chart", title="Malaria grants to Ethiopia"),
+    created = write(
+        member_intent(frame, "line_chart", title="Malaria grants to Ethiopia"),
         vocabulary=vocabulary,
         frame_store=frame_store,
         revision_store=revision_store,
         release_registry=release_registry,
     )
-    revised = _write(
+    revised = write(
         {"title": "Malaria grants to Ethiopia, 2020 to 2022"},
         vocabulary=vocabulary,
         component_id=created.component_id,
@@ -948,11 +950,11 @@ def test_a_live_render_composes_its_description_and_stores_nothing(
     carries `rendering: "live"`, that frame, the vocabulary revision of that frame's read and
     the lead of that frame's values, and the revision store holds exactly what it held
     before."""
-    issued_with = _vocabulary(measure="Malaria grant disbursements")
-    frame = _described(_frame())
+    issued_with = todays_vocabulary(measure="Malaria grant disbursements")
+    frame = described_frame(malaria_frame())
     frame_store.put(resolved_frame=frame)
-    created = _write(
-        _intent(frame, "line_chart", title="Malaria grants to Ethiopia"),
+    created = write(
+        member_intent(frame, "line_chart", title="Malaria grants to Ethiopia"),
         vocabulary=issued_with,
         frame_store=frame_store,
         revision_store=revision_store,
@@ -962,7 +964,9 @@ def test_a_live_render_composes_its_description_and_stores_nothing(
     target = FrameRef(
         spec_id=frame.frame_ref.spec_id, content_version="cv_0123456789abcdef0123456789abcdef"
     )
-    target_frame = _described(_frame(frame_ref=target, moved_by=5.0), graph_generation="gen-2")
+    target_frame = described_frame(
+        malaria_frame(frame_ref=target, moved_by=5.0), graph_generation="gen-2"
+    )
     frame_store.put(resolved_frame=target_frame)
 
     rendered = render_component(
@@ -972,7 +976,7 @@ def test_a_live_render_composes_its_description_and_stores_nothing(
         frame_store=frame_store,
         revision_store=revision_store,
         release_registry=release_registry,
-        vocabulary_source=_vocabulary_source(issued_with),
+        vocabulary_source=vocabulary_source(issued_with),
         clock=_clock,
     )
 
@@ -1002,18 +1006,18 @@ def test_a_cards_vocabulary_revision_moves_with_its_frames_graph_generation_and_
     frame_store, revision_store, release_registry, graph_generation, catalogue_build, moves
 ):
     """A render over the card's frame read again names that read's generation and build."""
-    frame = _described(_frame())
+    frame = described_frame(malaria_frame())
     frame_store.put(resolved_frame=frame)
-    created = _write(
-        _intent(frame, "line_chart", title="Malaria grants to Ethiopia"),
-        vocabulary=_vocabulary(),
+    created = write(
+        member_intent(frame, "line_chart", title="Malaria grants to Ethiopia"),
+        vocabulary=todays_vocabulary(),
         frame_store=frame_store,
         revision_store=revision_store,
         release_registry=release_registry,
     )
     frame_store.put(
-        resolved_frame=_described(
-            _frame(), graph_generation=graph_generation, catalogue_build=catalogue_build
+        resolved_frame=described_frame(
+            malaria_frame(), graph_generation=graph_generation, catalogue_build=catalogue_build
         )
     )
 
@@ -1024,7 +1028,7 @@ def test_a_cards_vocabulary_revision_moves_with_its_frames_graph_generation_and_
         frame_store=frame_store,
         revision_store=revision_store,
         release_registry=release_registry,
-        vocabulary_source=_vocabulary_source(_vocabulary()),
+        vocabulary_source=vocabulary_source(todays_vocabulary()),
         clock=_clock,
     )
 
@@ -1038,11 +1042,11 @@ def test_a_cards_vocabulary_revision_moves_with_its_frames_graph_generation_and_
 
 
 def _create(member: str, frame_store, revision_store, release_registry, **fields: object):
-    frame = _described(_frame())
+    frame = described_frame(malaria_frame())
     frame_store.put(resolved_frame=frame)
-    return _write(
-        _intent(frame, member, **fields),
-        vocabulary=_vocabulary(),
+    return write(
+        member_intent(frame, member, **fields),
+        vocabulary=todays_vocabulary(),
         frame_store=frame_store,
         revision_store=revision_store,
         release_registry=release_registry,
@@ -1175,7 +1179,7 @@ def _top_donor_card(
     Kenya in `years`, by default every year, computed by `steps` after its retrieve, or with
     no description record when `steps` is `None`, in the words of `vocabulary`, by default
     `_vocabulary()`, with the records of its inputs `input_records`."""
-    frame = _described(
+    frame = described_frame(
         build_resolved_frame(
             frame_ref=_TOP_DONOR_FRAME,
             role_keys=("financingProvider",),
@@ -1197,8 +1201,8 @@ def _top_donor_card(
         None if steps is None else computed_record(frame_ref=_TOP_DONOR_FRAME, steps=steps),
     )
     frame_store.put(resolved_frame=dataclasses.replace(frame, input_records=input_records))
-    return _write(
-        _intent(
+    return write(
+        member_intent(
             frame,
             member,
             select={
@@ -1209,7 +1213,7 @@ def _top_donor_card(
             },
             window=window,
         ),
-        vocabulary=vocabulary or _vocabulary(),
+        vocabulary=vocabulary or todays_vocabulary(),
         frame_store=frame_store,
         revision_store=revision_store,
         release_registry=release_registry,
@@ -1370,7 +1374,7 @@ def test_a_table_over_a_per_period_top_one_lists_the_donors_each_year_kept(
 
 def _malaria_input() -> DescriptionRecord:
     """The held record of the malaria version a top-donor frame was computed from."""
-    return _record(_frame())
+    return description_record(malaria_frame())
 
 
 @pytest.mark.parametrize(
@@ -1414,7 +1418,7 @@ def test_a_computed_card_leads_only_with_stored_values(
         steps=steps,
         member="line_chart",
         window={"start": "2018", "end": "2022"},
-        vocabulary=_vocabulary(measure="Malaria grant disbursements"),
+        vocabulary=todays_vocabulary(measure="Malaria grant disbursements"),
         input_records=(_malaria_input(),),
     )
     description = _description(created.resolved_payload)
@@ -1540,8 +1544,8 @@ def test_a_cards_description_names_its_versions_measure_and_fixed_values_and_wha
     values, each with the fixture code index's definition, and the recipients it draws in the
     order it draws them. A variable's name need not state its flow type, so the flow type
     stays among the fixed values."""
-    frame = _frame()
-    record = _record(frame)
+    frame = malaria_frame()
+    record = description_record(frame)
     assert record.variables is not None
     record = record.model_copy(
         update={
@@ -1570,9 +1574,9 @@ def test_a_cards_description_names_its_versions_measure_and_fixed_values_and_wha
             ),
         }
     )
-    frame_store.put(resolved_frame=_described(frame, record))
-    created = _write(
-        _intent(
+    frame_store.put(resolved_frame=described_frame(frame, record))
+    created = write(
+        member_intent(
             frame,
             "table",
             select={
@@ -1580,7 +1584,7 @@ def test_a_cards_description_names_its_versions_measure_and_fixed_values_and_wha
                 "recipient": ["country/KEN", "country/ETH"],
             },
         ),
-        vocabulary=_vocabulary(),
+        vocabulary=todays_vocabulary(),
         frame_store=frame_store,
         revision_store=revision_store,
         release_registry=release_registry,
@@ -1588,7 +1592,7 @@ def test_a_cards_description_names_its_versions_measure_and_fixed_values_and_wha
     about = _description(created.resolved_payload)["about"]
     malaria = get_index().code_by_dcid(_MALARIA_CONTROL)
     assert malaria is not None and malaria.definition
-    disbursement = _vocabulary().definition("Disbursement")
+    disbursement = todays_vocabulary().definition("Disbursement")
     assert disbursement is not None
 
     assert about["measure"] == {
@@ -1658,7 +1662,7 @@ def test_a_card_drawing_one_world_bank_variable_is_defined_by_the_frames_descrip
         ],
         labels={"country/ETH": "Ethiopia", f"dcid:{_WDI_GDP}": "GDP (current US$)"},
     )
-    record = _record(frame)
+    record = description_record(frame)
     assert record.variables is not None
     record = record.model_copy(
         update={
@@ -1666,13 +1670,15 @@ def test_a_card_drawing_one_world_bank_variable_is_defined_by_the_frames_descrip
         }
     )
     frame_store.put(
-        resolved_frame=dataclasses.replace(_described(frame, record), descriptions=descriptions)
+        resolved_frame=dataclasses.replace(
+            described_frame(frame, record), descriptions=descriptions
+        )
     )
-    created = _write(
-        _intent(
+    created = write(
+        member_intent(
             frame, "line_chart", select={"stat_var": f"dcid:{_WDI_GDP}", "recipient": "country/ETH"}
         ),
-        vocabulary=_vocabulary(),
+        vocabulary=todays_vocabulary(),
         frame_store=frame_store,
         revision_store=revision_store,
         release_registry=release_registry,
@@ -1694,16 +1700,16 @@ def test_a_cards_words_from_its_frame_are_clipped_and_blank_ones_dropped(
     the Datasets description door words them: a label past the served length is clipped, and
     a blank publisher is a gap."""
     other = "provenance/Other"
-    bare = _frame(provenance=other)
+    bare = malaria_frame(provenance=other)
     frame = dataclasses.replace(
-        _described(bare, _record(bare, source=other)),
+        described_frame(bare, description_record(bare, source=other)),
         labels={**bare.labels, other: "Long " * 200},
         source_documents={other: SourceDocumentFacts(publisher="  ", last_downloaded=" ")},
     )
     frame_store.put(resolved_frame=frame)
-    created = _write(
-        _intent(frame, "line_chart", title="Malaria grants to Ethiopia"),
-        vocabulary=_vocabulary(),
+    created = write(
+        member_intent(frame, "line_chart", title="Malaria grants to Ethiopia"),
+        vocabulary=todays_vocabulary(),
         frame_store=frame_store,
         revision_store=revision_store,
         release_registry=release_registry,
@@ -1760,13 +1766,13 @@ def _without_ethiopia_2020(frame: ResolvedFrame) -> ResolvedFrame:
 _CHANGE_LEFT_OUT = {
     # Ethiopia holds no 2020 value.
     "basis_unobserved": (
-        lambda: _without_ethiopia_2020(_frame(frame_ref=_UNDEFINED_AT)),
+        lambda: _without_ethiopia_2020(malaria_frame(frame_ref=_UNDEFINED_AT)),
         ["2020"],
         "The change is left out: 2020 has no value.",
     ),
     # Ethiopia's 2020 value is 0, a percent change's base.
     "change_undefined": (
-        lambda: _frame(frame_ref=_UNDEFINED_AT, moved_by=-100.0),
+        lambda: malaria_frame(frame_ref=_UNDEFINED_AT, moved_by=-100.0),
         ["2020", "2022"],
         "The change from 2020 to 2022 is left out: it cannot be computed from their values.",
     ),
@@ -1783,17 +1789,17 @@ def test_a_stat_cards_left_out_change_is_a_caveat(
     naming the basis periods it concerns, and no change step. Its provenance keeps lineage
     alone, so the caveat is where a reader finds it."""
     build, periods, text = _CHANGE_LEFT_OUT[reason]
-    defined = _described(_frame())
-    undefined = _described(build())
+    defined = described_frame(malaria_frame())
+    undefined = described_frame(build())
     frame_store.put(resolved_frame=defined)
     frame_store.put(resolved_frame=undefined)
-    created = _write(
-        _intent(
+    created = write(
+        member_intent(
             undefined if path == "write" else defined,
             "stat_card",
             change={"basis": ["2020", "2022"], "derivation": "percent_change"},
         ),
-        vocabulary=_vocabulary(),
+        vocabulary=todays_vocabulary(),
         frame_store=frame_store,
         revision_store=revision_store,
         release_registry=release_registry,
@@ -1808,7 +1814,7 @@ def test_a_stat_cards_left_out_change_is_a_caveat(
             frame_store=frame_store,
             revision_store=revision_store,
             release_registry=release_registry,
-            vocabulary_source=_vocabulary_source(_vocabulary()),
+            vocabulary_source=vocabulary_source(todays_vocabulary()),
             clock=_clock,
         ).resolved_payload
     )
@@ -1829,11 +1835,11 @@ def test_a_revise_removing_a_left_out_change_drops_its_caveat(
 ):
     """The card draws its 2022 value either way, so the caveat is all the revise changes, and
     it writes a revision."""
-    frame = _described(_without_ethiopia_2020(_frame()))
+    frame = described_frame(_without_ethiopia_2020(malaria_frame()))
     frame_store.put(resolved_frame=frame)
-    created = _write(
-        _intent(frame, "stat_card", change={"basis": ["2020", "2022"]}),
-        vocabulary=_vocabulary(),
+    created = write(
+        member_intent(frame, "stat_card", change={"basis": ["2020", "2022"]}),
+        vocabulary=todays_vocabulary(),
         frame_store=frame_store,
         revision_store=revision_store,
         release_registry=release_registry,
@@ -1842,9 +1848,9 @@ def test_a_revise_removing_a_left_out_change_drops_its_caveat(
         "change_left_out"
     ]
 
-    revised = _write(
+    revised = write(
         {"change": None},
-        vocabulary=_vocabulary(),
+        vocabulary=todays_vocabulary(),
         component_id=created.component_id,
         write_token=created.write_token,
         frame_store=frame_store,
@@ -1900,7 +1906,7 @@ def test_a_live_source_cards_freshness_comes_from_the_frame_stores_citation_read
     )
 
     snapshots, artifacts, frame_ref, _ = _thin_spec_fixture()
-    record = _record(_frame(frame_ref=frame_ref), source="src_oecd_dac")
+    record = description_record(malaria_frame(frame_ref=frame_ref), source="src_oecd_dac")
     frame_store = _store(
         snapshots=snapshots,
         artifacts=artifacts,
@@ -1909,7 +1915,7 @@ def test_a_live_source_cards_freshness_comes_from_the_frame_stores_citation_read
     )
 
     created = write_component(
-        intent=_intent(_frame(frame_ref=frame_ref), "source_card"),
+        intent=member_intent(malaria_frame(frame_ref=frame_ref), "source_card"),
         component_id=None,
         write_token=None,
         frame_store=frame_store,
@@ -1933,9 +1939,9 @@ class _RecordReader:
 
 
 def test_a_note_narration_carries_no_description(frame_store, revision_store, release_registry):
-    created = _write(
+    created = write(
         {"type": "note_narration", "text": "Grants rose after 2020."},
-        vocabulary=_vocabulary(),
+        vocabulary=todays_vocabulary(),
         frame_store=frame_store,
         revision_store=revision_store,
         release_registry=release_registry,
@@ -1978,7 +1984,7 @@ def test_a_rolling_cards_left_out_series_are_a_caveat_on_its_selection(
     The description words that as a `coverage_gap` caveat on the card's `select` step naming
     Kenya. The frame's manifest warning is the version's, so the card does not copy it: the
     version's caveats reach the card through its record, which holds none here."""
-    frame = _frame()
+    frame = malaria_frame()
     columns = cast("list[str]", frame.frame["columns"])
     kept = [
         {column: cell for column, cell in zip(columns, row, strict=True) if column != "status"}
@@ -1998,10 +2004,10 @@ def test_a_rolling_cards_left_out_series_are_a_caveat_on_its_selection(
             ],
         },
     )
-    frame_store.put(resolved_frame=_described(bare))
+    frame_store.put(resolved_frame=described_frame(bare))
 
-    created = _write(
-        _intent(
+    created = write(
+        member_intent(
             bare,
             "line_chart",
             select={
@@ -2013,7 +2019,7 @@ def test_a_rolling_cards_left_out_series_are_a_caveat_on_its_selection(
                 "end": {"anchor": "latest", "offset": 0},
             },
         ),
-        vocabulary=_vocabulary(),
+        vocabulary=todays_vocabulary(),
         frame_store=frame_store,
         revision_store=revision_store,
         release_registry=release_registry,
@@ -2112,10 +2118,10 @@ def test_a_rolling_cards_left_out_caveat_names_the_variables_left_out(
             "CurrencyEUR": "Euros",
         },
     )
-    frame_store.put(resolved_frame=_described(frame))
+    frame_store.put(resolved_frame=described_frame(frame))
 
-    created = _write(
-        _intent(
+    created = write(
+        member_intent(
             frame,
             "line_chart",
             select={"stat_var": stat_vars, "recipient": "country/KEN"}
@@ -2125,7 +2131,7 @@ def test_a_rolling_cards_left_out_caveat_names_the_variables_left_out(
                 "end": {"anchor": "latest", "offset": 0},
             },
         ),
-        vocabulary=_vocabulary(),
+        vocabulary=todays_vocabulary(),
         frame_store=frame_store,
         revision_store=revision_store,
         release_registry=release_registry,
@@ -2151,16 +2157,16 @@ def test_a_rolling_cards_left_out_caveat_names_the_variables_left_out(
 _GNI = FrameRef(spec_id="spec_" + "e" * 32, content_version="cv_" + "f" * 32)
 
 
-def _computed_frame() -> ResolvedFrame:
+def computed_frame() -> ResolvedFrame:
     """A quotient computed by an analysis: its rows name no source of their own."""
-    return _frame(frame_ref=_OPS_FRAME, provenance=None)
+    return malaria_frame(frame_ref=_OPS_FRAME, provenance=None)
 
 
 def _computed_record(frame: ResolvedFrame) -> DescriptionRecord:
     """The record Datasets writes when the `ops_` version is published with its steps: the two
     versions its `retrieve` steps name, and no source evidence of its own."""
     malaria = malaria_ethiopia_frame_ref()
-    record = _record(frame)
+    record = description_record(frame)
     assert record.computed is not None
     return record.model_copy(
         update={
@@ -2194,11 +2200,11 @@ def test_a_card_over_a_computed_version_names_its_inputs_as_sources(
     """A card drawn from an `ops_` version whose rows name no source lists the version's inputs
     as its sources, each with its content version and the link to its description, and each
     series names the first input. Its provenance holds lineage alone."""
-    frame = _computed_frame()
-    frame_store.put(resolved_frame=_described(frame, _computed_record(frame)))
-    created = _write(
-        _intent(frame, member, title="Malaria grants per dollar of GNI"),
-        vocabulary=_vocabulary(),
+    frame = computed_frame()
+    frame_store.put(resolved_frame=described_frame(frame, _computed_record(frame)))
+    created = write(
+        member_intent(frame, member, title="Malaria grants per dollar of GNI"),
+        vocabulary=todays_vocabulary(),
         frame_store=frame_store,
         revision_store=revision_store,
         release_registry=release_registry,
@@ -2219,7 +2225,7 @@ def test_a_card_over_a_computed_version_names_its_inputs_as_sources(
     assert not {"measure", "fixed"} & set(_description(payload)["about"])
 
 
-def _quotient_record(frame: ResolvedFrame) -> DescriptionRecord:
+def quotient_record(frame: ResolvedFrame) -> DescriptionRecord:
     """`_computed_record` with the steps its publish stored: the malaria grants retrieved, GNI
     retrieved, and the first divided by the second."""
     malaria = malaria_ethiopia_frame_ref()
@@ -2252,8 +2258,8 @@ def test_a_card_over_a_computed_version_states_its_reporters_summed_caveat(
     holds a `reporters_summed` caveat on that step. The card states it, worded, on the payload
     the card read returns and on a live render, as a share draws it. A division adding one
     organisation's rows states no caveat."""
-    frame = _computed_frame()
-    record = _quotient_record(frame)
+    frame = computed_frame()
+    record = quotient_record(frame)
     assert record.steps is not None
     if summed:
         record = record.model_copy(
@@ -2266,10 +2272,10 @@ def test_a_card_over_a_computed_version_states_its_reporters_summed_caveat(
                 "caveats": [CaveatFact(kind="reporters_summed", step="s3")],
             }
         )
-    frame_store.put(resolved_frame=_described(frame, record))
-    created = _write(
-        _intent(frame, "line_chart", title="Malaria grants per dollar of GNI"),
-        vocabulary=_vocabulary(),
+    frame_store.put(resolved_frame=described_frame(frame, record))
+    created = write(
+        member_intent(frame, "line_chart", title="Malaria grants per dollar of GNI"),
+        vocabulary=todays_vocabulary(),
         frame_store=frame_store,
         revision_store=revision_store,
         release_registry=release_registry,
@@ -2284,7 +2290,7 @@ def test_a_card_over_a_computed_version_states_its_reporters_summed_caveat(
         frame_store=frame_store,
         revision_store=revision_store,
         release_registry=release_registry,
-        vocabulary_source=_vocabulary_source(_vocabulary()),
+        vocabulary_source=vocabulary_source(todays_vocabulary()),
         clock=_clock,
     )
 
@@ -2304,11 +2310,11 @@ def test_a_card_over_a_computed_version_states_its_reporters_summed_caveat(
         assert division.get("reporters_summed") == (True if summed else None)
 
 
-def _input_records() -> tuple[DescriptionRecord, DescriptionRecord]:
+def input_records() -> tuple[DescriptionRecord, DescriptionRecord]:
     """The records of the malaria and GNI versions the quotient was computed from."""
-    gni = _record(_frame(frame_ref=_GNI))
+    gni = description_record(malaria_frame(frame_ref=_GNI))
     assert gni.variables is not None
-    return _record(_frame()), gni.model_copy(
+    return description_record(malaria_frame()), gni.model_copy(
         update={"variables": gni.variables.model_copy(update={"variable": "GNI", "fixed": []})}
     )
 
@@ -2340,11 +2346,11 @@ def test_a_card_over_a_computed_version_names_its_inputs_by_their_titles(
     inputs' titles, worded from the labels the frame store read for their title refs. Where
     the input read failed, its sources keep the ids, its retrieve steps name no input, and its
     title is the one composed at mint."""
-    frame = _computed_frame()
+    frame = computed_frame()
     frame_store.put(
         resolved_frame=dataclasses.replace(
-            _described(frame, _quotient_record(frame)),
-            input_records=_input_records() if inputs_read else (),
+            described_frame(frame, quotient_record(frame)),
+            input_records=input_records() if inputs_read else (),
             labels={
                 **frame.labels,
                 "MalariaGrantDisbursements": "Malaria grant disbursements",
@@ -2352,9 +2358,9 @@ def test_a_card_over_a_computed_version_names_its_inputs_by_their_titles(
             },
         )
     )
-    created = _write(
-        _intent(frame, "line_chart", title="Malaria grants per dollar of GNI"),
-        vocabulary=_vocabulary(),
+    created = write(
+        member_intent(frame, "line_chart", title="Malaria grants per dollar of GNI"),
+        vocabulary=todays_vocabulary(),
         frame_store=frame_store,
         revision_store=revision_store,
         release_registry=release_registry,
@@ -2374,8 +2380,8 @@ def test_a_card_names_and_lists_only_the_inputs_its_variable_was_computed_from(
     """A card drawing a variable the version computed from its second input alone lists that
     input as its source, and its series names it, so the minted card's source refs name a
     listed source."""
-    frame = _computed_frame()
-    record = _quotient_record(frame)
+    frame = computed_frame()
+    record = quotient_record(frame)
     retrieved = (record.steps or [])[:2]
     growth = Step(
         id="s3",
@@ -2387,13 +2393,13 @@ def test_a_card_names_and_lists_only_the_inputs_its_variable_was_computed_from(
     )
     frame_store.put(
         resolved_frame=dataclasses.replace(
-            _described(frame, record.model_copy(update={"steps": [*retrieved, growth]})),
-            input_records=_input_records(),
+            described_frame(frame, record.model_copy(update={"steps": [*retrieved, growth]})),
+            input_records=input_records(),
         )
     )
-    created = _write(
-        _intent(frame, "line_chart", title="Growth of gross national income"),
-        vocabulary=_vocabulary(),
+    created = write(
+        member_intent(frame, "line_chart", title="Growth of gross national income"),
+        vocabulary=todays_vocabulary(),
         frame_store=frame_store,
         revision_store=revision_store,
         release_registry=release_registry,
@@ -2414,16 +2420,16 @@ def test_a_card_over_a_computed_version_credits_the_sources_its_inputs_records_h
     """A card over an `ops_` version whose frame holds its inputs' records lists the source
     both inputs credit once, counting the series the card draws, ahead of the inputs, and
     its citation line names it. Where the input read failed, it lists and cites the inputs."""
-    frame = _computed_frame()
+    frame = computed_frame()
     frame_store.put(
         resolved_frame=dataclasses.replace(
-            _described(frame, _quotient_record(frame)),
-            input_records=_input_records() if inputs_read else (),
+            described_frame(frame, quotient_record(frame)),
+            input_records=input_records() if inputs_read else (),
         )
     )
-    created = _write(
-        _intent(frame, "line_chart", title="Malaria grants per dollar of GNI"),
-        vocabulary=_vocabulary(),
+    created = write(
+        member_intent(frame, "line_chart", title="Malaria grants per dollar of GNI"),
+        vocabulary=todays_vocabulary(),
         frame_store=frame_store,
         revision_store=revision_store,
         release_registry=release_registry,
@@ -2456,12 +2462,14 @@ def test_a_card_over_a_computed_version_without_a_record_or_a_source_stays_legac
 ):
     """A card over an `ops_` version with no record, and a source card over one whose rows
     name no source, carry no description and keep the legacy provenance members."""
-    frame = _computed_frame()
-    frame_store.put(resolved_frame=_described(frame, _computed_record(frame)) if record else frame)
+    frame = computed_frame()
+    frame_store.put(
+        resolved_frame=described_frame(frame, _computed_record(frame)) if record else frame
+    )
     fields = {} if member == "source_card" else {"title": "Malaria grants per dollar of GNI"}
-    created = _write(
-        _intent(frame, member, **fields),
-        vocabulary=_vocabulary(),
+    created = write(
+        member_intent(frame, member, **fields),
+        vocabulary=todays_vocabulary(),
         frame_store=frame_store,
         revision_store=revision_store,
         release_registry=release_registry,
@@ -2485,12 +2493,12 @@ def test_a_revise_with_a_heads_intent_over_a_computed_version(
     its head stores once the version has a record. A head issued with a description, which
     names the source by the input its description lists, keeps its bytes. A head issued before
     the record gains the description in a new revision."""
-    frame = _computed_frame()
-    described = _described(frame, _computed_record(frame))
+    frame = computed_frame()
+    described = described_frame(frame, _computed_record(frame))
     frame_store.put(resolved_frame=described if described_at_create else frame)
-    created = _write(
-        _intent(frame, "line_chart", title="Malaria grants per dollar of GNI"),
-        vocabulary=_vocabulary(),
+    created = write(
+        member_intent(frame, "line_chart", title="Malaria grants per dollar of GNI"),
+        vocabulary=todays_vocabulary(),
         frame_store=frame_store,
         revision_store=revision_store,
         release_registry=release_registry,
@@ -2498,9 +2506,9 @@ def test_a_revise_with_a_heads_intent_over_a_computed_version(
     assert ("description" in created.resolved_payload) is described_at_create
     frame_store.put(resolved_frame=described)
 
-    revised = _write(
+    revised = write(
         {"title": "Malaria grants per dollar of GNI"},
-        vocabulary=_vocabulary(),
+        vocabulary=todays_vocabulary(),
         component_id=created.component_id,
         write_token=created.write_token,
         frame_store=frame_store,
@@ -2534,7 +2542,7 @@ def test_a_card_over_a_computed_version_published_without_steps_cites_its_roots(
     source the roots cite, which the record does not list. Its provenance lists every source
     the roots cite, and each `source_ref` names one of them."""
     frame = dataclasses.replace(
-        _computed_frame(), manifest={"schema_version": 1, "citation": _ROOTS_CITATION}
+        computed_frame(), manifest={"schema_version": 1, "citation": _ROOTS_CITATION}
     )
     record = _computed_record(frame)
     assert record.computed is not None
@@ -2542,16 +2550,16 @@ def test_a_card_over_a_computed_version_published_without_steps_cites_its_roots(
         InputVersion(id=None, content_version=one.content_version) for one in record.computed.inputs
     ]
     frame_store.put(
-        resolved_frame=_described(
+        resolved_frame=described_frame(
             frame,
             record.model_copy(
                 update={"computed": record.computed.model_copy(update={"inputs": unknown})}
             ),
         )
     )
-    created = _write(
-        _intent(frame, member, title="Malaria grants per dollar of GNI"),
-        vocabulary=_vocabulary(),
+    created = write(
+        member_intent(frame, member, title="Malaria grants per dollar of GNI"),
+        vocabulary=todays_vocabulary(),
         frame_store=frame_store,
         revision_store=revision_store,
         release_registry=release_registry,
@@ -2591,12 +2599,12 @@ def test_a_card_whose_series_name_the_cited_source_and_none_carries_no_descripti
         ],
         manifest={"schema_version": 1, "citation": _ROOTS_CITATION},
     )
-    frame_store.put(resolved_frame=_described(frame, _computed_record(frame)))
-    intent = _intent(frame, "line_chart", title="Malaria grants per dollar of GNI")
+    frame_store.put(resolved_frame=described_frame(frame, _computed_record(frame)))
+    intent = member_intent(frame, "line_chart", title="Malaria grants per dollar of GNI")
     intent["select"] = {"stat_var": "dcid:MalariaGrantDisbursements"}
-    created = _write(
+    created = write(
         intent,
-        vocabulary=_vocabulary(),
+        vocabulary=todays_vocabulary(),
         frame_store=frame_store,
         revision_store=revision_store,
         release_registry=release_registry,
@@ -2648,7 +2656,7 @@ def test_a_cards_description_states_the_partial_periods_it_draws(
     manifest: dict[str, object] = {"schema_version": 1}
     if marked is not None:
         manifest["incomplete_after"] = marked
-    frame = _described(dataclasses.replace(_frame(), manifest=manifest))
+    frame = described_frame(dataclasses.replace(malaria_frame(), manifest=manifest))
     selectors = [
         {
             "bindings": [
@@ -2659,7 +2667,7 @@ def test_a_cards_description_states_the_partial_periods_it_draws(
     ]
     series = resolve_selectors(resolved_frame=frame, selectors=selectors, window=window)
     bound = bind_all(resolved_frame=frame, series=series, window=window)
-    intent = _intent(frame, "line_chart", window=window)
+    intent = member_intent(frame, "line_chart", window=window)
     minted = mint_component(
         member="line_chart",
         merged_intent=intent,
@@ -2678,7 +2686,7 @@ def test_a_cards_description_states_the_partial_periods_it_draws(
         series=series,
         bound_series=bound,
         described=DescribedRevision(
-            vocabulary_source=_vocabulary_source(_vocabulary()),
+            vocabulary_source=vocabulary_source(todays_vocabulary()),
             component_id="cmp_" + "a" * 20,
             revision=1,
         ),
@@ -2702,7 +2710,7 @@ _WEO = "provenance/IMFWorldEconomicOutlook"
 def _projected_frame() -> ResolvedFrame:
     """`_frame` for Ethiopia under IMF WEO, whose 2022 is a projection (`Estimated`) that
     continues the reported series (`trace.continuations`)."""
-    frame = _frame(recipients=("country/ETH",), provenance=_WEO)
+    frame = malaria_frame(recipients=("country/ETH",), provenance=_WEO)
     columns = cast("list[str]", frame.frame["columns"])
     rows = [
         dict(zip(columns, row, strict=True))
@@ -2726,7 +2734,7 @@ def _projected_frame() -> ResolvedFrame:
             },
         },
     )
-    return _described(continued, _record(continued, source=_WEO, series=1))
+    return described_frame(continued, description_record(continued, source=_WEO, series=1))
 
 
 @pytest.mark.parametrize(
@@ -2759,16 +2767,16 @@ def test_a_minted_card_leads_with_its_latest_reported_figure(
 ):
     """The lead names the frame's latest reported values through the mint, and is `null`
     while the measure is known by its dcid alone."""
-    frame = _projected_frame() if projected else _described(_frame())
+    frame = _projected_frame() if projected else described_frame(malaria_frame())
     frame_store.put(resolved_frame=frame)
 
-    created = _write(
-        _intent(
+    created = write(
+        member_intent(
             frame,
             "line_chart",
             select={"stat_var": "dcid:MalariaGrantDisbursements", "recipient": recipients},
         ),
-        vocabulary=_vocabulary(measure="Malaria grant disbursements" if lead else None),
+        vocabulary=todays_vocabulary(measure="Malaria grant disbursements" if lead else None),
         frame_store=frame_store,
         revision_store=revision_store,
         release_registry=release_registry,
@@ -2780,13 +2788,13 @@ def test_a_minted_card_leads_with_its_latest_reported_figure(
 def _kenya_ends_in_2021() -> ResolvedFrame:
     """`_frame` for Ethiopia and Kenya, with no Kenya row in 2022, so 2021 is the last period
     both hold a value in while Ethiopia also holds 2022."""
-    frame = _frame(recipients=("country/ETH", "country/KEN"))
+    frame = malaria_frame(recipients=("country/ETH", "country/KEN"))
     columns = cast("list[str]", frame.frame["columns"])
     rows = [
         dict(zip(columns, row, strict=True))
         for row in cast("list[list[object]]", frame.frame["rows"])
     ]
-    return _described(
+    return described_frame(
         build_resolved_frame(
             frame_ref=frame.frame_ref,
             role_keys=("recipient",),
@@ -2881,9 +2889,9 @@ def test_a_cards_headline_lead_and_export_state_the_same_figures(
     frame = _projected_frame() if projected else _kenya_ends_in_2021()
     frame_store.put(resolved_frame=frame)
 
-    created = _write(
-        _intent(frame, fields["type"]) | fields,
-        vocabulary=_vocabulary(measure="Malaria grant disbursements"),
+    created = write(
+        member_intent(frame, fields["type"]) | fields,
+        vocabulary=todays_vocabulary(measure="Malaria grant disbursements"),
         frame_store=frame_store,
         revision_store=revision_store,
         release_registry=release_registry,
@@ -2933,7 +2941,7 @@ def _kept(record: DescriptionRecord, refs: Sequence[str]) -> DescriptionRecord:
 def _summed_root_record(frame_ref: FrameRef) -> DescriptionRecord:
     """A dataset version's record whose one step sums the 64 aid members, as a
     multi-contributor collapse writes it (`collapse_steps`)."""
-    record = _record(_frame(frame_ref=frame_ref), source="src_oecd_dac")
+    record = description_record(malaria_frame(frame_ref=frame_ref), source="src_oecd_dac")
     steps = collapse_steps([], trace={}, variables=_SUMMED_AID)
     return record.model_copy(update={"steps": steps})
 
@@ -2942,7 +2950,7 @@ def _joined_record(frame_ref: FrameRef) -> DescriptionRecord:
     """A computed version's record joining two summed versions: each side's sum and its
     retrieve, then the join, as its publish posts them, so the sums are steps `s1` and `s3`."""
     malaria = malaria_ethiopia_frame_ref()
-    record = _computed_record(_frame(frame_ref=frame_ref))
+    record = _computed_record(malaria_frame(frame_ref=frame_ref))
     aid = VersionRef(id=malaria.spec_id, content_version=malaria.content_version, label="Aid")
     grants = VersionRef(id=_GNI.spec_id, content_version=_GNI.content_version, label="Grants")
     steps = collapse_steps([], trace={}, variables=_SUMMED_AID)
@@ -3071,7 +3079,9 @@ def test_a_card_over_summed_variables_labels_each_from_the_frame_store_s_read(
     for one in record.computed.inputs if record.computed is not None else ():
         assert one.id is not None
         held = FrameRef(spec_id=one.id, content_version=one.content_version)
-        reader.inputs[(one.id, one.content_version)] = _record(_frame(frame_ref=held))
+        reader.inputs[(one.id, one.content_version)] = description_record(
+            malaria_frame(frame_ref=held)
+        )
     graph = test_frame_store._documenting_graph()
     door_reads = _door_reads(record, list(reader.inputs.values()), graph)
     assert set(summed) <= door_reads
@@ -3082,7 +3092,9 @@ def test_a_card_over_summed_variables_labels_each_from_the_frame_store_s_read(
     )
 
     created = write_component(
-        intent=_intent(_frame(frame_ref=frame_ref), "line_chart", title="Summed members"),
+        intent=member_intent(
+            malaria_frame(frame_ref=frame_ref), "line_chart", title="Summed members"
+        ),
         component_id=None,
         write_token=None,
         frame_store=frame_store,
@@ -3128,7 +3140,9 @@ def test_a_card_over_summed_variables_words_them_at_mint_when_the_label_read_fai
     )
 
     created = write_component(
-        intent=_intent(_frame(frame_ref=frame_ref), "line_chart", title="Summed members"),
+        intent=member_intent(
+            malaria_frame(frame_ref=frame_ref), "line_chart", title="Summed members"
+        ),
         component_id=None,
         write_token=None,
         frame_store=frame_store,
@@ -3172,7 +3186,9 @@ def test_a_card_whose_summed_variables_no_label_names_past_the_gaps_cap_is_refus
         pytest.raises(SchemaInvalid) as refused,
     ):
         write_component(
-            intent=_intent(_frame(frame_ref=frame_ref), "line_chart", title="Summed members"),
+            intent=member_intent(
+                malaria_frame(frame_ref=frame_ref), "line_chart", title="Summed members"
+            ),
             component_id=None,
             write_token=None,
             frame_store=frame_store,
@@ -3226,7 +3242,9 @@ def test_a_card_over_summed_variables_the_graph_holds_no_name_for_probes_at_most
 
     with caplog.at_level("INFO", logger="presentation_store.frame_store"):
         created = write_component(
-            intent=_intent(_frame(frame_ref=frame_ref), "line_chart", title="Summed members"),
+            intent=member_intent(
+                malaria_frame(frame_ref=frame_ref), "line_chart", title="Summed members"
+            ),
             component_id=None,
             write_token=None,
             frame_store=frame_store,

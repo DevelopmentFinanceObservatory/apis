@@ -237,7 +237,7 @@ def test_a_window_answer_showing_an_alternate_with_data_states_no_year_departure
     )
 
 
-_FLOW = role_bearing._SV_DCID
+_FLOW = role_bearing.SV_DCID
 _ALAND = "country/AAA"
 _CREDITOR = "country/CRA"
 _OTHER_CREDITOR = "country/CRB"
@@ -270,10 +270,10 @@ def _role_answer(
             for fid, (p, m) in _FLOW_FACETS.items()
         },
     )
-    return role_bearing._run(
+    return role_bearing.run(
         entities=[] if discovered else ["Aland"],
         sv_dcid=_FLOW,
-        sv_arcs=role_bearing._declaring_arcs(observation_properties=["creditor", "debtor"]),
+        sv_arcs=role_bearing.declaring_arcs(observation_properties=["creditor", "debtor"]),
         resolve={"Aland": _ALAND},
         sv_score=0.9,
         role_query="debt flows" if discovered else "debt flows to Aland",
@@ -383,10 +383,10 @@ def _two_place_answer(
         facet_metadata={source: FacetMetadata(provenance_id=source) for source in (_ALPHA, _BETA)},
     )
     discovered = route == "discovered"
-    return role_bearing._run(
+    return role_bearing.run(
         entities=[] if discovered else ["Aland", "Bland"],
         sv_dcid=_FLOW,
-        sv_arcs=role_bearing._declaring_arcs(observation_properties=["creditor", "debtor"]),
+        sv_arcs=role_bearing.declaring_arcs(observation_properties=["creditor", "debtor"]),
         resolve={"Aland": _ALAND, "Bland": _BLAND},
         sv_score=0.9,
         role_query="debt flows" if discovered else "debt flows to Aland and Bland",
@@ -495,7 +495,7 @@ def test_a_scope_defaulted_answer_names_the_span_its_places_run():
     def facet(years: range) -> dict:
         return {
             "facetId": "fW",
-            "provenanceId": place_scope_default._OBS_PROVENANCE,
+            "provenanceId": place_scope_default.OBS_PROVENANCE,
             "earliestDate": str(years[0]),
             "latestDate": str(years[-1]),
             "obsCount": len(years),
@@ -503,11 +503,11 @@ def test_a_scope_defaulted_answer_names_the_span_its_places_run():
             "values": [1.0] * len(years),
         }
 
-    result = place_scope_default._run(
-        graph=place_scope_default._make_graph(
+    result = place_scope_default.run(
+        graph=place_scope_default.make_graph(
             obs={
-                f"{place_scope_default._SV}|country/A1": [facet(range(2010, 2020))],
-                f"{place_scope_default._SV}|country/A2": [facet(range(2010, 2016))],
+                f"{place_scope_default.SV}|country/A1": [facet(range(2010, 2020))],
+                f"{place_scope_default.SV}|country/A2": [facet(range(2010, 2016))],
             }
         ),
         date_request=_between(2022, 2024),

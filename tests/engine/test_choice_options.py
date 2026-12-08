@@ -43,11 +43,11 @@ from tests.engine._quantity import NO_QUANTITY
 from tests.engine._search_app import search_app
 from tests.fixtures import FakeGraph, FakeLLM, _load_json, make_resolver
 
-_FERTILITY = "fertility rate"
-_COD = "country/COD"
-_COG = "country/COG"
+FERTILITY = "fertility rate"
+COD = "country/COD"
+COG = "country/COG"
 _FERTILITY_SV = "FertilityRate_Person_Female"
-_FLOW_SV = "TESTFIXTURE/ChoiceOptions/Flow"
+FLOW_SV = "TESTFIXTURE/ChoiceOptions/Flow"
 _PLACES = {
     "Norway": "country/NOR",
     "Kenya": "country/KEN",
@@ -57,7 +57,7 @@ _PLACES = {
 }
 
 # A flow StatVar declaring a creditor and a debtor role.
-_FLOW_NODE = {
+FLOW_NODE = {
     "label": "Test flow",
     "arcs": {
         "populationType": {"nodes": [{"dcid": "EconomicActivity"}]},
@@ -68,7 +68,7 @@ _FLOW_NODE = {
 }
 
 
-class _ShapeZeroLLM:
+class ShapeZeroLLM:
     """Elects shape 0 with no bindings, for the unrecorded role-bearing fixture."""
 
     async def generate_structured(self, *, prompt, system, schema):
@@ -78,7 +78,7 @@ class _ShapeZeroLLM:
         return elected_reply(0), None
 
 
-class _ExtractionLLM(_ShapeZeroLLM):
+class _ExtractionLLM(ShapeZeroLLM):
     """Reads every query as `variable` over `entities`, and elects shape 0 with no
     bindings."""
 
@@ -99,14 +99,14 @@ def _congo_extraction_llm(span: str) -> _ExtractionLLM:
     """Reads every query as the fertility rate of the Democratic Republic of the Congo,
     named in the query by `span`."""
     return _ExtractionLLM(
-        _FERTILITY, ExtractedEntity(text="Democratic Republic of the Congo", span=span)
+        FERTILITY, ExtractedEntity(text="Democratic Republic of the Congo", span=span)
     )
 
 
-def _fertility_client(llm: FakeLLM | _ShapeZeroLLM | None = None) -> TestClient:
+def fertility_client(llm: FakeLLM | ShapeZeroLLM | None = None) -> TestClient:
     obs = {
         **_load_json("graph_obs.json"),
-        f"FertilityRate_Person_Female|{_COD}": [
+        f"FertilityRate_Person_Female|{COD}": [
             {"earliestDate": "1960", "latestDate": "2023", "obsCount": 64}
         ],
     }
@@ -135,18 +135,18 @@ def _flow_client() -> TestClient:
     graph = FakeGraph(
         nodes={
             **{dcid: {"label": name, "type": "Country"} for name, dcid in _PLACES.items()},
-            _FLOW_SV: _FLOW_NODE,
+            FLOW_SV: FLOW_NODE,
         },
         detect={
-            text: {"svs": [_FLOW_SV], "cosine_scores": [0.9]} for text in ("aid", "aid to Norway")
+            text: {"svs": [FLOW_SV], "cosine_scores": [0.9]} for text in ("aid", "aid to Norway")
         },
         resolve=dict(_PLACES),
         obs={},
     )
-    return _client(graph, _ShapeZeroLLM())
+    return choice_client(graph, ShapeZeroLLM())
 
 
-def _client(graph: FakeGraph, llm: _ShapeZeroLLM) -> TestClient:
+def choice_client(graph: FakeGraph, llm: ShapeZeroLLM) -> TestClient:
     return TestClient(
         search_app(graph=graph, resolver=make_resolver(graph), llm=llm, sdmx=FakeSdmxClient()),
         raise_server_exceptions=False,
@@ -190,9 +190,9 @@ def _assert_options_settle(client: TestClient, no_data: dict) -> None:
 
 
 def test_an_ambiguous_entity_offers_each_candidate_and_each_option_resolves_it():
-    client = _fertility_client()
+    client = fertility_client()
 
-    no_data = _no_data(client, {"variable_text": _FERTILITY, "entities": [{"text": "Congo"}]})
+    no_data = _no_data(client, {"variable_text": FERTILITY, "entities": [{"text": "Congo"}]})
 
     assert no_data["reason"] == "entity_ambiguous"
     (group,) = no_data["ambiguous_entities"]
@@ -219,7 +219,7 @@ def test_a_name_the_query_words_leave_open_asks_its_choice_in_those_words():
     """The extraction names "Congo" the Democratic Republic of the Congo, but "Congo" names
     two countries, so the choice quotes the user's word. An option posts that word pinned
     to its candidate, and settles the part under it."""
-    client = _fertility_client(_congo_extraction_llm("Congo"))
+    client = fertility_client(_congo_extraction_llm("Congo"))
 
     part = _raw_part(client, "fertility rate in Congo")
 
@@ -228,7 +228,7 @@ def test_a_name_the_query_words_leave_open_asks_its_choice_in_those_words():
     assert no_data["entity_terms"] == ["Congo"]
     (group,) = no_data["ambiguous_entities"]
     assert group["text"] == "Congo"
-    assert {c["ref"] for c in group["candidates"]} == {_COD, _COG}
+    assert {c["ref"] for c in group["candidates"]} == {COD, COG}
     assert [o["mentions"] for o in no_data["options"]] == [["Congo"], ["Congo"]]
     assert [o["entity_choice"] for o in no_data["options"]] == [0, 0]
     assert [t.get("entity_choice") for t in part["sentence_plan"] if t["kind"] == "slot"] == [0]
@@ -257,7 +257,7 @@ def test_a_choice_quotes_the_words_its_rows_post(name, span, query, asked):
     """The refusal quotes the words its resolution read, the extracted name where the span
     differs from it only in case or is not in the query, and its restatement row posts
     those words, so posting the restatement back asks the same choice."""
-    client = _fertility_client(_ExtractionLLM(_FERTILITY, ExtractedEntity(text=name, span=span)))
+    client = fertility_client(_ExtractionLLM(FERTILITY, ExtractedEntity(text=name, span=span)))
 
     part = _raw_part(client, query)
 
@@ -276,11 +276,11 @@ def test_an_ambiguous_name_beside_an_unresolved_one_is_quoted_in_the_users_word(
     """ "Narnia" names no place, so the part refuses entity_not_resolved, and the refusal
     quotes "Congo" as the user wrote it."""
     llm = _ExtractionLLM(
-        _FERTILITY,
+        FERTILITY,
         ExtractedEntity(text="Democratic Republic of the Congo", span="Congo"),
         ExtractedEntity(text="Narnia"),
     )
-    client = _fertility_client(llm)
+    client = fertility_client(llm)
 
     part = _raw_part(client, "fertility rate in Congo and Narnia")
 
@@ -303,19 +303,19 @@ def _congo_flow_client(*entities: ExtractedEntity) -> TestClient:
     every query read as aid over `entities`."""
     graph = FakeGraph(
         nodes={
-            _COD: {"label": _DRC, "type": "Country"},
-            _COG: {"label": _ROC, "type": "Country"},
+            COD: {"label": _DRC, "type": "Country"},
+            COG: {"label": _ROC, "type": "Country"},
             _IBRD: {
                 "label": "International Bank for Reconstruction and Development",
                 "type": "Organization",
             },
             _IDA: {"label": "International Development Association", "type": "Organization"},
-            _FLOW_SV: _FLOW_NODE,
+            FLOW_SV: FLOW_NODE,
         },
-        detect={"aid": {"svs": [_FLOW_SV], "cosine_scores": [0.9]}},
+        detect={"aid": {"svs": [FLOW_SV], "cosine_scores": [0.9]}},
         obs={},
     )
-    return _client(graph, _ExtractionLLM("aid", *entities))
+    return choice_client(graph, _ExtractionLLM("aid", *entities))
 
 
 def _congo_to_congo(*extra: ExtractedEntity) -> tuple[TestClient, dict]:
@@ -358,15 +358,15 @@ def test_two_names_written_alike_ask_each_choice_apart():
     assert [
         (group["text"], {c["ref"] for c in group["candidates"]})
         for group in no_data["ambiguous_entities"]
-    ] == [("Congo", {_COD, _COG})] * 2
+    ] == [("Congo", {COD, COG})] * 2
     assert [o["mentions"] for o in no_data["options"]] == [["Congo"]] * 4
     ends = [("Congo", _DRC, "from"), ("Congo", _ROC, "to")]
     assert _congo_rows(part["restatement"]["entities"]) == ends
     assert [_pins(o) for o in no_data["options"]] == [
-        [("from", _COD), ("to", None)],
-        [("from", _COG), ("to", None)],
-        [("from", None), ("to", _COD)],
-        [("from", None), ("to", _COG)],
+        [("from", COD), ("to", None)],
+        [("from", COG), ("to", None)],
+        [("from", None), ("to", COD)],
+        [("from", None), ("to", COG)],
     ]
     # Each slot and each option names its own group, so a menu per group pins one end.
     assert [
@@ -378,8 +378,8 @@ def test_two_names_written_alike_ask_each_choice_apart():
     for option in no_data["options"]:
         menus.setdefault(option["entity_choice"], []).append(_pins(option))
     assert menus == {
-        0: [[("from", _COD), ("to", None)], [("from", _COG), ("to", None)]],
-        1: [[("from", None), ("to", _COD)], [("from", None), ("to", _COG)]],
+        0: [[("from", COD), ("to", None)], [("from", COG), ("to", None)]],
+        1: [[("from", None), ("to", COD)], [("from", None), ("to", COG)]],
     }
     for option in no_data["options"]:
         # The pinned end posts its words and the dcid alone, and the other keeps its name.
@@ -395,7 +395,7 @@ def test_two_names_written_alike_ask_each_choice_apart():
         # Each option of the end asked again pins that end alone, and the first pick holds.
         settled = {role: dcid for role, dcid in _pins(option) if dcid}
         assert [_pins(o) for o in again["options"]] == [
-            [(role, settled.get(role, ref)) for role in ("from", "to")] for ref in (_COD, _COG)
+            [(role, settled.get(role, ref)) for role in ("from", "to")] for ref in (COD, COG)
         ]
         _assert_options_settle(client, again)
 
@@ -420,10 +420,10 @@ def test_one_name_on_both_ends_asks_each_choice_apart():
         ("Congo", None, "to"),
     ]
     assert [(o["entity_choice"], _pins(o)) for o in no_data["options"]] == [
-        (0, [("from", _COD), ("to", None)]),
-        (0, [("from", _COG), ("to", None)]),
-        (1, [("from", None), ("to", _COD)]),
-        (1, [("from", None), ("to", _COG)]),
+        (0, [("from", COD), ("to", None)]),
+        (0, [("from", COG), ("to", None)]),
+        (1, [("from", None), ("to", COD)]),
+        (1, [("from", None), ("to", COG)]),
     ]
     for option in no_data["options"]:
         answered = client.post("/api/search/resolve", json={"input": option["data_query"]})
@@ -433,14 +433,14 @@ def test_one_name_on_both_ends_asks_each_choice_apart():
         _assert_options_settle(client, again)
 
     again = _no_data(client, no_data["options"][0]["data_query"]["parts"][0])
-    (chosen,) = [o for o in again["options"] if _pins(o) == [("from", _COD), ("to", _COG)]]
+    (chosen,) = [o for o in again["options"] if _pins(o) == [("from", COD), ("to", COG)]]
     settled = client.post("/api/search/resolve", json={"input": chosen["data_query"]})
     assert settled.status_code == 200, settled.text
     (answered,) = settled.json()["parts"]
     assert not answered.get("no_data", {}).get("ambiguous_entities")
     assert answered["entity_refs"] == [
-        {"text": "Congo", "refs": [_COD]},
-        {"text": "Congo", "refs": [_COG]},
+        {"text": "Congo", "refs": [COD]},
+        {"text": "Congo", "refs": [COG]},
     ]
 
 
@@ -456,7 +456,7 @@ def test_a_candidate_named_by_another_row_s_words_is_pinned_apart_from_it():
             "variable_text": "aid",
             "entities": [
                 {"text": "Congo", "role_text": "from"},
-                {"text": "Congo [Republic]", "role_text": "to", "dcid": _COG},
+                {"text": "Congo [Republic]", "role_text": "to", "dcid": COG},
             ],
         },
     )
@@ -466,7 +466,7 @@ def test_a_candidate_named_by_another_row_s_words_is_pinned_apart_from_it():
         response = client.post("/api/search/resolve", json={"input": option["data_query"]})
         assert response.status_code == 200, (option["label"], response.text)
     (republic,) = [o for o in no_data["options"] if o["label"] == "Congo [Republic]"]
-    assert _pins(republic) == [("from", _COG), ("to", _COG)]
+    assert _pins(republic) == [("from", COG), ("to", COG)]
 
 
 def test_the_restatement_of_two_names_written_alike_asks_each_choice_again():
@@ -498,8 +498,8 @@ def test_choosing_another_entity_keeps_two_names_written_alike_apart():
     assert again["reason"] == "entity_ambiguous"
     assert [group["text"] for group in again["ambiguous_entities"]] == ["Congo", "Congo"]
     assert [_pins(o) for o in again["options"]] == [
-        [("from", ref), ("to", None), (None, _IBRD)] for ref in (_COD, _COG)
-    ] + [[("from", None), ("to", ref), (None, _IBRD)] for ref in (_COD, _COG)]
+        [("from", ref), ("to", None), (None, _IBRD)] for ref in (COD, COG)
+    ] + [[("from", None), ("to", ref), (None, _IBRD)] for ref in (COD, COG)]
 
 
 def test_choosing_another_entity_keeps_a_name_its_words_leave_open_ambiguous():
@@ -522,7 +522,7 @@ def test_choosing_another_entity_keeps_a_name_its_words_leave_open_ambiguous():
     assert again["reason"] == "entity_ambiguous"
     assert [group["text"] for group in again["ambiguous_entities"]] == ["Congolese"]
     assert [_pins(o) for o in again["options"]] == [
-        [("from", _IBRD), ("to", ref)] for ref in (_COD, _COG)
+        [("from", _IBRD), ("to", ref)] for ref in (COD, COG)
     ]
 
 
@@ -536,13 +536,13 @@ def _pins(option: dict) -> list[tuple[str | None, str | None]]:
 
 def test_a_name_the_query_words_settle_keeps_its_name():
     """ "DR Congo" names one country, so the part answers under the extraction's name."""
-    client = _fertility_client(_congo_extraction_llm("DR Congo"))
+    client = fertility_client(_congo_extraction_llm("DR Congo"))
 
     part = _raw_part(client, "fertility rate in DR Congo")
 
     assert part["status"] == "definite"
     assert part["restatement"]["entities"] == [{"text": "Democratic Republic of the Congo"}]
-    assert part["entity_refs"] == [{"text": "Democratic Republic of the Congo", "refs": [_COD]}]
+    assert part["entity_refs"] == [{"text": "Democratic Republic of the Congo", "refs": [COD]}]
 
 
 def test_an_ambiguous_source_offers_each_candidate_and_each_option_resolves_it(
@@ -563,11 +563,11 @@ def test_an_ambiguous_source_offers_each_candidate_and_each_option_resolves_it(
     service = fake_catalogue_service(FakeCatalogue(provenances={row.id: row for row in rows}))
     with catalogue_service_module.singleton.poisoned_for_test(service):
         # A scoped answer reaches bind with a frame no recorded fixture holds.
-        client = _fertility_client(_ShapeZeroLLM())
+        client = fertility_client(ShapeZeroLLM())
         no_data = _no_data(
             client,
             {
-                "variable_text": _FERTILITY,
+                "variable_text": FERTILITY,
                 "entities": [{"text": "Kenya"}],
                 "sources": [{"text": words}],
             },
@@ -600,11 +600,11 @@ def test_source_choices_omit_a_candidate_removed_by_existing_exclusions(excluded
     excluded = rows[0].id if excluded_kind == "provenance" else rows[0].source.ref
     service = fake_catalogue_service(FakeCatalogue(provenances={row.id: row for row in rows}))
     with catalogue_service_module.singleton.poisoned_for_test(service):
-        client = _fertility_client(_ShapeZeroLLM())
+        client = fertility_client(ShapeZeroLLM())
         no_data = _no_data(
             client,
             {
-                "variable_text": _FERTILITY,
+                "variable_text": FERTILITY,
                 "entities": [{"text": "Kenya"}],
                 "sources": [{"text": words}, {"ref": excluded, "polarity": "exclude"}],
             },
@@ -634,14 +634,14 @@ def test_a_source_wording_both_included_and_excluded_is_refused():
     ]
     service = fake_catalogue_service(FakeCatalogue(provenances={row.id: row for row in rows}))
     with catalogue_service_module.singleton.poisoned_for_test(service):
-        response = _fertility_client(_ShapeZeroLLM()).post(
+        response = fertility_client(ShapeZeroLLM()).post(
             "/api/search/resolve",
             json={
                 "input": {
                     "kind": "parsed",
                     "parts": [
                         {
-                            "variable_text": _FERTILITY,
+                            "variable_text": FERTILITY,
                             "entities": [{"text": "Kenya"}],
                             "sources": [
                                 {"text": words, "polarity": "include"},
@@ -677,7 +677,7 @@ def test_a_contradiction_over_two_source_wordings_is_refused_once_one_is_chosen(
         for publisher in publishers
     ]
     part = {
-        "variable_text": _FERTILITY,
+        "variable_text": FERTILITY,
         "entities": [{"text": "Kenya"}],
         "sources": [
             {"text": "Shared Tables", "polarity": "include"},
@@ -688,7 +688,7 @@ def test_a_contradiction_over_two_source_wordings_is_refused_once_one_is_chosen(
     }
     service = fake_catalogue_service(FakeCatalogue(provenances={row.id: row for row in rows}))
     with catalogue_service_module.singleton.poisoned_for_test(service):
-        client = _fertility_client(_ShapeZeroLLM())
+        client = fertility_client(ShapeZeroLLM())
         no_data = _no_data(client, part)
         assert no_data["reason"] == "source_ambiguous"
         assert {group["text"] for group in no_data["ambiguous_sources"]} == {
@@ -717,11 +717,11 @@ def test_a_contradiction_over_two_source_wordings_is_refused_once_one_is_chosen(
     ids=["bare", "beside-a-basis"],
 )
 def test_an_ambiguous_currency_offers_each_alternative_and_each_option_binds_it(unit_text, posted):
-    client = _fertility_client()
+    client = fertility_client()
 
     no_data = _no_data(
         client,
-        {"variable_text": _FERTILITY, "entities": [{"text": "Kenya"}], "unit_text": unit_text},
+        {"variable_text": FERTILITY, "entities": [{"text": "Kenya"}], "unit_text": unit_text},
     )
 
     assert no_data["reason"] == "unit_not_resolved"
@@ -743,8 +743,8 @@ def _resubmitted(client: TestClient, request: dict) -> list[dict]:
 @pytest.mark.parametrize(
     "asked",
     [
-        {"variable_text": _FERTILITY, "entities": [{"text": "Congo"}]},
-        {"variable_text": _FERTILITY, "entities": [{"text": "Kenya"}], "unit_text": "kwachas"},
+        {"variable_text": FERTILITY, "entities": [{"text": "Congo"}]},
+        {"variable_text": FERTILITY, "entities": [{"text": "Kenya"}], "unit_text": "kwachas"},
     ],
     ids=["entity", "currency"],
 )
@@ -752,13 +752,13 @@ def _resubmitted(client: TestClient, request: dict) -> list[dict]:
 def test_a_choice_stays_open_beside_a_siblings_entry(asked, sibling_posts):
     """A part that asks for a choice keeps its options when another part's entry or one of
     its source requests posts it beside them, and each option chosen there settles it."""
-    client = _fertility_client()
+    client = fertility_client()
     response = client.post(
         "/api/search/resolve",
         json={
             "input": {
                 "kind": "parsed",
-                "parts": [asked, {"variable_text": _FERTILITY, "entities": [{"text": "Kenya"}]}],
+                "parts": [asked, {"variable_text": FERTILITY, "entities": [{"text": "Kenya"}]}],
             }
         },
     )
@@ -796,7 +796,7 @@ _STUB_FIELDS = frozenset(
 def _refused_alone(asked: dict) -> tuple[dict, dict]:
     """The one part the parsed door answers for `asked`, and that part rebuilt from its
     entry posted alone."""
-    client = _fertility_client()
+    client = fertility_client()
     response = client.post(
         "/api/search/resolve", json={"input": {"kind": "parsed", "parts": [asked]}}
     )
@@ -810,7 +810,7 @@ def _refused_alone(asked: dict) -> tuple[dict, dict]:
 @pytest.mark.parametrize(
     "asked",
     [
-        {"variable_text": _FERTILITY, "entities": [{"text": "Kenya"}], "source_code": "NOT.A.CODE"},
+        {"variable_text": FERTILITY, "entities": [{"text": "Kenya"}], "source_code": "NOT.A.CODE"},
         {"variable_text": "number of unicorns", "entities": [{"text": "Kenya"}]},
     ],
     ids=["source-code-not-held", "variable-not-resolved"],
@@ -829,7 +829,7 @@ def test_a_read_decided_refusal_s_entry_rebuilds_it_exactly(asked):
 
 @pytest.mark.parametrize(
     "asked",
-    [{"variable_text": _FERTILITY, "entities": [{"text": "Kenya"}], "unit_text": "per capita"}],
+    [{"variable_text": FERTILITY, "entities": [{"text": "Kenya"}], "unit_text": "per capita"}],
     ids=["unsupported-unit"],
 )
 def test_a_placeholder_entry_restates_its_part_with_its_restatement(asked):
@@ -917,8 +917,8 @@ def test_an_untold_direction_read_empty_every_way_offers_nothing(
     of Kenya is read and holds no data."""
     patch_coverage(
         monkeypatch,
-        [(_FLOW_SV, "f_flow", _PLACES["Uganda"], _PLACES["Rwanda"], [2020])],
-        role_names={_FLOW_SV: RoleNames(donor="creditor", recipient="debtor")},
+        [(FLOW_SV, "f_flow", _PLACES["Uganda"], _PLACES["Rwanda"], [2020])],
+        role_names={FLOW_SV: RoleNames(donor="creditor", recipient="debtor")},
     )
     client = _flow_client()
 
@@ -1036,8 +1036,8 @@ def test_an_untold_direction_tells_apart_two_places_written_alike():
         {
             "variable_text": "aid",
             "entities": [
-                {"text": "Congo", "dcid": _COD},
-                {"text": "Congo", "dcid": _COG},
+                {"text": "Congo", "dcid": COD},
+                {"text": "Congo", "dcid": COG},
             ],
         },
     )
@@ -1061,7 +1061,7 @@ def test_an_untold_direction_tells_apart_two_places_written_alike():
 class _Closable:
     """Answers as `inner` until `closed`, then refuses every model call and counts it."""
 
-    def __init__(self, inner: FakeLLM | _ShapeZeroLLM) -> None:
+    def __init__(self, inner: FakeLLM | ShapeZeroLLM) -> None:
         self.inner = inner
         self.closed = False
         self.calls = 0
@@ -1073,7 +1073,7 @@ class _Closable:
         return await self.inner.generate_structured(prompt=prompt, system=system, schema=schema)
 
 
-_KENYA_FERTILITY = {"variable_text": _FERTILITY, "entities": [{"text": "Kenya"}]}
+_KENYA_FERTILITY = {"variable_text": FERTILITY, "entities": [{"text": "Kenya"}]}
 _SHARED_TABLES = "Shared Tables"
 
 
@@ -1098,15 +1098,15 @@ def _flow_client_over(llm: _Closable) -> TestClient:
     graph = FakeGraph(
         nodes={
             **{dcid: {"label": name, "type": "Country"} for name, dcid in _PLACES.items()},
-            _FLOW_SV: _FLOW_NODE,
+            FLOW_SV: FLOW_NODE,
         },
         detect={
-            text: {"svs": [_FLOW_SV], "cosine_scores": [0.9]} for text in ("aid", "aid to Norway")
+            text: {"svs": [FLOW_SV], "cosine_scores": [0.9]} for text in ("aid", "aid to Norway")
         },
         resolve=dict(_PLACES),
         obs={},
     )
-    return _client(graph, llm)  # ty: ignore[invalid-argument-type]
+    return choice_client(graph, llm)  # ty: ignore[invalid-argument-type]
 
 
 # Each option kind's first answer: the client over a closable model, the request, and the
@@ -1114,25 +1114,25 @@ def _flow_client_over(llm: _Closable) -> TestClient:
 # place, so it states no entity refs (C141a).
 _CHOICE_CASES = {
     "entity-parsed": (
-        lambda llm: _fertility_client(llm),
+        lambda llm: fertility_client(llm),
         FakeLLM,
         {
             "kind": "parsed",
             "parts": [
-                {"variable_text": _FERTILITY, "entities": [{"text": "Congo"}]},
+                {"variable_text": FERTILITY, "entities": [{"text": "Congo"}]},
                 _KENYA_FERTILITY,
             ],
         },
         "entity_ambiguous",
     ),
     "entity-raw-text": (
-        lambda llm: _fertility_client(llm),
+        lambda llm: fertility_client(llm),
         lambda: _congo_extraction_llm("Congo"),
         {"kind": "raw_text", "query": "fertility rate in Congo"},
         "entity_ambiguous",
     ),
     "currency-parsed": (
-        lambda llm: _fertility_client(llm),
+        lambda llm: fertility_client(llm),
         FakeLLM,
         {
             "kind": "parsed",
@@ -1142,7 +1142,7 @@ _CHOICE_CASES = {
     ),
     "role-parsed": (
         _flow_client_over,
-        _ShapeZeroLLM,
+        ShapeZeroLLM,
         {
             "kind": "parsed",
             "parts": [
@@ -1163,8 +1163,8 @@ _CHOICE_CASES = {
         "role_not_resolved",
     ),
     "source-parsed": (
-        lambda llm: _fertility_client(llm),
-        _ShapeZeroLLM,
+        lambda llm: fertility_client(llm),
+        ShapeZeroLLM,
         {
             "kind": "parsed",
             "parts": [
@@ -1310,7 +1310,7 @@ def test_a_form_that_refuses_for_another_reason_restates_the_stub():
     and no degraded read, comes back as the stub of the posted reason."""
     client, llm, (choosing, sibling) = _first_answer("entity-parsed")
     llm.closed = True
-    form = {"variable_text": _FERTILITY, "entities": [{"text": "Atlantis"}]}
+    form = {"variable_text": FERTILITY, "entities": [{"text": "Atlantis"}]}
     entries = [_with_form(choosing["entry"], form), sibling["entry"]]
     rebuilt, _kept = _resubmitted(client, {"kind": "dataset_resubmit", "entries": entries})
     assert llm.calls == 0
@@ -1322,7 +1322,7 @@ def test_one_failed_replay_leaves_the_other_replays_rebuilt():
     does not hold each restate their stub, and the third rebuilds exactly."""
     client, llm, (choosing, sibling) = _first_answer("entity-parsed")
     llm.closed = True
-    unheld = {"variable_text": _FERTILITY, "entities": [{"text": "Congo", "dcid": "country/NOPE"}]}
+    unheld = {"variable_text": FERTILITY, "entities": [{"text": "Congo", "dcid": "country/NOPE"}]}
     entries = [
         choosing["entry"],
         _with_form(choosing["entry"], _KENYA_FERTILITY),
@@ -1381,7 +1381,7 @@ def test_choice_facts_the_form_no_longer_bears_out_restate_the_stub(case, edit):
 
 def _replay_region(reason: str, *, degraded: bool) -> RegionResult:
     return RegionResult(
-        variable_text=_FERTILITY,
+        variable_text=FERTILITY,
         status="no_data",
         specs=(),
         no_data_reason=reason,
@@ -1400,11 +1400,11 @@ def test_a_replay_that_called_the_model_or_read_degraded_restates_the_stub(
     """Each guard alone stubs a replay: one whose leg called the model, though the leg
     then refused for the entry's own reason, and one whose read degraded."""
     entry = ResubmitPlaceholderEntry(
-        variable_text=_FERTILITY,
+        variable_text=FERTILITY,
         status="no_data",
         reason="entity_ambiguous",
         form=ParsedPart.model_validate(
-            {"variable_text": _FERTILITY, "entities": [{"text": "Congo"}]}
+            {"variable_text": FERTILITY, "entities": [{"text": "Congo"}]}
         ),
     )
 
@@ -1450,11 +1450,11 @@ def _done_after_replay(outcome, monkeypatch: pytest.MonkeyPatch) -> DoneEvent:
 
     monkeypatch.setattr(placeholder_replay, "resolve_parsed_entries", replayed)
     entry = ResubmitPlaceholderEntry(
-        variable_text=_FERTILITY,
+        variable_text=FERTILITY,
         status="no_data",
         reason="entity_ambiguous",
         form=ParsedPart.model_validate(
-            {"variable_text": _FERTILITY, "entities": [{"text": "Congo"}]}
+            {"variable_text": FERTILITY, "entities": [{"text": "Congo"}]}
         ),
     )
     graph = FakeGraph()
@@ -1516,11 +1516,11 @@ def test_the_replay_budget_ends_at_the_first_form_past_it(monkeypatch: pytest.Mo
 
     def placeholder(*names: str) -> ResubmitPlaceholderEntry:
         return ResubmitPlaceholderEntry(
-            variable_text=_FERTILITY,
+            variable_text=FERTILITY,
             status="no_data",
             reason="entity_ambiguous",
             form=ParsedPart.model_validate(
-                {"variable_text": _FERTILITY, "entities": [{"text": name} for name in names]}
+                {"variable_text": FERTILITY, "entities": [{"text": name} for name in names]}
             ),
         )
 

@@ -30,8 +30,8 @@ from search.engine.source_spans import (
 )
 from search.models import RawTextInput
 from tests.engine._fake_sdmx import FakeSdmxClient
-from tests.engine.test_raw_text_handle_close_order import _params, _stub_region
-from tests.engine.test_response_cache_flow import _make_scope
+from tests.engine.test_raw_text_handle_close_order import params, stub_region
+from tests.engine.test_response_cache_flow import make_scope
 from tests.fixtures import FakeGraph, FakeLLM, make_resolver
 
 _COMPARE = "compare aid to health and education"
@@ -301,7 +301,7 @@ async def _legs_unclaimed(
 
     async def _resolve_variable(variable, **kwargs):
         legs.append(kwargs["unclaimed"])
-        return _stub_region(variable)
+        return stub_region(variable)
 
     async def _combiner(regions, **kwargs):
         yield None
@@ -324,7 +324,7 @@ async def _legs_unclaimed(
                 materialise_graph=None,
                 materialise_sdmx=None,
                 start_ms=0,
-                params=_params(),
+                params=params(),
             ):
                 pass
     return legs
@@ -408,7 +408,7 @@ async def _handle(query: str, variables: list[str], scope: _RecordingScope) -> l
         return ExtractionResult(extraction=extraction, qualifiers={}), None
 
     async def _resolve_variable(variable, **kwargs):
-        return _stub_region(variable)
+        return stub_region(variable)
 
     async def _combiner(regions, **kwargs):
         combined.extend(region.separate for region in regions)
@@ -431,7 +431,7 @@ async def _handle(query: str, variables: list[str], scope: _RecordingScope) -> l
                 materialise_graph=None,
                 materialise_sdmx=None,
                 start_ms=0,
-                params=_params(),
+                params=params(),
                 scope=scope,  # ty: ignore[invalid-argument-type]
             ):
                 pass
@@ -470,7 +470,7 @@ def test_the_raw_door_logs_the_words_no_part_claims(caplog):
 def test_a_marked_variable_keys_layer2_apart_from_the_unmarked_extraction():
     async def _key(separate: list[bool]) -> str | None:
         cache = ResponseCache(max_bytes=10_000_000, max_entry_bytes=10_000_000, ttl_s=60)
-        scope = _make_scope(cache)
+        scope = make_scope(cache)
         await scope.lookup_parsed(
             variables=["health aid", "education aid"],
             entities=[],

@@ -24,7 +24,7 @@ from tests.engine._harness import (
     sdmx_double,
 )
 from tests.engine._search_app import search_app
-from tests.engine.test_parts_shape import _ETHIOPIA_POP_OBS, _mixed_obs_app, _post_mixed_sse
+from tests.engine.test_parts_shape import ETHIOPIA_POP_OBS, mixed_obs_app, post_mixed_sse
 from tests.fixtures import FakeGraph, FakeLLM, _load_json, make_resolver
 
 
@@ -280,9 +280,9 @@ def test_sse_response_carries_no_observed_evidence_across_a_mixed_response():
     A trailing observation event confirms that the series was fetched.
     """
     default_obs = _load_json("graph_obs.json")
-    graph = FakeGraph(obs={**default_obs, **_ETHIOPIA_POP_OBS})
-    materialise_graph, materialise_sdmx = materialise_double_from_obs(_ETHIOPIA_POP_OBS)
-    frames = _post_mixed_sse(_mixed_obs_app(graph, materialise_graph, materialise_sdmx))
+    graph = FakeGraph(obs={**default_obs, **ETHIOPIA_POP_OBS})
+    materialise_graph, materialise_sdmx = materialise_double_from_obs(ETHIOPIA_POP_OBS)
+    frames = post_mixed_sse(mixed_obs_app(graph, materialise_graph, materialise_sdmx))
     event_types = [ev for ev, _ in frames]
     response_idx = event_types.index("response")
     parts = frames[response_idx][1]["response"]["parts"]

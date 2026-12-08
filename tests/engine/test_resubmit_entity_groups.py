@@ -42,9 +42,9 @@ from tests.engine._quantity import NO_QUANTITY
 from tests.fixtures import FakeGraph, make_resolver
 
 _SV = "Count_Person"
-_TRIANGLE = ("country/GTM", "country/HND", "country/SLV")
+TRIANGLE = ("country/GTM", "country/HND", "country/SLV")
 _GROUP = EntityGroup(ref=None, label="Northern Triangle countries")
-_NODE = "NorthernTriangle"
+NODE = "NorthernTriangle"
 
 _NODES: dict = {
     _SV: {
@@ -61,19 +61,19 @@ _NODES: dict = {
     "country/GTM": {"label": "Guatemala", "type": "Country"},
     "country/SLV": {"label": "El Salvador", "type": "Country"},
     "country/HND": {"label": "Honduras", "type": "Country"},
-    _NODE: {"label": "Northern Triangle"},
+    NODE: {"label": "Northern Triangle"},
 }
 
 
-def _nodes(contained: tuple[str, ...]) -> dict:
+def nodes(contained: tuple[str, ...]) -> dict:
     """`_NODES` with each of `contained` placed in the group's node."""
-    arcs = {"containedInPlace": {"nodes": [{"dcid": _NODE}]}}
+    arcs = {"containedInPlace": {"nodes": [{"dcid": NODE}]}}
     return {
         dcid: {**node, "arcs": arcs} if dcid in contained else node for dcid, node in _NODES.items()
     }
 
 
-_OBS = {
+OBS = {
     f"{_SV}|{dcid}": [
         {
             "earliestDate": "2020",
@@ -82,11 +82,11 @@ _OBS = {
             "provenanceId": "dc/base/WorldDevelopmentIndicators",
         }
     ]
-    for dcid in _TRIANGLE
+    for dcid in TRIANGLE
 }
 
 
-def _identity(
+def group_identity(
     dcids: tuple[str, ...], requested_window: RequestedWindow | None = None
 ) -> tuple[str, BaseIdentity]:
     return build_spec_identity(
@@ -105,8 +105,8 @@ def _resubmit(
     role: str = "observationAbout",
 ):
     """Resubmit the identity binding `posted_dcids` with `group` posted beside it on `role`."""
-    _spec_id, identity = _identity(posted_dcids)
-    graph = FakeGraph(nodes=_nodes(contained), obs=_OBS)
+    _spec_id, identity = group_identity(posted_dcids)
+    graph = FakeGraph(nodes=nodes(contained), obs=OBS)
     return resolve_spec_resubmit(
         inp=ResubmitIdentityPayload(identity=identity, entity_groups={role: group}),
         graph=graph,
@@ -118,12 +118,12 @@ def _resubmit(
 
 def test_a_group_naming_no_graph_node_drops(caplog):
     with caplog.at_level(logging.INFO, logger="search.engine.region.resubmit_request"):
-        region = _resubmit(_TRIANGLE)
+        region = _resubmit(TRIANGLE)
 
     assert region.status == "definite"
     spec = region.specs[0]
-    assert spec.spec_id == _identity(_TRIANGLE)[0]
-    assert {entity.ref for entity in spec.resolved.entities} == set(_TRIANGLE)
+    assert spec.spec_id == group_identity(TRIANGLE)[0]
+    assert {entity.ref for entity in spec.resolved.entities} == set(TRIANGLE)
     assert spec.resolved.entity_groups is None
     assert "it names no graph node" in caplog.text
 
@@ -133,17 +133,17 @@ def test_a_group_naming_no_graph_node_drops(caplog):
     [
         (
             "observationAbout",
-            _TRIANGLE,
-            EntityGroup(ref=_NODE, label="Northern Triangle"),
+            TRIANGLE,
+            EntityGroup(ref=NODE, label="Northern Triangle"),
             None,
         ),
         (
             "observationAbout",
-            _TRIANGLE[:2],
+            TRIANGLE[:2],
             None,
             "dropped group NorthernTriangle: members differ",
         ),
-        ("origin", _TRIANGLE, None, "dropped group NorthernTriangle on role origin"),
+        ("origin", TRIANGLE, None, "dropped group NorthernTriangle on role origin"),
     ],
     ids=["graph_members_match", "graph_members_differ", "role_unbound"],
 )
@@ -155,13 +155,11 @@ def test_a_group_posting_a_dcid_is_checked_and_labelled_by_the_graph(
     A group on a role the identity binds no entity on drops the same way and the resubmit
     still answers. A dropped group is logged with the reason."""
     with caplog.at_level(logging.INFO, logger="search.engine.region.resubmit_request"):
-        region = _resubmit(
-            _TRIANGLE, EntityGroup(ref=_NODE, label="Tampered label"), contained, role
-        )
+        region = _resubmit(TRIANGLE, EntityGroup(ref=NODE, label="Tampered label"), contained, role)
 
     assert region.status == "definite"
     spec = region.specs[0]
-    assert {entity.ref for entity in spec.resolved.entities} == set(_TRIANGLE)
+    assert {entity.ref for entity in spec.resolved.entities} == set(TRIANGLE)
     expected = {"observationAbout": kept} if kept is not None else None
     assert spec.resolved.entity_groups == expected
     assert (logged in caplog.text) if logged else "dropped group" not in caplog.text
@@ -226,7 +224,7 @@ def _eu_graph() -> FakeGraph:
                 for dcid in _EU_MEMBERS
             },
         },
-        obs={f"{_SV}|{dcid}": _OBS[f"{_SV}|country/GTM"] for dcid in _EU_MEMBERS[:2]},
+        obs={f"{_SV}|{dcid}": OBS[f"{_SV}|country/GTM"] for dcid in _EU_MEMBERS[:2]},
         detect={"population": {"svs": [_SV], "entities": []}},
         resolve={},
     )
@@ -292,7 +290,7 @@ def test_a_first_answers_27_member_group_identity_resubmits_with_its_group():
     assert spec.resolved.coverage == served.resolved.coverage
 
 
-_CONFIRMED = {"observationAbout": EntityGroup(ref=_NODE, label="Northern Triangle")}
+CONFIRMED = {"observationAbout": EntityGroup(ref=NODE, label="Northern Triangle")}
 
 
 def _resolve_entry(entry: ResubmitIdentityEntry | ResubmitCandidatesEntry):
@@ -300,7 +298,7 @@ def _resolve_entry(entry: ResubmitIdentityEntry | ResubmitCandidatesEntry):
     country in the group's node."""
     response = offline_resolve(
         ResolveRequest(input=DatasetResubmitInput(entries=[entry])),
-        graph=FakeGraph(nodes=_nodes(_TRIANGLE), obs=_OBS),
+        graph=FakeGraph(nodes=nodes(TRIANGLE), obs=OBS),
         sdmx=FakeSdmxClient(observations={}, availability={}),
     )
     (part,) = response.parts
@@ -309,8 +307,8 @@ def _resolve_entry(entry: ResubmitIdentityEntry | ResubmitCandidatesEntry):
 
 def test_a_group_posted_beside_an_identity_entry_reaches_the_answer():
     """The served group carries the graph's label and type, whatever the posted group says."""
-    spec_id, identity = _identity(_TRIANGLE)
-    posted = EntityGroup(ref=_NODE, label="posted", entity_type="PostedType")
+    spec_id, identity = group_identity(TRIANGLE)
+    posted = EntityGroup(ref=NODE, label="posted", entity_type="PostedType")
 
     part = _resolve_entry(
         ResubmitIdentityEntry(
@@ -321,15 +319,15 @@ def test_a_group_posted_beside_an_identity_entry_reaches_the_answer():
     )
 
     assert part.spec.spec_id == spec_id
-    assert part.spec.resolved.entity_groups == _CONFIRMED
+    assert part.spec.resolved.entity_groups == CONFIRMED
 
 
 def test_a_candidate_serves_only_the_group_posted_beside_its_own_identity():
     """Both candidates bind the group's members, so the graph would confirm the group for
     either. The candidate posting it serves it on `resolved.entity_groups`, and the
     candidate posting none serves none."""
-    grouped_id, grouped = _identity(_TRIANGLE)
-    bare_id, bare = _identity(_TRIANGLE, "latest")
+    grouped_id, grouped = group_identity(TRIANGLE)
+    bare_id, bare = group_identity(TRIANGLE, "latest")
 
     part = _resolve_entry(
         ResubmitCandidatesEntry(
@@ -339,7 +337,7 @@ def test_a_candidate_serves_only_the_group_posted_beside_its_own_identity():
             candidates=[
                 ResubmitCandidate(
                     identity=grouped,
-                    entity_groups={"observationAbout": EntityGroup(ref=_NODE, label="posted")},
+                    entity_groups={"observationAbout": EntityGroup(ref=NODE, label="posted")},
                 ),
                 ResubmitCandidate(identity=bare),
             ],
@@ -347,7 +345,7 @@ def test_a_candidate_serves_only_the_group_posted_beside_its_own_identity():
     )
 
     assert [(spec.spec_id, spec.resolved.entity_groups) for spec in part.candidates.specs] == [
-        (grouped_id, _CONFIRMED),
+        (grouped_id, CONFIRMED),
         (bare_id, None),
     ]
 
@@ -360,7 +358,7 @@ def test_the_request_models_refuse_a_group_on_no_entity_role(model):
     validation on every model that carries the field."""
     document = {
         "variable_text": "population",
-        "identity": _identity(_TRIANGLE)[1].model_dump(mode="json", exclude_none=True),
+        "identity": group_identity(TRIANGLE)[1].model_dump(mode="json", exclude_none=True),
         "entity_groups": {"creditor": {"label": "Paris Club"}},
     }
     fields = {name: document[name] for name in model.model_fields if name in document}

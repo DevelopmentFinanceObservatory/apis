@@ -44,34 +44,34 @@ from tests.data_tools.indexes.code_index.aid_identity import CRS_PROVENANCE
 from tests.engine._fake_coverage import patch_coverage
 from tests.engine._fake_sdmx import FakeSdmxClient
 from tests.engine._harness import offline_resolve
-from tests.engine.test_aid_dataset_bind_e2e import _CRS_MEMBER, _DAC2A, _ScriptedLLM
+from tests.engine.test_aid_dataset_bind_e2e import CRS_MEMBER, DAC2A, ScriptedLLM
 from tests.engine.test_whole_total_bind_e2e import (
-    _FRA,
-    _VARIABLE,
-    _field_copies,
-    _graph,
-    _parsed,
+    FRA,
+    VARIABLE,
+    field_copies,
+    parsed,
+    whole_total_graph,
 )
 from tests.fixtures import FakeGraph
 
 # The CRS member binds CRS 11330, under education (110), which "education" names.
-_SECTOR_VARIABLE = "education aid"
+SECTOR_VARIABLE = "education aid"
 # DAC2a's net ODA receipts, the convention's basis for a recipient's total.
 _DAC2A_NET = next(
     row.dcid
     for row in get_index().statvars
-    if row.datasets == (_DAC2A,)
+    if row.datasets == (DAC2A,)
     and (row.population_type, row.measured_property) == ("FinancialFlow", "amount")
     and row.measurement_denominator is None
     and row.constraint_properties.get("dac2aAidType") == "DAC2aAidType206"
     and row.constraint_properties.get("nettingBasis") == "Net"
 )
 _DAC_AFRICA = get_index().totals_by_group["africa"].dcid
-_AFRICA_MEMBERS = shared_membership_policy().members("africa").members
+AFRICA_MEMBERS = shared_membership_policy().members("africa").members
 _AFRICA_RESIDUALS = get_index().totals_by_group["africa"].residuals
 _ALL = "region:members_and_residuals"
 _MEMBERS = "region:members_only"
-_FROM_FRANCE = {"role": "from", "text": "France"}
+FROM_FRANCE = {"role": "from", "text": "France"}
 
 
 @pytest.fixture(autouse=True)
@@ -80,25 +80,25 @@ def _coverage(monkeypatch: pytest.MonkeyPatch) -> None:
     patch_coverage(
         monkeypatch,
         [
-            *((_CRS_MEMBER, "crs", _FRA, member, years) for member in _AFRICA_MEMBERS),
-            (_DAC2A_NET, "dac2a", _FRA, _DAC_AFRICA, years),
+            *((CRS_MEMBER, "crs", FRA, member, years) for member in AFRICA_MEMBERS),
+            (_DAC2A_NET, "dac2a", FRA, _DAC_AFRICA, years),
         ],
         role_names=dict.fromkeys(
-            (_CRS_MEMBER, _DAC2A_NET),
+            (CRS_MEMBER, _DAC2A_NET),
             RoleNames(donor="financingProvider", recipient="financingRecipient"),
         ),
         facet_metadata={
             "crs": FacetMetadata(provenance_id=CRS_PROVENANCE, unit="USD"),
-            "dac2a": FacetMetadata(provenance_id=_DAC2A, unit="USD"),
+            "dac2a": FacetMetadata(provenance_id=DAC2A, unit="USD"),
         },
     )
 
 
-def _africa_graph(variable: str = _SECTOR_VARIABLE, member: str = _CRS_MEMBER) -> FakeGraph:
-    graph = _graph(variable=variable, members=(member,))
+def africa_graph(variable: str = SECTOR_VARIABLE, member: str = CRS_MEMBER) -> FakeGraph:
+    graph = whole_total_graph(variable=variable, members=(member,))
     nodes = graph._nodes
     nodes["africa"] = {"label": "Africa", "type": "Continent"}
-    for member in _AFRICA_MEMBERS:
+    for member in AFRICA_MEMBERS:
         nodes.setdefault(member, {"label": member, "type": "Country"})
     for residual in _AFRICA_RESIDUALS:
         nodes[residual] = {"label": get_index().parties[residual].label, "type": "Organization"}
@@ -107,12 +107,12 @@ def _africa_graph(variable: str = _SECTOR_VARIABLE, member: str = _CRS_MEMBER) -
 
 
 def _run(
-    request: ResolveRequest, variable: str = _SECTOR_VARIABLE, member: str = _CRS_MEMBER
+    request: ResolveRequest, variable: str = SECTOR_VARIABLE, member: str = CRS_MEMBER
 ) -> DefinitePart:
     response = offline_resolve(
         request,
-        graph=_africa_graph(variable, member),
-        llm=_ScriptedLLM(variable),
+        graph=africa_graph(variable, member),
+        llm=ScriptedLLM(variable),
         sdmx=FakeSdmxClient(observations={}, availability={}),
     )
     (part,) = response.parts
@@ -122,10 +122,10 @@ def _run(
 
 def _ask(africa: dict[str, Any], *operations: dict[str, str]) -> DefinitePart:
     return _run(
-        _parsed(
+        parsed(
             {
-                "variable": _SECTOR_VARIABLE,
-                "entities": [_FROM_FRANCE, {"role": "to", "text": "Africa", **africa}],
+                "variable": SECTOR_VARIABLE,
+                "entities": [FROM_FRANCE, {"role": "to", "text": "Africa", **africa}],
                 "operations": list(operations),
                 "time": "2021",
             }
@@ -155,7 +155,7 @@ def test_a_summed_region_binds_its_residuals_and_states_the_choice(operations):
     part = _ask({}, *operations)
 
     spec = part.spec
-    assert _destination(spec) == sorted((*_AFRICA_MEMBERS, *_AFRICA_RESIDUALS))
+    assert _destination(spec) == sorted((*AFRICA_MEMBERS, *_AFRICA_RESIDUALS))
     assert _region(spec) == (_ALL, "default", None)
     assert spec.resolved.entity_groups is not None
     assert spec.resolved.entity_groups["destination"].ref == "africa"
@@ -165,7 +165,7 @@ def test_a_summed_region_binds_its_residuals_and_states_the_choice(operations):
     assert "entity_unavailable" not in codes
     (fact,) = spec_departure_facts(spec, operations=())
     assert (fact.group_size, fact.excluded, len(fact.included)) == (
-        len(_AFRICA_MEMBERS),
+        len(AFRICA_MEMBERS),
         (),
         len(_AFRICA_RESIDUALS),
     )
@@ -184,7 +184,7 @@ def test_settling_the_elected_shape_leaves_the_region_record_to_the_install(
         await phase_election.read_held_families(state.capped_shapes)
         phase_election._elect(state)
         del state.scope_selection.records["region"]
-        before = _field_copies(state)
+        before = field_copies(state)
         settled = phase_election.settle_shape(
             state,
             state.shape_draft,
@@ -192,7 +192,7 @@ def test_settling_the_elected_shape_leaves_the_region_record_to_the_install(
             phase_election._place_binder(state),
         )
         changed.append(
-            {name for name, value in _field_copies(state).items() if before[name] != value}
+            {name for name, value in field_copies(state).items() if before[name] != value}
         )
         assert "region" not in state.scope_selection.records
         assert settled.repair is not None and settled.repair.region_record is not None
@@ -241,7 +241,7 @@ def test_a_ranking_or_a_members_ask_binds_the_members_alone(africa, operation, r
     part = _ask(africa, {**operation, "over": "destination"})
 
     spec = part.spec
-    assert _destination(spec) == sorted(_AFRICA_MEMBERS)
+    assert _destination(spec) == sorted(AFRICA_MEMBERS)
     assert _region(spec) == region
     entries = spec.resolved.scope_choices.entries if spec.resolved.scope_choices else []
     assert [(e.option_id, e.origin.kind) for e in entries if e.axis == "region"] == (
@@ -258,10 +258,10 @@ def test_a_carried_members_only_entry_reaches_the_region_binder():
         provenance="carried",
         origin=ChoiceOrigin(choice_id="earlier:region"),
     )
-    request = _parsed(
+    request = parsed(
         {
-            "variable": _SECTOR_VARIABLE,
-            "entities": [_FROM_FRANCE, {"role": "to", "text": "Africa"}],
+            "variable": SECTOR_VARIABLE,
+            "entities": [FROM_FRANCE, {"role": "to", "text": "Africa"}],
         }
     )
     assert isinstance(request.input, ParsedInput)
@@ -269,7 +269,7 @@ def test_a_carried_members_only_entry_reaches_the_region_binder():
 
     spec = _run(request).spec
 
-    assert _destination(spec) == sorted(_AFRICA_MEMBERS)
+    assert _destination(spec) == sorted(AFRICA_MEMBERS)
     assert _region(spec) == (_MEMBERS, "carried", None)
     assert spec.resolved.scope_choices is not None
     assert [e for e in spec.resolved.scope_choices.entries if e.axis == "region"] == [carried]
@@ -298,7 +298,7 @@ def test_a_switch_round_trips_through_dataset_resubmit():
             origin=ChoiceOrigin(choice_id=f"{scope.id}:region"),
         )
         entry = ResubmitIdentityEntry(
-            variable_text=_SECTOR_VARIABLE,
+            variable_text=SECTOR_VARIABLE,
             identity=scope.base.identity,
             entity_groups=first.resolved.entity_groups,
             scope_entries=[*(e for e in scope.entries if e.axis != "region"), switch],
@@ -308,7 +308,7 @@ def test_a_switch_round_trips_through_dataset_resubmit():
     members = switched(_MEMBERS)
     back = switched(_ALL)
 
-    assert _destination(members) == sorted(_AFRICA_MEMBERS)
+    assert _destination(members) == sorted(AFRICA_MEMBERS)
     assert _region(members)[:2] == (_MEMBERS, "explicit")
     assert members.spec_id != first.spec_id
     assert back.spec_id == first.spec_id
@@ -324,14 +324,14 @@ def test_oda_to_africa_with_no_sector_reads_the_dac2a_total_on_net():
     publish Africa's total, so the part reads the total itself and settles no region
     axis."""
     part = _run(
-        _parsed(
+        parsed(
             {
-                "variable": _VARIABLE,
-                "entities": [_FROM_FRANCE, {"role": "to", "text": "Africa"}],
+                "variable": VARIABLE,
+                "entities": [FROM_FRANCE, {"role": "to", "text": "Africa"}],
                 "time": "2021",
             }
         ),
-        variable=_VARIABLE,
+        variable=VARIABLE,
         member=_DAC2A_NET,
     )
 
@@ -362,13 +362,13 @@ def _ssa_world(
     members = sorted({*_OECD_SSA_MEMBERS, *_GRAPH_SSA_MEMBERS})
     patch_coverage(
         monkeypatch,
-        [(_CRS_MEMBER, "crs", _FRA, member, [2019, 2020, 2021]) for member in members],
+        [(CRS_MEMBER, "crs", FRA, member, [2019, 2020, 2021]) for member in members],
         role_names={
-            _CRS_MEMBER: RoleNames(donor="financingProvider", recipient="financingRecipient")
+            CRS_MEMBER: RoleNames(donor="financingProvider", recipient="financingRecipient")
         },
         facet_metadata={"crs": FacetMetadata(provenance_id=CRS_PROVENANCE, unit="USD")},
     )
-    graph = _africa_graph()
+    graph = africa_graph()
     graph._nodes[_SSA] = {"label": "Sub-Saharan Africa", "type": "GeoRegion"}
     for member in members:
         graph._nodes.setdefault(member, {"label": member, "type": "Country"})
@@ -382,7 +382,7 @@ def _ssa_world(
         response = offline_resolve(
             request,
             graph=graph,
-            llm=_ScriptedLLM(_SECTOR_VARIABLE),
+            llm=ScriptedLLM(SECTOR_VARIABLE),
             sdmx=FakeSdmxClient(observations={}, availability={}),
         )
         (part,) = response.parts
@@ -393,10 +393,10 @@ def _ssa_world(
 
 
 def _to_ssa(text: str) -> ResolveRequest:
-    return _parsed(
+    return parsed(
         {
-            "variable": _SECTOR_VARIABLE,
-            "entities": [_FROM_FRANCE, {"role": "to", "text": text}],
+            "variable": SECTOR_VARIABLE,
+            "entities": [FROM_FRANCE, {"role": "to", "text": text}],
             "time": "2021",
         }
     )
@@ -536,7 +536,7 @@ def test_the_scope_builds_off_the_event_loop(monkeypatch: pytest.MonkeyPatch) ->
             input=DatasetResubmitInput(
                 entries=[
                     ResubmitIdentityEntry(
-                        variable_text=_SECTOR_VARIABLE,
+                        variable_text=SECTOR_VARIABLE,
                         identity=scope.base.identity,
                         entity_groups=first.resolved.entity_groups,
                         scope_entries=[switch],

@@ -24,7 +24,7 @@ from tests.engine._discover_fixtures import (
     PROP_RECIPIENT,
     PROP_SCHEME,
     STAT_TYPE_DCID,
-    _three_constraint_arcs,
+    three_constraint_arcs,
 )
 from tests.engine._fake_coverage import (
     FakeCoverageService,
@@ -143,7 +143,7 @@ class TestGraphConfirmResolveLabels:
             slot_keys=(),
             sv_arc_facts={
                 sv_dcid: _debtor_arcs(
-                    _three_constraint_arcs("DAC/Health", "ODAGrants", "country/ETH")
+                    three_constraint_arcs("DAC/Health", "ODAGrants", "country/ETH")
                 )
             },
             declared_roles=_DEBTOR,

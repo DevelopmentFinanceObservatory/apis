@@ -25,9 +25,9 @@ from tests.engine._fake_sdmx import FakeSdmxClient
 from tests.engine._harness import (
     MATERIALISE_BASE_URL,
     ObsFacetFixture,
-    _csv_header,
-    _csv_row,
-    _facet_from_fixture,
+    csv_header,
+    csv_row,
+    facet_from_fixture,
     walk_options,
     with_member_arcs,
 )
@@ -110,12 +110,12 @@ def _run(*, eur_projected: bool):
     arcs[_PROVENANCE]["isPartOf"] = ()
     materialise_graph = FakeGraphReader(
         arcs={_SV: dict(CONVERTIBLE_STAT_VAR_ARCS), **arcs},
-        facets={(_SV, _ENTITY): [_facet_from_fixture(_EUR_FIXTURE)]},
+        facets={(_SV, _ENTITY): [facet_from_fixture(_EUR_FIXTURE)]},
     )
     materialise_sdmx = _sdmx_router(
         eur_projected=eur_projected,
-        main_body=_csv_header(["observationAbout"])
-        + _csv_row(
+        main_body=csv_header(["observationAbout"])
+        + csv_row(
             stat_var=_SV,
             role_dcids=[_ENTITY],
             fixture=_EUR_FIXTURE,

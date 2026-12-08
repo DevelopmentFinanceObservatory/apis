@@ -10,7 +10,7 @@ from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
 from search.engine.config import settings
 from search.engine.retrieval.derive import derive_shapes
 from search.engine.shape import STANDARD_SHAPE_LABEL, ShapeDraft
-from tests.engine._discover_fixtures import _std_sv_arcs
+from tests.engine._discover_fixtures import std_sv_arcs
 from tests.engine._fail_open_deadline import assert_fail_open_deadline
 from tests.fixtures import FakeGraph
 
@@ -38,17 +38,17 @@ class TestDeriveShapesLabelScoreSplit:
             },
             "GrowthRate_SV": {
                 "label": "growth rate",
-                "arcs": _std_sv_arcs("Country", "growthRate", "GDP growth rate"),
+                "arcs": std_sv_arcs("Country", "growthRate", "GDP growth rate"),
             },
             "Aggregate_SV": {
                 "label": "aggregate",
-                "arcs": _std_sv_arcs(
+                "arcs": std_sv_arcs(
                     "Country", "grossDomesticProduction", "Nominal gross domestic product"
                 ),
             },
             "Expand_B1": {
                 "label": "expand b1",
-                "arcs": _std_sv_arcs(
+                "arcs": std_sv_arcs(
                     "Country",
                     "grossDomesticProduction",
                     "GDP of the Administrative and Support and Waste Management Services Industry",
@@ -56,13 +56,13 @@ class TestDeriveShapesLabelScoreSplit:
             },
             "Expand_B2": {
                 "label": "expand b2",
-                "arcs": _std_sv_arcs(
+                "arcs": std_sv_arcs(
                     "Country", "grossDomesticProduction", "GDP of the Manufacturing Industry"
                 ),
             },
             "Expand_C1": {
                 "label": "expand c1",
-                "arcs": _std_sv_arcs(
+                "arcs": std_sv_arcs(
                     "Country",
                     "grossValueAdded",
                     "Gross value added in agriculture, forestry and fishing sector "
@@ -71,7 +71,7 @@ class TestDeriveShapesLabelScoreSplit:
             },
             "Expand_C2": {
                 "label": "expand c2",
-                "arcs": _std_sv_arcs(
+                "arcs": std_sv_arcs(
                     "Country", "grossValueAdded", "Gross value added in manufacturing sector"
                 ),
             },
@@ -124,15 +124,15 @@ class TestDeriveShapesLabelScoreSplit:
             },
             "OtherReal_SV": {
                 "label": "other real",
-                "arcs": _std_sv_arcs("Country", "otherMetric", "Other Metric"),
+                "arcs": std_sv_arcs("Country", "otherMetric", "Other Metric"),
             },
             "RealNoName_SV": {
                 "label": "no name",
-                "arcs": _std_sv_arcs("Country", "unnamedMetric"),
+                "arcs": std_sv_arcs("Country", "unnamedMetric"),
             },
             "Expand_D1": {
                 "label": "expand d1",
-                "arcs": _std_sv_arcs("Country", "unnamedMetric", "Expanded Metric Name"),
+                "arcs": std_sv_arcs("Country", "unnamedMetric", "Expanded Metric Name"),
             },
         }
         graph = FakeGraph(nodes=nodes, obs={}, detect={}, resolve={})
@@ -184,10 +184,10 @@ class TestDeriveShapesConfirmsEveryCandidate:
             for topic in topics
         }
         for leaf in (leaf for found in leaves.values() for leaf in found):
-            nodes[leaf] = {"label": "l", "arcs": _std_sv_arcs("Country", f"metric_{leaf}")}
+            nodes[leaf] = {"label": "l", "arcs": std_sv_arcs("Country", f"metric_{leaf}")}
         reals = [f"Real_{i}" for i in range(config.detect_k - len(topics) + rivals)]
         for i, dcid in enumerate(reals):
-            nodes[dcid] = {"label": "r", "arcs": _std_sv_arcs("Country", f"metric_{i}")}
+            nodes[dcid] = {"label": "r", "arcs": std_sv_arcs("Country", f"metric_{i}")}
         sv_scores = {
             **dict.fromkeys(topics, 1.0),
             **{d: 0.99 - i * 0.001 for i, d in enumerate(reals)},
@@ -236,9 +236,9 @@ class TestDeriveShapesSdgLabelUnchanged:
     """The topic-expanded SDG group has no recall score or recalled label."""
 
     def test_sdg_group_label_and_score_match_representative(self):
-        from tests.engine._discover_fixtures import _sdg_taxonomy_graph
+        from tests.engine._discover_fixtures import sdg_taxonomy_graph
 
-        graph = _sdg_taxonomy_graph()
+        graph = sdg_taxonomy_graph()
         shapes = derive_shapes(
             confirmed_svs=["dc/topic/HIV"],
             graph=graph,

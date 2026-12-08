@@ -39,13 +39,13 @@ from tests.engine._fake_coverage import (
     empty_coverage_snapshot,
 )
 from tests.engine._fake_sdmx import FakeSdmxClient
-from tests.engine._harness import _walk_arcs, walk_options
+from tests.engine._harness import walk_arcs, walk_options
 from tests.fixtures import FakeGraph
 
-_USA = "country/USA"
+USA = "country/USA"
 _KEN = "country/KEN"
-_CRS_INCLUSIVE, _DAC2A_INCLUSIVE, _DAC2A_BILATERAL, _HEADLINE = (c.provenance for c in COMPOSITES)
-_YEARS = list(range(2005, 2025))
+_CRS_INCLUSIVE, _DAC2A_INCLUSIVE, _DAC2A_BILATERAL, HEADLINE = (c.provenance for c in COMPOSITES)
+YEARS = list(range(2005, 2025))
 _WINDOW = {"kind": "range", "start_year": 2015, "end_year": 2020}
 
 # Sorts ahead of every fixture StatVar, so the family page holds it.
@@ -66,10 +66,10 @@ def _shape(measured_property: str) -> dict:
     }
 
 
-def _composites() -> dict[str, dict]:
+def composites() -> dict[str, dict]:
     """One identity per declared composite (`COMPOSITES`)."""
     crs = education_aid_identity(source=_CRS_INCLUSIVE)
-    crs["entities"] = {"origin": [_USA], "destination": [_KEN]}
+    crs["entities"] = {"origin": [USA], "destination": [_KEN]}
     return {
         _CRS_INCLUSIVE: crs,
         _DAC2A_INCLUSIVE: {
@@ -80,12 +80,12 @@ def _composites() -> dict[str, dict]:
                 _value("financialFlowType", "Disbursement"),
                 _value("nettingBasis", "Net"),
             ],
-            "entities": {"origin": [_USA], "destination": [_KEN]},
+            "entities": {"origin": [USA], "destination": [_KEN]},
             "requested_window": _WINDOW,
             "facets": {"provenance": {"state": "value", "ref": _DAC2A_INCLUSIVE}},
         },
         # A donor's total aid as the website posts it.
-        _HEADLINE: {
+        HEADLINE: {
             "identity_version": "spec1",
             "shape": _shape("amount"),
             "slots": [
@@ -94,9 +94,9 @@ def _composites() -> dict[str, dict]:
                 _value("financialFlowType", "Disbursement"),
                 _value("nettingBasis", "Net"),
             ],
-            "entities": {"origin": [_USA]},
+            "entities": {"origin": [USA]},
             "requested_window": _WINDOW,
-            "facets": {"provenance": {"state": "value", "ref": _HEADLINE}},
+            "facets": {"provenance": {"state": "value", "ref": HEADLINE}},
         },
     }
 
@@ -104,7 +104,7 @@ def _composites() -> dict[str, dict]:
 def _recorded_identities() -> dict[str, dict]:
     index = get_index()
     identities: dict[str, dict] = {}
-    for ref, document in _composites().items():
+    for ref, document in composites().items():
         identities[f"{ref}:table"] = dict(table_identity(index, document).identity)
         for component in component_identities(index, document) or ():
             identities[f"{ref}:{component.role}"] = dict(component.identity)
@@ -112,14 +112,14 @@ def _recorded_identities() -> dict[str, dict]:
 
 
 _RECORDED = _recorded_identities()
-_HEADLINE_NET = _RECORDED[f"{_HEADLINE}:headline_net"]
+_HEADLINE_NET = _RECORDED[f"{HEADLINE}:headline_net"]
 
 
 def _nodes(*dcids: str) -> dict:
     return {"nodes": [{"dcid": dcid} for dcid in dcids]}
 
 
-def _member_node(row) -> dict:
+def member_node(row) -> dict:
     return {
         "label": row.dcid,
         "type": "StatisticalVariable",
@@ -142,9 +142,9 @@ def graph() -> FakeGraph:
     """The United States, Kenya and every StatVar of the fixture code index."""
     return FakeGraph(
         nodes={
-            _USA: {"label": "United States", "type": "Country"},
+            USA: {"label": "United States", "type": "Country"},
             _KEN: {"label": "Kenya", "type": "Country"},
-            **{row.dcid: _member_node(row) for row in get_index().statvars},
+            **{row.dcid: member_node(row) for row in get_index().statvars},
         }
     )
 
@@ -173,7 +173,7 @@ def _sampled_member(identity: dict) -> dict[str, tuple[str, ...]]:
     }
 
 
-class _SampleReader(FakeMintGraphReader):
+class SampleReader(FakeMintGraphReader):
     """Records every reverse read at the point of read, and refuses each unless `serve`."""
 
     def __init__(self, *, serve: bool, arcs) -> None:
@@ -199,7 +199,7 @@ def _coverage(identity: BaseIdentity):
         donor="financingProvider", recipient=None if donor_only else "financingRecipient"
     )
     recipient = ABSENT_ENTITY if donor_only else _KEN
-    rows = [(dcid, "facet", _USA, recipient, _YEARS) for dcid in members]
+    rows = [(dcid, "facet", USA, recipient, YEARS) for dcid in members]
     index = build_coverage_index(rows, role_names=dict.fromkeys(members, roles))
     return FakeCoverageService(index).snapshot()
 
@@ -232,7 +232,7 @@ def test_an_index_carried_shape_never_requests_the_family_sample(
     declare, on a five-tuple the index carries: the promote answers without the reverse
     read."""
     caplog.set_level(logging.INFO, logger=promote_shape.__name__)
-    reader = _SampleReader(serve=False, arcs=_walk_arcs(graph))
+    reader = SampleReader(serve=False, arcs=walk_arcs(graph))
 
     _promote(_HEADLINE_NET, graph, reader)
 
@@ -247,7 +247,7 @@ def test_the_family_sample_leaves_an_index_carried_spec_unchanged(
     """Forcing the sample open, served by a family member declaring every posted axis,
     yields the Spec the gated promote yields with every reverse read refused."""
     identity = _RECORDED[key]
-    gated = _promote(identity, graph, _SampleReader(serve=False, arcs=_walk_arcs(graph)))
+    gated = _promote(identity, graph, SampleReader(serve=False, arcs=walk_arcs(graph)))
 
     additions: list[dict[str, list[str]]] = []
     sample = promote_shape._family_axis_sample
@@ -258,10 +258,10 @@ def test_the_family_sample_leaves_an_index_carried_spec_unchanged(
 
     monkeypatch.setattr(promote_shape, "_reads_slot_taxonomy", lambda shape: True)
     monkeypatch.setattr(promote_shape, "_family_axis_sample", recorded_sample)
-    arcs = {_SAMPLED_MEMBER: _sampled_member(identity), **_walk_arcs(graph)}
-    sampled = _promote(identity, graph, _SampleReader(serve=True, arcs=arcs))
+    arcs = {_SAMPLED_MEMBER: _sampled_member(identity), **walk_arcs(graph)}
+    sampled = _promote(identity, graph, SampleReader(serve=True, arcs=arcs))
 
-    if key.startswith(_HEADLINE):
+    if key.startswith(HEADLINE):
         assert additions and all(additions), additions
     assert [spec.model_dump(mode="json") for spec in sampled.specs] == [
         spec.model_dump(mode="json") for spec in gated.specs

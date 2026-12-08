@@ -21,7 +21,7 @@ from tests.fixtures import FakeGraph, FakeLLM, make_resolver
 _MARKER = object()
 
 
-def _params() -> EntryParams:
+def params() -> EntryParams:
     return EntryParams(
         deadline=time.monotonic() + 30,
         max_candidates=5,
@@ -37,7 +37,7 @@ def _params() -> EntryParams:
     )
 
 
-def _stub_region(variable_text: str | None) -> RegionResult:
+def stub_region(variable_text: str | None) -> RegionResult:
     return RegionResult(
         variable_text=variable_text,
         status="no_data",
@@ -58,10 +58,10 @@ async def _fake_extract(query, *, llm):
 
 
 async def _fake_resolve_variable(variable, **kwargs):
-    return _stub_region(variable)
+    return stub_region(variable)
 
 
-def _fake_combined_regions(log: list[str]):
+def fake_combined_regions(log: list[str]):
     async def _combiner(*args, **kwargs):
         try:
             yield _MARKER
@@ -87,7 +87,7 @@ def _drive(log: list[str]) -> None:
                 materialise_graph=None,
                 materialise_sdmx=None,
                 start_ms=0,
-                params=_params(),
+                params=params(),
             )
             async for ev in gen:
                 if ev is _MARKER:
@@ -108,7 +108,7 @@ def test_handle_close_finishes_combiner_cleanup_before_aclose_returns():
         patch("search.engine.fanout.resolve_variable", _fake_resolve_variable),
         patch(
             "search.engine.entry.raw_text._stream_combined_regions",
-            _fake_combined_regions(log),
+            fake_combined_regions(log),
         ),
     ):
         _drive(log)

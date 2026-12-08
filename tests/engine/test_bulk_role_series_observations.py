@@ -81,12 +81,12 @@ from tests.engine._fake_coverage import (
 from tests.engine._fake_sdmx import FakeSdmxClient
 from tests.engine._harness import (
     ObsFacetFixture,
-    _csv_header,
-    _csv_row,
     build_materialise_double,
     build_observations_planned,
     bulk_plan,
     bulk_role_series_planned,
+    csv_header,
+    csv_row,
     door_roles_for_test_query,
     lead_selected,
     sdmx_double,
@@ -2566,7 +2566,7 @@ def test_role_bearing_bound_unit_overflow_never_escalates_to_graph_infra_error(
         },
     )
     # Materialise uses a separate graph/client pair to confirm the native USD facet.
-    materialise_body = _csv_header(["provider", "recipient"]) + _csv_row(
+    materialise_body = csv_header(["provider", "recipient"]) + csv_row(
         stat_var=_PIPE_SV_DCID,
         role_dcids=[_NOR, _KEN],
         fixture=ObsFacetFixture(

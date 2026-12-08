@@ -32,16 +32,16 @@ from search.observations import series_facet_map
 from tests.engine._fake_coverage import empty_coverage_snapshot
 from tests.engine._harness import build_observations_planned
 from tests.engine._observations_doubles import (
-    _FACET_AXIS_NODES,
-    _FACET_AXIS_OBS,
-    _MATERIALISE_SINGLE_FACET_OBS,
-    _MULTI_AXIS_SV,
-    _PER_SERIES_SV_A,
-    _PER_SERIES_SV_B,
-    _SINGLE_FACET_SV,
-    _TWO_ENTITY_SV,
-    _facet_axis_graph,
-    _facet_axis_materialise_double,
+    FACET_AXIS_NODES,
+    FACET_AXIS_OBS,
+    MATERIALISE_SINGLE_FACET_OBS,
+    MULTI_AXIS_SV,
+    PER_SERIES_SV_A,
+    PER_SERIES_SV_B,
+    SINGLE_FACET_SV,
+    TWO_ENTITY_SV,
+    facet_axis_graph,
+    facet_axis_materialise_double,
 )
 from tests.fixtures import FakeGraph
 
@@ -50,11 +50,11 @@ _NO_COVERAGE = empty_coverage_snapshot().index
 
 def test_observation_series_facet_map_omits_an_axis_with_no_data():
     """With no unit value, the series omits the unit axis."""
-    materialise_graph, materialise_sdmx = _facet_axis_materialise_double(
-        _MATERIALISE_SINGLE_FACET_OBS
+    materialise_graph, materialise_sdmx = facet_axis_materialise_double(
+        MATERIALISE_SINGLE_FACET_OBS
     )
     observations, warn = build_observations_planned(
-        [_SINGLE_FACET_SV],
+        [SINGLE_FACET_SV],
         {"observationAbout": ["country/USA"]},
         graph=FakeGraph(),
         materialise_graph=materialise_graph,
@@ -71,11 +71,11 @@ def test_observation_series_facet_map_omits_an_axis_with_no_data():
 def test_observation_series_facet_map_provenance_agrees_with_source_refs():
     """The facet map and `source_refs` use the same provenance precedence, and both carry
     the route of the provenance's document; other axes carry none."""
-    materialise_graph, materialise_sdmx = _facet_axis_materialise_double()
+    materialise_graph, materialise_sdmx = facet_axis_materialise_double()
     observations, warn = build_observations_planned(
-        [_MULTI_AXIS_SV],
+        [MULTI_AXIS_SV],
         {"observationAbout": ["country/USA"]},
-        graph=FakeGraph(nodes=_FACET_AXIS_NODES),
+        graph=FakeGraph(nodes=FACET_AXIS_NODES),
         materialise_graph=materialise_graph,
         materialise_sdmx=materialise_sdmx,
         coverage=empty_coverage_snapshot(),
@@ -95,9 +95,9 @@ def test_observation_series_facet_map_provenance_agrees_with_source_refs():
 def test_open_axis_with_differing_data_serves_one_group():
     """Each StatVar has one open-axis candidate, under its own source and method. The two
     serve one group, the one holding more points, so the other StatVar serves nothing."""
-    materialise_graph, materialise_sdmx = _facet_axis_materialise_double()
+    materialise_graph, materialise_sdmx = facet_axis_materialise_double()
     observations, warn = build_observations_planned(
-        [_PER_SERIES_SV_A, _PER_SERIES_SV_B],
+        [PER_SERIES_SV_A, PER_SERIES_SV_B],
         {"observationAbout": ["country/USA"]},
         graph=FakeGraph(),
         materialise_graph=materialise_graph,
@@ -107,14 +107,14 @@ def test_open_axis_with_differing_data_serves_one_group():
     assert warn is None
     assert observations is not None
     winners = {s.stat_var.ref: s.facet["measurementMethod"].ref for s in observations.series}
-    assert winners == {_PER_SERIES_SV_A: "GrossDisbursement"}
+    assert winners == {PER_SERIES_SV_A: "GrossDisbursement"}
 
 
 def test_resolved_facets_single_ref_shape():
     """One distinct ref yields `ref` and `label`, without `selection`."""
-    materialise_graph, materialise_sdmx = _facet_axis_materialise_double()
+    materialise_graph, materialise_sdmx = facet_axis_materialise_double()
     observations, warn = build_observations_planned(
-        [_MULTI_AXIS_SV],
+        [MULTI_AXIS_SV],
         {"observationAbout": ["country/USA"]},
         graph=FakeGraph(),
         materialise_graph=materialise_graph,
@@ -137,9 +137,9 @@ def test_resolved_facets_per_series_shape():
     `fallback` basis. Each StatVar is read alone, since one read's members serve one
     group.
     """
-    materialise_graph, materialise_sdmx = _facet_axis_materialise_double()
+    materialise_graph, materialise_sdmx = facet_axis_materialise_double()
     series = []
-    for stat_var in (_PER_SERIES_SV_A, _PER_SERIES_SV_B):
+    for stat_var in (PER_SERIES_SV_A, PER_SERIES_SV_B):
         observations, warn = build_observations_planned(
             [stat_var],
             {"observationAbout": ["country/USA"]},
@@ -163,14 +163,14 @@ def test_resolved_facets_request_basis_carrying_shape():
     """A USD/current request carries `request_basis` on the unit facet. The
     unconstrained winner is USD, so the request matches its native unit.
     """
-    materialise_graph, materialise_sdmx = _facet_axis_materialise_double()
+    materialise_graph, materialise_sdmx = facet_axis_materialise_double()
     graph = FakeGraph(currency_units={"USD": "USD", "EUR": "EUR", "GBP": "GBP"})
     request = IdentityUnitRequest(currency="USD", prices="current")
     filter_ = _facet_filter_from_bindings(
         graph, [], {"unit": IdentityFacetValueRequest(request=request)}, deadline=None
     )
     observations, warn = build_observations_planned(
-        [_MULTI_AXIS_SV],
+        [MULTI_AXIS_SV],
         {"observationAbout": ["country/USA"]},
         graph=graph,
         materialise_graph=materialise_graph,
@@ -196,11 +196,11 @@ def test_resolved_facets_absent_axis_shape():
     """The series carry method and provenance but no unit, so `unit` is
     omitted from the resolved facet map.
     """
-    materialise_graph, materialise_sdmx = _facet_axis_materialise_double(
-        _MATERIALISE_SINGLE_FACET_OBS
+    materialise_graph, materialise_sdmx = facet_axis_materialise_double(
+        MATERIALISE_SINGLE_FACET_OBS
     )
     observations, warn = build_observations_planned(
-        [_SINGLE_FACET_SV],
+        [SINGLE_FACET_SV],
         {"observationAbout": ["country/USA"]},
         graph=FakeGraph(),
         materialise_graph=materialise_graph,
@@ -248,9 +248,9 @@ def test_resolved_facets_no_series_carries_axis_stays_omitted():
 
 def test_resolved_facets_key_order_follows_facet_axis_order():
     """Facet keys follow the declared axis order, regardless of input order."""
-    materialise_graph, materialise_sdmx = _facet_axis_materialise_double()
+    materialise_graph, materialise_sdmx = facet_axis_materialise_double()
     observations, warn = build_observations_planned(
-        [_TWO_ENTITY_SV],
+        [TWO_ENTITY_SV],
         {"observationAbout": ["country/USA", "country/GBR"]},
         graph=FakeGraph(),
         materialise_graph=materialise_graph,
@@ -267,11 +267,11 @@ def test_facet_options_ranks_by_in_window_count_desc_then_ref_asc():
     """Options sort by summed in-window count, then ref. Expected counts come
     directly from the graph facets.
     """
-    graph = _facet_axis_graph()
+    graph = facet_axis_graph()
     facets_batch = graph.observation_facets_batch(
-        [_MULTI_AXIS_SV], ["country/USA"], needs_dates=True
+        [MULTI_AXIS_SV], ["country/USA"], needs_dates=True
     )
-    raw_facets = facets_batch[_MULTI_AXIS_SV]["country/USA"]
+    raw_facets = facets_batch[MULTI_AXIS_SV]["country/USA"]
 
     expected_unit_counts: dict[str, int] = {}
     for f in raw_facets:
@@ -280,7 +280,7 @@ def test_facet_options_ranks_by_in_window_count_desc_then_ref_asc():
     expected_unit_order = sorted(expected_unit_counts, key=lambda d: (-expected_unit_counts[d], d))
 
     options = _facet_options(
-        [_MULTI_AXIS_SV],
+        [MULTI_AXIS_SV],
         {"observationAbout": ["country/USA"]},
         years=None,
         graph=graph,
@@ -309,12 +309,12 @@ def test_a_series_method_label_drops_its_trailing_full_stop():
 def test_a_method_option_label_drops_its_trailing_full_stop():
     graph = FakeGraph(
         nodes={dcid: {"label": label} for dcid, label in _SENTENCE_LABELS.items()},
-        obs=_FACET_AXIS_OBS,
+        obs=FACET_AXIS_OBS,
         detect={},
         resolve={},
     )
     options = _facet_options(
-        [_MULTI_AXIS_SV],
+        [MULTI_AXIS_SV],
         {"observationAbout": ["country/USA"]},
         years=None,
         graph=graph,
@@ -333,9 +333,9 @@ def test_a_method_option_label_drops_its_trailing_full_stop():
 
 def test_facet_options_deterministic_across_repeated_calls():
     """Repeated calls with the same graph return identical option order."""
-    graph = _facet_axis_graph()
+    graph = facet_axis_graph()
     first = _facet_options(
-        [_MULTI_AXIS_SV],
+        [MULTI_AXIS_SV],
         {"observationAbout": ["country/USA"]},
         years=None,
         graph=graph,
@@ -343,7 +343,7 @@ def test_facet_options_deterministic_across_repeated_calls():
         deadline=None,
     )
     second = _facet_options(
-        [_MULTI_AXIS_SV],
+        [MULTI_AXIS_SV],
         {"observationAbout": ["country/USA"]},
         years=None,
         graph=graph,
@@ -355,9 +355,9 @@ def test_facet_options_deterministic_across_repeated_calls():
 
 def test_facet_options_omits_axis_with_no_data():
     """A facet with only `measurementMethod` yields no unit or provenance options."""
-    graph = _facet_axis_graph()
+    graph = facet_axis_graph()
     options = _facet_options(
-        [_SINGLE_FACET_SV],
+        [SINGLE_FACET_SV],
         {"observationAbout": ["country/USA"]},
         years=None,
         graph=graph,
@@ -368,9 +368,9 @@ def test_facet_options_omits_axis_with_no_data():
 
 
 def test_facet_options_source_is_always_observed():
-    graph = _facet_axis_graph()
+    graph = facet_axis_graph()
     options = _facet_options(
-        [_MULTI_AXIS_SV],
+        [MULTI_AXIS_SV],
         {"observationAbout": ["country/USA"]},
         years=None,
         graph=graph,
@@ -385,9 +385,9 @@ def test_facet_options_unaffected_by_a_narrowing_binding():
     """The preview serves the facet the binding admits, while facet options list every
     method value from the raw candidates.
     """
-    sv, entity = [_MULTI_AXIS_SV], ["country/USA"]
-    graph = _facet_axis_graph()
-    materialise_graph, materialise_sdmx = _facet_axis_materialise_double()
+    sv, entity = [MULTI_AXIS_SV], ["country/USA"]
+    graph = facet_axis_graph()
+    materialise_graph, materialise_sdmx = facet_axis_materialise_double()
 
     narrowed, warn = build_observations_planned(
         sv,
@@ -420,9 +420,9 @@ def test_facet_options_unaffected_by_a_narrowing_binding():
 
 def test_facet_options_caps_at_search_max_options(search_settings):
     search_settings(max_options=2)
-    graph = _facet_axis_graph()
+    graph = facet_axis_graph()
     options = _facet_options(
-        [_MULTI_AXIS_SV],
+        [MULTI_AXIS_SV],
         {"observationAbout": ["country/USA"]},
         years=None,
         graph=graph,
@@ -572,9 +572,9 @@ def test_facet_options_offer_a_facet_whose_dates_came_back_short(monkeypatch):
 
 
 def test_maybe_build_facet_options_builds():
-    graph = _facet_axis_graph()
+    graph = facet_axis_graph()
     options, warn = _maybe_build_facet_options(
-        facet_probe([_MULTI_AXIS_SV], {"observationAbout": ["country/USA"]}, years=None),
+        facet_probe([MULTI_AXIS_SV], {"observationAbout": ["country/USA"]}, years=None),
         graph=graph,
         coverage=_NO_COVERAGE,
         deadline=None,
@@ -585,14 +585,14 @@ def test_maybe_build_facet_options_builds():
 
 def test_maybe_build_facet_options_fails_open_on_graph_error():
     """A graph error returns no options with `OPTION_COVERAGE_PROBE_FAILED`."""
-    graph = _facet_axis_graph()
+    graph = facet_axis_graph()
 
     def _boom(*a, **k):
         raise GraphInfraError("graph down")
 
     graph.observation_facets_batch = _boom  # type: ignore[method-assign]
     options, warn = _maybe_build_facet_options(
-        facet_probe([_MULTI_AXIS_SV], {"observationAbout": ["country/USA"]}, years=None),
+        facet_probe([MULTI_AXIS_SV], {"observationAbout": ["country/USA"]}, years=None),
         graph=graph,
         coverage=_NO_COVERAGE,
         deadline=None,
@@ -604,7 +604,7 @@ def test_maybe_build_facet_options_fails_open_on_graph_error():
 
 def test_maybe_build_facet_options_non_infra_error_propagates():
     """A programming error propagates without an option-coverage warning."""
-    graph = _facet_axis_graph()
+    graph = facet_axis_graph()
 
     def _boom(*a, **k):
         raise TypeError("bug in the probe, not a graph error")
@@ -612,7 +612,7 @@ def test_maybe_build_facet_options_non_infra_error_propagates():
     graph.observation_facets_batch = _boom  # type: ignore[method-assign]
     with pytest.raises(TypeError):
         _maybe_build_facet_options(
-            [_MULTI_AXIS_SV],
+            [MULTI_AXIS_SV],
             {"observationAbout": ["country/USA"]},
             years=None,
             graph=graph,

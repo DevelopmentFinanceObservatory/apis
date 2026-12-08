@@ -93,7 +93,7 @@ from search.models import Operation, RoleAxis
 from tests.engine._binders import FakeAsk
 from tests.engine._fake_coverage import empty_coverage_snapshot
 from tests.engine._quantity import NO_QUANTITY
-from tests.engine.test_bind import _EDUCATION_AMOUNT, _EDUCATION_LEAVES
+from tests.engine.test_bind import EDUCATION_AMOUNT, EDUCATION_LEAVES
 
 _HOUSE = get_index().house_defaults()
 _AID_TYPE = SlotKeyDraft(axis="how", property_dcid="dac2aAidType", label="aid type")
@@ -320,8 +320,8 @@ _EVERY_PURPOSE = SlotBindingDraft(
 @pytest.mark.parametrize(
     ("grant_equivalent_codes", "pool"),
     [
-        pytest.param(_EDUCATION_LEAVES, (0, 1), id="the-leaves-the-rollups-cover"),
-        pytest.param(_EDUCATION_LEAVES[1:], (0,), id="missing-a-leaf"),
+        pytest.param(EDUCATION_LEAVES, (0, 1), id="the-leaves-the-rollups-cover"),
+        pytest.param(EDUCATION_LEAVES[1:], (0,), id="missing-a-leaf"),
     ],
 )
 def test_a_slot_asked_for_in_full_is_held_by_the_leaves_its_rollups_cover(
@@ -331,7 +331,7 @@ def test_a_slot_asked_for_in_full_is_held_by_the_leaves_its_rollups_cover(
     grant-equivalent family the leaves alone. A phrase asking for every purpose admits the
     grant-equivalent shape when it covers every leaf the amount shape's purposes cover, and
     keeps it out when it lacks one."""
-    amount = _shape("amount", _PURPOSE, taxonomy={"how:crsPurpose": _EDUCATION_AMOUNT})
+    amount = _shape("amount", _PURPOSE, taxonomy={"how:crsPurpose": EDUCATION_AMOUNT})
     grant_equivalent = _shape(
         "grant_equivalent",
         _PURPOSE,

@@ -11,7 +11,7 @@ from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata
 from search.engine.region.coverage_series import _filing_provenances
 from search.models import TimeWindow
 from tests.data_tools.indexes.series_coverage.support import KEN
-from tests.data_tools.indexes.series_coverage.test_index import _WINDOW_SV, _donor, _election_index
+from tests.data_tools.indexes.series_coverage.test_index import WINDOW_SV, donor, election_index
 
 
 def _publisher(i: int) -> str:
@@ -21,10 +21,10 @@ def _publisher(i: int) -> str:
 def _index(publishers: int) -> CoverageIndex:
     """Publisher `i` files from donor `i` into Kenya the years 2020 + i % 3 and 2023."""
     rows = [
-        (_WINDOW_SV, f"facet-{i}", _donor(i), KEN, [2020 + i % 3, 2023]) for i in range(publishers)
+        (WINDOW_SV, f"facet-{i}", donor(i), KEN, [2020 + i % 3, 2023]) for i in range(publishers)
     ]
     metadata = {f"facet-{i}": FacetMetadata(provenance_id=_publisher(i)) for i in range(publishers)}
-    return _election_index(rows, metadata)
+    return election_index(rows, metadata)
 
 
 def _one_read_per_provenance(
@@ -43,7 +43,7 @@ def _one_read_per_provenance(
 
         return (
             coverage.series_years(
-                variables=[_WINDOW_SV],
+                variables=[WINDOW_SV],
                 bound=bound,
                 admits=admits,
                 first_year=None if window is None else window.start_year,
@@ -70,8 +70,8 @@ def _one_read_per_provenance(
     "bound",
     [
         pytest.param({"recipient": frozenset({KEN})}, id="recipient"),
-        pytest.param({"donor": frozenset({_donor(0), _donor(3)})}, id="two-donors"),
-        pytest.param({"donor": frozenset({_donor(1)}), "recipient": frozenset({KEN})}, id="both"),
+        pytest.param({"donor": frozenset({donor(0), donor(3)})}, id="two-donors"),
+        pytest.param({"donor": frozenset({donor(1)}), "recipient": frozenset({KEN})}, id="both"),
         pytest.param({"donor": frozenset({"country/NONE"})}, id="no-place-files"),
     ],
 )
@@ -84,7 +84,7 @@ def test_one_read_names_the_provenances_a_read_each_would(
     asked = frozenset(_publisher(i) for i in range(publishers + 1))
 
     found = _filing_provenances(
-        coverage, variables=[_WINDOW_SV], bound=bound, provenances=asked, window=window
+        coverage, variables=[WINDOW_SV], bound=bound, provenances=asked, window=window
     )
 
     assert found == _one_read_per_provenance(coverage, bound, asked, window)
@@ -93,7 +93,7 @@ def test_one_read_names_the_provenances_a_read_each_would(
 def test_no_provenance_asked_names_none() -> None:
     found = _filing_provenances(
         _index(3),
-        variables=[_WINDOW_SV],
+        variables=[WINDOW_SV],
         bound={"recipient": frozenset({KEN})},
         provenances=frozenset(),
         window=None,
@@ -106,7 +106,7 @@ def test_the_window_leaves_the_provenances_filing_inside_it() -> None:
     """Publishers 0 and 3 file 2020; 1 files 2021; 2 files 2022; all file 2023."""
     found = _filing_provenances(
         _index(4),
-        variables=[_WINDOW_SV],
+        variables=[WINDOW_SV],
         bound={"recipient": frozenset({KEN})},
         provenances=frozenset(_publisher(i) for i in range(4)),
         window=TimeWindow(start_year=2020, end_year=2020),

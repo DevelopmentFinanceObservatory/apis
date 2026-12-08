@@ -63,19 +63,19 @@ from tests.engine._fake_coverage import empty_coverage_snapshot
 from tests.engine._fake_sdmx import FakeSdmxClient
 from tests.engine._harness import make_request, offline_resolve, walk_options
 from tests.engine._virtual_clock import VirtualRequests
-from tests.engine.test_facet_unit_gate_multi_statvar import _NODES as _UNIT_GATE_NODES
-from tests.engine.test_facet_unit_gate_multi_statvar import _SV_A as _UNIT_GATE_A
-from tests.engine.test_facet_unit_gate_multi_statvar import _SV_B as _UNIT_GATE_B
-from tests.engine.test_facet_unit_gate_multi_statvar import _SV_C as _UNIT_GATE_ALT
+from tests.engine.test_facet_unit_gate_multi_statvar import NODES as _UNIT_GATE_NODES
+from tests.engine.test_facet_unit_gate_multi_statvar import SV_A as _UNIT_GATE_A
+from tests.engine.test_facet_unit_gate_multi_statvar import SV_B as _UNIT_GATE_B
+from tests.engine.test_facet_unit_gate_multi_statvar import SV_C as _UNIT_GATE_ALT
 from tests.engine.test_facet_unit_gate_multi_statvar import (
-    _obs_facet,
-    _SetPlusAltBindLLM,
+    SetPlusAltBindLLM,
+    obs_facet,
 )
-from tests.engine.test_facet_unit_gate_multi_statvar import _resolution as _unit_gate_resolution
+from tests.engine.test_facet_unit_gate_multi_statvar import resolution as _unit_gate_resolution
 from tests.engine.test_first_answer_place_scenarios import (
-    _EXECUTORS,
-    _FREE_CALLS,
-    _POOL_MODULES,
+    EXECUTORS,
+    FREE_CALLS,
+    POOL_MODULES,
 )
 from tests.fixtures import PINNED_DATE, FakeGraph, FakeLLM, _load_json
 
@@ -829,7 +829,7 @@ def _alternate_survivor() -> Coroutine[Any, Any, object]:
     table no euro rate, so its conversion refuses, and the alternate answers alone over a
     streamed preview. The alternate belongs to a two-member group whose other member has
     data at Kenya."""
-    usd = [_obs_facet(unit="CurrencyUSD", value=20.0)]
+    usd = [obs_facet(unit="CurrencyUSD", value=20.0)]
     alternate = _UNIT_GATE_NODES[_UNIT_GATE_ALT]
     nodes = {
         **_UNIT_GATE_NODES,
@@ -842,13 +842,13 @@ def _alternate_survivor() -> Coroutine[Any, Any, object]:
     }
     resolution = _unit_gate_resolution(
         obs={
-            f"{_UNIT_GATE_A}|{_KEN}": [_obs_facet(unit="CurrencyEUR", value=10.0)],
-            f"{_UNIT_GATE_B}|{_KEN}": [_obs_facet(unit="CurrencyEUR", value=5.0)],
+            f"{_UNIT_GATE_A}|{_KEN}": [obs_facet(unit="CurrencyEUR", value=10.0)],
+            f"{_UNIT_GATE_B}|{_KEN}": [obs_facet(unit="CurrencyEUR", value=5.0)],
             f"{_UNIT_GATE_ALT}|{_KEN}": usd,
             f"{_ALT_SIBLING}|{_KEN}": usd,
         },
         unit_text="US dollars",
-        llm=_SetPlusAltBindLLM(),
+        llm=SetPlusAltBindLLM(),
         also_plausible_svs=[_UNIT_GATE_ALT],
         stream_observations=True,
         nodes=nodes,
@@ -883,9 +883,9 @@ def test_the_related_reads_add_no_serial_step(monkeypatch, search_settings, door
             requests.install(
                 patched,
                 doubles=(FakeGraph, FakeSdmxClient, FakeGraphReader, SdmxClient),
-                pools=(*_POOL_MODULES, related, related_read),
-                executors=_EXECUTORS,
-                free=_FREE_CALLS,
+                pools=(*POOL_MODULES, related, related_read),
+                executors=EXECUTORS,
+                free=FREE_CALLS,
             )
             patched.setattr("search.engine.extract.date", _PinnedDate)
             requests.run(door())

@@ -29,12 +29,12 @@ from tests.engine._fake_sdmx import FakeSdmxClient
 from tests.engine._search_app import search_app
 from tests.fixtures import FakeGraph, FakeLLM, make_resolver
 
-_LIFE_EXPECTANCY_SHAPE = IdentityShapeSchema(
+LIFE_EXPECTANCY_SHAPE = IdentityShapeSchema(
     population_type="Person", measured_property="lifeExpectancy", stat_type="measuredValue"
 )
-_LIFE_EXPECTANCY_SV = "LifeExpectancy_Person"
-_LIFE_EXPECTANCY_ARCS: dict[str, dict[str, tuple[str, ...]]] = {
-    _LIFE_EXPECTANCY_SV: {
+LIFE_EXPECTANCY_SV = "LifeExpectancy_Person"
+LIFE_EXPECTANCY_ARCS: dict[str, dict[str, tuple[str, ...]]] = {
+    LIFE_EXPECTANCY_SV: {
         "typeOf": ("StatisticalVariable",),
         "populationType": ("Person",),
         "measuredProperty": ("lifeExpectancy",),
@@ -45,28 +45,28 @@ _LIFE_EXPECTANCY_ARCS: dict[str, dict[str, tuple[str, ...]]] = {
         "observationProperties": (),
     },
 }
-_LIFE_EXPECTANCY_SUBJECTS = {
+LIFE_EXPECTANCY_SUBJECTS = {
     ("lifeExpectancy", "measuredProperty"): SubjectPage(
-        dcids=(_LIFE_EXPECTANCY_SV,), truncated=False
+        dcids=(LIFE_EXPECTANCY_SV,), truncated=False
     )
 }
 
-_KENYA_DCID = "country/KEN"
+KENYA_DCID = "country/KEN"
 _UGANDA_DCID = "country/UGA"
 
 _PLACE_NODES = {
-    _KENYA_DCID: {"label": "Kenya", "type": "Country"},
+    KENYA_DCID: {"label": "Kenya", "type": "Country"},
     _UGANDA_DCID: {"label": "Uganda", "type": "Country"},
 }
-_PLACE_CHILDREN = {"Earth": {"Country": [_KENYA_DCID, _UGANDA_DCID]}}
+_PLACE_CHILDREN = {"Earth": {"Country": [KENYA_DCID, _UGANDA_DCID]}}
 # Kenya alone has data, so union options must exclude Uganda.
 _PLACE_OBS = {
-    f"{_LIFE_EXPECTANCY_SV}|{_KENYA_DCID}": [
+    f"{LIFE_EXPECTANCY_SV}|{KENYA_DCID}": [
         {"earliestDate": "1960", "latestDate": "2024", "obsCount": 65},
     ],
 }
 _PLACE_FACETS = {
-    (_LIFE_EXPECTANCY_SV, _KENYA_DCID): [
+    (LIFE_EXPECTANCY_SV, KENYA_DCID): [
         MaterialiseFacet(
             facet_id="f1",
             provenance_id="dc/base/TestProvenance",
@@ -80,7 +80,7 @@ _PLACE_FACETS = {
 }
 
 
-def _place_graph() -> FakeGraph:
+def place_graph() -> FakeGraph:
     return FakeGraph(
         nodes=_PLACE_NODES,
         obs=_PLACE_OBS,
@@ -105,7 +105,7 @@ GDP_SHAPE: dict = {
 _STANDARD_GDP_SV = "Amount_EconomicActivity_GrossDomesticProduction_Nominal"
 
 
-def _gdp_sv_node() -> dict:
+def gdp_sv_node() -> dict:
     fixture_path = Path(__file__).parent.parent / "fixtures" / "graph_nodes.json"
     with open(fixture_path) as f:
         return json.load(f)[_STANDARD_GDP_SV]
@@ -113,13 +113,13 @@ def _gdp_sv_node() -> dict:
 
 # Guatemala and the United States are the place options. The GDP node supplies
 # the source copied by the second-StatVar fixture.
-_GDP_PLACE_NODES = {
-    _STANDARD_GDP_SV: _gdp_sv_node(),
+GDP_PLACE_NODES = {
+    _STANDARD_GDP_SV: gdp_sv_node(),
     "country/GTM": {"label": "Guatemala", "type": "Country"},
     "country/USA": {"label": "United States", "type": "Country"},
 }
 
-_GDP_PLACE_CHILDREN = {
+GDP_PLACE_CHILDREN = {
     "Earth": {"Country": ["country/GTM", "country/USA"]},
 }
 
@@ -144,7 +144,7 @@ def _standard_place_identity(
     )
 
 
-def _standard_place_request(
+def standard_place_request(
     *,
     entities: dict[str, list[str]] | None = None,
     scope: str | None = None,
@@ -158,27 +158,27 @@ def _standard_place_request(
     )
 
 
-def _place_materialise_graph() -> FakeGraphReader:
+def place_materialise_graph() -> FakeGraphReader:
     """Serve member arcs and coverage facets through one graph double."""
     return FakeGraphReader(
-        arcs=_LIFE_EXPECTANCY_ARCS, subjects=_LIFE_EXPECTANCY_SUBJECTS, facets=_PLACE_FACETS
+        arcs=LIFE_EXPECTANCY_ARCS, subjects=LIFE_EXPECTANCY_SUBJECTS, facets=_PLACE_FACETS
     )
 
 
-def _options_identity(
+def options_identity(
     *,
     entities: dict[str, list[str]] | None = None,
     requested_window: IdentityWindowAll | None = None,
 ) -> BaseIdentity:
     return BaseIdentity(
-        shape=_LIFE_EXPECTANCY_SHAPE,
+        shape=LIFE_EXPECTANCY_SHAPE,
         slots=[],
         entities=entities or {},
         requested_window=requested_window or IdentityWindowAll(),
     )
 
 
-def _options_request(
+def options_request(
     *,
     entities: dict[str, list[str]] | None = None,
     scope: str | None = None,
@@ -186,16 +186,16 @@ def _options_request(
     role: str = "observationAbout",
 ) -> OptionsRequest:
     return OptionsRequest(
-        identity=_options_identity(entities=entities),
+        identity=options_identity(entities=entities),
         **{"for": OptionsFor(role=role, scope=scope)},
         include_coverage=include_coverage,
     )
 
 
-def _pin_arm_options_request() -> OptionsRequest:
+def pin_arm_options_request() -> OptionsRequest:
     """Build a pinned identity rejected before population derivation."""
     identity = BaseIdentity(
-        shape={"kind": "stat_var", "id": _LIFE_EXPECTANCY_SV},
+        shape={"kind": "stat_var", "id": LIFE_EXPECTANCY_SV},
         slots=[],
         entities={},
         requested_window=IdentityWindowAll(),
@@ -203,19 +203,19 @@ def _pin_arm_options_request() -> OptionsRequest:
     return OptionsRequest(identity=identity, **{"for": OptionsFor(role="observationAbout")})
 
 
-def _options_client(
+def options_client(
     *,
     sdmx: FakeSdmxClient | None = None,
     materialise_graph: FakeGraphReader | None = None,
 ) -> TestClient:
-    graph = _place_graph()
+    graph = place_graph()
     app = search_app(
         graph=graph,
         resolver=make_resolver(graph),
         llm=FakeLLM(),
         sdmx=sdmx if sdmx is not None else FakeSdmxClient(observations={}),
         materialise_graph=(
-            materialise_graph if materialise_graph is not None else _place_materialise_graph()
+            materialise_graph if materialise_graph is not None else place_materialise_graph()
         ),
     )
     return TestClient(app, raise_server_exceptions=False)

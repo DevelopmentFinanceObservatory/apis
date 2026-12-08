@@ -61,11 +61,11 @@ from tests.engine._fake_coverage import FakeCoverageService, build_coverage_inde
 
 _MAX_BYTES = 2 * 1024 * 1024
 _ABOUT = "observationAbout"
-_POPULATION = "Count_Person"
+POPULATION = "Count_Person"
 _PROFILE_READS = ThreadPoolExecutor(max_workers=2, thread_name_prefix="profile-test-reads")
 _DFO_PROVENANCE = "provenance/OECDDAC1"
 _BASE_PROVENANCE = "dc/base/WorldDevelopmentIndicators"
-_PLACES = ("country/P1", "country/P2", "country/P3")
+PLACES = ("country/P1", "country/P2", "country/P3")
 _ALL = RequestedWindow(kind="all")
 _SDMX_HEADER = (
     "STRUCTURE,STRUCTURE_ID,ACTION,variableMeasured,{role},unit,measurementMethod,"
@@ -90,12 +90,12 @@ _DFO = _facet("fD", _DFO_PROVENANCE)
 _BASE = _facet("fB", _BASE_PROVENANCE, obs_count=66)
 
 
-def _overlap(*, build_id: str = "overlap") -> Catalogue:
+def overlap(*, build_id: str = "overlap") -> Catalogue:
     """Population held by DFO (OECD DAC1) and by World Development Indicators."""
     return restrictive_catalogue(
         provenances=[provenance_row(_DFO_PROVENANCE, DFO), provenance_row(_BASE_PROVENANCE, BASE)],
-        dfo_variables=[_POPULATION],
-        base_variables={_POPULATION: ([_BASE_PROVENANCE], [])},
+        dfo_variables=[POPULATION],
+        base_variables={POPULATION: ([_BASE_PROVENANCE], [])},
         build_id=build_id,
     )
 
@@ -104,12 +104,12 @@ def _base_only(*, build_id: str = "base-only") -> Catalogue:
     """The same provenances, with population listed under base Data Commons alone."""
     return restrictive_catalogue(
         provenances=[provenance_row(_DFO_PROVENANCE, DFO), provenance_row(_BASE_PROVENANCE, BASE)],
-        base_variables={_POPULATION: ([_BASE_PROVENANCE], [])},
+        base_variables={POPULATION: ([_BASE_PROVENANCE], [])},
         build_id=build_id,
     )
 
 
-class _ProfileGraph(FakeGraphReader):
+class ProfileGraph(FakeGraphReader):
     """`FakeGraphReader` taking the facet read's byte cap, which it records. `fail` raises
     from the next facet reads it counts down; `gate` holds each facet read until it is set."""
 
@@ -167,15 +167,15 @@ class _FailingAvailability(ScopeAvailability):
         )
 
 
-def _graph(facets_by_place: Mapping[str, list[Facet]], **kwargs) -> _ProfileGraph:
-    return _ProfileGraph(
-        facets={(_POPULATION, place): facets for place, facets in facets_by_place.items()},
-        child_places={("Earth", "Country"): list(_PLACES)},
+def _graph(facets_by_place: Mapping[str, list[Facet]], **kwargs) -> ProfileGraph:
+    return ProfileGraph(
+        facets={(POPULATION, place): facets for place, facets in facets_by_place.items()},
+        child_places={("Earth", "Country"): list(PLACES)},
         **kwargs,
     )
 
 
-def _empty_coverage(build: str = "coverage") -> CoverageSnapshot:
+def empty_coverage(build: str = "coverage") -> CoverageSnapshot:
     return FakeCoverageService(build_coverage_index([], role_names={}), stamp=build).snapshot()
 
 
@@ -252,18 +252,18 @@ def _assert_profile_is_the_mint(profile: FacetProfile, result, recorded) -> None
     [
         # DFO holds one place of three, so the broader base facet serves (decision 14).
         pytest.param(
-            {_PLACES[0]: [_DFO, _BASE], **{p: [_BASE] for p in _PLACES[1:]}},
+            {PLACES[0]: [_DFO, _BASE], **{p: [_BASE] for p in PLACES[1:]}},
             "fB",
             id="dfo-narrower",
         ),
         # DFO holds every place the base facet holds, so DFO leads despite fewer observations.
-        pytest.param({p: [_DFO, _BASE] for p in _PLACES}, "fD", id="dfo-as-broad"),
+        pytest.param({p: [_DFO, _BASE] for p in PLACES}, "fD", id="dfo-as-broad"),
     ],
 )
 def test_a_subject_only_profile_defaults_to_what_a_no_place_mint_elects(
     bind_catalogue, facets_by_place, elected
 ):
-    bind_catalogue(_overlap())
+    bind_catalogue(overlap())
     graph = _graph(facets_by_place)
     availability = graph.scope_availability()
 
@@ -271,7 +271,7 @@ def test_a_subject_only_profile_defaults_to_what_a_no_place_mint_elects(
         wanted = set(str(request.url.params.get("c[facetId]", "")).split(","))
         places = str(request.url.params[f"c[{_ABOUT}]"]).split(",")
         return "".join(
-            f"dataflow,DC:DF_OBS(1.0.0),I,{_POPULATION},{place},{f.unit},{f.measurement_method},"
+            f"dataflow,DC:DF_OBS(1.0.0),I,{POPULATION},{place},{f.unit},{f.measurement_method},"
             f"P1Y,{f.provenance_id},2023,1,,{f.facet_id}\r\n"
             for place in places
             for f in facets_by_place.get(place, [])
@@ -280,7 +280,7 @@ def test_a_subject_only_profile_defaults_to_what_a_no_place_mint_elects(
 
     sdmx, recorded = _sdmx(rows_for, role=_ABOUT, availability=availability)
     request = MaterialisationRequest(
-        stat_var=f"dcid:{_POPULATION}",
+        stat_var=f"dcid:{POPULATION}",
         role_bindings={},
         declared_roles=(_ABOUT,),
         facet_bindings={},
@@ -289,13 +289,13 @@ def test_a_subject_only_profile_defaults_to_what_a_no_place_mint_elects(
 
     result = _mint(request, sdmx=sdmx, graph=graph)
     profile = read_facet_profiles(
-        [_POPULATION],
+        [POPULATION],
         graph=graph,
         availability=availability,
-        coverage=_empty_coverage().index,
+        coverage=empty_coverage().index,
         max_bytes=_MAX_BYTES,
         deadline=None,
-    )[_POPULATION]
+    )[POPULATION]
 
     assert _default_ids(profile) == [elected]
     _assert_profile_is_the_mint(profile, result, recorded)
@@ -303,7 +303,7 @@ def test_a_subject_only_profile_defaults_to_what_a_no_place_mint_elects(
         facet_id: sum(facet_id in {f.facet_id for f in fs} for fs in facets_by_place.values())
         for facet_id in ("fD", "fB")
     }
-    assert profile.places == _PLACES
+    assert profile.places == PLACES
     assert not profile.countries_fallback
     assert graph.max_bytes == [_MAX_BYTES]
 
@@ -336,7 +336,7 @@ def test_a_role_bearing_profile_defaults_to_what_a_no_place_mint_elects():
         )
 
     sdmx, recorded = _sdmx(rows_for, role="recipient", availability=None)
-    graph = _ProfileGraph()
+    graph = ProfileGraph()
     request = MaterialisationRequest(
         stat_var=f"dcid:{_FLOWS}",
         role_bindings={},
@@ -407,7 +407,7 @@ def test_a_role_bearing_profile_defaults_to_the_method_the_graph_declares(declar
 
     profile = read_facet_profiles(
         [_FLOWS],
-        graph=_ProfileGraph(policies=policies),
+        graph=ProfileGraph(policies=policies),
         availability=ScopeAvailability(data=[]),
         coverage=coverage,
         max_bytes=_MAX_BYTES,
@@ -424,20 +424,20 @@ def test_a_declared_dataset_s_member_facets_profile_under_the_dataset(bind_catal
     bind_catalogue(
         restrictive_catalogue(
             provenances=[provenance_row(NORTH, DFO), provenance_row(SOUTH, DFO)],
-            dfo_variables=[_POPULATION],
+            dfo_variables=[POPULATION],
         )
     )
-    graph = _graph({_PLACES[0]: [north], **{p: [south] for p in _PLACES[1:]}})
+    graph = _graph({PLACES[0]: [north], **{p: [south] for p in PLACES[1:]}})
 
     with bound_ledger_index():
         profile = read_facet_profiles(
-            [_POPULATION],
+            [POPULATION],
             graph=graph,
             availability=graph.scope_availability(),
-            coverage=_empty_coverage().index,
+            coverage=empty_coverage().index,
             max_bytes=_MAX_BYTES,
             deadline=None,
-        )[_POPULATION]
+        )[POPULATION]
 
     assert isinstance(profile, FacetProfile), profile
     assert {(c.facet_id, c.dataset_id) for c in profile.candidates} == {
@@ -453,29 +453,29 @@ def test_a_declared_dataset_s_member_facets_profile_under_the_dataset(bind_catal
 @pytest.mark.parametrize(
     ("statuses", "fallback"),
     [
-        pytest.param({_POPULATION: 500}, True, id="availability-500"),
+        pytest.param({POPULATION: 500}, True, id="availability-500"),
         pytest.param({}, False, id="availability-lists"),
     ],
 )
 def test_a_scope_that_falls_back_to_countries_is_marked(bind_catalogue, statuses, fallback):
-    bind_catalogue(_overlap())
+    bind_catalogue(overlap())
     # Earth holds data too, so a full listing reaches it and the countries fallback does not.
-    graph = _graph({**{p: [_BASE] for p in _PLACES}, "Earth": [_BASE]})
+    graph = _graph({**{p: [_BASE] for p in PLACES}, "Earth": [_BASE]})
     availability = _FailingAvailability(
-        statuses=statuses, data=[(_POPULATION, p) for p in (*_PLACES, "Earth")]
+        statuses=statuses, data=[(POPULATION, p) for p in (*PLACES, "Earth")]
     )
 
     profile = read_facet_profiles(
-        [_POPULATION],
+        [POPULATION],
         graph=graph,
         availability=availability,
-        coverage=_empty_coverage().index,
+        coverage=empty_coverage().index,
         max_bytes=_MAX_BYTES,
         deadline=None,
-    )[_POPULATION]
+    )[POPULATION]
 
     assert profile.countries_fallback is fallback
-    assert profile.places == (_PLACES if fallback else (*_PLACES, "Earth"))
+    assert profile.places == (PLACES if fallback else (*PLACES, "Earth"))
     assert _default_ids(profile) == ["fB"]
 
 
@@ -505,31 +505,31 @@ def _cache(
 
 # DFO and base hold every place, so DFO leads under the overlap catalogue and the base facet,
 # with more observations, leads under the other.
-_EVERY_PLACE_BOTH = {p: [_DFO, _BASE] for p in _PLACES}
+EVERY_PLACE_BOTH = {p: [_DFO, _BASE] for p in PLACES}
 
 
 def test_each_catalogue_build_is_its_own_entry_and_a_repeat_is_a_hit(executor):
-    graph = _graph(_EVERY_PLACE_BOTH)
+    graph = _graph(EVERY_PLACE_BOTH)
     cache = _cache(graph, executor)
-    coverage = _empty_coverage()
+    coverage = empty_coverage()
 
     def default(catalogue: Catalogue) -> list[str | None]:
-        found = cache.profiles([_POPULATION], catalogue=catalogue, coverage=coverage, deadline=None)
-        return _default_ids(found[_POPULATION])
+        found = cache.profiles([POPULATION], catalogue=catalogue, coverage=coverage, deadline=None)
+        return _default_ids(found[POPULATION])
 
-    assert default(_overlap()) == ["fD"]
+    assert default(overlap()) == ["fD"]
     assert default(_base_only()) == ["fB"]
-    assert default(_overlap()) == ["fD"]
+    assert default(overlap()) == ["fD"]
     assert len(graph.max_bytes) == 2
 
 
 def test_another_coverage_build_is_another_entry(executor):
-    graph = _graph(_EVERY_PLACE_BOTH)
+    graph = _graph(EVERY_PLACE_BOTH)
     cache = _cache(graph, executor)
 
     for build in ("coverage-1", "coverage-2", "coverage-1"):
         cache.profiles(
-            [_POPULATION], catalogue=_overlap(), coverage=_empty_coverage(build), deadline=None
+            [POPULATION], catalogue=overlap(), coverage=empty_coverage(build), deadline=None
         )
 
     assert len(graph.max_bytes) == 2
@@ -543,7 +543,7 @@ def test_a_release_serving_the_same_views_shares_the_profile(
 ):
     """A profile reads the release's views, so a release whose coverage view reads another
     part or build year reads it again, and one serving the same views hits."""
-    graph = _graph(_EVERY_PLACE_BOTH)
+    graph = _graph(EVERY_PLACE_BOTH)
     cache = _cache(graph, executor)
     first = open_view_release(tmp_path / "a")
     second = open_view_release(tmp_path / "b", **second_release)
@@ -551,8 +551,8 @@ def test_a_release_serving_the_same_views_shares_the_profile(
     for release in (first, second):
         with bound_release(release):
             cache.profiles(
-                [_POPULATION],
-                catalogue=_overlap(),
+                [POPULATION],
+                catalogue=overlap(),
                 coverage=get_coverage_service().snapshot(),
                 deadline=None,
             )
@@ -563,14 +563,14 @@ def test_a_release_serving_the_same_views_shares_the_profile(
 def test_a_flight_reads_under_the_catalogue_it_is_keyed_on(executor):
     """The caller's context binds the overlap catalogue, which a flight would otherwise
     inherit; the flight keyed on the other catalogue elects under that one."""
-    cache = _cache(_graph(_EVERY_PLACE_BOTH), executor)
+    cache = _cache(_graph(EVERY_PLACE_BOTH), executor)
 
-    with bound_catalogue(_overlap()):
+    with bound_catalogue(overlap()):
         found = cache.profiles(
-            [_POPULATION], catalogue=_base_only(), coverage=_empty_coverage(), deadline=None
+            [POPULATION], catalogue=_base_only(), coverage=empty_coverage(), deadline=None
         )
 
-    assert _default_ids(found[_POPULATION]) == ["fB"]
+    assert _default_ids(found[POPULATION]) == ["fB"]
 
 
 def test_a_flight_reads_under_the_callers_graph_release(executor, tmp_path: Path):
@@ -581,7 +581,7 @@ def test_a_flight_reads_under_the_callers_graph_release(executor, tmp_path: Path
     ).snapshot()
     seen: list[str | None] = []
 
-    class _ReleaseRecordingGraph(_ProfileGraph):
+    class _ReleaseRecordingGraph(ProfileGraph):
         def observation_facets_batch_many(self, **kwargs):
             bound = bound_release_or_none()
             seen.append(bound.release_id if bound is not None else None)
@@ -589,16 +589,14 @@ def test_a_flight_reads_under_the_callers_graph_release(executor, tmp_path: Path
 
     cache = _cache(
         _ReleaseRecordingGraph(
-            facets={(_POPULATION, place): [_DFO, _BASE] for place in _PLACES},
-            child_places={("Earth", "Country"): list(_PLACES)},
+            facets={(POPULATION, place): [_DFO, _BASE] for place in PLACES},
+            child_places={("Earth", "Country"): list(PLACES)},
         ),
         executor,
     )
 
     with bound_release(release):
-        cache.profiles(
-            [_POPULATION], catalogue=_overlap(), coverage=_empty_coverage(), deadline=None
-        )
+        cache.profiles([POPULATION], catalogue=overlap(), coverage=empty_coverage(), deadline=None)
 
     assert seen and set(seen) == {manifest.release_id}
 
@@ -612,12 +610,12 @@ def test_a_flight_reads_under_the_callers_graph_release(executor, tmp_path: Path
 )
 def test_a_late_flight_is_a_timeout_gap_and_stores_nothing(executor, flight_timeout_s, wait_s):
     gate = threading.Event()
-    graph = _graph(_EVERY_PLACE_BOTH, gate=gate)
+    graph = _graph(EVERY_PLACE_BOTH, gate=gate)
     cache = _cache(graph, executor, flight_timeout_s=flight_timeout_s)
-    catalogue, coverage = _overlap(), _empty_coverage()
+    catalogue, coverage = overlap(), empty_coverage()
     try:
         late = cache.profiles(
-            [_POPULATION],
+            [POPULATION],
             catalogue=catalogue,
             coverage=coverage,
             deadline=None if wait_s is None else time.monotonic() + wait_s,
@@ -625,11 +623,11 @@ def test_a_late_flight_is_a_timeout_gap_and_stores_nothing(executor, flight_time
     finally:
         gate.set()
 
-    assert late == {_POPULATION: ProfileUnavailable(stat_var=_POPULATION, gap=ProfileGap.TIMEOUT)}
+    assert late == {POPULATION: ProfileUnavailable(stat_var=POPULATION, gap=ProfileGap.TIMEOUT)}
     if wait_s is None:
         # The expired flight published nothing, so the next call reads again.
-        found = cache.profiles([_POPULATION], catalogue=catalogue, coverage=coverage, deadline=None)
-        assert _default_ids(found[_POPULATION]) == ["fD"]
+        found = cache.profiles([POPULATION], catalogue=catalogue, coverage=coverage, deadline=None)
+        assert _default_ids(found[POPULATION]) == ["fD"]
         assert len(graph.max_bytes) == 2
 
 
@@ -638,25 +636,25 @@ def test_a_late_flight_is_a_timeout_gap_and_stores_nothing(executor, flight_time
     [
         pytest.param(1, {}, ProfileGap.FAILED, id="graph-read-fails"),
         # A gateway status leaves the scope a countries fallback for that read only.
-        pytest.param(0, {_POPULATION: 503}, ProfileGap.UNSETTLED_SCOPE, id="scope-unsettled"),
+        pytest.param(0, {POPULATION: 503}, ProfileGap.UNSETTLED_SCOPE, id="scope-unsettled"),
     ],
 )
 def test_a_failed_flight_is_a_gap_and_the_next_call_reads_again(
     executor, graph_failures, statuses, gap
 ):
-    graph = _graph(_EVERY_PLACE_BOTH, fail=graph_failures)
+    graph = _graph(EVERY_PLACE_BOTH, fail=graph_failures)
     availability = _FailingAvailability(
-        statuses=statuses, failures=1, data=[(_POPULATION, p) for p in _PLACES]
+        statuses=statuses, failures=1, data=[(POPULATION, p) for p in PLACES]
     )
     cache = _cache(graph, executor, availability=availability)
-    catalogue, coverage = _overlap(), _empty_coverage()
+    catalogue, coverage = overlap(), empty_coverage()
 
-    failed = cache.profiles([_POPULATION], catalogue=catalogue, coverage=coverage, deadline=None)
-    profile = cache.profiles([_POPULATION], catalogue=catalogue, coverage=coverage, deadline=None)[
-        _POPULATION
+    failed = cache.profiles([POPULATION], catalogue=catalogue, coverage=coverage, deadline=None)
+    profile = cache.profiles([POPULATION], catalogue=catalogue, coverage=coverage, deadline=None)[
+        POPULATION
     ]
 
-    assert failed == {_POPULATION: ProfileUnavailable(stat_var=_POPULATION, gap=gap)}
+    assert failed == {POPULATION: ProfileUnavailable(stat_var=POPULATION, gap=gap)}
     assert isinstance(profile, FacetProfile)
     assert [facet.facet_id for facet in profile.default] == ["fD"]
     assert not profile.countries_fallback
@@ -682,13 +680,13 @@ def test_one_failing_variable_fails_alone_and_its_siblings_are_cached(
 ):
     # Var_B holds its own facet, so a probe can tell its read from its siblings'.
     held = {"Var_A": _BASE, "Var_B": _facet("fVarB", _BASE_PROVENANCE), "Var_C": _BASE}
-    graph = _ProfileGraph(
-        facets={(sv, place): [held[sv]] for sv in _SIBLINGS for place in _PLACES},
-        child_places={("Earth", "Country"): list(_PLACES)},
+    graph = ProfileGraph(
+        facets={(sv, place): [held[sv]] for sv in _SIBLINGS for place in PLACES},
+        child_places={("Earth", "Country"): list(PLACES)},
     )
     availability = _FailingAvailability(
         statuses={"Var_B": 503} if fault == "unsettled" else {},
-        data=[(sv, place) for sv in _SIBLINGS for place in _PLACES],
+        data=[(sv, place) for sv in _SIBLINGS for place in PLACES],
     )
     if isinstance(fault, Exception):
         real_probe = facet_profile.subject_probe
@@ -708,7 +706,7 @@ def test_one_failing_variable_fails_alone_and_its_siblings_are_cached(
 
     monkeypatch.setattr(facet_profile, "read_facet_profiles", recording_profiles)
     cache = _cache(graph, executor, availability=availability)
-    catalogue, coverage = _overlap(), _empty_coverage()
+    catalogue, coverage = overlap(), empty_coverage()
 
     first = cache.profiles(_SIBLINGS, catalogue=catalogue, coverage=coverage, deadline=None)
     second = cache.profiles(_SIBLINGS, catalogue=catalogue, coverage=coverage, deadline=None)
@@ -722,7 +720,7 @@ def test_one_failing_variable_fails_alone_and_its_siblings_are_cached(
     assert flights[3:] == [("Var_B",)]
 
 
-class _PairCappedGraph(_ProfileGraph):
+class _PairCappedGraph(ProfileGraph):
     """Records each facet read's variables and places, and raises the byte cap on a read
     naming more than `cap_pairs` variable and place pairs, as a read past `MAX_BYTES`
     would."""
@@ -768,16 +766,16 @@ def test_a_wide_scope_reads_in_chunks_and_each_facet_keeps_every_place(
     monkeypatch.setattr(facet_profile, "PAIRS_PER_READ", pairs_per_read)
     graph = _PairCappedGraph(
         cap_pairs=cap_pairs,
-        facets={(sv, place): [_BASE] for sv in _SIBLINGS for place in _PLACES},
-        child_places={("Earth", "Country"): list(_PLACES)},
+        facets={(sv, place): [_BASE] for sv in _SIBLINGS for place in PLACES},
+        child_places={("Earth", "Country"): list(PLACES)},
     )
 
-    with bound_catalogue(_overlap()):
+    with bound_catalogue(overlap()):
         outcomes = read_facet_profiles(
             _SIBLINGS,
             graph=graph,
             availability=graph.scope_availability(),
-            coverage=_empty_coverage().index,
+            coverage=empty_coverage().index,
             max_bytes=_MAX_BYTES,
             deadline=None,
         )
@@ -787,15 +785,15 @@ def test_a_wide_scope_reads_in_chunks_and_each_facet_keeps_every_place(
     for sv in _SIBLINGS:
         outcome = outcomes[sv]
         assert isinstance(outcome, FacetProfile), outcome
-        assert outcome.breadth == {"fB": len(_PLACES)}
-        assert outcome.places_by_facet == {"fB": frozenset(_PLACES)}
+        assert outcome.breadth == {"fB": len(PLACES)}
+        assert outcome.places_by_facet == {"fB": frozenset(PLACES)}
     # Every pair was served by exactly one read.
     assert sorted((sv, p) for svs, places in served for sv in svs for p in places) == sorted(
-        (sv, p) for sv in _SIBLINGS for p in _PLACES
+        (sv, p) for sv in _SIBLINGS for p in PLACES
     )
 
 
-class _TogetherGraph(_ProfileGraph):
+class _TogetherGraph(ProfileGraph):
     """Holds each facet read until `reads` of them are in flight at once; reads made one after
     another break the barrier at its timeout."""
 
@@ -814,29 +812,29 @@ def test_the_widest_default_scope_reads_its_chunks_side_by_side():
     places = [f"country/P{n:04}" for n in range(default_presence.MAX_EVERY_PLACE)]
     graph = _TogetherGraph(
         reads=-(-len(places) // facet_profile.PAIRS_PER_READ),
-        facets={(_POPULATION, place): [_BASE] for place in places},
+        facets={(POPULATION, place): [_BASE] for place in places},
         child_places={("Earth", "Country"): places},
     )
 
     with (
-        bound_catalogue(_overlap()),
+        bound_catalogue(overlap()),
         ThreadPoolExecutor(max_workers=facet_profile.CHUNK_READS) as reads,
     ):
         outcome = read_facet_profiles(
-            [_POPULATION],
+            [POPULATION],
             graph=graph,
             availability=graph.scope_availability(),
-            coverage=_empty_coverage().index,
+            coverage=empty_coverage().index,
             max_bytes=_MAX_BYTES,
             deadline=None,
             reads=reads,
-        )[_POPULATION]
+        )[POPULATION]
 
     assert isinstance(outcome, FacetProfile), outcome
     assert outcome.breadth == {"fB": len(places)}
 
 
-class _SlowVariableGraph(_ProfileGraph):
+class _SlowVariableGraph(ProfileGraph):
     """Holds every facet read naming `slow` for `delay` seconds."""
 
     def __init__(self, *, slow: str, delay: float, **kwargs) -> None:
@@ -859,8 +857,8 @@ def test_a_cold_batch_stores_each_variable_that_finishes_and_a_retry_reads_the_r
     graph = _SlowVariableGraph(
         slow="Var_B",
         delay=1.0,
-        facets={(sv, place): [_BASE] for sv in _SIBLINGS for place in _PLACES},
-        child_places={("Earth", "Country"): list(_PLACES)},
+        facets={(sv, place): [_BASE] for sv in _SIBLINGS for place in PLACES},
+        child_places={("Earth", "Country"): list(PLACES)},
     )
     flights: list[tuple[str, ...]] = []
     real_profiles = facet_profile.read_facet_profiles
@@ -871,7 +869,7 @@ def test_a_cold_batch_stores_each_variable_that_finishes_and_a_retry_reads_the_r
 
     monkeypatch.setattr(facet_profile, "read_facet_profiles", recording_profiles)
     cache = _cache(graph, executor, flight_timeout_s=0.5)
-    catalogue, coverage = _overlap(), _empty_coverage()
+    catalogue, coverage = overlap(), empty_coverage()
 
     first = cache.profiles(_SIBLINGS, catalogue=catalogue, coverage=coverage, deadline=None)
     second = cache.profiles(_SIBLINGS, catalogue=catalogue, coverage=coverage, deadline=None)
@@ -885,16 +883,16 @@ def test_a_cold_batch_stores_each_variable_that_finishes_and_a_retry_reads_the_r
 def test_one_variable_at_one_place_past_the_cap_fails_the_read():
     graph = _PairCappedGraph(
         cap_pairs=0,
-        facets={(_POPULATION, place): [_BASE] for place in _PLACES},
-        child_places={("Earth", "Country"): list(_PLACES)},
+        facets={(POPULATION, place): [_BASE] for place in PLACES},
+        child_places={("Earth", "Country"): list(PLACES)},
     )
 
-    with bound_catalogue(_overlap()), pytest.raises(GraphCapExceededError):
+    with bound_catalogue(overlap()), pytest.raises(GraphCapExceededError):
         read_facet_profiles(
-            [_POPULATION],
+            [POPULATION],
             graph=graph,
             availability=graph.scope_availability(),
-            coverage=_empty_coverage().index,
+            coverage=empty_coverage().index,
             max_bytes=_MAX_BYTES,
             deadline=None,
         )

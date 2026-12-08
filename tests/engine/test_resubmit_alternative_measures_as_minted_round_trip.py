@@ -30,18 +30,18 @@ from tests.engine._base_identity import destination_entity, make_base
 from tests.engine._fake_coverage import FakeCoverageService, patch_coverage
 from tests.engine._harness import walk_options
 from tests.engine._index_slots import crs_flow_slot_keys, query_for
-from tests.engine.test_candidates_measure_alternatives import _ROLES
+from tests.engine.test_candidates_measure_alternatives import ROLES
 from tests.engine.test_resubmit_alternative_measure_round_trip import (
-    _KEN,
-    _family_graph,
-    _sibling_sdmx,
+    KEN,
+    family_graph,
+    sibling_sdmx,
 )
 
 _PURPOSE_PROP = "crsPurpose"
 _PURPOSE = "CRSPurposeCode11330"
 # The amount family's own declared role names (observationProperties on
 # every member, see _arcs_for_row in test_resubmit_alternative_measure_round_trip.py).
-_ROLE_NAMES = RoleNames(donor=_ROLES[0], recipient=_ROLES[1])
+_ROLE_NAMES = RoleNames(donor=ROLES[0], recipient=ROLES[1])
 # All family routing axes are declared on the base identity for confirmation.
 _ROUTING_PROPS = ("crsCooperationModality", "crsTypeOfFinance", "crsTypeOfFlow")
 
@@ -74,7 +74,7 @@ def _elected_identity():
         _bound_slot(_PURPOSE_PROP, _PURPOSE),
         *(_unbound_slot(p) for p in _ROUTING_PROPS),
     ]
-    return make_base(shape, slots, entities=[destination_entity(_KEN)])
+    return make_base(shape, slots, entities=[destination_entity(KEN)])
 
 
 def _real_election():
@@ -137,11 +137,11 @@ def _round_trip(alternative, monkeypatch) -> str:
     )
     assert member_rows, "fixture drift: no real row matches this alternative's own partition"
 
-    graph = _family_graph(member_rows)
-    sdmx = _sibling_sdmx(member_rows[0].dcid)
+    graph = family_graph(member_rows)
+    sdmx = sibling_sdmx(member_rows[0].dcid)
     _auto_coverage_index_1 = patch_coverage(
         monkeypatch,
-        [(member_rows[0].dcid, "f1", "country/USA", _KEN, [2018, 2019, 2020])],
+        [(member_rows[0].dcid, "f1", "country/USA", KEN, [2018, 2019, 2020])],
         role_names={member_rows[0].dcid: _ROLE_NAMES},
     )
     materialise_graph = axis_confirming_reader(*(row.dcid for row in member_rows), graph=graph)

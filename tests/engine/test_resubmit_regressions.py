@@ -131,7 +131,7 @@ _WINDOW_GDP_OBS = {
     ],
 }
 
-_WINDOW_REQUESTED = TimeWindow(start_year=2015, end_year=2018)
+WINDOW_REQUESTED = TimeWindow(start_year=2015, end_year=2018)
 
 _ACTIVITY_SOURCE_SLOT = _unbound_slot("how", "activitySource", "activity source")
 
@@ -148,7 +148,7 @@ def _source_slot_value(dcid: str) -> Slot:
 # A single facet, bound entirely OUTSIDE _WINDOW_REQUESTED (2015-2018) --
 # provenanceId is a real graph_nodes.json dcid so the source-slot rebind
 # resolves a real label.
-_SOURCE_BOUND_OUT_OF_WINDOW_OBS = {
+SOURCE_BOUND_OUT_OF_WINDOW_OBS = {
     f"{_GDP_SV_DCID}|{_GDP_ENTITY_DCID}": [
         {
             "earliestDate": "2005",
@@ -186,7 +186,7 @@ def _resolve_standard_with_window(
     )
 
 
-def _standard_window_inp(
+def standard_window_inp(
     *,
     requested_window: TimeWindow | None,
     extra_slots: list[Slot] | None = None,
@@ -248,17 +248,17 @@ class TestRequestedWindowAppliedToStandardRetrieval:
     directly to retrieval, not resolve against the full history."""
 
     def test_coverage_and_when_slot_reflect_the_requested_window(self):
-        inp = _standard_window_inp(requested_window=_WINDOW_REQUESTED)
+        inp = standard_window_inp(requested_window=WINDOW_REQUESTED)
         region = _resolve_standard_with_window(inp)
         assert region.status == "definite", region.no_data_reason
         spec = region.specs[0]
-        assert spec.resolved.coverage.window == _WINDOW_REQUESTED
+        assert spec.resolved.coverage.window == WINDOW_REQUESTED
         when_slot = next(s for s in spec.resolved.slots if s.key.axis == "when")
         assert isinstance(when_slot.binding, BindingValue)
-        assert when_slot.binding.value.time_window == _WINDOW_REQUESTED
+        assert when_slot.binding.value.time_window == WINDOW_REQUESTED
 
     def test_observations_are_filtered_to_the_requested_window(self):
-        inp = _standard_window_inp(requested_window=_WINDOW_REQUESTED)
+        inp = standard_window_inp(requested_window=WINDOW_REQUESTED)
         region = _resolve_standard_with_window(inp, include_observations=True)
         assert region.status == "definite", region.no_data_reason
         spec = region.specs[0]
@@ -267,19 +267,19 @@ class TestRequestedWindowAppliedToStandardRetrieval:
         assert [p.date for p in series.points] == ["2015", "2018"]
         for point in series.points:
             year = int(point.date[:4])
-            assert _WINDOW_REQUESTED.start_year <= year <= _WINDOW_REQUESTED.end_year
+            assert WINDOW_REQUESTED.start_year <= year <= WINDOW_REQUESTED.end_year
 
     def test_spec_id_matches_independent_identity_hash(self):
         """The spec id hashes requested_window directly, not the when-slot."""
         entities = [subject_entity(_GDP_ENTITY_DCID)]
-        inp = _standard_window_inp(requested_window=_WINDOW_REQUESTED)
+        inp = standard_window_inp(requested_window=WINDOW_REQUESTED)
         region = _resolve_standard_with_window(inp)
         assert region.status == "definite", region.no_data_reason
         expected_spec_id, _ = make_base(
             GDP_SHAPE,
             [_ACTIVITY_SOURCE_SLOT],
             entities=entities,
-            requested_window=_WINDOW_REQUESTED,
+            requested_window=WINDOW_REQUESTED,
         )
         assert region.specs[0].spec_id == expected_spec_id
 
@@ -287,19 +287,19 @@ class TestRequestedWindowAppliedToStandardRetrieval:
         """The explicit requested_window takes precedence over a conflicting
         when-slot."""
         differing_when_slot = _when_slot_value(2000, 2005)
-        inp = _standard_window_inp(
-            requested_window=_WINDOW_REQUESTED, extra_slots=[differing_when_slot]
+        inp = standard_window_inp(
+            requested_window=WINDOW_REQUESTED, extra_slots=[differing_when_slot]
         )
         region = _resolve_standard_with_window(inp)
         assert region.status == "definite", region.no_data_reason
         spec = region.specs[0]
-        assert spec.resolved.coverage.window == _WINDOW_REQUESTED
+        assert spec.resolved.coverage.window == WINDOW_REQUESTED
 
     def test_reversed_requested_window_refuses_in_the_identity(self):
         """Identity normalisation rejects a reversed window before
         materialisation (#572)."""
         with pytest.raises(ValueError, match="start_year 2018 is greater than end_year 2015"):
-            _standard_window_inp(requested_window=TimeWindow(start_year=2018, end_year=2015))
+            standard_window_inp(requested_window=TimeWindow(start_year=2018, end_year=2015))
 
     @pytest.mark.parametrize(
         ("extra_slots", "include_observations", "use_materialise_double"),
@@ -322,25 +322,25 @@ class TestRequestedWindowAppliedToStandardRetrieval:
     ):
         """Window exhaustion returns no_observations with filtered and
         unfiltered previews, or with previews disabled."""
-        inp = _standard_window_inp(
-            requested_window=_WINDOW_REQUESTED,
+        inp = standard_window_inp(
+            requested_window=WINDOW_REQUESTED,
             extra_slots=extra_slots,
         )
         if use_materialise_double:
             materialise_graph, materialise_sdmx = materialise_double_from_obs(
-                _SOURCE_BOUND_OUT_OF_WINDOW_OBS
+                SOURCE_BOUND_OUT_OF_WINDOW_OBS
             )
             region = resolve_spec_resubmit(
                 inp=inp,
-                graph=FakeGraph(obs=_SOURCE_BOUND_OUT_OF_WINDOW_OBS),
+                graph=FakeGraph(obs=SOURCE_BOUND_OUT_OF_WINDOW_OBS),
                 sdmx=FakeSdmxClient(observations={}, availability={}),
                 coverage=empty_coverage_snapshot(),
                 options=walk_options(
-                    FakeGraph(obs=_SOURCE_BOUND_OUT_OF_WINDOW_OBS),
+                    FakeGraph(obs=SOURCE_BOUND_OUT_OF_WINDOW_OBS),
                     EngineOptions(
                         include_observations=include_observations,
                         materialise_graph=with_member_arcs(
-                            materialise_graph, FakeGraph(obs=_SOURCE_BOUND_OUT_OF_WINDOW_OBS)
+                            materialise_graph, FakeGraph(obs=SOURCE_BOUND_OUT_OF_WINDOW_OBS)
                         ),
                         materialise_sdmx=materialise_sdmx,
                     ),
@@ -349,11 +349,11 @@ class TestRequestedWindowAppliedToStandardRetrieval:
         else:
             region = resolve_spec_resubmit(
                 inp=inp,
-                graph=FakeGraph(obs=_SOURCE_BOUND_OUT_OF_WINDOW_OBS),
+                graph=FakeGraph(obs=SOURCE_BOUND_OUT_OF_WINDOW_OBS),
                 sdmx=FakeSdmxClient(observations={}, availability={}),
                 coverage=empty_coverage_snapshot(),
                 options=walk_options(
-                    FakeGraph(obs=_SOURCE_BOUND_OUT_OF_WINDOW_OBS),
+                    FakeGraph(obs=SOURCE_BOUND_OUT_OF_WINDOW_OBS),
                     EngineOptions(include_observations=include_observations),
                 ),
             )
@@ -364,12 +364,12 @@ class TestRequestedWindowAppliedToStandardRetrieval:
         """The series holds 2005 and 2010 and the resubmit asks for 2015 to 2018: the
         sentence names the years read and the span, as the first resolve's does."""
         region = resolve_spec_resubmit(
-            inp=_standard_window_inp(requested_window=_WINDOW_REQUESTED),
-            graph=FakeGraph(obs=_SOURCE_BOUND_OUT_OF_WINDOW_OBS),
+            inp=standard_window_inp(requested_window=WINDOW_REQUESTED),
+            graph=FakeGraph(obs=SOURCE_BOUND_OUT_OF_WINDOW_OBS),
             sdmx=FakeSdmxClient(observations={}, availability={}),
             coverage=empty_coverage_snapshot(),
             options=walk_options(
-                FakeGraph(obs=_SOURCE_BOUND_OUT_OF_WINDOW_OBS),
+                FakeGraph(obs=SOURCE_BOUND_OUT_OF_WINDOW_OBS),
                 EngineOptions(include_observations=False),
             ),
         )
@@ -397,7 +397,7 @@ class TestRequestedWindowAppliedToStandardRetrieval:
         requested window applies to the entity probe."""
         inp = ResubmitIdentityPayload(
             identity=make_identity(
-                GDP_SHAPE, [_ACTIVITY_SOURCE_SLOT], requested_window=_WINDOW_REQUESTED
+                GDP_SHAPE, [_ACTIVITY_SOURCE_SLOT], requested_window=WINDOW_REQUESTED
             ),
         )
         region = _resolve_standard_with_window(inp)
@@ -405,11 +405,11 @@ class TestRequestedWindowAppliedToStandardRetrieval:
         assert any(w.code == "place_scope_defaulted" for w in region.warnings)
         spec = region.specs[0]
         assert spec.resolved.coverage.kind == "exact"
-        assert spec.resolved.coverage.window == _WINDOW_REQUESTED
+        assert spec.resolved.coverage.window == WINDOW_REQUESTED
 
     def test_flagged_unavailable_carrier_reports_the_requested_window(self):
         """The flagged unavailable carrier retains the requested window."""
-        inp = _standard_window_inp(requested_window=_WINDOW_REQUESTED)
+        inp = standard_window_inp(requested_window=WINDOW_REQUESTED)
         region = resolve_spec_resubmit(
             inp=inp,
             graph=FakeGraph(obs={}),
@@ -422,7 +422,7 @@ class TestRequestedWindowAppliedToStandardRetrieval:
         assert region.flagged_match is not None
         flagged = region.flagged_match[0]
         assert region.gate == NO_MEMBER_HAS_DATA_AT_PLACE
-        assert flagged.resolved.coverage.window == _WINDOW_REQUESTED
+        assert flagged.resolved.coverage.window == WINDOW_REQUESTED
 
     def test_flagged_unavailable_carrier_skips_coverage_probe(self, monkeypatch):
         """A non-definite carrier skips option-coverage probes."""
@@ -441,7 +441,7 @@ class TestRequestedWindowAppliedToStandardRetrieval:
             "search.engine.region.option_coverage._facet_options", _fail_if_facet_called
         )
 
-        inp = _standard_window_inp(requested_window=_WINDOW_REQUESTED)
+        inp = standard_window_inp(requested_window=WINDOW_REQUESTED)
         region = resolve_spec_resubmit(
             inp=inp,
             graph=FakeGraph(obs={}),

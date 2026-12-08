@@ -60,7 +60,7 @@ from dfo_data_tools.platform.publication.jobs import Ingestion
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import restrictive_catalogue
 from tests.data_tools.indexes.origin_catalogue.support import build_arc_tables
 from tests.data_tools.indexes.statvar_members.conftest import (
-    _KENYA_LIFE_EXPECTANCY_ARCS,
+    KENYA_LIFE_EXPECTANCY_ARCS,
     FakeMemberArcReader,
     FakeSubjectPage,
     FlakyMemberArcReader,
@@ -231,15 +231,15 @@ def _case(name: str) -> tuple[MemberArcReader | None, dict[tuple, Any], dict[str
             query["subject_ceiling"] = 10
         graph = _BeyondThePage(
             beyond=frozenset({"LifeExpectancy_Person"}),
-            arcs=_KENYA_LIFE_EXPECTANCY_ARCS,
+            arcs=KENYA_LIFE_EXPECTANCY_ARCS,
             drop_first_batch={"LifeExpectancy_Person_0Years": "age"},
         )
         seeds = ("LifeExpectancy_Person_Male", "LifeExpectancy_Person")
         return graph, {}, query, [seeds, (), ("LifeExpectancy_Person",)]
     arcs = {
-        **_KENYA_LIFE_EXPECTANCY_ARCS,
+        **KENYA_LIFE_EXPECTANCY_ARCS,
         "LifeExpectancy_Person_0Years_Male": {
-            **_KENYA_LIFE_EXPECTANCY_ARCS["LifeExpectancy_Person_0Years_Male"],
+            **KENYA_LIFE_EXPECTANCY_ARCS["LifeExpectancy_Person_0Years_Male"],
             "gender": ("Male", "Female"),
         },
     }
@@ -475,9 +475,9 @@ def test_a_warm_entry_serves_only_under_the_read_identity_it_was_built_under(
 
 
 _MALE_UNRESOLVED = {
-    **_KENYA_LIFE_EXPECTANCY_ARCS,
+    **KENYA_LIFE_EXPECTANCY_ARCS,
     "LifeExpectancy_Person_Male": {
-        **_KENYA_LIFE_EXPECTANCY_ARCS["LifeExpectancy_Person_Male"],
+        **KENYA_LIFE_EXPECTANCY_ARCS["LifeExpectancy_Person_Male"],
         "gender": ("Male", UNRESOLVED_NODE),
     },
 }
@@ -497,7 +497,7 @@ def _other_query(outcome: str) -> tuple[_BeyondThePage, dict, dict, tuple[str, .
                     "LifeExpectancy_Person_0Years_Male",
                 }
             ),
-            arcs=_KENYA_LIFE_EXPECTANCY_ARCS,
+            arcs=KENYA_LIFE_EXPECTANCY_ARCS,
         )
         return reader, _KENYA_SLOTS, _KENYA_SLOTS, ("LifeExpectancy_Person_0Years",)
     if outcome == "unresolved-value-refusal":
@@ -513,7 +513,7 @@ def _other_query(outcome: str) -> tuple[_BeyondThePage, dict, dict, tuple[str, .
         if outcome == "absent-page-subject"
         else {"drop_always": {"LifeExpectancy_Person_Male": "statType"}}
     )
-    reader = _BeyondThePage(beyond=frozenset(), arcs=_KENYA_LIFE_EXPECTANCY_ARCS, **missing)
+    reader = _BeyondThePage(beyond=frozenset(), arcs=KENYA_LIFE_EXPECTANCY_ARCS, **missing)
     return reader, _KENYA_SLOTS, {**_KENYA_SLOTS, "gender": ("set", ("Male",))}, ()
 
 
@@ -618,9 +618,9 @@ def test_a_conflict_past_the_role_budget_drops_the_page(monkeypatch: pytest.Monk
         beyond=frozenset(),
         truncated=False,
         arcs={
-            **_KENYA_LIFE_EXPECTANCY_ARCS,
+            **KENYA_LIFE_EXPECTANCY_ARCS,
             conflicted: {
-                **_KENYA_LIFE_EXPECTANCY_ARCS["LifeExpectancy_Person_Male"],
+                **KENYA_LIFE_EXPECTANCY_ARCS["LifeExpectancy_Person_Male"],
                 "gender": ("Male", "Female"),
             },
         },

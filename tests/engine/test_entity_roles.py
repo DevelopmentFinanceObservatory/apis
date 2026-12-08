@@ -38,7 +38,7 @@ from tests.engine._fake_coverage import (
 from tests.engine._fake_sdmx import FakeSdmxClient
 from tests.engine._harness import make_request, offline_resolve
 from tests.engine._quantity import NO_QUANTITY
-from tests.engine.test_role_bearing_pipeline_e2e import _SV_DCID, _declaring_arcs
+from tests.engine.test_role_bearing_pipeline_e2e import SV_DCID, declaring_arcs
 from tests.fixtures import FakeGraph, make_resolver
 
 _CREDITOR_DEBTOR_ROLE_NAMES = RoleNames(donor="creditor", recipient="debtor")
@@ -767,12 +767,12 @@ def _run_self_flow_occurrences(
     graph = FakeGraph(
         nodes={
             _KEN: {"label": "Kenya", "type": "Country"},
-            _SV_DCID: {
+            SV_DCID: {
                 "label": "Test flow",
-                "arcs": _declaring_arcs(observation_properties=["creditor", "debtor"]),
+                "arcs": declaring_arcs(observation_properties=["creditor", "debtor"]),
             },
         },
-        detect={role_query: {"svs": [_SV_DCID], "cosine_scores": [0.9]}},
+        detect={role_query: {"svs": [SV_DCID], "cosine_scores": [0.9]}},
         resolve={"Kenya": _KEN},
         obs={},
     )
@@ -807,8 +807,8 @@ def test_one_name_on_both_axes_binds_the_dcid_on_both_axes(monkeypatch):
     """Kenya binds both roles and confirms from one self-flow coverage row."""
     _auto_coverage_index_1 = patch_coverage(
         monkeypatch,
-        [(_SV_DCID, "f1", _KEN, _KEN, [2018, 2019, 2020])],
-        role_names={_SV_DCID: _CREDITOR_DEBTOR_ROLE_NAMES},
+        [(SV_DCID, "f1", _KEN, _KEN, [2018, 2019, 2020])],
+        role_names={SV_DCID: _CREDITOR_DEBTOR_ROLE_NAMES},
     )
     sdmx = FakeSdmxClient(observations={})  # Coverage confirms this case before SDMX reads.
     result = _run_self_flow_occurrences(
@@ -878,19 +878,19 @@ def _assert_binds_china_as_creditor(
     """Bind a by-creditor series and assert China on origin and Kenya on destination."""
     index = patch_coverage(
         monkeypatch,
-        [(_SV_DCID, "f1", _CHN, _KEN, [2018, 2019, 2020])],
-        role_names={_SV_DCID: _CREDITOR_DEBTOR_ROLE_NAMES},
+        [(SV_DCID, "f1", _CHN, _KEN, [2018, 2019, 2020])],
+        role_names={SV_DCID: _CREDITOR_DEBTOR_ROLE_NAMES},
     )
     graph = FakeGraph(
         nodes={
             _KEN: {"label": "Kenya", "type": "Country"},
             _CHN: {"label": "China", "type": "Country"},
-            _SV_DCID: {
+            SV_DCID: {
                 "label": "Test debt",
-                "arcs": _declaring_arcs(observation_properties=["creditor", "debtor"]),
+                "arcs": declaring_arcs(observation_properties=["creditor", "debtor"]),
             },
         },
-        detect={"debt": {"svs": [_SV_DCID], "cosine_scores": [0.9]}},
+        detect={"debt": {"svs": [SV_DCID], "cosine_scores": [0.9]}},
         resolve={"Kenya": _KEN, "China": _CHN},
         obs={},
     )
@@ -1008,19 +1008,19 @@ def test_the_veto_reads_the_occurrences_a_role_is_tied_to(
     measures = ["aid", "exports"]
     index = patch_coverage(
         monkeypatch,
-        [(_SV_DCID, "f1", _KEN, _CHN, [2018, 2019, 2020])],
-        role_names={_SV_DCID: _CREDITOR_DEBTOR_ROLE_NAMES},
+        [(SV_DCID, "f1", _KEN, _CHN, [2018, 2019, 2020])],
+        role_names={SV_DCID: _CREDITOR_DEBTOR_ROLE_NAMES},
     )
     graph = FakeGraph(
         nodes={
             _KEN: {"label": "Kenya", "type": "Country"},
             _GIN: {"label": "Guinea", "type": "Country"},
-            _SV_DCID: {
+            SV_DCID: {
                 "label": "Test flow",
-                "arcs": _declaring_arcs(observation_properties=["creditor", "debtor"]),
+                "arcs": declaring_arcs(observation_properties=["creditor", "debtor"]),
             },
         },
-        detect={measures[part]: {"svs": [_SV_DCID], "cosine_scores": [0.9]}},
+        detect={measures[part]: {"svs": [SV_DCID], "cosine_scores": [0.9]}},
         resolve={"Kenya": _KEN, "Guinea": _GIN},
         obs={},
     )
@@ -1093,21 +1093,21 @@ def test_a_raw_text_debt_to_a_creditor_binds_the_place_before_it_as_debtor(
     patch_coverage(
         monkeypatch,
         [
-            (_SV_DCID, "f1", _CHN, _ZMB, [2018, 2019, 2020]),
-            (_SV_DCID, "f1", _ZMB, _CHN, [2018, 2019, 2020]),
+            (SV_DCID, "f1", _CHN, _ZMB, [2018, 2019, 2020]),
+            (SV_DCID, "f1", _ZMB, _CHN, [2018, 2019, 2020]),
         ],
-        role_names={_SV_DCID: _CREDITOR_DEBTOR_ROLE_NAMES},
+        role_names={SV_DCID: _CREDITOR_DEBTOR_ROLE_NAMES},
     )
     graph = FakeGraph(
         nodes={
             _ZMB: {"label": "Zambia", "type": "Country"},
             _CHN: {"label": "China", "type": "Country"},
-            _SV_DCID: {
+            SV_DCID: {
                 "label": "Test debt",
-                "arcs": _declaring_arcs(observation_properties=["creditor", "debtor"]),
+                "arcs": declaring_arcs(observation_properties=["creditor", "debtor"]),
             },
         },
-        detect={"external debt": {"svs": [_SV_DCID], "cosine_scores": [0.9]}},
+        detect={"external debt": {"svs": [SV_DCID], "cosine_scores": [0.9]}},
         resolve={"Zambia": _ZMB, "China": _CHN},
         obs={},
     )

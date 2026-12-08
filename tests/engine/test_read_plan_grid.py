@@ -60,11 +60,11 @@ from tests.engine._fake_coverage import (
 )
 from tests.engine._fake_sdmx import FakeSdmxClient
 from tests.engine._harness import (
-    _SDMX_CSV_CONTENT_TYPE,
     MATERIALISE_BASE_URL,
+    SDMX_CSV_CONTENT_TYPE,
     ObsFacetFixture,
-    _csv_header,
-    _csv_row,
+    csv_header,
+    csv_row,
 )
 from tests.fixtures import FakeGraph
 
@@ -187,7 +187,7 @@ def _sdmx_rows(
 
     def handler(request: httpx.Request) -> httpx.Response:
         params = request.url.params
-        body = _csv_header([role])
+        body = csv_header([role])
         place = params.get(f"c[{role}]", "")
         facet_ids = params.get("c[facetId]")
         latest = params.get("c[TIME_PERIOD]") == "LATEST"
@@ -204,10 +204,10 @@ def _sdmx_rows(
             )
             years = _RANGES[years_key]
             for year in [years[-1]] if latest else years:
-                body += _csv_row(
+                body += csv_row(
                     stat_var=sv, role_dcids=[place], fixture=fixture, date_str=str(year), value=1.0
                 )
-        return httpx.Response(200, text=body, headers={"content-type": _SDMX_CSV_CONTENT_TYPE})
+        return httpx.Response(200, text=body, headers={"content-type": SDMX_CSV_CONTENT_TYPE})
 
     return handler
 
@@ -398,13 +398,13 @@ class _RoleFixture:
         return MaterialiseSdmxClient(
             base_url=MATERIALISE_BASE_URL,
             transport=httpx.MockTransport(
-                _sdmx_rows(self.holdings, sv=role_bearing._SV_DCID, role="debtor")
+                _sdmx_rows(self.holdings, sv=role_bearing.SV_DCID, role="debtor")
             ),
         )
 
 
 def _role_fixture(monkeypatch, holdings: _Holdings) -> _RoleFixture:
-    sv = role_bearing._SV_DCID
+    sv = role_bearing.SV_DCID
     index = patch_coverage(
         monkeypatch,
         [
@@ -451,10 +451,10 @@ def _role_fixture(monkeypatch, holdings: _Holdings) -> _RoleFixture:
 
 
 def _role_answer(fixture: _RoleFixture, *, discovered: bool, date_request: DateRequest | None):
-    return role_bearing._run(
+    return role_bearing.run(
         entities=[] if discovered else list(_NAMES),
-        sv_dcid=role_bearing._SV_DCID,
-        sv_arcs=role_bearing._declaring_arcs(observation_properties=["debtor"]),
+        sv_dcid=role_bearing.SV_DCID,
+        sv_arcs=role_bearing.declaring_arcs(observation_properties=["debtor"]),
         resolve=_NAMES,
         sv_score=0.9,
         role_query="debt flows" if discovered else "debt flows to Kenya and Norway",
@@ -561,16 +561,16 @@ def test_a_pinned_resubmit_counts_the_points_its_preview_serves(
     graph = FakeGraph(
         nodes={
             **{dcid: {"label": name, "type": "Country"} for name, dcid in _NAMES.items()},
-            role_bearing._SV_DCID: {
+            role_bearing.SV_DCID: {
                 "label": "Test flow",
                 "type": "StatisticalVariable",
-                "arcs": role_bearing._declaring_arcs(observation_properties=["debtor"]),
+                "arcs": role_bearing.declaring_arcs(observation_properties=["debtor"]),
             },
             **{provenance: {"label": provenance} for provenance, _, _ in _FACETS.values()},
         },
         detect={},
         resolve={},
-        obs=_graph_obs(fixture.holdings, role_bearing._SV_DCID),
+        obs=_graph_obs(fixture.holdings, role_bearing.SV_DCID),
     )
     dispatches = _record_dispatches(monkeypatch)
     bulk_reads = _record_bulk_reads(monkeypatch)

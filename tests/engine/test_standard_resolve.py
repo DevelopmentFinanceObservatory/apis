@@ -72,7 +72,7 @@ def test_a_shape_with_no_declarations_resolves_by_subject_probe():
 # Bound-constraint filtering and its refusal.
 
 _MALE_SV = "UnemploymentRate_Person_Male"
-_RECIPIENT = "country/USA"
+RECIPIENT = "country/USA"
 
 
 def _gender_arcs(gender: str) -> dict:
@@ -103,7 +103,7 @@ def _male_only_shape() -> ShapeDraft:
 
 def _graph_with_male_data() -> FakeGraph:
     obs = {
-        f"{_MALE_SV}|{_RECIPIENT}": [
+        f"{_MALE_SV}|{RECIPIENT}": [
             {"earliestDate": "2020", "latestDate": "2020", "obsCount": 1, "provenanceId": _SOURCE}
         ]
     }
@@ -199,8 +199,8 @@ class TestBoundValuesUnrealisable:
         result = materialise(
             shape,
             bindings,
-            {"observationAbout": [_RECIPIENT]},
-            graph=_graph_with_data_for(*shape.sv_arc_facts),
+            {"observationAbout": [RECIPIENT]},
+            graph=graph_with_data_for(*shape.sv_arc_facts),
             sdmx=FakeSdmxClient(observations={}, availability={}),
             coverage=empty_coverage_snapshot(),
             within=None,
@@ -217,7 +217,7 @@ class TestBoundValuesUnrealisable:
         result = materialise(
             _male_only_shape(),
             [binding],
-            {"observationAbout": [_RECIPIENT]},
+            {"observationAbout": [RECIPIENT]},
             graph=_graph_with_male_data(),
             sdmx=FakeSdmxClient(observations={}, availability={}),
             coverage=empty_coverage_snapshot(),
@@ -353,7 +353,7 @@ def _unresolved_gender_shape() -> ShapeDraft:
 
 def _graph_with_unresolved_gender_data() -> FakeGraph:
     obs = {
-        f"{_UNRESOLVED_GENDER_SV}|{_RECIPIENT}": [
+        f"{_UNRESOLVED_GENDER_SV}|{RECIPIENT}": [
             {"earliestDate": "2020", "latestDate": "2020", "obsCount": 1}
         ]
     }
@@ -373,7 +373,7 @@ class TestFullyBoundMembersExcludesUnresolved:
         result = materialise(
             shape,
             bindings,
-            {"observationAbout": [_RECIPIENT]},
+            {"observationAbout": [RECIPIENT]},
             graph=_graph_with_unresolved_gender_data(),
             sdmx=FakeSdmxClient(observations={}, availability={}),
             coverage=empty_coverage_snapshot(),
@@ -400,7 +400,7 @@ class TestDegenerateBindingFailsClosed:
         result = materialise(
             shape,
             bindings,
-            {"observationAbout": [_RECIPIENT]},
+            {"observationAbout": [RECIPIENT]},
             graph=_graph_with_male_data(),
             sdmx=FakeSdmxClient(observations={}, availability={}),
             coverage=empty_coverage_snapshot(),
@@ -420,7 +420,7 @@ class TestDegenerateBindingFailsClosed:
         result = materialise(
             shape,
             bindings,
-            {"observationAbout": [_RECIPIENT]},
+            {"observationAbout": [RECIPIENT]},
             graph=_graph_with_male_data(),
             sdmx=FakeSdmxClient(observations={}, availability={}),
             coverage=empty_coverage_snapshot(),
@@ -444,12 +444,12 @@ def _unemployment_graph() -> FakeGraph:
             "country/USA": {"label": "United States", "type": "Country"},
         },
         obs={
-            f"{_MALE_SV}|{_RECIPIENT}": [
+            f"{_MALE_SV}|{RECIPIENT}": [
                 {"earliestDate": "2020", "latestDate": "2020", "obsCount": 1}
             ]
         },
         detect={"unemployment rate": {"svs": [_MALE_SV]}},
-        resolve={"USA": _RECIPIENT},
+        resolve={"USA": RECIPIENT},
     )
 
 
@@ -594,8 +594,8 @@ class TestUnrealisableValuesUnbound:
 
         results, unsupported, _consulted = _materialise_alt_shapes(
             [_Alternate(_male_only_shape(), [_gender_binding("value", "Female")])],
-            places=[bound_place_context(subject_place_roles(_RECIPIENT))],
-            named_place_dcids=[_RECIPIENT],
+            places=[bound_place_context(subject_place_roles(RECIPIENT))],
+            named_place_dcids=[RECIPIENT],
             graph=_graph_with_male_data(),
             sdmx=FakeSdmxClient(observations={}, availability={}),
             date_request=None,
@@ -637,7 +637,7 @@ class TestUnrealisableValuesUnbound:
         refusal = materialise(
             replace(_two_axis_shape(), sv_arc_facts=members),
             bindings,
-            {"observationAbout": [_RECIPIENT]},
+            {"observationAbout": [RECIPIENT]},
             graph=graph,
             sdmx=FakeSdmxClient(observations={}, availability={}),
             coverage=empty_coverage_snapshot(),
@@ -816,10 +816,10 @@ def _two_axis_graph(members: dict[str, dict]) -> FakeGraph:
             },
             **{value: {"label": value, "type": "GenderType"} for value in ("Male", "Female")},
             **{value: {"label": value, "type": "ResidenceType"} for value in ("Rural", "Urban")},
-            _RECIPIENT: {"label": "United States", "type": "Country"},
+            RECIPIENT: {"label": "United States", "type": "Country"},
         },
         obs={
-            f"{sv}|{_RECIPIENT}": [
+            f"{sv}|{RECIPIENT}": [
                 {
                     "earliestDate": "2020",
                     "latestDate": "2020",
@@ -830,7 +830,7 @@ def _two_axis_graph(members: dict[str, dict]) -> FakeGraph:
             for sv in members
         },
         detect={"unemployment rate": {"svs": list(members)}},
-        resolve={"USA": _RECIPIENT},
+        resolve={"USA": RECIPIENT},
     )
 
 
@@ -855,7 +855,7 @@ def _resubmit_unemployment(posted: dict[str, str | list[str]], members: dict[str
             else value_slot("how", prop, prop, value)
             for prop, value in posted.items()
         ],
-        entities=[subject_entity(_RECIPIENT)],
+        entities=[subject_entity(RECIPIENT)],
     )
     return resolve_spec_resubmit(
         inp=ResubmitIdentityPayload(
@@ -900,8 +900,8 @@ def _bound_slot(region, prop: str):
 # Standard resolution collects multi-member set bindings.
 # ---------------------------------------------------------------------------
 
-_SET_SV_A = "TestExpenditure_SourceA"
-_SET_SV_B = "TestExpenditure_SourceB"
+SET_SV_A = "TestExpenditure_SourceA"
+SET_SV_B = "TestExpenditure_SourceB"
 
 
 def _financing_source_arcs(source: str) -> dict:
@@ -914,7 +914,7 @@ def _financing_source_arcs(source: str) -> dict:
     }
 
 
-def _two_member_set_shape() -> ShapeDraft:
+def two_member_set_shape() -> ShapeDraft:
     """A shape with two members that each assert a different value of the same
     constraint property (e.g. who-06's real bug, healthFinancingSource=
     {DomesticPrivateHealthFinancing, DomesticGeneralGovernmentHealthFinancing}).
@@ -932,16 +932,16 @@ def _two_member_set_shape() -> ShapeDraft:
         meas_denom_dcid=None,
         slot_keys=(),
         sv_arc_facts={
-            _SET_SV_A: _financing_source_arcs("SourceA"),
-            _SET_SV_B: _financing_source_arcs("SourceB"),
+            SET_SV_A: _financing_source_arcs("SourceA"),
+            SET_SV_B: _financing_source_arcs("SourceB"),
         },
         representative_score=0.9,
     )
 
 
-def _graph_with_data_for(*svs: str) -> FakeGraph:
+def graph_with_data_for(*svs: str) -> FakeGraph:
     obs = {
-        f"{sv}|{_RECIPIENT}": [
+        f"{sv}|{RECIPIENT}": [
             {"earliestDate": "2020", "latestDate": "2020", "obsCount": 1, "provenanceId": _SOURCE}
         ]
         for sv in svs
@@ -953,7 +953,7 @@ class TestSetBindingMultiMemberCollection:
     """A set binding collects every matching member with data in score order."""
 
     def test_both_members_with_data_are_both_collected_in_score_order(self):
-        shape = _two_member_set_shape()
+        shape = two_member_set_shape()
         bindings = [
             SlotBindingDraft(
                 axis="how",
@@ -962,11 +962,11 @@ class TestSetBindingMultiMemberCollection:
                 value_dcids=["SourceA", "SourceB"],
             ),
         ]
-        graph = _graph_with_data_for(_SET_SV_A, _SET_SV_B)
+        graph = graph_with_data_for(SET_SV_A, SET_SV_B)
         result = materialise(
             shape,
             bindings,
-            {"observationAbout": [_RECIPIENT]},
+            {"observationAbout": [RECIPIENT]},
             graph=graph,
             sdmx=FakeSdmxClient(observations={}, availability={}),
             coverage=empty_coverage_snapshot(),
@@ -975,14 +975,14 @@ class TestSetBindingMultiMemberCollection:
 
         assert isinstance(result, Materialised)
         assert result.has_data is True
-        assert result.sv_dcids == [_SET_SV_A, _SET_SV_B]
+        assert result.sv_dcids == [SET_SV_A, SET_SV_B]
         assert result.facets_by_sv is not None
-        assert set(result.facets_by_sv) == {_SET_SV_A, _SET_SV_B}
+        assert set(result.facets_by_sv) == {SET_SV_A, SET_SV_B}
         assert result.destination_confirmed is None
 
     def test_only_the_member_with_data_is_collected(self):
         """Only the set member with observations is emitted."""
-        shape = _two_member_set_shape()
+        shape = two_member_set_shape()
         bindings = [
             SlotBindingDraft(
                 axis="how",
@@ -991,11 +991,11 @@ class TestSetBindingMultiMemberCollection:
                 value_dcids=["SourceA", "SourceB"],
             ),
         ]
-        graph = _graph_with_data_for(_SET_SV_B)  # only the lower-scored member has data
+        graph = graph_with_data_for(SET_SV_B)  # only the lower-scored member has data
         result = materialise(
             shape,
             bindings,
-            {"observationAbout": [_RECIPIENT]},
+            {"observationAbout": [RECIPIENT]},
             graph=graph,
             sdmx=FakeSdmxClient(observations={}, availability={}),
             coverage=empty_coverage_snapshot(),
@@ -1004,7 +1004,7 @@ class TestSetBindingMultiMemberCollection:
 
         assert isinstance(result, Materialised)
         assert result.has_data is True
-        assert result.sv_dcids == [_SET_SV_B]
+        assert result.sv_dcids == [SET_SV_B]
 
 
 # Bind-aware member specificity.
@@ -1060,12 +1060,12 @@ def _bare_plus_female_shape() -> ShapeDraft:
                     value_dcids=[],
                 ),
             ],
-            _graph_with_data_for(_BARE_SV, _FEMALE_SV),
+            graph_with_data_for(_BARE_SV, _FEMALE_SV),
             [_BARE_SV],
             id="bare-plus-female",
         ),
         pytest.param(
-            _two_member_set_shape(),
+            two_member_set_shape(),
             [
                 SlotBindingDraft(
                     axis="how",
@@ -1074,8 +1074,8 @@ def _bare_plus_female_shape() -> ShapeDraft:
                     value_dcids=[],
                 ),
             ],
-            _graph_with_data_for(_SET_SV_A, _SET_SV_B),
-            [_SET_SV_A, _SET_SV_B],
+            graph_with_data_for(SET_SV_A, SET_SV_B),
+            [SET_SV_A, SET_SV_B],
             id="source-a-plus-source-b",
         ),
     ],
@@ -1086,7 +1086,7 @@ def test_unbound_entity_probe_preserves_insertion_order_and_single_match(
     result = materialise(
         shape,
         bindings,
-        {"observationAbout": [_RECIPIENT]},
+        {"observationAbout": [RECIPIENT]},
         graph=graph,
         sdmx=FakeSdmxClient(observations={}, availability={}),
         coverage=empty_coverage_snapshot(),
@@ -1110,7 +1110,7 @@ def test_unbound_entity_probe_preserves_insertion_order_and_single_match(
                     value_dcids=["Female"],
                 ),
             ],
-            _graph_with_data_for(),
+            graph_with_data_for(),
             [_FEMALE_SV],
             id="explicit-member-wins",
         ),
@@ -1124,7 +1124,7 @@ def test_unbound_entity_probe_preserves_insertion_order_and_single_match(
                     value_dcids=["Female"],
                 ),
             ],
-            _graph_with_data_for(),
+            graph_with_data_for(),
             [_FEMALE_SV],
             id="silent-sibling-is-not-representative",
         ),
@@ -1158,11 +1158,11 @@ class TestBindAwareSpecificityTieBreak:
                 value_dcids=["Female"],
             ),
         ]
-        graph = _graph_with_data_for(_BARE_SV, _FEMALE_SV)
+        graph = graph_with_data_for(_BARE_SV, _FEMALE_SV)
         result = materialise(
             shape,
             bindings,
-            {"observationAbout": [_RECIPIENT]},
+            {"observationAbout": [RECIPIENT]},
             graph=graph,
             sdmx=FakeSdmxClient(observations={}, availability={}),
             coverage=empty_coverage_snapshot(),
@@ -1184,11 +1184,11 @@ class TestBindAwareSpecificityTieBreak:
                 value_dcids=["Female"],
             ),
         ]
-        graph = _graph_with_data_for(_BARE_SV)  # only the bare aggregate has data
+        graph = graph_with_data_for(_BARE_SV)  # only the bare aggregate has data
         result = materialise(
             shape,
             bindings,
-            {"observationAbout": [_RECIPIENT]},
+            {"observationAbout": [RECIPIENT]},
             graph=graph,
             sdmx=FakeSdmxClient(observations={}, availability={}),
             coverage=empty_coverage_snapshot(),
@@ -1258,7 +1258,7 @@ class TestNoEntitySpecificityTieBreak:
                 value_dcids=[],
             ),
         ]
-        graph = _graph_with_data_for()
+        graph = graph_with_data_for()
         result = materialise(
             shape,
             bindings,
@@ -1329,7 +1329,7 @@ class TestNoEntityEligibilityRestriction:
             shape,
             bindings,
             {},
-            graph=_graph_with_data_for(),
+            graph=graph_with_data_for(),
             sdmx=FakeSdmxClient(observations={}, availability={}),
             coverage=empty_coverage_snapshot(),
             within=None,
@@ -1404,7 +1404,7 @@ class TestVariablesCoverageDimension:
         result = materialise(
             shape,
             bindings,
-            {"observationAbout": [_RECIPIENT]},
+            {"observationAbout": [RECIPIENT]},
             graph=_graph_with_male_data(),
             sdmx=FakeSdmxClient(observations={}, availability={}),
             coverage=empty_coverage_snapshot(),
@@ -1417,7 +1417,7 @@ class TestVariablesCoverageDimension:
         assert variables_dim.count == 1
 
     def test_multi_member_set_binding_resolve_counts_every_collected_member(self):
-        shape = _two_member_set_shape()
+        shape = two_member_set_shape()
         bindings = [
             SlotBindingDraft(
                 axis="how",
@@ -1429,8 +1429,8 @@ class TestVariablesCoverageDimension:
         result = materialise(
             shape,
             bindings,
-            {"observationAbout": [_RECIPIENT]},
-            graph=_graph_with_data_for(_SET_SV_A, _SET_SV_B),
+            {"observationAbout": [RECIPIENT]},
+            graph=graph_with_data_for(SET_SV_A, SET_SV_B),
             sdmx=FakeSdmxClient(observations={}, availability={}),
             coverage=empty_coverage_snapshot(),
             within=None,
@@ -1444,13 +1444,13 @@ class TestVariablesCoverageDimension:
 
 # A UN System family serves its total on an unbound property.
 
-_UN_MALE_U5 = "undata/unicef/CME_MR.AGE--Y0T4__SEX--M"
+UN_MALE_U5 = "undata/unicef/CME_MR.AGE--Y0T4__SEX--M"
 _UN_NEONATAL = "undata/unicef/CME_MR.AGE--M0"
-_UN_U5 = "undata/unicef/CME_MR.AGE--Y0T4"
-_UN_FEMALE_U5 = "undata/unicef/CME_MR.AGE--Y0T4__SEX--F"
+UN_U5 = "undata/unicef/CME_MR.AGE--Y0T4"
+UN_FEMALE_U5 = "undata/unicef/CME_MR.AGE--Y0T4__SEX--F"
 
 
-def _un_arcs(*, age: str, sex: str | None) -> dict:
+def un_arcs(*, age: str, sex: str | None) -> dict:
     """A child-mortality member asserting `age` and, when given, `sex`."""
     props = {"undataAge": age} | ({"undataSex": sex} if sex is not None else {})
     return {
@@ -1480,9 +1480,9 @@ def _child_mortality_shape(members: dict[str, dict]) -> ShapeDraft:
 def _un_family_with_total() -> dict[str, dict]:
     """Recall order puts the male under-5 member first and its both-sexes total last."""
     return {
-        _UN_MALE_U5: _un_arcs(age="undata/AGE-Y0T4", sex="undata/SEX-M"),
-        _UN_NEONATAL: _un_arcs(age="undata/AGE-M0", sex=None),
-        _UN_U5: _un_arcs(age="undata/AGE-Y0T4", sex=None),
+        UN_MALE_U5: un_arcs(age="undata/AGE-Y0T4", sex="undata/SEX-M"),
+        _UN_NEONATAL: un_arcs(age="undata/AGE-M0", sex=None),
+        UN_U5: un_arcs(age="undata/AGE-Y0T4", sex=None),
     }
 
 
@@ -1494,7 +1494,7 @@ def _resolve_at_recipient(shape: ShapeDraft, bindings: list[SlotBindingDraft], g
     return materialise(
         shape,
         bindings,
-        {"observationAbout": [_RECIPIENT]},
+        {"observationAbout": [RECIPIENT]},
         graph=graph,
         sdmx=FakeSdmxClient(observations={}, availability={}),
         coverage=empty_coverage_snapshot(),
@@ -1510,11 +1510,11 @@ def test_un_family_without_a_total_serves_every_kept_member_without_a_notice():
     result = _resolve_at_recipient(
         _child_mortality_shape(_un_family_with_total()),
         [_unbound("undataAge"), _unbound("undataSex")],
-        _graph_with_data_for(_UN_MALE_U5, _UN_NEONATAL, _UN_U5),
+        graph_with_data_for(UN_MALE_U5, _UN_NEONATAL, UN_U5),
     )
 
     assert isinstance(result, Materialised)
-    assert result.sv_dcids == [_UN_U5, _UN_NEONATAL]
+    assert result.sv_dcids == [UN_U5, _UN_NEONATAL]
     assert result.family_total_absent is None
 
 
@@ -1522,18 +1522,18 @@ def test_un_family_whose_members_share_an_unbound_value_serves_its_total_without
     """Every member asserts the under-5 age, so the both-sexes member narrows the family on
     nothing and is its total, whether or not the age slot is bound."""
     members = {
-        _UN_MALE_U5: _un_arcs(age="undata/AGE-Y0T4", sex="undata/SEX-M"),
-        _UN_FEMALE_U5: _un_arcs(age="undata/AGE-Y0T4", sex="undata/SEX-F"),
-        _UN_U5: _un_arcs(age="undata/AGE-Y0T4", sex=None),
+        UN_MALE_U5: un_arcs(age="undata/AGE-Y0T4", sex="undata/SEX-M"),
+        UN_FEMALE_U5: un_arcs(age="undata/AGE-Y0T4", sex="undata/SEX-F"),
+        UN_U5: un_arcs(age="undata/AGE-Y0T4", sex=None),
     }
     result = _resolve_at_recipient(
         _child_mortality_shape(members),
         [_unbound("undataAge"), _unbound("undataSex")],
-        _graph_with_data_for(*members),
+        graph_with_data_for(*members),
     )
 
     assert isinstance(result, Materialised)
-    assert result.sv_dcids == [_UN_U5]
+    assert result.sv_dcids == [UN_U5]
     assert result.family_total_absent is None
 
 
@@ -1544,13 +1544,13 @@ def test_un_family_without_the_total_at_the_place_shows_the_closest_member_with_
     result = _resolve_at_recipient(
         _child_mortality_shape(_un_family_with_total()),
         [_unbound("undataAge"), _unbound("undataSex")],
-        _graph_with_data_for(_UN_MALE_U5, _UN_NEONATAL),
+        graph_with_data_for(UN_MALE_U5, _UN_NEONATAL),
     )
 
     assert isinstance(result, Materialised)
     assert result.sv_dcids == [_UN_NEONATAL]
     assert result.family_total_absent == FamilyTotalAbsent(
-        total=None, shown=_UN_NEONATAL, places=(_RECIPIENT,)
+        total=None, shown=_UN_NEONATAL, places=(RECIPIENT,)
     )
 
 
@@ -1560,15 +1560,15 @@ def test_un_family_with_only_a_dominated_member_at_the_place_flags_the_first_kep
     result = _resolve_at_recipient(
         _child_mortality_shape(_un_family_with_total()),
         [_unbound("undataAge"), _unbound("undataSex")],
-        _graph_with_data_for(_UN_MALE_U5),
+        graph_with_data_for(UN_MALE_U5),
     )
 
     assert isinstance(result, Materialised)
     assert result.has_data is False
     assert result.available_at_place is False
-    assert result.sv_dcids == [_UN_U5]
+    assert result.sv_dcids == [UN_U5]
     assert result.family_total_absent == FamilyTotalAbsent(
-        total=None, shown=_UN_U5, places=(_RECIPIENT,)
+        total=None, shown=UN_U5, places=(RECIPIENT,)
     )
 
 
@@ -1582,26 +1582,26 @@ def test_un_family_serves_the_matching_member_on_a_bound_slot():
     result = _resolve_at_recipient(
         _child_mortality_shape(_un_family_with_total()),
         bindings,
-        _graph_with_data_for(_UN_MALE_U5, _UN_NEONATAL, _UN_U5),
+        graph_with_data_for(UN_MALE_U5, _UN_NEONATAL, UN_U5),
     )
 
     assert isinstance(result, Materialised)
-    assert result.sv_dcids == [_UN_MALE_U5]
+    assert result.sv_dcids == [UN_MALE_U5]
 
 
 def test_un_family_without_a_total_keeps_recall_order():
     members = {
-        _UN_MALE_U5: _un_arcs(age="undata/AGE-Y0T4", sex="undata/SEX-M"),
-        _UN_FEMALE_U5: _un_arcs(age="undata/AGE-Y0T4", sex="undata/SEX-F"),
+        UN_MALE_U5: un_arcs(age="undata/AGE-Y0T4", sex="undata/SEX-M"),
+        UN_FEMALE_U5: un_arcs(age="undata/AGE-Y0T4", sex="undata/SEX-F"),
     }
     result = _resolve_at_recipient(
         _child_mortality_shape(members),
         [_unbound("undataSex")],
-        _graph_with_data_for(_UN_MALE_U5, _UN_FEMALE_U5),
+        graph_with_data_for(UN_MALE_U5, UN_FEMALE_U5),
     )
 
     assert isinstance(result, Materialised)
-    assert result.sv_dcids == [_UN_MALE_U5, _UN_FEMALE_U5]
+    assert result.sv_dcids == [UN_MALE_U5, UN_FEMALE_U5]
 
 
 def test_un_family_without_a_place_names_every_kept_member_without_a_notice():
@@ -1611,14 +1611,14 @@ def test_un_family_without_a_place_names_every_kept_member_without_a_notice():
         _child_mortality_shape(_un_family_with_total()),
         [_unbound("undataSex")],
         {},
-        graph=_graph_with_data_for(),
+        graph=graph_with_data_for(),
         sdmx=FakeSdmxClient(observations={}, availability={}),
         coverage=empty_coverage_snapshot(),
         within=None,
     )
 
     assert isinstance(result, Materialised)
-    assert result.sv_dcids == [_UN_U5, _UN_NEONATAL]
+    assert result.sv_dcids == [UN_U5, _UN_NEONATAL]
     assert result.family_total_absent is None
 
 
@@ -1640,7 +1640,7 @@ def test_base_family_orders_the_kept_members_by_the_first_reading():
     result = _resolve_at_recipient(
         _child_mortality_shape(members),
         [_unbound("undataAge"), _unbound("undataSex")],
-        _graph_with_data_for(base_male, base_neonatal, base_total),
+        graph_with_data_for(base_male, base_neonatal, base_total),
     )
 
     assert isinstance(result, Materialised)
@@ -1698,7 +1698,7 @@ def _resolve_in_years(graph: FakeGraph):
     return materialise(
         _person_shape(),
         [_gender("value", "Female")],
-        {"observationAbout": [_RECIPIENT]},
+        {"observationAbout": [RECIPIENT]},
         graph=graph,
         sdmx=FakeSdmxClient(observations={}, availability={}),
         date_request=DateRequest(window=TimeWindow(start_year=2022, end_year=2024), latest=False),
@@ -1722,7 +1722,7 @@ _PERSON = "Count_Person"
         pytest.param(
             (_PERSON_FEMALE, _PERSON_MALE, "sv_unknown"),
             [_PERSON_FEMALE],
-            FamilyTotalAbsent(total=_PERSON, shown=_PERSON_FEMALE, places=(_RECIPIENT,)),
+            FamilyTotalAbsent(total=_PERSON, shown=_PERSON_FEMALE, places=(RECIPIENT,)),
             id="a_total_without_data_names_it_and_the_member_shown",
         ),
     ],
@@ -1746,7 +1746,7 @@ def test_a_family_with_a_total_answers_by_one_member(monkeypatch, with_data, ser
         },
     )
 
-    result = _resolve_at_recipient(shape, [_unbound("gender")], _graph_with_data_for(*with_data))
+    result = _resolve_at_recipient(shape, [_unbound("gender")], graph_with_data_for(*with_data))
 
     assert isinstance(result, Materialised)
     assert result.sv_dcids == served
@@ -1758,7 +1758,7 @@ class TestRootElection:
         result = _resolve_at_recipient(
             _person_shape(),
             [_gender("value", "Female")],
-            _graph_with_data_for(_PERSON_FEMALE_URBAN, _PERSON_FEMALE),
+            graph_with_data_for(_PERSON_FEMALE_URBAN, _PERSON_FEMALE),
         )
 
         assert isinstance(result, Materialised)
@@ -1771,7 +1771,7 @@ class TestRootElection:
         result = _resolve_at_recipient(
             _person_shape(),
             [_gender("value", "Female")],
-            _graph_with_data_for(_PERSON_FEMALE_URBAN),
+            graph_with_data_for(_PERSON_FEMALE_URBAN),
         )
 
         assert isinstance(result, Materialised)
@@ -1781,7 +1781,7 @@ class TestRootElection:
 
     def test_a_value_binding_with_no_data_flags_the_root(self):
         result = _resolve_at_recipient(
-            _person_shape(), [_gender("value", "Female")], _graph_with_data_for()
+            _person_shape(), [_gender("value", "Female")], graph_with_data_for()
         )
 
         assert isinstance(result, Materialised)
@@ -1793,7 +1793,7 @@ class TestRootElection:
         """Only the dominated urban member holds data at the place, and only before the
         years read, so the root is flagged unavailable: no answer for the window names a
         member a mint of the Spec cannot serve."""
-        result = _resolve_in_years(_graph_with_data_for(_PERSON_FEMALE_URBAN))
+        result = _resolve_in_years(graph_with_data_for(_PERSON_FEMALE_URBAN))
 
         assert isinstance(result, Materialised)
         assert result.has_data is False
@@ -1802,7 +1802,7 @@ class TestRootElection:
         assert result.sv_dcids == [_PERSON_FEMALE]
 
     def test_a_root_holding_data_before_the_years_read_answers_for_the_window(self):
-        result = _resolve_in_years(_graph_with_data_for(_PERSON_FEMALE, _PERSON_FEMALE_URBAN))
+        result = _resolve_in_years(graph_with_data_for(_PERSON_FEMALE, _PERSON_FEMALE_URBAN))
 
         assert isinstance(result, Materialised)
         assert result.has_data is False
@@ -1827,13 +1827,13 @@ class TestRootElection:
         result = _resolve_at_recipient(
             shape,
             [_gender("value", "Female")],
-            _graph_with_data_for(_PERSON_FEMALE_URBAN, _PERSON_FEMALE_DISABLED),
+            graph_with_data_for(_PERSON_FEMALE_URBAN, _PERSON_FEMALE_DISABLED),
         )
 
         assert isinstance(result, Materialised)
         assert result.sv_dcids == [_PERSON_FEMALE_DISABLED]
         assert result.family_total_absent == FamilyTotalAbsent(
-            total=_PERSON_FEMALE, shown=_PERSON_FEMALE_DISABLED, places=(_RECIPIENT,)
+            total=_PERSON_FEMALE, shown=_PERSON_FEMALE_DISABLED, places=(RECIPIENT,)
         )
 
     def test_the_no_place_path_elects_the_root(self):
@@ -1841,7 +1841,7 @@ class TestRootElection:
             _person_shape(),
             [_gender("value", "Female")],
             {},
-            graph=_graph_with_data_for(),
+            graph=graph_with_data_for(),
             sdmx=FakeSdmxClient(observations={}, availability={}),
             coverage=empty_coverage_snapshot(),
             within=None,
@@ -1854,7 +1854,7 @@ class TestRootElection:
         result = _resolve_at_recipient(
             _person_shape(),
             [_gender("set", "Female", "Male")],
-            _graph_with_data_for(_PERSON_FEMALE_URBAN, _PERSON_FEMALE, _PERSON_MALE),
+            graph_with_data_for(_PERSON_FEMALE_URBAN, _PERSON_FEMALE, _PERSON_MALE),
         )
 
         assert isinstance(result, Materialised)
@@ -1864,7 +1864,7 @@ class TestRootElection:
         result = _resolve_at_recipient(
             _person_shape(),
             [_gender("set", "Female", "Male")],
-            _graph_with_data_for(_PERSON_FEMALE_URBAN),
+            graph_with_data_for(_PERSON_FEMALE_URBAN),
         )
 
         assert isinstance(result, Materialised)
@@ -1885,7 +1885,7 @@ class TestRootElection:
         result = _resolve_at_recipient(
             _person_shape(),
             [_gender("set", "Female", "Male")],
-            _graph_with_data_for(_PERSON_FEMALE_URBAN, _PERSON_FEMALE, _PERSON_MALE),
+            graph_with_data_for(_PERSON_FEMALE_URBAN, _PERSON_FEMALE, _PERSON_MALE),
         )
 
         assert isinstance(result, Materialised)
@@ -1899,8 +1899,8 @@ class TestFamilyTotalAbsentWarning:
     def test_resolve_variable_warns_when_the_answering_member_is_not_the_total(self):
         from search.engine.region.codes import FAMILY_TOTAL_ABSENT
 
-        result = _resolve_child_mortality_in_chad(
-            _un_family_with_total(), with_data=(_UN_MALE_U5, _UN_NEONATAL)
+        result = resolve_child_mortality_in_chad(
+            _un_family_with_total(), with_data=(UN_MALE_U5, _UN_NEONATAL)
         )
 
         assert result.status == "definite"
@@ -1920,9 +1920,9 @@ class TestFamilyTotalAbsentWarning:
         from tests.engine._harness import member_walk_reader
 
         members = _un_family_with_total()
-        with_data = (_UN_MALE_U5, _UN_NEONATAL)
+        with_data = (UN_MALE_U5, _UN_NEONATAL)
         graph = _chad_graph(members, with_data=with_data)
-        first = _resolve_child_mortality_in_chad(members, with_data=with_data)
+        first = resolve_child_mortality_in_chad(members, with_data=with_data)
         identity = first.spec.definition.identity
         region = resolve_spec_resubmit(
             inp=ResubmitIdentityPayload(identity=identity),
@@ -1973,8 +1973,8 @@ class TestFamilyTotalAbsentWarning:
 
         female_neonatal = "undata/unicef/CME_MR.AGE--M0__SEX--F"
         members = {
-            _UN_MALE_U5: _un_arcs(age="undata/AGE-Y0T4", sex="undata/SEX-M"),
-            female_neonatal: _un_arcs(age="undata/AGE-M0", sex="undata/SEX-F"),
+            UN_MALE_U5: un_arcs(age="undata/AGE-Y0T4", sex="undata/SEX-M"),
+            female_neonatal: un_arcs(age="undata/AGE-M0", sex="undata/SEX-F"),
         }
         labels = {**_UN_LABELS, female_neonatal: "Neonatal mortality rate, female"}
         bindings = [
@@ -2041,7 +2041,7 @@ class TestFamilyTotalAbsentWarning:
         )
 
         assert region.status == "definite"
-        assert [sv.ref.ref for sv in region.specs[0].resolved.members] == [_UN_MALE_U5]
+        assert [sv.ref.ref for sv in region.specs[0].resolved.members] == [UN_MALE_U5]
         assert [
             (fact.binding_ref, fact.values)
             for fact in region.departure_facts.values()
@@ -2087,10 +2087,10 @@ class TestFamilyTotalAbsentWarning:
     def test_a_no_data_part_warns_when_the_flagged_member_is_not_the_total(self):
         """No kept member has data in Chad, so the part is no_data. Its flagged member is the
         male under-5 one, which the part says is not the family's total."""
-        result = _resolve_child_mortality_in_chad(
+        result = resolve_child_mortality_in_chad(
             {
-                _UN_MALE_U5: _un_arcs(age="undata/AGE-Y0T4", sex="undata/SEX-M"),
-                _UN_FEMALE_U5: _un_arcs(age="undata/AGE-Y0T4", sex="undata/SEX-F"),
+                UN_MALE_U5: un_arcs(age="undata/AGE-Y0T4", sex="undata/SEX-M"),
+                UN_FEMALE_U5: un_arcs(age="undata/AGE-Y0T4", sex="undata/SEX-F"),
             },
             with_data=(),
         )
@@ -2103,10 +2103,10 @@ class TestFamilyTotalAbsentWarning:
 
 
 _UN_LABELS = {
-    _UN_MALE_U5: "Under-five mortality rate, male",
-    _UN_FEMALE_U5: "Under-five mortality rate, female",
+    UN_MALE_U5: "Under-five mortality rate, male",
+    UN_FEMALE_U5: "Under-five mortality rate, female",
     _UN_NEONATAL: "Neonatal mortality rate",
-    _UN_U5: "Under-five mortality rate",
+    UN_U5: "Under-five mortality rate",
 }
 
 
@@ -2130,7 +2130,7 @@ def _chad_graph(members: dict[str, dict], *, with_data: tuple[str, ...]) -> Fake
     )
 
 
-def _resolve_child_mortality_in_chad(members: dict[str, dict], *, with_data: tuple[str, ...]):
+def resolve_child_mortality_in_chad(members: dict[str, dict], *, with_data: tuple[str, ...]):
     """Resolve "child mortality rate" in Chad with age and sex left unbound."""
     import asyncio
 
@@ -2178,21 +2178,21 @@ class TestFamilyTotalRule:
         shape = replace(shape, sv_arc_facts={_PERSON_FEMALE: shape.sv_arc_facts[_PERSON_FEMALE]})
 
         result = _resolve_at_recipient(
-            shape, [_gender("set", "Female", "Male")], _graph_with_data_for(_PERSON_FEMALE)
+            shape, [_gender("set", "Female", "Male")], graph_with_data_for(_PERSON_FEMALE)
         )
 
         assert isinstance(result, Materialised)
         assert result.sv_dcids == [_PERSON_FEMALE]
         assert result.family_total_absent == FamilyTotalAbsent(
-            total=None, shown=_PERSON_FEMALE, places=(_RECIPIENT,)
+            total=None, shown=_PERSON_FEMALE, places=(RECIPIENT,)
         )
 
     def test_a_family_without_a_both_sexes_member_serves_both(self):
         """Age is bound and the family holds only the male and female members, so the
         answer serves both, the male one first, and names no single member."""
         members = {
-            _UN_MALE_U5: _un_arcs(age="undata/AGE-Y0T4", sex="undata/SEX-M"),
-            _UN_FEMALE_U5: _un_arcs(age="undata/AGE-Y0T4", sex="undata/SEX-F"),
+            UN_MALE_U5: un_arcs(age="undata/AGE-Y0T4", sex="undata/SEX-M"),
+            UN_FEMALE_U5: un_arcs(age="undata/AGE-Y0T4", sex="undata/SEX-F"),
         }
         age = SlotBindingDraft(
             axis="how", property_dcid="undataAge", kind="value", value_dcids=["undata/AGE-Y0T4"]
@@ -2200,11 +2200,11 @@ class TestFamilyTotalRule:
         result = _resolve_at_recipient(
             _child_mortality_shape(members),
             [age, _unbound("undataSex")],
-            _graph_with_data_for(*members),
+            graph_with_data_for(*members),
         )
 
         assert isinstance(result, Materialised)
-        assert result.sv_dcids == [_UN_MALE_U5, _UN_FEMALE_U5]
+        assert result.sv_dcids == [UN_MALE_U5, UN_FEMALE_U5]
         assert result.family_total_absent is None
 
     @pytest.mark.parametrize(
@@ -2213,13 +2213,13 @@ class TestFamilyTotalRule:
             pytest.param(
                 _child_mortality_shape(
                     {
-                        _UN_NEONATAL: _un_arcs(age="undata/AGE-M0", sex=None),
-                        _UN_U5: _un_arcs(age="undata/AGE-Y0T4", sex=None),
-                        _UN_MALE_U5: _un_arcs(age="undata/AGE-Y0T4", sex="undata/SEX-M"),
+                        _UN_NEONATAL: un_arcs(age="undata/AGE-M0", sex=None),
+                        UN_U5: un_arcs(age="undata/AGE-Y0T4", sex=None),
+                        UN_MALE_U5: un_arcs(age="undata/AGE-Y0T4", sex="undata/SEX-M"),
                     }
                 ),
                 [_unbound("undataAge"), _unbound("undataSex")],
-                [_UN_NEONATAL, _UN_U5],
+                [_UN_NEONATAL, UN_U5],
                 id="recall_breaks_a_tie_in_narrowness",
             ),
             pytest.param(
@@ -2246,7 +2246,7 @@ class TestFamilyTotalRule:
         under-5 members assert one each and recall lists the neonatal one first. The age
         member asserts one property and the urban female member two, so the age member
         comes first though recall lists it second."""
-        result = _resolve_at_recipient(shape, bindings, _graph_with_data_for(*shape.sv_arc_facts))
+        result = _resolve_at_recipient(shape, bindings, graph_with_data_for(*shape.sv_arc_facts))
 
         assert isinstance(result, Materialised)
         assert result.sv_dcids == order
@@ -2262,7 +2262,7 @@ class TestFamilyTotalRule:
         result = _resolve_at_recipient(
             shape,
             [_gender("value", "Female")],
-            _graph_with_data_for(_PERSON_FEMALE_URBAN, rural),
+            graph_with_data_for(_PERSON_FEMALE_URBAN, rural),
         )
 
         assert isinstance(result, Materialised)
@@ -2273,7 +2273,7 @@ class TestFamilyTotalRule:
         result = _resolve_at_recipient(
             _person_shape(),
             [_gender("value", "Female")],
-            _graph_with_data_for(_PERSON_FEMALE_URBAN, _PERSON_FEMALE),
+            graph_with_data_for(_PERSON_FEMALE_URBAN, _PERSON_FEMALE),
         )
 
         assert isinstance(result, Materialised)
@@ -2283,8 +2283,8 @@ class TestFamilyTotalRule:
     @pytest.mark.parametrize(
         ("with_data", "has_data"),
         [
-            pytest.param((_UN_MALE_U5, _UN_FEMALE_U5), False, id="only_dropped_members_have_data"),
-            pytest.param((_UN_MALE_U5, _UN_FEMALE_U5, _UN_NEONATAL), True, id="all_have_data"),
+            pytest.param((UN_MALE_U5, UN_FEMALE_U5), False, id="only_dropped_members_have_data"),
+            pytest.param((UN_MALE_U5, UN_FEMALE_U5, _UN_NEONATAL), True, id="all_have_data"),
         ],
     )
     def test_a_kept_member_that_rolls_up_none_of_the_dropped_ones_warns(self, with_data, has_data):
@@ -2292,40 +2292,40 @@ class TestFamilyTotalRule:
         keeps it alone. It answers or is flagged, and either way the result says it is not
         the family's total."""
         members = {
-            _UN_MALE_U5: _un_arcs(age="undata/AGE-Y0T4", sex="undata/SEX-M"),
-            _UN_FEMALE_U5: _un_arcs(age="undata/AGE-Y0T4", sex="undata/SEX-F"),
-            _UN_NEONATAL: _un_arcs(age="undata/AGE-M0", sex=None),
+            UN_MALE_U5: un_arcs(age="undata/AGE-Y0T4", sex="undata/SEX-M"),
+            UN_FEMALE_U5: un_arcs(age="undata/AGE-Y0T4", sex="undata/SEX-F"),
+            _UN_NEONATAL: un_arcs(age="undata/AGE-M0", sex=None),
         }
         result = _resolve_at_recipient(
             _child_mortality_shape(members),
             [_unbound("undataAge"), _unbound("undataSex")],
-            _graph_with_data_for(*with_data),
+            graph_with_data_for(*with_data),
         )
 
         assert isinstance(result, Materialised)
         assert result.has_data is has_data
         assert result.sv_dcids == [_UN_NEONATAL]
         assert result.family_total_absent == FamilyTotalAbsent(
-            total=None, shown=_UN_NEONATAL, places=(_RECIPIENT,)
+            total=None, shown=_UN_NEONATAL, places=(RECIPIENT,)
         )
 
     def test_the_no_place_path_names_every_kept_member(self):
         members = {
-            _UN_MALE_U5: _un_arcs(age="undata/AGE-Y0T4", sex="undata/SEX-M"),
-            _UN_FEMALE_U5: _un_arcs(age="undata/AGE-Y0T4", sex="undata/SEX-F"),
+            UN_MALE_U5: un_arcs(age="undata/AGE-Y0T4", sex="undata/SEX-M"),
+            UN_FEMALE_U5: un_arcs(age="undata/AGE-Y0T4", sex="undata/SEX-F"),
         }
         result = materialise(
             _child_mortality_shape(members),
             [_unbound("undataSex")],
             {},
-            graph=_graph_with_data_for(),
+            graph=graph_with_data_for(),
             sdmx=FakeSdmxClient(observations={}, availability={}),
             coverage=empty_coverage_snapshot(),
             within=None,
         )
 
         assert isinstance(result, Materialised)
-        assert result.sv_dcids == [_UN_MALE_U5, _UN_FEMALE_U5]
+        assert result.sv_dcids == [UN_MALE_U5, UN_FEMALE_U5]
         assert result.family_total_absent is None
 
     def test_an_unconstrained_root_with_arcs_answers_as_the_total_without_a_notice(self):
@@ -2343,7 +2343,7 @@ class TestFamilyTotalRule:
             },
         )
         result = _resolve_at_recipient(
-            shape, [_unbound("gender")], _graph_with_data_for(_PERSON_FEMALE, "Count_Person")
+            shape, [_unbound("gender")], graph_with_data_for(_PERSON_FEMALE, "Count_Person")
         )
 
         assert isinstance(result, Materialised)
@@ -2359,13 +2359,13 @@ class TestFamilyTotalRule:
             sv_arc_facts={"sv_unknown": {}, _PERSON_FEMALE: _person_arcs(gender="Female")},
         )
         result = _resolve_at_recipient(
-            shape, [_unbound("gender")], _graph_with_data_for("sv_unknown", _PERSON_FEMALE)
+            shape, [_unbound("gender")], graph_with_data_for("sv_unknown", _PERSON_FEMALE)
         )
 
         assert isinstance(result, Materialised)
         assert result.sv_dcids == [_PERSON_FEMALE]
         assert result.family_total_absent == FamilyTotalAbsent(
-            total=None, shown=_PERSON_FEMALE, places=(_RECIPIENT,)
+            total=None, shown=_PERSON_FEMALE, places=(RECIPIENT,)
         )
 
     @pytest.mark.parametrize(
@@ -2390,21 +2390,21 @@ class TestFamilyTotalRule:
             },
         )
         result = _resolve_at_recipient(
-            shape, [_gender("set", "Female", "Male")], _graph_with_data_for(*with_data)
+            shape, [_gender("set", "Female", "Male")], graph_with_data_for(*with_data)
         )
 
         assert isinstance(result, Materialised)
         assert result.has_data is has_data
         assert result.sv_dcids == [_PERSON_FEMALE_URBAN]
         assert result.family_total_absent == FamilyTotalAbsent(
-            total=None, shown=_PERSON_FEMALE_URBAN, places=(_RECIPIENT,)
+            total=None, shown=_PERSON_FEMALE_URBAN, places=(RECIPIENT,)
         )
 
     def test_a_set_binding_naming_several_members_carries_no_notice(self):
         result = _resolve_at_recipient(
             _person_shape(),
             [_gender("set", "Female", "Male")],
-            _graph_with_data_for(_PERSON_FEMALE, _PERSON_MALE),
+            graph_with_data_for(_PERSON_FEMALE, _PERSON_MALE),
         )
 
         assert isinstance(result, Materialised)
@@ -2423,7 +2423,7 @@ class TestFamilyTotalRule:
         result = _resolve_at_recipient(
             shape,
             [_gender("value", "Female", "Male")],
-            _graph_with_data_for(_PERSON_MALE, _PERSON_FEMALE),
+            graph_with_data_for(_PERSON_MALE, _PERSON_FEMALE),
         )
 
         assert isinstance(result, Materialised)
@@ -2483,12 +2483,12 @@ class TestFamilyTotalRule:
 
         member_facts = {
             "sv_unknown": ArcsMemberFacts(arcs={}),
-            _UN_MALE_U5: ArcsMemberFacts(_un_arcs(age="undata/AGE-Y0T4", sex="undata/SEX-M")),
+            UN_MALE_U5: ArcsMemberFacts(un_arcs(age="undata/AGE-Y0T4", sex="undata/SEX-M")),
         }
 
         family = _elect_family(list(member_facts), member_facts, {})
 
-        assert family.order == (_UN_MALE_U5, "sv_unknown")
+        assert family.order == (UN_MALE_U5, "sv_unknown")
         assert family.totals == frozenset()
 
 
@@ -2892,8 +2892,8 @@ class TestBreakdownDecision:
         shape = replace(
             _child_mortality_shape(
                 {
-                    _UN_MALE_U5: _un_arcs(age="undata/AGE-Y0T4", sex="undata/SEX-M"),
-                    _UN_NEONATAL: _un_arcs(age="undata/AGE-M0", sex=None),
+                    UN_MALE_U5: un_arcs(age="undata/AGE-Y0T4", sex="undata/SEX-M"),
+                    _UN_NEONATAL: un_arcs(age="undata/AGE-M0", sex=None),
                 }
             ),
             sv_arc_facts_complete=False,
@@ -3359,16 +3359,16 @@ def _sources_in(
     graph = FakeGraph(
         nodes={},
         obs={
-            f"{_SET_SV_A}|{_RECIPIENT}": [_yearly_facet(2000, 2024)],
-            f"{_SET_SV_B}|{_RECIPIENT}": [_yearly_facet(source_b[0], source_b[-1])],
+            f"{SET_SV_A}|{RECIPIENT}": [_yearly_facet(2000, 2024)],
+            f"{SET_SV_B}|{RECIPIENT}": [_yearly_facet(source_b[0], source_b[-1])],
         },
         detect={},
         resolve={},
     )
     result = materialise(
-        _two_member_set_shape(),
+        two_member_set_shape(),
         bindings,
-        {"observationAbout": [_RECIPIENT]},
+        {"observationAbout": [RECIPIENT]},
         graph=graph,
         sdmx=FakeSdmxClient(observations={}, availability={}),
         coverage=empty_coverage_snapshot(),
@@ -3387,9 +3387,9 @@ _SET_BINDING = SlotBindingDraft(
 @pytest.mark.parametrize(
     ("bindings", "source_b", "admits_b", "members"),
     [
-        ([_SET_BINDING], range(2016, 2017), True, [_SET_SV_A]),
-        ([], range(2016, 2017), True, [_SET_SV_A]),
-        ([_SET_BINDING], range(2016, 2025), False, [_SET_SV_A, _SET_SV_B]),
+        ([_SET_BINDING], range(2016, 2017), True, [SET_SV_A]),
+        ([], range(2016, 2017), True, [SET_SV_A]),
+        ([_SET_BINDING], range(2016, 2025), False, [SET_SV_A, SET_SV_B]),
     ],
     ids=["set", "serve_every", "set_admission_empties_b"],
 )
@@ -3410,9 +3410,7 @@ def test_a_trailing_answer_lists_the_members_its_settled_range_holds(
     answered = (
         trailing.read_plan
         if admits_b
-        else trailing.read_plan.narrowed(lambda sv, _facet: sv == _SET_SV_A).leaving_out(
-            {_SET_SV_B}
-        )
+        else trailing.read_plan.narrowed(lambda sv, _facet: sv == SET_SV_A).leaving_out({SET_SV_B})
     )
     filtered = FilteredAnswer(trailing.coverage, trailing.headline, answered, request)
 

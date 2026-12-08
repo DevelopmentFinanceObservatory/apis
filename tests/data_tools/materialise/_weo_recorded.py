@@ -226,7 +226,7 @@ def sdmx(
     return SdmxClient(base_url=_BASE_URL, transport=httpx.MockTransport(handler))
 
 
-def _request(
+def request(
     places: Sequence[str],
     *,
     window: RequestedWindow,
@@ -255,7 +255,7 @@ def preview(
     reports each axis's selection."""
     facets_by_place = recorded_facets() if facets_by_place is None else facets_by_place
     return materialise_preview(
-        _request(places, window=window, facet_bindings=facet_bindings),
+        request(places, window=window, facet_bindings=facet_bindings),
         sdmx=sdmx(facets_by_place, recorded_values() if values is None else values),
         graph=graph(facets_by_place, currencies=currencies),
         limit=1000,
@@ -279,7 +279,7 @@ def mint(
     facets_by_place = recorded_facets() if facets_by_place is None else facets_by_place
     reader = graph(facets_by_place, currencies=currencies, rates=rates)
     return materialise_spec(
-        _request(places, window=window, facet_bindings=facet_bindings),
+        request(places, window=window, facet_bindings=facet_bindings),
         sdmx=sdmx(facets_by_place, recorded_values() if values is None else values, rates=rates),
         graph=reader,
         parties={},
@@ -310,7 +310,7 @@ def mint_group(
     reader = graph(facets_by_place, variables=holding, rates=rates, nominal=variables)
     return materialise_group(
         [
-            _request(places, window=window, facet_bindings=facet_bindings, variable=variable)
+            request(places, window=window, facet_bindings=facet_bindings, variable=variable)
             for variable in variables
         ],
         sdmx=sdmx(

@@ -31,12 +31,12 @@ from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
 from tests.engine._fake_sdmx import FakeSdmxClient
 from tests.engine._harness import PINNED_DATE
 from tests.engine._options_fixtures import (
-    _KENYA_DCID,
-    _options_request,
-    _place_graph,
-    _place_materialise_graph,
+    KENYA_DCID,
+    options_request,
+    place_graph,
+    place_materialise_graph,
 )
-from tests.engine.test_place_options_trailing import _fertility_kenya_materialise_with_population
+from tests.engine.test_place_options_trailing import fertility_kenya_materialise_with_population
 from tests.fixtures import FakeGraph, FakeLLM, make_resolver
 
 _REQUEST_BUILD = "request-catalogue"
@@ -96,7 +96,7 @@ def _assert_every_read_saw_the_request_catalogue(reads: list[_Read]) -> None:
 
 
 def _search_app(reads: list[_Read]) -> object:
-    materialise_graph, materialise_sdmx = _fertility_kenya_materialise_with_population()
+    materialise_graph, materialise_sdmx = fertility_kenya_materialise_with_population()
     graph = FakeGraph()
     return create_app(
         graph=_CatalogueReadingGraph(graph, reads),  # ty: ignore[invalid-argument-type]
@@ -168,16 +168,16 @@ def test_a_streamed_search_reads_the_request_catalogue_on_its_pool_threads() -> 
 @pytest.mark.usefixtures("request_catalogue")
 def test_an_options_request_reads_the_request_catalogue_on_every_path() -> None:
     reads: list[_Read] = []
-    graph = _place_graph()
+    graph = place_graph()
     app = create_app(
         graph=_CatalogueReadingGraph(graph, reads),  # ty: ignore[invalid-argument-type]
         resolver=make_resolver(graph),
         llm=FakeLLM(),
         sdmx=FakeSdmxClient(observations={}),
-        materialise_graph=_CatalogueReadingGraph(_place_materialise_graph(), reads),  # ty: ignore[invalid-argument-type]
+        materialise_graph=_CatalogueReadingGraph(place_materialise_graph(), reads),  # ty: ignore[invalid-argument-type]
     )
-    body = _options_request(
-        entities={"observationAbout": [_KENYA_DCID]}, include_coverage=True
+    body = options_request(
+        entities={"observationAbout": [KENYA_DCID]}, include_coverage=True
     ).model_dump(by_alias=True, mode="json")
     with TestClient(app, raise_server_exceptions=True) as client:
         response = client.post("/api/search/options", json=body)

@@ -53,7 +53,7 @@ from search.engine.degraded_reads import fail_open_reads, recording_degraded_rea
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import restrictive_catalogue
 from tests.data_tools.indexes.origin_catalogue.support import build_labelled
 from tests.data_tools.indexes.statvar_members.conftest import (
-    _KENYA_LIFE_EXPECTANCY_ARCS,
+    KENYA_LIFE_EXPECTANCY_ARCS,
     FakeMemberArcReader,
     FakeSubjectPage,
     FlakyMemberArcReader,
@@ -202,7 +202,7 @@ class _PageCountingReader(FakeMemberArcReader):
         source_key: str = "fake",
     ) -> None:
         super().__init__(
-            arcs=arcs if arcs is not None else _KENYA_LIFE_EXPECTANCY_ARCS, source_key=source_key
+            arcs=arcs if arcs is not None else KENYA_LIFE_EXPECTANCY_ARCS, source_key=source_key
         )
         self.forward_reads: list[tuple[str, ...]] = []
 
@@ -308,7 +308,7 @@ def test_a_deadline_refusal_is_not_cached():
 
 
 def _with(dcid: str, **arcs: tuple[str, ...]) -> dict[str, dict[str, tuple[str, ...]]]:
-    return {**_KENYA_LIFE_EXPECTANCY_ARCS, dcid: {**_KENYA_LIFE_EXPECTANCY_ARCS[dcid], **arcs}}
+    return {**KENYA_LIFE_EXPECTANCY_ARCS, dcid: {**KENYA_LIFE_EXPECTANCY_ARCS[dcid], **arcs}}
 
 
 _TWO_GENDERS = _with("LifeExpectancy_Person_Male", gender=("Male", "Female"))
@@ -390,7 +390,7 @@ def test_a_group_whose_reads_left_a_candidate_undismissed_is_cached_only_when_se
     read with no probe budget that finds no node is as trusted as a read alone: a later
     walk reads the same, so those groups are stored."""
     monkeypatch.setattr("dfo_data_tools.indexes.statvar_members.enumerate.REPROBE_BUDGET", budget)
-    flaky = FlakyMemberArcReader(arcs=_KENYA_LIFE_EXPECTANCY_ARCS, **missing)
+    flaky = FlakyMemberArcReader(arcs=KENYA_LIFE_EXPECTANCY_ARCS, **missing)
     healthy = kenya_reader()
     enumerator = MemberEnumerator()
     male = {"gender": ("value", "Male")}
@@ -552,9 +552,9 @@ def test_a_root_keyed_conflict_whose_roles_stay_unread_is_left_to_a_later_walk(
         "dfo_data_tools.indexes.statvar_members.enumerate.ROLE_PROBE_BUDGET", budget
     )
     arcs = {
-        **_KENYA_LIFE_EXPECTANCY_ARCS,
+        **KENYA_LIFE_EXPECTANCY_ARCS,
         _MALE_CONFLICT: {
-            **_KENYA_LIFE_EXPECTANCY_ARCS["LifeExpectancy_Person_Male"],
+            **KENYA_LIFE_EXPECTANCY_ARCS["LifeExpectancy_Person_Male"],
             "gender": ("Male", "Female"),
         },
     }
@@ -681,7 +681,7 @@ class _GatedReader(FlakyMemberArcReader):
         *,
         empty_always: Sequence[str] = (),
         drop_always: Mapping[str, str] | None = None,
-        arcs: Mapping[str, Mapping[str, tuple[str, ...]]] = _KENYA_LIFE_EXPECTANCY_ARCS,
+        arcs: Mapping[str, Mapping[str, tuple[str, ...]]] = KENYA_LIFE_EXPECTANCY_ARCS,
         fail_first: bool = False,
     ) -> None:
         super().__init__(arcs=arcs, empty_always=empty_always, drop_always=drop_always)
@@ -843,7 +843,7 @@ class _GatedAfterPageReader(FakeMemberArcReader):
     page read, waits for `release`, so a walk can be held in flight past its page read."""
 
     def __init__(self) -> None:
-        super().__init__(arcs=_KENYA_LIFE_EXPECTANCY_ARCS)
+        super().__init__(arcs=KENYA_LIFE_EXPECTANCY_ARCS)
         self.entered = threading.Event()
         self.release = threading.Event()
 
@@ -1226,9 +1226,9 @@ class _SwappingService:
 @pytest.mark.parametrize(
     ("arcs", "slots", "later"),
     [
-        (_KENYA_LIFE_EXPECTANCY_ARCS, _UNBOUND, {}),
+        (KENYA_LIFE_EXPECTANCY_ARCS, _UNBOUND, {}),
         (
-            _KENYA_LIFE_EXPECTANCY_ARCS,
+            KENYA_LIFE_EXPECTANCY_ARCS,
             _UNBOUND,
             {"extra_candidates": ("LifeExpectancy_Person_Male",)},
         ),

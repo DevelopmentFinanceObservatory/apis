@@ -28,9 +28,9 @@ from dfo_data_tools.assembler.testing.frames import (
 )
 from tests.data_tools.assembler._catalogue import with_line_chart_cap
 from tests.data_tools.assembler._pipeline_support import (
-    _malaria_intent,
-    _multi_recipient_frame,
-    _stored_resolved_frame,
+    malaria_intent,
+    multi_recipient_frame,
+    stored_resolved_frame,
 )
 
 _TARGET = FrameRef(
@@ -73,7 +73,7 @@ class _AppendRefusingStore:
 
 
 def _create(*, frame_store, revision_store, release_registry, **overrides):
-    frame, intent = _malaria_intent(**overrides)
+    frame, intent = malaria_intent(**overrides)
     frame_store.put(resolved_frame=frame)
     created = write_component(
         intent=intent,
@@ -261,7 +261,7 @@ def test_an_intent_stored_under_the_first_release_renders_under_the_current_one(
         catalog_version="2026.7.0",
         formatter_profile={**release.formatter_profile, "significant_digits": 6},
     )
-    frame = _multi_recipient_frame()
+    frame = multi_recipient_frame()
     frame_store.put(resolved_frame=frame)
     created = write_component(
         intent={
@@ -429,7 +429,7 @@ _CONSTANT_USD = {"currency": "USD", "prices": "constant", "base_year": 2024}
 def _converted_frame(frame_ref: FrameRef, *, bases: tuple[str | None, ...]):
     """The malaria rows once per deflation basis in `bases`, at constant 2024 US dollars, a
     `None` basis as frames minted before keys named one hold it."""
-    return _stored_resolved_frame(
+    return stored_resolved_frame(
         frame_ref=frame_ref,
         role_keys=("recipient",),
         rows=[

@@ -20,7 +20,7 @@ from tests.engine import test_region_residuals_e2e as residuals
 from tests.engine._fake_coverage import patch_coverage
 from tests.engine._fake_sdmx import FakeSdmxClient
 from tests.engine._harness import offline_resolve
-from tests.engine.test_aid_dataset_bind_e2e import _CRS_MEMBER, _IMPUTED_MEMBER, _ScriptedLLM
+from tests.engine.test_aid_dataset_bind_e2e import CRS_MEMBER, IMPUTED_MEMBER, ScriptedLLM
 from tests.fixtures import FakeGraph
 
 _YEARS = [2019, 2020, 2021]
@@ -54,12 +54,12 @@ def test_an_alternate_settles_alike_before_the_install_and_after_the_read(
     patch_coverage(
         monkeypatch,
         [
-            (member, dataset, residuals._FRA, recipient, _YEARS)
-            for member, dataset in ((_CRS_MEMBER, "crs"), (_IMPUTED_MEMBER, "imputed"))
-            for recipient in residuals._AFRICA_MEMBERS
+            (member, dataset, residuals.FRA, recipient, _YEARS)
+            for member, dataset in ((CRS_MEMBER, "crs"), (IMPUTED_MEMBER, "imputed"))
+            for recipient in residuals.AFRICA_MEMBERS
         ],
         role_names=dict.fromkeys(
-            (_CRS_MEMBER, _IMPUTED_MEMBER),
+            (CRS_MEMBER, IMPUTED_MEMBER),
             RoleNames(donor="financingProvider", recipient="financingRecipient"),
         ),
         facet_metadata={
@@ -95,15 +95,15 @@ def test_an_alternate_settles_alike_before_the_install_and_after_the_read(
     )
 
     offline_resolve(
-        residuals._parsed(
+        residuals.parsed(
             {
-                "variable": residuals._SECTOR_VARIABLE,
-                "entities": [residuals._FROM_FRANCE, {"role": "to", "text": "Africa"}],
+                "variable": residuals.SECTOR_VARIABLE,
+                "entities": [residuals.FROM_FRANCE, {"role": "to", "text": "Africa"}],
                 "time": "2021",
             }
         ),
         graph=_africa_graph(),
-        llm=_ScriptedLLM(residuals._SECTOR_VARIABLE, also_plausible=[1]),
+        llm=ScriptedLLM(residuals.SECTOR_VARIABLE, also_plausible=[1]),
         sdmx=FakeSdmxClient(observations={}, availability={}),
     )
 
@@ -115,11 +115,13 @@ def test_an_alternate_settles_alike_before_the_install_and_after_the_read(
 def _africa_graph() -> FakeGraph:
     """The Africa graph of the region tests, its search finding the CRS member, then the
     imputed member."""
-    graph = residuals._africa_graph(residuals._SECTOR_VARIABLE, _CRS_MEMBER)
-    imputed = residuals._graph(variable=residuals._SECTOR_VARIABLE, members=(_IMPUTED_MEMBER,))
-    graph._nodes[_IMPUTED_MEMBER] = imputed._nodes[_IMPUTED_MEMBER]
-    graph._detect[residuals._SECTOR_VARIABLE] = {
-        "svs": [_CRS_MEMBER, _IMPUTED_MEMBER],
+    graph = residuals.africa_graph(residuals.SECTOR_VARIABLE, CRS_MEMBER)
+    imputed = residuals.whole_total_graph(
+        variable=residuals.SECTOR_VARIABLE, members=(IMPUTED_MEMBER,)
+    )
+    graph._nodes[IMPUTED_MEMBER] = imputed._nodes[IMPUTED_MEMBER]
+    graph._detect[residuals.SECTOR_VARIABLE] = {
+        "svs": [CRS_MEMBER, IMPUTED_MEMBER],
         "cosine_scores": [0.9, 0.85],
     }
     return graph

@@ -133,18 +133,18 @@ from tests.engine._fake_coverage import (
 from tests.engine._fake_sdmx import FakeSdmxClient
 from tests.engine._harness import offline_resolve
 from tests.engine._quantity import NO_QUANTITY, NO_RATING
-from tests.engine.test_bind_slot_reserve import _state as _prune_state
-from tests.engine.test_two_ended_menu import _index_row_node
+from tests.engine.test_bind_slot_reserve import reserve_state as _prune_state
+from tests.engine.test_two_ended_menu import index_row_node
 from tests.fixtures import FakeGraph, make_resolver
 
 _WDI = "dc/base/WorldDevelopmentIndicators"
-_RECIPIENT = ["financingRecipient"]
+RECIPIENT = ["financingRecipient"]
 _PAIR = ["financingProvider", "financingRecipient"]
 
-_TOTAL = "Debt_Total"
-_TOTAL_GUARANTEED = "Debt_Total_Guaranteed"
-_BY_CREDITOR = "Debt_ByCreditor"
-_BY_CREDITOR_GUARANTEED = "Debt_ByCreditor_Guaranteed"
+TOTAL = "Debt_Total"
+TOTAL_GUARANTEED = "Debt_Total_Guaranteed"
+BY_CREDITOR = "Debt_ByCreditor"
+BY_CREDITOR_GUARANTEED = "Debt_ByCreditor_Guaranteed"
 
 
 def _arcs(
@@ -171,22 +171,22 @@ def _arcs(
     return arcs
 
 
-def _node(label: str, roles: list[str], **kwargs: str) -> dict:
+def role_node(label: str, roles: list[str], **kwargs: str) -> dict:
     return {"label": label, "type": "StatisticalVariable", "arcs": _arcs(label, roles, **kwargs)}
 
 
-_DEBT_NODES = {
-    _TOTAL: _node("External debt stocks", _RECIPIENT, positionType="AmountOutstanding"),
-    _TOTAL_GUARANTEED: _node(
+DEBT_NODES = {
+    TOTAL: role_node("External debt stocks", RECIPIENT, positionType="AmountOutstanding"),
+    TOTAL_GUARANTEED: role_node(
         "Guaranteed external debt stocks",
-        _RECIPIENT,
+        RECIPIENT,
         positionType="AmountOutstanding",
         guarantee="Public",
     ),
-    _BY_CREDITOR: _node(
+    BY_CREDITOR: role_node(
         "External debt stocks, by creditor", _PAIR, positionType="AmountOutstanding"
     ),
-    _BY_CREDITOR_GUARANTEED: _node(
+    BY_CREDITOR_GUARANTEED: role_node(
         "Guaranteed external debt stocks, by creditor",
         _PAIR,
         positionType="AmountOutstanding",
@@ -195,7 +195,7 @@ _DEBT_NODES = {
 }
 
 
-def _one_role_coverage(nodes: dict, obs: dict) -> CoverageSnapshot:
+def one_role_coverage(nodes: dict, obs: dict) -> CoverageSnapshot:
     """The series coverage index of the one-role members among `nodes`, with a row at each
     place `obs` holds them at. The index holds a one-role series on its own role's axis,
     with `dfo_data_tools.indexes.series_coverage.schema.ABSENT_ENTITY` on the other, so Search reads its facets
@@ -229,9 +229,9 @@ def _one_role_coverage(nodes: dict, obs: dict) -> CoverageSnapshot:
     return FakeCoverageService(build_coverage_index(rows, role_names=role_names)).snapshot()
 
 
-def _debt_shape(*members: str) -> ShapeDraft:
-    graph = FakeGraph(nodes=_DEBT_NODES, obs={}, detect={}, resolve={})
-    (shape,) = derive_shapes(confirmed_svs=list(members or _DEBT_NODES), graph=graph)
+def debt_shape(*members: str) -> ShapeDraft:
+    graph = FakeGraph(nodes=DEBT_NODES, obs={}, detect={}, resolve={})
+    (shape,) = derive_shapes(confirmed_svs=list(members or DEBT_NODES), graph=graph)
     return shape
 
 
@@ -243,12 +243,12 @@ def _debt_shape(*members: str) -> ShapeDraft:
 def test_an_undirected_place_binds_the_role_every_member_declares():
     """A shape holding a recipient-only total beside its by-creditor variant requires the
     recipient alone, so a place named without a direction binds as the recipient."""
-    assert required_role_names(_debt_shape()) == ("financingRecipient",)
-    assert required_role_names(_debt_shape(_TOTAL, _TOTAL_GUARANTEED)) == ("financingRecipient",)
+    assert required_role_names(debt_shape()) == ("financingRecipient",)
+    assert required_role_names(debt_shape(TOTAL, TOTAL_GUARANTEED)) == ("financingRecipient",)
 
 
 def test_an_undirected_place_is_ambiguous_when_every_member_declares_two_roles():
-    assert required_role_names(_debt_shape(_BY_CREDITOR, _BY_CREDITOR_GUARANTEED)) == (
+    assert required_role_names(debt_shape(BY_CREDITOR, BY_CREDITOR_GUARANTEED)) == (
         "financingProvider",
         "financingRecipient",
     )
@@ -261,8 +261,10 @@ def test_a_question_naming_no_place_offers_a_one_role_shape_to_the_election():
     subject = "Gdp_Subject"
     recipient = "Gni_Received"
     nodes = {
-        subject: _node("Gross domestic product", [], population_type="EconomicActivity"),
-        recipient: _node("Gross national income", _RECIPIENT, population_type="EconomicActivity"),
+        subject: role_node("Gross domestic product", [], population_type="EconomicActivity"),
+        recipient: role_node(
+            "Gross national income", RECIPIENT, population_type="EconomicActivity"
+        ),
     }
     offered: list[list[str]] = []
 
@@ -324,23 +326,23 @@ def _narrowed(shape: ShapeDraft, *role_keys: str, bindings=(), **kwargs) -> Shap
 
 
 def test_a_bound_recipient_narrows_the_shape_to_the_recipient_only_members():
-    narrowed = _narrowed(_debt_shape(), "destination")
+    narrowed = _narrowed(debt_shape(), "destination")
 
-    assert list(narrowed.sv_arc_facts or {}) == [_TOTAL, _TOTAL_GUARANTEED]
+    assert list(narrowed.sv_arc_facts or {}) == [TOTAL, TOTAL_GUARANTEED]
     assert narrowed.declared_roles == ("financingRecipient",)
     assert narrowed.label == "External debt stocks"
 
 
 def test_a_named_creditor_narrows_the_shape_to_the_by_creditor_members():
-    narrowed = _narrowed(_debt_shape(), "origin", "destination")
+    narrowed = _narrowed(debt_shape(), "origin", "destination")
 
-    assert list(narrowed.sv_arc_facts or {}) == [_BY_CREDITOR, _BY_CREDITOR_GUARANTEED]
+    assert list(narrowed.sv_arc_facts or {}) == [BY_CREDITOR, BY_CREDITOR_GUARANTEED]
     assert set(narrowed.declared_roles or ()) == {"financingProvider", "financingRecipient"}
     assert narrowed.label == "External debt stocks, by creditor"
 
 
 def test_a_shape_of_one_role_set_is_returned_as_it_is():
-    shape = _debt_shape(_BY_CREDITOR, _BY_CREDITOR_GUARANTEED)
+    shape = debt_shape(BY_CREDITOR, BY_CREDITOR_GUARANTEED)
 
     assert _narrowed(shape, "destination") is shape
 
@@ -353,23 +355,23 @@ def test_a_held_family_elects_its_role_class_among_every_member_it_holds(bind_ca
     bind_catalogue(
         restrictive_catalogue(
             provenances=[provenance_row(_WDI, BASE)],
-            base_variables={dcid: ([_WDI], []) for dcid in _DEBT_NODES},
+            base_variables={dcid: ([_WDI], []) for dcid in DEBT_NODES},
             arcs=build_arc_tables(
                 dfo={},
-                base={dcid: node["arcs"] for dcid, node in _DEBT_NODES.items()},
+                base={dcid: node["arcs"] for dcid, node in DEBT_NODES.items()},
                 schema={},
             ),
         )
     )
-    shape = _debt_shape(_BY_CREDITOR, _BY_CREDITOR_GUARANTEED)
+    shape = debt_shape(BY_CREDITOR, BY_CREDITOR_GUARANTEED)
 
     narrowed = _narrowed(shape, "destination")
 
     assert set(shape.declared_roles or ()) == {"financingProvider", "financingRecipient"}
     assert required_role_names(shape) == ("financingRecipient",)
     assert narrowed.declared_roles == ("financingRecipient",)
-    assert list(narrowed.sv_arc_facts or {}) == [_TOTAL]
-    assert list(shape_population_arcs(narrowed)) == [_TOTAL, _TOTAL_GUARANTEED]
+    assert list(narrowed.sv_arc_facts or {}) == [TOTAL]
+    assert list(shape_population_arcs(narrowed)) == [TOTAL, TOTAL_GUARANTEED]
     assert narrowed.label == shape.label
     assert narrowed.held_family == shape.held_family is not None
 
@@ -383,43 +385,43 @@ def test_a_declined_reading_states_the_open_roles_of_held_members_outside_recall
     bind_catalogue(
         restrictive_catalogue(
             provenances=[provenance_row(_WDI, BASE)],
-            base_variables={dcid: ([_WDI], []) for dcid in _DEBT_NODES},
+            base_variables={dcid: ([_WDI], []) for dcid in DEBT_NODES},
             arcs=build_arc_tables(
                 dfo={},
-                base={dcid: node["arcs"] for dcid, node in _DEBT_NODES.items()},
+                base={dcid: node["arcs"] for dcid, node in DEBT_NODES.items()},
                 schema={},
             ),
         )
     )
-    shape = _debt_shape(_TOTAL, _BY_CREDITOR)
+    shape = debt_shape(TOTAL, BY_CREDITOR)
     holding = _members_holding_bound_values(shape, {"guarantee": ["Public"]})
     state = SimpleNamespace(
         shape_draft=shape,
         frame=SimpleNamespace(open_roles=SimpleNamespace(value=("origin",))),
     )
 
-    assert set(holding) == {_TOTAL_GUARANTEED, _BY_CREDITOR_GUARANTEED}
+    assert set(holding) == {TOTAL_GUARANTEED, BY_CREDITOR_GUARANTEED}
     assert not set(holding) & set(shape.sv_arc_facts or {})
     assert _declined_open_roles(cast(Any, state), holding) == ("origin",)
 
 
 def test_the_member_facts_of_a_recalled_shape_are_the_elected_role_class():
-    shape = _debt_shape()
+    shape = debt_shape()
 
     recipient, index_sourced = shape_member_facts(shape, shape_query(shape, [], ["destination"]))
     creditor, _ = shape_member_facts(shape, shape_query(shape, [], ["origin", "destination"]))
 
     assert index_sourced is False
-    assert list(recipient) == [_TOTAL, _TOTAL_GUARANTEED]
-    assert list(creditor) == [_BY_CREDITOR, _BY_CREDITOR_GUARANTEED]
+    assert list(recipient) == [TOTAL, TOTAL_GUARANTEED]
+    assert list(creditor) == [BY_CREDITOR, BY_CREDITOR_GUARANTEED]
 
 
 def test_the_election_runs_over_the_members_that_match_the_bindings():
     """Only the by-creditor class holds this guarantee value, so it answers a recipient."""
     nodes = {
-        _TOTAL: _DEBT_NODES[_TOTAL],
-        _BY_CREDITOR: _DEBT_NODES[_BY_CREDITOR],
-        _BY_CREDITOR_GUARANTEED: _DEBT_NODES[_BY_CREDITOR_GUARANTEED],
+        TOTAL: DEBT_NODES[TOTAL],
+        BY_CREDITOR: DEBT_NODES[BY_CREDITOR],
+        BY_CREDITOR_GUARANTEED: DEBT_NODES[BY_CREDITOR_GUARANTEED],
     }
     (shape,) = derive_shapes(
         confirmed_svs=list(nodes), graph=FakeGraph(nodes=nodes, obs={}, detect={}, resolve={})
@@ -430,7 +432,7 @@ def test_the_election_runs_over_the_members_that_match_the_bindings():
 
     narrowed = _narrowed(shape, "destination", bindings=[guaranteed])
 
-    assert list(narrowed.sv_arc_facts or {}) == [_BY_CREDITOR, _BY_CREDITOR_GUARANTEED]
+    assert list(narrowed.sv_arc_facts or {}) == [BY_CREDITOR, BY_CREDITOR_GUARANTEED]
 
 
 @pytest.mark.parametrize(
@@ -465,7 +467,7 @@ def test_entity_role_keys_are_the_keys_the_identity_carries(entities, open_axes,
     assert entity_role_keys(entities, open_axes=open_axes) == expected
 
 
-def _walk_arcs(node: dict) -> dict[str, tuple[str, ...]]:
+def walk_arcs(node: dict) -> dict[str, tuple[str, ...]]:
     return {
         prop: tuple(n["dcid"] for n in arc["nodes"] if "dcid" in n)
         for prop, arc in node["arcs"].items()
@@ -475,21 +477,21 @@ def _walk_arcs(node: dict) -> dict[str, tuple[str, ...]]:
 def test_the_mints_walk_settles_a_role_class_the_recall_sample_misses():
     """The sample holds by-creditor members only. With the recipient alone bound, the walk
     finds the recipient-only total the mint elects, and the shape takes its members and name."""
-    shape = _debt_shape(_BY_CREDITOR, _BY_CREDITOR_GUARANTEED)
-    walk = FakeMintGraphReader(arcs={dcid: _walk_arcs(node) for dcid, node in _DEBT_NODES.items()})
-    arcs_graph = FakeGraph(nodes=_DEBT_NODES, obs={}, detect={}, resolve={})
+    shape = debt_shape(BY_CREDITOR, BY_CREDITOR_GUARANTEED)
+    walk = FakeMintGraphReader(arcs={dcid: walk_arcs(node) for dcid, node in DEBT_NODES.items()})
+    arcs_graph = FakeGraph(nodes=DEBT_NODES, obs={}, detect={}, resolve={})
 
     settled = _narrowed(shape, "destination", walks=RoleClassWalks(walk), arcs_graph=arcs_graph)
 
-    assert list(settled.sv_arc_facts or {}) == [_TOTAL, _TOTAL_GUARANTEED]
+    assert list(settled.sv_arc_facts or {}) == [TOTAL, TOTAL_GUARANTEED]
     assert settled.declared_roles == ("financingRecipient",)
     assert settled.label == "External debt stocks"
 
 
 def test_a_walk_that_elects_the_samples_class_with_every_role_bound_changes_nothing():
-    shape = _debt_shape(_BY_CREDITOR, _BY_CREDITOR_GUARANTEED)
-    walk = FakeMintGraphReader(arcs={dcid: _walk_arcs(node) for dcid, node in _DEBT_NODES.items()})
-    arcs_graph = FakeGraph(nodes=_DEBT_NODES, obs={}, detect={}, resolve={})
+    shape = debt_shape(BY_CREDITOR, BY_CREDITOR_GUARANTEED)
+    walk = FakeMintGraphReader(arcs={dcid: walk_arcs(node) for dcid, node in DEBT_NODES.items()})
+    arcs_graph = FakeGraph(nodes=DEBT_NODES, obs={}, detect={}, resolve={})
 
     settled = _narrowed(
         shape, "origin", "destination", walks=RoleClassWalks(walk), arcs_graph=arcs_graph
@@ -502,13 +504,13 @@ def test_a_walk_that_elects_the_samples_class_with_every_role_bound_changes_noth
 # A recipient-only total that carries a guarantee status its by-creditor sibling does not.
 _CODED_TOTAL = "Debt_Total_Coded"
 _CODED_NODES = {
-    _CODED_TOTAL: _node(
+    _CODED_TOTAL: role_node(
         "Guaranteed external debt stocks",
-        _RECIPIENT,
+        RECIPIENT,
         positionType="AmountOutstanding",
         guarantee="Public",
     ),
-    _BY_CREDITOR: _DEBT_NODES[_BY_CREDITOR],
+    BY_CREDITOR: DEBT_NODES[BY_CREDITOR],
 }
 
 
@@ -524,19 +526,19 @@ def test_a_less_constrained_class_outside_a_sample_with_every_role_bound_answers
     settled = _narrowed(
         shape,
         "destination",
-        walks=RoleClassWalks(_walk_reader(_CODED_NODES)),
+        walks=RoleClassWalks(walk_reader(_CODED_NODES)),
         arcs_graph=FakeGraph(nodes=_CODED_NODES, obs={}, detect={}, resolve={}),
     )
 
-    assert list(settled.sv_arc_facts or {}) == [_BY_CREDITOR]
+    assert list(settled.sv_arc_facts or {}) == [BY_CREDITOR]
     assert set(settled.declared_roles or ()) == {"financingProvider", "financingRecipient"}
     assert settled.label == "External debt stocks, by creditor"
 
 
 def test_a_walk_that_finds_the_samples_role_class_changes_nothing():
-    by_creditor = {_BY_CREDITOR: _DEBT_NODES[_BY_CREDITOR]}
-    shape = _debt_shape(_BY_CREDITOR)
-    walk = FakeMintGraphReader(arcs={dcid: _walk_arcs(node) for dcid, node in by_creditor.items()})
+    by_creditor = {BY_CREDITOR: DEBT_NODES[BY_CREDITOR]}
+    shape = debt_shape(BY_CREDITOR)
+    walk = FakeMintGraphReader(arcs={dcid: walk_arcs(node) for dcid, node in by_creditor.items()})
     arcs_graph = FakeGraph(nodes=by_creditor, obs={}, detect={}, resolve={})
 
     assert (
@@ -544,13 +546,13 @@ def test_a_walk_that_finds_the_samples_role_class_changes_nothing():
     )
 
 
-def _walk_reader(nodes: dict) -> FakeMintGraphReader:
-    return FakeMintGraphReader(arcs={dcid: _walk_arcs(node) for dcid, node in nodes.items()})
+def walk_reader(nodes: dict) -> FakeMintGraphReader:
+    return FakeMintGraphReader(arcs={dcid: walk_arcs(node) for dcid, node in nodes.items()})
 
 
 _BY_CREDITOR_NODES = {
-    "Tie_ByCreditor": _node("Debt, by creditor", _PAIR, positionType="AmountOutstanding"),
-    "Tie_ByCreditor_G": _node(
+    "Tie_ByCreditor": role_node("Debt, by creditor", _PAIR, positionType="AmountOutstanding"),
+    "Tie_ByCreditor_G": role_node(
         "Guaranteed debt, by creditor", _PAIR, positionType="AmountOutstanding", guarantee="Public"
     ),
 }
@@ -559,19 +561,19 @@ _BY_CREDITOR_NODES = {
 # question naming no creditor reads it.
 _NESTED_NODES = {
     **_BY_CREDITOR_NODES,
-    "Tie_Total_Arrears": _node("Debt arrears total", _RECIPIENT, positionType="Arrears"),
+    "Tie_Total_Arrears": role_node("Debt arrears total", RECIPIENT, positionType="Arrears"),
 }
 # A recipient-only total with other constraint keys: its role set lies inside the
 # by-creditor members', and it is the total of none of them.
 _APART_NODES = {
     **_BY_CREDITOR_NODES,
-    "Tie_Total_G": _node("Guaranteed debt total", _RECIPIENT, guarantee="Public"),
+    "Tie_Total_G": role_node("Guaranteed debt total", RECIPIENT, guarantee="Public"),
 }
 # A member placing the destination under a role the by-creditor members do not declare:
 # neither role set holds the other.
 _TIE_NODES = {
     **_BY_CREDITOR_NODES,
-    "Tie_Owed_G": _node("Guaranteed debt owed", ["debtor"], guarantee="Public"),
+    "Tie_Owed_G": role_node("Guaranteed debt owed", ["debtor"], guarantee="Public"),
 }
 _TIES = [
     pytest.param(_TIE_NODES, id="role sets that do not nest"),
@@ -595,7 +597,7 @@ def test_a_total_of_another_constraint_value_only_the_walk_sees_answers():
     settled = _narrowed(
         _by_creditor_sample_shape(),
         "destination",
-        walks=RoleClassWalks(_walk_reader(_NESTED_NODES)),
+        walks=RoleClassWalks(walk_reader(_NESTED_NODES)),
         arcs_graph=FakeGraph(nodes=_NESTED_NODES, obs={}, detect={}, resolve={}),
     )
 
@@ -614,7 +616,7 @@ def test_a_tie_only_the_walk_sees_is_not_answered_from_the_sample(nodes: dict):
         _narrowed(
             _by_creditor_sample_shape(),
             "destination",
-            walks=RoleClassWalks(_walk_reader(nodes)),
+            walks=RoleClassWalks(walk_reader(nodes)),
             arcs_graph=FakeGraph(nodes=nodes, obs={}, detect={}, resolve={}),
         )
 
@@ -626,14 +628,14 @@ _IDS_IMF_CREDIT = "Amount_FinancialFlow_Disbursement_DebtInstrument_Nominal"
 # index lists every IDS row of the five-tuple, the total's by-creditor twin included, so the
 # walk elects over them (`dfo_data_tools.indexes.code_index.views.members.listed_group`).
 _IDS_TWINNED_NODES = {
-    _IDS_BILATERAL: _node(
+    _IDS_BILATERAL: role_node(
         "Disbursements on external debt, bilateral creditors",
-        _RECIPIENT,
+        RECIPIENT,
         population_type="FinancialFlow",
         financialFlowType="Disbursement",
         idsCreditorType="IDSCreditorTypeBLAT",
     ),
-    _IDS_IMF_CREDIT: _node(
+    _IDS_IMF_CREDIT: role_node(
         "Disbursements on external debt (debt instrument)",
         _PAIR,
         population_type="FinancialFlow",
@@ -646,7 +648,7 @@ _IDS_TWINNED_NODES = {
 @pytest.mark.parametrize(
     ("role_keys", "roles", "imf_credit", "label"),
     [
-        (("destination",), _RECIPIENT, False, "FinancialFlow [financialFlowType=Disbursement]"),
+        (("destination",), RECIPIENT, False, "FinancialFlow [financialFlowType=Disbursement]"),
         (
             ("origin", "destination"),
             _PAIR,
@@ -695,7 +697,7 @@ def test_ids_disbursements_elect_the_twinned_totals_for_a_recipient_alone(
     )
 
     listed = {
-        row.dcid: _index_row_node(row)
+        row.dcid: index_row_node(row)
         for row in get_index().listed_statvars
         if row.population_type == "FinancialFlow"
         and row.constraint_properties.get("financialFlowType") == "Disbursement"
@@ -705,7 +707,7 @@ def test_ids_disbursements_elect_the_twinned_totals_for_a_recipient_alone(
         shape,
         *role_keys,
         bindings=[disbursement],
-        walks=RoleClassWalks(_walk_reader(nodes)),
+        walks=RoleClassWalks(walk_reader(nodes)),
         arcs_graph=FakeGraph(nodes={**listed, **nodes}, obs={}, detect={}, resolve={}),
     )
 
@@ -719,10 +721,10 @@ def test_ids_disbursements_elect_the_twinned_totals_for_a_recipient_alone(
 
 
 def test_the_walk_runs_once_for_a_query_asked_twice():
-    shape = _debt_shape(_BY_CREDITOR, _BY_CREDITOR_GUARANTEED)
-    reader = _walk_reader(_DEBT_NODES)
+    shape = debt_shape(BY_CREDITOR, BY_CREDITOR_GUARANTEED)
+    reader = walk_reader(DEBT_NODES)
     walks = RoleClassWalks(reader)
-    arcs_graph = FakeGraph(nodes=_DEBT_NODES, obs={}, detect={}, resolve={})
+    arcs_graph = FakeGraph(nodes=DEBT_NODES, obs={}, detect={}, resolve={})
 
     first = _narrowed(shape, "destination", walks=walks, arcs_graph=arcs_graph)
     second = _narrowed(shape, "destination", walks=walks, arcs_graph=arcs_graph)
@@ -731,17 +733,17 @@ def test_the_walk_runs_once_for_a_query_asked_twice():
         list(first.sv_arc_facts or {})
         == list(second.sv_arc_facts or {})
         == [
-            _TOTAL,
-            _TOTAL_GUARANTEED,
+            TOTAL,
+            TOTAL_GUARANTEED,
         ]
     )
     assert reader.calls["node_subjects"] == 1
 
 
 def test_a_walk_past_its_bound_leaves_the_samples_answer():
-    shape = _debt_shape(_BY_CREDITOR, _BY_CREDITOR_GUARANTEED)
-    reader = _walk_reader(_DEBT_NODES)
-    arcs_graph = FakeGraph(nodes=_DEBT_NODES, obs={}, detect={}, resolve={})
+    shape = debt_shape(BY_CREDITOR, BY_CREDITOR_GUARANTEED)
+    reader = walk_reader(DEBT_NODES)
+    arcs_graph = FakeGraph(nodes=DEBT_NODES, obs={}, detect={}, resolve={})
 
     settled = _narrowed(
         shape,
@@ -759,22 +761,22 @@ def test_a_walk_that_meets_a_member_at_fault_is_not_answered_from_the_sample():
     """A member with two values on one constraint makes the mint refuse the identity
     `member_not_resolvable`, so the sample does not answer it."""
     nodes = {
-        **_DEBT_NODES,
+        **DEBT_NODES,
         "Debt_TwoValues": {
-            **_DEBT_NODES[_TOTAL],
+            **DEBT_NODES[TOTAL],
             "arcs": {
-                **_DEBT_NODES[_TOTAL]["arcs"],
+                **DEBT_NODES[TOTAL]["arcs"],
                 "positionType": {"nodes": [{"dcid": "AmountOutstanding"}, {"dcid": "Arrears"}]},
             },
         },
     }
-    shape = _debt_shape(_BY_CREDITOR, _BY_CREDITOR_GUARANTEED)
+    shape = debt_shape(BY_CREDITOR, BY_CREDITOR_GUARANTEED)
 
     with pytest.raises(FamilyNotResolvableError):
         _narrowed(
             shape,
             "destination",
-            walks=RoleClassWalks(_walk_reader(nodes)),
+            walks=RoleClassWalks(walk_reader(nodes)),
             arcs_graph=FakeGraph(nodes=nodes, obs={}, detect={}, resolve={}),
         )
 
@@ -786,22 +788,20 @@ def _resubmit(
     coverage: CoverageSnapshot | None = None,
     nodes: dict | None = None,
 ):
-    nodes = nodes or _DEBT_NODES
+    nodes = nodes or DEBT_NODES
     graph = FakeGraph(
-        nodes={**_PLACES, **nodes},
+        nodes={**PLACES, **nodes},
         detect={},
         resolve={"Kenya": "country/KEN"},
-        obs={f"{dcid}|country/KEN": _OBS for dcid in nodes},
+        obs={f"{dcid}|country/KEN": OBS for dcid in nodes},
     )
     return resolve_spec_resubmit(
         inp=ResubmitIdentityPayload(identity=identity),
         graph=graph,
         sdmx=FakeSdmxClient(observations={}, availability={}),
         coverage=coverage
-        or _one_role_coverage(
-            {**_PLACES, **nodes}, {f"{dcid}|country/KEN": _OBS for dcid in nodes}
-        ),
-        options=EngineOptions(materialise_graph=_walk_reader(nodes) if member_graph else None),
+        or one_role_coverage({**PLACES, **nodes}, {f"{dcid}|country/KEN": OBS for dcid in nodes}),
+        options=EngineOptions(materialise_graph=walk_reader(nodes) if member_graph else None),
     )
 
 
@@ -809,12 +809,12 @@ def test_a_resubmit_of_a_recipient_only_identity_answers_the_mints_family():
     """The first pass answers the recipient-only family under `destination: KEN`. A
     resubmit of that identity elects the same family, the recipient-only total, as the
     mint's walk does, whatever by-creditor rows the graph holds."""
-    first = _run(entities=["Kenya"], obs={f"{_TOTAL}|country/KEN": _OBS})
+    first = _run(entities=["Kenya"], obs={f"{TOTAL}|country/KEN": OBS})
 
     region = _resubmit(first.specs[0].definition.identity)
 
     assert region.status == "definite"
-    assert [sv.ref.ref for sv in region.specs[0].resolved.members] == [_TOTAL]
+    assert [sv.ref.ref for sv in region.specs[0].resolved.members] == [TOTAL]
 
 
 def _guaranteed_debt_of_kenya(
@@ -825,7 +825,7 @@ def _guaranteed_debt_of_kenya(
     query = "guaranteed debt of Kenya"
     obs = obs or {}
     graph = FakeGraph(
-        nodes={**_PLACES, **nodes},
+        nodes={**PLACES, **nodes},
         detect={query: {"svs": list(_BY_CREDITOR_NODES), "cosine_scores": [0.9, 0.88]}},
         resolve={"Kenya": "country/KEN"},
         obs=obs,
@@ -841,11 +841,11 @@ def _guaranteed_debt_of_kenya(
             pac=True,
             graph=graph,
             resolver=make_resolver(graph),
-            llm=_BindLLM(),
+            llm=BindLLM(),
             base_timing={},
             sdmx=FakeSdmxClient(observations={}, availability={}),
-            coverage=_one_role_coverage(nodes, obs),
-            options=EngineOptions(materialise_graph=_walk_reader(nodes)),
+            coverage=one_role_coverage(nodes, obs),
+            options=EngineOptions(materialise_graph=walk_reader(nodes)),
             binder=binder,
         )
     )
@@ -864,7 +864,7 @@ def test_a_place_whose_walk_finds_a_total_of_another_constraint_value_elects_the
     the part refuses on it, flagging the total under `destination: KEN`."""
     result = _guaranteed_debt_of_kenya(
         _NESTED_NODES,
-        obs={"Tie_Total_Arrears|country/KEN": _OBS},
+        obs={"Tie_Total_Arrears|country/KEN": OBS},
         binder=RatingBinder(GeminiBinder(), {"guaranteed": 0.0}),
     )
 
@@ -884,14 +884,14 @@ def test_a_place_whose_walk_finds_a_total_of_another_constraint_value_elects_the
 _SERVICE = "DebtService_Total"
 _SERVICE_BY_CREDITOR = "DebtService_ByCreditor"
 _SERVICE_NODES = {
-    _SERVICE: _node(
+    _SERVICE: role_node(
         "Debt service",
-        _RECIPIENT,
+        RECIPIENT,
         population_type="FinancialFlow",
         financialFlowType="ServicingPayment",
         sourceIndicatorCode="DT.TDS.DECT.CD",
     ),
-    _SERVICE_BY_CREDITOR: _node(
+    _SERVICE_BY_CREDITOR: role_node(
         "Debt service, by creditor",
         _PAIR,
         population_type="FinancialFlow",
@@ -934,7 +934,7 @@ def _crs_row():
         and row.measured_property == "amount"
         and "crsTypeOfFinance" in row.constraint_properties
     )
-    node = _node(
+    node = role_node(
         "Gross ODA disbursements",
         list(row.observation_properties),
         population_type="FinancialFlow",
@@ -978,10 +978,10 @@ def test_a_recalled_index_row_does_not_take_the_debt_shapes_family():
     nodes = {**_SERVICE_NODES, row.dcid: crs_node}
     query = "debt service of Kenya"
     graph = FakeGraph(
-        nodes={**_PLACES, **nodes},
+        nodes={**PLACES, **nodes},
         detect={query: {"svs": list(nodes), "cosine_scores": [0.9, 0.88, 0.7]}},
         resolve={"Kenya": "country/KEN"},
-        obs={f"{_SERVICE}|country/KEN": _OBS, f"{_SERVICE_BY_CREDITOR}|country/KEN": _OBS},
+        obs={f"{_SERVICE}|country/KEN": OBS, f"{_SERVICE_BY_CREDITOR}|country/KEN": OBS},
     )
 
     result = asyncio.run(
@@ -994,12 +994,12 @@ def test_a_recalled_index_row_does_not_take_the_debt_shapes_family():
             pac=True,
             graph=graph,
             resolver=make_resolver(graph),
-            llm=_BindLLM(),
+            llm=BindLLM(),
             base_timing={},
             sdmx=FakeSdmxClient(observations={}, availability={}),
-            coverage=_one_role_coverage(
+            coverage=one_role_coverage(
                 nodes,
-                {f"{_SERVICE}|country/KEN": _OBS, f"{_SERVICE_BY_CREDITOR}|country/KEN": _OBS},
+                {f"{_SERVICE}|country/KEN": OBS, f"{_SERVICE_BY_CREDITOR}|country/KEN": OBS},
             ),
         )
     )
@@ -1019,7 +1019,7 @@ _IDS_INTEREST = "Amount_FinancialFlow_InterestPayment_Nominal"
 
 
 def _ids_flow(label: str, flow_type: str) -> dict:
-    return _node(label, _RECIPIENT, population_type="FinancialFlow", financialFlowType=flow_type)
+    return role_node(label, RECIPIENT, population_type="FinancialFlow", financialFlowType=flow_type)
 
 
 @pytest.mark.parametrize(
@@ -1047,7 +1047,7 @@ def test_debt_service_keeps_the_flow_type_its_family_is_told_apart_by(draft):
     recalled = {_IDS_SERVICE: _ids_flow("Debt service on external debt", "ServicingPayment")}
     interest = {_IDS_INTEREST: _ids_flow("Interest payments on external debt", "InterestPayment")}
     walked = {**recalled, **interest}
-    obs = {f"{dcid}|country/KEN": _OBS for dcid in walked}
+    obs = {f"{dcid}|country/KEN": OBS for dcid in walked}
 
     class _DraftLLM:
         async def generate_structured(self, *, prompt, system, schema):
@@ -1064,8 +1064,8 @@ def test_debt_service_keeps_the_flow_type_its_family_is_told_apart_by(draft):
         nodes=recalled,
         value_nodes=interest,
         llm=_DraftLLM(),
-        options=EngineOptions(materialise_graph=_walk_reader(walked)),
-        coverage=_one_role_coverage(walked, obs),
+        options=EngineOptions(materialise_graph=walk_reader(walked)),
+        coverage=one_role_coverage(walked, obs),
     )
 
     assert result.status == "definite"
@@ -1121,7 +1121,7 @@ def test_a_bound_slot_and_a_slot_asked_in_full_keep_their_bindings():
 
 
 def test_a_shape_on_a_five_tuple_the_index_does_not_carry_binds_nothing():
-    assert bind_shared_values(_debt_shape(), []) == ([], [])
+    assert bind_shared_values(debt_shape(), []) == ([], [])
 
 
 # ---------------------------------------------------------------------------
@@ -1129,14 +1129,14 @@ def test_a_shape_on_a_five_tuple_the_index_does_not_carry_binds_nothing():
 # ---------------------------------------------------------------------------
 
 _QUERY = "external debt stocks of Kenya"
-_PLACES = {
+PLACES = {
     "country/KEN": {"label": "Kenya", "type": "Country"},
     "country/CHN": {"label": "China", "type": "Country"},
 }
-_OBS = [{"earliestDate": "2015", "latestDate": "2022", "obsCount": 8}]
+OBS = [{"earliestDate": "2015", "latestDate": "2022", "obsCount": 8}]
 
 
-class _BindLLM:
+class BindLLM:
     async def generate_structured(self, *, prompt, system, schema):
         if schema is StatedWordsOutput:
             return NO_RATING
@@ -1169,14 +1169,14 @@ def _run(
     open_axes: frozenset[RoleAxis] = frozenset(),
     coverage: CoverageSnapshot | None = None,
     llm=None,
-    nodes: dict = _DEBT_NODES,
+    nodes: dict = DEBT_NODES,
     options: EngineOptions | None = None,
     value_nodes: dict | None = None,
     binder: Binder | None = None,
 ):
     members = list(nodes)
     graph = FakeGraph(
-        nodes={**_PLACES, **(value_nodes or {}), **nodes},
+        nodes={**PLACES, **(value_nodes or {}), **nodes},
         detect={query: {"svs": members, "cosine_scores": [0.9, 0.88, 0.87, 0.86]}},
         resolve={"Kenya": "country/KEN", "China": "country/CHN"},
         obs=obs,
@@ -1193,10 +1193,10 @@ def _run(
             pac=True,
             graph=graph,
             resolver=make_resolver(graph),
-            llm=llm or _BindLLM(),
+            llm=llm or BindLLM(),
             base_timing={},
             sdmx=FakeSdmxClient(observations={}, availability={}),
-            coverage=coverage or _one_role_coverage(nodes, obs),
+            coverage=coverage or one_role_coverage(nodes, obs),
             options=options,
             binder=binder,
         )
@@ -1209,12 +1209,12 @@ def _twin_coverage() -> CoverageSnapshot:
     return FakeCoverageService(
         build_coverage_index(
             [
-                (_TOTAL, f"f_{_TOTAL}", ABSENT_ENTITY, "country/KEN", list(range(2015, 2023))),
-                (_BY_CREDITOR, "f_by_creditor", "country/CHN", "country/KEN", [2020, 2021]),
+                (TOTAL, f"f_{TOTAL}", ABSENT_ENTITY, "country/KEN", list(range(2015, 2023))),
+                (BY_CREDITOR, "f_by_creditor", "country/CHN", "country/KEN", [2020, 2021]),
             ],
             role_names={
-                _TOTAL: RoleNames(donor=None, recipient="financingRecipient"),
-                _BY_CREDITOR: RoleNames(donor="financingProvider", recipient="financingRecipient"),
+                TOTAL: RoleNames(donor=None, recipient="financingRecipient"),
+                BY_CREDITOR: RoleNames(donor="financingProvider", recipient="financingRecipient"),
             },
         )
     ).snapshot()
@@ -1226,14 +1226,14 @@ def test_an_open_creditor_answers_with_the_by_creditor_members():
     the answer reads its series at each creditor."""
     result = _run(
         entities=["Kenya"],
-        obs={f"{_TOTAL}|country/KEN": _OBS},
+        obs={f"{TOTAL}|country/KEN": OBS},
         open_axes=frozenset({"origin"}),
         coverage=_twin_coverage(),
     )
 
     assert result.status == "definite"
     spec = result.specs[0]
-    assert [sv.ref.ref for sv in spec.resolved.members] == [_BY_CREDITOR]
+    assert [sv.ref.ref for sv in spec.resolved.members] == [BY_CREDITOR]
     assert spec.definition.identity.entities == {"destination": ["country/KEN"]}
     assert spec.definition.identity.open_roles == ["origin"]
 
@@ -1253,10 +1253,10 @@ def _run_leg(
     without that rank passes the text its door sends."""
     recalled = list(nodes) if recalled is None else recalled
     graph = FakeGraph(
-        nodes={**_PLACES, **nodes},
+        nodes={**PLACES, **nodes},
         detect={query: {"svs": recalled, "cosine_scores": [0.9] * len(recalled)}},
         resolve={"Kenya": "country/KEN"},
-        obs={f"{dcid}|country/KEN": _OBS for dcid in nodes},
+        obs={f"{dcid}|country/KEN": OBS for dcid in nodes},
     )
     out = _FanOutResult()
 
@@ -1270,7 +1270,7 @@ def _run_leg(
             graph=graph,
             resolver=make_resolver(graph),
             admission=Admission(graph=graph),
-            llm=_BindLLM(),
+            llm=BindLLM(),
             binder=GeminiBinder(),
             sdmx=FakeSdmxClient(observations={}, availability={}),
             base_timing={},
@@ -1290,7 +1290,7 @@ def _run_leg(
     return region
 
 
-_RECIPIENT_ONLY_NODES = {dcid: _DEBT_NODES[dcid] for dcid in (_TOTAL, _TOTAL_GUARANTEED)}
+_RECIPIENT_ONLY_NODES = {dcid: DEBT_NODES[dcid] for dcid in (TOTAL, TOTAL_GUARANTEED)}
 
 # The variable a parsed part asking a role open sends (`ParsedPart.open_roles`): its
 # variable text, with the open role and no operation.
@@ -1301,11 +1301,11 @@ def test_a_rank_over_creditors_on_a_twin_family_keeps_the_operation_and_the_open
     """The rank runs over creditors, so the leg leaves the creditor open. The by-creditor
     twin covers it and displaces the total, the answer holds a row per creditor, and the
     identity states the open creditor beside the bound debtor."""
-    region = _run_leg(nodes=_DEBT_NODES, coverage=_twin_coverage(), operations=(_RANK_CREDITORS,))
+    region = _run_leg(nodes=DEBT_NODES, coverage=_twin_coverage(), operations=(_RANK_CREDITORS,))
 
     assert region.status == "definite"
     spec = region.specs[0]
-    assert [sv.ref.ref for sv in spec.resolved.members] == [_BY_CREDITOR]
+    assert [sv.ref.ref for sv in spec.resolved.members] == [BY_CREDITOR]
     assert spec.definition.identity.entities == {"destination": ["country/KEN"]}
     assert spec.definition.identity.open_roles == ["origin"]
     assert region.operations == (_RANK_CREDITORS,)
@@ -1321,12 +1321,12 @@ def test_a_parsed_part_asking_every_creditor_answers_as_a_rank_over_creditors_do
     open_axes = _open_axes_for_part(part, pointer_prefix="/input/parts/0")
 
     opened = _run_leg(
-        nodes=_DEBT_NODES,
+        nodes=DEBT_NODES,
         coverage=_twin_coverage(),
         open_axes=open_axes,
         query=part.variable_text,
     )
-    ranked = _run_leg(nodes=_DEBT_NODES, coverage=_twin_coverage(), operations=(_RANK_CREDITORS,))
+    ranked = _run_leg(nodes=DEBT_NODES, coverage=_twin_coverage(), operations=(_RANK_CREDITORS,))
 
     assert open_axes == {"origin"}
     assert opened.specs[0].spec_id == ranked.specs[0].spec_id
@@ -1374,7 +1374,7 @@ def _debt_index(*dcids: str) -> CodeIndex:
                 measurement_qualifier="Nominal",
                 measurement_denominator=None,
                 observation_properties=tuple(
-                    n["dcid"] for n in _DEBT_NODES[dcid]["arcs"]["observationProperties"]["nodes"]
+                    n["dcid"] for n in DEBT_NODES[dcid]["arcs"]["observationProperties"]["nodes"]
                 ),
                 constraint_properties={"positionType": "AmountOutstanding"},
                 datasets=(FIXTURE_PROVENANCE,),
@@ -1399,19 +1399,19 @@ def test_an_open_creditor_elects_the_index_familys_twin_that_recall_missed(monke
     serves. The identity leaves it open, the rank over creditors runs, and nothing warns
     that the breakdown was dropped."""
     coverage = _twin_coverage()
-    _use_index(monkeypatch, _debt_index(_TOTAL, _BY_CREDITOR))
+    _use_index(monkeypatch, _debt_index(TOTAL, BY_CREDITOR))
 
     region = _run_leg(
-        nodes=_DEBT_NODES,
+        nodes=DEBT_NODES,
         coverage=coverage,
         operations=(_RANK_CREDITORS,),
         open_axes=frozenset({"origin"}),
-        recalled=[_TOTAL],
+        recalled=[TOTAL],
     )
 
     assert region.status == "definite"
     spec = region.specs[0]
-    assert [sv.ref.ref for sv in spec.resolved.members] == [_BY_CREDITOR]
+    assert [sv.ref.ref for sv in spec.resolved.members] == [BY_CREDITOR]
     assert spec.definition.identity.open_roles == ["origin"]
     assert region.operations == (_RANK_CREDITORS,)
     assert not [w for w in region.warnings if w.code == "query_qualifier_dropped"]
@@ -1423,19 +1423,19 @@ def test_an_open_creditor_on_an_index_family_with_no_twin_answers_the_total_and_
     """No member of the index family declares a creditor, so the total answers, its identity
     leaves no role open, and the part warns that the breakdown was not applied."""
     coverage = _twin_coverage()
-    _use_index(monkeypatch, _debt_index(_TOTAL))
+    _use_index(monkeypatch, _debt_index(TOTAL))
 
     region = _run_leg(
-        nodes=_DEBT_NODES,
+        nodes=DEBT_NODES,
         coverage=coverage,
         open_axes=frozenset({"origin"}),
         query=_PARSED_VARIABLE,
-        recalled=[_TOTAL],
+        recalled=[TOTAL],
     )
 
     assert region.status == "definite"
     spec = region.specs[0]
-    assert [sv.ref.ref for sv in spec.resolved.members] == [_TOTAL]
+    assert [sv.ref.ref for sv in spec.resolved.members] == [TOTAL]
     assert spec.definition.identity.open_roles is None
     assert [w.code for w in region.warnings if w.code == "query_qualifier_dropped"] == [
         "query_qualifier_dropped"
@@ -1443,7 +1443,7 @@ def test_an_open_creditor_on_an_index_family_with_no_twin_answers_the_total_and_
 
 
 def test_a_resubmitted_open_creditor_identity_keeps_its_open_role_and_spec_id():
-    first = _run_leg(nodes=_DEBT_NODES, coverage=_twin_coverage(), operations=(_RANK_CREDITORS,))
+    first = _run_leg(nodes=DEBT_NODES, coverage=_twin_coverage(), operations=(_RANK_CREDITORS,))
     spec = first.specs[0]
 
     region = _resubmit(spec.definition.identity, coverage=_twin_coverage())
@@ -1451,13 +1451,13 @@ def test_a_resubmitted_open_creditor_identity_keeps_its_open_role_and_spec_id():
     assert region.status == "definite"
     assert region.spec.definition.identity.open_roles == ["origin"]
     assert region.spec.spec_id == spec.spec_id
-    assert [sv.ref.ref for sv in region.spec.resolved.members] == [_BY_CREDITOR]
+    assert [sv.ref.ref for sv in region.spec.resolved.members] == [BY_CREDITOR]
 
 
 def test_an_open_creditor_identity_states_the_members_the_mint_resolves_for_it():
     """A resubmit of the open-creditor identity states the served count and family digest
     the Datasets mint resolves from the same identity: the by-creditor members."""
-    first = _run_leg(nodes=_DEBT_NODES, coverage=_twin_coverage(), operations=(_RANK_CREDITORS,))
+    first = _run_leg(nodes=DEBT_NODES, coverage=_twin_coverage(), operations=(_RANK_CREDITORS,))
     identity = first.specs[0].definition.identity
     assert identity.open_roles == ["origin"]
 
@@ -1465,15 +1465,15 @@ def test_an_open_creditor_identity_states_the_members_the_mint_resolves_for_it()
     (minted,) = resolve_definition_members(
         identity.model_dump(mode="json", exclude_none=True),
         spec_id=first.specs[0].spec_id,
-        graph=_walk_reader(_DEBT_NODES),
+        graph=walk_reader(DEBT_NODES),
         enumerator=MemberEnumerator(),
         code_index=get_index(),
         bounds=mint_bounds(),
     ).shapes
 
-    assert minted.stat_var == f"dcid:{_BY_CREDITOR}"
+    assert minted.stat_var == f"dcid:{BY_CREDITOR}"
     assert minted.family is not None
-    assert minted.family.digest == member_digest([_BY_CREDITOR, _BY_CREDITOR_GUARANTEED])
+    assert minted.family.digest == member_digest([BY_CREDITOR, BY_CREDITOR_GUARANTEED])
     assert region.spec.resolved.stat_vars.served_count == 1
     assert region.spec.resolved.shape.member_count == minted.family.count == 2
     assert region.spec.resolved.shape.member_digest == minted.family.digest
@@ -1488,10 +1488,10 @@ def _resubmit_entry(
 ):
     """Resolve `identity` through the `dataset_resubmit` door as its one entry."""
     graph = FakeGraph(
-        nodes={**_PLACES, **nodes},
+        nodes={**PLACES, **nodes},
         detect={},
         resolve={"Kenya": "country/KEN"},
-        obs={f"{dcid}|country/KEN": _OBS for dcid in nodes},
+        obs={f"{dcid}|country/KEN": OBS for dcid in nodes},
     )
     monkeypatch.setattr(
         search_core, "get_coverage_service", lambda: SimpleNamespace(snapshot=lambda: coverage)
@@ -1501,13 +1501,13 @@ def _resubmit_entry(
         ResolveRequest(input=DatasetResubmitInput(entries=[entry])),
         graph=graph,
         sdmx=FakeSdmxClient(observations={}, availability={}),
-        materialise_graph=_walk_reader(nodes),
+        materialise_graph=walk_reader(nodes),
     )
 
 
 def _recipient_only_identity() -> tuple[BaseIdentity, str, CoverageSnapshot]:
     """The recipient-only total's identity at Kenya, its spec_id, and its coverage."""
-    coverage = _one_role_coverage(_RECIPIENT_ONLY_NODES, {f"{_TOTAL}|country/KEN": _OBS})
+    coverage = one_role_coverage(_RECIPIENT_ONLY_NODES, {f"{TOTAL}|country/KEN": OBS})
     first = _run_leg(nodes=_RECIPIENT_ONLY_NODES, coverage=coverage, query=_QUERY)
     return first.specs[0].definition.identity, first.specs[0].spec_id, coverage
 
@@ -1537,13 +1537,13 @@ def test_a_resubmit_opening_a_creditor_the_twin_serves_answers_the_by_creditor_m
     """The recipient-only identity, edited to ask for every creditor, over a family that
     holds the by-creditor twin. The twin serves the open role, so the part answers with it
     under the identity posted and nothing warns that the breakdown was dropped."""
-    first = _run_leg(nodes=_DEBT_NODES, coverage=_twin_coverage(), query=_QUERY)
+    first = _run_leg(nodes=DEBT_NODES, coverage=_twin_coverage(), query=_QUERY)
     identity = first.specs[0].definition.identity
     assert identity.open_roles is None
     opened = identity.model_copy(update={"open_roles": ["origin"]})
 
     result = _resubmit_entry(
-        opened, coverage=_twin_coverage(), nodes=_DEBT_NODES, monkeypatch=monkeypatch
+        opened, coverage=_twin_coverage(), nodes=DEBT_NODES, monkeypatch=monkeypatch
     )
 
     (part,) = result.parts
@@ -1551,7 +1551,7 @@ def test_a_resubmit_opening_a_creditor_the_twin_serves_answers_the_by_creditor_m
     assert part.spec.definition.identity.open_roles == ["origin"]
     assert part.spec.spec_id != first.specs[0].spec_id
     assert part.spec.resolved.shape.member_digest == member_digest(
-        [_BY_CREDITOR, _BY_CREDITOR_GUARANTEED]
+        [BY_CREDITOR, BY_CREDITOR_GUARANTEED]
     )
     assert part.spec.resolved.stat_vars.served_count == 1
     assert not [w for w in part.warnings if w.code == "query_qualifier_dropped"]
@@ -1566,10 +1566,10 @@ def _resubmit_candidates(
 ):
     """Resolve `identity` posted twice as a candidates entry of the `dataset_resubmit` door."""
     graph = FakeGraph(
-        nodes={**_PLACES, **nodes},
+        nodes={**PLACES, **nodes},
         detect={},
         resolve={"Kenya": "country/KEN"},
-        obs={f"{dcid}|country/KEN": _OBS for dcid in nodes},
+        obs={f"{dcid}|country/KEN": OBS for dcid in nodes},
     )
     monkeypatch.setattr(
         search_core, "get_coverage_service", lambda: SimpleNamespace(snapshot=lambda: coverage)
@@ -1585,7 +1585,7 @@ def _resubmit_candidates(
         ResolveRequest(input=DatasetResubmitInput(entries=[entry])),
         graph=graph,
         sdmx=FakeSdmxClient(observations={}, availability={}),
-        materialise_graph=_walk_reader(nodes),
+        materialise_graph=walk_reader(nodes),
     )
 
 
@@ -1608,13 +1608,13 @@ def test_a_candidate_whose_open_creditor_no_member_serves_refuses(monkeypatch):
 
 
 def test_a_candidate_whose_open_creditor_its_twin_serves_keeps_its_spec_id(monkeypatch):
-    first = _run_leg(nodes=_DEBT_NODES, coverage=_twin_coverage(), operations=(_RANK_CREDITORS,))
+    first = _run_leg(nodes=DEBT_NODES, coverage=_twin_coverage(), operations=(_RANK_CREDITORS,))
     spec = first.specs[0]
 
     result = _resubmit_candidates(
         spec.definition.identity,
         coverage=_twin_coverage(),
-        nodes=_DEBT_NODES,
+        nodes=DEBT_NODES,
         monkeypatch=monkeypatch,
     )
 
@@ -1644,7 +1644,7 @@ def test_a_parsed_unsupported_definition_keeps_the_open_axes_the_part_asks_for(
     the axes the part asks for, as the resubmit door's keeps the posted ones."""
     from search.engine.region.phase_shared import _unsupported_definition
 
-    shape = _debt_shape(_TOTAL)
+    shape = debt_shape(TOTAL)
     roles = dataclasses.replace(
         flow_place_roles(shape, destination=["country/KEN"]), open_axes=open_axes
     )
@@ -1663,7 +1663,7 @@ def _open_creditor_promote_state(
     """A resubmit state at materialisation over the debt family at Kenya, whose identity
     names `posted_open` as its open roles. The materialise returns `result`."""
     monkeypatch.setattr(promote_materialise, "run_materialise", lambda *_, **__: result)
-    shape = _debt_shape()
+    shape = debt_shape()
     roles = dataclasses.replace(
         flow_place_roles(shape, destination=["country/KEN"]), open_axes=frozenset(posted_open)
     )
@@ -1694,7 +1694,7 @@ def _open_creditor_promote_state(
 def _elected(sv: str, *, has_data: bool, open_axes: frozenset[RoleAxis]) -> Materialised:
     return Materialised(
         sv_dcids=[sv],
-        member_facts={sv: ArcsMemberFacts(arcs=_debt_shape().sv_arc_facts[sv])},
+        member_facts={sv: ArcsMemberFacts(arcs=debt_shape().sv_arc_facts[sv])},
         has_data=has_data,
         coverage=CoverageBare(has_data=has_data),
         open_axes=open_axes,
@@ -1710,7 +1710,7 @@ def test_an_answer_whose_members_serve_the_open_creditor_keeps_it_and_settles_th
     state = _open_creditor_promote_state(
         monkeypatch,
         posted_open=["origin"],
-        result=_elected(_BY_CREDITOR, has_data=True, open_axes=frozenset({"origin"})),
+        result=_elected(BY_CREDITOR, has_data=True, open_axes=frozenset({"origin"})),
     )
 
     assert _phase_materialise(state) is None
@@ -1728,7 +1728,7 @@ def test_an_answer_whose_members_serve_no_open_creditor_refuses_the_identitys_op
     state = _open_creditor_promote_state(
         monkeypatch,
         posted_open=["origin"],
-        result=_elected(_TOTAL_GUARANTEED, has_data=True, open_axes=frozenset()),
+        result=_elected(TOTAL_GUARANTEED, has_data=True, open_axes=frozenset()),
     )
 
     with pytest.raises(EngineInputError) as exc_info:
@@ -1747,7 +1747,7 @@ def test_a_recipient_only_answer_settles_the_shape_on_the_recipient_alone(monkey
     state = _open_creditor_promote_state(
         monkeypatch,
         posted_open=[],
-        result=_elected(_TOTAL_GUARANTEED, has_data=True, open_axes=frozenset()),
+        result=_elected(TOTAL_GUARANTEED, has_data=True, open_axes=frozenset()),
     )
 
     assert _phase_materialise(state) is None
@@ -1761,7 +1761,7 @@ def test_an_open_role_a_named_place_binds_drops_and_warns():
     """Kenya, named without a direction, binds the recipient, so the open recipient the
     part asks for drops. The bound role wins and the part says so."""
     region = _run_leg(
-        nodes=_DEBT_NODES,
+        nodes=DEBT_NODES,
         coverage=_twin_coverage(),
         open_axes=frozenset({"destination"}),
         query=_PARSED_VARIABLE,
@@ -1784,20 +1784,20 @@ def test_a_place_named_without_a_direction_answers_with_the_recipient_only_membe
     result = _run(
         entities=["Kenya"],
         obs={
-            f"{_TOTAL}|country/KEN": _OBS,
-            f"{_TOTAL_GUARANTEED}|country/KEN": _OBS,
-            f"{_BY_CREDITOR}|country/KEN": _OBS,
+            f"{TOTAL}|country/KEN": OBS,
+            f"{TOTAL_GUARANTEED}|country/KEN": OBS,
+            f"{BY_CREDITOR}|country/KEN": OBS,
         },
     )
 
     assert result.status == "definite"
     spec = result.specs[0]
-    assert [sv.ref.ref for sv in spec.resolved.members] == [_TOTAL]
+    assert [sv.ref.ref for sv in spec.resolved.members] == [TOTAL]
     assert spec.definition.identity.entities == {"destination": ["country/KEN"]}
 
 
 def test_a_recipient_with_no_observation_of_the_plain_total_reports_no_observations():
-    result = _run(entities=["Kenya"], obs={f"{_BY_CREDITOR}|country/KEN": _OBS})
+    result = _run(entities=["Kenya"], obs={f"{BY_CREDITOR}|country/KEN": OBS})
 
     assert result.status == "no_data"
     assert result.no_data_reason == "no_observations"
@@ -1813,7 +1813,7 @@ def test_a_named_creditor_leaves_the_recipient_only_total_out():
             "Kenya": [DoorRole(axis="destination", span="Kenya")],
             "China": [DoorRole(axis="origin", span="China")],
         },
-        obs={f"{_TOTAL}|country/KEN": _OBS},
+        obs={f"{TOTAL}|country/KEN": OBS},
         query="external debt stocks Kenya owes China",
     )
 
@@ -1823,7 +1823,7 @@ def test_a_named_creditor_leaves_the_recipient_only_total_out():
 
 _OWED_TO_CREDITOR = "Debt_OwedToCreditor"
 _CREDITOR_NODES = {
-    _OWED_TO_CREDITOR: _node(
+    _OWED_TO_CREDITOR: role_node(
         "External debt owed to a creditor",
         ["financingProvider"],
         population_type="FinancialClaim",
@@ -1842,7 +1842,7 @@ def _run_one_role(
     coverage: CoverageSnapshot | None = None,
 ):
     graph = FakeGraph(
-        nodes={**_PLACES, **nodes},
+        nodes={**PLACES, **nodes},
         detect={query: {"svs": list(nodes), "cosine_scores": [0.9] * len(nodes)}},
         resolve={"Kenya": "country/KEN", "China": "country/CHN"},
         obs=obs,
@@ -1858,10 +1858,10 @@ def _run_one_role(
             pac=True,
             graph=graph,
             resolver=make_resolver(graph),
-            llm=_BindLLM(),
+            llm=BindLLM(),
             base_timing={},
             sdmx=FakeSdmxClient(observations={}, availability={}),
-            coverage=coverage or _one_role_coverage(nodes, obs),
+            coverage=coverage or one_role_coverage(nodes, obs),
         )
     )
 
@@ -1876,7 +1876,7 @@ def test_a_creditor_only_series_is_confirmed_at_its_creditor(directed):
         nodes=_CREDITOR_NODES,
         place="China",
         entity_roles={"China": [DoorRole(axis="origin", span="China")]} if directed else None,
-        obs={f"{_OWED_TO_CREDITOR}|country/CHN": _OBS},
+        obs={f"{_OWED_TO_CREDITOR}|country/CHN": OBS},
     )
 
     assert (result.status, result.no_data_reason) == ("definite", None)
@@ -1888,18 +1888,18 @@ def test_a_one_role_series_the_coverage_index_names_is_confirmed_there():
     mint reads its candidates there and finds none, whatever the graph holds at Kenya."""
     coverage = FakeCoverageService(
         build_coverage_index(
-            [(_TOTAL, "f1", "country/CHN", "country/GHA", [2020])],
+            [(TOTAL, "f1", "country/CHN", "country/GHA", [2020])],
             role_names={
-                _TOTAL: RoleNames(donor="financingProvider", recipient="financingRecipient")
+                TOTAL: RoleNames(donor="financingProvider", recipient="financingRecipient")
             },
         )
     ).snapshot()
 
     result = _run_one_role(
         "external debt stocks of Kenya",
-        nodes={_TOTAL: _DEBT_NODES[_TOTAL]},
+        nodes={TOTAL: DEBT_NODES[TOTAL]},
         place="Kenya",
-        obs={f"{_TOTAL}|country/KEN": _OBS},
+        obs={f"{TOTAL}|country/KEN": OBS},
         coverage=coverage,
     )
 
@@ -1946,7 +1946,7 @@ def test_the_population_memo_keys_on_role_keys_and_not_on_the_entities_under_the
 
 
 def test_the_measure_family_cache_keys_on_role_keys_and_scope():
-    shape = _debt_shape()
+    shape = debt_shape()
     axes = get_measure_index().axes
     query = shape_query(shape, [], ["destination"])
 
@@ -1972,10 +1972,10 @@ def test_the_measure_family_cache_keys_on_role_keys_and_scope():
 _GNI_RECEIVED = "Gni_Received_Nominal"
 _GNI_PPP = "Gni_Ppp"
 _GNI_NODES = {
-    _GNI_RECEIVED: _node(
-        "Gross national income (current US$)", _RECIPIENT, population_type="EconomicActivity"
+    _GNI_RECEIVED: role_node(
+        "Gross national income (current US$)", RECIPIENT, population_type="EconomicActivity"
     ),
-    _GNI_PPP: _node(
+    _GNI_PPP: role_node(
         "Gross national income at purchasing power parity",
         [],
         population_type="EconomicActivity",
@@ -2000,10 +2000,10 @@ def test_a_candidate_of_another_role_class_binds_its_place_in_its_own_role():
 
     query = "national income of Kenya"
     graph = FakeGraph(
-        nodes={**_PLACES, **_GNI_NODES},
+        nodes={**PLACES, **_GNI_NODES},
         detect={query: {"svs": [_GNI_RECEIVED, _GNI_PPP], "cosine_scores": [0.9, 0.88]}},
         resolve={"Kenya": "country/KEN"},
-        obs={f"{_GNI_RECEIVED}|country/KEN": _OBS, f"{_GNI_PPP}|country/KEN": _OBS},
+        obs={f"{_GNI_RECEIVED}|country/KEN": OBS, f"{_GNI_PPP}|country/KEN": OBS},
     )
     result = asyncio.run(
         resolve_variable(
@@ -2018,8 +2018,8 @@ def test_a_candidate_of_another_role_class_binds_its_place_in_its_own_role():
             llm=_TwoReadingsLLM(),
             base_timing={},
             sdmx=FakeSdmxClient(observations={}, availability={}),
-            coverage=_one_role_coverage(
-                _GNI_NODES, {f"{_GNI_RECEIVED}|country/KEN": _OBS, f"{_GNI_PPP}|country/KEN": _OBS}
+            coverage=one_role_coverage(
+                _GNI_NODES, {f"{_GNI_RECEIVED}|country/KEN": OBS, f"{_GNI_PPP}|country/KEN": OBS}
             ),
         )
     )
@@ -2045,8 +2045,8 @@ _GROWTH = Operation(verb="growth", phrase="growth")
 def _run_with_operations(*, obs: dict, operations: tuple[Operation, ...]):
     query = "top creditors of external debt stocks of Kenya"
     graph = FakeGraph(
-        nodes={**_PLACES, **_DEBT_NODES},
-        detect={query: {"svs": list(_DEBT_NODES), "cosine_scores": [0.9, 0.88, 0.87, 0.86]}},
+        nodes={**PLACES, **DEBT_NODES},
+        detect={query: {"svs": list(DEBT_NODES), "cosine_scores": [0.9, 0.88, 0.87, 0.86]}},
         resolve={"Kenya": "country/KEN"},
         obs=obs,
     )
@@ -2061,10 +2061,10 @@ def _run_with_operations(*, obs: dict, operations: tuple[Operation, ...]):
             pac=True,
             graph=graph,
             resolver=make_resolver(graph),
-            llm=_BindLLM(),
+            llm=BindLLM(),
             base_timing={},
             sdmx=FakeSdmxClient(observations={}, availability={}),
-            coverage=_one_role_coverage(_DEBT_NODES, obs),
+            coverage=one_role_coverage(DEBT_NODES, obs),
         )
     )
 
@@ -2076,7 +2076,7 @@ def test_a_rank_over_creditors_refuses_a_recipient_only_family_before_bind():
     (`admissibility.judge_measure_and_roles`)."""
     stamped = _run_leg(
         nodes=_RECIPIENT_ONLY_NODES,
-        coverage=_one_role_coverage(_RECIPIENT_ONLY_NODES, {f"{_TOTAL}|country/KEN": _OBS}),
+        coverage=one_role_coverage(_RECIPIENT_ONLY_NODES, {f"{TOTAL}|country/KEN": OBS}),
         operations=(_RANK_CREDITORS, _GROWTH),
     )
 
@@ -2099,7 +2099,7 @@ def test_an_open_creditor_on_a_recipient_only_answer_warns_once():
     it."""
     stamped = _run_leg(
         nodes=_RECIPIENT_ONLY_NODES,
-        coverage=_one_role_coverage(_RECIPIENT_ONLY_NODES, {f"{_TOTAL}|country/KEN": _OBS}),
+        coverage=one_role_coverage(_RECIPIENT_ONLY_NODES, {f"{TOTAL}|country/KEN": OBS}),
         open_axes=frozenset({"origin"}),
         query=_PARSED_VARIABLE,
     )
@@ -2116,7 +2116,7 @@ def test_an_open_creditor_on_a_recipient_only_answer_warns_once():
 
 
 def test_an_operation_over_no_flow_axis_stays_on_a_recipient_only_answer():
-    result = _run_with_operations(obs={f"{_TOTAL}|country/KEN": _OBS}, operations=(_GROWTH,))
+    result = _run_with_operations(obs={f"{TOTAL}|country/KEN": OBS}, operations=(_GROWTH,))
 
     stamped = with_runnable_operations(result, (_GROWTH,))
 
@@ -2127,7 +2127,7 @@ def test_an_operation_over_no_flow_axis_stays_on_a_recipient_only_answer():
 def test_a_resubmitted_identity_drops_a_posted_operation_its_family_cannot_run():
     """The resubmit door stamps a posted operation through the same rule: the identity
     binds the debtor alone, and a posted rank over creditors leaves its part with a warning."""
-    first = _run(entities=["Kenya"], obs={f"{_TOTAL}|country/KEN": _OBS})
+    first = _run(entities=["Kenya"], obs={f"{TOTAL}|country/KEN": OBS})
     region = _resubmit(first.specs[0].definition.identity)
 
     stamped = with_runnable_operations(region, (_RANK_CREDITORS,))
@@ -2145,17 +2145,17 @@ def test_a_value_the_recalled_members_share_on_their_own_property_stays_open():
     total, not recalled, holds none. Only the flow type, which CRS rows carry too, is
     bound, so the mint's walk still reaches the total."""
     nodes = {
-        "Service_Guaranteed_A": _node(
+        "Service_Guaranteed_A": role_node(
             "Guaranteed debt service to bondholders",
-            _RECIPIENT,
+            RECIPIENT,
             population_type="FinancialFlow",
             financialFlowType="ServicingPayment",
             guarantee="Public",
             idsCreditorType="Bondholders",
         ),
-        "Service_Guaranteed_B": _node(
+        "Service_Guaranteed_B": role_node(
             "Guaranteed debt service to banks",
-            _RECIPIENT,
+            RECIPIENT,
             population_type="FinancialFlow",
             financialFlowType="ServicingPayment",
             guarantee="Public",
@@ -2187,10 +2187,10 @@ def test_a_role_bearing_candidate_beside_a_subject_only_election_answers_its_own
 
     query = "national income of Kenya"
     graph = FakeGraph(
-        nodes={**_PLACES, **_GNI_NODES},
+        nodes={**PLACES, **_GNI_NODES},
         detect={query: {"svs": [_GNI_PPP, _GNI_RECEIVED], "cosine_scores": [0.9, 0.88]}},
         resolve={"Kenya": "country/KEN"},
-        obs={f"{_GNI_RECEIVED}|country/KEN": _OBS, f"{_GNI_PPP}|country/KEN": _OBS},
+        obs={f"{_GNI_RECEIVED}|country/KEN": OBS, f"{_GNI_PPP}|country/KEN": OBS},
     )
     result = asyncio.run(
         resolve_variable(
@@ -2205,8 +2205,8 @@ def test_a_role_bearing_candidate_beside_a_subject_only_election_answers_its_own
             llm=_SubjectFirstLLM(),
             base_timing={},
             sdmx=FakeSdmxClient(observations={}, availability={}),
-            coverage=_one_role_coverage(
-                _GNI_NODES, {f"{_GNI_RECEIVED}|country/KEN": _OBS, f"{_GNI_PPP}|country/KEN": _OBS}
+            coverage=one_role_coverage(
+                _GNI_NODES, {f"{_GNI_RECEIVED}|country/KEN": OBS, f"{_GNI_PPP}|country/KEN": OBS}
             ),
         )
     )
@@ -2271,7 +2271,7 @@ def test_families_of_equal_score_and_named_values_both_stay():
 
 
 def test_shapes_of_other_five_tuples_and_role_classes_are_not_rivals():
-    shapes = [_debt_shape(), *_rival_shapes(debt_score=0.9, crs_score=0.7)]
+    shapes = [debt_shape(), *_rival_shapes(debt_score=0.9, crs_score=0.7)]
 
     kept = elect_five_tuple_family(shapes, _reads())
 
@@ -2282,16 +2282,16 @@ def test_shapes_of_other_five_tuples_and_role_classes_are_not_rivals():
 # resource, and a recipient total keyed on the creditor type. Neither role set's
 # constraint keys hold the other's, so a question binding only the recipient ties.
 _IDS_DISBURSEMENT_NODES = {
-    "Ids_Disbursement_DebtInstrument": _node(
+    "Ids_Disbursement_DebtInstrument": role_node(
         "Disbursements on external debt (debt instrument)",
         _PAIR,
         population_type="FinancialFlow",
         financialFlowType="Disbursement",
         financingResource="DebtInstrument",
     ),
-    "Ids_Disbursement_Bilateral": _node(
+    "Ids_Disbursement_Bilateral": role_node(
         "Disbursements on external debt, bilateral creditors",
-        _RECIPIENT,
+        RECIPIENT,
         population_type="FinancialFlow",
         financialFlowType="Disbursement",
         idsCreditorType="IDSCreditorTypeBLAT",
@@ -2302,7 +2302,7 @@ _DAC2A_ODA_GROSS = "Amount_FinancialFlow_Gross_Disbursement_DAC2aAidType206_Nomi
 
 def _disbursement_shapes() -> tuple[ShapeDraft, ShapeDraft]:
     """The IDS disbursements shape, recalled at 0.9, and DAC2a's gross ODA, at 0.7."""
-    nodes = {**_IDS_DISBURSEMENT_NODES, _DAC2A_ODA_GROSS: _index_row_node(_DAC2A_ODA_GROSS)}
+    nodes = {**_IDS_DISBURSEMENT_NODES, _DAC2A_ODA_GROSS: index_row_node(_DAC2A_ODA_GROSS)}
     scores = dict.fromkeys(_IDS_DISBURSEMENT_NODES, 0.9) | {_DAC2A_ODA_GROSS: 0.7}
     ids, dac2a = sorted(
         derive_shapes(
@@ -2380,7 +2380,7 @@ _CRS_PRIMARY = (
 def _index_shapes(*dcids: str) -> list[ShapeDraft]:
     """The shapes of the fixture index rows `dcids`, recalled together."""
     graph = FakeGraph(
-        nodes={dcid: _index_row_node(dcid) for dcid in dcids}, obs={}, detect={}, resolve={}
+        nodes={dcid: index_row_node(dcid) for dcid in dcids}, obs={}, detect={}, resolve={}
     )
     return derive_shapes(confirmed_svs=list(dcids), graph=graph)
 
@@ -2655,11 +2655,11 @@ _REPAID_BY_CREDITOR = "Repaid_ByCreditor"
 # Two by-creditor families of external debt on different five-tuples, each named for the
 # debt it measures.
 _ANSWER_NODES = {
-    _RECEIVED: _node("External debt received", _RECIPIENT, positionType="AmountOutstanding"),
-    _DISBURSED_BY_CREDITOR: _node(
+    _RECEIVED: role_node("External debt received", RECIPIENT, positionType="AmountOutstanding"),
+    _DISBURSED_BY_CREDITOR: role_node(
         "External debt disbursements, by creditor", _PAIR, population_type="DisbursementFlow"
     ),
-    _REPAID_BY_CREDITOR: _node(
+    _REPAID_BY_CREDITOR: role_node(
         "External debt repayments, by creditor", _PAIR, population_type="RepaymentFlow"
     ),
 }
@@ -2682,7 +2682,7 @@ class _ElectFirstLLM:
 def _run_beside_by_creditor(*, obs: dict, also_plausible: list[int]):
     query = "top creditors of external debt of Kenya"
     graph = FakeGraph(
-        nodes={**_PLACES, **_ANSWER_NODES},
+        nodes={**PLACES, **_ANSWER_NODES},
         detect={query: {"svs": list(_ANSWER_NODES), "cosine_scores": [0.9, 0.86, 0.85]}},
         resolve={"Kenya": "country/KEN"},
         obs=obs,
@@ -2755,7 +2755,7 @@ def test_a_definite_answer_from_an_alternate_answers_under_the_alternates_roles(
 
     monkeypatch.setattr(candidate_collapse, "_apply_bound_unit_filter", _drop_the_elected)
 
-    result = _run_beside_by_creditor(obs={f"{_RECEIVED}|country/KEN": _OBS}, also_plausible=[1])
+    result = _run_beside_by_creditor(obs={f"{_RECEIVED}|country/KEN": OBS}, also_plausible=[1])
 
     assert result.status == "definite"
     assert [sv.ref.ref for sv in result.specs[0].resolved.members] == [_REPAID_BY_CREDITOR]
@@ -2770,8 +2770,8 @@ def test_a_definite_answer_from_an_alternate_answers_under_the_alternates_roles(
     ("entities", "coverage", "bound"),
     [
         (["Kenya"], _twin_coverage, {"destination": ["country/KEN"]}),
-        (["Kenya"], lambda: _one_role_coverage(_DEBT_NODES, {}), {"destination": ["country/KEN"]}),
-        ([], lambda: _one_role_coverage(_DEBT_NODES, {}), {}),
+        (["Kenya"], lambda: one_role_coverage(DEBT_NODES, {}), {"destination": ["country/KEN"]}),
+        ([], lambda: one_role_coverage(DEBT_NODES, {}), {}),
     ],
     ids=["data-at-kenya", "no-data-at-kenya", "no-data-anywhere"],
 )
@@ -2808,27 +2808,27 @@ _RELAX_GUARANTEED = "Debt_Guaranteed"
 _RELAX_LONG_TERM = "Debt_LongTerm"
 _RELAX_TOTAL = "Debt_Stocks"
 _RELAX_NODES = {
-    _RELAX_BONDS: _node(
+    _RELAX_BONDS: role_node(
         "External debt stocks, bonds",
-        _RECIPIENT,
+        RECIPIENT,
         positionType="AmountOutstanding",
         instrument="Bond",
     ),
-    _RELAX_GUARANTEED: _node(
+    _RELAX_GUARANTEED: role_node(
         "Guaranteed external debt stocks",
-        _RECIPIENT,
+        RECIPIENT,
         positionType="AmountOutstanding",
         guarantee="Public",
     ),
-    _RELAX_LONG_TERM: _node(
+    _RELAX_LONG_TERM: role_node(
         "Long-term external debt stocks",
-        _RECIPIENT,
+        RECIPIENT,
         positionType="AmountOutstanding",
         maturity="LongTerm",
     ),
-    _RELAX_TOTAL: _node("External debt stocks", _RECIPIENT, positionType="AmountOutstanding"),
+    _RELAX_TOTAL: role_node("External debt stocks", RECIPIENT, positionType="AmountOutstanding"),
 }
-_RELAX_OBS = {f"{dcid}|country/KEN": _OBS for dcid in _RELAX_NODES}
+_RELAX_OBS = {f"{dcid}|country/KEN": OBS for dcid in _RELAX_NODES}
 
 
 def _relax_llm(**drafts: tuple[str, str]):
@@ -2880,7 +2880,7 @@ class _RelaxUnreadableWalk(FakeMintGraphReader):
     """A walk reader over the relax members whose reverse query times out."""
 
     def __init__(self) -> None:
-        super().__init__(arcs={dcid: _walk_arcs(node) for dcid, node in _RELAX_NODES.items()})
+        super().__init__(arcs={dcid: walk_arcs(node) for dcid, node in _RELAX_NODES.items()})
 
     def node_subjects(self, dcid, *, property, filters=None, max_results, deadline=None):
         raise TimeoutError("the read timed out")
@@ -2889,7 +2889,7 @@ class _RelaxUnreadableWalk(FakeMintGraphReader):
 @pytest.mark.parametrize(
     ("member_graph", "unverified"),
     [
-        pytest.param(lambda: _walk_reader(_RELAX_NODES), False, id="walked"),
+        pytest.param(lambda: walk_reader(_RELAX_NODES), False, id="walked"),
         pytest.param(_RelaxUnreadableWalk, True, id="unreadable-walk"),
         pytest.param(lambda: None, True, id="no-walk"),
     ],
@@ -2947,7 +2947,7 @@ def test_a_named_value_gives_way_only_after_every_sole_option_draft_and_is_discl
     }
 
     def options(nodes: dict) -> EngineOptions:
-        return EngineOptions(materialise_graph=_walk_reader(nodes) if walked else None)
+        return EngineOptions(materialise_graph=walk_reader(nodes) if walked else None)
 
     drafted = _run(
         entities=["Kenya"],
@@ -2979,16 +2979,16 @@ def test_a_named_value_gives_way_only_after_every_sole_option_draft_and_is_discl
 _PPG = "Debt_Ppg"
 _PUBLIC_SECTOR = "Debt_PublicSector"
 _PPG_NODES = {
-    _PPG: _node(
+    _PPG: role_node(
         "Public and publicly guaranteed external debt stocks",
-        _RECIPIENT,
+        RECIPIENT,
         positionType="AmountOutstanding",
         guaranteeStatus="PublicOrPubliclyGuaranteed",
         idsDebtorType="IDSDebtorTypeGG",
     ),
-    _PUBLIC_SECTOR: _node(
+    _PUBLIC_SECTOR: role_node(
         "Private nonguaranteed external debt stocks of the public sector",
-        _RECIPIENT,
+        RECIPIENT,
         positionType="AmountOutstanding",
         guaranteeStatus="PrivateNonguaranteed",
         idsDebtorType="IDSDebtorTypePS",
@@ -3020,7 +3020,7 @@ def test_a_debtor_type_no_member_holds_with_the_guarantee_refuses_only_when_word
     part refuses `qualifier_not_bound` on it, flagging the same series."""
     result = _run(
         entities=["Kenya"],
-        obs={f"{dcid}|country/KEN": _OBS for dcid in _PPG_NODES},
+        obs={f"{dcid}|country/KEN": OBS for dcid in _PPG_NODES},
         query=query,
         nodes=_PPG_NODES,
         value_nodes=_PPG_VALUE_NODES,
@@ -3049,15 +3049,15 @@ def test_bound_values_no_unbinding_can_admit_a_member_under_refuse_binding_misma
     no node, and the other's instrument resolves to none, so the mint admits neither
     under any bindings. Nothing is unbound and the part refuses `binding_mismatch`."""
     unresolved = {"nodes": [{"types": ["ProvisionalNode"], "provenanceId": "dc/base/Schema"}]}
-    bonds = _node(
+    bonds = role_node(
         "External debt stocks, bonds",
-        _RECIPIENT,
+        RECIPIENT,
         positionType="AmountOutstanding",
         instrument="Bond",
     )
-    guaranteed = _node(
+    guaranteed = role_node(
         "Guaranteed external debt stocks, bonds",
-        _RECIPIENT,
+        RECIPIENT,
         positionType="AmountOutstanding",
         instrument="Bond",
         guarantee="Public",
@@ -3071,7 +3071,7 @@ def test_bound_values_no_unbinding_can_admit_a_member_under_refuse_binding_misma
         entities=["Kenya"],
         obs=_RELAX_OBS,
         nodes=nodes,
-        options=EngineOptions(materialise_graph=_walk_reader(nodes) if walked else None),
+        options=EngineOptions(materialise_graph=walk_reader(nodes) if walked else None),
         llm=_relax_llm(instrument=("Bond", "mentioned")),
     )
 
@@ -3085,7 +3085,7 @@ def test_an_alternate_whose_values_no_member_holds_together_is_dropped():
     and no member holds its guarantee, instrument and maturity together. An election would
     unbind some and state the departure; an alternate states none, so it is dropped and
     offers no candidate."""
-    graph = FakeGraph(nodes={**_PLACES, **_RELAX_NODES}, obs=_RELAX_OBS, detect={}, resolve={})
+    graph = FakeGraph(nodes={**PLACES, **_RELAX_NODES}, obs=_RELAX_OBS, detect={}, resolve={})
     (shape,) = derive_shapes(confirmed_svs=list(_RELAX_NODES), graph=graph)
     bindings = [
         SlotBindingDraft(axis="how", property_dcid=prop, kind="value", value_dcids=[value])
@@ -3105,7 +3105,7 @@ def test_an_alternate_whose_values_no_member_holds_together_is_dropped():
         graph=graph,
         sdmx=FakeSdmxClient(observations={}, availability={}),
         date_request=None,
-        coverage=_one_role_coverage(_RELAX_NODES, _RELAX_OBS),
+        coverage=one_role_coverage(_RELAX_NODES, _RELAX_OBS),
         selection=ScopeState(),
         operations=(),
         excluded=frozenset(),
@@ -3122,7 +3122,7 @@ def test_a_resubmit_posting_values_no_member_holds_together_refuses_and_unbinds_
         entities=["Kenya"],
         obs=_RELAX_OBS,
         nodes=_RELAX_NODES,
-        options=EngineOptions(materialise_graph=_walk_reader(_RELAX_NODES)),
+        options=EngineOptions(materialise_graph=walk_reader(_RELAX_NODES)),
         llm=_relax_llm(instrument=("Bond", "mentioned")),
     )
     identity = first.specs[0].definition.identity
@@ -3151,7 +3151,7 @@ def test_a_walk_whose_reverse_read_holds_no_candidate_finds_no_member():
     so the walk reports no member, the fact the place-binding relaxation reads, and not a
     family it could not read."""
     nodes = {
-        f"Debt_Seed_{i}": _node(f"Debt stocks {i}", _RECIPIENT, positionType=f"Position{i}")
+        f"Debt_Seed_{i}": role_node(f"Debt stocks {i}", RECIPIENT, positionType=f"Position{i}")
         for i in range(40)
     }
     graph = FakeGraph(nodes=nodes, obs={}, detect={}, resolve={})
@@ -3163,7 +3163,7 @@ def test_a_walk_whose_reverse_read_holds_no_candidate_finds_no_member():
     resolution = elected_role_class_shape(
         shape,
         shape_query(shape, [bond], ["destination"]),
-        walks=RoleClassWalks(_walk_reader(nodes)),
+        walks=RoleClassWalks(walk_reader(nodes)),
         arcs_graph=graph,
     )
 
@@ -3179,16 +3179,16 @@ def test_a_standard_part_is_not_relaxed_where_its_walk_finds_no_member(walked):
     its members by its own rule, under which the silent total admits, so the walk changes
     nothing: both answers read the total and find no observation."""
     nodes = {
-        "Pop_Total": _node("People", [], positionType="Stock"),
-        "Pop_Male": _node("Male people", [], positionType="Stock", gender="Male"),
+        "Pop_Total": role_node("People", [], positionType="Stock"),
+        "Pop_Male": role_node("Male people", [], positionType="Stock", gender="Male"),
     }
 
     result = _run(
         entities=["Kenya"],
-        obs={f"{dcid}|country/KEN": _OBS for dcid in nodes},
+        obs={f"{dcid}|country/KEN": OBS for dcid in nodes},
         nodes=nodes,
         query="female people in Kenya",
-        options=EngineOptions(materialise_graph=_walk_reader(nodes) if walked else None),
+        options=EngineOptions(materialise_graph=walk_reader(nodes) if walked else None),
         llm=_relax_llm(gender=("Female", "mentioned")),
     )
 
@@ -3243,8 +3243,8 @@ def test_a_standard_part_unbinds_a_sole_option_value_before_a_named_one(
     unbinding leaves and the member the read then serves, though the bind left it unread
     too."""
     nodes = {
-        "Pop_A": _node("Females aged Y", [], positionType="Stock", gender="Female", age="Y"),
-        "Pop_B": _node("Males aged X", [], positionType="Stock", gender="Male", age="X"),
+        "Pop_A": role_node("Females aged Y", [], positionType="Stock", gender="Female", age="Y"),
+        "Pop_B": role_node("Males aged X", [], positionType="Stock", gender="Male", age="X"),
     }
     monkeypatch.setattr(
         phase_election, "_validate_sole_option_bindings", lambda bindings, shape: bindings
@@ -3253,7 +3253,7 @@ def test_a_standard_part_unbinds_a_sole_option_value_before_a_named_one(
 
     result = _run(
         entities=["Kenya"],
-        obs={f"{dcid}|country/KEN": _OBS for dcid in nodes},
+        obs={f"{dcid}|country/KEN": OBS for dcid in nodes},
         query=query,
         nodes=nodes,
         llm=_relax_llm(gender=("Female", "sole_option"), age=("X", "mentioned")),
@@ -3273,8 +3273,8 @@ def test_a_part_no_table_serves_after_an_unbinding_names_the_word_it_leaves_unre
     judged before that refusal, on the shape's named members since no read served one, so
     the binder rates "female" and the refusal names it."""
     nodes = {
-        "Pop_A": _node("Females aged Y", [], positionType="Stock", gender="Female", age="Y"),
-        "Pop_B": _node("Males aged X", [], positionType="Stock", gender="Male", age="X"),
+        "Pop_A": role_node("Females aged Y", [], positionType="Stock", gender="Female", age="Y"),
+        "Pop_B": role_node("Males aged X", [], positionType="Stock", gender="Male", age="X"),
     }
     monkeypatch.setattr(
         phase_election, "_validate_sole_option_bindings", lambda bindings, shape: bindings
@@ -3298,7 +3298,7 @@ def test_a_part_no_table_serves_after_an_unbinding_names_the_word_it_leaves_unre
 
     result = _run(
         entities=["Kenya"],
-        obs={f"{dcid}|country/KEN": _OBS for dcid in nodes},
+        obs={f"{dcid}|country/KEN": OBS for dcid in nodes},
         query="female aged X in Kenya",
         nodes=nodes,
         llm=_relax_llm(gender=("Female", "sole_option"), age=("X", "mentioned")),
@@ -3322,7 +3322,7 @@ def test_a_family_with_no_total_refuses_once_its_sole_option_drafts_go(monkeypat
     with nothing unbound. With no walk the read unbinds all three drafts, leaving no draft
     bound."""
     nodes = {
-        _RELAX_BONDS: _node(
+        _RELAX_BONDS: role_node(
             "External debt stocks, bonds",
             _PAIR,
             positionType="AmountOutstanding",
@@ -3343,7 +3343,7 @@ def test_a_family_with_no_total_refuses_once_its_sole_option_drafts_go(monkeypat
         entities=["Kenya"],
         obs=_RELAX_OBS,
         nodes=nodes,
-        options=EngineOptions(materialise_graph=_walk_reader(nodes) if walked else None),
+        options=EngineOptions(materialise_graph=walk_reader(nodes) if walked else None),
         llm=_relax_llm(
             positionType=("AmountOutstanding", "mentioned"),
             instrument=("Bond", "sole_option"),
@@ -3387,7 +3387,7 @@ def test_the_served_dataset_is_settled_again_under_the_bindings_an_unbinding_lea
         entities=["Kenya"],
         obs=_RELAX_OBS,
         nodes=nodes,
-        options=EngineOptions(materialise_graph=_walk_reader(nodes) if walked else None),
+        options=EngineOptions(materialise_graph=walk_reader(nodes) if walked else None),
         llm=_relax_llm(
             positionType=("AmountOutstanding", "mentioned"),
             instrument=("Bond", "sole_option"),

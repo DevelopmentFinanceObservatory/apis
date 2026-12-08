@@ -651,8 +651,8 @@ def test_a_re_elected_stand_in_is_not_its_own_alternative():
     """The mortality count in Kenya has no data and its estimated count, the only
     stand-in, answers in its place. The winner is the only admissible reading with data, so it grades
     high at a weak retrieval score."""
-    scenario = dataclasses.replace(scenarios._SCENARIOS["named-reelect-adopt"], scores=(0.70, 0.69))
-    result = scenarios._resolve(scenario)
+    scenario = dataclasses.replace(scenarios.SCENARIOS["named-reelect-adopt"], scores=(0.70, 0.69))
+    result = scenarios.resolve(scenario)
     assert result.status == "definite"
     assert [spec.resolved.confidence for spec in result.specs] == ["high"]
 
@@ -735,7 +735,7 @@ def test_the_rank_elects_between_two_shapes_the_menu_states_alike(variable, also
 
 # The direction a question leaves unstated: one availability read per role assignment.
 
-_NOR = scenarios._NOR
+_NOR = scenarios.NOR
 # Two readings of one five-tuple: income a place pays, and income it receives. Together they
 # give one shape declaring both roles and requiring neither, so a place named without a
 # direction can take either.
@@ -750,24 +750,24 @@ _RECEIVED_ROW = (_RECEIVED, "f_received", "", _NOR, [2020, 2021, 2022])
 def _paid_and_received(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
         scenarios,
-        "_NODES",
+        "NODES",
         {
-            **scenarios._NODES,
-            _PAID: scenarios._sv(
+            **scenarios.NODES,
+            _PAID: scenarios.sv(
                 "Gross national income paid",
-                scenarios._income_arcs("Nominal", _INCOME, ("financingProvider",)),
+                scenarios.income_arcs("Nominal", _INCOME, ("financingProvider",)),
             ),
-            _RECEIVED: scenarios._sv(
+            _RECEIVED: scenarios.sv(
                 "Gross national income received",
-                scenarios._income_arcs("Nominal", _INCOME, ("financingRecipient",)),
+                scenarios.income_arcs("Nominal", _INCOME, ("financingRecipient",)),
             ),
         },
     )
     monkeypatch.setattr(
         scenarios,
-        "_ROLE_NAMES",
+        "ROLE_NAMES",
         {
-            **scenarios._ROLE_NAMES,
+            **scenarios.ROLE_NAMES,
             _PAID: RoleNames(donor="financingProvider", recipient=None),
             _RECEIVED: RoleNames(donor=None, recipient="financingRecipient"),
         },
@@ -781,8 +781,8 @@ def _income_of_norway(
 ) -> RegionResult:
     """Gross national income with Norway named without a direction, recalled at `scores`,
     the coverage `rows`, and the years `date_request` asks for."""
-    return scenarios._resolve(
-        scenarios._Scenario(
+    return scenarios.resolve(
+        scenarios.Scenario(
             query="gross national income Norway",
             entities=("Norway",),
             svs=(_PAID, _RECEIVED),
@@ -855,12 +855,12 @@ def test_no_direction_with_data_refuses_the_unstated_direction():
     assert (result.status, result.no_data_reason) == ("no_data", "role_not_resolved")
 
 
-_KEN = scenarios._KEN
+_KEN = scenarios.KEN
 _ASSISTANCE_GIVEN = "Amount_EconomicActivity_Assistance_GivenScenario"
 _REFUGEE_ASSISTANCE = "Amount_EconomicActivity_RefugeeAssistance_ReceivedScenario"
 
 
-class _RejectWordsBind(scenarios._Bind):
+class _RejectWordsBind(scenarios.Bind):
     """`scenarios._Bind` whose stated-words read rates every word not stated, counting its
     calls."""
 
@@ -881,14 +881,14 @@ def _assistance_series(monkeypatch: pytest.MonkeyPatch, *series: tuple[str, str,
     (`_RejectWordsBind`)."""
     monkeypatch.setattr(
         scenarios,
-        "_NODES",
+        "NODES",
         {
-            **scenarios._NODES,
+            **scenarios.NODES,
             **{
-                dcid: scenarios._sv(
+                dcid: scenarios.sv(
                     name,
                     {
-                        **scenarios._income_arcs("Nominal", _INCOME, (role,)),
+                        **scenarios.income_arcs("Nominal", _INCOME, (role,)),
                         "name": {"nodes": [{"value": name}]},
                     },
                 )
@@ -898,9 +898,9 @@ def _assistance_series(monkeypatch: pytest.MonkeyPatch, *series: tuple[str, str,
     )
     monkeypatch.setattr(
         scenarios,
-        "_ROLE_NAMES",
+        "ROLE_NAMES",
         {
-            **scenarios._ROLE_NAMES,
+            **scenarios.ROLE_NAMES,
             **{
                 dcid: (
                     RoleNames(donor=role, recipient=None)
@@ -911,7 +911,7 @@ def _assistance_series(monkeypatch: pytest.MonkeyPatch, *series: tuple[str, str,
             },
         },
     )
-    monkeypatch.setattr(scenarios, "_Bind", _RejectWordsBind)
+    monkeypatch.setattr(scenarios, "Bind", _RejectWordsBind)
     monkeypatch.setattr(_RejectWordsBind, "word_calls", 0)
 
 
@@ -930,8 +930,8 @@ def test_a_direction_settled_after_the_bind_judges_the_words_on_the_member_it_se
         (_REFUGEE_ASSISTANCE, "Refugee assistance received", "financingRecipient"),
     )
 
-    result = scenarios._resolve(
-        scenarios._Scenario(
+    result = scenarios.resolve(
+        scenarios.Scenario(
             query="refugee assistance Kenya",
             entities=("Kenya",),
             svs=(_ASSISTANCE_GIVEN, _REFUGEE_ASSISTANCE),
@@ -982,8 +982,8 @@ def test_each_direction_candidate_judges_the_words_on_the_members_it_serves(
         (received_sv, received_name, "financingRecipient"),
     )
 
-    result = scenarios._resolve(
-        scenarios._Scenario(
+    result = scenarios.resolve(
+        scenarios.Scenario(
             query="refugee assistance Kenya",
             entities=("Kenya",),
             svs=(given_sv, received_sv),
@@ -1027,14 +1027,14 @@ def test_an_alternate_binds_on_the_direction_the_elected_reading_was_served_on(m
     }
     monkeypatch.setattr(
         scenarios,
-        "_NODES",
+        "NODES",
         {
-            **scenarios._NODES,
+            **scenarios.NODES,
             **{
-                dcid: scenarios._sv(
+                dcid: scenarios.sv(
                     label,
                     {
-                        **scenarios._income_arcs("Nominal", _INCOME, roles),
+                        **scenarios.income_arcs("Nominal", _INCOME, roles),
                         "measuredProperty": {"nodes": [{"dcid": "adjustedAmount"}]},
                     },
                 )
@@ -1044,15 +1044,15 @@ def test_an_alternate_binds_on_the_direction_the_elected_reading_was_served_on(m
     )
     monkeypatch.setattr(
         scenarios,
-        "_ROLE_NAMES",
+        "ROLE_NAMES",
         {
-            **scenarios._ROLE_NAMES,
+            **scenarios.ROLE_NAMES,
             _ADJUSTED_PAID: RoleNames(donor="financingProvider", recipient=None),
             _ADJUSTED_RECEIVED: RoleNames(donor=None, recipient="financingRecipient"),
         },
     )
-    result = scenarios._resolve(
-        scenarios._Scenario(
+    result = scenarios.resolve(
+        scenarios.Scenario(
             query="gross national income Norway",
             entities=("Norway",),
             svs=(_PAID, _RECEIVED, _ADJUSTED_PAID, _ADJUSTED_RECEIVED),
@@ -1081,7 +1081,7 @@ _DAC2A_GNI_SHARE = (
     "Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal_AsAFractionOf_"
     "PrimaryIncome_EconomicUnit_GrossOfFixedCapitalConsumption_Nominal"
 )
-_KEN = scenarios._KEN
+_KEN = scenarios.KEN
 # Norway gives to Kenya, and receives nothing.
 _GNI_SHARE_ROWS = (
     (_DAC1_GNI_SHARE, "f_dac1", _NOR, "", [2020, 2021, 2022]),
@@ -1103,25 +1103,25 @@ def _index_row_node(dcid: str) -> dict:
         **{p: {"nodes": [{"dcid": v}]} for p, v in row.constraint_properties.items()},
         "observationProperties": {"nodes": [{"dcid": r} for r in row.observation_properties]},
     }
-    return scenarios._sv(dcid, arcs)
+    return scenarios.sv(dcid, arcs)
 
 
 @pytest.fixture
 def _gni_shares(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
         scenarios,
-        "_NODES",
+        "NODES",
         {
-            **scenarios._NODES,
+            **scenarios.NODES,
             _DAC1_GNI_SHARE: _index_row_node(_DAC1_GNI_SHARE),
             _DAC2A_GNI_SHARE: _index_row_node(_DAC2A_GNI_SHARE),
         },
     )
     monkeypatch.setattr(
         scenarios,
-        "_ROLE_NAMES",
+        "ROLE_NAMES",
         {
-            **scenarios._ROLE_NAMES,
+            **scenarios.ROLE_NAMES,
             _DAC1_GNI_SHARE: RoleNames(donor="financingProvider", recipient=None),
             _DAC2A_GNI_SHARE: RoleNames(donor="financingProvider", recipient="financingRecipient"),
         },
@@ -1155,8 +1155,8 @@ def test_a_place_named_without_a_direction_owns_the_base_of_a_ratio(place, rows,
     DAC1 holds no data for Norway either, the part answers no data, and does not read
     Norway's aid to others as a share of their GNI. Kenya is DAC2a's recipient, and DAC1
     holds no recipient."""
-    result = scenarios._resolve(
-        scenarios._Scenario(
+    result = scenarios.resolve(
+        scenarios.Scenario(
             query="official development assistance",
             entities=(place,),
             # Recall ranks DAC2a first, and the binder elects the first menu shape.
@@ -1166,7 +1166,7 @@ def test_a_place_named_without_a_direction_owns_the_base_of_a_ratio(place, rows,
         )
     )
 
-    dcid = scenarios._RESOLVE[place]
+    dcid = scenarios.RESOLVE[place]
     assert [
         (
             spec.resolved.members[0].ref.ref,
@@ -1184,16 +1184,16 @@ def _ids_at_nominal(monkeypatch: pytest.MonkeyPatch) -> None:
     """The scenario world's IDS income series at `Nominal`, the declared default price basis
     their live counterparts carry."""
     ids = {
-        scenarios._IDS: scenarios._sv(
+        scenarios.IDS: scenarios.sv(
             "Gross national income (current US$)",
-            scenarios._income_arcs("Nominal", _INCOME, ("financingRecipient",)),
+            scenarios.income_arcs("Nominal", _INCOME, ("financingRecipient",)),
         ),
-        scenarios._IDS_BC: scenarios._sv(
+        scenarios.IDS_BC: scenarios.sv(
             "Gross national income (current US$), by creditor",
-            scenarios._income_arcs("Nominal", _INCOME, ("financingProvider", "financingRecipient")),
+            scenarios.income_arcs("Nominal", _INCOME, ("financingProvider", "financingRecipient")),
         ),
     }
-    monkeypatch.setattr(scenarios, "_NODES", {**scenarios._NODES, **ids})
+    monkeypatch.setattr(scenarios, "NODES", {**scenarios.NODES, **ids})
 
 
 @pytest.mark.usefixtures("_ids_at_nominal")
@@ -1203,13 +1203,13 @@ def _ids_at_nominal(monkeypatch: pytest.MonkeyPatch) -> None:
         (
             "income-role-bearing-elected-subject-alternate",
             "definite",
-            [[scenarios._IDS]],
+            [[scenarios.IDS]],
             [None],
         ),
         (
             "income-subject-elected-role-bearing-alternate",
             "candidates",
-            [[scenarios._PPP], [scenarios._IDS]],
+            [[scenarios.PPP], [scenarios.IDS]],
             [None, "structural"],
         ),
     ],
@@ -1220,7 +1220,7 @@ def test_ids_income_at_the_default_price_basis_closes_the_axis(scenario_id, stat
     the declared default price basis, so the axis is closed and the PPP reading the model
     nominates differs from it there and stays off the answer. With the PPP reading elected
     the axis is open, and the IDS reading is offered beside it as a structural rival."""
-    result = scenarios._resolve(scenarios._SCENARIOS[scenario_id])
+    result = scenarios.resolve(scenarios.SCENARIOS[scenario_id])
 
     assert result.status == status
     assert [[sv.ref.ref for sv in spec.resolved.members] for spec in result.specs] == members

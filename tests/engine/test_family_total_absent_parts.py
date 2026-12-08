@@ -37,7 +37,7 @@ _OBS = [{"earliestDate": "2015", "latestDate": "2022", "obsCount": 5}]
 
 def _node(label: str, *, meas_prop: str, meas_qual: str | None = None, **constraints: str) -> dict:
     """A deaths StatVar asserting `constraints`."""
-    arcs = reelection._arcs(
+    arcs = reelection.statvar_arcs(
         label, pop_type="MortalityEvent", meas_prop=meas_prop, meas_qual=meas_qual
     )
     if constraints:
@@ -296,7 +296,7 @@ def test_a_reelected_sibling_drops_the_first_shapes_warning_and_note():
     """The elected shape's male and female members have no data in Kenya, so the
     qualifier-variant sibling answers. Its one member is its family's total, and the part
     and its sentence say nothing about the male member."""
-    query = reelection._QUERY
+    query = reelection.QUERY
     result = _resolve(
         query,
         {
@@ -318,25 +318,25 @@ def test_a_reelected_sibling_drops_the_first_shapes_warning_and_note():
 # World Bank series, which the mint keeps beside the root.
 _SDG_ROOT = "sdg/SH_DYN_MORT_ROOT"
 _TWIN_NODES = {
-    twins._MORT_WB: twins._node("Person", "mortalityWorldBank"),
+    twins.MORT_WB: twins.node("Person", "mortalityWorldBank"),
     _SDG_ROOT: {
         "label": "SDG mortality",
         "type": "StatisticalVariable",
-        "arcs": twins._arcs(pop_type="Person", meas_prop="mortalitySdg"),
+        "arcs": twins.arcs(pop_type="Person", meas_prop="mortalitySdg"),
     },
-    twins._MORT_SDG: {
+    twins.MORT_SDG: {
         "label": "SDG under-five mortality",
         "type": "StatisticalVariable",
         "arcs": {
-            **twins._arcs(pop_type="Person", meas_prop="mortalitySdg"),
+            **twins.arcs(pop_type="Person", meas_prop="mortalitySdg"),
             "constraintProperties": {"nodes": [{"dcid": "fixtureStatus"}]},
             "fixtureStatus": {"nodes": [{"dcid": "Y0T4"}]},
         },
     },
 }
 _TWIN_DATA = {
-    twins._MORT_WB: twins._facet(provenance_id="source/WorldBank"),
-    twins._MORT_SDG: twins._facet(provenance_id="source/SDG"),
+    twins.MORT_WB: twins.facet(provenance_id="source/WorldBank"),
+    twins.MORT_SDG: twins.facet(provenance_id="source/SDG"),
 }
 _TWIN_QUERY = "indicators in Kenya"
 
@@ -354,9 +354,9 @@ def test_a_twin_moved_to_equivalent_readings_takes_its_warning_and_note(
 
     assert result.status == "definite", result
     (spec,) = result.specs
-    assert _stat_vars(spec) == [twins._MORT_WB]
+    assert _stat_vars(spec) == [twins.MORT_WB]
     assert [_stat_vars(twin) for twin in spec.resolved.equivalent_readings or []] == [
-        [twins._MORT_SDG]
+        [twins.MORT_SDG]
     ]
     assert _family_notes(result) == []
     assert "SDG" not in _sentence(result, _TWIN_QUERY)
@@ -377,5 +377,5 @@ def test_a_candidates_part_warns_for_its_candidates_and_not_for_a_diverted_twin(
     )
 
     assert result.status == "candidates", result
-    assert [_stat_vars(spec) for spec in result.specs] == [[twins._MORT_WB], [_RATE_DISABLED]]
+    assert [_stat_vars(spec) for spec in result.specs] == [[twins.MORT_WB], [_RATE_DISABLED]]
     assert _family_notes(result) == [_RATE_NOTE]

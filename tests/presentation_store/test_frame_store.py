@@ -1655,23 +1655,25 @@ def test_load_labels_a_un_variable_from_the_tables_beside_an_unlisted_provenance
     """The origin client answers a UN variable's label from the catalogue's UN tables with no
     request, so a frame naming a provenance the catalogue does not list reads only that
     provenance's name and its other refs' labels."""
-    snapshots, artifacts, frame_ref = _world_bank_fixture(origin_graph._UN_MORTALITY)
-    graph = origin_graph._Graph(
+    snapshots, artifacts, frame_ref = _world_bank_fixture(origin_graph.UN_MORTALITY)
+    graph = origin_graph.Graph(
         labels={
-            origin_graph._UN_MORTALITY: "Under-five mortality (live)",
+            origin_graph.UN_MORTALITY: "Under-five mortality (live)",
             "country/ETH": "Ethiopia",
             "src_oecd_dac": "OECD DAC",
         }
     )
-    bind_catalogue(origin_graph._catalogue())
-    store = _store(snapshots=snapshots, artifacts=artifacts, graph=origin_graph._client(graph))
+    bind_catalogue(origin_graph.origin_catalogue())
+    store = _store(
+        snapshots=snapshots, artifacts=artifacts, graph=origin_graph.origin_graph_client(graph)
+    )
 
     resolved = store.load(frame_ref=frame_ref)
 
-    assert resolved.labels[f"dcid:{origin_graph._UN_MORTALITY}"] == "Under-five mortality"
+    assert resolved.labels[f"dcid:{origin_graph.UN_MORTALITY}"] == "Under-five mortality"
     assert resolved.labels["src_oecd_dac"] == "OECD DAC"
-    assert graph.on(origin_graph._UN_HOST) == []
-    assert origin_graph._UN_MORTALITY not in graph.dcids_sent(origin_graph._OURS_HOST)
+    assert graph.on(origin_graph.UN_HOST) == []
+    assert origin_graph.UN_MORTALITY not in graph.dcids_sent(origin_graph.OURS_HOST)
 
 
 def test_load_reads_the_description_of_the_versions_one_world_bank_variable():

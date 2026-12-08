@@ -14,18 +14,18 @@ from dfo_data_tools.materialise.run.pipeline import materialise_group, materiali
 from dfo_data_tools.materialise.vocabulary.errors import OverCeilingError
 from dfo_data_tools.materialise.vocabulary.window import RequestedWindow
 from tests.data_tools.materialise._group_support import (
-    _BARE_A,
-    _BARE_B,
-    _BOUND_FACETS,
-    _CSV_HEADER,
-    _ENTITY,
-    _OTHER_ENTITY,
-    _SHARED_FACET,
-    _STAT_VAR_A,
-    _STAT_VAR_B,
-    _csv_row,
-    _request,
-    _sdmx_client_for,
+    BARE_A,
+    BARE_B,
+    BOUND_FACETS,
+    CSV_HEADER,
+    ENTITY,
+    OTHER_ENTITY,
+    SHARED_FACET,
+    STAT_VAR_A,
+    STAT_VAR_B,
+    csv_row,
+    group_request,
+    sdmx_client_for,
 )
 from tests.data_tools.materialise.conftest import FakeGraphReader
 from tests.engine._fake_coverage import build_coverage_index
@@ -108,8 +108,8 @@ def test_group_member_oversized_stream_aborts_mid_stream_before_reading_every_ch
     from dfo_data_tools.datacommons.sdmx.response import STREAM_BATCH_BLOCK_SIZE
 
     ceiling = 5
-    one_row = _csv_row(
-        stat_var=_STAT_VAR_A,
+    one_row = csv_row(
+        stat_var=STAT_VAR_A,
         year="2000",
         value="1000",
         unit="UNIT1",
@@ -119,10 +119,10 @@ def test_group_member_oversized_stream_aborts_mid_stream_before_reading_every_ch
     )
     n_rows = -(-80 * STREAM_BATCH_BLOCK_SIZE // len(one_row))
     body_a = (
-        _CSV_HEADER
+        CSV_HEADER
         + "".join(
-            _csv_row(
-                stat_var=_STAT_VAR_A,
+            csv_row(
+                stat_var=STAT_VAR_A,
                 year=str(2000 + i),
                 value="1000",
                 unit="UNIT1",
@@ -134,9 +134,9 @@ def test_group_member_oversized_stream_aborts_mid_stream_before_reading_every_ch
         )
     ).encode()
     body_b = (
-        _CSV_HEADER
-        + _csv_row(
-            stat_var=_STAT_VAR_B,
+        CSV_HEADER
+        + csv_row(
+            stat_var=STAT_VAR_B,
             year="2015",
             value="10",
             unit="UNIT1",
@@ -146,21 +146,21 @@ def test_group_member_oversized_stream_aborts_mid_stream_before_reading_every_ch
         )
     ).encode()
     transport = _RoutedStreamingTransport(
-        {_BARE_A: body_a, _BARE_B: body_b},
+        {BARE_A: body_a, BARE_B: body_b},
         chunk_size=4096,
-        block_until_requested={_BARE_A: _BARE_B},
+        block_until_requested={BARE_A: BARE_B},
     )
     sdmx = SdmxClient(base_url="https://datacommons.one.org/core/api", transport=transport)
     graph = FakeGraphReader(
         facets={
-            (_BARE_A, _ENTITY): [_SHARED_FACET],
-            (_BARE_B, _OTHER_ENTITY): [_SHARED_FACET],
+            (BARE_A, ENTITY): [SHARED_FACET],
+            (BARE_B, OTHER_ENTITY): [SHARED_FACET],
         }
     )
-    coverage = _coverage_for([(_BARE_A, "facet1", _ENTITY), (_BARE_B, "facet1", _OTHER_ENTITY)])
+    coverage = _coverage_for([(BARE_A, "facet1", ENTITY), (BARE_B, "facet1", OTHER_ENTITY)])
     requests = [
-        _request(stat_var=_STAT_VAR_A, facet_bindings=_BOUND_FACETS),
-        _request(stat_var=_STAT_VAR_B, facet_bindings=_BOUND_FACETS, entity=_OTHER_ENTITY),
+        group_request(stat_var=STAT_VAR_A, facet_bindings=BOUND_FACETS),
+        group_request(stat_var=STAT_VAR_B, facet_bindings=BOUND_FACETS, entity=OTHER_ENTITY),
     ]
 
     with pytest.raises(OverCeilingError) as excinfo:
@@ -181,9 +181,9 @@ def test_group_member_oversized_stream_aborts_mid_stream_before_reading_every_ch
     assert excinfo.value.code == "over_ceiling"
     assert excinfo.value.detail is not None
     assert "was not measured" in excinfo.value.detail
-    assert _STAT_VAR_A in excinfo.value.detail
-    assert _STAT_VAR_B not in excinfo.value.detail
-    assert transport.chunks_yielded[_BARE_A] < transport.total_chunks(_BARE_A)
+    assert STAT_VAR_A in excinfo.value.detail
+    assert STAT_VAR_B not in excinfo.value.detail
+    assert transport.chunks_yielded[BARE_A] < transport.total_chunks(BARE_A)
     # Coverage supplies candidates without graph probes. The event gate
     # starts B before A yields bytes. Shutdown waits for B's started fetch
     # after A aborts. With concurrency 1, only A's fetch is submitted.
@@ -196,9 +196,9 @@ def test_group_latest_window_over_a_huge_raw_response_does_not_early_refuse_and_
     # budget. Ceiling 20 gives a 400-row budget and avoids that guard.
     ceiling = 20
     bodies = {
-        bare: _CSV_HEADER
+        bare: CSV_HEADER
         + "".join(
-            _csv_row(
+            csv_row(
                 stat_var=stat_var,
                 year=str(2000 + i),
                 value="1000",
@@ -209,25 +209,25 @@ def test_group_latest_window_over_a_huge_raw_response_does_not_early_refuse_and_
             )
             for i in range(90)
         )
-        for bare, stat_var in ((_BARE_A, _STAT_VAR_A), (_BARE_B, _STAT_VAR_B))
+        for bare, stat_var in ((BARE_A, STAT_VAR_A), (BARE_B, STAT_VAR_B))
     }
-    sdmx, _requests = _sdmx_client_for(bodies)
+    sdmx, _requests = sdmx_client_for(bodies)
     graph = FakeGraphReader(
         facets={
-            (_BARE_A, _ENTITY): [_SHARED_FACET],
-            (_BARE_B, _ENTITY): [_SHARED_FACET],
+            (BARE_A, ENTITY): [SHARED_FACET],
+            (BARE_B, ENTITY): [SHARED_FACET],
         }
     )
-    coverage = _coverage_for([(_BARE_A, "facet1", _ENTITY), (_BARE_B, "facet1", _ENTITY)])
+    coverage = _coverage_for([(BARE_A, "facet1", ENTITY), (BARE_B, "facet1", ENTITY)])
     requests = [
-        _request(
-            stat_var=_STAT_VAR_A,
-            facet_bindings=_BOUND_FACETS,
+        group_request(
+            stat_var=STAT_VAR_A,
+            facet_bindings=BOUND_FACETS,
             window=RequestedWindow(kind="latest"),
         ),
-        _request(
-            stat_var=_STAT_VAR_B,
-            facet_bindings=_BOUND_FACETS,
+        group_request(
+            stat_var=STAT_VAR_B,
+            facet_bindings=BOUND_FACETS,
             window=RequestedWindow(kind="latest"),
         ),
     ]
@@ -254,9 +254,9 @@ def test_group_shared_raw_budget_refuses_a_combined_total_neither_member_alone_w
     # The multi-member error names both StatVars.
     ceiling = 5
     bodies = {
-        bare: _CSV_HEADER
+        bare: CSV_HEADER
         + "".join(
-            _csv_row(
+            csv_row(
                 stat_var=stat_var,
                 year=str(2000 + i),
                 value="1000",
@@ -267,25 +267,25 @@ def test_group_shared_raw_budget_refuses_a_combined_total_neither_member_alone_w
             )
             for i in range(60)
         )
-        for bare, stat_var in ((_BARE_A, _STAT_VAR_A), (_BARE_B, _STAT_VAR_B))
+        for bare, stat_var in ((BARE_A, STAT_VAR_A), (BARE_B, STAT_VAR_B))
     }
-    sdmx, _requests = _sdmx_client_for(bodies)
+    sdmx, _requests = sdmx_client_for(bodies)
     graph = FakeGraphReader(
         facets={
-            (_BARE_A, _ENTITY): [_SHARED_FACET],
-            (_BARE_B, _ENTITY): [_SHARED_FACET],
+            (BARE_A, ENTITY): [SHARED_FACET],
+            (BARE_B, ENTITY): [SHARED_FACET],
         }
     )
-    coverage = _coverage_for([(_BARE_A, "facet1", _ENTITY), (_BARE_B, "facet1", _ENTITY)])
+    coverage = _coverage_for([(BARE_A, "facet1", ENTITY), (BARE_B, "facet1", ENTITY)])
     requests = [
-        _request(
-            stat_var=_STAT_VAR_A,
-            facet_bindings=_BOUND_FACETS,
+        group_request(
+            stat_var=STAT_VAR_A,
+            facet_bindings=BOUND_FACETS,
             window=RequestedWindow(kind="latest"),
         ),
-        _request(
-            stat_var=_STAT_VAR_B,
-            facet_bindings=_BOUND_FACETS,
+        group_request(
+            stat_var=STAT_VAR_B,
+            facet_bindings=BOUND_FACETS,
             window=RequestedWindow(kind="latest"),
         ),
     ]
@@ -309,8 +309,8 @@ def test_group_shared_raw_budget_refuses_a_combined_total_neither_member_alone_w
     # Both stat_vars are named. The raw guard trips on the shared stream
     # before either member's own rows are attributed to it alone.
     assert excinfo.value.detail is not None
-    assert _STAT_VAR_A in excinfo.value.detail
-    assert _STAT_VAR_B in excinfo.value.detail
+    assert STAT_VAR_A in excinfo.value.detail
+    assert STAT_VAR_B in excinfo.value.detail
 
 
 def test_group_latest_window_serves_the_one_year_its_family_elects():
@@ -318,9 +318,9 @@ def test_group_latest_window_serves_the_one_year_its_family_elects():
     # share of the fullest year, so the family elects 2024 and B, holding no row of it, serves
     # nothing. Coverage states one year.
     bodies = {
-        _BARE_A: _CSV_HEADER
-        + _csv_row(
-            stat_var=_STAT_VAR_A,
+        BARE_A: CSV_HEADER
+        + csv_row(
+            stat_var=STAT_VAR_A,
             year="2020",
             value="10",
             unit="UNIT1",
@@ -328,8 +328,8 @@ def test_group_latest_window_serves_the_one_year_its_family_elects():
             provenance="PROV1",
             facet_id="facet1",
         )
-        + _csv_row(
-            stat_var=_STAT_VAR_A,
+        + csv_row(
+            stat_var=STAT_VAR_A,
             year="2024",
             value="20",
             unit="UNIT1",
@@ -337,9 +337,9 @@ def test_group_latest_window_serves_the_one_year_its_family_elects():
             provenance="PROV1",
             facet_id="facet1",
         ),
-        _BARE_B: _CSV_HEADER
-        + _csv_row(
-            stat_var=_STAT_VAR_B,
+        BARE_B: CSV_HEADER
+        + csv_row(
+            stat_var=STAT_VAR_B,
             year="2019",
             value="30",
             unit="UNIT1",
@@ -347,8 +347,8 @@ def test_group_latest_window_serves_the_one_year_its_family_elects():
             provenance="PROV1",
             facet_id="facet1",
         )
-        + _csv_row(
-            stat_var=_STAT_VAR_B,
+        + csv_row(
+            stat_var=STAT_VAR_B,
             year="2022",
             value="40",
             unit="UNIT1",
@@ -357,34 +357,32 @@ def test_group_latest_window_serves_the_one_year_its_family_elects():
             facet_id="facet1",
         ),
     }
-    sdmx, _requests = _sdmx_client_for(bodies)
+    sdmx, _requests = sdmx_client_for(bodies)
     graph = FakeGraphReader(
         facets={
-            (_BARE_A, _ENTITY): [_SHARED_FACET],
-            (_BARE_B, _ENTITY): [_SHARED_FACET],
+            (BARE_A, ENTITY): [SHARED_FACET],
+            (BARE_B, ENTITY): [SHARED_FACET],
         }
     )
     coverage = build_coverage_index(
         [
-            (_BARE_A, "facet1", "country/DONOR", _ENTITY, [2020, 2024]),
-            (_BARE_B, "facet1", "country/DONOR", _ENTITY, [2019, 2022]),
+            (BARE_A, "facet1", "country/DONOR", ENTITY, [2020, 2024]),
+            (BARE_B, "facet1", "country/DONOR", ENTITY, [2019, 2022]),
         ],
-        role_names=dict.fromkeys(
-            (_BARE_A, _BARE_B), RoleNames(donor="donor", recipient="recipient")
-        ),
+        role_names=dict.fromkeys((BARE_A, BARE_B), RoleNames(donor="donor", recipient="recipient")),
         facet_metadata={
             "facet1": FacetMetadata(provenance_id="PROV1", measurement_method="METH1", unit="UNIT1")
         },
     )
     requests = [
-        _request(
-            stat_var=_STAT_VAR_A,
-            facet_bindings=_BOUND_FACETS,
+        group_request(
+            stat_var=STAT_VAR_A,
+            facet_bindings=BOUND_FACETS,
             window=RequestedWindow(kind="latest"),
         ),
-        _request(
-            stat_var=_STAT_VAR_B,
-            facet_bindings=_BOUND_FACETS,
+        group_request(
+            stat_var=STAT_VAR_B,
+            facet_bindings=BOUND_FACETS,
             window=RequestedWindow(kind="latest"),
         ),
     ]
@@ -419,14 +417,14 @@ def test_group_latest_window_serves_the_one_year_its_family_elects():
 def test_aggregate_ceiling_trips_on_the_sum_not_per_member():
     graph = FakeGraphReader(
         facets={
-            (_BARE_A, _ENTITY): [_SHARED_FACET],
-            (_BARE_B, _ENTITY): [_SHARED_FACET],
+            (BARE_A, ENTITY): [SHARED_FACET],
+            (BARE_B, ENTITY): [SHARED_FACET],
         }
     )
     bodies = {
-        _BARE_A: _CSV_HEADER
-        + _csv_row(
-            stat_var=_STAT_VAR_A,
+        BARE_A: CSV_HEADER
+        + csv_row(
+            stat_var=STAT_VAR_A,
             year="2015",
             value="10",
             unit="UNIT1",
@@ -434,8 +432,8 @@ def test_aggregate_ceiling_trips_on_the_sum_not_per_member():
             provenance="PROV1",
             facet_id="facet1",
         )
-        + _csv_row(
-            stat_var=_STAT_VAR_A,
+        + csv_row(
+            stat_var=STAT_VAR_A,
             year="2016",
             value="20",
             unit="UNIT1",
@@ -443,9 +441,9 @@ def test_aggregate_ceiling_trips_on_the_sum_not_per_member():
             provenance="PROV1",
             facet_id="facet1",
         ),
-        _BARE_B: _CSV_HEADER
-        + _csv_row(
-            stat_var=_STAT_VAR_B,
+        BARE_B: CSV_HEADER
+        + csv_row(
+            stat_var=STAT_VAR_B,
             year="2015",
             value="10",
             unit="UNIT1",
@@ -453,8 +451,8 @@ def test_aggregate_ceiling_trips_on_the_sum_not_per_member():
             provenance="PROV1",
             facet_id="facet1",
         )
-        + _csv_row(
-            stat_var=_STAT_VAR_B,
+        + csv_row(
+            stat_var=STAT_VAR_B,
             year="2016",
             value="20",
             unit="UNIT1",
@@ -463,17 +461,17 @@ def test_aggregate_ceiling_trips_on_the_sum_not_per_member():
             facet_id="facet1",
         ),
     }
-    sdmx, _requests = _sdmx_client_for(bodies)
-    coverage = _coverage_for([(_BARE_A, "facet1", _ENTITY), (_BARE_B, "facet1", _ENTITY)])
+    sdmx, _requests = sdmx_client_for(bodies)
+    coverage = _coverage_for([(BARE_A, "facet1", ENTITY), (BARE_B, "facet1", ENTITY)])
     requests = [
-        _request(stat_var=_STAT_VAR_A, facet_bindings=_BOUND_FACETS),
-        _request(stat_var=_STAT_VAR_B, facet_bindings=_BOUND_FACETS),
+        group_request(stat_var=STAT_VAR_A, facet_bindings=BOUND_FACETS),
+        group_request(stat_var=STAT_VAR_B, facet_bindings=BOUND_FACETS),
     ]
 
     # Each member alone carries 2 rows, individually under a ceiling of 3.
-    sdmx_solo, _r = _sdmx_client_for(bodies)
-    graph_solo = FakeGraphReader(facets={(_BARE_A, _ENTITY): [_SHARED_FACET]})
-    coverage_solo = _coverage_for([(_BARE_A, "facet1", _ENTITY)])
+    sdmx_solo, _r = sdmx_client_for(bodies)
+    graph_solo = FakeGraphReader(facets={(BARE_A, ENTITY): [SHARED_FACET]})
+    coverage_solo = _coverage_for([(BARE_A, "facet1", ENTITY)])
     solo_result = materialise_spec(
         requests[0],
         sdmx=sdmx_solo,
@@ -546,7 +544,7 @@ def test_shared_chunk_mid_stream_ceiling_names_a_member_of_the_chunk_not_a_speci
     ceiling = 40
 
     def _row(stat_var: str, year: int) -> str:
-        return _csv_row(
+        return csv_row(
             stat_var=stat_var,
             year=str(year),
             value="1000",
@@ -556,25 +554,25 @@ def test_shared_chunk_mid_stream_ceiling_names_a_member_of_the_chunk_not_a_speci
             facet_id="facet1",
         )
 
-    one_pair = _row(_BARE_A, 2000) + _row(_BARE_B, 2000)
+    one_pair = _row(BARE_A, 2000) + _row(BARE_B, 2000)
     n_pairs = -(-80 * STREAM_BATCH_BLOCK_SIZE // len(one_pair))
     body = (
-        _CSV_HEADER
-        + "".join(_row(_BARE_A, 2000 + i) + _row(_BARE_B, 2000 + i) for i in range(n_pairs))
+        CSV_HEADER
+        + "".join(_row(BARE_A, 2000 + i) + _row(BARE_B, 2000 + i) for i in range(n_pairs))
     ).encode()
 
     transport = _SharedChunkStreamingTransport(body, chunk_size=4096)
     sdmx = SdmxClient(base_url="https://datacommons.one.org/core/api", transport=transport)
     graph = FakeGraphReader(
         facets={
-            (_BARE_A, _ENTITY): [_SHARED_FACET],
-            (_BARE_B, _ENTITY): [_SHARED_FACET],
+            (BARE_A, ENTITY): [SHARED_FACET],
+            (BARE_B, ENTITY): [SHARED_FACET],
         }
     )
-    coverage = _coverage_for([(_BARE_A, "facet1", _ENTITY), (_BARE_B, "facet1", _ENTITY)])
+    coverage = _coverage_for([(BARE_A, "facet1", ENTITY), (BARE_B, "facet1", ENTITY)])
     requests = [
-        _request(stat_var=_STAT_VAR_A, facet_bindings=_BOUND_FACETS),
-        _request(stat_var=_STAT_VAR_B, facet_bindings=_BOUND_FACETS),
+        group_request(stat_var=STAT_VAR_A, facet_bindings=BOUND_FACETS),
+        group_request(stat_var=STAT_VAR_B, facet_bindings=BOUND_FACETS),
     ]
 
     with pytest.raises(OverCeilingError) as excinfo:
@@ -600,7 +598,7 @@ def test_shared_chunk_mid_stream_ceiling_names_a_member_of_the_chunk_not_a_speci
         "fetched together with 1 other member(s) sharing this member's own "
         "entity scope, in one combined SDMX request"
     ) in excinfo.value.detail
-    named_a = _STAT_VAR_A in excinfo.value.detail
-    named_b = _STAT_VAR_B in excinfo.value.detail
+    named_a = STAT_VAR_A in excinfo.value.detail
+    named_b = STAT_VAR_B in excinfo.value.detail
     assert named_a != named_b  # Exactly one chunk member is named.
     assert transport.chunks_yielded < transport.total_chunks()

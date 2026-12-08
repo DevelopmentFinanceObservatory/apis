@@ -33,16 +33,16 @@ from dfo_data_tools.assembler.testing.fakes import FakeFrameStore
 from dfo_data_tools.description.records.facts import DescriptionRecord, LateField
 from presentation_store.store import LivePresentationStore
 from tests.data_tools.assembler.mint.test_accept_card_descriptions import (
-    _computed_frame,
-    _described,
-    _frame,
-    _input_records,
-    _intent,
-    _quotient_record,
-    _record,
-    _vocabulary,
-    _vocabulary_source,
-    _write,
+    computed_frame,
+    described_frame,
+    description_record,
+    input_records,
+    malaria_frame,
+    member_intent,
+    quotient_record,
+    todays_vocabulary,
+    vocabulary_source,
+    write,
 )
 from tests.presentation_store.conftest import FakePresentationStore
 
@@ -104,9 +104,9 @@ class _World:
     cards: dict[str, str]
 
     def write(self, frame: ResolvedFrame, **fields: object) -> str:
-        return _write(
-            _intent(frame, "line_chart", **fields),
-            vocabulary=_vocabulary(),
+        return write(
+            member_intent(frame, "line_chart", **fields),
+            vocabulary=todays_vocabulary(),
             frame_store=self.frame_store,
             revision_store=self.revision_store,
             release_registry=self.release_registry,
@@ -115,7 +115,7 @@ class _World:
     def hold(self, frame: ResolvedFrame, record: DescriptionRecord, **fields: Any) -> None:
         """Serve `frame` with `record` from the frame store and Datasets alike."""
         self.frame_store.put(
-            resolved_frame=dataclasses.replace(_described(frame, record), **fields)
+            resolved_frame=dataclasses.replace(described_frame(frame, record), **fields)
         )
         self.descriptions.put(record)
 
@@ -134,7 +134,7 @@ class _World:
             revision_store=self.revision_store,
             frame_store=self.frame_store,
             release_registry=self.release_registry,
-            vocabulary_source=_vocabulary_source(_vocabulary()),
+            vocabulary_source=vocabulary_source(todays_vocabulary()),
             descriptions=self.descriptions,
             apply=apply,
             every=every,
@@ -159,8 +159,8 @@ def world(release_registry) -> _World:
         release_registry=release_registry,
         cards={},
     )
-    malaria, other, quotient = _frame(), _frame(frame_ref=_OTHER), _computed_frame()
-    fresh_malaria, gni = _input_records()
+    malaria, other, quotient = malaria_frame(), malaria_frame(frame_ref=_OTHER), computed_frame()
+    fresh_malaria, gni = input_records()
     stale_malaria = _stale(fresh_malaria)
     quotient_labels = {
         **quotient.labels,
@@ -170,10 +170,10 @@ def world(release_registry) -> _World:
     world.descriptions.put(gni)
 
     world.hold(malaria, stale_malaria)
-    world.hold(other, _stale(_record(other)))
+    world.hold(other, _stale(description_record(other)))
     world.hold(
         quotient,
-        _quotient_record(quotient),
+        quotient_record(quotient),
         input_records=(stale_malaria, gni),
         labels=quotient_labels,
     )
@@ -185,9 +185,9 @@ def world(release_registry) -> _World:
     world.descriptions.put(filled)
     world.cards["cached"] = world.write(malaria)
     world.hold(malaria, filled)
-    world.hold(other, _record(other))
+    world.hold(other, description_record(other))
     world.hold(
-        quotient, _quotient_record(quotient), input_records=(filled, gni), labels=quotient_labels
+        quotient, quotient_record(quotient), input_records=(filled, gni), labels=quotient_labels
     )
     world.cards["fresh"] = world.write(malaria)
     return world

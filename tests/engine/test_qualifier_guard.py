@@ -131,7 +131,7 @@ def _binding(
     )
 
 
-def _state(
+def qualifier_state(
     *,
     variable: str,
     shape_draft: ShapeDraft,
@@ -186,7 +186,7 @@ def _state(
     )
 
 
-def _run(state: ResolveState) -> list[ResolvedQualifier]:
+def run(state: ResolveState) -> list[ResolvedQualifier]:
     """Repair the bindings, then judge coverage on them as the pass does once it reaches
     its answer (`judge_coverage`), here with no read served."""
 
@@ -236,13 +236,13 @@ _FLOW_SLOT = SlotKeyDraft(axis="what", property_dcid="crsTypeOfFlow", label="flo
 
 def test_unplaced_measure_noun_is_dropped_by_the_overlap_rule():
     shape = _shape(_FLOW_SLOT)
-    state = _state(
+    state = qualifier_state(
         variable="ODA to Kenya",
         shape_draft=shape,
         bindings=[_binding("crsTypeOfFlow", kind="value", value_dcids=["CRSTypeOfFlow10"])],
         unplaced=["ODA"],
     )
-    qualifiers = _run(state)
+    qualifiers = run(state)
     assert [q.text for q in qualifiers] == ["ODA"]
     assert qualifiers[0].disposition == "bound"
     assert qualifiers[0].slot == "crsTypeOfFlow"
@@ -272,13 +272,13 @@ def test_a_word_the_shapes_own_reading_leaves_unread_is_recorded_or_warned(
     Exactly one of the two applies."""
     search_settings(qualifier_coverage="log")
     shape = _shape(_FLOW_SLOT)
-    state = _state(
+    state = qualifier_state(
         variable="multilateral ODA to Kenya",
         shape_draft=shape,
         bindings=[_binding("crsTypeOfFlow", kind="value", value_dcids=["CRSTypeOfFlow10"])],
         unplaced=unplaced,
     )
-    qualifiers = _run(state)
+    qualifiers = run(state)
     assert [(q.text, q.disposition, q.slot) for q in qualifiers] == records
     # The elected answer is the part's final answer here.
     settle_answer(state, state.shape_draft, state.bindings)
@@ -436,7 +436,7 @@ def test_an_uncovered_word_beside_a_code_is_a_record(search_settings, variable, 
     a connective between two code spans are read."""
     search_settings(qualifier_coverage="refuse")
     shape = slots if isinstance(slots, ShapeDraft) else _shape(*slots)
-    state = _state(
+    state = qualifier_state(
         variable=variable, shape_draft=shape, bindings=[], unplaced=[], entities=_ENTITIES
     )
     uncovered = [q for q in _resolve_query_qualifiers(state) if q.evidence == "uncovered"]
@@ -460,7 +460,7 @@ def _reader_shape(
     )
 
 
-_READER_PERSONS = _reader_shape("Total population", meas_prop="count", pop_type="Person")
+READER_PERSONS = _reader_shape("Total population", meas_prop="count", pop_type="Person")
 _READER_REFUGEES = _reader_shape("Refugee population", meas_prop="count", pop_type="Person")
 _READER_TAX = _reader_shape("Tax revenue")
 _READER_REFUGEE_COUNT = _reader_shape(
@@ -490,7 +490,7 @@ _READER_DEBT_BY_CREDITOR = replace(
         # rates "refugee".
         (
             "refugee population",
-            _READER_PERSONS,
+            READER_PERSONS,
             None,
             None,
             [("refugee", "unrated"), ("population", "measure")],
@@ -499,7 +499,7 @@ _READER_DEBT_BY_CREDITOR = replace(
         # A decimal number is one word, so the binder rates the poverty line "2.15" whole.
         (
             "population at $2.15 per day",
-            _READER_PERSONS,
+            READER_PERSONS,
             None,
             None,
             [
@@ -747,7 +747,9 @@ def test_each_word_of_the_variable_is_read_or_unread(
     the question's words for the base the quantity read names (`base`), the unit text
     (`unit`) and the conversational words. Any other word beside no code is ``unrated``,
     which the binder rates once the bindings settle."""
-    state = _state(variable=variable, shape_draft=shape, bindings=[], unplaced=[], entities=())
+    state = qualifier_state(
+        variable=variable, shape_draft=shape, bindings=[], unplaced=[], entities=()
+    )
     state.unit_text = unit_text
     if base_words is not None:
         state.named_denominator = NamedDenominator(ref=None, base_words=base_words)
@@ -793,7 +795,7 @@ def test_a_word_naming_a_resolved_entity_by_part_of_its_name_reads_as_the_entity
     does a name word a qualifier vocabulary reads, wherever it stands outside the name:
     "women" beside UN Women, "malaria" beside the Global Fund, "climate" beside the Green
     Climate Fund."""
-    state = _state(
+    state = qualifier_state(
         variable=variable,
         shape_draft=_reader_shape("Official development assistance"),
         bindings=[],
@@ -824,7 +826,7 @@ _READER_FOREST = _reader_shape("Forest area")
         # No rating reads the word as stated.
         (
             "refugee population",
-            _READER_PERSONS,
+            READER_PERSONS,
             {},
             0.5,
             [("refugee", "unrated"), ("population", "measure")],
@@ -832,7 +834,7 @@ _READER_FOREST = _reader_shape("Forest area")
         ),
         (
             "refugee population",
-            _READER_PERSONS,
+            READER_PERSONS,
             {"refugee": 0.1},
             0.5,
             [("refugee", "unread"), ("population", "measure")],
@@ -840,7 +842,7 @@ _READER_FOREST = _reader_shape("Forest area")
         ),
         (
             "refugee population",
-            _READER_PERSONS,
+            READER_PERSONS,
             {"refugee": 0.5},
             0.5,
             [("refugee", "stated"), ("population", "measure")],
@@ -848,7 +850,7 @@ _READER_FOREST = _reader_shape("Forest area")
         ),
         (
             "refugee population",
-            _READER_PERSONS,
+            READER_PERSONS,
             {"refugee": 0.5},
             0.6,
             [("refugee", "unread"), ("population", "measure")],
@@ -857,7 +859,7 @@ _READER_FOREST = _reader_shape("Forest area")
         # Each stretch rated below the bar is one record.
         (
             "stateless refugee population",
-            _READER_PERSONS,
+            READER_PERSONS,
             {"stateless": 0.2, "refugee": 0.3},
             0.5,
             [("stateless", "unread"), ("refugee", "unread"), ("population", "measure")],
@@ -865,7 +867,7 @@ _READER_FOREST = _reader_shape("Forest area")
         ),
         (
             "stateless refugee population",
-            _READER_PERSONS,
+            READER_PERSONS,
             {"stateless": 0.2, "refugee": 0.9},
             0.5,
             [("stateless", "unread"), ("refugee", "stated"), ("population", "measure")],
@@ -944,7 +946,7 @@ def test_a_word_beside_no_code_is_unread_only_when_rated_below_the_bar(
     `SearchSettings.stated_word_bar`; at the bar or above it is ``stated``, and with no
     rating it is ``unrated`` and read."""
     search_settings(qualifier_coverage="refuse", stated_word_bar=bar)
-    state = _state(variable=variable, shape_draft=shape, bindings=[], unplaced=[])
+    state = qualifier_state(variable=variable, shape_draft=shape, bindings=[], unplaced=[])
     state.stated_word_ratings = ratings
 
     reading = _coverage_reading(state, [])
@@ -966,7 +968,7 @@ class _FailingRating(RatingBinder):
     [
         (
             "refugee population",
-            _READER_PERSONS,
+            READER_PERSONS,
             RatingBinder(GeminiBinder(), {"refugee": 0.1}),
             [("refugee",)],
             ["refugee"],
@@ -974,7 +976,7 @@ class _FailingRating(RatingBinder):
         ),
         (
             "refugee population",
-            _READER_PERSONS,
+            READER_PERSONS,
             RatingBinder(GeminiBinder(), {"refugee": 0.9}),
             [("refugee",)],
             [],
@@ -985,7 +987,7 @@ class _FailingRating(RatingBinder):
         # A failed read rates no word and is noted as lost.
         (
             "refugee population",
-            _READER_PERSONS,
+            READER_PERSONS,
             _FailingRating(GeminiBinder()),
             [("refugee",)],
             [],
@@ -1002,11 +1004,11 @@ def test_the_binder_rates_the_words_left_unrated_once_the_bindings_settle(
     rates below the bar. A read that fails counts each word as stated and notes the read
     as degraded."""
     search_settings(qualifier_coverage="refuse")
-    state = _state(variable=variable, shape_draft=shape, bindings=[], unplaced=[])
+    state = qualifier_state(variable=variable, shape_draft=shape, bindings=[], unplaced=[])
     state.capped_shapes = [replace(_READER_TAX, shape_id="tax"), shape]
     state.binder = binder
     with recording_degraded_reads() as lost:
-        qualifiers = _run(state)
+        qualifiers = run(state)
 
     assert [request.words for request in binder.requests] == asked
     assert all(request.shape_index == 1 for request in binder.requests)
@@ -1086,7 +1088,7 @@ def test_a_word_naming_a_measure_value_the_answer_lacks_refuses_whatever_its_rat
     "mobilised" names the amount mobilised on an amount series bound to flow type 60, whose
     name reads "private" and "sector"."""
     search_settings(qualifier_coverage="refuse")
-    state = _state(
+    state = qualifier_state(
         variable=variable,
         shape_draft=shape,
         bindings=[
@@ -1098,7 +1100,7 @@ def test_a_word_naming_a_measure_value_the_answer_lacks_refuses_whatever_its_rat
     )
     state.capped_shapes = [shape]
     state.binder = RatingBinder(GeminiBinder())
-    _run(state)
+    run(state)
     spec = Spec.model_validate(minimal_spec())
     materialised = Materialised(
         sv_dcids=["psi_member"], has_data=True, coverage=CoverageBare(has_data=True)
@@ -1123,10 +1125,10 @@ def test_jev_rates_the_nominated_words_in_the_bind_and_the_rule_reads_its_rating
     `SearchSettings.stated_word_bar`, is a record that leaves the part a miss, and rated
     above it the part answers."""
     search_settings(qualifier_coverage="refuse")
-    state = _state(
-        variable="refugee population", shape_draft=_READER_PERSONS, bindings=[], unplaced=[]
+    state = qualifier_state(
+        variable="refugee population", shape_draft=READER_PERSONS, bindings=[], unplaced=[]
     )
-    state.capped_shapes = [replace(_READER_TAX, shape_id="tax"), _READER_PERSONS]
+    state.capped_shapes = [replace(_READER_TAX, shape_id="tax"), READER_PERSONS]
     binder = JevBinder(ask=FakeAsk(stated={"refugee": rating}))
     request = BindRequest(
         variable=state.variable,
@@ -1137,7 +1139,7 @@ def test_jev_rates_the_nominated_words_in_the_bind_and_the_rule_reads_its_rating
     )
     state.bind_decision, _usage = asyncio.run(binder.bind(request, llm=None))
     state.binder = binder
-    qualifiers = _run(state)
+    qualifiers = run(state)
 
     assert [q.text for q in qualifiers if q.evidence == "uncovered"] == records
     assert _has_miss(qualifiers) == bool(records)
@@ -1238,7 +1240,7 @@ def test_every_word_left_unrated_after_the_bind_was_nominated_before_it(
                 for i, arcs in enumerate((shape.sv_arc_facts or {}).values())
             },
         )
-    state = _state(
+    state = qualifier_state(
         variable="female refugee population of camps",
         shape_draft=replace(shape, scored_members=frozenset(scored)),
         bindings=list(bound),
@@ -1248,7 +1250,7 @@ def test_every_word_left_unrated_after_the_bind_was_nominated_before_it(
     nominated = _nominated_words(state, state.shape_draft)
     state.bindings = state.bind_result.bindings
     if served:
-        state.mat_result = _served(*served)
+        state.mat_result = served_read(*served)
 
     assert nominated == ("female", "refugee", "camps")
     assert _unrated_words(state) == unrated
@@ -1300,7 +1302,7 @@ def test_a_held_total_recall_did_not_find_reads_its_name(bind_catalogue, kind):
         sv_arc_facts_complete=False,
         held_family=FamilyKey(series, "value", "measuredValue", None, None, False, False),
     )
-    state = _state(
+    state = qualifier_state(
         variable="female unemployment rate",
         shape_draft=shape,
         bindings=[_binding("undataSex", kind=kind)],
@@ -1337,7 +1339,7 @@ def test_a_served_member_with_no_name_clears_no_word_the_named_ones_alone_hold()
         kind="set",
         value_dcids=["SourceDomestic", "SourceNetDomestic"],
     )
-    state = _state(
+    state = qualifier_state(
         variable="GDP",
         shape_draft=replace(shape, sv_arc_facts=arcs),
         bindings=[produced.model_copy(update={"axis": "what"})],
@@ -1345,7 +1347,7 @@ def test_a_served_member_with_no_name_clears_no_word_the_named_ones_alone_hold()
         entities=(),
     )
     state.bindings = state.bind_result.bindings
-    state.mat_result = _served("gdp_0", "gdp_2")
+    state.mat_result = served_read("gdp_0", "gdp_2")
 
     assert served_member_names(state) == {
         "gdp_0": "Nominal gross domestic product",
@@ -1354,7 +1356,7 @@ def test_a_served_member_with_no_name_clears_no_word_the_named_ones_alone_hold()
     assert _unrated_words(state) == ("gdp",)
 
 
-def _served(*dcids: str) -> Materialised:
+def served_read(*dcids: str) -> Materialised:
     """A read that served `dcids`."""
     return Materialised(sv_dcids=list(dcids), has_data=True, coverage=CoverageBare(has_data=True))
 
@@ -1379,7 +1381,9 @@ def test_the_served_members_are_those_the_read_served():
             "aid_given": member("financingProvider", "Aid given"),
         },
     )
-    state = _state(variable="aid", shape_draft=shape, bindings=[], unplaced=[], entities=())
+    state = qualifier_state(
+        variable="aid", shape_draft=shape, bindings=[], unplaced=[], entities=()
+    )
 
     assert served_member_names(state) == {}
 
@@ -1387,7 +1391,7 @@ def test_the_served_members_are_those_the_read_served():
 
     assert served_member_names(state) == {"aid_given": "Aid given"}
 
-    state.mat_result = _served("aid_received")
+    state.mat_result = served_read("aid_received")
 
     assert served_member_names(state) == {"aid_received": "Aid received"}
 
@@ -1450,7 +1454,7 @@ def test_a_word_a_table_states_of_country_recipients_is_read_beside_one(
     search_settings(qualifier_coverage="refuse")
     shape = replace(shape, declared_roles=_FLOW_ROLES)
     state = _naming_kenya_as_recipient(
-        _state(variable=variable, shape_draft=shape, bindings=[], unplaced=[]), recipient
+        qualifier_state(variable=variable, shape_draft=shape, bindings=[], unplaced=[]), recipient
     )
     uncovered = [q for q in _resolve_query_qualifiers(state) if q.evidence == "uncovered"]
     assert [(q.text, [ref.ref for ref in q.named]) for q in uncovered] == records
@@ -1472,7 +1476,9 @@ def test_a_value_word_the_answering_table_states_is_met(shape, recipient, with_s
     states the word of the rows the part reads, and left unmet otherwise."""
     shape = replace(shape, declared_roles=_FLOW_ROLES)
     state = _naming_kenya_as_recipient(
-        _state(variable="bilateral ODA to Kenya", shape_draft=shape, bindings=[], unplaced=[]),
+        qualifier_state(
+            variable="bilateral ODA to Kenya", shape_draft=shape, bindings=[], unplaced=[]
+        ),
         recipient,
     )
     requirement = Requirement(
@@ -1532,7 +1538,7 @@ def test_a_word_the_name_of_an_unnamed_bound_code_holds_is_read(
     """A word the label or a synonym of a code the final bindings apply holds is read when
     no span of the query names that code, since the answer applies it."""
     search_settings(qualifier_coverage="refuse")
-    state = _state(
+    state = qualifier_state(
         variable=variable,
         shape_draft=_shape(*_CRS_SLOTS),
         bindings=[
@@ -1541,7 +1547,7 @@ def test_a_word_the_name_of_an_unnamed_bound_code_holds_is_read(
         ],
         unplaced=[],
     )
-    uncovered = [q for q in _run(state) if q.evidence == "uncovered"]
+    uncovered = [q for q in run(state) if q.evidence == "uncovered"]
     assert [(q.text, [ref.ref for ref in q.named]) for q in uncovered] == records
 
 
@@ -1551,7 +1557,7 @@ def test_coverage_mode_decides_whether_an_uncovered_word_refuses(search_settings
     miss. In log mode the records hold no such word, the would-refuse line names it once,
     and the answer is unaffected."""
     search_settings(qualifier_coverage=mode)
-    state = _state(
+    state = qualifier_state(
         variable="maternal health ODA",
         shape_draft=_shape(*_CRS_SLOTS),
         bindings=[
@@ -1560,7 +1566,7 @@ def test_coverage_mode_decides_whether_an_uncovered_word_refuses(search_settings
         ],
         unplaced=[],
     )
-    qualifiers = _run(state)
+    qualifiers = run(state)
     uncovered = [(q.text, q.disposition) for q in qualifiers if q.evidence == "uncovered"]
     if mode == "refuse":
         assert uncovered == [("maternal", "unbound")]
@@ -1587,13 +1593,13 @@ def test_coverage_reaches_restrictions_across_safe_function_gaps(
     """A restriction after a transparent article or preposition still narrows the code
     before it, in both coverage modes."""
     search_settings(qualifier_coverage=mode)
-    state = _state(
+    state = qualifier_state(
         variable=variable,
         shape_draft=_shape(*_CRS_SLOTS),
         bindings=[],
         unplaced=[],
     )
-    qualifiers = _run(state)
+    qualifiers = run(state)
 
     uncovered = [(q.text, q.disposition) for q in qualifiers if q.evidence == "uncovered"]
     if mode == "refuse":
@@ -1637,13 +1643,13 @@ def test_a_word_the_shapes_own_reading_leaves_unread_refuses_in_refuse_mode(sear
     """In refuse mode "multilateral" in "multilateral ODA to Kenya" is a record, and departs
     nothing."""
     search_settings(qualifier_coverage="refuse")
-    state = _state(
+    state = qualifier_state(
         variable="multilateral ODA to Kenya",
         shape_draft=_shape(_FLOW_SLOT),
         bindings=[_binding("crsTypeOfFlow", kind="value", value_dcids=["CRSTypeOfFlow10"])],
         unplaced=[],
     )
-    qualifiers = _run(state)
+    qualifiers = run(state)
     assert [(q.text, q.disposition, q.evidence) for q in qualifiers] == [
         ("ODA", "bound", None),
         ("multilateral", "unbound", "uncovered"),
@@ -1679,17 +1685,17 @@ def test_a_term_the_shape_reads_none_of_departs_nothing():
     series a GNI shape measures. A shape that reads none of its words names no code the
     answer applies in part, so nothing departs."""
     shape = _shape(SlotKeyDraft(axis="how", property_dcid="productType", label="product type"))
-    state = _state(
+    state = qualifier_state(
         variable="gross national income of Ghana", shape_draft=shape, bindings=[], unplaced=[]
     )
-    _run(state)
+    run(state)
     assert [fact.code for fact in state.departure_facts.values()] == []
 
 
 def test_unplaced_measure_noun_guard_fails_without_the_overlap_rule():
     """Without the overlap check, "ODA" becomes no_vocabulary and blocks the answer."""
     shape = _shape(_FLOW_SLOT)
-    state = _state(
+    state = qualifier_state(
         variable="ODA to Kenya",
         shape_draft=shape,
         bindings=[_binding("crsTypeOfFlow", kind="value", value_dcids=["CRSTypeOfFlow10"])],
@@ -1737,7 +1743,7 @@ def _per_person_shape(meas_denom_dcid: str | None) -> ShapeDraft:
 def test_unplaced_per_person_rate_base_on_a_per_person_shape_is_not_refused(variable, phrase):
     """mobile-subscriptions-ghana: the bind model listed "per 100 people" as unplaced on the
     `Count_Person`-denominated shape it elected, and the phrase refused a correct answer."""
-    state = _state(
+    state = qualifier_state(
         variable=variable,
         shape_draft=_per_person_shape("Count_Person"),
         bindings=[
@@ -1751,7 +1757,7 @@ def test_unplaced_per_person_rate_base_on_a_per_person_shape_is_not_refused(vari
 def test_unplaced_per_person_rate_base_on_a_person_count_denominator_is_not_refused():
     """A StatVar denominator the leg's kinds read as a count of persons carries the phrase
     as `Count_Person` does."""
-    state = _state(
+    state = qualifier_state(
         variable="mobile phone subscriptions per 100 people",
         shape_draft=_per_person_shape("Count_Person_15OrMoreYears"),
         bindings=[
@@ -1764,7 +1770,7 @@ def test_unplaced_per_person_rate_base_on_a_person_count_denominator_is_not_refu
 
 
 def test_unplaced_per_person_rate_base_without_a_per_person_denominator_is_refused():
-    state = _state(
+    state = qualifier_state(
         variable="mobile phone subscriptions per 100 people",
         shape_draft=_per_person_shape(None),
         bindings=[
@@ -1777,7 +1783,7 @@ def test_unplaced_per_person_rate_base_without_a_per_person_denominator_is_refus
 
 
 def test_unplaced_narrowing_phrase_on_a_per_person_shape_is_refused():
-    state = _state(
+    state = qualifier_state(
         variable="prepaid mobile phone subscriptions per 100 people",
         shape_draft=_per_person_shape("Count_Person"),
         bindings=[
@@ -1839,7 +1845,7 @@ def test_unplaced_slot_noun(variable, slots, phrase, refused):
     """dataset-oda-kenya-by-sector: the bind model listed "sector" as unplaced on the CRS
     shape, whose `crsPurpose` slot the index declares under the plain name "sector". Only
     the bare noun is placed; a longer phrase holding it still refuses."""
-    state = _state(
+    state = qualifier_state(
         variable=variable,
         shape_draft=_shape(*slots),
         bindings=[
@@ -1911,7 +1917,7 @@ def test_unplaced_dataset_label_words(datasets, named, phrase, refused):
     unplaced on the shape answering from "ONE Imputed Multilateral Sectors", the table the
     word chose, and the phrase refused a correct answer."""
     shape = replace(_shape(_FLOW_SLOT), datasets=datasets, named_dataset=named)
-    state = _state(
+    state = qualifier_state(
         variable="imputed multilateral grants of ODA to Kenya",
         shape_draft=shape,
         bindings=[_binding("crsTypeOfFlow", kind="value", value_dcids=["CRSTypeOfFlow10"])],
@@ -1944,7 +1950,7 @@ def test_unplaced_dataset_label_words(datasets, named, phrase, refused):
 def test_an_unplaced_word_the_answering_dataset_states_is_placed(shape, phrase, refused):
     """The bind model listed "bilateral" as unplaced on a shape answering from the CRS,
     every row of which is a flow from one provider to one recipient."""
-    state = _state(
+    state = qualifier_state(
         variable="bilateral donors of ODA to Kenya",
         shape_draft=shape,
         bindings=[_binding("crsTypeOfFlow", kind="value", value_dcids=["CRSTypeOfFlow10"])],
@@ -1961,13 +1967,13 @@ def test_an_unplaced_word_the_answering_dataset_states_is_placed(shape, phrase, 
 
 def test_unplaced_no_vocabulary_term_trips_the_guard():
     shape = _shape(_FLOW_SLOT)
-    state = _state(
+    state = qualifier_state(
         variable="untied support to Vietnam",
         shape_draft=shape,
         bindings=[_binding("crsTypeOfFlow", kind="value", value_dcids=["CRSTypeOfFlow10"])],
         unplaced=["untied"],
     )
-    qualifiers = _run(state)
+    qualifiers = run(state)
     by_text = {q.text: q for q in qualifiers}
     assert by_text["untied"].disposition == "no_vocabulary"
     assert by_text["untied"].named == []
@@ -2000,9 +2006,11 @@ def test_a_declared_unexpressed_word_refuses_without_an_llm_unplaced_record(
 ):
     """A word the shape's code system declares no code expresses refuses even when the
     binder does not report it as unplaced."""
-    state = _state(variable=variable, shape_draft=_shape(slot), bindings=bindings, unplaced=[])
+    state = qualifier_state(
+        variable=variable, shape_draft=_shape(slot), bindings=bindings, unplaced=[]
+    )
 
-    qualifiers = _run(state)
+    qualifiers = run(state)
 
     assert [(q.text, q.disposition) for q in qualifiers] == [(term, "no_vocabulary")]
     assert _has_miss(qualifiers)
@@ -2023,7 +2031,7 @@ def test_a_declared_unexpressed_word_refuses_without_an_llm_unplaced_record(
 def test_a_declared_unexpressed_word_inside_a_code_span_is_no_term(variable, bindings, refused):
     """ "investment climate" is a synonym of CRS purpose 25010, so its word "climate" is
     read as part of that code; "climate" beside no code still refuses."""
-    state = _state(
+    state = qualifier_state(
         variable=variable,
         query_text=f"{variable} to Kenya",
         shape_draft=_shape(SlotKeyDraft(axis="how", property_dcid="crsPurpose", label="sector")),
@@ -2031,7 +2039,7 @@ def test_a_declared_unexpressed_word_inside_a_code_span_is_no_term(variable, bin
         unplaced=[],
     )
 
-    qualifiers = _run(state)
+    qualifiers = run(state)
 
     assert [q.text for q in qualifiers if q.disposition != "bound"] == refused
 
@@ -2040,7 +2048,7 @@ def test_f02_non_concessional_in_raw_query_refuses_when_extraction_omits_it():
     """The raw-query pass keeps the closed detector active after extraction
     omits the unsupported term from the variable phrase."""
     shape = _shape(_FLOW_SLOT)
-    state = _state(
+    state = qualifier_state(
         variable="aid to Kenya",
         query_text="non-concessional aid to Kenya",
         shape_draft=shape,
@@ -2048,7 +2056,7 @@ def test_f02_non_concessional_in_raw_query_refuses_when_extraction_omits_it():
         unplaced=[],
     )
 
-    qualifiers = _run(state)
+    qualifiers = run(state)
 
     assert [(q.text, q.disposition) for q in qualifiers] == [("non-concessional", "no_vocabulary")]
     assert _has_miss(qualifiers)
@@ -2056,7 +2064,7 @@ def test_f02_non_concessional_in_raw_query_refuses_when_extraction_omits_it():
 
 def test_non_concessional_dedupes_an_identical_llm_unplaced_record():
     shape = _shape(_FLOW_SLOT)
-    state = _state(
+    state = qualifier_state(
         variable="non-concessional aid to Kenya",
         query_text="non-concessional aid to Kenya",
         shape_draft=shape,
@@ -2064,14 +2072,14 @@ def test_non_concessional_dedupes_an_identical_llm_unplaced_record():
         unplaced=["non-concessional"],
     )
 
-    qualifiers = _run(state)
+    qualifiers = run(state)
 
     assert [q.text for q in qualifiers] == ["non-concessional"]
 
 
 def test_non_concessional_does_not_affect_non_crs_population_shapes():
     shape = _shape(SlotKeyDraft(axis="how", property_dcid="age", label="age group"))
-    state = _state(
+    state = qualifier_state(
         variable="population in Kenya",
         query_text="non-concessional population in Kenya",
         shape_draft=shape,
@@ -2079,7 +2087,7 @@ def test_non_concessional_does_not_affect_non_crs_population_shapes():
         unplaced=[],
     )
 
-    assert _run(state) == []
+    assert run(state) == []
 
 
 # ---------------------------------------------------------------------------
@@ -2092,13 +2100,13 @@ _PURPOSE_SLOT = SlotKeyDraft(axis="how", property_dcid="crsPurpose", label="purp
 
 def test_ambiguous_span_with_no_covering_binding_is_unbound():
     shape = _shape(_MODALITY_SLOT, _PURPOSE_SLOT)
-    state = _state(
+    state = qualifier_state(
         variable="budget support to Kenya",
         shape_draft=shape,
         bindings=[],
         unplaced=[],
     )
-    qualifiers = _run(state)
+    qualifiers = run(state)
     assert [q.text for q in qualifiers] == ["budget support"]
     q = qualifiers[0]
     assert q.disposition == "unbound"
@@ -2114,7 +2122,7 @@ def test_ambiguous_span_with_no_covering_binding_is_unbound():
 
 def test_ambiguous_span_with_a_scripted_covering_binding_is_bound():
     shape = _shape(_MODALITY_SLOT, _PURPOSE_SLOT)
-    state = _state(
+    state = qualifier_state(
         variable="budget support to Kenya",
         shape_draft=shape,
         bindings=[
@@ -2124,7 +2132,7 @@ def test_ambiguous_span_with_a_scripted_covering_binding_is_bound():
         ],
         unplaced=[],
     )
-    qualifiers = _run(state)
+    qualifiers = run(state)
     assert [q.text for q in qualifiers] == ["budget support"]
     q = qualifiers[0]
     assert q.disposition == "bound"
@@ -2141,13 +2149,13 @@ _FINANCE_SLOT = SlotKeyDraft(axis="what", property_dcid="crsTypeOfFinance", labe
 
 def test_ambiguous_single_system_span_with_a_scripted_binding_is_bound():
     shape = _shape(_FINANCE_SLOT)
-    state = _state(
+    state = qualifier_state(
         variable="grants to Kenya",
         shape_draft=shape,
         bindings=[_binding("crsTypeOfFinance", kind="value", value_dcids=["CRSTypeOfFinance110"])],
         unplaced=[],
     )
-    qualifiers = _run(state)
+    qualifiers = run(state)
     assert [q.text for q in qualifiers] == ["grants"]
     q = qualifiers[0]
     assert q.disposition == "bound"
@@ -2165,13 +2173,13 @@ def test_span_naming_an_undeclared_code_system_is_not_recorded():
     # _FINANCE_SLOT declares only crsTypeOfFinance; "budget support" names
     # crsCooperationModality/crsPurpose, neither declared here.
     shape = _shape(_FINANCE_SLOT)
-    state = _state(
+    state = qualifier_state(
         variable="budget support to Kenya",
         shape_draft=shape,
         bindings=[],
         unplaced=[],
     )
-    qualifiers = _run(state)
+    qualifiers = run(state)
     assert qualifiers == []
     assert not _has_miss(qualifiers)
 
@@ -2190,13 +2198,13 @@ def test_repeated_term_does_not_defeat_the_overlap_rule(search_settings):
     records."""
     search_settings(qualifier_coverage="log")
     shape = _shape(_PURPOSE_SLOT)
-    state = _state(
+    state = qualifier_state(
         variable="we compared roads spending with high-speed roads improvements in Kenya",
         shape_draft=shape,
         bindings=[_binding("crsPurpose", kind="value", value_dcids=["CRSPurposeCode21020"])],
         unplaced=["high-speed roads"],
     )
-    qualifiers = _run(state)
+    qualifiers = run(state)
     assert [q.text for q in qualifiers] == ["roads", "roads"]
     assert all(q.disposition == "bound" for q in qualifiers)
     assert not _has_miss(qualifiers)
@@ -2208,7 +2216,7 @@ def test_short_term_embedded_in_a_longer_word_does_not_defeat_the_overlap_rule(s
     beside the spans that no reader covers out of the records."""
     search_settings(qualifier_coverage="log")
     shape = _shape(_PURPOSE_SLOT)
-    state = _state(
+    state = qualifier_state(
         variable="how much aid went towards railroads and roads improvements in Kenya",
         shape_draft=shape,
         bindings=[
@@ -2220,7 +2228,7 @@ def test_short_term_embedded_in_a_longer_word_does_not_defeat_the_overlap_rule(s
         ],
         unplaced=["roads improvements"],
     )
-    qualifiers = _run(state)
+    qualifiers = run(state)
     assert [q.text for q in qualifiers] == ["railroads", "roads"]
     assert all(q.disposition == "bound" for q in qualifiers)
     assert not _has_miss(qualifiers)
@@ -2235,13 +2243,13 @@ def test_qualifier_not_bound_wire_no_data_assembles_with_gate_less_flagged_match
     """The refusal permits a gate-less flagged match while other reasons still require a gate."""
     # "Untied" has no matching code row.
     shape = _shape(_FLOW_SLOT)
-    state = _state(
+    state = qualifier_state(
         variable="untied support to Vietnam",
         shape_draft=shape,
         bindings=[_binding("crsTypeOfFlow", kind="value", value_dcids=["CRSTypeOfFlow10"])],
         unplaced=["untied"],
     )
-    qualifiers = _run(state)
+    qualifiers = run(state)
     by_text = {q.text: q for q in qualifiers}
     assert by_text["untied"].disposition == "no_vocabulary"
 
@@ -2698,7 +2706,7 @@ def _value_refusal(
     binder's rating of each word the coverage rule leaves unrated."""
     entity_roles = entity_roles or {}
     kinds: dict[int, DraftBindingKind] = {0: "absent", 1: "value"}
-    state = _state(
+    state = qualifier_state(
         variable=variable,
         shape_draft=elected,
         bindings=[
@@ -2736,7 +2744,7 @@ def test_a_value_held_on_two_slots_is_named_on_the_first_property(search_setting
     left open: the unmet "infant" names the first property in sorted order, "age", in
     every run, and the refusal names the same term the answer's trace flags."""
     search_settings(qualifier_coverage="refuse")
-    state = _state(
+    state = qualifier_state(
         variable="infant mortality rate",
         shape_draft=_VALUE_INFANT_TWO_SLOTS,
         bindings=[],
@@ -2854,7 +2862,7 @@ def test_coverage_mode_decides_whether_an_unapplied_value_refuses(search_setting
     unmet, so the part is a miss. In log mode no requirement is recorded and the
     would-refuse line names it once."""
     search_settings(qualifier_coverage=mode)
-    state = _state(
+    state = qualifier_state(
         variable="female literacy rate",
         shape_draft=_VALUE_LITERACY,
         bindings=[_binding("literacyStatus", kind="value", value_dcids=["Literate"])],
@@ -2862,7 +2870,7 @@ def test_coverage_mode_decides_whether_an_unapplied_value_refuses(search_setting
         entities=(),
     )
     state.capped_shapes = [_VALUE_FEMALE_SIBLING, _VALUE_LITERACY]
-    _run(state)
+    run(state)
     missed = [
         (q.text, q.disposition) for q in refusal_terms(state, state.shape_draft, state.bindings)
     ]
@@ -2898,7 +2906,7 @@ def test_a_candidate_set_departs_an_unmet_value_once(search_settings, unbound):
     (a requirement on gender, which neither answer's slots hold), the set still departs it
     once, and the literacy rate's trace and a refusal on it name it, as the same term."""
     search_settings(qualifier_coverage="refuse")
-    state = _state(
+    state = qualifier_state(
         variable="female literacy rate",
         shape_draft=_VALUE_LITERACY,
         bindings=[_binding("literacyStatus", kind="value", value_dcids=["Literate"])],
@@ -2946,7 +2954,7 @@ def test_each_candidate_names_a_phrase_it_leaves_unread_by_its_own_record(search
     one naming the DAC1 aid type. The ledger holds one requirement for the phrase, the first
     candidate's record, and each candidate's trace names "ODA" by its own record."""
     search_settings(qualifier_coverage="refuse")
-    state = _state(
+    state = qualifier_state(
         variable="maternal ODA", shape_draft=_shape(), bindings=[], unplaced=[], entities=()
     )
     crs = (_oda_record("CRSTypeOfFlow10", "ODA"),)
@@ -2996,7 +3004,7 @@ def test_a_phrase_a_value_and_unbinding_both_require_is_judged_once(
     answer applying Female without a gender slot meets the phrase, so nothing departs.
     `refused` is `None` for a candidate set, which refuses nothing."""
     search_settings(qualifier_coverage="refuse")
-    state = _state(
+    state = qualifier_state(
         variable="female literacy rate",
         shape_draft=_VALUE_LITERACY_BY_GENDER,
         bindings=[_binding("literacyStatus", kind="value", value_dcids=["Literate"])],
@@ -3155,7 +3163,7 @@ def test_a_phrase_sharing_a_departure_departs_once(
     values share that departure, which still departs when an answer applies one of them
     and not the other."""
     search_settings(qualifier_coverage="refuse")
-    state = _state(
+    state = qualifier_state(
         variable=variable,
         shape_draft=_VALUE_LITERACY_BY_GENDER,
         bindings=[_binding("literacyStatus", kind="value", value_dcids=["Literate"])],
@@ -3220,7 +3228,7 @@ def test_unbinding_refuses_only_on_the_value_a_qualifier_match_covers(search_set
     Unbinding the drafted Female and Male requires Female, which refuses unapplied, and
     records Male as the bind model's alone, which does not (`value_labels.named_values`)."""
     search_settings(qualifier_coverage="refuse")
-    state = _state(
+    state = qualifier_state(
         variable="literacy rate",
         shape_draft=_VALUE_LITERACY_BY_GENDER,
         bindings=[_binding("literacyStatus", kind="value", value_dcids=["Literate"])],

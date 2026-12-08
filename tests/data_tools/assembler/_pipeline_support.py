@@ -19,7 +19,7 @@ from dfo_data_tools.assembler.testing.frames import (
 from dfo_data_tools.description.records.facts import DescriptionRecord
 
 
-def _stored_resolved_frame(
+def stored_resolved_frame(
     *,
     frame_ref: FrameRef,
     role_keys: Sequence[str],
@@ -43,7 +43,7 @@ def _stored_resolved_frame(
     )
 
 
-def _malaria_intent(**overrides):
+def malaria_intent(**overrides):
     frame = malaria_ethiopia_resolved_frame()
     intent = {
         "type": "line_chart",
@@ -62,7 +62,7 @@ def _malaria_intent(**overrides):
     return frame, intent
 
 
-def _stat_card_intent(**overrides):
+def stat_card_intent(**overrides):
     frame = malaria_ethiopia_resolved_frame()
     intent = {
         "type": "stat_card",
@@ -79,7 +79,7 @@ def _stat_card_intent(**overrides):
     return frame, intent
 
 
-def _bar_chart_intent(**overrides):
+def bar_chart_intent(**overrides):
     frame = malaria_ethiopia_resolved_frame()
     intent = {
         "type": "bar_chart",
@@ -98,7 +98,7 @@ def _bar_chart_intent(**overrides):
     return frame, intent
 
 
-def _table_intent(**overrides):
+def table_intent(**overrides):
     frame = malaria_ethiopia_resolved_frame()
     intent = {
         "type": "table",
@@ -117,7 +117,7 @@ def _table_intent(**overrides):
     return frame, intent
 
 
-def _multi_recipient_frame():
+def multi_recipient_frame():
     data = {
         "country/ETH": {"2020": 100.0, "2021": 110.0, "2022": 120.0},
         "country/GHA": {"2020": 200.0, "2021": 210.0, "2022": 220.0},
@@ -142,7 +142,7 @@ def _multi_recipient_frame():
     )
 
 
-def _donor_and_recipient_frame():
+def donor_and_recipient_frame():
     """Build rows with a constant donor and varying recipient for label tests."""
     data = {
         "country/ETH": {"2020": 100.0, "2021": 110.0},

@@ -23,11 +23,11 @@ from dfo_data_tools.assembler.testing.frames import (
     malaria_ethiopia_resolved_frame,
 )
 from tests.data_tools.assembler._pipeline_support import (
-    _bar_chart_intent,
-    _donor_and_recipient_frame,
-    _malaria_intent,
-    _multi_recipient_frame,
-    _stat_card_intent,
+    bar_chart_intent,
+    donor_and_recipient_frame,
+    malaria_intent,
+    multi_recipient_frame,
+    stat_card_intent,
 )
 
 # -- get_frame_view ------------------------------------------------------------
@@ -122,7 +122,7 @@ def test_get_frame_view_query_mode_matches_a_converted_units_rendered_text(frame
 def test_get_component_returns_stored_intent_and_fact_summary(
     frame_store, revision_store, release_registry
 ):
-    frame, intent = _malaria_intent()
+    frame, intent = malaria_intent()
     frame_store.put(resolved_frame=frame)
     created = write_component(
         intent=intent,
@@ -153,7 +153,7 @@ def test_stat_card_create_reply_agrees_with_a_get_component_readback(
     frame_store, revision_store, release_registry
 ):
     """Create and readback summaries describe the stat card's single headline point."""
-    frame, intent = _stat_card_intent()
+    frame, intent = stat_card_intent()
     frame_store.put(resolved_frame=frame)
 
     created = write_component(
@@ -186,7 +186,7 @@ def test_stat_card_summary_id_is_none_when_stored_entry_has_no_id(
     frame_store, revision_store, release_registry
 ):
     """A missing stored `id` yields a `None` summary id."""
-    frame, intent = _stat_card_intent()
+    frame, intent = stat_card_intent()
     frame_store.put(resolved_frame=frame)
     created = write_component(
         intent=intent,
@@ -214,7 +214,7 @@ def test_stat_card_summary_id_is_none_when_stored_entry_carries_an_empty_id(
     frame_store, revision_store, release_registry
 ):
     """An empty stored `id` yields summary id `None` and empty coordinates."""
-    frame, intent = _stat_card_intent()
+    frame, intent = stat_card_intent()
     frame_store.put(resolved_frame=frame)
     created = write_component(
         intent=intent,
@@ -243,7 +243,7 @@ def test_table_create_reply_agrees_with_a_get_component_readback(
     frame_store, revision_store, release_registry
 ):
     """Compare table summaries from the create reply and stored rows."""
-    rf = _multi_recipient_frame()
+    rf = multi_recipient_frame()
     frame_store.put(resolved_frame=rf)
 
     created = write_component(
@@ -317,7 +317,7 @@ def test_table_row_label_includes_a_constant_unselected_role_dimension(
     a constant `donor` role and a varying `recipient` role, the table's
     Ethiopia row and a line_chart selecting that same recipient both label
     "Global Fund / Ethiopia", on create and on GET."""
-    rf = _donor_and_recipient_frame()
+    rf = donor_and_recipient_frame()
     frame_store.put(resolved_frame=rf)
 
     table_created = write_component(
@@ -427,7 +427,7 @@ def test_table_readback_with_duplicate_stored_ids_withholds_coordinates_but_keep
     frame_store, revision_store, release_registry, caplog
 ):
     """Duplicate cached ids withhold coordinates, while row `series_id` values preserve grouping."""
-    rf = _multi_recipient_frame()
+    rf = multi_recipient_frame()
     frame_store.put(resolved_frame=rf)
     intent = {
         "type": "table",
@@ -479,7 +479,7 @@ def test_current_table_candidate_noops_against_historical_row_count_metadata(
     frame_store, revision_store, release_registry
 ):
     """The comparator accepts stored `row_count` metadata without changing it."""
-    rf = _multi_recipient_frame()
+    rf = multi_recipient_frame()
     frame_store.put(resolved_frame=rf)
     select = {
         "stat_var": "dcid:MalariaGrantDisbursements",
@@ -535,7 +535,7 @@ def test_table_readback_falls_back_when_rows_carry_a_malformed_or_mixed_series_i
     frame_store, revision_store, release_registry, caplog, series_id_shape
 ):
     """Untrusted stored `series_id` values use dimensions-keyed grouping."""
-    rf = _multi_recipient_frame()
+    rf = multi_recipient_frame()
     frame_store.put(resolved_frame=rf)
     created = write_component(
         intent={
@@ -594,7 +594,7 @@ def test_table_readback_falls_back_when_a_series_id_collides_across_series(
     merged into that other series' chunk. Readback falls back to
     `dimensions`-keyed grouping and logs the inconsistency, the same as
     every other corruption class this function guards against."""
-    rf = _multi_recipient_frame()
+    rf = multi_recipient_frame()
     frame_store.put(resolved_frame=rf)
     created = write_component(
         intent={
@@ -645,7 +645,7 @@ def test_table_readback_with_no_series_id_on_any_row_is_a_pre_fix_payload(
     frame_store, revision_store, release_registry, caplog
 ):
     """Legacy table rows without `series_id` group by dimensions without an inconsistency log."""
-    rf = _multi_recipient_frame()
+    rf = multi_recipient_frame()
     frame_store.put(resolved_frame=rf)
     created = write_component(
         intent={
@@ -764,7 +764,7 @@ def test_entity_mode_bar_chart_create_reply_agrees_with_a_get_component_readback
     frame_store, revision_store, release_registry
 ):
     """Entity-mode bar-chart series carry ids, so readback matches coordinates by id."""
-    rf = _multi_recipient_frame()
+    rf = multi_recipient_frame()
     frame_store.put(resolved_frame=rf)
 
     created = write_component(
@@ -838,7 +838,7 @@ def test_period_mode_bar_chart_create_reply_agrees_with_readback_on_window(
     frame_store, revision_store, release_registry
 ):
     """Period-mode `category_axis.window` supplies the summary window on create and readback."""
-    frame, intent = _bar_chart_intent()
+    frame, intent = bar_chart_intent()
     frame_store.put(resolved_frame=frame)
     created = write_component(
         intent=intent,
@@ -866,7 +866,7 @@ def test_bar_chart_states_its_default_on_create_and_readback(
 ):
     """A bar chart whose select lists no values, over a window of one period, compares every
     recipient and says so at `/select/recipient`. A listed select states no default."""
-    frame = _multi_recipient_frame()
+    frame = multi_recipient_frame()
     frame_store.put(resolved_frame=frame)
     select: dict[str, object] = {"stat_var": "dcid:MalariaGrantDisbursements"}
     if recipient is not None:
@@ -993,7 +993,7 @@ def test_pre_fix_revision_with_no_series_coordinates_reads_back_empty_coordinate
     frame_store, revision_store, release_registry
 ):
     """Missing stored series coordinates yield `{}` for each readback series."""
-    frame, intent = _malaria_intent()
+    frame, intent = malaria_intent()
     frame_store.put(resolved_frame=frame)
     created = write_component(
         intent=intent,
@@ -1018,7 +1018,7 @@ def test_table_readback_tolerates_a_stored_coordinates_list_shorter_than_the_ser
     frame_store, revision_store, release_registry, caplog
 ):
     """A missing coordinate entry leaves row ids intact and returns `{}` only for that lookup."""
-    rf = _multi_recipient_frame()
+    rf = multi_recipient_frame()
     frame_store.put(resolved_frame=rf)
     created = write_component(
         intent={
@@ -1139,7 +1139,7 @@ def test_revise_with_no_stored_coordinates_backfills_then_no_ops_on_repeat(
     frame_store, revision_store, release_registry
 ):
     """An identical revise backfills missing coordinates, then the next identical revise no-ops."""
-    frame, intent = _malaria_intent()
+    frame, intent = malaria_intent()
     frame_store.put(resolved_frame=frame)
     created = write_component(
         intent=intent,
@@ -1183,7 +1183,7 @@ def test_revise_with_no_stored_coordinates_backfills_then_no_ops_on_repeat(
 
 
 def test_get_component_by_revision_after_a_revise(frame_store, revision_store, release_registry):
-    frame, intent = _malaria_intent()
+    frame, intent = malaria_intent()
     frame_store.put(resolved_frame=frame)
     created = write_component(
         intent=intent,
@@ -1213,7 +1213,7 @@ def test_get_component_by_revision_after_a_revise(frame_store, revision_store, r
 
 def _two_revision_component(frame_store, revision_store, release_registry) -> WriteReply:
     """Create and revise a component so revision 2 is its head. Returns the create reply."""
-    frame, intent = _malaria_intent()
+    frame, intent = malaria_intent()
     frame_store.put(resolved_frame=frame)
     created = write_component(
         intent=intent,
@@ -1296,7 +1296,7 @@ def test_get_component_scoped_read_raises_edit_conflict_when_the_component_vanis
     frame_store, revision_store, release_registry
 ):
     """If revision and head reads both return empty, `get_component` raises `EditConflict`."""
-    frame, intent = _malaria_intent()
+    frame, intent = malaria_intent()
     frame_store.put(resolved_frame=frame)
     created = write_component(
         intent=intent,
@@ -1338,13 +1338,13 @@ def test_get_component_of_an_unknown_id_raises_draft_not_found(
 
 
 def _line_chart_case(frame_store):
-    frame, intent = _malaria_intent()
+    frame, intent = malaria_intent()
     frame_store.put(resolved_frame=frame)
     return intent
 
 
 def _bar_chart_case(frame_store):
-    rf = _multi_recipient_frame()
+    rf = multi_recipient_frame()
     frame_store.put(resolved_frame=rf)
     return {
         "type": "bar_chart",
@@ -1361,7 +1361,7 @@ def _bar_chart_case(frame_store):
 
 
 def _table_case(frame_store):
-    rf = _multi_recipient_frame()
+    rf = multi_recipient_frame()
     frame_store.put(resolved_frame=rf)
     return {
         "type": "table",
@@ -1378,7 +1378,7 @@ def _table_case(frame_store):
 
 
 def _stat_card_case(frame_store):
-    frame, intent = _stat_card_intent()
+    frame, intent = stat_card_intent()
     frame_store.put(resolved_frame=frame)
     return intent
 
@@ -1459,7 +1459,7 @@ def test_create_reply_resolved_payload_equals_get_component_and_the_stored_row(
 def test_a_revision_scoped_get_returns_that_revisions_own_envelope(
     frame_store, revision_store, release_registry
 ):
-    frame, intent = _malaria_intent()
+    frame, intent = malaria_intent()
     frame_store.put(resolved_frame=frame)
     created = write_component(
         intent=intent,
@@ -1499,7 +1499,7 @@ def test_a_no_op_revise_reply_carries_the_heads_stored_envelope(
     frame_store, revision_store, release_registry
 ):
     """A no-op reply returns the head envelope with its original `provenance.generated_at`."""
-    frame, intent = _malaria_intent()
+    frame, intent = malaria_intent()
     frame_store.put(resolved_frame=frame)
     created = write_component(
         intent=intent,
@@ -1590,7 +1590,7 @@ def test_token_cap_truncates_series_on_get_the_same_as_on_create(
     """GET summaries apply the same token cap as create replies."""
     import dfo_data_tools.assembler.intents.reply as reply_module
 
-    rf = _multi_recipient_frame()
+    rf = multi_recipient_frame()
     frame_store.put(resolved_frame=rf)
     created = write_component(
         intent={

@@ -38,7 +38,7 @@ def _load_json(name: str) -> dict:
         return json.load(f)
 
 
-def _facet_from_dict(raw: dict) -> Facet:
+def facet_from_dict(raw: dict) -> Facet:
     """Build a Facet from a raw fixture dict. It is the same per-Facet shape
     tests/fixtures/record.py already writes for graph_obs.json entries."""
     return Facet(
@@ -61,7 +61,7 @@ def _facet_from_dict(raw: dict) -> Facet:
     )
 
 
-def _parse_role_tuple(role_tuple_text: str) -> tuple[tuple[str, str], ...]:
+def parse_role_tuple(role_tuple_text: str) -> tuple[tuple[str, str], ...]:
     """Parse a "role=dcid,role=dcid" segment back into a sorted role tuple."""
     if not role_tuple_text:
         return ()
@@ -83,8 +83,8 @@ def _load_observations_fixture() -> tuple[
         if key == "_comment":
             continue
         variable, role_tuple_text = key.split("|", 1)
-        role_tuple = _parse_role_tuple(role_tuple_text)
-        result.setdefault(variable, {})[role_tuple] = [_facet_from_dict(f) for f in facet_dicts]
+        role_tuple = parse_role_tuple(role_tuple_text)
+        result.setdefault(variable, {})[role_tuple] = [facet_from_dict(f) for f in facet_dicts]
         for facet_dict in facet_dicts:
             if facet_dict.get("stub") and facet_dict.get("facetId"):
                 stub_keys.add((variable, role_tuple, facet_dict["facetId"]))

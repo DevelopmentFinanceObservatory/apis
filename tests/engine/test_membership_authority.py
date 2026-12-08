@@ -75,31 +75,31 @@ from tests.engine._fake_sdmx import FakeSdmxClient
 from tests.engine._harness import make_request, member_walk_reader, offline_resolve
 from tests.engine._search_app import search_app
 from tests.engine.test_place_scope_default import (
-    _DETECT_QUERY,
-    _EARTH_CHILDREN,
-    _TOTAL_AND_PART_NODES,
-    _FixedBindLLM,
-    _OpenSlotsBindLLM,
-    _scope_sdmx,
+    DETECT_QUERY,
+    EARTH_CHILDREN,
+    TOTAL_AND_PART_NODES,
+    FixedBindLLM,
+    OpenSlotsBindLLM,
+    scope_sdmx,
 )
-from tests.engine.test_place_scope_default import _SV as _POPULATION
-from tests.engine.test_place_scope_default import _SV_FEMALE as _POPULATION_FEMALE
-from tests.engine.test_place_scope_default import _run as _run_place_less
+from tests.engine.test_place_scope_default import SV as _POPULATION
+from tests.engine.test_place_scope_default import SV_FEMALE as _POPULATION_FEMALE
+from tests.engine.test_place_scope_default import run as _run_place_less
 from tests.engine.test_role_class_shapes import (
-    _BY_CREDITOR,
-    _BY_CREDITOR_GUARANTEED,
-    _DEBT_NODES,
-    _OBS,
-    _PLACES,
-    _RECIPIENT,
-    _TOTAL,
-    _TOTAL_GUARANTEED,
-    _BindLLM,
-    _debt_shape,
-    _node,
-    _one_role_coverage,
-    _walk_arcs,
-    _walk_reader,
+    BY_CREDITOR,
+    BY_CREDITOR_GUARANTEED,
+    DEBT_NODES,
+    OBS,
+    PLACES,
+    RECIPIENT,
+    TOTAL,
+    TOTAL_GUARANTEED,
+    BindLLM,
+    debt_shape,
+    one_role_coverage,
+    role_node,
+    walk_arcs,
+    walk_reader,
 )
 from tests.fixtures import FakeGraph, FakeLLM, make_resolver
 
@@ -110,8 +110,8 @@ _KENYA = {"Kenya": [DoorRole(axis="destination", span="Kenya")]}
 class _FailingWalkReader(FakeMintGraphReader):
     """A walk reader over `nodes` whose reverse query raises `error`."""
 
-    def __init__(self, error: Exception, nodes: dict = _DEBT_NODES) -> None:
-        super().__init__(arcs={dcid: _walk_arcs(node) for dcid, node in nodes.items()})
+    def __init__(self, error: Exception, nodes: dict = DEBT_NODES) -> None:
+        super().__init__(arcs={dcid: walk_arcs(node) for dcid, node in nodes.items()})
         self._error = error
 
     def node_subjects(self, dcid, *, property, filters=None, max_results, deadline=None):
@@ -123,7 +123,7 @@ class _TruncatedWalkReader(FakeMintGraphReader):
     root among the debt members proves irrelevant."""
 
     def __init__(self) -> None:
-        super().__init__(arcs={dcid: _walk_arcs(node) for dcid, node in _DEBT_NODES.items()})
+        super().__init__(arcs={dcid: walk_arcs(node) for dcid, node in DEBT_NODES.items()})
 
     def node_subjects(self, dcid, *, property, filters=None, max_results, deadline=None):
         page = super().node_subjects(
@@ -132,12 +132,12 @@ class _TruncatedWalkReader(FakeMintGraphReader):
         return _FakeSubjectPage(dcids=page.dcids, truncated=True)
 
 
-_UNSETTLED_WALKS = {
+UNSETTLED_WALKS = {
     "timeout": lambda: _FailingWalkReader(GraphDeadlineExceededError("the read timed out")),
     "graph_failure": lambda: _FailingWalkReader(GraphReadError("the graph returned HTTP 503")),
     "incomplete_enumeration": _TruncatedWalkReader,
     # A candidate a later read can settle settles nothing, as a failed read.
-    "rereadable_undismissed": lambda: _VanishingWalkReader(_TOTAL),
+    "rereadable_undismissed": lambda: _VanishingWalkReader(TOTAL),
 }
 
 # A total population and its female part, which declare no flow role. `gender` reads
@@ -145,31 +145,31 @@ _UNSETTLED_WALKS = {
 _UNSETTLED_POPULATION_WALKS = {
     "no_member_graph": lambda: None,
     "timeout": lambda: _FailingWalkReader(
-        GraphDeadlineExceededError("the read timed out"), _TOTAL_AND_PART_NODES
+        GraphDeadlineExceededError("the read timed out"), TOTAL_AND_PART_NODES
     ),
     "graph_failure": lambda: _FailingWalkReader(
-        GraphReadError("the graph returned HTTP 503"), _TOTAL_AND_PART_NODES
+        GraphReadError("the graph returned HTTP 503"), TOTAL_AND_PART_NODES
     ),
 }
 
 
-def _debt_coverage() -> CoverageSnapshot:
+def debt_coverage() -> CoverageSnapshot:
     """The coverage index holding each recipient-only debt series at Kenya, where Search
     reads a one-role series' facets."""
-    return _one_role_coverage(_DEBT_NODES, {f"{dcid}|country/KEN": _OBS for dcid in _DEBT_NODES})
+    return one_role_coverage(DEBT_NODES, {f"{dcid}|country/KEN": OBS for dcid in DEBT_NODES})
 
 
 def _arcs_graph() -> FakeGraph:
-    return FakeGraph(nodes=_DEBT_NODES, obs={}, detect={}, resolve={})
+    return FakeGraph(nodes=DEBT_NODES, obs={}, detect={}, resolve={})
 
 
-def _run(recalled: list[str], *, member_graph: FakeMintGraphReader | None):
+def run(recalled: list[str], *, member_graph: FakeMintGraphReader | None):
     query = "external debt stocks of Kenya"
     graph = FakeGraph(
-        nodes={**_PLACES, **_DEBT_NODES},
+        nodes={**PLACES, **DEBT_NODES},
         detect={query: {"svs": recalled, "cosine_scores": [0.9] * len(recalled)}},
         resolve={"Kenya": "country/KEN"},
-        obs={f"{dcid}|country/KEN": _OBS for dcid in _DEBT_NODES},
+        obs={f"{dcid}|country/KEN": OBS for dcid in DEBT_NODES},
     )
     return asyncio.run(
         resolve_variable(
@@ -182,12 +182,12 @@ def _run(recalled: list[str], *, member_graph: FakeMintGraphReader | None):
             pac=True,
             graph=graph,
             resolver=make_resolver(graph),
-            llm=_BindLLM(),
+            llm=BindLLM(),
             base_timing={},
             sdmx=FakeSdmxClient(
                 observations={}, availability={}, scope_availability=graph.scope_availability
             ),
-            coverage=_debt_coverage(),
+            coverage=debt_coverage(),
             options=EngineOptions(materialise_graph=member_graph),
         )
     )
@@ -195,10 +195,10 @@ def _run(recalled: list[str], *, member_graph: FakeMintGraphReader | None):
 
 def _resubmit(identity: BaseIdentity, *, member_graph: FakeMintGraphReader):
     graph = FakeGraph(
-        nodes={**_PLACES, **_DEBT_NODES},
+        nodes={**PLACES, **DEBT_NODES},
         detect={},
         resolve={"Kenya": "country/KEN"},
-        obs={f"{dcid}|country/KEN": _OBS for dcid in _DEBT_NODES},
+        obs={f"{dcid}|country/KEN": OBS for dcid in DEBT_NODES},
     )
     return resolve_spec_resubmit(
         inp=ResubmitIdentityPayload(identity=identity),
@@ -206,13 +206,13 @@ def _resubmit(identity: BaseIdentity, *, member_graph: FakeMintGraphReader):
         sdmx=FakeSdmxClient(
             observations={}, availability={}, scope_availability=graph.scope_availability
         ),
-        coverage=_debt_coverage(),
+        coverage=debt_coverage(),
         options=EngineOptions(materialise_graph=member_graph),
     )
 
 
 def _minted_members(identity: dict) -> list[str]:
-    graph = _walk_reader(_DEBT_NODES)
+    graph = walk_reader(DEBT_NODES)
     resolved = resolve_definition_members(
         identity,
         spec_id="spec_membership",
@@ -230,14 +230,14 @@ def _codes(result) -> list[str]:
 
 def _population_graph(*recalled: str) -> FakeGraph:
     return FakeGraph(
-        nodes=_TOTAL_AND_PART_NODES,
-        detect={_DETECT_QUERY: {"svs": list(recalled), "cosine_scores": [0.9] * len(recalled)}},
+        nodes=TOTAL_AND_PART_NODES,
+        detect={DETECT_QUERY: {"svs": list(recalled), "cosine_scores": [0.9] * len(recalled)}},
         resolve={},
         obs={
             f"{dcid}|country/A1": [{"earliestDate": "2020", "latestDate": "2020", "obsCount": 1}]
-            for dcid in _TOTAL_AND_PART_NODES
+            for dcid in TOTAL_AND_PART_NODES
         },
-        children=_EARTH_CHILDREN,
+        children=EARTH_CHILDREN,
     )
 
 
@@ -254,24 +254,24 @@ def _subject_only_shape(*members: str, posted: bool = False) -> ShapeDraft:
 def test_a_walk_that_finds_more_of_the_samples_role_class_replaces_the_sample():
     """The sample holds the guaranteed part alone. The walk elects the same recipient-only
     class and finds the total beside it, so the shape takes the walked family."""
-    shape = _debt_shape(_TOTAL_GUARANTEED)
+    shape = debt_shape(TOTAL_GUARANTEED)
 
     resolution = elected_role_class_shape(
         shape,
         shape_query(shape, [], ["destination"]),
-        walks=RoleClassWalks(_walk_reader(_DEBT_NODES)),
+        walks=RoleClassWalks(walk_reader(DEBT_NODES)),
         arcs_graph=_arcs_graph(),
     )
 
     assert resolution.authority is MembershipAuthority.AUTHORITATIVE
-    assert set(resolution.value.sv_arc_facts or {}) == {_TOTAL, _TOTAL_GUARANTEED}
+    assert set(resolution.value.sv_arc_facts or {}) == {TOTAL, TOTAL_GUARANTEED}
     assert resolution.value.label == "External debt stocks"
 
 
 def test_the_answer_and_its_emitted_identity_mint_the_same_members():
     """Recall holds only the guaranteed debt part and the guarantee slot stays unbound. The
     mint resolves the emitted identity to the unrestricted total, so the answer lists it."""
-    result = _run([_TOTAL_GUARANTEED], member_graph=_walk_reader(_DEBT_NODES))
+    result = run([TOTAL_GUARANTEED], member_graph=walk_reader(DEBT_NODES))
 
     assert result.status == "definite"
     spec = result.specs[0]
@@ -283,7 +283,7 @@ def test_the_answer_and_its_emitted_identity_mint_the_same_members():
     assert answered == _minted_members(
         spec.definition.identity.model_dump(mode="json", exclude_none=True)
     )
-    assert answered == [_TOTAL]
+    assert answered == [TOTAL]
     assert MEMBERSHIP_UNVERIFIED not in _codes(result)
 
 
@@ -308,9 +308,9 @@ def test_an_unsettled_walk_leaves_the_sample_and_says_so(walk, reason, caplog):
     undismissed settles nothing, cleanly. Each logs one ``role_class_walk_failed`` WARNING
     naming its reason."""
     caplog.set_level(logging.WARNING, logger="search.engine.retrieval.bound_values")
-    shape = _debt_shape(_BY_CREDITOR, _BY_CREDITOR_GUARANTEED)
+    shape = debt_shape(BY_CREDITOR, BY_CREDITOR_GUARANTEED)
     reader = (
-        _WithholdingWalkReader(_BY_CREDITOR) if walk == "undismissed" else _UNSETTLED_WALKS[walk]()
+        _WithholdingWalkReader(BY_CREDITOR) if walk == "undismissed" else UNSETTLED_WALKS[walk]()
     )
     walks = RoleClassWalks(reader)
 
@@ -335,8 +335,8 @@ def test_a_walk_cut_by_a_fail_open_budget_notes_nothing(walk: str, noted: bool) 
     """Inside a fail-open scope whose budget has run out, a walk past its deadline settles
     nothing and notes no lost read, so the answer can be stored; a failed read still notes
     one."""
-    shape = _debt_shape(_BY_CREDITOR, _BY_CREDITOR_GUARANTEED)
-    walks = RoleClassWalks(_UNSETTLED_WALKS[walk]())
+    shape = debt_shape(BY_CREDITOR, BY_CREDITOR_GUARANTEED)
+    walks = RoleClassWalks(UNSETTLED_WALKS[walk]())
 
     with (
         request_deadline(time.monotonic() + 60),
@@ -352,7 +352,7 @@ def test_a_walk_cut_by_a_fail_open_budget_notes_nothing(walk: str, noted: bool) 
 
 
 def test_a_shape_with_no_walk_is_answered_from_its_sample():
-    shape = _debt_shape(_BY_CREDITOR, _BY_CREDITOR_GUARANTEED)
+    shape = debt_shape(BY_CREDITOR, BY_CREDITOR_GUARANTEED)
 
     resolution = elected_role_class_shape(shape, shape_query(shape, [], ["destination"]))
 
@@ -361,9 +361,9 @@ def test_a_shape_with_no_walk_is_answered_from_its_sample():
 
 
 def test_a_failed_read_of_the_walked_familys_arcs_leaves_the_sample():
-    shape = _debt_shape(_BY_CREDITOR, _BY_CREDITOR_GUARANTEED)
+    shape = debt_shape(BY_CREDITOR, BY_CREDITOR_GUARANTEED)
 
-    walks = RoleClassWalks(_walk_reader(_DEBT_NODES))
+    walks = RoleClassWalks(walk_reader(DEBT_NODES))
 
     with recording_degraded_reads() as lost:
         resolution = elected_role_class_shape(
@@ -378,11 +378,11 @@ def test_a_failed_read_of_the_walked_familys_arcs_leaves_the_sample():
     assert lost.degraded
 
 
-@pytest.mark.parametrize("walk", list(_UNSETTLED_WALKS))
+@pytest.mark.parametrize("walk", list(UNSETTLED_WALKS))
 def test_an_answer_whose_walk_settles_nothing_warns_and_is_not_cached(walk):
     """The answer still comes from the recalled members with data, carries
     `membership_unverified`, and the response cache refuses it."""
-    result = _run([_TOTAL, _TOTAL_GUARANTEED], member_graph=_UNSETTLED_WALKS[walk]())
+    result = run([TOTAL, TOTAL_GUARANTEED], member_graph=UNSETTLED_WALKS[walk]())
 
     assert result.status == "definite"
     assert result.degraded is (walk in {"timeout", "graph_failure"})
@@ -410,14 +410,14 @@ def test_an_answer_whose_walk_settles_nothing_warns_and_is_not_cached(walk):
 
 
 def test_an_answer_with_no_member_graph_warns():
-    result = _run([_TOTAL, _TOTAL_GUARANTEED], member_graph=None)
+    result = run([TOTAL, TOTAL_GUARANTEED], member_graph=None)
 
     assert result.status == "definite"
     assert MEMBERSHIP_UNVERIFIED in _codes(result)
 
 
 def test_an_answer_whose_walk_settles_its_members_does_not_warn():
-    result = _run([_TOTAL, _TOTAL_GUARANTEED], member_graph=_walk_reader(_DEBT_NODES))
+    result = run([TOTAL, TOTAL_GUARANTEED], member_graph=walk_reader(DEBT_NODES))
 
     assert result.status == "definite"
     assert MEMBERSHIP_UNVERIFIED not in _codes(result)
@@ -441,10 +441,10 @@ def test_a_resubmit_whose_walk_fails_fails_retryably(walk, failure):
     bound fails the request with a timeout (504) and one whose read fails, or leaves a
     candidate a later read can settle, with an upstream error (503), never a silent no-data
     part."""
-    identity = _run([_TOTAL], member_graph=_walk_reader(_DEBT_NODES)).specs[0].definition.identity
+    identity = run([TOTAL], member_graph=walk_reader(DEBT_NODES)).specs[0].definition.identity
 
     with pytest.raises(failure):
-        _resubmit(identity, member_graph=_UNSETTLED_WALKS[walk]())
+        _resubmit(identity, member_graph=UNSETTLED_WALKS[walk]())
 
 
 def test_a_resubmit_whose_family_is_past_the_ceiling_answers_scope_too_broad():
@@ -453,7 +453,7 @@ def test_a_resubmit_whose_family_is_past_the_ceiling_answers_scope_too_broad():
     binds the position type every debt member asserts, and the total, whose one constraint
     is that slot, then proves a truncated page complete, so the resubmit leaves the slot
     open."""
-    identity = _run([_TOTAL], member_graph=_walk_reader(_DEBT_NODES)).specs[0].definition.identity
+    identity = run([TOTAL], member_graph=walk_reader(DEBT_NODES)).specs[0].definition.identity
     assert [slot.property for slot in identity.slots] == ["positionType"]
     identity = identity.model_copy(update={"slots": []})
 
@@ -475,7 +475,7 @@ class _WithholdingWalkReader(FakeMintGraphReader):
     `statType`, which the reverse query filtered on, so the walk cannot dismiss it."""
 
     def __init__(self, withheld: str) -> None:
-        super().__init__(arcs={dcid: _walk_arcs(node) for dcid, node in _DEBT_NODES.items()})
+        super().__init__(arcs={dcid: walk_arcs(node) for dcid, node in DEBT_NODES.items()})
         self._withheld = withheld
 
     def node_arcs_many(self, dcids, *, properties, individual_probe_budget=None, deadline=None):
@@ -516,7 +516,7 @@ def test_a_resubmit_whose_walk_leaves_a_candidate_undismissed_refuses_as_the_min
     settled `no_matching_slice`. Past the probe budgets it rests on a batch read the mint
     answers retryable, and the resubmit fails as on a failed read
     (`test_a_resubmit_whose_walk_fails_fails_retryably`)."""
-    identity = _run([_TOTAL], member_graph=_walk_reader(_DEBT_NODES)).specs[0].definition.identity
+    identity = run([TOTAL], member_graph=walk_reader(DEBT_NODES)).specs[0].definition.identity
     if budget is not None:
         monkeypatch.setattr(
             "dfo_data_tools.indexes.statvar_members.enumerate.REPROBE_BUDGET", budget
@@ -527,17 +527,17 @@ def test_a_resubmit_whose_walk_leaves_a_candidate_undismissed_refuses_as_the_min
 
     if budget is not None:
         with pytest.raises(GraphInfraError):
-            _resubmit(identity, member_graph=_WithholdingWalkReader(_BY_CREDITOR))
+            _resubmit(identity, member_graph=_WithholdingWalkReader(BY_CREDITOR))
         return
-    result = _resubmit(identity, member_graph=_WithholdingWalkReader(_BY_CREDITOR))
+    result = _resubmit(identity, member_graph=_WithholdingWalkReader(BY_CREDITOR))
 
     assert (result.status, result.no_data_reason) == ("no_data", "variable_not_resolved")
 
 
 def test_a_resubmit_whose_walk_settles_does_not_warn():
-    identity = _run([_TOTAL], member_graph=_walk_reader(_DEBT_NODES)).specs[0].definition.identity
+    identity = run([TOTAL], member_graph=walk_reader(DEBT_NODES)).specs[0].definition.identity
 
-    settled = _resubmit(identity, member_graph=_walk_reader(_DEBT_NODES))
+    settled = _resubmit(identity, member_graph=walk_reader(DEBT_NODES))
 
     assert settled.status == "definite"
     assert not settled.degraded
@@ -555,15 +555,15 @@ def test_a_resubmit_whose_walk_settles_does_not_warn():
 def test_a_resubmit_whose_walk_fails_answers_a_retryable_problem(walk, status, code):
     """Over HTTP, the walk's failure reaches the client as a retryable problem, never as a
     no-data part a cache could keep."""
-    identity = _run([_TOTAL], member_graph=_walk_reader(_DEBT_NODES)).specs[0].definition.identity
-    graph = FakeGraph(nodes={**_PLACES, **_DEBT_NODES}, detect={}, resolve={})
+    identity = run([TOTAL], member_graph=walk_reader(DEBT_NODES)).specs[0].definition.identity
+    graph = FakeGraph(nodes={**PLACES, **DEBT_NODES}, detect={}, resolve={})
     client = TestClient(
         search_app(
             graph=graph,
             resolver=make_resolver(graph),
             llm=FakeLLM(),
             sdmx=FakeSdmxClient(observations={}, availability={}),
-            materialise_graph=_UNSETTLED_WALKS[walk](),
+            materialise_graph=UNSETTLED_WALKS[walk](),
         ),
         raise_server_exceptions=False,
     )
@@ -598,11 +598,11 @@ class _FullReadEnumerator:
 
     def enumerate(self, **kwargs) -> MemberGroup:
         self.calls.append(kwargs)
-        member = Member(stat_var=_TOTAL, constraints={}, declared_roles=("debtor",))
+        member = Member(stat_var=TOTAL, constraints={}, declared_roles=("debtor",))
         return MemberGroup(
             five_tuple=kwargs["five_tuple"],
             members=(member,),
-            family=(_TOTAL,),
+            family=(TOTAL,),
             candidates_considered=1,
             candidate_cap=kwargs["subject_ceiling"],
             truncated=False,
@@ -618,13 +618,13 @@ def test_a_resubmit_walk_reads_unseeded_under_the_ceiling_and_its_full_read_dead
     later bound for every read after it."""
     enumerator = _FullReadEnumerator()
     walks = RoleClassWalks(
-        _walk_reader(_DEBT_NODES),
+        walk_reader(DEBT_NODES),
         enumerator=cast(MemberEnumerator, enumerator),
         resubmit=ResubmitWalk(subject_ceiling=20_000, full_read_deadline=1_090.0),
     )
 
     resolution = walks.family(
-        shape_query(_debt_shape(), [], ["destination"]), (_BY_CREDITOR,), deadline=1_045.0
+        shape_query(debt_shape(), [], ["destination"]), (BY_CREDITOR,), deadline=1_045.0
     )
 
     (call,) = enumerator.calls
@@ -653,11 +653,11 @@ def test_a_resubmit_walk_whose_read_failed_raises_again_without_walking():
     the walks it kept, with no second walk."""
     enumerator = _FailingEnumerator()
     walks = RoleClassWalks(
-        _walk_reader(_DEBT_NODES),
+        walk_reader(DEBT_NODES),
         enumerator=cast(MemberEnumerator, enumerator),
         resubmit=ResubmitWalk(subject_ceiling=20_000, full_read_deadline=None),
     )
-    query = shape_query(_debt_shape(), [], ["destination"])
+    query = shape_query(debt_shape(), [], ["destination"])
 
     raised = []
     for _ in range(2):
@@ -674,9 +674,9 @@ def test_a_resubmit_walk_whose_read_failed_raises_again_without_walking():
 def test_a_resubmit_whose_walk_ran_the_full_read_moves_its_deadline_to_the_full_read_bound():
     """The phases after the election share the bound the full read ran to, so grounding and
     observations are not cut off at the request deadline the full read passed."""
-    identity = _run([_TOTAL], member_graph=_walk_reader(_DEBT_NODES)).specs[0].definition.identity
+    identity = run([TOTAL], member_graph=walk_reader(DEBT_NODES)).specs[0].definition.identity
     walks = RoleClassWalks(
-        _walk_reader(_DEBT_NODES),
+        walk_reader(DEBT_NODES),
         enumerator=cast(MemberEnumerator, _FullReadEnumerator()),
         resubmit=ResubmitWalk(subject_ceiling=20_000, full_read_deadline=1_090.0),
     )
@@ -689,7 +689,7 @@ def test_a_resubmit_whose_walk_ran_the_full_read_moves_its_deadline_to_the_full_
 
     elected = promote_reread._elected_members(cast(_PromoteState, state))
 
-    assert elected == [_TOTAL]
+    assert elected == [TOTAL]
     assert state.deadline == 1_090.0
 
 
@@ -699,16 +699,16 @@ def test_a_resubmits_region_reads_to_the_bound_its_walk_ran_to(
 ):
     """The region states the bound its reads ran to, which the trailing stream takes: the
     full-read bound after a full read, else the request deadline."""
-    identity = _run([_TOTAL], member_graph=_walk_reader(_DEBT_NODES)).specs[0].definition.identity
+    identity = run([TOTAL], member_graph=walk_reader(DEBT_NODES)).specs[0].definition.identity
     enumerator = _FullReadEnumerator() if full_read else MemberEnumerator()
     monkeypatch.setattr(
         "search.engine.retrieval.bound_values.shared_enumerator", lambda: enumerator
     )
     graph = FakeGraph(
-        nodes={**_PLACES, **_DEBT_NODES},
+        nodes={**PLACES, **DEBT_NODES},
         detect={},
         resolve={"Kenya": "country/KEN"},
-        obs={f"{dcid}|country/KEN": _OBS for dcid in _DEBT_NODES},
+        obs={f"{dcid}|country/KEN": OBS for dcid in DEBT_NODES},
     )
     deadline = time.monotonic() + 30
 
@@ -718,8 +718,8 @@ def test_a_resubmits_region_reads_to_the_bound_its_walk_ran_to(
         sdmx=FakeSdmxClient(
             observations={}, availability={}, scope_availability=graph.scope_availability
         ),
-        coverage=_debt_coverage(),
-        options=EngineOptions(materialise_graph=_walk_reader(_DEBT_NODES), deadline=deadline),
+        coverage=debt_coverage(),
+        options=EngineOptions(materialise_graph=walk_reader(DEBT_NODES), deadline=deadline),
         full_read_deadline=deadline + 45,
     )
 
@@ -732,13 +732,13 @@ def test_a_resubmits_walk_is_named_by_the_posted_identitys_spec_id(
 ):
     """The walk's log line names the spec id of the identity the resubmit posts, so a slow
     walk ties to its request."""
-    spec = _run([_TOTAL], member_graph=_walk_reader(_DEBT_NODES)).specs[0]
+    spec = run([TOTAL], member_graph=walk_reader(DEBT_NODES)).specs[0]
     enumerator = _FullReadEnumerator()
     monkeypatch.setattr(
         "search.engine.retrieval.bound_values.shared_enumerator", lambda: enumerator
     )
 
-    _resubmit(spec.definition.identity, member_graph=_walk_reader(_DEBT_NODES))
+    _resubmit(spec.definition.identity, member_graph=walk_reader(DEBT_NODES))
 
     assert [call["spec_id"] for call in enumerator.calls] == [spec.spec_id]
 
@@ -747,7 +747,7 @@ def test_a_resubmit_dropping_a_group_for_a_failed_read_is_degraded():
     """A named group the membership policy does not hold, whose members read fails, drops,
     and the answer says it stands on less than it read (`RegionResult.degraded`), so no cache
     keeps it."""
-    identity = _run([_TOTAL], member_graph=_walk_reader(_DEBT_NODES)).specs[0].definition.identity
+    identity = run([TOTAL], member_graph=walk_reader(DEBT_NODES)).specs[0].definition.identity
     groups = {"destination": EntityGroup(ref="testonia", label="Testonia")}
 
     class _GroupReadFails(FakeGraph):
@@ -755,10 +755,10 @@ def test_a_resubmit_dropping_a_group_for_a_failed_read_is_degraded():
             raise GraphInfraError("members read failed")
 
     graph = _GroupReadFails(
-        nodes={**_PLACES, **_DEBT_NODES},
+        nodes={**PLACES, **DEBT_NODES},
         detect={},
         resolve={"Kenya": "country/KEN"},
-        obs={f"{dcid}|country/KEN": _OBS for dcid in _DEBT_NODES},
+        obs={f"{dcid}|country/KEN": OBS for dcid in DEBT_NODES},
     )
     region = resolve_spec_resubmit(
         inp=ResubmitIdentityPayload(identity=identity, entity_groups=groups),
@@ -766,8 +766,8 @@ def test_a_resubmit_dropping_a_group_for_a_failed_read_is_degraded():
         sdmx=FakeSdmxClient(
             observations={}, availability={}, scope_availability=graph.scope_availability
         ),
-        coverage=_debt_coverage(),
-        options=EngineOptions(materialise_graph=_walk_reader(_DEBT_NODES)),
+        coverage=debt_coverage(),
+        options=EngineOptions(materialise_graph=walk_reader(DEBT_NODES)),
     )
 
     assert region.status == "definite"
@@ -779,19 +779,17 @@ def test_a_resubmit_leaving_the_guarantee_open_answers_the_total_the_mint_serves
     """The identity leaves the guarantee open. The first answer recalled the guaranteed part
     alone; the resubmit's walk, as the mint's, serves the total."""
     identity = (
-        _run([_TOTAL_GUARANTEED], member_graph=_walk_reader(_DEBT_NODES))
-        .specs[0]
-        .definition.identity
+        run([TOTAL_GUARANTEED], member_graph=walk_reader(DEBT_NODES)).specs[0].definition.identity
     )
 
-    result = _resubmit(identity, member_graph=_walk_reader(_DEBT_NODES))
+    result = _resubmit(identity, member_graph=walk_reader(DEBT_NODES))
 
     assert result.status == "definite"
     (spec,) = result.specs
     assert spec.definition.identity == identity
     answered = [sv.ref.ref for sv in spec.resolved.members]
     assert answered == _minted_members(identity.model_dump(mode="json", exclude_none=True))
-    assert answered == [_TOTAL]
+    assert answered == [TOTAL]
     assert MEMBERSHIP_UNVERIFIED not in _codes(result)
 
 
@@ -869,7 +867,7 @@ def test_a_posted_set_that_is_the_walked_family_is_kept():
 
 @pytest.mark.parametrize(
     "llm",
-    [_FixedBindLLM(), _OpenSlotsBindLLM("gender")],
+    [FixedBindLLM(), OpenSlotsBindLLM("gender")],
     ids=["slot-left-out", "slot-drafted-unbound"],
 )
 @pytest.mark.parametrize("walk", list(_UNSETTLED_POPULATION_WALKS))
@@ -883,7 +881,7 @@ def test_a_subject_only_answer_whose_walk_settles_nothing_answers_its_recall_and
     result = _run_place_less(
         graph=graph,
         llm=llm,
-        sdmx=_scope_sdmx(graph),
+        sdmx=scope_sdmx(graph),
         materialise_graph=_UNSETTLED_POPULATION_WALKS[walk](),
     )
 
@@ -902,8 +900,8 @@ def test_a_sampled_claim_the_walked_family_confirms_states_the_members_the_mint_
 
     result = _run_place_less(
         graph=graph,
-        llm=_OpenSlotsBindLLM("gender"),
-        sdmx=_scope_sdmx(graph),
+        llm=OpenSlotsBindLLM("gender"),
+        sdmx=scope_sdmx(graph),
         materialise_graph=member_graph,
     )
 
@@ -932,7 +930,7 @@ def test_a_claim_every_held_member_asserts_binds_though_the_walk_reaches_further
     and the walk settles the female part under it, though a walk with `gender` open would
     reach the total, which asserts no gender."""
     graph = _population_graph(_POPULATION_FEMALE)
-    arcs = {_POPULATION_FEMALE: _TOTAL_AND_PART_NODES[_POPULATION_FEMALE]["arcs"]}
+    arcs = {_POPULATION_FEMALE: TOTAL_AND_PART_NODES[_POPULATION_FEMALE]["arcs"]}
     bind_catalogue(
         restrictive_catalogue(
             provenances=[provenance_row(_WDI, BASE)],
@@ -944,8 +942,8 @@ def test_a_claim_every_held_member_asserts_binds_though_the_walk_reaches_further
 
     result = _run_place_less(
         graph=graph,
-        llm=_OpenSlotsBindLLM("gender"),
-        sdmx=_scope_sdmx(graph),
+        llm=OpenSlotsBindLLM("gender"),
+        sdmx=scope_sdmx(graph),
         materialise_graph=member_graph,
     )
 
@@ -969,7 +967,7 @@ def _alternates(
     member_graph: FakeMintGraphReader,
     shape: ShapeDraft | None = None,
     *,
-    nodes: dict = _DEBT_NODES,
+    nodes: dict = DEBT_NODES,
 ):
     """Walk and materialise `shape` (the debt total and its guaranteed part by default) as an
     alternate bound at Kenya, as candidate admission does."""
@@ -982,28 +980,28 @@ def _alternates(
         obs_destination_dcid="country/KEN",
     )
     return materialise_alternates(
-        [shape if shape is not None else _debt_shape(_TOTAL, _TOTAL_GUARANTEED)],
+        [shape if shape is not None else debt_shape(TOTAL, TOTAL_GUARANTEED)],
         places=[bound_place_context(roles, "country/KEN")],
         elected_bindings=[],
         elected_has_data=False,
         named_place_dcids=["country/KEN"],
         graph=FakeGraph(
-            nodes={**_PLACES, **nodes},
+            nodes={**PLACES, **nodes},
             detect={},
             resolve={},
-            obs={f"{dcid}|country/KEN": _OBS for dcid in nodes},
+            obs={f"{dcid}|country/KEN": OBS for dcid in nodes},
         ),
         sdmx=FakeSdmxClient(observations={}, availability={}),
         date_request=None,
-        coverage=_one_role_coverage(nodes, {f"{dcid}|country/KEN": _OBS for dcid in nodes}),
+        coverage=one_role_coverage(nodes, {f"{dcid}|country/KEN": OBS for dcid in nodes}),
         role_class_walks=RoleClassWalks(member_graph),
     )
 
 
 @pytest.mark.parametrize("walk", ["timeout", "graph_failure"])
 def test_an_alternate_whose_walk_settles_nothing_carries_the_flag(walk):
-    (settled,), _ = _alternates(_walk_reader(_DEBT_NODES))
-    (unsettled,), _ = _alternates(_UNSETTLED_WALKS[walk]())
+    (settled,), _ = _alternates(walk_reader(DEBT_NODES))
+    (unsettled,), _ = _alternates(UNSETTLED_WALKS[walk]())
 
     assert settled.mat.membership_unverified is False
     assert unsettled.mat.membership_unverified is True
@@ -1028,23 +1026,23 @@ def test_an_alternate_a_settled_walk_narrows_is_scoped_and_answered_over_the_wal
     guarantee, so the mint's walk under the recipient alone elects the guaranteed total. The
     recall also holds the plain total, which the walk does not confirm, so the alternate's
     served members and its answer read the guaranteed total alone."""
-    shape = _debt_shape(_BY_CREDITOR_GUARANTEED, _BY_CREDITOR, _TOTAL_GUARANTEED, _TOTAL)
+    shape = debt_shape(BY_CREDITOR_GUARANTEED, BY_CREDITOR, TOTAL_GUARANTEED, TOTAL)
 
-    (answered,), _ = _alternates(_walk_reader(_DEBT_NODES), shape)
+    (answered,), _ = _alternates(walk_reader(DEBT_NODES), shape)
 
     assert served_stat_vars(answered.shape, answered.bindings, _role_keys(answered.place)) == [
-        _TOTAL_GUARANTEED
+        TOTAL_GUARANTEED
     ]
-    assert answered.mat.sv_dcids == [_TOTAL_GUARANTEED]
-    assert set(answered.shape.sv_arc_facts or {}) == {_TOTAL_GUARANTEED}
+    assert answered.mat.sv_dcids == [TOTAL_GUARANTEED]
+    assert set(answered.shape.sv_arc_facts or {}) == {TOTAL_GUARANTEED}
 
 
 _TOTAL_PRIVATE = "Debt_Total_Private"
 _PRIVATE_NODES = {
-    **_DEBT_NODES,
-    _TOTAL_PRIVATE: _node(
+    **DEBT_NODES,
+    _TOTAL_PRIVATE: role_node(
         "Private external debt stocks",
-        _RECIPIENT,
+        RECIPIENT,
         positionType="AmountOutstanding",
         guarantee="Private",
     ),
@@ -1057,16 +1055,16 @@ def test_an_alternate_whose_walk_settles_nothing_is_scoped_over_the_members_it_a
     the alternate answers from its recalled members that hold that guarantee, and its served
     members are the same: the private-guarantee total is in neither."""
     (shape,) = derive_shapes(
-        confirmed_svs=[_TOTAL_GUARANTEED, _TOTAL_PRIVATE],
+        confirmed_svs=[TOTAL_GUARANTEED, _TOTAL_PRIVATE],
         graph=FakeGraph(nodes=_PRIVATE_NODES, obs={}, detect={}, resolve={}),
     )
 
-    (answered,), _ = _alternates(_UNSETTLED_WALKS[walk](), shape, nodes=_PRIVATE_NODES)
+    (answered,), _ = _alternates(UNSETTLED_WALKS[walk](), shape, nodes=_PRIVATE_NODES)
 
     assert answered.mat.membership_unverified is True
-    assert answered.mat.sv_dcids == [_TOTAL_GUARANTEED]
+    assert answered.mat.sv_dcids == [TOTAL_GUARANTEED]
     assert served_stat_vars(answered.shape, answered.bindings, _role_keys(answered.place)) == [
-        _TOTAL_GUARANTEED
+        TOTAL_GUARANTEED
     ]
 
 
@@ -1086,7 +1084,7 @@ def _population_alternate(reader: FakeMintGraphReader, *members: str):
         elected_has_data=False,
         named_place_dcids=[],
         graph=graph,
-        sdmx=_scope_sdmx(graph),
+        sdmx=scope_sdmx(graph),
         date_request=None,
         coverage=empty_coverage_snapshot(),
         role_class_walks=RoleClassWalks(reader),

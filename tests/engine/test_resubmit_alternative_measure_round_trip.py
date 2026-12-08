@@ -17,18 +17,18 @@ from tests.engine._fake_coverage import empty_coverage_snapshot
 from tests.engine._fake_sdmx import FakeSdmxClient
 from tests.engine._harness import walk_options
 from tests.engine.test_candidates_measure_alternatives import (
-    _EXTRA_SV,
-    _ROLE_RECIPIENT,
-    _ROLES,
-    _run,
-    _spec_for,
+    EXTRA_SV,
+    ROLE_RECIPIENT,
+    ROLES,
+    run,
+    spec_for,
 )
 from tests.fixtures import FakeGraph
 
-_KEN = "country/KEN"
+KEN = "country/KEN"
 
 
-def _arcs_for_row(row) -> dict:
+def arcs_for_row(row) -> dict:
     """Build a role-bearing StatVar's arcs from its fixture-index row."""
     return {
         "typeOf": {"nodes": [{"dcid": "StatisticalVariable"}]},
@@ -42,7 +42,7 @@ def _arcs_for_row(row) -> dict:
             else {"nodes": []}
         ),
         "constraintProperties": {"nodes": [{"dcid": p} for p in row.constraint_properties]},
-        "observationProperties": {"nodes": [{"dcid": p} for p in _ROLES]},
+        "observationProperties": {"nodes": [{"dcid": p} for p in ROLES]},
         **{p: {"nodes": [{"dcid": v}]} for p, v in row.constraint_properties.items()},
     }
 
@@ -61,21 +61,21 @@ def _real_nominal_family() -> list:
     ]
 
 
-def _family_graph(member_rows) -> FakeGraph:
-    nodes = {_KEN: {"label": "Kenya", "type": "Country"}}
+def family_graph(member_rows) -> FakeGraph:
+    nodes = {KEN: {"label": "Kenya", "type": "Country"}}
     for row in member_rows:
         nodes[row.dcid] = {
             "label": row.dcid,
             "type": "StatisticalVariable",
-            "arcs": _arcs_for_row(row),
+            "arcs": arcs_for_row(row),
         }
     return FakeGraph(nodes=nodes, obs={})
 
 
-def _sibling_sdmx(sibling_sv: str) -> FakeSdmxClient:
+def sibling_sdmx(sibling_sv: str) -> FakeSdmxClient:
     observations = {
         sibling_sv: {
-            ((_ROLE_RECIPIENT, _KEN),): [
+            ((ROLE_RECIPIENT, KEN),): [
                 Facet(
                     earliest_date="2020",
                     latest_date="2020",
@@ -97,8 +97,8 @@ def test_an_identity_padded_with_never_asserted_measure_axes_resolves_with_inapp
 
     The fixture has no observations, so the result is `no_data` with `no_observations`.
     """
-    result = _run(monkeypatch)
-    elected_spec = _spec_for(result.specs, _EXTRA_SV)
+    result = run(monkeypatch)
+    elected_spec = spec_for(result.specs, EXTRA_SV)
     elected_identity = elected_spec.definition.identity
 
     padded_slots = [
@@ -111,7 +111,7 @@ def test_an_identity_padded_with_never_asserted_measure_axes_resolves_with_inapp
     padded_spec_id, padded_identity = mint_identity(padded_projection)
 
     member_rows = _real_nominal_family()
-    graph = _family_graph(member_rows)
+    graph = family_graph(member_rows)
     materialise_graph = axis_confirming_reader(*(row.dcid for row in member_rows), graph=graph)
 
     inp = ResubmitIdentityPayload(identity=padded_identity)

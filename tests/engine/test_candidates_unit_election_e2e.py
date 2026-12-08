@@ -68,9 +68,9 @@ from tests.engine._fake_sdmx import FakeSdmxClient
 from tests.engine._harness import (
     MATERIALISE_BASE_URL,
     ObsFacetFixture,
-    _csv_header,
-    _csv_row,
-    _facet_from_fixture,
+    csv_header,
+    csv_row,
+    facet_from_fixture,
     walk_options,
     with_member_arcs,
 )
@@ -139,13 +139,13 @@ def _materialise_sdmx(
 ) -> MaterialiseSdmxClient:
     """Serve each StatVar's rows, `_SV_B`'s from `b`, beside the DAC rate table of `rates`."""
     fetch_bodies = {
-        _SV_A: _csv_header(["observationAbout"])
-        + _csv_row(
+        _SV_A: csv_header(["observationAbout"])
+        + csv_row(
             stat_var=_SV_A, role_dcids=[_KEN], fixture=_USD_FIXTURE_A, date_str="2020", value=100.0
         ),
-        _SV_B: _csv_header(["observationAbout"])
+        _SV_B: csv_header(["observationAbout"])
         + "".join(
-            _csv_row(stat_var=_SV_B, role_dcids=[_KEN], fixture=b, date_str=date, value=value)
+            csv_row(stat_var=_SV_B, role_dcids=[_KEN], fixture=b, date_str=date, value=value)
             for date, value in b.points
         ),
     }
@@ -172,8 +172,8 @@ def _materialise_graph(b: ObsFacetFixture = _GBP_FIXTURE_B) -> FakeGraphReader:
             ),
         },
         facets={
-            (_SV_A, _KEN): [_facet_from_fixture(_USD_FIXTURE_A)],
-            (_SV_B, _KEN): [_facet_from_fixture(b)],
+            (_SV_A, _KEN): [facet_from_fixture(_USD_FIXTURE_A)],
+            (_SV_B, _KEN): [facet_from_fixture(b)],
         },
     )
 
@@ -244,7 +244,7 @@ def _graph(
     )
 
 
-def _run(*, materialise_graph: FakeGraphReader | None = None, unit_text: str | None = "USD"):
+def run(*, materialise_graph: FakeGraphReader | None = None, unit_text: str | None = "USD"):
     return asyncio.run(
         resolve_variable(
             "amount",
@@ -290,7 +290,7 @@ def _date_range_ends(result) -> dict[str, str | None]:
 def test_candidates_each_judged_by_its_own_election_not_a_pooled_union():
     """USD and GBP candidates keep their own elected units and 2020/2023 dates.
     A literal-only election would drop the GBP candidate despite its conversion recipe."""
-    result = _run()
+    result = run()
     assert result.status == "candidates", result
     assert len(result.specs) == 2
 
@@ -328,7 +328,7 @@ def test_a_literal_only_election_would_have_dropped_the_converting_candidate(mon
         return CandidateUnitElections(elected=elected, refusals={})
 
     monkeypatch.setattr(candidate_grounding_module, "_candidate_unit_elections", _literal_only)
-    result = _run()
+    result = run()
     survivors = {item.ref.ref for spec in result.specs for item in spec.resolved.members}
     assert _SV_B not in survivors, (
         f"expected the literal-only perturbation to drop {_SV_B!r} (its own native GBP "
@@ -528,7 +528,7 @@ def test_an_alternates_dataset_disagreement_drops_it_and_the_elected_answer_stan
     alternate whose mint raises it is (`candidates._materialise_alt_shapes`). The elected
     shape answers definite on its own instead of the request failing."""
     _refuse_by_statvar(monkeypatch, {_SV_B: _dataset_disagreement(_SV_B)})
-    result = _run()
+    result = run()
     assert result.status == "definite", result
     assert [item.ref.ref for spec in result.specs for item in spec.resolved.members] == [_SV_A]
 
@@ -537,7 +537,7 @@ def test_the_elected_shapes_dataset_disagreement_still_fails_the_request(monkeyp
     """The elected shape's own disagreement propagates: there is no answer to keep."""
     _refuse_by_statvar(monkeypatch, {_SV_A: _dataset_disagreement(_SV_A)})
     with pytest.raises(DatasetDisagreementError):
-        _run()
+        run()
 
 
 def _refuse_by_statvar(monkeypatch, refusals: dict[str, Exception]) -> None:
@@ -568,7 +568,7 @@ def test_recipe_refusal_on_every_candidate_answers_recipe_not_declared(monkeypat
     convert. With no candidate left, the candidates door answers as the single-shape door does:
     `recipe_not_declared` with its cause."""
     _refuse_by_statvar(monkeypatch, {_SV_A: _recipe_refusal(), _SV_B: _recipe_refusal()})
-    result = _run()
+    result = run()
     assert result.status == "unsupported", result
     assert result.unsupported is not None
     assert result.unsupported.code == "recipe_not_declared"
@@ -581,7 +581,7 @@ def test_mixed_refusals_answer_with_the_first_candidates_refusal(monkeypatch):
     """Candidates refused for different reasons answer with the first candidate's refusal, and
     the elected shape is first. A rate gap there answers `rate_coverage_gap` with its cause."""
     _refuse_by_statvar(monkeypatch, {_SV_A: _rate_gap_refusal(), _SV_B: _recipe_refusal()})
-    result = _run()
+    result = run()
     assert result.status == "no_data", result
     assert result.no_data_reason == "rate_coverage_gap"
     assert result.cause is not None
@@ -596,7 +596,7 @@ def test_rate_gap_from_a_later_candidate_names_that_candidates_statvars(monkeypa
     _refuse_by_statvar(
         monkeypatch, {_SV_A: FacetNotAvailableError("no facet"), _SV_B: _rate_gap_refusal()}
     )
-    result = _run()
+    result = run()
     assert result.status == "no_data", result
     assert result.no_data_reason == "rate_coverage_gap"
     assert result.cause is not None
@@ -622,7 +622,7 @@ def test_conversion_refusal_outranks_a_missing_facet(monkeypatch, refusal, statu
     refusing candidate's shape with the unit request, and resubmitting it through the
     single-shape door meets the same refusal."""
     _refuse_by_statvar(monkeypatch, {_SV_A: FacetNotAvailableError("no facet"), _SV_B: refusal})
-    result = _run()
+    result = run()
     assert result.status == status, result
     assert result.unsupported is not None
     assert result.unsupported.code == code
@@ -670,7 +670,7 @@ def test_missing_facets_on_every_candidate_still_answer_facet_not_available(monk
         monkeypatch,
         {_SV_A: FacetNotAvailableError("no facet"), _SV_B: FacetNotAvailableError("no facet")},
     )
-    result = _run()
+    result = run()
     assert result.status == "no_data", result
     assert result.no_data_reason == "facet_not_available"
 
@@ -812,7 +812,7 @@ def test_a_candidate_set_warns_once_for_the_candidate_whose_conversion_omits_ent
     monkeypatch,
 ):
     _cover_with_omission(monkeypatch)
-    result = _run()
+    result = run()
     assert result.status == "candidates", result
     assert _omitted_warnings(result) == [_spec_by_sv(result, _SV_B).spec_id]
 
@@ -851,7 +851,7 @@ def test_a_candidate_whose_conversion_leaves_nothing_served_is_dropped(
     the narrowed plan drops them: the other candidate answers alone, and with none left the
     part answers `facet_not_available`."""
     _narrow_to_nothing(monkeypatch, narrowed)
-    result = _run()
+    result = run()
     survivors = [item.ref.ref for spec in result.specs for item in spec.resolved.members]
     assert (result.status, result.no_data_reason, survivors) == answer, result
 
@@ -860,7 +860,7 @@ def test_a_definite_survivor_carries_its_omission_warning(monkeypatch):
     """The first candidate refuses a rate, so the second answers alone and carries the
     warning its conversion raised."""
     _cover_with_omission(monkeypatch, refused=_SV_A)
-    result = _run()
+    result = run()
     assert result.status == "definite", result
     (spec,) = result.specs
     assert _omitted_warnings(result) == [spec.spec_id]
@@ -934,7 +934,7 @@ def test_a_national_currency_pin_holds_each_candidate_to_its_places_own_currency
     the one holding none has no data there and drops out, and the other answers alone: the
     GBP candidate with the pound Kenya's currency, the USD one with the dollar."""
     _pin_national_currency(monkeypatch, currency)
-    result = _run(unit_text=None)
+    result = run(unit_text=None)
     assert result.status == "definite", result
     assert [item.ref.ref for spec in result.specs for item in spec.resolved.members] == members
 
@@ -952,7 +952,7 @@ def test_an_elected_candidate_the_national_currency_binding_cannot_serve_refuses
         )
 
     monkeypatch.setattr(candidate_grounding_module, "code_unit_unservable", _unservable)
-    result = _run(unit_text=None)
+    result = run(unit_text=None)
     assert result.status == "unsupported", result
     assert result.unsupported is not None
     assert result.unsupported.code == "facet_binding_unsupported"

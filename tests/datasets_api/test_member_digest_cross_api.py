@@ -23,12 +23,12 @@ from dfo_data_tools.indexes.statvar_members.digest import member_digest
 from dfo_data_tools.indexes.statvar_members.member_groups import MemberGroup
 from search.engine.retrieval.bound_values import StatedMembers, WalkedMembers, stated_members
 from search.models import BaseIdentity
-from tests.engine.test_crs_family_member_digest import _EXTRA_SV, _RECALLED_SV
-from tests.engine.test_crs_family_member_digest import _run as _search_resolve
+from tests.engine.test_crs_family_member_digest import EXTRA_SV, RECALLED_SV
+from tests.engine.test_crs_family_member_digest import run as _search_resolve
 from tests.engine.test_resubmit_alternative_measure_axis_gap import (
-    _five_slot_crs_resubmit,
-    _measure_axis_set_resubmit,
-    _resubmit_over_rows,
+    five_slot_crs_resubmit,
+    measure_axis_set_resubmit,
+    resubmit_over_rows,
 )
 
 from ._graph_doubles import FakeMintGraphReader
@@ -75,14 +75,14 @@ def _member_arcs(dcid: str) -> dict[str, tuple[str, ...]]:
 
 def _graph() -> FakeMintGraphReader:
     return FakeMintGraphReader(
-        arcs={_RECALLED_SV: _member_arcs(_RECALLED_SV), _EXTRA_SV: _member_arcs(_EXTRA_SV)},
+        arcs={RECALLED_SV: _member_arcs(RECALLED_SV), EXTRA_SV: _member_arcs(EXTRA_SV)},
         labels={_PROVIDER: "France", _RECIPIENT: "Kenya"},
     )
 
 
 def _sdmx_transport() -> httpx.MockTransport:
     body = _CSV_HEADER + (
-        f"dataflow,DC:DF_OBS(1.0.0),I,{_RECALLED_SV},{_PROVIDER},{_RECIPIENT},USD,"
+        f"dataflow,DC:DF_OBS(1.0.0),I,{RECALLED_SV},{_PROVIDER},{_RECIPIENT},USD,"
         f"GrantEquivalent,NotApplicable,{_PROVENANCE},2020,1000,,facet1\r\n"
     )
     return httpx.MockTransport(
@@ -107,7 +107,7 @@ def test_the_mints_family_digest_equals_the_digest_of_the_search_resolve_it_mint
         graph=_graph(),
         sdmx_transport=_sdmx_transport(),
         coverage=_coverage_service(
-            stat_vars=(_RECALLED_SV, _EXTRA_SV),
+            stat_vars=(RECALLED_SV, EXTRA_SV),
             donor_role="financingProvider",
             donor=_PROVIDER,
             recipient=_RECIPIENT,
@@ -134,8 +134,8 @@ def test_the_mints_family_digest_equals_the_digest_of_the_search_resolve_it_mint
     assert trace["family_member_digest"] == spec.resolved.shape.member_digest
     assert trace["family_member_count"] == spec.resolved.shape.member_count == 2
     assert {entry["ref"] for entry in trace["resolved_stat_vars"]} == {
-        f"dcid:{_RECALLED_SV}",
-        f"dcid:{_EXTRA_SV}",
+        f"dcid:{RECALLED_SV}",
+        f"dcid:{EXTRA_SV}",
     }
 
 
@@ -167,7 +167,7 @@ def test_a_family_with_a_dominated_member_has_one_digest_and_a_reduced_served_se
 
 @pytest.mark.parametrize(
     ("resubmit", "family_count"),
-    [(_five_slot_crs_resubmit, 1), (_measure_axis_set_resubmit, 2)],
+    [(five_slot_crs_resubmit, 1), (measure_axis_set_resubmit, 2)],
     ids=["five-slot-crs-identity", "measure-axis-set-binding"],
 )
 def test_a_resubmit_counts_the_family_the_members_door_counts(
@@ -177,7 +177,7 @@ def test_a_resubmit_counts_the_family_the_members_door_counts(
     walk admits and the identity's family leaves out. The Spec counts the family it digests,
     as the members door does."""
     identity, rows = resubmit()
-    region = _resubmit_over_rows(monkeypatch, identity, rows)
+    region = resubmit_over_rows(monkeypatch, identity, rows)
     assert region.status == "definite", region.no_data_reason
     (spec,) = region.specs
     shape = spec.resolved.shape

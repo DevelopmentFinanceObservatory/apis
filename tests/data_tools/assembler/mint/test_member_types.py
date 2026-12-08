@@ -11,7 +11,7 @@ from dfo_data_tools.assembler.mint.validate import component_registry
 from dfo_data_tools.assembler.pipeline.describe_component import get_component
 from dfo_data_tools.assembler.pipeline.write import write_component
 from dfo_data_tools.assembler.testing.frames import malaria_ethiopia_resolved_frame
-from tests.data_tools.assembler._pipeline_support import _malaria_intent, _stat_card_intent
+from tests.data_tools.assembler._pipeline_support import malaria_intent, stat_card_intent
 
 # -- composition ---------------------------------------------------------------
 
@@ -19,7 +19,7 @@ from tests.data_tools.assembler._pipeline_support import _malaria_intent, _stat_
 def test_revise_carrying_composition_id_is_binding_invalid(
     frame_store, revision_store, release_registry
 ):
-    frame, intent = _malaria_intent()
+    frame, intent = malaria_intent()
     frame_store.put(resolved_frame=frame)
     created = write_component(
         intent=intent,
@@ -46,7 +46,7 @@ def test_revise_carrying_composition_id_is_binding_invalid(
 def test_create_in_new_composition_mints_composition_and_reply_carries_both_identities(
     frame_store, revision_store, release_registry
 ):
-    frame, intent = _malaria_intent()
+    frame, intent = malaria_intent()
     frame_store.put(resolved_frame=frame)
 
     reply = write_component(
@@ -66,7 +66,7 @@ def test_create_in_new_composition_mints_composition_and_reply_carries_both_iden
 def test_create_outside_any_composition_reports_null_composition_fields(
     frame_store, revision_store, release_registry
 ):
-    frame, intent = _malaria_intent()
+    frame, intent = malaria_intent()
     frame_store.put(resolved_frame=frame)
 
     reply = write_component(
@@ -91,7 +91,7 @@ def test_create_outside_any_composition_reports_null_composition_fields(
 def test_no_op_patch_and_get_on_a_composition_member_report_the_real_id_and_revision(
     frame_store, revision_store, release_registry
 ):
-    frame, intent = _malaria_intent()
+    frame, intent = malaria_intent()
     frame_store.put(resolved_frame=frame)
 
     created = write_component(
@@ -127,7 +127,7 @@ def test_no_op_patch_and_get_on_a_composition_member_report_the_real_id_and_revi
 def test_substantive_revise_of_a_composition_member_reports_the_advanced_composition_revision(
     frame_store, revision_store, release_registry
 ):
-    frame, intent = _malaria_intent()
+    frame, intent = malaria_intent()
     frame_store.put(resolved_frame=frame)
 
     created = write_component(
@@ -156,7 +156,7 @@ def test_substantive_revise_of_a_composition_member_reports_the_advanced_composi
 def test_substantive_revise_of_a_component_outside_any_composition_reports_null_composition_fields(
     frame_store, revision_store, release_registry
 ):
-    frame, intent = _malaria_intent()
+    frame, intent = malaria_intent()
     frame_store.put(resolved_frame=frame)
 
     created = write_component(
@@ -188,7 +188,7 @@ def test_substantive_revise_of_a_component_outside_any_composition_reports_null_
 def test_stat_card_create_headline_is_the_latest_observed_point(
     frame_store, revision_store, release_registry
 ):
-    frame, intent = _stat_card_intent()
+    frame, intent = stat_card_intent()
     frame_store.put(resolved_frame=frame)
 
     reply = write_component(

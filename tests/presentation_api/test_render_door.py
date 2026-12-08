@@ -51,7 +51,7 @@ from dfo_data_tools.platform.web.app import create_app
 from presentation_api.app import presentation_surface
 from presentation_api.refusals import EXPIRED_FRAME_FIX
 from tests.data_tools.assembler.mint.test_accept_card_descriptions import (
-    _record as _description_record,
+    description_record as _description_record,
 )
 from tests.datasets_api._snapshot_doubles import FakeSnapshotReader, _location, _version
 

@@ -27,7 +27,7 @@ from tests.engine._builders import value_slot
 from tests.engine._fake_sdmx import FakeSdmxClient
 from tests.engine._harness import PINNED_DATE
 from tests.engine._search_app import search_app
-from tests.engine.test_option_coverage import _fertility_kenya_materialise
+from tests.engine.test_option_coverage import fertility_kenya_materialise
 from tests.fixtures import FakeGraph, FakeLLM, make_resolver
 
 _QUERY = "fertility rate in Kenya"
@@ -62,9 +62,9 @@ _FERTILITY_SUBJECTS = {
 }
 
 
-def _fertility_kenya_materialise_with_population():
+def fertility_kenya_materialise_with_population():
     """Add the arcs and subjects needed to derive the option population."""
-    obs_graph, materialise_sdmx = _fertility_kenya_materialise()
+    obs_graph, materialise_sdmx = fertility_kenya_materialise()
     combined = FakeGraphReader(
         facets=obs_graph._facets,
         arcs=_FERTILITY_ARCS,
@@ -100,7 +100,7 @@ class TestPlaceOptionsPipelineLaunch:
 
         The TestClient context starts the lifespan that creates the worker pool.
         """
-        materialise_graph, materialise_sdmx = _fertility_kenya_materialise_with_population()
+        materialise_graph, materialise_sdmx = fertility_kenya_materialise_with_population()
         app = create_app(
             graph=FakeGraph(),
             resolver=make_resolver(FakeGraph()),
@@ -155,7 +155,7 @@ class TestPlaceOptionsPipelineLaunch:
 
     def test_sse_without_include_option_coverage_never_emits_place_options(self):
         """The event requires both SSE and `include_option_coverage`."""
-        materialise_graph, materialise_sdmx = _fertility_kenya_materialise_with_population()
+        materialise_graph, materialise_sdmx = fertility_kenya_materialise_with_population()
         app = search_app(
             graph=FakeGraph(),
             resolver=make_resolver(FakeGraph()),
@@ -218,7 +218,7 @@ class TestPlaceOptionsResubmitLaunch:
 
     def test_place_options_events_stream_for_a_dataset_resubmit_binding_a_place(self):
         """The resubmitted place emits both scopes between `response` and `done`."""
-        materialise_graph, materialise_sdmx = _fertility_kenya_materialise_with_population()
+        materialise_graph, materialise_sdmx = fertility_kenya_materialise_with_population()
         app = create_app(
             graph=FakeGraph(),
             resolver=make_resolver(FakeGraph()),
@@ -266,7 +266,7 @@ class TestPlaceOptionsResubmitLaunch:
 
     def test_sse_without_include_option_coverage_never_emits_place_options(self):
         """The resubmit event also requires `include_option_coverage`."""
-        materialise_graph, materialise_sdmx = _fertility_kenya_materialise_with_population()
+        materialise_graph, materialise_sdmx = fertility_kenya_materialise_with_population()
         app = search_app(
             graph=FakeGraph(),
             resolver=make_resolver(FakeGraph()),

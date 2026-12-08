@@ -50,7 +50,7 @@ from tests.engine import test_whole_total_bind_e2e as world
 from tests.engine._fake_coverage import patch_coverage
 from tests.engine._fake_sdmx import FakeSdmxClient
 from tests.engine._harness import offline_resolve
-from tests.engine.test_same_shape import _role_bound_region
+from tests.engine.test_same_shape import role_bound_region
 
 # The departures a rebuilt part does not state again from its question record: a phrase,
 # unit or exclusion the question left unapplied, a place named on a side the measure lacks,
@@ -67,7 +67,7 @@ _DROPPED = frozenset(
         "breakdown_not_applied",
     }
 )
-_KOREA_MEMBERS = (*world._DAC2A_PAIR, *world._DAC1_ODA)
+_KOREA_MEMBERS = (*world.DAC2A_PAIR, *world.DAC1_ODA)
 
 type Departures = list[tuple[str, str | None, str | None, str | None, str]]
 
@@ -87,8 +87,8 @@ def _post(entries: list[Any], *, members: tuple[str, ...] | None = None) -> list
         ResolveRequest(
             input=DatasetResubmitInput(entries=entries), response_options=ResolveOptions()
         ),
-        graph=world._graph(members=members),
-        llm=world._ScriptedLLM(world._VARIABLE),
+        graph=world.whole_total_graph(members=members),
+        llm=world.ScriptedLLM(world.VARIABLE),
         sdmx=FakeSdmxClient(observations={}, availability={}),
     )
     return list(response.parts)
@@ -97,21 +97,19 @@ def _post(entries: list[Any], *, members: tuple[str, ...] | None = None) -> list
 def _ask(*parts: dict[str, Any], members: tuple[str, ...] | None = None) -> list[Part]:
     """The parts the parsed door answers for `parts`, in the world's part form."""
     request = ResolveRequest(
-        input=ParsedInput(
-            parts=[part for spec in parts for part in world._parsed(spec).input.parts]
-        )
+        input=ParsedInput(parts=[part for spec in parts for part in world.parsed(spec).input.parts])
     )
     response = offline_resolve(
         request,
-        graph=world._graph(members=members),
-        llm=world._ScriptedLLM(world._VARIABLE),
+        graph=world.whole_total_graph(members=members),
+        llm=world.ScriptedLLM(world.VARIABLE),
         sdmx=FakeSdmxClient(observations={}, availability={}),
     )
     return list(response.parts)
 
 
 def _oda(*entities: dict[str, str], time: str = "2021") -> dict[str, Any]:
-    return {"entities": list(entities), "time": time, "variable": world._VARIABLE}
+    return {"entities": list(entities), "time": time, "variable": world.VARIABLE}
 
 
 _UNDIRECTED_ETHIOPIA = {"text": "Ethiopia"}
@@ -119,24 +117,22 @@ _KOREA = {"text": "Korea"}
 _NAMED_SIDE = {"role": "from", "text": "official donors"}
 _ALL_DONORS = {"role": "from", "text": "all donors"}
 _AGGREGATE = {
-    **_oda(world._TO_ETHIOPIA),
+    **_oda(world.TO_ETHIOPIA),
     "operations": [{"phrase": "total aid from all donors", "verb": "aggregate"}],
 }
 
 type Coverage = Callable[[pytest.MonkeyPatch], None]
-_ETHIOPIA: Coverage = world._coverage
-_KOREA_COVERAGE: Coverage = world._korea_coverage
+_ETHIOPIA: Coverage = world.coverage
+_KOREA_COVERAGE: Coverage = world.korea_coverage
 
 _QUESTIONS = [
-    pytest.param(_ETHIOPIA, _oda(world._TO_ETHIOPIA), None, id="no-donor-named"),
-    pytest.param(
-        _ETHIOPIA, _oda(world._TO_ETHIOPIA, _NAMED_SIDE), None, id="official-donors-named"
-    ),
+    pytest.param(_ETHIOPIA, _oda(world.TO_ETHIOPIA), None, id="no-donor-named"),
+    pytest.param(_ETHIOPIA, _oda(world.TO_ETHIOPIA, _NAMED_SIDE), None, id="official-donors-named"),
     pytest.param(_ETHIOPIA, _AGGREGATE, None, id="aggregate"),
     pytest.param(_ETHIOPIA, _oda(_UNDIRECTED_ETHIOPIA), None, id="undirected-by-coverage"),
     pytest.param(
         _ETHIOPIA,
-        _oda(_UNDIRECTED_ETHIOPIA, world._FROM_FRANCE),
+        _oda(_UNDIRECTED_ETHIOPIA, world.FROM_FRANCE),
         None,
         id="undirected-by-complement",
     ),
@@ -148,8 +144,8 @@ _QUESTIONS = [
     ),
     pytest.param(
         _ETHIOPIA,
-        _oda(world._TO_ETHIOPIA, _ALL_DONORS),
-        world._CRS_ONLY,
+        _oda(world.TO_ETHIOPIA, _ALL_DONORS),
+        world.CRS_ONLY,
         id="all-donors-unpublished",
     ),
 ]
@@ -197,12 +193,12 @@ def _scenario_world(bind_catalogue, declare_regions, monkeypatch: pytest.MonkeyP
     bind_catalogue(
         listing(
             {
-                scenarios._SOURCE: "Scenario fixture",
+                scenarios.SOURCE: "Scenario fixture",
                 scenarios.FIXTURE_PROVENANCE: "Coverage fixture",
             }
         )
     )
-    declare_regions({scenarios._AFRICA: scenarios._CHILDREN[scenarios._AFRICA]["Country"]})
+    declare_regions({scenarios.AFRICA: scenarios.CHILDREN[scenarios.AFRICA]["Country"]})
     monkeypatch.setattr(scenarios.bound_values, "_ROLE_CLASS_WALK_BUDGET_S", 1e6)
     monkeypatch.setattr(scenarios.default_presence, "EVERY_PLACE_SECONDS", 1e6)
 
@@ -223,33 +219,33 @@ def _scenario_first(
 ) -> list[Part]:
     """The parts `scenario_id`'s first answer gives, each carrying its entry, with the
     scenario's settings and coverage bound for a resubmit."""
-    scenario = scenarios._SCENARIOS[scenario_id]
-    scenarios._patch_settings(scenario, search_settings)
-    first = list(scenarios._response(scenarios._resolve(scenario), scenario.query).parts)
+    scenario = scenarios.SCENARIOS[scenario_id]
+    scenarios.patch_settings(scenario, search_settings)
+    first = list(scenarios.assembled_response(scenarios.resolve(scenario), scenario.query).parts)
     assert all(part.entry is not None for part in first)
-    patch_coverage(monkeypatch, list(scenario.coverage_rows), role_names=scenarios._ROLE_NAMES)
+    patch_coverage(monkeypatch, list(scenario.coverage_rows), role_names=scenarios.ROLE_NAMES)
     return first
 
 
 def _scenario_post(scenario_id: str, entries: list[Any]) -> list[Part]:
     """The parts the dataset_resubmit door answers for `entries` over `scenario_id`'s graph."""
-    scenario = scenarios._SCENARIOS[scenario_id]
-    graph = scenarios._scenario_graph(scenario)
-    with scenarios._index_sourced(scenario.index_sourced):
+    scenario = scenarios.SCENARIOS[scenario_id]
+    graph = scenarios.scenario_graph(scenario)
+    with scenarios.index_sourced(scenario.index_sourced):
         response = offline_resolve(
             ResolveRequest(input=DatasetResubmitInput(entries=entries)),
             graph=graph,
             sdmx=FakeSdmxClient(
                 observations={}, availability={}, scope_availability=graph.scope_availability
             ),
-            materialise_graph=scenarios._materialise_graph(graph, scenario),
+            materialise_graph=scenarios.materialise_graph(graph, scenario),
         )
     assert isinstance(response, Resolution), response
     return list(response.parts)
 
 
 @pytest.mark.usefixtures("_scenario_world")
-@pytest.mark.parametrize("scenario_id", sorted(json.loads(scenarios._SNAPSHOT.read_text())))
+@pytest.mark.parametrize("scenario_id", sorted(json.loads(scenarios.SNAPSHOT.read_text())))
 def test_a_verbatim_replay_of_a_recorded_first_answer_states_its_departures_and_notes(
     scenario_id: str, monkeypatch: pytest.MonkeyPatch, search_settings
 ):
@@ -310,7 +306,7 @@ def test_a_posted_set_states_what_the_graph_confirms_of_it(
     unheld = _with_sets(
         entry,
         lambda sets: [
-            s.model_copy(update={"members": sorted([scenarios._GHA, scenarios._NOR])}) for s in sets
+            s.model_copy(update={"members": sorted([scenarios.GHA, scenarios.NOR])}) for s in sets
         ],
     )
     (forged_members,) = _scenario_post(scenario_id, [unheld])
@@ -325,8 +321,8 @@ def test_a_click_keeps_every_other_parts_departures(monkeypatch: pytest.MonkeyPa
     part's departures as they were: the donors read whole with no donor named, which on ODA
     are the official donors, and Ethiopia read as the recipient because the part names the
     provider."""
-    world._coverage(monkeypatch)
-    first = _ask(_oda(world._TO_ETHIOPIA), _oda(_UNDIRECTED_ETHIOPIA, world._FROM_FRANCE))
+    world.coverage(monkeypatch)
+    first = _ask(_oda(world.TO_ETHIOPIA), _oda(_UNDIRECTED_ETHIOPIA, world.FROM_FRANCE))
     assert [[d[0] for d in _departures(part)] for part in first] == [
         ["whole_total_read", "official_donors_read"],
         ["direction_inferred"],
@@ -359,10 +355,10 @@ def test_a_switched_part_states_what_its_question_asked_of_the_new_dataset_state
     DAC1 lists Korea among its providers, while DAC2a also holds it as a recipient, and in
     2005 because only the provider side holds data. A click to DAC2a states the departure
     the same question answered from DAC2a alone states, which in 1995 cites DAC2a's list."""
-    world._korea_coverage(monkeypatch)
+    world.korea_coverage(monkeypatch)
     (first,) = _ask(_oda(_KOREA, time=year), members=_KOREA_MEMBERS)
-    (fresh,) = _ask(_oda(_KOREA, time=year), members=world._DAC2A_PAIR)
-    (row,) = (row for row in first.sources if row.key == world._DAC2A and row.request is not None)
+    (fresh,) = _ask(_oda(_KOREA, time=year), members=world.DAC2A_PAIR)
+    (row,) = (row for row in first.sources if row.key == world.DAC2A and row.request is not None)
 
     (switched,) = _post(list(row.request.entries), members=_KOREA_MEMBERS)
 
@@ -382,16 +378,16 @@ def _ethiopia_and_germany(monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch,
         [
             *(
-                (world._DAC2A_MEMBER, "dac2a", donor, recipient, years)
-                for donor in (world._OFFICIAL, world._PRIVATE, world._FRA)
-                for recipient in (world._ETH, world._DEU)
+                (world.DAC2A_MEMBER, "dac2a", donor, recipient, years)
+                for donor in (world.OFFICIAL, world.PRIVATE, world.FRA)
+                for recipient in (world.ETH, world.DEU)
             ),
-            (world._DAC2A_MEMBER, "dac2a", world._FRA, world._ALL_RECIPIENTS, years),
-            (world._CRS_MEMBER, "crs", world._FRA, world._ETH, years),
+            (world.DAC2A_MEMBER, "dac2a", world.FRA, world.ALL_RECIPIENTS, years),
+            (world.CRS_MEMBER, "crs", world.FRA, world.ETH, years),
         ],
-        role_names=dict.fromkeys((world._DAC2A_MEMBER, world._CRS_MEMBER), names),
+        role_names=dict.fromkeys((world.DAC2A_MEMBER, world.CRS_MEMBER), names),
         facet_metadata={
-            "dac2a": FacetMetadata(provenance_id=world._DAC2A, unit="USD"),
+            "dac2a": FacetMetadata(provenance_id=world.DAC2A, unit="USD"),
             "crs": FacetMetadata(provenance_id=CRS_PROVENANCE, unit="USD"),
         },
     )
@@ -433,12 +429,12 @@ def _in_2020(entry: ResubmitIdentityEntry) -> ResubmitIdentityEntry:
             id="date",
         ),
         pytest.param(
-            lambda entry: _with_entities(entry, origin=[world._FRA]),
+            lambda entry: _with_entities(entry, origin=[world.FRA]),
             ["direction_inferred"],
             id="donor-named",
         ),
         pytest.param(
-            lambda entry: _with_entities(entry, destination=[world._DEU]),
+            lambda entry: _with_entities(entry, destination=[world.DEU]),
             ["whole_total_read:inferred", "official_donors_read"],
             id="place-replaced",
         ),
@@ -491,15 +487,13 @@ def _dac_coverage(monkeypatch: pytest.MonkeyPatch) -> tuple[str, ...]:
     patch_coverage(
         monkeypatch,
         [
-            (world._DAC2A_MEMBER, "dac2a", party, world._ETH, [2021])
+            (world.DAC2A_MEMBER, "dac2a", party, world.ETH, [2021])
             for party in ("DACCountriesTotal", *members)
         ],
         role_names={
-            world._DAC2A_MEMBER: RoleNames(
-                donor="financingProvider", recipient="financingRecipient"
-            )
+            world.DAC2A_MEMBER: RoleNames(donor="financingProvider", recipient="financingRecipient")
         },
-        facet_metadata={"dac2a": FacetMetadata(provenance_id=world._DAC2A, unit="USD")},
+        facet_metadata={"dac2a": FacetMetadata(provenance_id=world.DAC2A, unit="USD")},
     )
     return members
 
@@ -512,7 +506,7 @@ def test_a_group_read_another_way_after_an_edit_states_the_questions_words(
     the group under the registry's label, and its departure asks for "DAC", the question's
     words, which the record keeps for every label the group can take."""
     members = _dac_coverage(monkeypatch)
-    (first,) = _ask(_oda({"role": "from", "text": "DAC"}, world._TO_ETHIOPIA))
+    (first,) = _ask(_oda({"role": "from", "text": "DAC"}, world.TO_ETHIOPIA))
     assert isinstance(first, DefinitePart)
     assert isinstance(first.entry, ResubmitIdentityEntry)
     groups = first.spec.resolved.entity_groups
@@ -535,12 +529,12 @@ def test_a_group_read_another_way_after_an_edit_states_the_questions_words(
             "entity_groups": {"origin": EntityGroup(label="DAC countries", group_id=_DAC)},
         }
     )
-    graph = world._graph()
+    graph = world.whole_total_graph()
     graph._nodes.update({dcid: {"label": dcid, "type": "Country"} for dcid in members})
     (part,) = offline_resolve(
         ResolveRequest(input=DatasetResubmitInput(entries=[edited])),
         graph=graph,
-        llm=world._ScriptedLLM(world._VARIABLE),
+        llm=world.ScriptedLLM(world.VARIABLE),
         sdmx=FakeSdmxClient(observations={}, availability={}),
     ).parts
 
@@ -559,7 +553,7 @@ def test_a_group_read_another_way_after_an_edit_states_the_questions_words(
 def _dac_first_answer(monkeypatch: pytest.MonkeyPatch) -> DefinitePart:
     """ "ODA from DAC to Ethiopia", answered with the DAC countries' total."""
     _dac_coverage(monkeypatch)
-    (first,) = _ask(_oda({"role": "from", "text": "DAC"}, world._TO_ETHIOPIA))
+    (first,) = _ask(_oda({"role": "from", "text": "DAC"}, world.TO_ETHIOPIA))
     assert isinstance(first, DefinitePart)
     return first
 
@@ -604,12 +598,12 @@ def test_a_reading_under_a_label_the_record_holds_no_words_for_refuses(
 
 def _post_dac(entry: ResubmitIdentityEntry) -> Part:
     """The part the door answers for the DAC entry over a graph that holds the total."""
-    graph = world._graph()
+    graph = world.whole_total_graph()
     graph._nodes["DACCountriesTotal"] = {"label": "DAC countries", "type": "Country"}
     (part,) = offline_resolve(
         ResolveRequest(input=DatasetResubmitInput(entries=[entry])),
         graph=graph,
-        llm=world._ScriptedLLM(world._VARIABLE),
+        llm=world.ScriptedLLM(world.VARIABLE),
         sdmx=FakeSdmxClient(observations={}, availability={}),
     ).parts
     return part
@@ -629,7 +623,7 @@ def _dac_entry_stating_scope(
     """The entry of "ODA from DAC to Ethiopia", and its wire form with `stated` as its
     question record's stated_scope, as an entry a later revision saved posts it."""
     _dac_coverage(monkeypatch)
-    (first,) = _ask(_oda({"role": "from", "text": "DAC"}, world._TO_ETHIOPIA))
+    (first,) = _ask(_oda({"role": "from", "text": "DAC"}, world.TO_ETHIOPIA))
     assert isinstance(first, DefinitePart)
     entry = first.entry
     assert isinstance(entry, ResubmitIdentityEntry)
@@ -724,7 +718,7 @@ def test_a_resubmit_states_no_reading_its_own_pass_built(monkeypatch: pytest.Mon
     reading before the record restores one (`asked.restored_question`), even where a phase
     built one."""
     members = _dac_coverage(monkeypatch)
-    (first,) = _ask(_oda({"role": "from", "text": "DAC"}, world._TO_ETHIOPIA))
+    (first,) = _ask(_oda({"role": "from", "text": "DAC"}, world.TO_ETHIOPIA))
     entry = first.entry
     assert isinstance(entry, ResubmitIdentityEntry)
 
@@ -761,13 +755,13 @@ def test_a_resubmit_states_no_reading_its_own_pass_built(monkeypatch: pytest.Mon
             "entity_groups": {"origin": EntityGroup(label="DAC countries", group_id=_DAC)},
         }
     )
-    graph = world._graph()
+    graph = world.whole_total_graph()
     graph._nodes.update({dcid: {"label": dcid, "type": "Country"} for dcid in members})
 
     (part,) = offline_resolve(
         ResolveRequest(input=DatasetResubmitInput(entries=[edited])),
         graph=graph,
-        llm=world._ScriptedLLM(world._VARIABLE),
+        llm=world.ScriptedLLM(world.VARIABLE),
         sdmx=FakeSdmxClient(observations={}, availability={}),
     ).parts
 
@@ -778,8 +772,8 @@ def test_a_resubmit_states_no_reading_its_own_pass_built(monkeypatch: pytest.Mon
 def test_a_bare_identity_post_records_no_question(monkeypatch: pytest.MonkeyPatch):
     """A part the question answered records its question even where it states no
     departure; a part built from an identity posted with no `asked` records none."""
-    world._coverage(monkeypatch)
-    (first,) = _ask(_oda(world._TO_ETHIOPIA, world._FROM_FRANCE))
+    world.coverage(monkeypatch)
+    (first,) = _ask(_oda(world.TO_ETHIOPIA, world.FROM_FRANCE))
     assert isinstance(first, DefinitePart)
     assert _departures(first) == []
     assert first.asked is not None
@@ -809,8 +803,8 @@ def test_a_population_the_index_cannot_place_on_one_side_refuses(
     parties. An entry posting parties the code index holds no row for, one it publishes on
     both sides, or parties on different sides refuses at the population, as invalid input
     and before any read."""
-    world._coverage(monkeypatch)
-    (first,) = _ask(_oda(world._TO_ETHIOPIA, _ALL_DONORS), members=world._CRS_ONLY)
+    world.coverage(monkeypatch)
+    (first,) = _ask(_oda(world.TO_ETHIOPIA, _ALL_DONORS), members=world.CRS_ONLY)
     entry = first.entry
     assert isinstance(entry, ResubmitIdentityEntry)
     assert entry.asked is not None
@@ -824,7 +818,7 @@ def test_a_population_the_index_cannot_place_on_one_side_refuses(
     )
 
     with pytest.raises(EngineInputError) as refused:
-        _post([forged], members=world._CRS_ONLY)
+        _post([forged], members=world.CRS_ONLY)
 
     assert (refused.value.status, refused.value.code, refused.value.pointer) == (
         422,
@@ -840,7 +834,7 @@ _GERMANY = {"text": "Germany"}
     "parts",
     [
         pytest.param(
-            (_oda(_UNDIRECTED_ETHIOPIA, world._FROM_FRANCE), _oda(_GERMANY, world._FROM_FRANCE)),
+            (_oda(_UNDIRECTED_ETHIOPIA, world.FROM_FRANCE), _oda(_GERMANY, world.FROM_FRANCE)),
             id="undirected-by-complement",
         ),
         pytest.param((_oda(_UNDIRECTED_ETHIOPIA), _oda(_GERMANY)), id="undirected-by-coverage"),
@@ -869,7 +863,7 @@ def test_a_candidates_set_rebuilt_from_entries_with_no_question_record_holds_no_
     either, whatever reading a survivor's pass built."""
     readings = [
         dataclasses.replace(
-            _role_bound_region(dcid, origin_dcids=frozenset({"country/FRA"}), earliest_index=0),
+            role_bound_region(dcid, origin_dcids=frozenset({"country/FRA"}), earliest_index=0),
             entity_words=None,
             entity_readings={"DAC countries": _DAC_TOTAL_READING},
         )
@@ -900,7 +894,7 @@ def test_a_set_takes_a_labels_reading_from_the_survivor_that_supplied_its_words(
     words and its reading, which is none where it posted none, not the earlier survivor's."""
     first, second = (
         dataclasses.replace(
-            _role_bound_region(dcid, origin_dcids=frozenset({"country/FRA"}), earliest_index=0),
+            role_bound_region(dcid, origin_dcids=frozenset({"country/FRA"}), earliest_index=0),
             entity_words={"DAC countries": words},
             entity_readings=readings,
         )

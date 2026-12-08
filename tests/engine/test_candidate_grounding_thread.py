@@ -24,7 +24,7 @@ class _GroundingStopped(Exception):
     """Raised by the grounding double once it has recorded where it ran."""
 
 
-def _state() -> ResolveState:
+def no_elected_state() -> ResolveState:
     """A state with no elected result, so `assemble_candidates` grounds an empty list."""
     return ResolveState(
         variable="aid",
@@ -76,7 +76,7 @@ def test_assemble_candidates_grounds_off_the_event_loop(monkeypatch) -> None:
         try:
             with pytest.raises(_GroundingStopped):
                 await candidate_collapse.assemble_candidates(
-                    _state(), _AlternatesAdmission(), rate_cache=None
+                    no_elected_state(), _AlternatesAdmission(), rate_cache=None
                 )
         finally:
             await setter

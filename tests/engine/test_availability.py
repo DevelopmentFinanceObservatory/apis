@@ -47,7 +47,7 @@ from tests.engine._fake_coverage import empty_coverage_snapshot
 from tests.engine._fake_sdmx import FakeSdmxClient
 from tests.engine._harness import offline_resolve, walk_options
 from tests.engine._quantity import NO_QUANTITY
-from tests.engine.test_admission import _pruning_state, _set
+from tests.engine.test_admission import admitted_place_set, pruning_state
 from tests.fixtures import FakeGraph, make_resolver
 
 _RECIPIENT = "country/XYZ"
@@ -629,14 +629,14 @@ def test_an_absence_read_at_the_named_country_alone_is_unknown_for_a_set_and_not
     Africa's places (`phase_rank_bind`), though they are unread (`menu_read_places`). The
     shape keeps derive's absence at Kenya, which settles nothing at Africa: D is unknown,
     and since no read was made and lost, no degraded read is noted."""
-    state = _pruning_state(
+    state = pruning_state(
         {
             "Kenya": PlaceSet(
                 name="Kenya",
                 kind="place",
                 node=PlaceNode(dcid="country/KEN", graph_types=("Country",)),
             ),
-            "Africa": _set("Africa", ("africa", "Continent"), "Country"),
+            "Africa": admitted_place_set("Africa", ("africa", "Continent"), "Country"),
         }
     )
     shape = dataclasses.replace(

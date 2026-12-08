@@ -45,7 +45,7 @@ from tests.data_tools.indexes.code_index.aid_identity import (
 )
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import restrictive_catalogue
 from tests.data_tools.indexes.statvar_members.conftest import (
-    _KENYA_LIFE_EXPECTANCY_ARCS,
+    KENYA_LIFE_EXPECTANCY_ARCS,
     FakeMemberArcReader,
     kenya_reader,
 )
@@ -424,7 +424,7 @@ def test_a_population_serves_only_under_the_read_identity_it_was_derived_under(c
             catalogue = _walk_table_catalogue("memo-walk-next")
         case "source":
             graph = _CountingReader(
-                FakeMemberArcReader(arcs=_KENYA_LIFE_EXPECTANCY_ARCS, source_key="other"),
+                FakeMemberArcReader(arcs=KENYA_LIFE_EXPECTANCY_ARCS, source_key="other"),
                 generation=generation,
             )
     before = graph.node_subjects_calls

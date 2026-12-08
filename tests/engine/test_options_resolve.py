@@ -27,12 +27,12 @@ from tests.data_tools.indexes.statvar_members.conftest import FakeMemberArcReade
 from tests.data_tools.materialise.conftest import FakeGraphReader
 from tests.engine._index_slots import unbound_index_slots
 from tests.engine.test_options_population import (
-    _IDS_BY_CREDITOR,
-    _IDS_MEMBERS,
-    _ids_identity,
-    _ids_index,
-    _ids_reader,
-    _use_index,
+    IDS_BY_CREDITOR,
+    IDS_MEMBERS,
+    ids_identity,
+    ids_index,
+    ids_reader,
+    use_index,
 )
 from tests.fixtures import FakeGraph
 
@@ -348,7 +348,7 @@ _KEN_GRAPH_NODES = {"country/KEN": {"label": "Kenya", "type": "Country"}}
     ],
 )
 def test_open_requested_role_opens_only_an_unnamed_flow_axis(entities, open_roles, role, expected):
-    identity = _ids_identity(entities, open_roles=open_roles)
+    identity = ids_identity(entities, open_roles=open_roles)
 
     opened = open_requested_role(identity, role=role)
 
@@ -364,12 +364,12 @@ class TestRequestedFlowAxisOpensThePopulation:
         """The posted total declares only the debtor; asking for creditors reads the twin an
         edit binding the creditor elects, so the role-target check accepts `origin`."""
         if source == "index":
-            _use_index(monkeypatch, _ids_index(_IDS_MEMBERS))
+            use_index(monkeypatch, ids_index(IDS_MEMBERS))
             reader = FakeMemberArcReader(arcs={})
         else:
-            reader = _ids_reader(_IDS_MEMBERS)
+            reader = ids_reader(IDS_MEMBERS)
         req = OptionsRequest(
-            identity=_ids_identity({"destination": ["country/KEN"]}),
+            identity=ids_identity({"destination": ["country/KEN"]}),
             **{"for": OptionsFor(role="origin")},
         )
 
@@ -377,7 +377,7 @@ class TestRequestedFlowAxisOpensThePopulation:
             req, graph=FakeGraph(nodes=_KEN_GRAPH_NODES), materialise_graph=reader
         )
 
-        assert target.population.stat_var_dcids == (_IDS_BY_CREDITOR,)
+        assert target.population.stat_var_dcids == (IDS_BY_CREDITOR,)
         assert target.role_names_by_axis == {
             "origin": "financingProvider",
             "destination": "financingRecipient",
@@ -389,7 +389,7 @@ class TestRequestedFlowAxisOpensThePopulation:
         """A flow-role anchor whose kind none of the code index's recipients take refuses
         once the population declares the role (`search.role_kinds`)."""
         req = OptionsRequest(
-            identity=_ids_identity({"destination": ["Count_Person"]}),
+            identity=ids_identity({"destination": ["Count_Person"]}),
             **{"for": OptionsFor(role="origin")},
         )
         graph = FakeGraph(
@@ -397,7 +397,7 @@ class TestRequestedFlowAxisOpensThePopulation:
         )
 
         with pytest.raises(EngineInputError) as exc_info:
-            resolve_options_target(req, graph=graph, materialise_graph=_ids_reader(_IDS_MEMBERS))
+            resolve_options_target(req, graph=graph, materialise_graph=ids_reader(IDS_MEMBERS))
 
         assert exc_info.value.code == "invalid_role_ref"
         assert exc_info.value.status == 422

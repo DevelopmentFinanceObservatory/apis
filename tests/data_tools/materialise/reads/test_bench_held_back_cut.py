@@ -35,15 +35,15 @@ from dfo_data_tools.materialise.run.pipeline import materialise_group, materiali
 from dfo_data_tools.materialise.vocabulary.window import RequestedWindow
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import documenting
 from tests.data_tools.materialise.conversion.test_conversion_finish import (
-    _BARE_STAT_VAR,
-    _MEMBER_PROVENANCE,
-    _ROLE_HEADER,
-    _STAT_VAR,
-    _base_arcs,
-    _graph,
-    _request,
-    _role_row,
-    _router_sdmx,
+    BARE_STAT_VAR,
+    MEMBER_PROVENANCE,
+    ROLE_HEADER,
+    STAT_VAR,
+    base_arcs,
+    conversion_request,
+    fake_graph_reader,
+    role_row,
+    router_sdmx,
 )
 from tests.engine._fake_coverage import build_coverage_index
 
@@ -76,7 +76,7 @@ def _parties(series: int) -> tuple[str, str]:
 def _index():
     rows = [
         (
-            _BARE_STAT_VAR,
+            BARE_STAT_VAR,
             _FACETS[series % len(_FACETS)],
             *_parties(series),
             list(range(_INDEX_FIRST_YEAR, _LAST_YEAR + 1)),
@@ -85,10 +85,10 @@ def _index():
     ]
     return build_coverage_index(
         rows,
-        role_names={_BARE_STAT_VAR: _ROLES},
+        role_names={BARE_STAT_VAR: _ROLES},
         facet_metadata={
             facet: FacetMetadata(
-                provenance_id=_MEMBER_PROVENANCE,
+                provenance_id=MEMBER_PROVENANCE,
                 measurement_method="GrantEquivalent",
                 unit="CurrencyUSD",
                 observation_period="P1Y",
@@ -99,8 +99,8 @@ def _index():
 
 
 def _mint(entry: str) -> Callable[[], object]:
-    body = _ROLE_HEADER + "".join(
-        _role_row(
+    body = ROLE_HEADER + "".join(
+        role_row(
             provider=_parties(series)[0],
             recipient=_parties(series)[1],
             year=str(year),
@@ -110,9 +110,9 @@ def _mint(entry: str) -> Callable[[], object]:
         for series in range(_SERIES)
         for year in range(_FIRST_YEAR, _LAST_YEAR + 1)
     )
-    arcs = _base_arcs()
-    request = _request(
-        stat_var=_STAT_VAR,
+    arcs = base_arcs()
+    request = conversion_request(
+        stat_var=STAT_VAR,
         unit=FacetBinding(state="bound", ref="CurrencyUSD"),
         window=_WINDOW,
         role_bindings={
@@ -123,14 +123,14 @@ def _mint(entry: str) -> Callable[[], object]:
     coverage = _index()
 
     def run() -> object:
-        sdmx, _ = _router_sdmx(role_bodies={_BARE_STAT_VAR: body})
+        sdmx, _ = router_sdmx(role_bodies={BARE_STAT_VAR: body})
         common = {
             "ceiling": 10_000_000,
             "sdmx": sdmx,
-            "graph": _graph(arcs),
+            "graph": fake_graph_reader(arcs),
             "materialiser_build": "bench-build",
             "capability_version": "v1",
-            "enrichment": EnrichmentLookup(_graph(arcs)),
+            "enrichment": EnrichmentLookup(fake_graph_reader(arcs)),
             "parties": {},
             "rate_cache": RateTableCache(),
             "coverage": coverage,
@@ -150,7 +150,7 @@ def _index_reads() -> Callable[[], object]:
 
     def run() -> object:
         for _ in range(_INDEX_READS):
-            found = index.series_years(variables=[_BARE_STAT_VAR])
+            found = index.series_years(variables=[BARE_STAT_VAR])
             assert found is not None
         return index
 
@@ -167,7 +167,7 @@ def _best(run: Callable[[], object]) -> float:
 
 
 def test_bench_held_back_cut() -> None:
-    marked = documenting({_MEMBER_PROVENANCE: {"partialObservationDate": (str(_LAST_YEAR),)}})
+    marked = documenting({MEMBER_PROVENANCE: {"partialObservationDate": (str(_LAST_YEAR),)}})
     with bound_catalogue(marked):
         timings = {
             "member_mint": _best(_mint("member")),

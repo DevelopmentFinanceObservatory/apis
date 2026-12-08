@@ -37,7 +37,7 @@ from search.models import (
     RoleAxis,
 )
 from tests.data_tools.indexes.statvar_members.conftest import (
-    _KENYA_LIFE_EXPECTANCY_ARCS,
+    KENYA_LIFE_EXPECTANCY_ARCS,
     FakeMemberArcReader,
     FlakyMemberArcReader,
     kenya_reader,
@@ -309,7 +309,7 @@ def test_a_family_with_no_total_populates_the_slots_its_identity_carries(slots, 
     as a mint of it serves them."""
     no_total = {
         dcid: arcs
-        for dcid, arcs in _KENYA_LIFE_EXPECTANCY_ARCS.items()
+        for dcid, arcs in KENYA_LIFE_EXPECTANCY_ARCS.items()
         if dcid != "LifeExpectancy_Person"
     }
     identity = _identity(
@@ -470,19 +470,19 @@ _IDS_CONSTRAINTS = {
     "guaranteeStatus": "PublicOrPubliclyGuaranteed",
 }
 _IDS_TOTAL = "PPG_Total"
-_IDS_BY_CREDITOR = "PPG_ByCreditor"
+IDS_BY_CREDITOR = "PPG_ByCreditor"
 _IDS_LENDER = "PPG_IBRD"
 _IDS_LENDER_CONSTRAINTS = {
     "financialPositionType": "AmountOutstanding",
     "guaranteeStatus": "IBRDLoan",
 }
-_IDS_MEMBERS = {
+IDS_MEMBERS = {
     _IDS_TOTAL: (_IDS_CONSTRAINTS, ("financingRecipient",)),
-    _IDS_BY_CREDITOR: (_IDS_CONSTRAINTS, ("financingProvider", "financingRecipient")),
+    IDS_BY_CREDITOR: (_IDS_CONSTRAINTS, ("financingProvider", "financingRecipient")),
 }
 
 
-def _ids_identity(
+def ids_identity(
     entities: dict[str, list[str]],
     *,
     extra_slots: tuple[str, ...] = (),
@@ -500,7 +500,7 @@ def _ids_identity(
     )
 
 
-def _ids_reader(members: dict[str, tuple[dict[str, str], tuple[str, ...]]]) -> FakeMemberArcReader:
+def ids_reader(members: dict[str, tuple[dict[str, str], tuple[str, ...]]]) -> FakeMemberArcReader:
     return FakeMemberArcReader(
         arcs={
             dcid: {
@@ -519,7 +519,7 @@ def _ids_reader(members: dict[str, tuple[dict[str, str], tuple[str, ...]]]) -> F
     )
 
 
-def _ids_index(
+def ids_index(
     members: dict[str, tuple[dict[str, str], tuple[str, ...]]], *, listed: bool = False
 ) -> CodeIndex:
     """An index holding `members` as rows, or as listed rows (`CodeIndex.listed_statvars`)."""
@@ -551,7 +551,7 @@ def _ids_index(
     )
 
 
-def _use_index(monkeypatch: pytest.MonkeyPatch, index: CodeIndex) -> None:
+def use_index(monkeypatch: pytest.MonkeyPatch, index: CodeIndex) -> None:
     monkeypatch.setattr(bound_values_module, "get_index", lambda: index)
     monkeypatch.setattr(population_module, "get_index", lambda: index)
 
@@ -561,15 +561,15 @@ def _use_index(monkeypatch: pytest.MonkeyPatch, index: CodeIndex) -> None:
     [
         ({}, _IDS_TOTAL),
         ({"destination": ["country/KEN"]}, _IDS_TOTAL),
-        ({"origin": ["country/CHN"], "destination": ["country/KEN"]}, _IDS_BY_CREDITOR),
+        ({"origin": ["country/CHN"], "destination": ["country/KEN"]}, IDS_BY_CREDITOR),
     ],
 )
 def test_graph_role_twins_resolve_by_the_identitys_bound_roles(entities, expected):
-    result = options_population(_ids_identity(entities), graph=_ids_reader(_IDS_MEMBERS))
+    result = options_population(ids_identity(entities), graph=ids_reader(IDS_MEMBERS))
 
     assert result.source == "graph"
     assert result.stat_var_dcids == (expected,)
-    assert result.declared_roles == _IDS_MEMBERS[expected][1]
+    assert result.declared_roles == IDS_MEMBERS[expected][1]
 
 
 @pytest.mark.parametrize(
@@ -577,17 +577,17 @@ def test_graph_role_twins_resolve_by_the_identitys_bound_roles(entities, expecte
     [
         ({}, _IDS_TOTAL),
         ({"destination": ["country/KEN"]}, _IDS_TOTAL),
-        ({"origin": ["country/CHN"], "destination": ["country/KEN"]}, _IDS_BY_CREDITOR),
+        ({"origin": ["country/CHN"], "destination": ["country/KEN"]}, IDS_BY_CREDITOR),
     ],
 )
 def test_index_role_twins_resolve_by_the_identitys_bound_roles(monkeypatch, entities, expected):
-    _use_index(monkeypatch, _ids_index(_IDS_MEMBERS))
+    use_index(monkeypatch, ids_index(IDS_MEMBERS))
 
-    result = options_population(_ids_identity(entities), graph=FakeMemberArcReader(arcs={}))
+    result = options_population(ids_identity(entities), graph=FakeMemberArcReader(arcs={}))
 
     assert result.source == "index"
     assert result.stat_var_dcids == (expected,)
-    assert result.declared_roles == _IDS_MEMBERS[expected][1]
+    assert result.declared_roles == IDS_MEMBERS[expected][1]
 
 
 @pytest.mark.parametrize("source", ["graph", "index"])
@@ -595,21 +595,21 @@ def test_an_open_creditor_resolves_the_role_twins_to_the_breakdown(monkeypatch, 
     """The identity's open creditor joins the role keys on both sources, so the
     by-creditor twin covers them and the total does not."""
     if source == "index":
-        _use_index(monkeypatch, _ids_index(_IDS_MEMBERS))
+        use_index(monkeypatch, ids_index(IDS_MEMBERS))
         reader = FakeMemberArcReader(arcs={})
     else:
-        reader = _ids_reader(_IDS_MEMBERS)
+        reader = ids_reader(IDS_MEMBERS)
 
     result = options_population(
-        _ids_identity({"destination": ["country/KEN"]}, open_roles=("origin",)), graph=reader
+        ids_identity({"destination": ["country/KEN"]}, open_roles=("origin",)), graph=reader
     )
 
     assert result.source == source
-    assert result.stat_var_dcids == (_IDS_BY_CREDITOR,)
+    assert result.stat_var_dcids == (IDS_BY_CREDITOR,)
 
 
 _IDS_WITH_LENDER = {
-    **_IDS_MEMBERS,
+    **IDS_MEMBERS,
     _IDS_LENDER: (_IDS_LENDER_CONSTRAINTS, ("financingProvider", "financingRecipient")),
 }
 
@@ -621,12 +621,12 @@ def test_a_total_beside_a_lender_series_resolves_the_total(monkeypatch, source):
     series published without one. Listed rows elect the walk's population without a
     graph read."""
     if source == "graph":
-        reader = _ids_reader(_IDS_WITH_LENDER)
+        reader = ids_reader(_IDS_WITH_LENDER)
     else:
-        _use_index(monkeypatch, _ids_index(_IDS_WITH_LENDER, listed=source == "listed"))
+        use_index(monkeypatch, ids_index(_IDS_WITH_LENDER, listed=source == "listed"))
         reader = FakeMemberArcReader(arcs={})
 
-    result = options_population(_ids_identity({"destination": ["country/KEN"]}), graph=reader)
+    result = options_population(ids_identity({"destination": ["country/KEN"]}), graph=reader)
 
     assert result.source == ("graph" if source == "listed" else source)
     assert result.stat_var_dcids == (_IDS_TOTAL,)
@@ -646,13 +646,13 @@ def test_survivors_whose_role_sets_do_not_nest_refuse_role_signature_incompatibl
     """A debtor-only total beside a creditor-only series of other constraint values:
     neither role set holds the other, so no one role signature describes the population."""
     if source == "index":
-        _use_index(monkeypatch, _ids_index(_IDS_NOT_NESTED))
+        use_index(monkeypatch, ids_index(_IDS_NOT_NESTED))
         reader = FakeMemberArcReader(arcs={})
     else:
-        reader = _ids_reader(_IDS_NOT_NESTED)
+        reader = ids_reader(_IDS_NOT_NESTED)
 
     with pytest.raises(EngineInputError) as exc_info:
-        options_population(_ids_identity({}), graph=reader)
+        options_population(ids_identity({}), graph=reader)
 
     assert exc_info.value.code == "role_signature_incompatible"
     assert exc_info.value.status == 422
@@ -669,10 +669,10 @@ def test_role_signature_refusal_names_five_members_and_counts_the_rest(monkeypat
         )
         for i in range(12)
     }
-    _use_index(monkeypatch, _ids_index(members))
+    use_index(monkeypatch, ids_index(members))
 
     with pytest.raises(EngineInputError) as exc_info:
-        options_population(_ids_identity({}), graph=FakeMemberArcReader(arcs={}))
+        options_population(ids_identity({}), graph=FakeMemberArcReader(arcs={}))
 
     assert exc_info.value.code == "role_signature_incompatible"
     message = str(exc_info.value)
@@ -723,7 +723,7 @@ def test_an_unreadable_candidate_refuses_request_invalid_naming_it(monkeypatch, 
     monkeypatch.setattr(population_module, "shared_enumerator", _Refusing)
 
     with pytest.raises(EngineInputError) as exc_info:
-        options_population(_ids_identity({}), graph=_ids_reader(_IDS_NOT_NESTED))
+        options_population(ids_identity({}), graph=ids_reader(_IDS_NOT_NESTED))
 
     assert exc_info.value.code == "request_invalid"
     assert exc_info.value.status == 400
@@ -762,7 +762,7 @@ def test_a_walk_leaving_a_candidate_undismissed_refuses_request_invalid(monkeypa
     monkeypatch.setattr(population_module, "shared_enumerator", _Undismissing)
 
     with pytest.raises(EngineInputError) as exc_info:
-        options_population(_ids_identity({}), graph=_ids_reader(_IDS_NOT_NESTED))
+        options_population(ids_identity({}), graph=ids_reader(_IDS_NOT_NESTED))
 
     assert (exc_info.value.code, exc_info.value.status, exc_info.value.pointer) == (
         "request_invalid",
@@ -781,10 +781,10 @@ def test_index_member_refining_another_over_an_unbound_constraint_is_dropped(mon
             ("financingProvider", "financingRecipient"),
         ),
     }
-    _use_index(monkeypatch, _ids_index(members))
+    use_index(monkeypatch, ids_index(members))
 
     result = options_population(
-        _ids_identity({}, extra_slots=("sector",)), graph=FakeMemberArcReader(arcs={})
+        ids_identity({}, extra_slots=("sector",)), graph=FakeMemberArcReader(arcs={})
     )
 
     assert result.source == "index"
@@ -812,10 +812,10 @@ _IDS_ANTICHAIN_BEFORE_TWINS: dict[str, tuple[dict[str, str], tuple[str, ...]]] =
 def test_index_bound_roles_are_required_before_the_constraint_antichain(
     monkeypatch, entities, expected
 ):
-    _use_index(monkeypatch, _ids_index(_IDS_ANTICHAIN_BEFORE_TWINS))
+    use_index(monkeypatch, ids_index(_IDS_ANTICHAIN_BEFORE_TWINS))
 
     result = options_population(
-        _ids_identity(entities, extra_slots=("sector",)), graph=FakeMemberArcReader(arcs={})
+        ids_identity(entities, extra_slots=("sector",)), graph=FakeMemberArcReader(arcs={})
     )
 
     assert result.source == "index"

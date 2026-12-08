@@ -31,10 +31,10 @@ from tests.engine._fake_sdmx import FakeSdmxClient
 from tests.engine._harness import (
     MATERIALISE_BASE_URL,
     ObsFacetFixture,
-    _csv_header,
-    _csv_row,
-    _facet_from_fixture,
+    csv_header,
+    csv_row,
     door_roles_for_test_query,
+    facet_from_fixture,
 )
 from tests.engine._quantity import NO_QUANTITY
 from tests.fixtures import FakeGraph, make_resolver
@@ -72,7 +72,7 @@ _USD_FACET = ObsFacetFixture(
 
 def _materialise_options() -> EngineOptions:
     graph = FakeGraphReader(
-        facets={(_STANDARD_SV, _KEN): [_facet_from_fixture(_USD_FACET)]},
+        facets={(_STANDARD_SV, _KEN): [facet_from_fixture(_USD_FACET)]},
         arcs={
             _STANDARD_SV: dict(CONVERTIBLE_STAT_VAR_ARCS),
             _ROLE_SV: dict(CONVERTIBLE_STAT_VAR_ARCS),
@@ -83,7 +83,7 @@ def _materialise_options() -> EngineOptions:
             ),
         },
     )
-    native_body = _csv_header(["observationAbout"]) + _csv_row(
+    native_body = csv_header(["observationAbout"]) + csv_row(
         stat_var=_STANDARD_SV, role_dcids=[_KEN], fixture=_USD_FACET, date_str="2022", value=100.0
     )
 

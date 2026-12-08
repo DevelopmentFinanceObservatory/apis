@@ -108,8 +108,8 @@ from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
 from tests.data_tools.indexes.origin_catalogue.support import build_arc_tables
 from tests.data_tools.release.support import origin_release
 
-_OURS_HOST = "graph.example.org"
-_UN_HOST = "un.example.org"
+OURS_HOST = "graph.example.org"
+UN_HOST = "un.example.org"
 
 _CRS = "provenance/OECDCreditorReportingSystem"
 _WDI = "dc/base/WorldDevelopmentIndicators"
@@ -120,7 +120,7 @@ _UN_UNKNOWN = "undata/p/NOT_REGISTERED"
 _POPULATION = "Count_Person"
 _GDP = "Amount_EconomicActivity_GrossDomesticProduction_Nominal"
 _CRS_VARIABLE = "Amount_FinancialFlow_Gross_Disbursement_Nominal_ODA"
-_UN_MORTALITY = "undata/who/MORT_U5_RATE"
+UN_MORTALITY = "undata/who/MORT_U5_RATE"
 _UN_AGE = "undataAge"
 _UN_SERIES = "undata/who/SERIES-MORT_U5_RATE"
 _UN_MORTALITY_FEMALE = "undata/who/MORT_U5_RATE.SEX--F"
@@ -133,7 +133,7 @@ _UN_UNIT = "undata/UNIT_MEASURE-PT"
 
 _UN_TABLES = un_mirror(
     {
-        _UN_MORTALITY: un_variable(_UN_SERIES, name="Under-five mortality"),
+        UN_MORTALITY: un_variable(_UN_SERIES, name="Under-five mortality"),
         _UN_MORTALITY_FEMALE: un_variable(
             _UN_SERIES,
             name="Under-five mortality [Sex=Female]",
@@ -141,7 +141,7 @@ _UN_TABLES = un_mirror(
         ),
     },
     excluded={_UN_AID: _UN_AID_SERIES},
-    topics={_UN_TOPIC: (_UN_MORTALITY, _UN_MORTALITY_FEMALE)},
+    topics={_UN_TOPIC: (UN_MORTALITY, _UN_MORTALITY_FEMALE)},
     superseded_by=_CRS,
 )
 
@@ -217,7 +217,7 @@ def _row(provenance_id: str, origin, *, segment: str | None = None) -> Provenanc
     )
 
 
-def _catalogue(
+def origin_catalogue(
     *,
     un_system_enabled: bool = True,
     build_id: str = "build-a",
@@ -245,7 +245,7 @@ def _catalogue(
 
 
 @dataclass
-class _Graph:
+class Graph:
     """Both deployments behind one mock transport, told apart by host.
 
     `labels` answers node reads; `facets` maps `(variable, entity)` to provenance ids, one facet
@@ -272,7 +272,7 @@ class _Graph:
         if request.url.path.endswith("/v2/resolve"):
             return httpx.Response(200, json={"entities": []})
         if (
-            request.url.host == _UN_HOST
+            request.url.host == UN_HOST
             and request.url.path.endswith("/v2/observation")
             and self.un_observation_status != 200
         ):
@@ -371,20 +371,20 @@ class _Graph:
         return sent
 
 
-def _client(
-    graph: _Graph, *, today: Callable[[], date] | None = None, un_budget: int = 7_000
+def origin_graph_client(
+    graph: Graph, *, today: Callable[[], date] | None = None, un_budget: int = 7_000
 ) -> OriginGraphClient:
     transport = httpx.MockTransport(graph.handler)
     return OriginGraphClient(
         ours=GraphClient(
-            base_url=f"https://{_OURS_HOST}/core/api",
+            base_url=f"https://{OURS_HOST}/core/api",
             token="secret",
             transport=transport,
             generation=FakeGeneration(token="rev-1"),
             obs_cache_size=64,
         ),
         un=GraphClient(
-            base_url=f"https://{_UN_HOST}/core/api",
+            base_url=f"https://{UN_HOST}/core/api",
             transport=transport,
             generation=UnGeneration(today=today),
             observation_get_url_budget_bytes=un_budget,
@@ -394,12 +394,12 @@ def _client(
 
 
 @pytest.fixture
-def graph() -> _Graph:
-    return _Graph(
+def graph() -> Graph:
+    return Graph(
         labels={
             "country/KEN": "Kenya",
             "country/USA": "United States",
-            _UN_MORTALITY: "Under-five mortality",
+            UN_MORTALITY: "Under-five mortality",
             _UN_AGE: "Age",
             "C": "Age group",
         },
@@ -410,8 +410,8 @@ def graph() -> _Graph:
             (_GDP, "geoId/06"): [_WDI],
             (_GDP, "geoId/08"): [_CENSUS],
             (_CRS_VARIABLE, "country/KEN"): [_CRS],
-            (_UN_MORTALITY, "country/KEN"): [_UN_WHO, _UN_UNKNOWN],
-            (_UN_MORTALITY, "country/USA"): [_UN_UNKNOWN],
+            (UN_MORTALITY, "country/KEN"): [_UN_WHO, _UN_UNKNOWN],
+            (UN_MORTALITY, "country/USA"): [_UN_UNKNOWN],
         },
     )
 
@@ -425,8 +425,8 @@ def released_crs() -> Iterator[None]:
 
 
 @pytest.fixture
-def client(graph: _Graph) -> Iterator[OriginGraphClient]:
-    with _client(graph) as origin:
+def client(graph: Graph) -> Iterator[OriginGraphClient]:
+    with origin_graph_client(graph) as origin:
         yield origin
 
 
@@ -440,7 +440,7 @@ def _providers(facets: dict[str, list]) -> dict[str, list[str | None]]:
 @pytest.mark.parametrize(
     ("dcid", "expected"),
     [
-        (_UN_MORTALITY, True),
+        (UN_MORTALITY, True),
         ("undata/p/WHO", True),
         (_UN_AGE, True),
         ("undataCoo", True),
@@ -455,24 +455,24 @@ def test_un_dcids_are_undata_nodes_and_undata_properties(dcid: str, expected: bo
 
 
 def test_batch_reads_split_by_origin_and_merge_in_first_occurrence_order(
-    graph: _Graph, client: OriginGraphClient, bind_catalogue
+    graph: Graph, client: OriginGraphClient, bind_catalogue
 ) -> None:
-    bind_catalogue(_catalogue())
+    bind_catalogue(origin_catalogue())
 
     labels = client.node_labels_batch(
-        [_UN_MORTALITY, "country/KEN", _UN_AGE, "country/USA", _UN_MORTALITY]
+        [UN_MORTALITY, "country/KEN", _UN_AGE, "country/USA", UN_MORTALITY]
     )
 
-    assert list(labels) == [_UN_MORTALITY, "country/KEN", _UN_AGE, "country/USA"]
-    assert graph.dcids_sent(_OURS_HOST) == ["country/KEN", "country/USA"]
+    assert list(labels) == [UN_MORTALITY, "country/KEN", _UN_AGE, "country/USA"]
+    assert graph.dcids_sent(OURS_HOST) == ["country/KEN", "country/USA"]
     # The UN tables name the variable, and no arc of theirs names `undataAge`.
-    assert graph.dcids_sent(_UN_HOST) == [_UN_AGE]
+    assert graph.dcids_sent(UN_HOST) == [_UN_AGE]
 
 
 def test_node_arcs_many_and_names_keep_every_requested_dcid_in_order(
-    graph: _Graph, client: OriginGraphClient, bind_catalogue
+    graph: Graph, client: OriginGraphClient, bind_catalogue
 ) -> None:
-    bind_catalogue(_catalogue())
+    bind_catalogue(origin_catalogue())
 
     names = client.node_names_many(["country/USA", _UN_AGE, "country/KEN"])
     arcs = client.node_arcs_many([_UN_AGE, "country/KEN"], properties=["name"])
@@ -490,12 +490,12 @@ def test_node_arcs_many_and_names_keep_every_requested_dcid_in_order(
 @pytest.mark.parametrize(
     ("lead", "host", "name"),
     [
-        pytest.param("country/KEN", _OURS_HOST, "Kenya member", id="ours"),
-        pytest.param(_UN_AGE, _UN_HOST, "Age member", id="un_lead"),
+        pytest.param("country/KEN", OURS_HOST, "Kenya member", id="ours"),
+        pytest.param(_UN_AGE, UN_HOST, "Age member", id="un_lead"),
     ],
 )
 def test_arc_subject_reads_go_to_the_backend_their_names_need(
-    graph: _Graph,
+    graph: Graph,
     client: OriginGraphClient,
     bind_catalogue,
     batched: bool,
@@ -504,7 +504,7 @@ def test_arc_subject_reads_go_to_the_backend_their_names_need(
     name: str,
 ) -> None:
     """The catalogue's tables hold no subject names or provenances, so each read is live."""
-    bind_catalogue(_catalogue())
+    bind_catalogue(origin_catalogue())
     expected = ArcSubject(dcid=f"{lead}/member", names=(name,), provenances=(_MEMBER_PROVENANCE,))
 
     if batched:
@@ -518,22 +518,22 @@ def test_arc_subject_reads_go_to_the_backend_their_names_need(
 
 
 def test_enum_members_route_on_the_property(
-    graph: _Graph, client: OriginGraphClient, bind_catalogue
+    graph: Graph, client: OriginGraphClient, bind_catalogue
 ) -> None:
-    bind_catalogue(_catalogue())
+    bind_catalogue(origin_catalogue())
 
     assert client.enum_members(_UN_AGE) == ["C/member"]
-    assert graph.on(_OURS_HOST) == []
+    assert graph.on(OURS_HOST) == []
 
 
 def test_reads_that_never_carry_un_dcids_go_to_our_mixer(
-    graph: _Graph, client: OriginGraphClient
+    graph: Graph, client: OriginGraphClient
 ) -> None:
     client.post("/v2/node", {"nodes": ["country/KEN"], "property": "->name"})
     client.resolve_by_arc(["Kenya"], arc="<-description->dcid")
 
-    assert len(graph.on(_OURS_HOST)) == 2
-    assert graph.on(_UN_HOST) == []
+    assert len(graph.on(OURS_HOST)) == 2
+    assert graph.on(UN_HOST) == []
 
 
 _UN_DEBT_SERIES = "undata/sdg/SERIES-DT_DOD_DECT_GN_ZS"
@@ -552,16 +552,16 @@ _UN_DEBT_SERIES = "undata/sdg/SERIES-DT_DOD_DECT_GN_ZS"
     ],
 )
 def test_a_reverse_read_filtered_on_a_un_name_goes_to_the_un(
-    graph: _Graph, client: OriginGraphClient, filters: dict[str, str]
+    graph: Graph, client: OriginGraphClient, filters: dict[str, str]
 ) -> None:
     client.node_subjects("value", property="measuredProperty", filters=filters, max_results=10)
 
-    assert len(graph.on(_UN_HOST)) == 1
-    assert graph.on(_OURS_HOST) == []
+    assert len(graph.on(UN_HOST)) == 1
+    assert graph.on(OURS_HOST) == []
 
 
 def test_a_reverse_read_naming_no_un_node_goes_to_our_mixer(
-    graph: _Graph, client: OriginGraphClient
+    graph: Graph, client: OriginGraphClient
 ) -> None:
     client.node_subjects(
         "count",
@@ -571,14 +571,14 @@ def test_a_reverse_read_naming_no_un_node_goes_to_our_mixer(
     )
     client.node_subjects("count", property="measuredProperty", max_results=10)
 
-    assert len(graph.on(_OURS_HOST)) == 2
-    assert graph.on(_UN_HOST) == []
+    assert len(graph.on(OURS_HOST)) == 2
+    assert graph.on(UN_HOST) == []
 
 
 def test_un_disabled_answers_a_un_filtered_reverse_read_empty_and_sends_nothing(
-    graph: _Graph, client: OriginGraphClient, bind_catalogue
+    graph: Graph, client: OriginGraphClient, bind_catalogue
 ) -> None:
-    bind_catalogue(_catalogue(un_system_enabled=False))
+    bind_catalogue(origin_catalogue(un_system_enabled=False))
 
     page = client.node_subjects(
         "value",
@@ -592,14 +592,14 @@ def test_un_disabled_answers_a_un_filtered_reverse_read_empty_and_sends_nothing(
 
 
 def test_un_disabled_answers_un_dcids_empty_and_sends_them_nowhere(
-    graph: _Graph, client: OriginGraphClient, bind_catalogue
+    graph: Graph, client: OriginGraphClient, bind_catalogue
 ) -> None:
-    bind_catalogue(_catalogue(un_system_enabled=False))
+    bind_catalogue(origin_catalogue(un_system_enabled=False))
 
-    assert client.node_label(_UN_MORTALITY) is None
+    assert client.node_label(UN_MORTALITY) is None
     assert client.node_arcs(_UN_AGE) is None
     assert client.enum_members(_UN_AGE) == []
-    assert client.node_labels_batch([_UN_MORTALITY, "country/KEN"]) == {"country/KEN": "Kenya"}
+    assert client.node_labels_batch([UN_MORTALITY, "country/KEN"]) == {"country/KEN": "Kenya"}
     assert client.node_names_many([_UN_AGE, "country/KEN"]) == {
         _UN_AGE: (),
         "country/KEN": ("Kenya",),
@@ -621,23 +621,23 @@ def test_un_disabled_answers_un_dcids_empty_and_sends_them_nowhere(
     assert client.node_subjects(_UN_AGE, property="typeOf", max_results=5) == SubjectPage(
         dcids=(), truncated=False
     )
-    facets = client.observation_facets_batch([_UN_MORTALITY], ["country/KEN"])
-    assert facets == {_UN_MORTALITY: {"country/KEN": []}}
-    assert client.entities_with_data([_UN_MORTALITY], ["country/KEN"]) == []
-    assert client.withheld_provenances([_UN_MORTALITY], ["country/KEN"]) == ()
+    facets = client.observation_facets_batch([UN_MORTALITY], ["country/KEN"])
+    assert facets == {UN_MORTALITY: {"country/KEN": []}}
+    assert client.entities_with_data([UN_MORTALITY], ["country/KEN"]) == []
+    assert client.withheld_provenances([UN_MORTALITY], ["country/KEN"]) == ()
 
-    assert graph.on(_UN_HOST) == []
-    assert not any(is_un_dcid(dcid) for dcid in graph.dcids_sent(_OURS_HOST))
+    assert graph.on(UN_HOST) == []
+    assert not any(is_un_dcid(dcid) for dcid in graph.dcids_sent(OURS_HOST))
 
 
 # -- UN node facts from the catalogue's UN tables --
 
 
 def test_a_un_variables_facts_come_from_the_un_tables_with_no_un_request(
-    graph: _Graph, client: OriginGraphClient, bind_catalogue
+    graph: Graph, client: OriginGraphClient, bind_catalogue
 ) -> None:
-    bind_catalogue(_catalogue())
-    members = [_UN_MORTALITY, _UN_MORTALITY_FEMALE]
+    bind_catalogue(origin_catalogue())
+    members = [UN_MORTALITY, _UN_MORTALITY_FEMALE]
 
     arcs = client.node_arcs_batch(members)
     labels = client.node_labels_batch([*members, _UN_SEX, _UN_FEMALE, _UN_SERIES])
@@ -647,51 +647,51 @@ def test_a_un_variables_facts_come_from_the_un_tables_with_no_un_request(
         _UN_SEX: (_UN_FEMALE,),
         "name": ("Under-five mortality [Sex=Female]",),
     }
-    assert client.node_arcs(_UN_MORTALITY) == arcs[_UN_MORTALITY]
+    assert client.node_arcs(UN_MORTALITY) == arcs[UN_MORTALITY]
     assert labels == {
-        _UN_MORTALITY: "Under-five mortality",
+        UN_MORTALITY: "Under-five mortality",
         _UN_MORTALITY_FEMALE: "Under-five mortality [Sex=Female]",
         _UN_SEX: "Sex",
         _UN_FEMALE: "Female",
         _UN_SERIES: f"{_UN_SERIES} name",
     }
     assert client.node_label(_UN_FEMALE) == "Female"
-    assert client.node_types_batch([_UN_MORTALITY, _UN_TOPIC, _UN_FEMALE]) == {
-        _UN_MORTALITY: ("StatisticalVariable",),
+    assert client.node_types_batch([UN_MORTALITY, _UN_TOPIC, _UN_FEMALE]) == {
+        UN_MORTALITY: ("StatisticalVariable",),
         _UN_TOPIC: ("Topic",),
         _UN_FEMALE: ("Enumeration",),
     }
-    assert client.node_type(_UN_MORTALITY) == "StatisticalVariable"
+    assert client.node_type(UN_MORTALITY) == "StatisticalVariable"
     assert client.node_observation_properties_batch(members) == dict.fromkeys(members, ())
     assert client.node_arcs_many(members, properties=["constraintProperties"]) == {
-        _UN_MORTALITY: {"constraintProperties": ()},
+        UN_MORTALITY: {"constraintProperties": ()},
         _UN_MORTALITY_FEMALE: {"constraintProperties": (_UN_SEX,)},
     }
     assert client.node_arc_values(_UN_MORTALITY_FEMALE, properties=[_UN_SEX, "unit"]) == {
         _UN_SEX: (_UN_FEMALE,),
         "unit": (),
     }
-    assert client.node_names_many([_UN_MORTALITY]) == {_UN_MORTALITY: ("Under-five mortality",)}
-    assert client.exists(_UN_MORTALITY)
+    assert client.node_names_many([UN_MORTALITY]) == {UN_MORTALITY: ("Under-five mortality",)}
+    assert client.exists(UN_MORTALITY)
     assert client.exists_batch([*members, _UN_AID, _UN_TOPIC]) == {*members, _UN_TOPIC}
-    assert graph.on(_UN_HOST) == []
+    assert graph.on(UN_HOST) == []
 
 
 @pytest.mark.parametrize(
     ("filters", "max_results", "expected"),
     [
-        pytest.param({}, 10, ((_UN_MORTALITY, _UN_MORTALITY_FEMALE), False), id="whole_series"),
+        pytest.param({}, 10, ((UN_MORTALITY, _UN_MORTALITY_FEMALE), False), id="whole_series"),
         pytest.param(
             {_UN_SEX: _UN_FEMALE}, 10, ((_UN_MORTALITY_FEMALE,), False), id="bound_breakdown"
         ),
         pytest.param({_UN_SEX: "undata/SEX-M"}, 10, ((), False), id="value_no_member_holds"),
         pytest.param({"statType": "medianValue"}, 10, ((), False), id="other_stat_type"),
-        pytest.param({}, 1, ((_UN_MORTALITY,), True), id="past_the_cap"),
-        pytest.param({}, 2, ((_UN_MORTALITY, _UN_MORTALITY_FEMALE), False), id="at_the_cap"),
+        pytest.param({}, 1, ((UN_MORTALITY,), True), id="past_the_cap"),
+        pytest.param({}, 2, ((UN_MORTALITY, _UN_MORTALITY_FEMALE), False), id="at_the_cap"),
     ],
 )
 def test_a_un_series_subjects_come_from_the_un_tables_with_no_request(
-    graph: _Graph,
+    graph: Graph,
     client: OriginGraphClient,
     bind_catalogue,
     filters: dict[str, str],
@@ -699,7 +699,7 @@ def test_a_un_series_subjects_come_from_the_un_tables_with_no_request(
     expected: tuple[tuple[str, ...], bool],
 ) -> None:
     """The series decides the read whether it is the lead or a filter value."""
-    bind_catalogue(_catalogue())
+    bind_catalogue(origin_catalogue())
 
     as_filter = client.node_subjects(
         "value",
@@ -720,9 +720,9 @@ def test_a_un_series_subjects_come_from_the_un_tables_with_no_request(
 
 
 def test_an_excluded_un_series_has_no_subjects_and_sends_no_request(
-    graph: _Graph, client: OriginGraphClient, bind_catalogue
+    graph: Graph, client: OriginGraphClient, bind_catalogue
 ) -> None:
-    bind_catalogue(_catalogue())
+    bind_catalogue(origin_catalogue())
 
     page = client.node_subjects(
         "value",
@@ -736,16 +736,16 @@ def test_an_excluded_un_series_has_no_subjects_and_sends_no_request(
 
 
 def test_subject_reads_naming_no_series_the_un_tables_hold_route_as_before(
-    graph: _Graph, client: OriginGraphClient, bind_catalogue
+    graph: Graph, client: OriginGraphClient, bind_catalogue
 ) -> None:
     """A base series goes to our mixer, and a UN name beside no held series to the UN."""
-    bind_catalogue(_catalogue())
+    bind_catalogue(origin_catalogue())
 
     client.node_subjects(
         "count", property="measuredProperty", filters={"populationType": "Person"}, max_results=10
     )
-    assert [wire_nodes(json.loads(r.content)) for r in graph.on(_OURS_HOST)] == [["count"]]
-    assert graph.on(_UN_HOST) == []
+    assert [wire_nodes(json.loads(r.content)) for r in graph.on(OURS_HOST)] == [["count"]]
+    assert graph.on(UN_HOST) == []
 
     client.node_subjects(
         "value",
@@ -754,45 +754,45 @@ def test_subject_reads_naming_no_series_the_un_tables_hold_route_as_before(
         max_results=10,
     )
     client.node_subjects(_UN_FEMALE, property=_UN_SEX, max_results=10)
-    assert len(graph.on(_UN_HOST)) == 2
-    assert len(graph.on(_OURS_HOST)) == 1
+    assert len(graph.on(UN_HOST)) == 2
+    assert len(graph.on(OURS_HOST)) == 1
 
 
 def test_a_batch_of_series_leads_reads_only_the_ones_the_un_tables_lack(
-    graph: _Graph, client: OriginGraphClient, bind_catalogue
+    graph: Graph, client: OriginGraphClient, bind_catalogue
 ) -> None:
-    bind_catalogue(_catalogue())
+    bind_catalogue(origin_catalogue())
 
     pages = client.node_subjects_many(
         [_UN_SERIES, "Person", _UN_AID_SERIES], property="populationType", max_results=1
     )
 
     assert pages == {
-        _UN_SERIES: ((_UN_MORTALITY,), "capped"),
+        _UN_SERIES: ((UN_MORTALITY,), "capped"),
         "Person": ((), "complete"),
         _UN_AID_SERIES: ((), "complete"),
     }
-    assert graph.dcids_sent(_OURS_HOST) == ["Person"]
-    assert graph.on(_UN_HOST) == []
+    assert graph.dcids_sent(OURS_HOST) == ["Person"]
+    assert graph.on(UN_HOST) == []
 
 
 def test_a_un_topic_walks_to_its_table_leaves_with_no_un_request(
-    graph: _Graph, client: OriginGraphClient, bind_catalogue
+    graph: Graph, client: OriginGraphClient, bind_catalogue
 ) -> None:
-    bind_catalogue(_catalogue())
+    bind_catalogue(origin_catalogue())
 
     walked = walk_topics([_UN_TOPIC], graph=client)
 
-    assert walked == {_UN_TOPIC: [_UN_MORTALITY, _UN_MORTALITY_FEMALE]}
-    assert graph.on(_UN_HOST) == []
+    assert walked == {_UN_TOPIC: [UN_MORTALITY, _UN_MORTALITY_FEMALE]}
+    assert graph.on(UN_HOST) == []
 
 
 def test_an_excluded_un_variable_reads_as_an_absent_node_and_holds_no_data(
-    graph: _Graph, client: OriginGraphClient, bind_catalogue
+    graph: Graph, client: OriginGraphClient, bind_catalogue
 ) -> None:
     graph.labels[_UN_AID] = "Aid for health"
     graph.facets[(_UN_AID, "country/KEN")] = [_UN_WHO]
-    bind_catalogue(_catalogue())
+    bind_catalogue(origin_catalogue())
 
     assert client.node_arcs_batch([_UN_AID]) == {_UN_AID: None}
     assert client.node_labels_batch([_UN_AID]) == {}
@@ -804,14 +804,14 @@ def test_an_excluded_un_variable_reads_as_an_absent_node_and_holds_no_data(
     }
     assert client.entities_with_data([_UN_AID], ["country/KEN"]) == []
     assert client.entities_with_data_by_variable([_UN_AID], ["country/KEN"]) == {_UN_AID: []}
-    assert graph.on(_UN_HOST) == []
+    assert graph.on(UN_HOST) == []
 
 
 def test_withheld_at_names_every_provenance_holding_an_excluded_un_variable(
-    graph: _Graph, client: OriginGraphClient, bind_catalogue
+    graph: Graph, client: OriginGraphClient, bind_catalogue
 ) -> None:
     graph.facets[(_UN_AID, "country/KEN")] = [_UN_WHO]
-    bind_catalogue(_catalogue())
+    bind_catalogue(origin_catalogue())
 
     assert client.withheld_at([_UN_AID], ["country/KEN", "country/USA"]) == {
         "country/KEN": (_UN_WHO,)
@@ -819,31 +819,31 @@ def test_withheld_at_names_every_provenance_holding_an_excluded_un_variable(
 
 
 def test_a_un_dcid_outside_the_un_tables_is_read_live_as_a_node_and_never_for_data(
-    graph: _Graph, client: OriginGraphClient, bind_catalogue
+    graph: Graph, client: OriginGraphClient, bind_catalogue
 ) -> None:
     unknown = "undata/who/NOT_IN_THE_BUILD"
     graph.labels[_UN_UNIT] = "Percent"
     graph.facets[(unknown, "country/KEN")] = [_UN_WHO]
-    bind_catalogue(_catalogue())
+    bind_catalogue(origin_catalogue())
 
     assert client.node_labels_batch([_UN_UNIT]) == {_UN_UNIT: "Percent"}
-    assert graph.dcids_sent(_UN_HOST) == [_UN_UNIT]
+    assert graph.dcids_sent(UN_HOST) == [_UN_UNIT]
     assert client.observation_facets_batch([unknown], ["country/KEN"]) == {
         unknown: {"country/KEN": []}
     }
     assert client.withheld_at([unknown], ["country/KEN"]) == {}
-    assert graph.observation_requests(_UN_HOST) == []
+    assert graph.observation_requests(UN_HOST) == []
 
 
 def test_with_the_un_off_the_un_tables_answer_nothing(
-    graph: _Graph, client: OriginGraphClient, bind_catalogue
+    graph: Graph, client: OriginGraphClient, bind_catalogue
 ) -> None:
-    bind_catalogue(_catalogue(un_system_enabled=False))
+    bind_catalogue(origin_catalogue(un_system_enabled=False))
 
-    assert client.node_arcs_batch([_UN_MORTALITY]) == {_UN_MORTALITY: None}
-    assert client.node_labels_batch([_UN_MORTALITY, _UN_FEMALE]) == {}
+    assert client.node_arcs_batch([UN_MORTALITY]) == {UN_MORTALITY: None}
+    assert client.node_labels_batch([UN_MORTALITY, _UN_FEMALE]) == {}
     assert client.node_type(_UN_TOPIC) is None
-    assert graph.on(_UN_HOST) == []
+    assert graph.on(UN_HOST) == []
 
 
 # -- DFO and base node facts from the arc tables --
@@ -851,11 +851,11 @@ def test_with_the_un_off_the_un_tables_answer_nothing(
 
 @pytest.mark.usefixtures("released_crs")
 def test_our_nodes_facts_come_from_the_arc_tables_with_no_request(
-    graph: _Graph, client: OriginGraphClient, bind_catalogue
+    graph: Graph, client: OriginGraphClient, bind_catalogue
 ) -> None:
     """Table answers, the release's DFO arcs among them, reach neither backend nor its caches:
     the counters do not move."""
-    bind_catalogue(_catalogue(arcs=_ARCS))
+    bind_catalogue(origin_catalogue(arcs=_ARCS))
     before = client.stats()
 
     arcs = client.node_arcs_batch([_CRS_VARIABLE, _GDP])
@@ -922,7 +922,7 @@ def test_a_table_answer_is_built_once_per_build_and_release_and_shared_read_only
 ) -> None:
     """Every read of a dcid the tables hold serves the answer the build's first read built,
     the release's DFO arcs among them, until a release holding other rows binds."""
-    bind_catalogue(_catalogue(arcs=_ARCS))
+    bind_catalogue(origin_catalogue(arcs=_ARCS))
     with bound_release(origin_release({_CRS_VARIABLE: _CRS_ARCS})):
         first = client.node_arcs_batch([_CRS_VARIABLE, _GDP])
         again = client.node_arcs_batch([_GDP, _CRS_VARIABLE])
@@ -939,16 +939,16 @@ def test_a_table_answer_is_built_once_per_build_and_release_and_shared_read_only
 
 
 def test_an_existence_check_builds_no_answer_and_agrees_with_the_arc_read(
-    graph: _Graph, client: OriginGraphClient, bind_catalogue, monkeypatch: pytest.MonkeyPatch
+    graph: Graph, client: OriginGraphClient, bind_catalogue, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """`exists`, `exists_batch` and `arcs_complete` read the rows the tables hold without
     building an answer, so they keep none in the build's memo, and each says of a held node,
     an empty one, a UN variable, an excluded one and a topic what the arc read says."""
-    bind_catalogue(_catalogue(arcs=_ARCS))
+    bind_catalogue(origin_catalogue(arcs=_ARCS))
     built: list[object] = []
     build = frozen_arcs.served_arcs
     monkeypatch.setattr(frozen_arcs, "served_arcs", lambda rows: built.append(rows) or build(rows))
-    dcids = [_CRS_VARIABLE, _GDP, _POPULATION, _UN_MORTALITY, _UN_AID, _UN_TOPIC, _OUR_TOPIC]
+    dcids = [_CRS_VARIABLE, _GDP, _POPULATION, UN_MORTALITY, _UN_AID, _UN_TOPIC, _OUR_TOPIC]
 
     with bound_release(origin_release({_CRS_VARIABLE: _CRS_ARCS})):
         found = client.exists_batch(dcids)
@@ -958,13 +958,13 @@ def test_an_existence_check_builds_no_answer_and_agrees_with_the_arc_read(
         arcs = client.node_arcs_batch(dcids)
 
     assert found == each == {dcid for dcid, answer in arcs.items() if answer is not None}
-    assert found == {_CRS_VARIABLE, _GDP, _UN_MORTALITY, _UN_TOPIC, _OUR_TOPIC}
+    assert found == {_CRS_VARIABLE, _GDP, UN_MORTALITY, _UN_TOPIC, _OUR_TOPIC}
     assert complete == dcids
     assert graph.requests == []
 
 
 def test_a_node_an_arc_names_takes_its_label_from_the_labels_and_keeps_its_arc_name(
-    graph: _Graph, client: OriginGraphClient, bind_catalogue
+    graph: Graph, client: OriginGraphClient, bind_catalogue
 ) -> None:
     """The graph's `->*` read names a nameless node by its dcid and a node of several names
     by its first, and `node_label` gives the first no label and the second its `display_name`.
@@ -985,7 +985,7 @@ def test_a_node_an_arc_names_takes_its_label_from_the_labels_and_keeps_its_arc_n
         schema={},
         labels={age: None, alcohol: "Alcoholic beverages"},
     )
-    bind_catalogue(_catalogue(arcs=arcs))
+    bind_catalogue(origin_catalogue(arcs=arcs))
     release = origin_release({_CRS_VARIABLE: crs})
 
     with bound_release(release):
@@ -1002,7 +1002,7 @@ def test_a_node_an_arc_names_takes_its_label_from_the_labels_and_keeps_its_arc_n
 
 
 def test_a_node_held_with_only_member_of_reads_as_a_whole_body_with_no_definition_arc(
-    graph: _Graph, client: OriginGraphClient, bind_catalogue
+    graph: Graph, client: OriginGraphClient, bind_catalogue
 ) -> None:
     """Dev's base table holds `Count_Person_15OrMoreYears_Female_Unmarried` as one `memberOf`
     arc. The member walk reads only the arcs that define a StatVar and its slots
@@ -1013,7 +1013,7 @@ def test_a_node_held_with_only_member_of_reads_as_a_whole_body_with_no_definitio
     arcs = build_arc_tables(
         dfo={}, base={stub: {"memberOf": {"nodes": [{"dcid": group}]}}}, schema={}
     )
-    bind_catalogue(_catalogue(arcs=arcs))
+    bind_catalogue(origin_catalogue(arcs=arcs))
     properties = candidate_properties({"gender": ("unbound",), "maritalStatus": ("unbound",)})
 
     assert client.node_arcs_many([stub], properties=properties) == {
@@ -1024,11 +1024,11 @@ def test_a_node_held_with_only_member_of_reads_as_a_whole_body_with_no_definitio
 
 
 def test_a_node_the_arc_tables_hold_empty_reads_as_absent_with_no_request(
-    graph: _Graph, client: OriginGraphClient, bind_catalogue
+    graph: Graph, client: OriginGraphClient, bind_catalogue
 ) -> None:
     """A listed variable with no arcs is a confirmed absence, whatever the graph would say."""
     graph.labels[_POPULATION] = "Population"
-    bind_catalogue(_catalogue(arcs=_ARCS))
+    bind_catalogue(origin_catalogue(arcs=_ARCS))
 
     assert client.node_arcs_batch([_POPULATION]) == {_POPULATION: None}
     assert client.node_arcs(_POPULATION) is None
@@ -1046,13 +1046,13 @@ def test_a_node_the_arc_tables_hold_empty_reads_as_absent_with_no_request(
 
 @pytest.mark.usefixtures("released_crs")
 def test_a_dcid_outside_the_arc_tables_is_read_live_and_alone(
-    graph: _Graph, client: OriginGraphClient, bind_catalogue
+    graph: Graph, client: OriginGraphClient, bind_catalogue
 ) -> None:
     """An unlisted variable is out of the tables' scope, not absent, so it reads from our
     mixer, and a batch sends only it. A node an arc names with several types reads its type
     live, since the arc gives them in no order the graph's `typeOf` read shares."""
     graph.labels[_UNLISTED] = "Female population"
-    bind_catalogue(_catalogue(arcs=_ARCS))
+    bind_catalogue(origin_catalogue(arcs=_ARCS))
 
     arcs = client.node_arcs_batch([_GDP, _UNLISTED, _CRS_VARIABLE])
     labels = client.node_labels_batch([_GDP, _UNLISTED])
@@ -1061,16 +1061,16 @@ def test_a_dcid_outside_the_arc_tables_is_read_live_and_alone(
     assert list(arcs) == [_GDP, _UNLISTED, _CRS_VARIABLE]
     assert parse_arcs(arcs[_UNLISTED] or {}, ["name"]) == {"name": ("Female population",)}
     assert labels == {_GDP: "Gross domestic product", _UNLISTED: "Female population"}
-    assert graph.dcids_sent(_OURS_HOST) == [_UNLISTED, _UNLISTED, _AMOUNT]
-    assert graph.on(_UN_HOST) == []
+    assert graph.dcids_sent(OURS_HOST) == [_UNLISTED, _UNLISTED, _AMOUNT]
+    assert graph.on(UN_HOST) == []
 
 
 def test_our_topic_walks_to_its_table_leaves_with_no_request(
-    graph: _Graph, client: OriginGraphClient, bind_catalogue
+    graph: Graph, client: OriginGraphClient, bind_catalogue
 ) -> None:
     """The walk keeps every leaf the topic table holds, those the tables hold no arcs for
     too, and its admission filter applies as on a live walk."""
-    bind_catalogue(_catalogue(arcs=_ARCS))
+    bind_catalogue(origin_catalogue(arcs=_ARCS))
 
     walked = walk_topics([_OUR_TOPIC], graph=client)
     admitted = walk_topics([_OUR_TOPIC], graph=client, admit=lambda dcid: dcid != _UNLISTED)
@@ -1119,14 +1119,14 @@ def _walk_catalogue(
     build_id: str = "walk-build",
     built_at: datetime | None = None,
 ) -> CatalogueSnapshot:
-    """`_catalogue` with `_WALK_ARCS` and one stored page, the population family's unfiltered
+    """`origin_catalogue` with `_WALK_ARCS` and one stored page, the population family's unfiltered
     reverse read capped at 3, whose walk pages record the bound release's ingestion, another
     one, or none."""
     execution = (
         current_release().manifest.import_execution_id if ingestion == "bound" else ingestion
     )
     page = WalkPage(subjects=(_POPULATION, _WALK_FEMALE, _WALK_RACES), truncated=truncated, cap=3)
-    base = _catalogue(arcs=_WALK_ARCS, build_id=build_id)
+    base = origin_catalogue(arcs=_WALK_ARCS, build_id=build_id)
     return replace(
         base,
         manifest=replace(base.manifest, built_at=built_at or datetime.now(UTC)),
@@ -1151,7 +1151,7 @@ def _walk_catalogue(
     ],
 )
 def test_a_stored_walk_page_answers_its_exact_request_as_a_prefix_with_no_request(
-    graph: _Graph,
+    graph: Graph,
     client: OriginGraphClient,
     bind_catalogue,
     truncated: bool,
@@ -1189,7 +1189,7 @@ def test_a_stored_walk_page_answers_its_exact_request_as_a_prefix_with_no_reques
     ],
 )
 def test_a_reverse_read_the_walk_table_does_not_store_goes_to_our_mixer(
-    graph: _Graph,
+    graph: Graph,
     client: OriginGraphClient,
     bind_catalogue,
     dcid: str,
@@ -1201,12 +1201,12 @@ def test_a_reverse_read_the_walk_table_does_not_store_goes_to_our_mixer(
 
     client.node_subjects(dcid, property=prop, filters=filters, max_results=max_results)
 
-    assert graph.dcids_sent(_OURS_HOST) == [dcid]
-    assert graph.on(_UN_HOST) == []
+    assert graph.dcids_sent(OURS_HOST) == [dcid]
+    assert graph.on(UN_HOST) == []
 
 
 def test_walk_rows_answer_arc_reads_after_the_release_and_never_as_held_arcs(
-    graph: _Graph, client: OriginGraphClient, bind_catalogue
+    graph: Graph, client: OriginGraphClient, bind_catalogue
 ) -> None:
     """Every reader of a node's arcs serves the walk rows with no request, every value of a
     constraint arc kept in order, and `arcs_complete` says so. `held_arcs` and the readers of
@@ -1239,14 +1239,14 @@ def test_walk_rows_answer_arc_reads_after_the_release_and_never_as_held_arcs(
     assert catalogue.arcs.arcs(_WALK_RACES) is None
 
     client.node_labels_batch([_WALK_RACES])
-    assert graph.dcids_sent(_OURS_HOST) == [_WALK_RACES]
+    assert graph.dcids_sent(OURS_HOST) == [_WALK_RACES]
 
     released = {**_walked("gender", "Male"), "name": {"nodes": [{"value": "Men"}]}}
     with bound_release(origin_release({_WALK_FEMALE: released})):
         assert client.node_arcs_many([_WALK_FEMALE], properties=["gender"]) == {
             _WALK_FEMALE: {"gender": ("Male",)}
         }
-    assert graph.dcids_sent(_OURS_HOST) == [_WALK_RACES]
+    assert graph.dcids_sent(OURS_HOST) == [_WALK_RACES]
 
 
 def test_walk_rows_answer_outside_the_catalogue_memo_of_answers(
@@ -1272,7 +1272,7 @@ def test_walk_rows_answer_outside_the_catalogue_memo_of_answers(
 
 
 def test_a_walk_over_the_table_meets_both_values_of_a_two_valued_constraint(
-    graph: _Graph, client: OriginGraphClient, bind_catalogue
+    graph: Graph, client: OriginGraphClient, bind_catalogue
 ) -> None:
     """The walk reads its page and its members' arcs from the table and refuses the member
     whose `race` arc names two values, as it does over the graph's read. The page is stored
@@ -1304,7 +1304,7 @@ def test_a_walk_over_the_table_meets_both_values_of_a_two_valued_constraint(
     ("ingestion", "stale_lines"), [("import-other", 1), (None, 1)], ids=["another", "none"]
 )
 def test_a_walk_table_of_another_ingestion_sends_every_walk_read_to_our_mixer(
-    graph: _Graph,
+    graph: Graph,
     client: OriginGraphClient,
     bind_catalogue,
     caplog: pytest.LogCaptureFixture,
@@ -1326,14 +1326,14 @@ def test_a_walk_table_of_another_ingestion_sends_every_walk_read_to_our_mixer(
         client.node_arcs_many([_WALK_RACES], properties=["race"])
     complete = client.arcs_complete(_WALK_RACES)
 
-    assert graph.dcids_sent(_OURS_HOST) == [_COUNT, _WALK_RACES] * 2
+    assert graph.dcids_sent(OURS_HOST) == [_COUNT, _WALK_RACES] * 2
     assert not complete
     stale = [r for r in caplog.records if r.getMessage().startswith("origin_catalogue_walk_stale ")]
     assert len(stale) == stale_lines
 
 
 def test_a_walk_table_older_than_the_freshness_limit_sends_walk_reads_to_our_mixer(
-    graph: _Graph,
+    graph: Graph,
     client: OriginGraphClient,
     bind_catalogue,
     caplog: pytest.LogCaptureFixture,
@@ -1350,7 +1350,7 @@ def test_a_walk_table_older_than_the_freshness_limit_sends_walk_reads_to_our_mix
     client.node_subjects(_COUNT, property="measuredProperty", filters=_WALK_FILTERS, max_results=3)
     client.node_arcs_many([_WALK_RACES], properties=["race"])
 
-    assert graph.dcids_sent(_OURS_HOST) == [_COUNT, _WALK_RACES]
+    assert graph.dcids_sent(OURS_HOST) == [_COUNT, _WALK_RACES]
     stale = [r for r in caplog.records if r.getMessage().startswith("origin_catalogue_walk_stale ")]
     assert len(stale) == 1
     assert "walk-build-expired" in stale[0].getMessage()
@@ -1374,10 +1374,10 @@ def test_an_unbound_release_raises_for_a_walk_table_past_the_freshness_limit() -
 def test_facets_are_admitted_per_place_from_every_origin(
     client: OriginGraphClient, bind_catalogue
 ) -> None:
-    bind_catalogue(_catalogue())
+    bind_catalogue(origin_catalogue())
 
     facets = client.observation_facets_batch(
-        [_POPULATION, _UN_MORTALITY], ["country/KEN", "country/USA", "geoId/06"]
+        [_POPULATION, UN_MORTALITY], ["country/KEN", "country/USA", "geoId/06"]
     )
 
     assert _providers(facets[_POPULATION]) == {
@@ -1385,7 +1385,7 @@ def test_facets_are_admitted_per_place_from_every_origin(
         "country/USA": [_WDI],
         "geoId/06": [],
     }
-    assert _providers(facets[_UN_MORTALITY]) == {
+    assert _providers(facets[UN_MORTALITY]) == {
         "country/KEN": [_UN_WHO],
         "country/USA": [],
         "geoId/06": [],
@@ -1393,32 +1393,32 @@ def test_facets_are_admitted_per_place_from_every_origin(
 
 
 def test_our_facet_reads_send_the_admitted_hostnames_and_the_un_reads_none(
-    graph: _Graph, client: OriginGraphClient, bind_catalogue
+    graph: Graph, client: OriginGraphClient, bind_catalogue
 ) -> None:
-    bind_catalogue(_catalogue())
+    bind_catalogue(origin_catalogue())
 
     client.observation_facets_batch_many(
-        stat_vars=[_POPULATION, _UN_MORTALITY], entities=["country/KEN"]
+        stat_vars=[_POPULATION, UN_MORTALITY], entities=["country/KEN"]
     )
 
-    [ours] = graph.observation_requests(_OURS_HOST)
+    [ours] = graph.observation_requests(OURS_HOST)
     assert json.loads(ours.content)["filter"] == {
         "domains": ["data-explorer.oecd.org", "datatopics.worldbank.org"]
     }
-    [un] = graph.observation_requests(_UN_HOST)
+    [un] = graph.observation_requests(UN_HOST)
     assert un.method == "GET"
     assert "filter.domains" not in un.url.params
 
 
 def test_read_groups_start_at_each_un_request_and_keep_the_input_order(
-    graph: _Graph, bind_catalogue
+    graph: Graph, bind_catalogue
 ) -> None:
     """Under a URL budget that fits one UN variable to a GET, a read of two UN variables
     among ours is two groups, each sending one UN request, and a read naming none is one."""
-    bind_catalogue(_catalogue())
-    stat_vars = [_POPULATION, _UN_MORTALITY, _GDP, _UN_MORTALITY_FEMALE, _CRS_VARIABLE]
+    bind_catalogue(origin_catalogue())
+    stat_vars = [_POPULATION, UN_MORTALITY, _GDP, _UN_MORTALITY_FEMALE, _CRS_VARIABLE]
 
-    with _client(graph, un_budget=150) as client:
+    with origin_graph_client(graph, un_budget=150) as client:
         groups = client.observation_read_groups(stat_vars, ["country/KEN"])
         planned_without_a_request = not graph.requests
         for group in groups:
@@ -1427,23 +1427,23 @@ def test_read_groups_start_at_each_un_request_and_keep_the_input_order(
 
     assert planned_without_a_request
     assert groups == [
-        [_POPULATION, _UN_MORTALITY, _GDP],
+        [_POPULATION, UN_MORTALITY, _GDP],
         [_UN_MORTALITY_FEMALE, _CRS_VARIABLE],
     ]
     assert [
         request.url.params.get_list("variable.dcids")
-        for request in graph.observation_requests(_UN_HOST)
-    ] == [[_UN_MORTALITY], [_UN_MORTALITY_FEMALE]]
+        for request in graph.observation_requests(UN_HOST)
+    ] == [[UN_MORTALITY], [_UN_MORTALITY_FEMALE]]
     assert ours_alone == [[_POPULATION, _GDP]]
 
 
 def test_the_domain_filter_is_part_of_the_observation_cache_key(
-    graph: _Graph, client: OriginGraphClient, bind_catalogue
+    graph: Graph, client: OriginGraphClient, bind_catalogue
 ) -> None:
-    bind_catalogue(_catalogue())
+    bind_catalogue(origin_catalogue())
     client.observation_facets_batch([_POPULATION], ["country/USA"])
     client.observation_facets_batch([_POPULATION], ["country/USA"])
-    assert len(graph.observation_requests(_OURS_HOST)) == 1
+    assert len(graph.observation_requests(OURS_HOST)) == 1
 
     wider = restrictive_catalogue(
         provenances=[_row(_WDI, BASE), _row(_CENSUS, BASE)], scan_places=[]
@@ -1451,55 +1451,55 @@ def test_the_domain_filter_is_part_of_the_observation_cache_key(
     bind_catalogue(wider)
     facets = client.observation_facets_batch([_POPULATION], ["country/USA"])
 
-    assert len(graph.observation_requests(_OURS_HOST)) == 2
+    assert len(graph.observation_requests(OURS_HOST)) == 2
     assert _providers(facets[_POPULATION]) == {"country/USA": [_WDI, _CENSUS]}
 
 
 def test_withheld_provenances_reads_once_without_a_filter(
-    graph: _Graph, client: OriginGraphClient, bind_catalogue
+    graph: Graph, client: OriginGraphClient, bind_catalogue
 ) -> None:
-    bind_catalogue(_catalogue())
+    bind_catalogue(origin_catalogue())
 
     withheld = client.withheld_provenances(
         [_POPULATION], ["country/KEN", "country/USA", "geoId/06"]
     )
 
     assert withheld == (_CENSUS,)
-    [request] = graph.observation_requests(_OURS_HOST)
+    [request] = graph.observation_requests(OURS_HOST)
     assert "filter" not in json.loads(request.content)
-    assert client.withheld_provenances([_UN_MORTALITY], ["country/USA"]) == (_UN_UNKNOWN,)
+    assert client.withheld_provenances([UN_MORTALITY], ["country/USA"]) == (_UN_UNKNOWN,)
 
 
 def test_withheld_provenances_reads_each_backend_once_for_many_variables(
-    graph: _Graph, client: OriginGraphClient, bind_catalogue
+    graph: Graph, client: OriginGraphClient, bind_catalogue
 ) -> None:
-    bind_catalogue(_catalogue())
+    bind_catalogue(origin_catalogue())
 
     withheld = client.withheld_provenances(
-        [_UN_MORTALITY, _POPULATION, _UN_MORTALITY], ["country/KEN", "country/USA"]
+        [UN_MORTALITY, _POPULATION, UN_MORTALITY], ["country/KEN", "country/USA"]
     )
 
     assert withheld == (_UN_UNKNOWN,)
-    assert len(graph.observation_requests(_OURS_HOST)) == 1
-    assert len(graph.observation_requests(_UN_HOST)) == 1
+    assert len(graph.observation_requests(OURS_HOST)) == 1
+    assert len(graph.observation_requests(UN_HOST)) == 1
 
 
 def test_withheld_at_names_only_pairs_with_no_admitted_facet(
-    graph: _Graph, client: OriginGraphClient, bind_catalogue
+    graph: Graph, client: OriginGraphClient, bind_catalogue
 ) -> None:
     """USA holds admitted WDI beside Census, so nothing is withheld there; `geoId/06` holds
     only Census for population and only admitted WDI for GDP; `geoId/08` holds only Census."""
-    bind_catalogue(_catalogue())
+    bind_catalogue(origin_catalogue())
     places = ["country/USA", "geoId/06", "geoId/08", "country/KEN"]
 
-    withheld = client.withheld_at([_POPULATION, _GDP, _UN_MORTALITY], places)
+    withheld = client.withheld_at([_POPULATION, _GDP, UN_MORTALITY], places)
 
     assert withheld == {
         "country/USA": (_UN_UNKNOWN,),
         "geoId/06": (_CENSUS,),
         "geoId/08": (_CENSUS,),
     }
-    assert client.withheld_provenances([_POPULATION, _GDP, _UN_MORTALITY], places) == (
+    assert client.withheld_provenances([_POPULATION, _GDP, UN_MORTALITY], places) == (
         _UN_UNKNOWN,
         _CENSUS,
     )
@@ -1519,15 +1519,15 @@ def test_withheld_at_names_only_pairs_with_no_admitted_facet(
 def test_withheld_at_never_names_a_provenance_outside_the_scope(
     client: OriginGraphClient, bind_catalogue, allowed: set[str], withheld: dict
 ) -> None:
-    bind_catalogue(_catalogue().scoped(frozenset(allowed)))
+    bind_catalogue(origin_catalogue().scoped(frozenset(allowed)))
 
     assert client.withheld_at([_POPULATION], ["country/KEN", "country/USA", "geoId/06"]) == withheld
 
 
 def test_withheld_reads_carry_the_deadline_and_byte_cap(
-    graph: _Graph, client: OriginGraphClient, bind_catalogue
+    graph: Graph, client: OriginGraphClient, bind_catalogue
 ) -> None:
-    bind_catalogue(_catalogue())
+    bind_catalogue(origin_catalogue())
 
     with pytest.raises(GraphCapExceededError):
         client.withheld_at([_POPULATION], ["country/KEN"], max_bytes=10)
@@ -1539,15 +1539,15 @@ def test_withheld_reads_carry_the_deadline_and_byte_cap(
 
 
 def test_base_presence_answers_scan_places_from_the_table_and_reads_the_rest(
-    graph: _Graph, client: OriginGraphClient, bind_catalogue
+    graph: Graph, client: OriginGraphClient, bind_catalogue
 ) -> None:
-    bind_catalogue(_catalogue())
+    bind_catalogue(origin_catalogue())
     places = ["geoId/08", "country/USA", "geoId/06", "country/KEN"]
 
     present = client.entities_with_data([_GDP], places, max_bytes=1_000_000)
 
     assert present == ["geoId/06", "country/KEN"]
-    [request] = graph.observation_requests(_OURS_HOST)
+    [request] = graph.observation_requests(OURS_HOST)
     payload = json.loads(request.content)
     assert payload["entity"]["dcids"] == ["geoId/08", "geoId/06"]
     assert payload["select"] == ["variable", "entity", "facet"]
@@ -1580,7 +1580,7 @@ def _usd_hold(*stat_vars: str) -> UnitRefHold:
     ids=["scope", "unit-hold", "unit-hold-on-another-variable"],
 )
 def test_presence_under_a_scope_or_unit_hold_reads_scan_places_live(
-    graph: _Graph,
+    graph: Graph,
     client: OriginGraphClient,
     bind_catalogue,
     narrow: Callable[[CatalogueSnapshot], Catalogue],
@@ -1592,18 +1592,18 @@ def test_presence_under_a_scope_or_unit_hold_reads_scan_places_live(
     shillings, so Kenya is read live, where `_GDP` holds no facet either admits. A hold of
     another variable leaves `_GDP`'s presence to the table at Kenya."""
     graph.units = {_WDI: "CurrencyKES"}
-    bind_catalogue(narrow(_catalogue()))
+    bind_catalogue(narrow(origin_catalogue()))
     places = ["country/KEN", "geoId/06"]
 
     assert client.entities_with_data([_GDP], places) == present
     assert client.entities_with_data_by_variable([_GDP], places) == {_GDP: present}
     assert [
-        json.loads(r.content)["entity"]["dcids"] for r in graph.observation_requests(_OURS_HOST)
+        json.loads(r.content)["entity"]["dcids"] for r in graph.observation_requests(OURS_HOST)
     ] == [read, read]
 
 
 def test_a_unit_hold_narrows_admission_and_leaves_unheld_reads_and_the_cache_whole(
-    graph: _Graph, client: OriginGraphClient, bind_catalogue
+    graph: Graph, client: OriginGraphClient, bind_catalogue
 ) -> None:
     """A hold to US dollars keeps CRS's dollar facet at Kenya and empties the United States,
     whose one admitted facet is WDI's in shillings, and records that pair. `geoId/06` holds
@@ -1612,7 +1612,7 @@ def test_a_unit_hold_narrows_admission_and_leaves_unheld_reads_and_the_cache_who
     options') sees every admitted facet, and so does one after the block, all served by the
     backend cache the held read filled."""
     graph.units = {_CRS: "CurrencyUSD", _WDI: "CurrencyKES", _CENSUS: "CurrencyUSD"}
-    bind_catalogue(_catalogue())
+    bind_catalogue(origin_catalogue())
     places = ["country/KEN", "country/USA", "geoId/06"]
     whole = {"country/KEN": [_CRS, _WDI], "country/USA": [_WDI], "geoId/06": []}
 
@@ -1632,13 +1632,13 @@ def test_a_unit_hold_narrows_admission_and_leaves_unheld_reads_and_the_cache_who
     assert emptied is not None
     assert emptied.pairs() == ((_POPULATION, "country/USA"),)
     assert [_providers(read[_POPULATION]) for read in (pinned, lifted, after)] == [whole] * 3
-    assert len(graph.observation_requests(_OURS_HOST)) == 1
+    assert len(graph.observation_requests(OURS_HOST)) == 1
 
 
 def test_a_scope_excluding_dfo_lets_a_base_facet_serve_at_a_dfo_place(
     client: OriginGraphClient, bind_catalogue
 ) -> None:
-    bind_catalogue(_catalogue().scoped(frozenset({_WDI, _CENSUS})))
+    bind_catalogue(origin_catalogue().scoped(frozenset({_WDI, _CENSUS})))
 
     facets = client.observation_facets_batch([_POPULATION], ["country/KEN", "geoId/06"])
 
@@ -1646,9 +1646,9 @@ def test_a_scope_excluding_dfo_lets_a_base_facet_serve_at_a_dfo_place(
 
 
 def test_presence_reads_nothing_when_the_table_covers_every_place(
-    graph: _Graph, client: OriginGraphClient, bind_catalogue
+    graph: Graph, client: OriginGraphClient, bind_catalogue
 ) -> None:
-    bind_catalogue(_catalogue())
+    bind_catalogue(origin_catalogue())
 
     assert client.entities_with_data([_GDP, _POPULATION], ["country/KEN", "country/USA"]) == [
         "country/KEN",
@@ -1658,18 +1658,18 @@ def test_presence_reads_nothing_when_the_table_covers_every_place(
 
 
 def test_dfo_presence_reads_admitted_facets_and_skips_places_with_only_excluded_data(
-    graph: _Graph, client: OriginGraphClient, bind_catalogue
+    graph: Graph, client: OriginGraphClient, bind_catalogue
 ) -> None:
     """`_POPULATION` is an overlap: USA answers from the table and KEN holds DFO's CRS facet.
     At `geoId/06` both variables hold only the non-admitted Census facet, as a DFO variable
     an excluded base provenance also holds does; a plain presence read would count it."""
-    bind_catalogue(_catalogue(overlaps=(_POPULATION,)))
+    bind_catalogue(origin_catalogue(overlaps=(_POPULATION,)))
     graph.facets[(_CRS_VARIABLE, "geoId/06")] = [_CENSUS]
     places = ["geoId/06", "country/USA", "country/KEN"]
 
     assert client.entities_with_data([_POPULATION], places) == ["country/USA", "country/KEN"]
     assert client.entities_with_data([_CRS_VARIABLE], places) == ["country/KEN"]
-    requests = [json.loads(r.content) for r in graph.observation_requests(_OURS_HOST)]
+    requests = [json.loads(r.content) for r in graph.observation_requests(OURS_HOST)]
     assert [r["entity"]["dcids"] for r in requests] == [
         ["geoId/06", "country/KEN"],
         places,
@@ -1678,40 +1678,40 @@ def test_dfo_presence_reads_admitted_facets_and_skips_places_with_only_excluded_
 
 
 def test_presence_by_variable_admits_each_variable_at_its_own_places(
-    graph: _Graph, client: OriginGraphClient, bind_catalogue
+    graph: Graph, client: OriginGraphClient, bind_catalogue
 ) -> None:
     """`_GDP` answers Kenya from the table and holds admitted WDI at `geoId/06` and only Census
     at `geoId/08`. The UN variable holds an admitted WHO facet at Kenya and only an unregistered
     provenance at the USA."""
-    bind_catalogue(_catalogue())
+    bind_catalogue(origin_catalogue())
     places = ["geoId/06", "geoId/08", "country/USA", "country/KEN"]
 
-    present = client.entities_with_data_by_variable([_GDP, _CRS_VARIABLE, _UN_MORTALITY], places)
+    present = client.entities_with_data_by_variable([_GDP, _CRS_VARIABLE, UN_MORTALITY], places)
 
     assert present == {
         _GDP: ["geoId/06", "country/KEN"],
         _CRS_VARIABLE: ["country/KEN"],
-        _UN_MORTALITY: ["country/KEN"],
+        UN_MORTALITY: ["country/KEN"],
     }
-    assert _UN_MORTALITY not in graph.dcids_sent(_OURS_HOST)
-    assert set(graph.dcids_sent(_UN_HOST)) == {_UN_MORTALITY}
+    assert UN_MORTALITY not in graph.dcids_sent(OURS_HOST)
+    assert set(graph.dcids_sent(UN_HOST)) == {UN_MORTALITY}
 
 
 def test_presence_by_variable_with_no_variable_or_no_entity_reads_nothing(
-    graph: _Graph, client: OriginGraphClient, bind_catalogue
+    graph: Graph, client: OriginGraphClient, bind_catalogue
 ) -> None:
-    bind_catalogue(_catalogue())
+    bind_catalogue(origin_catalogue())
 
     assert client.entities_with_data_by_variable([], ["country/KEN"]) == {}
     assert client.entities_with_data_by_variable([_CRS_VARIABLE], []) == {}
     assert graph.requests == []
 
 
-@pytest.mark.parametrize("variable", [_CRS_VARIABLE, _UN_MORTALITY], ids=["ours", "un"])
+@pytest.mark.parametrize("variable", [_CRS_VARIABLE, UN_MORTALITY], ids=["ours", "un"])
 def test_presence_by_variable_reads_carry_the_deadline(
     client: OriginGraphClient, bind_catalogue, variable: str
 ) -> None:
-    bind_catalogue(_catalogue())
+    bind_catalogue(origin_catalogue())
 
     with pytest.raises(GraphDeadlineExceededError):
         client.entities_with_data_by_variable(
@@ -1723,51 +1723,51 @@ def test_presence_by_variable_reads_carry_the_deadline(
 
 
 def test_a_mixed_facet_read_serves_ours_and_records_the_un_failure(
-    graph: _Graph, client: OriginGraphClient, bind_catalogue
+    graph: Graph, client: OriginGraphClient, bind_catalogue
 ) -> None:
-    bind_catalogue(_catalogue())
+    bind_catalogue(origin_catalogue())
     graph.un_observation_status = 404
     places = ["country/KEN", "country/USA"]
 
     with recording_un_blocked_places() as record:
-        facets = client.observation_facets_batch([_POPULATION, _UN_MORTALITY], places)
+        facets = client.observation_facets_batch([_POPULATION, UN_MORTALITY], places)
 
     assert _providers(facets[_POPULATION]) == {"country/KEN": [_CRS, _WDI], "country/USA": [_WDI]}
-    assert facets[_UN_MORTALITY] == {"country/KEN": [], "country/USA": []}
+    assert facets[UN_MORTALITY] == {"country/KEN": [], "country/USA": []}
     [failure] = record.failures()
-    assert (failure.variables, failure.places) == ((_UN_MORTALITY,), tuple(places))
+    assert (failure.variables, failure.places) == ((UN_MORTALITY,), tuple(places))
     assert "404" in failure.detail
     assert record.places() == ()
 
 
 def test_mixed_presence_and_withheld_reads_serve_ours_and_record_the_un_failure(
-    graph: _Graph, client: OriginGraphClient, bind_catalogue
+    graph: Graph, client: OriginGraphClient, bind_catalogue
 ) -> None:
-    bind_catalogue(_catalogue())
+    bind_catalogue(origin_catalogue())
     graph.un_observation_status = 404
 
     with recording_un_blocked_places() as record:
-        present = client.entities_with_data([_GDP, _UN_MORTALITY], ["geoId/06", "country/USA"])
-        withheld = client.withheld_provenances([_POPULATION, _UN_MORTALITY], ["geoId/06"])
+        present = client.entities_with_data([_GDP, UN_MORTALITY], ["geoId/06", "country/USA"])
+        withheld = client.withheld_provenances([_POPULATION, UN_MORTALITY], ["geoId/06"])
 
     assert present == ["geoId/06"]
     assert withheld == (_CENSUS,)
     assert [(f.variables, f.places) for f in record.failures()] == [
-        ((_UN_MORTALITY,), ("country/USA",)),
-        ((_UN_MORTALITY,), ("geoId/06",)),
+        ((UN_MORTALITY,), ("country/USA",)),
+        ((UN_MORTALITY,), ("geoId/06",)),
     ]
 
 
 def test_a_un_failure_raises_without_a_record_or_when_the_read_names_only_un_variables(
-    graph: _Graph, client: OriginGraphClient, bind_catalogue
+    graph: Graph, client: OriginGraphClient, bind_catalogue
 ) -> None:
-    bind_catalogue(_catalogue())
+    bind_catalogue(origin_catalogue())
     graph.un_observation_status = 404
 
     with pytest.raises(GraphReadError):
-        client.observation_facets_batch([_POPULATION, _UN_MORTALITY], ["country/KEN"])
+        client.observation_facets_batch([_POPULATION, UN_MORTALITY], ["country/KEN"])
     with recording_un_blocked_places() as record, pytest.raises(GraphReadError):
-        client.observation_facets_batch([_UN_MORTALITY], ["country/KEN"])
+        client.observation_facets_batch([UN_MORTALITY], ["country/KEN"])
     assert record.failures() == ()
 
 
@@ -1775,32 +1775,32 @@ def test_a_un_failure_raises_without_a_record_or_when_the_read_names_only_un_var
 
 
 def test_a_call_admits_with_the_catalogue_bound_at_entry(
-    graph: _Graph, client: OriginGraphClient, bind_catalogue
+    graph: Graph, client: OriginGraphClient, bind_catalogue
 ) -> None:
-    bind_catalogue(_catalogue())
+    bind_catalogue(origin_catalogue())
     admits_the_unknown_agency = restrictive_catalogue(
         provenances=[_row(_UN_UNKNOWN, UN_SYSTEM, segment="unknown")], scan_places=[]
     )
     graph.on_request = lambda _request: bind_catalogue(admits_the_unknown_agency)
 
-    facets = client.observation_facets_batch([_UN_MORTALITY], ["country/USA"])
+    facets = client.observation_facets_batch([UN_MORTALITY], ["country/USA"])
 
-    assert _providers(facets[_UN_MORTALITY]) == {"country/USA": []}
+    assert _providers(facets[UN_MORTALITY]) == {"country/USA": []}
 
 
 def test_both_halves_run_at_once_and_admit_with_the_callers_catalogue(
-    graph: _Graph, client: OriginGraphClient, bind_catalogue
+    graph: Graph, client: OriginGraphClient, bind_catalogue
 ) -> None:
-    bind_catalogue(_catalogue())
+    bind_catalogue(origin_catalogue())
 
     facets = client.observation_facets_batch_many(
-        stat_vars=[_POPULATION, _UN_MORTALITY], entities=["country/KEN"]
+        stat_vars=[_POPULATION, UN_MORTALITY], entities=["country/KEN"]
     )
 
-    assert _providers(facets[_UN_MORTALITY]) == {"country/KEN": [_UN_WHO]}
+    assert _providers(facets[UN_MORTALITY]) == {"country/KEN": [_UN_WHO]}
     threads = dict(graph.threads)
-    assert threads[_OURS_HOST] == threading.current_thread().name
-    assert threads[_UN_HOST].startswith("origin-un")
+    assert threads[OURS_HOST] == threading.current_thread().name
+    assert threads[UN_HOST].startswith("origin-un")
 
 
 def test_a_read_from_a_pool_without_the_callers_context_refuses(
@@ -1815,24 +1815,24 @@ def test_a_read_from_a_pool_without_the_callers_context_refuses(
 # -- caches --
 
 
-def test_un_reads_cache_for_the_rest_of_the_utc_day(graph: _Graph, bind_catalogue) -> None:
-    bind_catalogue(_catalogue())
+def test_un_reads_cache_for_the_rest_of_the_utc_day(graph: Graph, bind_catalogue) -> None:
+    bind_catalogue(origin_catalogue())
     today = [date(2026, 9, 29)]
-    with _client(graph, today=lambda: today[0]) as origin:
-        origin.observation_facets_batch([_UN_MORTALITY], ["country/KEN"])
-        origin.observation_facets_batch([_UN_MORTALITY], ["country/KEN"])
-        assert len(graph.observation_requests(_UN_HOST)) == 1
+    with origin_graph_client(graph, today=lambda: today[0]) as origin:
+        origin.observation_facets_batch([UN_MORTALITY], ["country/KEN"])
+        origin.observation_facets_batch([UN_MORTALITY], ["country/KEN"])
+        assert len(graph.observation_requests(UN_HOST)) == 1
 
         today[0] = date(2026, 9, 30)
-        origin.observation_facets_batch([_UN_MORTALITY], ["country/KEN"])
+        origin.observation_facets_batch([UN_MORTALITY], ["country/KEN"])
 
-    assert len(graph.observation_requests(_UN_HOST)) == 2
+    assert len(graph.observation_requests(UN_HOST)) == 2
 
 
 def test_un_generation_keys_on_the_bound_build_and_utc_date() -> None:
     generation = UnGeneration(today=lambda: date(2026, 9, 29))
 
-    with bound_catalogue(_catalogue(build_id="build-a")):
+    with bound_catalogue(origin_catalogue(build_id="build-a")):
         assert generation.stamp().key == "build-a+2026-09-29"
     # A fresh context has no catalogue bound.
     with pytest.raises(CatalogueNotBound):
@@ -1840,18 +1840,18 @@ def test_un_generation_keys_on_the_bound_build_and_utc_date() -> None:
 
 
 def test_a_request_bound_to_an_older_build_seeds_nothing_into_the_newer_builds_cache(
-    graph: _Graph, bind_catalogue
+    graph: Graph, bind_catalogue
 ) -> None:
-    with _client(graph) as origin:
+    with origin_graph_client(graph) as origin:
         # A request bound to build A finishes its read after the service has loaded build B.
-        bind_catalogue(_catalogue(build_id="build-a", un_blocked_places=("country/USA",)))
-        origin.observation_facets_batch([_UN_MORTALITY], ["country/KEN"])
+        bind_catalogue(origin_catalogue(build_id="build-a", un_blocked_places=("country/USA",)))
+        origin.observation_facets_batch([UN_MORTALITY], ["country/KEN"])
 
-        bind_catalogue(_catalogue(build_id="build-b"))
+        bind_catalogue(origin_catalogue(build_id="build-b"))
         assert origin.un_blocked_places() == frozenset()
-        origin.observation_facets_batch([_UN_MORTALITY], ["country/KEN", "country/USA"])
+        origin.observation_facets_batch([UN_MORTALITY], ["country/KEN", "country/USA"])
 
-    last = graph.observation_requests(_UN_HOST)[-1]
+    last = graph.observation_requests(UN_HOST)[-1]
     assert set(last.url.params.get_list("entity.dcids")) == {"country/KEN", "country/USA"}
 
 
@@ -1859,19 +1859,19 @@ def test_a_request_bound_to_an_older_build_seeds_nothing_into_the_newer_builds_c
 
 
 def test_factory_sends_the_token_to_our_mixer_only_and_reads_the_un_by_get(
-    graph: _Graph, bind_catalogue
+    graph: Graph, bind_catalogue
 ) -> None:
-    bind_catalogue(_catalogue())
+    bind_catalogue(origin_catalogue())
     with build_graph_client(
-        base_url=f"https://{_OURS_HOST}/core/api",
+        base_url=f"https://{OURS_HOST}/core/api",
         token="secret",
-        un_base_url=f"https://{_UN_HOST}/core/api",
+        un_base_url=f"https://{UN_HOST}/core/api",
         transport=httpx.MockTransport(graph.handler),
     ) as origin:
-        origin.observation_facets_batch([_POPULATION, _UN_MORTALITY], ["country/KEN"])
+        origin.observation_facets_batch([_POPULATION, UN_MORTALITY], ["country/KEN"])
 
-    [ours] = graph.on(_OURS_HOST)
-    [un] = graph.on(_UN_HOST)
+    [ours] = graph.on(OURS_HOST)
+    [un] = graph.on(UN_HOST)
     assert ours.headers["x-graph-token"] == "secret"
     assert "x-graph-token" not in un.headers
     assert un.method == "GET"
@@ -1909,15 +1909,15 @@ def test_the_factory_doubles_lone_reads_for_the_backends_its_settings_name(
         return httpx.Response(200, json={"data": {}})
 
     with build_graph_client(
-        base_url=f"https://{_OURS_HOST}/core/api",
+        base_url=f"https://{OURS_HOST}/core/api",
         token=None,
-        un_base_url=f"https://{_UN_HOST}/core/api",
+        un_base_url=f"https://{UN_HOST}/core/api",
         transport=httpx.MockTransport(handler),
     ) as origin:
         origin.post("/v2/node", {"nodes": ["a"], "property": "->*"})
         origin._un.post("/v2/node", {"nodes": ["a"], "property": "->*"})
 
-    assert sent == {_OURS_HOST: ours_sent, _UN_HOST: un_sent}
+    assert sent == {OURS_HOST: ours_sent, UN_HOST: un_sent}
 
 
 def test_the_factory_refuses_a_lone_read_setting_it_cannot_read(
@@ -1926,11 +1926,11 @@ def test_the_factory_refuses_a_lone_read_setting_it_cannot_read(
     monkeypatch.setenv(DUPLICATE_LONE_NODE_READS_ENV, "yes")
 
     with pytest.raises(ValueError, match=DUPLICATE_LONE_NODE_READS_ENV):
-        build_graph_client(base_url=f"https://{_OURS_HOST}/core/api", token=None)
+        build_graph_client(base_url=f"https://{OURS_HOST}/core/api", token=None)
 
 
 def test_the_catalogue_protocol_carries_what_routing_reads() -> None:
-    catalogue: Catalogue = _catalogue(un_system_enabled=False)
+    catalogue: Catalogue = origin_catalogue(un_system_enabled=False)
 
     assert catalogue.un_system_enabled is False
     assert catalogue.mixer_domains == ("data-explorer.oecd.org", "datatopics.worldbank.org")
@@ -1939,32 +1939,32 @@ def test_the_catalogue_protocol_carries_what_routing_reads() -> None:
 
 
 def test_places_the_un_front_door_refuses_are_served_empty_and_exposed(
-    graph: _Graph, client: OriginGraphClient, bind_catalogue
+    graph: Graph, client: OriginGraphClient, bind_catalogue
 ) -> None:
-    bind_catalogue(_catalogue())
+    bind_catalogue(origin_catalogue())
     graph.refused = {"country/USA"}
 
     facets = client.observation_facets_batch(
-        [_POPULATION, _UN_MORTALITY], ["country/KEN", "country/USA"]
+        [_POPULATION, UN_MORTALITY], ["country/KEN", "country/USA"]
     )
 
-    assert _providers(facets[_UN_MORTALITY]) == {"country/KEN": [_UN_WHO], "country/USA": []}
+    assert _providers(facets[UN_MORTALITY]) == {"country/KEN": [_UN_WHO], "country/USA": []}
     assert _providers(facets[_POPULATION]) == {"country/KEN": [_CRS, _WDI], "country/USA": [_WDI]}
     assert client.un_blocked_places() == {"country/USA"}
 
 
 def test_places_the_catalogue_found_refused_are_never_sent_to_the_un(
-    graph: _Graph, client: OriginGraphClient, bind_catalogue
+    graph: Graph, client: OriginGraphClient, bind_catalogue
 ) -> None:
-    bind_catalogue(_catalogue(un_blocked_places=("country/USA",)))
+    bind_catalogue(origin_catalogue(un_blocked_places=("country/USA",)))
     graph.refused = {"country/USA"}
 
-    facets = client.observation_facets_batch([_UN_MORTALITY], ["country/KEN", "country/USA"])
-    present = client.entities_with_data([_UN_MORTALITY], ["country/KEN", "country/USA"])
+    facets = client.observation_facets_batch([UN_MORTALITY], ["country/KEN", "country/USA"])
+    present = client.entities_with_data([UN_MORTALITY], ["country/KEN", "country/USA"])
 
-    assert _providers(facets[_UN_MORTALITY]) == {"country/KEN": [_UN_WHO], "country/USA": []}
+    assert _providers(facets[UN_MORTALITY]) == {"country/KEN": [_UN_WHO], "country/USA": []}
     assert present == ["country/KEN"]
-    sent = graph.observation_requests(_UN_HOST)
+    sent = graph.observation_requests(UN_HOST)
     assert len(sent) == 2
     assert all(r.url.params.get_list("entity.dcids") == ["country/KEN"] for r in sent)
     assert client.un_blocked_places() == {"country/USA"}
@@ -1974,15 +1974,15 @@ def test_places_the_catalogue_found_refused_are_never_sent_to_the_un(
 
 
 def test_resolve_indicators_posts_to_the_named_deployment(
-    graph: _Graph, client: OriginGraphClient, bind_catalogue
+    graph: Graph, client: OriginGraphClient, bind_catalogue
 ) -> None:
-    bind_catalogue(_catalogue())
+    bind_catalogue(origin_catalogue())
 
     client.resolve_indicators("child mortality", target="base_and_custom")
     client.resolve_indicators("child mortality", target="custom_only", un=True)
 
-    (ours,) = graph.on(_OURS_HOST)
-    (un,) = graph.on(_UN_HOST)
+    (ours,) = graph.on(OURS_HOST)
+    (un,) = graph.on(UN_HOST)
     assert json.loads(ours.content) == {
         "nodes": ["child mortality"],
         "resolver": "indicator",
@@ -1993,9 +1993,9 @@ def test_resolve_indicators_posts_to_the_named_deployment(
 
 
 def test_a_un_resolve_with_the_un_off_sends_nothing(
-    graph: _Graph, client: OriginGraphClient, bind_catalogue
+    graph: Graph, client: OriginGraphClient, bind_catalogue
 ) -> None:
-    bind_catalogue(_catalogue(un_system_enabled=False))
+    bind_catalogue(origin_catalogue(un_system_enabled=False))
 
     body = client.resolve_indicators("child mortality", target="custom_only", un=True)
 
@@ -2004,34 +2004,32 @@ def test_a_un_resolve_with_the_un_off_sends_nothing(
 
 
 def test_un_reads_note_refused_places_for_the_callers_record(
-    graph: _Graph, client: OriginGraphClient, bind_catalogue
+    graph: Graph, client: OriginGraphClient, bind_catalogue
 ) -> None:
-    bind_catalogue(_catalogue())
+    bind_catalogue(origin_catalogue())
     graph.refused = {"country/USA"}
 
     with recording_un_blocked_places() as record:
         client.observation_facets_batch([_POPULATION], ["country/USA"])
         assert record.places() == ()
-        client.observation_facets_batch(
-            [_POPULATION, _UN_MORTALITY], ["country/KEN", "country/USA"]
-        )
-        client.entities_with_data([_UN_MORTALITY], ["country/USA", "country/KEN"])
+        client.observation_facets_batch([_POPULATION, UN_MORTALITY], ["country/KEN", "country/USA"])
+        client.entities_with_data([UN_MORTALITY], ["country/USA", "country/KEN"])
 
     assert record.places() == ("country/USA",)
 
 
 def test_a_refused_place_the_catalogue_found_is_noted_once_a_read_names_it(
-    graph: _Graph, client: OriginGraphClient, bind_catalogue
+    graph: Graph, client: OriginGraphClient, bind_catalogue
 ) -> None:
-    bind_catalogue(_catalogue(un_blocked_places=("country/USA",)))
+    bind_catalogue(origin_catalogue(un_blocked_places=("country/USA",)))
 
     with recording_un_blocked_places() as record:
-        client.entities_with_data([_UN_MORTALITY], ["country/KEN"])
+        client.entities_with_data([UN_MORTALITY], ["country/KEN"])
         assert record.places() == ()
-        client.entities_with_data([_UN_MORTALITY], ["country/KEN", "country/USA"])
+        client.entities_with_data([UN_MORTALITY], ["country/KEN", "country/USA"])
 
     assert record.places() == ("country/USA",)
-    client.observation_facets_batch([_UN_MORTALITY], ["country/USA"])
+    client.observation_facets_batch([UN_MORTALITY], ["country/USA"])
     assert record.places() == ("country/USA",)
 
 
@@ -2039,7 +2037,7 @@ def test_a_refused_place_the_catalogue_found_is_noted_once_a_read_names_it(
 
 
 def _wrapped(
-    wrapper: str, graph: _Graph, client: OriginGraphClient, monkeypatch: pytest.MonkeyPatch
+    wrapper: str, graph: Graph, client: OriginGraphClient, monkeypatch: pytest.MonkeyPatch
 ) -> GraphReader:
     """The reader `wrapper` names over `graph`: the origin client, the memo a mint reads
     through over it, or Search's live client, whose own transport `graph` answers."""
@@ -2052,14 +2050,14 @@ def _wrapped(
         return graph.handler(request)
 
     monkeypatch.setattr(httpx.Client, "send", send)
-    return LiveGraphClient(base=f"https://{_OURS_HOST}", un_base_url=f"https://{_UN_HOST}/core/api")
+    return LiveGraphClient(base=f"https://{OURS_HOST}", un_base_url=f"https://{UN_HOST}/core/api")
 
 
 @pytest.mark.parametrize("needs_dates", [False, True])
 @pytest.mark.parametrize("method", ["variable_facets_batch", "observation_facets_batch_many"])
 @pytest.mark.parametrize("wrapper", ["origin", "memo", "live"])
 def test_a_wrapped_facet_read_selects_dates_only_when_asked(
-    graph: _Graph,
+    graph: Graph,
     client: OriginGraphClient,
     bind_catalogue,
     monkeypatch: pytest.MonkeyPatch,
@@ -2067,7 +2065,7 @@ def test_a_wrapped_facet_read_selects_dates_only_when_asked(
     method: str,
     needs_dates: bool,
 ) -> None:
-    bind_catalogue(_catalogue())
+    bind_catalogue(origin_catalogue())
     reader = _wrapped(wrapper, graph, client, monkeypatch)
 
     if method == "variable_facets_batch":
@@ -2079,7 +2077,7 @@ def test_a_wrapped_facet_read_selects_dates_only_when_asked(
             stat_vars=[_POPULATION], entities=["country/USA"], needs_dates=needs_dates
         )
 
-    (request,) = graph.observation_requests(_OURS_HOST)
+    (request,) = graph.observation_requests(OURS_HOST)
     select = set(json.loads(request.content)["select"])
     assert ({"date", "value"} <= select) is needs_dates
 
@@ -2095,7 +2093,7 @@ dcid:ONEClimateFinanceWeighting` on it, and its observations carry the same meth
 
 @pytest.mark.parametrize("wrapper", ["origin", "memo", "live"])
 def test_a_held_variables_declared_method_comes_from_its_arc_rows_with_no_request(
-    graph: _Graph,
+    graph: Graph,
     client: OriginGraphClient,
     bind_catalogue,
     monkeypatch: pytest.MonkeyPatch,
@@ -2108,7 +2106,7 @@ def test_a_held_variables_declared_method_comes_from_its_arc_rows_with_no_reques
         "typeOf": {"nodes": [_STATVAR]},
         "defaultMeasurementMethod": {"nodes": [{"dcid": _ONE_WEIGHTING}]},
     }
-    bind_catalogue(_catalogue(overlaps=(_CLIMATE_RECEIVED,)))
+    bind_catalogue(origin_catalogue(overlaps=(_CLIMATE_RECEIVED,)))
     reader = _wrapped(wrapper, graph, client, monkeypatch)
 
     with bound_release(origin_release({_CLIMATE_RECEIVED: declaring, _CRS_VARIABLE: _CRS_ARCS})):
@@ -2130,7 +2128,7 @@ def test_a_held_variables_declared_method_comes_from_its_arc_rows_with_no_reques
 
 
 def test_declared_methods_read_unheld_variables_in_one_request(
-    graph: _Graph, client: OriginGraphClient, bind_catalogue, monkeypatch: pytest.MonkeyPatch
+    graph: Graph, client: OriginGraphClient, bind_catalogue, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Search reads every admitted variable's declared method at once
     (`facet_policy.read_declared_policies`): a variable the catalogue holds answers from its
@@ -2141,7 +2139,7 @@ def test_declared_methods_read_unheld_variables_in_one_request(
         "typeOf": {"nodes": [_STATVAR]},
         "defaultMeasurementMethod": {"nodes": [{"dcid": _ONE_WEIGHTING}]},
     }
-    bind_catalogue(_catalogue(overlaps=(_CLIMATE_RECEIVED,)))
+    bind_catalogue(origin_catalogue(overlaps=(_CLIMATE_RECEIVED,)))
     reader = _wrapped("live", graph, client, monkeypatch)
     assert isinstance(reader, LiveGraphClient)
 
@@ -2158,7 +2156,7 @@ def test_declared_methods_read_unheld_variables_in_one_request(
             )
         }
     }
-    assert [wire_nodes(json.loads(r.content)) for r in graph.on(_OURS_HOST)] == [unheld]
+    assert [wire_nodes(json.loads(r.content)) for r in graph.on(OURS_HOST)] == [unheld]
 
 
 # -- a growth rate's stated unit --
@@ -2177,7 +2175,7 @@ _GROWTH_TABLES = build_arc_tables(
     ids=["growth-rate", "no-stat-type"],
 )
 def test_a_facet_stating_no_unit_reads_in_the_unit_its_stat_type_fixes(
-    graph: _Graph,
+    graph: Graph,
     client: OriginGraphClient,
     bind_catalogue,
     tables: ArcTables,
@@ -2187,7 +2185,7 @@ def test_a_facet_stating_no_unit_reads_in_the_unit_its_stat_type_fixes(
     the `statType` the catalogue's arc tables state fixes it, under its upstream facet id.
     A resubmit binding the unit a preview showed (`identity_unit_held_reads`) keeps it and
     empties no place. A variable the tables type nothing keeps the facet unitless."""
-    bind_catalogue(_catalogue(arcs=tables))
+    bind_catalogue(origin_catalogue(arcs=tables))
     with unit_lifted_reads():
         (upstream,) = client.observation_facets(stat_var=_GDP, entity="geoId/06")
 

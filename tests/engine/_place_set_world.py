@@ -252,7 +252,7 @@ def _place(dcid: str) -> dict:
     }
 
 
-_NODES: dict = {
+NODES: dict = {
     **{dcid: _place(dcid) for dcid in (*LABEL, _CITY, *EU_MEMBERS, *AFRICAN_UNION)},
     # Each health series' label holds a word the other's lacks, so a question naming both
     # picks neither, and the reading bind names beside the elected one is a rival (status
@@ -364,7 +364,7 @@ class _Graph(FakeGraph):
 
     def __init__(self, recorder: _Recorder) -> None:
         super().__init__(
-            nodes=_NODES,
+            nodes=NODES,
             obs=_OBS,
             detect={
                 text: {"svs": [stat_var], "cosine_scores": [0.9]}

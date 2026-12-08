@@ -50,13 +50,13 @@ def _roster_dcids(*dcids: str) -> dict[tuple[str, str], list[str]]:
     return {("AgentSkill", "typeOf"): list(dcids)}
 
 
-def _roster(*skill_ids: str) -> dict[tuple[str, str], list[str]]:
+def roster(*skill_ids: str) -> dict[tuple[str, str], list[str]]:
     return _roster_dcids(*(f"skill/{skill_id}" for skill_id in skill_ids))
 
 
 def test_roster_reads_every_agentskill_subject_and_its_front_matter_from_text():
     graph = FakeSkillsGraph(
-        subjects=_roster("skill-a", "skill-b"),
+        subjects=roster("skill-a", "skill-b"),
         arcs={
             "skill/skill-a": skill_node("skill-a", description="Does A things.")
             | {"name": ("Graph Name",), "description": ("Graph description.",)},
@@ -85,7 +85,7 @@ def test_frontmatter_keeps_every_key_with_every_scalar_a_string():
         "metadata:\n  count: 3\n  tags: [a, 2]\n---\nBody.\n"
     )
     graph = FakeSkillsGraph(
-        subjects=_roster("skill-a"), arcs={"skill/skill-a": {"text": (stored(text),)}}
+        subjects=roster("skill-a"), arcs={"skill/skill-a": {"text": (stored(text),)}}
     )
 
     index = build_index(graph=graph)
@@ -140,7 +140,7 @@ def test_frontmatter_keeps_every_key_with_every_scalar_a_string():
 )
 def test_skill_with_invalid_front_matter_is_left_out_with_a_corpus_warning(text, reason):
     graph = FakeSkillsGraph(
-        subjects=_roster("skill-a", "skill-c"),
+        subjects=roster("skill-a", "skill-c"),
         arcs={
             "skill/skill-a": {"text": (stored(text),), "skillAppliesTo": ("Person",)},
             "skill/skill-c": skill_node("skill-c"),
@@ -165,7 +165,7 @@ def test_front_matter_nested_at_the_depth_bound_is_admitted():
     nested = "[" * (depth - 1) + "]" * (depth - 1)
     text = f"---\nname: skill-a\ndescription: Does things.\nx: {nested}\n---\n"
     graph = FakeSkillsGraph(
-        subjects=_roster("skill-a"), arcs={"skill/skill-a": {"text": (stored(text),)}}
+        subjects=roster("skill-a"), arcs={"skill/skill-a": {"text": (stored(text),)}}
     )
 
     index = build_index(graph=graph)
@@ -179,7 +179,7 @@ def test_a_parser_failure_outside_yaml_errors_still_rejects_only_that_skill(monk
     monkeypatch.setattr(frontmatter_module, "MAX_NESTING_DEPTH", 10**6)
     text = f"---\nname: skill-a\ndescription: Does things.\nx: {'[' * 2000}{']' * 2000}\n---\n"
     graph = FakeSkillsGraph(
-        subjects=_roster("skill-a", "skill-c"),
+        subjects=roster("skill-a", "skill-c"),
         arcs={"skill/skill-a": {"text": (stored(text),)}, "skill/skill-c": skill_node("skill-c")},
     )
 
@@ -194,7 +194,7 @@ def test_a_parser_failure_outside_yaml_errors_still_rejects_only_that_skill(monk
 def test_front_matter_closing_line_may_carry_trailing_blanks_and_crlf():
     text = "---\r\nname: skill-a\r\ndescription: Does things.\r\n--- \r\nBody.\r\n"
     graph = FakeSkillsGraph(
-        subjects=_roster("skill-a"), arcs={"skill/skill-a": {"text": (stored(text),)}}
+        subjects=roster("skill-a"), arcs={"skill/skill-a": {"text": (stored(text),)}}
     )
 
     index = build_index(graph=graph)
@@ -204,7 +204,7 @@ def test_front_matter_closing_line_may_carry_trailing_blanks_and_crlf():
 
 def test_url_is_read_from_the_skill_node():
     graph = FakeSkillsGraph(
-        subjects=_roster("skill-a", "skill-b"),
+        subjects=roster("skill-a", "skill-b"),
         arcs={
             "skill/skill-a": skill_node("skill-a") | {"url": ("https://example.org/skill-a",)},
             "skill/skill-b": skill_node("skill-b"),
@@ -284,7 +284,7 @@ def test_dcid_that_is_not_skill_plus_a_valid_id_is_unaddressable(dcid):
 def test_skill_id_at_the_grammar_length_limit_is_admitted():
     skill_id = "a" * 64
     graph = FakeSkillsGraph(
-        subjects=_roster(skill_id), arcs={f"skill/{skill_id}": skill_node(skill_id)}
+        subjects=roster(skill_id), arcs={f"skill/{skill_id}": skill_node(skill_id)}
     )
 
     index = build_index(graph=graph)
@@ -295,7 +295,7 @@ def test_skill_id_at_the_grammar_length_limit_is_admitted():
 
 def test_slug_shaped_skill_dcid_is_admitted():
     graph = FakeSkillsGraph(
-        subjects=_roster("donor-coordination"),
+        subjects=roster("donor-coordination"),
         arcs={"skill/donor-coordination": skill_node("donor-coordination")},
     )
 
@@ -307,7 +307,7 @@ def test_slug_shaped_skill_dcid_is_admitted():
 
 def test_skill_with_no_skillappliesto_has_empty_reach_and_matches_nothing():
     graph = FakeSkillsGraph(
-        subjects=_roster("skill-a"), arcs={"skill/skill-a": skill_node("skill-a")}
+        subjects=roster("skill-a"), arcs={"skill/skill-a": skill_node("skill-a")}
     )
 
     index = build_index(graph=graph)
@@ -322,7 +322,7 @@ def test_skill_with_no_skillappliesto_has_empty_reach_and_matches_nothing():
 
 def test_target_absent_from_graph_rejects_cleanly():
     graph = FakeSkillsGraph(
-        subjects=_roster("skill-a"),
+        subjects=roster("skill-a"),
         arcs={"skill/skill-a": skill_node("skill-a") | {"skillAppliesTo": ("healthCareFunction",)}},
     )
 
@@ -340,7 +340,7 @@ def test_target_absent_from_graph_rejects_cleanly():
 
 def test_classifies_via_population_type_probe():
     graph = FakeSkillsGraph(
-        subjects={**_roster("skill-a"), ("Person", "populationType"): ["sv-1"]},
+        subjects={**roster("skill-a"), ("Person", "populationType"): ["sv-1"]},
         arcs={"skill/skill-a": skill_node("skill-a") | {"skillAppliesTo": ("Person",)}},
     )
 
@@ -352,7 +352,7 @@ def test_classifies_via_population_type_probe():
 
 def test_classifies_via_measured_property_probe():
     graph = FakeSkillsGraph(
-        subjects={**_roster("skill-a"), ("count", "measuredProperty"): ["sv-1"]},
+        subjects={**roster("skill-a"), ("count", "measuredProperty"): ["sv-1"]},
         arcs={"skill/skill-a": skill_node("skill-a") | {"skillAppliesTo": ("count",)}},
     )
 
@@ -364,7 +364,7 @@ def test_classifies_via_measured_property_probe():
 
 def test_classifies_via_stat_type_probe():
     graph = FakeSkillsGraph(
-        subjects={**_roster("skill-a"), ("measuredValue", "statType"): ["sv-1"]},
+        subjects={**roster("skill-a"), ("measuredValue", "statType"): ["sv-1"]},
         arcs={"skill/skill-a": skill_node("skill-a") | {"skillAppliesTo": ("measuredValue",)}},
     )
 
@@ -376,7 +376,7 @@ def test_classifies_via_stat_type_probe():
 
 def test_classifies_via_measurement_qualifier_probe():
     graph = FakeSkillsGraph(
-        subjects={**_roster("skill-a"), ("Nominal", "measurementQualifier"): ["sv-1"]},
+        subjects={**roster("skill-a"), ("Nominal", "measurementQualifier"): ["sv-1"]},
         arcs={"skill/skill-a": skill_node("skill-a") | {"skillAppliesTo": ("Nominal",)}},
     )
 
@@ -388,7 +388,7 @@ def test_classifies_via_measurement_qualifier_probe():
 
 def test_classifies_via_measurement_denominator_probe():
     graph = FakeSkillsGraph(
-        subjects={**_roster("skill-a"), ("PerCapita", "measurementDenominator"): ["sv-1"]},
+        subjects={**roster("skill-a"), ("PerCapita", "measurementDenominator"): ["sv-1"]},
         arcs={"skill/skill-a": skill_node("skill-a") | {"skillAppliesTo": ("PerCapita",)}},
     )
 
@@ -400,7 +400,7 @@ def test_classifies_via_measurement_denominator_probe():
 
 def test_classifies_via_constraint_properties_probe():
     graph = FakeSkillsGraph(
-        subjects={**_roster("skill-a"), ("crsPurpose", "constraintProperties"): ["SomeClass"]},
+        subjects={**roster("skill-a"), ("crsPurpose", "constraintProperties"): ["SomeClass"]},
         arcs={"skill/skill-a": skill_node("skill-a") | {"skillAppliesTo": ("crsPurpose",)}},
     )
 
@@ -413,7 +413,7 @@ def test_classifies_via_constraint_properties_probe():
 def test_classifies_via_type_then_range_walk():
     graph = FakeSkillsGraph(
         subjects={
-            **_roster("skill-a"),
+            **roster("skill-a"),
             ("CRSPurposeCodeEnum", "rangeIncludes"): ["crsPurpose"],
         },
         arcs={
@@ -431,7 +431,7 @@ def test_classifies_via_type_then_range_walk():
 def test_statvar_count_deduplicates_across_reached_nodes():
     graph = FakeSkillsGraph(
         subjects={
-            **_roster("skill-a"),
+            **roster("skill-a"),
             ("Person", "populationType"): ["sv-1"],
             ("Person", "specializationOf"): ["Adult"],
             ("Adult", "populationType"): ["sv-1", "sv-2"],
@@ -450,7 +450,7 @@ def test_statvar_count_deduplicates_across_reached_nodes():
 def test_statvar_count_stops_and_warns_past_the_threshold():
     many_statvars = [f"sv-{i}" for i in range(SKILLS_BREADTH_COUNT_MAX_RESULTS)]
     graph = FakeSkillsGraph(
-        subjects={**_roster("skill-a"), ("Person", "populationType"): many_statvars},
+        subjects={**roster("skill-a"), ("Person", "populationType"): many_statvars},
         arcs={"skill/skill-a": skill_node("skill-a") | {"skillAppliesTo": ("Person",)}},
     )
 
@@ -468,7 +468,7 @@ def test_statvar_count_stops_and_warns_past_the_threshold():
 
 def test_statvar_count_under_the_threshold_does_not_warn():
     graph = FakeSkillsGraph(
-        subjects={**_roster("skill-a"), ("Person", "populationType"): ["sv-1", "sv-2"]},
+        subjects={**roster("skill-a"), ("Person", "populationType"): ["sv-1", "sv-2"]},
         arcs={"skill/skill-a": skill_node("skill-a") | {"skillAppliesTo": ("Person",)}},
     )
 
@@ -486,7 +486,7 @@ def test_statvar_count_under_the_threshold_does_not_warn():
 def test_node_to_skills_inverts_across_multiple_skills():
     graph = FakeSkillsGraph(
         subjects={
-            **_roster("skill-a", "skill-b"),
+            **roster("skill-a", "skill-b"),
             ("Person", "populationType"): ["sv-1"],
         },
         arcs={
@@ -504,7 +504,7 @@ def test_node_to_skills_inverts_across_multiple_skills():
 
 def test_budget_exhausted_breadth_page_truncates_below_the_warn_threshold():
     graph = FakeSkillsGraph(
-        subjects={**_roster("skill-a"), ("Person", "populationType"): ["sv-1"]},
+        subjects={**roster("skill-a"), ("Person", "populationType"): ["sv-1"]},
         arcs={"skill/skill-a": skill_node("skill-a") | {"skillAppliesTo": ("Person",)}},
         budget_exhausted={("Person", "populationType")},
     )
@@ -526,7 +526,7 @@ def test_budget_exhausted_breadth_page_truncates_below_the_warn_threshold():
 def test_budget_exhausted_classification_probe_records_an_issue_not_absence():
     # An exhausted empty page leaves the kind uncertain because another accepted arc may exist.
     graph = FakeSkillsGraph(
-        subjects=_roster("skill-a"),
+        subjects=roster("skill-a"),
         arcs={"skill/skill-a": skill_node("skill-a") | {"skillAppliesTo": ("mystery-target",)}},
         budget_exhausted={("mystery-target", "populationType")},
     )
@@ -550,7 +550,7 @@ def test_budget_exhausted_classification_probe_records_an_issue_not_absence():
 def test_constraint_property_attachment_counts_through_admissible_values():
     graph = FakeSkillsGraph(
         subjects={
-            **_roster("skill-a"),
+            **roster("skill-a"),
             ("gender", "constraintProperties"): ["SomeClass"],
             ("GenderType", "typeOf"): ["Male", "Female"],
             ("Male", "gender"): ["sv-1"],
@@ -573,7 +573,7 @@ def test_constraint_property_attachment_counts_through_admissible_values():
 def test_admissible_values_budget_exhausted_truncates_the_count():
     graph = FakeSkillsGraph(
         subjects={
-            **_roster("skill-a"),
+            **roster("skill-a"),
             ("gender", "constraintProperties"): ["SomeClass"],
             ("GenderType", "typeOf"): ["Male"],
             ("Male", "gender"): ["sv-1"],
@@ -602,7 +602,7 @@ def test_admissible_values_budget_exhausted_truncates_the_count():
 def test_capped_breadth_page_truncates_the_count_too():
     # `capped` and `budget_exhausted` return partial pages. Only `complete` proves the count.
     graph = FakeSkillsGraph(
-        subjects={**_roster("skill-a"), ("Person", "populationType"): ["sv-1"]},
+        subjects={**roster("skill-a"), ("Person", "populationType"): ["sv-1"]},
         arcs={"skill/skill-a": skill_node("skill-a") | {"skillAppliesTo": ("Person",)}},
         capped={("Person", "populationType")},
     )
@@ -619,7 +619,7 @@ def test_capped_breadth_page_truncates_the_count_too():
 def test_capped_hierarchy_page_understates_reach_and_sets_the_flag():
     graph = FakeSkillsGraph(
         subjects={
-            **_roster("skill-a"),
+            **roster("skill-a"),
             ("Person", "populationType"): ["sv-1"],
             ("Person", "specializationOf"): ["Child"],
         },
@@ -640,7 +640,7 @@ def test_capped_admissible_values_page_truncates_the_count_too():
     # A `capped` `<-typeOf` page also gives only a lower bound on admissible values.
     graph = FakeSkillsGraph(
         subjects={
-            **_roster("skill-a"),
+            **roster("skill-a"),
             ("gender", "constraintProperties"): ["SomeClass"],
             ("GenderType", "typeOf"): ["Male"],
             ("Male", "gender"): ["sv-1"],
@@ -666,7 +666,7 @@ def test_range_walk_budget_exhausted_flags_kind_as_unconfirmed_even_when_resolve
     # The attachment stays unconfirmed.
     graph = FakeSkillsGraph(
         subjects={
-            **_roster("skill-a"),
+            **roster("skill-a"),
             ("SomeType", "rangeIncludes"): ["crsPurpose"],
         },
         arcs={
@@ -692,7 +692,7 @@ def test_range_walk_budget_exhausted_flags_kind_as_unconfirmed_even_when_resolve
 
 
 def test_roster_read_uses_its_own_cap_not_the_per_lead_one():
-    graph = FakeSkillsGraph(subjects=_roster("skill-a"))
+    graph = FakeSkillsGraph(subjects=roster("skill-a"))
 
     build_index(graph=graph)
 
@@ -708,7 +708,7 @@ def _markdown_of_bytes(skill_id: str, size: int) -> str:
 
 def test_text_past_the_byte_ceiling_is_left_out_with_a_corpus_warning():
     graph = FakeSkillsGraph(
-        subjects=_roster("skill-a", "skill-b"),
+        subjects=roster("skill-a", "skill-b"),
         arcs={
             "skill/skill-a": {
                 "text": (stored(_markdown_of_bytes("skill-a", SKILL_BODY_MAX_BYTES + 1)),)
@@ -729,7 +729,7 @@ def test_text_past_the_byte_ceiling_is_left_out_with_a_corpus_warning():
 def test_text_at_the_byte_ceiling_is_served_in_full():
     exact_text = _markdown_of_bytes("skill-a", SKILL_BODY_MAX_BYTES)
     graph = FakeSkillsGraph(
-        subjects=_roster("skill-a"), arcs={"skill/skill-a": {"text": (stored(exact_text),)}}
+        subjects=roster("skill-a"), arcs={"skill/skill-a": {"text": (stored(exact_text),)}}
     )
 
     index = build_index(graph=graph)
@@ -740,7 +740,7 @@ def test_text_at_the_byte_ceiling_is_served_in_full():
 
 def test_skill_node_without_text_is_left_out_with_a_corpus_warning():
     graph = FakeSkillsGraph(
-        subjects=_roster("skill-a", "skill-b", "skill-c"),
+        subjects=roster("skill-a", "skill-b", "skill-c"),
         arcs={
             "skill/skill-a": {"url": ("https://example.org/skill-a",)},
             "skill/skill-c": skill_node("skill-c"),
@@ -759,7 +759,7 @@ def test_skill_node_without_text_is_left_out_with_a_corpus_warning():
 def test_a_failing_chunk_leaves_its_skills_unknown_and_marks_the_index_incomplete(monkeypatch):
     monkeypatch.setattr(build_module, "FRONT_MATTER_CHUNK_SIZE", 1)
     graph = FakeSkillsGraph(
-        subjects=_roster("skill-a", "skill-b"),
+        subjects=roster("skill-a", "skill-b"),
         arcs={
             "skill/skill-a": skill_node("skill-a"),
             "skill/skill-b": skill_node("skill-b"),
@@ -882,7 +882,7 @@ def test_a_graph_read_that_may_clear_is_tried_again_within_its_budget(
         failures=failures,
         error=error,
         try_seconds=try_seconds,
-        subjects={**_roster("skill-a"), ("Person", "populationType"): ["sv-1"]},
+        subjects={**roster("skill-a"), ("Person", "populationType"): ["sv-1"]},
         arcs={"skill/skill-a": skill_node("skill-a") | {"skillAppliesTo": ("Person",)}},
     )
     slept: list[float] = []
@@ -920,7 +920,7 @@ def test_a_graph_read_that_may_clear_is_tried_again_within_its_budget(
 def test_every_chunk_failing_reraises_instead_of_returning_an_empty_catalogue(monkeypatch):
     monkeypatch.setattr(build_module, "FRONT_MATTER_CHUNK_SIZE", 1)
     graph = FakeSkillsGraph(
-        subjects=_roster("skill-a", "skill-b"),
+        subjects=roster("skill-a", "skill-b"),
         arcs={
             "skill/skill-a": skill_node("skill-a"),
             "skill/skill-b": skill_node("skill-b"),
@@ -934,7 +934,7 @@ def test_every_chunk_failing_reraises_instead_of_returning_an_empty_catalogue(mo
 
 def test_single_chunk_corpus_whose_only_chunk_fails_reraises():
     graph = FakeSkillsGraph(
-        subjects=_roster("skill-a", "skill-b"),
+        subjects=roster("skill-a", "skill-b"),
         arcs={
             "skill/skill-a": skill_node("skill-a"),
             "skill/skill-b": skill_node("skill-b"),
@@ -951,7 +951,7 @@ def test_incomplete_probe_evidence_does_not_confirm_a_single_tuple_property():
     # Unconfirmed attachments contribute no reach.
     graph = FakeSkillsGraph(
         subjects={
-            **_roster("skill-a"),
+            **roster("skill-a"),
             ("ambiguous-target", "populationType"): ["sv-1"],
         },
         arcs={"skill/skill-a": skill_node("skill-a") | {"skillAppliesTo": ("ambiguous-target",)}},
@@ -989,7 +989,7 @@ def test_skillappliesto_past_the_target_cap_rejects_the_whole_skill(provenance_c
     )
     provenance_targets = tuple(f"provenance/P{i}" for i in range(provenance_count))
     graph = FakeSkillsGraph(
-        subjects=_roster("skill-a"),
+        subjects=roster("skill-a"),
         arcs={
             "skill/skill-a": skill_node("skill-a")
             | {"skillAppliesTo": too_many_targets, "skillAppliesToProvenance": provenance_targets}
@@ -1016,7 +1016,7 @@ def test_node_budget_applies_once_across_every_counting_property_group():
     # A per-group check would admit both. The skill-wide bound excludes the skill.
     graph = FakeSkillsGraph(
         subjects={
-            **_roster("skill-a"),
+            **roster("skill-a"),
             ("TypeA", "rangeIncludes"): ["prop-a"],
             ("TypeB", "rangeIncludes"): ["prop-b"],
             ("v-a-1", "prop-a"): ["sv-1"],
@@ -1049,7 +1049,7 @@ def test_unsafe_constraint_property_token_is_rejected_not_raised():
     unsafe_dcid = "bad:property"
     graph = FakeSkillsGraph(
         subjects={
-            **_roster("skill-a"),
+            **roster("skill-a"),
             (unsafe_dcid, "constraintProperties"): ["SomeClass"],
         },
         arcs={"skill/skill-a": skill_node("skill-a") | {"skillAppliesTo": (unsafe_dcid,)}},
@@ -1073,7 +1073,7 @@ def test_unsafe_constraint_value_property_token_is_rejected_not_raised():
     unsafe_property = "bad property"
     graph = FakeSkillsGraph(
         subjects={
-            **_roster("skill-a"),
+            **roster("skill-a"),
             ("SomeType", "rangeIncludes"): [unsafe_property],
         },
         arcs={
@@ -1095,7 +1095,7 @@ def test_graph_derived_transitive_or_empty_property_token_is_rejected_not_raised
     # Reject these tokens before a graph call.
     graph = FakeSkillsGraph(
         subjects={
-            **_roster("skill-a"),
+            **roster("skill-a"),
             (unsafe_dcid, "constraintProperties"): ["SomeClass"],
         },
         arcs={"skill/skill-a": skill_node("skill-a") | {"skillAppliesTo": (unsafe_dcid,)}},
@@ -1116,7 +1116,7 @@ def test_truncated_breadth_carries_through_to_node_to_skills_match():
     # `match_dcids` ranks with `breadth_truncated`, so it must carry the skill's truncation flag.
     many_statvars = [f"sv-{i}" for i in range(SKILLS_BREADTH_COUNT_MAX_RESULTS)]
     graph = FakeSkillsGraph(
-        subjects={**_roster("skill-a"), ("Person", "populationType"): many_statvars},
+        subjects={**roster("skill-a"), ("Person", "populationType"): many_statvars},
         arcs={"skill/skill-a": skill_node("skill-a") | {"skillAppliesTo": ("Person",)}},
     )
 
@@ -1145,7 +1145,7 @@ def test_skills_after_the_corpus_budget_is_spent_are_left_out(monkeypatch):
     monkeypatch.setattr(build_module, "FRONT_MATTER_CHUNK_SIZE", 1)
     monkeypatch.setattr(build_module, "SKILLS_CORPUS_CONTENT_BUDGET_BYTES", 5)
     graph = FakeSkillsGraph(
-        subjects=_roster("skill-a", "skill-b", "skill-c"),
+        subjects=roster("skill-a", "skill-b", "skill-c"),
         arcs={
             "skill/skill-a": skill_node("skill-a"),
             "skill/skill-b": skill_node("skill-b") | {"skillAppliesTo": ("Person",)},
@@ -1169,7 +1169,7 @@ def test_skills_after_the_corpus_budget_is_spent_are_left_out(monkeypatch):
 
 def test_roster_truncation_issue_carries_skill_id_none():
     graph = FakeSkillsGraph(
-        subjects=_roster("who-immunization"), budget_exhausted={("AgentSkill", "typeOf")}
+        subjects=roster("who-immunization"), budget_exhausted={("AgentSkill", "typeOf")}
     )
 
     index = build_index(graph=graph)
@@ -1182,7 +1182,7 @@ def test_roster_truncation_issue_carries_skill_id_none():
 
 def test_reference_dcid_is_stripped_to_its_bundle_relative_path():
     graph = FakeSkillsGraph(
-        subjects=_roster("who-immunization"),
+        subjects=roster("who-immunization"),
         arcs={
             "skill/who-immunization": skill_node("who-immunization")
             | {
@@ -1206,7 +1206,7 @@ def test_reference_dcid_is_stripped_to_its_bundle_relative_path():
 
 def test_resources_are_listed_in_deterministic_path_order():
     graph = FakeSkillsGraph(
-        subjects=_roster("who-immunization"),
+        subjects=roster("who-immunization"),
         arcs={
             "skill/who-immunization": skill_node("who-immunization")
             | {
@@ -1236,7 +1236,7 @@ def test_resources_are_listed_in_deterministic_path_order():
 
 def test_reference_with_no_content_is_dropped_and_named():
     graph = FakeSkillsGraph(
-        subjects=_roster("who-immunization"),
+        subjects=roster("who-immunization"),
         arcs={
             "skill/who-immunization": skill_node("who-immunization")
             | {"agentSkillReferences": ("skill/who-immunization/notes",)},
@@ -1266,7 +1266,7 @@ def test_reference_with_no_content_is_dropped_and_named():
 )
 def test_reference_dcid_not_under_its_skill_is_rejected_named_and_never_read(reference_dcid):
     graph = FakeSkillsGraph(
-        subjects=_roster("who-immunization"),
+        subjects=roster("who-immunization"),
         arcs={
             "skill/who-immunization": skill_node("who-immunization")
             | {"agentSkillReferences": (reference_dcid,)},
@@ -1292,7 +1292,7 @@ def test_reference_dcid_not_under_its_skill_is_rejected_named_and_never_read(ref
 
 def _reference_graph(*, name: tuple[str, ...], text: str = "Notes.") -> FakeSkillsGraph:
     return FakeSkillsGraph(
-        subjects=_roster("who-immunization"),
+        subjects=roster("who-immunization"),
         arcs={
             "skill/who-immunization": skill_node("who-immunization")
             | {
@@ -1375,7 +1375,7 @@ def test_reference_without_exactly_one_name_is_dropped_and_named(names):
 
 def test_two_references_carrying_the_same_name_are_both_dropped():
     graph = FakeSkillsGraph(
-        subjects=_roster("who-immunization"),
+        subjects=roster("who-immunization"),
         arcs={
             "skill/who-immunization": skill_node("who-immunization")
             | {
@@ -1430,7 +1430,7 @@ def test_a_reference_node_not_listed_by_the_skill_is_never_read():
     (by dcid, or by a reverse arc) is not followed."""
     graph = FakeSkillsGraph(
         subjects={
-            **_roster("who-immunization"),
+            **roster("who-immunization"),
             ("skill/who-immunization", "isPartOf"): ["skill/who-immunization/planted"],
         },
         arcs={
@@ -1454,7 +1454,7 @@ def test_a_reference_node_not_listed_by_the_skill_is_never_read():
 
 def test_reference_bundle_reads_the_whole_corpus_in_two_batched_calls():
     graph = FakeSkillsGraph(
-        subjects=_roster("who-immunization", "crs-purpose-codes"),
+        subjects=roster("who-immunization", "crs-purpose-codes"),
         arcs={
             "skill/who-immunization": skill_node("who-immunization")
             | {"agentSkillReferences": ("skill/who-immunization/schedule",)},
@@ -1483,7 +1483,7 @@ def test_reference_bundle_reads_the_whole_corpus_in_two_batched_calls():
 def test_reference_past_the_byte_ceiling_is_dropped_and_named_while_its_skill_still_serves():
     oversized_resource = "x" * (SKILL_REFERENCE_MAX_BYTES + 1)
     graph = FakeSkillsGraph(
-        subjects=_roster("who-immunization"),
+        subjects=roster("who-immunization"),
         arcs={
             "skill/who-immunization": skill_node("who-immunization")
             | {
@@ -1521,7 +1521,7 @@ def test_manifest_past_the_ceiling_drops_only_the_excess():
             "text": ("content",),
             "typeOf": (REFERENCE_TYPE,),
         }
-    graph = FakeSkillsGraph(subjects=_roster("skill-a"), arcs=arcs)
+    graph = FakeSkillsGraph(subjects=roster("skill-a"), arcs=arcs)
 
     index = build_index(graph=graph)
 
@@ -1548,7 +1548,7 @@ def test_a_failing_reference_chunk_drops_that_chunks_references_and_keeps_servin
 ):
     monkeypatch.setattr(build_module, "REFERENCE_CHUNK_SIZE", 1)
     graph = FakeSkillsGraph(
-        subjects=_roster("skill-a", "skill-b"),
+        subjects=roster("skill-a", "skill-b"),
         arcs={
             "skill/skill-a": skill_node("skill-a", body="A body.")
             | {
@@ -1589,7 +1589,7 @@ def test_a_failing_reference_chunk_drops_that_chunks_references_and_keeps_servin
 
 def test_every_reference_chunk_failing_reraises_instead_of_stripping_every_reference():
     graph = FakeSkillsGraph(
-        subjects=_roster("skill-a"),
+        subjects=roster("skill-a"),
         arcs={
             "skill/skill-a": skill_node("skill-a")
             | {"agentSkillReferences": ("skill/skill-a/notes",)},
@@ -1604,7 +1604,7 @@ def test_every_reference_chunk_failing_reraises_instead_of_stripping_every_refer
 
 def test_reference_missing_the_declared_type_is_rejected_and_named():
     graph = FakeSkillsGraph(
-        subjects=_roster("who-immunization"),
+        subjects=roster("who-immunization"),
         arcs={
             "skill/who-immunization": skill_node("who-immunization")
             | {"agentSkillReferences": ("skill/who-immunization/notes",)},
@@ -1627,7 +1627,7 @@ def test_reference_missing_the_declared_type_is_rejected_and_named():
 
 def test_reference_with_the_wrong_declared_type_is_rejected_and_named():
     graph = FakeSkillsGraph(
-        subjects=_roster("who-immunization"),
+        subjects=roster("who-immunization"),
         arcs={
             "skill/who-immunization": skill_node("who-immunization")
             | {"agentSkillReferences": ("skill/who-immunization/notes",)},
@@ -1650,7 +1650,7 @@ def test_reference_with_the_wrong_declared_type_is_rejected_and_named():
 
 def test_reference_declaring_the_resource_type_still_resolves():
     graph = FakeSkillsGraph(
-        subjects=_roster("who-immunization"),
+        subjects=roster("who-immunization"),
         arcs={
             "skill/who-immunization": skill_node("who-immunization")
             | {
@@ -1716,7 +1716,7 @@ def test_skill_left_out_by_the_corpus_budget_never_has_its_references_read(monke
     monkeypatch.setattr(build_module, "FRONT_MATTER_CHUNK_SIZE", 1)
     monkeypatch.setattr(build_module, "SKILLS_CORPUS_CONTENT_BUDGET_BYTES", 5)
     graph = FakeSkillsGraph(
-        subjects=_roster("skill-a", "skill-b"), arcs=_two_skills_with_one_reference_each()
+        subjects=roster("skill-a", "skill-b"), arcs=_two_skills_with_one_reference_each()
     )
 
     index = build_index(graph=graph)
@@ -1741,7 +1741,7 @@ def test_reference_bytes_alone_can_exhaust_the_corpus_budget(monkeypatch):
     monkeypatch.setattr(build_module, "REFERENCE_CHUNK_SIZE", 1)
     monkeypatch.setattr(build_module, "SKILLS_CORPUS_CONTENT_BUDGET_BYTES", _text_bytes("skill-a"))
     graph = FakeSkillsGraph(
-        subjects=_roster("skill-a", "skill-b"), arcs=_two_skills_with_one_reference_each()
+        subjects=roster("skill-a", "skill-b"), arcs=_two_skills_with_one_reference_each()
     )
 
     index = build_index(graph=graph)
@@ -1764,7 +1764,7 @@ def test_issues_recorded_for_a_skill_before_it_is_left_out_are_dropped(monkeypat
     arcs["skill/skill-b"] = arcs["skill/skill-b"] | {
         "agentSkillReferences": ("skill/skill-b/notes", "skill/other/notes")
     }
-    graph = FakeSkillsGraph(subjects=_roster("skill-a", "skill-b"), arcs=arcs)
+    graph = FakeSkillsGraph(subjects=roster("skill-a", "skill-b"), arcs=arcs)
 
     index = build_index(graph=graph)
 
@@ -1784,7 +1784,7 @@ def test_withheld_resource_content_is_absent_from_the_retained_structure_itself(
     monkeypatch.setattr(build_module, "SKILLS_CORPUS_CONTENT_BUDGET_BYTES", _text_bytes("skill-a"))
     captured = _retained_reference_state(monkeypatch)
     graph = FakeSkillsGraph(
-        subjects=_roster("skill-a", "skill-b"), arcs=_two_skills_with_one_reference_each()
+        subjects=roster("skill-a", "skill-b"), arcs=_two_skills_with_one_reference_each()
     )
 
     build_index(graph=graph)
@@ -1799,7 +1799,7 @@ def test_reference_dcids_past_the_budget_are_never_placed_in_a_read(monkeypatch)
     monkeypatch.setattr(build_module, "REFERENCE_CHUNK_SIZE", 1)
     monkeypatch.setattr(build_module, "SKILLS_CORPUS_CONTENT_BUDGET_BYTES", _text_bytes("skill-a"))
     graph = FakeSkillsGraph(
-        subjects=_roster("skill-a", "skill-b", "skill-c"),
+        subjects=roster("skill-a", "skill-b", "skill-c"),
         arcs={
             "skill/skill-a": skill_node("skill-a")
             | {
@@ -1846,7 +1846,7 @@ def test_reference_dcids_past_the_budget_are_never_placed_in_a_read(monkeypatch)
 
 def test_default_build_leaves_the_flag_false():
     graph = FakeSkillsGraph(
-        subjects=_roster("skill-a"),
+        subjects=roster("skill-a"),
         arcs={"skill/skill-a": skill_node("skill-a")},
     )
 
@@ -1857,7 +1857,7 @@ def test_default_build_leaves_the_flag_false():
 
 def test_roster_truncation_sets_the_flag():
     graph = FakeSkillsGraph(
-        subjects=_roster("who-immunization"), budget_exhausted={("AgentSkill", "typeOf")}
+        subjects=roster("who-immunization"), budget_exhausted={("AgentSkill", "typeOf")}
     )
 
     index = build_index(graph=graph)
@@ -1868,7 +1868,7 @@ def test_roster_truncation_sets_the_flag():
 def test_a_failing_front_matter_chunk_sets_the_flag(monkeypatch):
     monkeypatch.setattr(build_module, "FRONT_MATTER_CHUNK_SIZE", 1)
     graph = FakeSkillsGraph(
-        subjects=_roster("skill-a", "skill-b"),
+        subjects=roster("skill-a", "skill-b"),
         arcs={
             "skill/skill-a": skill_node("skill-a"),
             "skill/skill-b": skill_node("skill-b"),
@@ -1885,7 +1885,7 @@ def test_corpus_budget_exhausted_alone_sets_the_flag(monkeypatch):
     monkeypatch.setattr(build_module, "FRONT_MATTER_CHUNK_SIZE", 1)
     monkeypatch.setattr(build_module, "SKILLS_CORPUS_CONTENT_BUDGET_BYTES", 5)
     graph = FakeSkillsGraph(
-        subjects=_roster("skill-a", "skill-b"),
+        subjects=roster("skill-a", "skill-b"),
         arcs={
             "skill/skill-a": skill_node("skill-a"),
             "skill/skill-b": skill_node("skill-b"),
@@ -1900,7 +1900,7 @@ def test_corpus_budget_exhausted_alone_sets_the_flag(monkeypatch):
 
 def test_rejected_resource_alone_leaves_the_flag_false():
     graph = FakeSkillsGraph(
-        subjects=_roster("who-immunization"),
+        subjects=roster("who-immunization"),
         arcs={
             "skill/who-immunization": skill_node("who-immunization")
             | {
@@ -1921,7 +1921,7 @@ def test_each_unusable_text_leaves_its_skill_out_under_its_own_code(monkeypatch)
     monkeypatch.setattr(build_module, "FRONT_MATTER_CHUNK_SIZE", 1)
     monkeypatch.setattr(build_module, "SKILLS_CORPUS_CONTENT_BUDGET_BYTES", 5)
     graph = FakeSkillsGraph(
-        subjects=_roster(
+        subjects=roster(
             "skill-undecodable",
             "skill-absent",
             "skill-toolarge",
@@ -1962,7 +1962,7 @@ def test_texts_left_out_never_spend_the_corpus_budget(monkeypatch):
     monkeypatch.setattr(build_module, "FRONT_MATTER_CHUNK_SIZE", 1)
     monkeypatch.setattr(build_module, "SKILLS_CORPUS_CONTENT_BUDGET_BYTES", 5)
     graph = FakeSkillsGraph(
-        subjects=_roster("skill-big", "skill-invalid", "skill-healthy"),
+        subjects=roster("skill-big", "skill-invalid", "skill-healthy"),
         arcs={
             "skill/skill-big": {
                 "text": (stored(_markdown_of_bytes("skill-big", SKILL_BODY_MAX_BYTES + 1)),)
@@ -2058,7 +2058,7 @@ def test_references_sharing_a_path_are_neither_held_nor_counted(monkeypatch):
         arcs[f"skill/{skill_id}"] = skill_node(skill_id) | {"agentSkillReferences": pair}
         for dcid in pair:
             arcs[dcid] = _reference("references/x.md", "z" * 1000)
-    graph = FakeSkillsGraph(subjects=_roster(*skill_ids), arcs=arcs)
+    graph = FakeSkillsGraph(subjects=roster(*skill_ids), arcs=arcs)
     held_at_checks = _assert_held_equals_counted_at_every_read(monkeypatch, graph)
 
     index = build_index(graph=graph)
@@ -2129,7 +2129,7 @@ def test_a_straddling_list_never_starves_the_next_skill(
         **{f"skill/skill-a/{name}": node for name, node in skill_a_references.items()},
         "skill/skill-b": skill_node("skill-b"),
     }
-    graph = FakeSkillsGraph(subjects=_roster("skill-a", "skill-b"), arcs=arcs)
+    graph = FakeSkillsGraph(subjects=roster("skill-a", "skill-b"), arcs=arcs)
     held_at_checks = _assert_held_equals_counted_at_every_read(monkeypatch, graph)
 
     index = build_index(graph=graph)
@@ -2163,7 +2163,7 @@ def test_a_skill_whose_references_straddle_a_chunk_counts_what_was_read(monkeypa
         "skill/skill-b": skill_node("skill-b"),
     }
 
-    index = build_index(graph=FakeSkillsGraph(subjects=_roster("skill-a", "skill-b"), arcs=arcs))
+    index = build_index(graph=FakeSkillsGraph(subjects=roster("skill-a", "skill-b"), arcs=arcs))
 
     assert set(index.skills) == {"skill-a"}
     assert len(index.skills["skill-a"].files) == 4
@@ -2181,7 +2181,7 @@ def test_references_dropped_for_a_shared_path_never_spend_the_corpus_budget(monk
         build_module, "SKILLS_CORPUS_CONTENT_BUDGET_BYTES", _text_bytes("skill-dup")
     )
     graph = FakeSkillsGraph(
-        subjects=_roster("skill-dup", "skill-healthy"),
+        subjects=roster("skill-dup", "skill-healthy"),
         arcs={
             "skill/skill-dup": skill_node("skill-dup")
             | {"agentSkillReferences": ("skill/skill-dup/one", "skill/skill-dup/two")},
@@ -2224,7 +2224,7 @@ def test_dropped_resources_never_spend_the_corpus_budget_they_are_dropped_from(
     )
     oversized_resource = "x" * (SKILL_REFERENCE_MAX_BYTES + 1)
     graph = FakeSkillsGraph(
-        subjects=_roster("skill-oversized", "skill-wrongtype", "skill-healthy"),
+        subjects=roster("skill-oversized", "skill-wrongtype", "skill-healthy"),
         arcs={
             "skill/skill-oversized": skill_node("skill-oversized", body="a")
             | {
@@ -2287,7 +2287,7 @@ def test_dropped_resources_never_spend_the_corpus_budget_they_are_dropped_from(
 
 def test_manifest_lists_skill_md_then_references_with_sizes_and_digests():
     graph = FakeSkillsGraph(
-        subjects=_roster("skill-a"),
+        subjects=roster("skill-a"),
         arcs={
             "skill/skill-a": skill_node("skill-a")
             | {"agentSkillReferences": ("skill/skill-a/notes",)},
@@ -2323,7 +2323,7 @@ def test_manifest_lists_skill_md_then_references_with_sizes_and_digests():
 
 def test_content_version_of_a_skill_without_references_covers_skill_md_alone():
     graph = FakeSkillsGraph(
-        subjects=_roster("skill-a"), arcs={"skill/skill-a": skill_node("skill-a")}
+        subjects=roster("skill-a"), arcs={"skill/skill-a": skill_node("skill-a")}
     )
 
     index = build_index(graph=graph)
@@ -2338,7 +2338,7 @@ def test_content_version_of_a_skill_without_references_covers_skill_md_alone():
 def test_content_version_moves_with_any_file_in_the_bundle():
     def version(reference_text: str) -> str:
         graph = FakeSkillsGraph(
-            subjects=_roster("skill-a"),
+            subjects=roster("skill-a"),
             arcs={
                 "skill/skill-a": skill_node("skill-a")
                 | {"agentSkillReferences": ("skill/skill-a/notes",)},
@@ -2356,7 +2356,7 @@ def test_content_version_moves_with_any_file_in_the_bundle():
 
 def test_manifest_follows_resource_path_order():
     graph = FakeSkillsGraph(
-        subjects=_roster("skill-a"),
+        subjects=roster("skill-a"),
         arcs={
             "skill/skill-a": skill_node("skill-a")
             | {"agentSkillReferences": ("skill/skill-a/z", "skill/skill-a/a")},
@@ -2385,7 +2385,7 @@ def test_manifest_follows_resource_path_order():
 def test_attached_is_true_only_for_a_skill_whose_reach_names_a_node():
     graph = FakeSkillsGraph(
         subjects={
-            **_roster(
+            **roster(
                 "skill-reach", "skill-provenance", "skill-none", "skill-rejected", "skill-excluded"
             ),
             ("Person", "populationType"): ["sv-1"],
@@ -2438,7 +2438,7 @@ def test_provenance_attachment_is_known_by_its_arc_and_matches_its_own_dcid(
 ):
     graph = FakeSkillsGraph(
         subjects={
-            **_roster("skill-a"),
+            **roster("skill-a"),
             ("Person", "populationType"): ["sv-1"],
             ("Provenance", "rangeIncludes"): ["skillAppliesToProvenance", "isPartOf"],
         },
@@ -2474,7 +2474,7 @@ def test_provenance_attachment_is_known_by_its_arc_and_matches_its_own_dcid(
 
 def test_provenance_and_ontology_attachments_combine_under_one_node_bound():
     graph = FakeSkillsGraph(
-        subjects={**_roster("skill-a", "skill-b"), ("Person", "populationType"): ["sv-1"]},
+        subjects={**roster("skill-a", "skill-b"), ("Person", "populationType"): ["sv-1"]},
         arcs={
             "skill/skill-a": skill_node("skill-a")
             | {"skillAppliesTo": ("Person",), "skillAppliesToProvenance": (_CRS,)},
@@ -2497,7 +2497,7 @@ def test_provenance_and_ontology_attachments_combine_under_one_node_bound():
 
 def test_failed_reach_read_keeps_the_skill_served_excluded_and_marks_the_index_incomplete():
     graph = FakeSkillsGraph(
-        subjects={**_roster("skill-a"), ("Person", "populationType"): ["sv-1"]},
+        subjects={**roster("skill-a"), ("Person", "populationType"): ["sv-1"]},
         budget_exhausted={("Person", "isPartOf")},
         arcs={"skill/skill-a": skill_node("skill-a") | {"skillAppliesTo": ("Person",)}},
     )
@@ -2536,7 +2536,7 @@ def _served_and_unconfirmed(index, skill_id: str) -> None:
 def test_a_raised_classification_probe_leaves_every_skill_in_its_batch_served_and_excluded():
     graph = FakeSkillsGraph(
         subjects={
-            **_roster("skill-a", "skill-b", "skill-c", "skill-d"),
+            **roster("skill-a", "skill-b", "skill-c", "skill-d"),
             ("Person", "populationType"): ["sv-1"],
             ("Count", "statType"): ["sv-2"],
         },
@@ -2562,7 +2562,7 @@ def test_a_raised_classification_probe_leaves_every_skill_in_its_batch_served_an
 
 def test_a_raised_type_lookup_leaves_its_skill_served_and_excluded():
     graph = FakeSkillsGraph(
-        subjects={**_roster("skill-a", "skill-b"), ("Person", "populationType"): ["sv-1"]},
+        subjects={**roster("skill-a", "skill-b"), ("Person", "populationType"): ["sv-1"]},
         arcs={
             "skill/skill-a": skill_node("skill-a") | {"skillAppliesTo": ("mystery-target",)},
             "skill/skill-b": skill_node("skill-b") | {"skillAppliesTo": ("Person",)},
@@ -2580,7 +2580,7 @@ def test_a_raised_type_lookup_leaves_its_skill_served_and_excluded():
 def test_a_raised_reach_read_leaves_its_skill_served_and_excluded():
     graph = FakeSkillsGraph(
         subjects={
-            **_roster("skill-a", "skill-b"),
+            **roster("skill-a", "skill-b"),
             ("Person", "populationType"): ["sv-1"],
             ("Count", "statType"): ["sv-2"],
         },
@@ -2601,7 +2601,7 @@ def test_a_raised_reach_read_leaves_its_skill_served_and_excluded():
 def test_a_raised_statvar_count_read_leaves_its_skill_served_and_excluded():
     graph = FakeSkillsGraph(
         subjects={
-            **_roster("skill-a", "skill-b"),
+            **roster("skill-a", "skill-b"),
             ("gender", "constraintProperties"): ["SomeClass"],
             ("Count", "statType"): ["sv-2"],
         },
@@ -2639,7 +2639,7 @@ def test_every_attempted_reach_read_raising_reraises(skill_b_arcs):
     # cannot carry the build through a graph outage.
     graph = FakeSkillsGraph(
         subjects={
-            **_roster("skill-a", "skill-b"),
+            **roster("skill-a", "skill-b"),
             ("Person", "populationType"): ["sv-1"],
             ("Count", "statType"): ["sv-2"],
         },
@@ -2659,7 +2659,7 @@ def test_an_outage_beside_a_skill_attached_only_to_an_excluded_root_reraises():
     # say nothing about whether the graph is answering.
     graph = FakeSkillsGraph(
         subjects={
-            **_roster("skill-a", "skill-t"),
+            **roster("skill-a", "skill-t"),
             ("Person", "populationType"): ["sv-1"],
             ("Thing", "populationType"): ["sv-2"],
         },
@@ -2680,7 +2680,7 @@ def test_a_raised_count_read_beside_answered_reach_reads_keeps_the_build():
     # provenance-only skill is served as usual.
     graph = FakeSkillsGraph(
         subjects={
-            **_roster("skill-a", "oda-crs"),
+            **roster("skill-a", "oda-crs"),
             ("Person", "populationType"): ["sv-1"],
             ("Person", "specializationOf"): ["Adult"],
         },
@@ -2700,7 +2700,7 @@ def test_a_raised_count_read_beside_answered_reach_reads_keeps_the_build():
 
 def test_every_classification_read_raising_reraises():
     graph = FakeSkillsGraph(
-        subjects=_roster("skill-a"),
+        subjects=roster("skill-a"),
         arcs={"skill/skill-a": skill_node("skill-a") | {"skillAppliesTo": ("Person",)}},
         failing_subject_reads={
             ("Person", probe) for probe in build_module.CLASSIFICATION_PROBE_PROPERTIES
@@ -2728,7 +2728,7 @@ def test_skills_read_their_reach_side_by_side():
 
     graph = _Graph(
         subjects={
-            **_roster("skill-a", "skill-b"),
+            **roster("skill-a", "skill-b"),
             ("Person", "populationType"): ["sv-1"],
             ("Animal", "populationType"): ["sv-2"],
         },
@@ -2751,7 +2751,7 @@ def test_a_skill_excluded_by_an_exhausted_page_counts_no_failed_read():
     `subClassOf` read, which would raise. The build counts only the reads it made, so a
     rebuild-on-swap sees a clean build."""
     graph = FakeSkillsGraph(
-        subjects={**_roster("skill-a"), ("Person", "populationType"): ["sv-1"]},
+        subjects={**roster("skill-a"), ("Person", "populationType"): ["sv-1"]},
         arcs={"skill/skill-a": skill_node("skill-a") | {"skillAppliesTo": ("Person",)}},
         budget_exhausted={("Person", "isPartOf")},
         failing_subject_reads={("Person", "subClassOf")},
@@ -2782,7 +2782,7 @@ def test_overlapping_identical_reads_share_one_read():
             return super().node_subjects_many(dcids, property=property, max_results=max_results)
 
     graph = _Graph(
-        subjects={**_roster("skill-a", "skill-b"), ("Person", "populationType"): ["sv-1"]},
+        subjects={**roster("skill-a", "skill-b"), ("Person", "populationType"): ["sv-1"]},
         arcs={
             "skill/skill-a": skill_node("skill-a") | {"skillAppliesTo": ("Person",)},
             "skill/skill-b": skill_node("skill-b") | {"skillAppliesTo": ("Person",)},
@@ -2800,7 +2800,7 @@ def test_overlapping_identical_reads_share_one_read():
 def test_front_matter_text_is_sliced_from_the_retained_content_not_held_twice():
     text = "---\nname: skill-a\ndescription: Does things.\n---\nBody.\n"
     graph = FakeSkillsGraph(
-        subjects=_roster("skill-a"),
+        subjects=roster("skill-a"),
         arcs={"skill/skill-a": {"text": (stored(text),)}},
     )
 

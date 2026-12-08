@@ -23,9 +23,9 @@ from tests.engine._fake_sdmx import FakeSdmxClient
 from tests.engine._harness import (
     MATERIALISE_BASE_URL,
     ObsFacetFixture,
-    _csv_header,
-    _csv_row,
     build_materialise_double,
+    csv_header,
+    csv_row,
     sdmx_double,
 )
 from tests.engine._quantity import NO_QUANTITY
@@ -228,7 +228,7 @@ def test_unit_binding_narrows_which_sources_are_cited(monkeypatch, search_settin
 
     # Conversion uses a separate materialise client with a fixed native-USD response.
     # This test measures source narrowing.
-    materialise_body = _csv_header(["debtor"]) + _csv_row(
+    materialise_body = csv_header(["debtor"]) + csv_row(
         stat_var=_SV_DCID,
         role_dcids=[_KEN],
         fixture=ObsFacetFixture(
@@ -372,7 +372,7 @@ def test_unit_binding_recounts_a_provider_axis_scope(monkeypatch, search_setting
 
     # Conversion uses a separate materialise client with a fixed native-USD response.
     # This test measures provider and source narrowing.
-    materialise_body = _csv_header(["creditor"]) + _csv_row(
+    materialise_body = csv_header(["creditor"]) + csv_row(
         stat_var=_ORIGIN_ONLY_SV_DCID,
         role_dcids=[_FRA],
         fixture=ObsFacetFixture(
@@ -500,8 +500,8 @@ def test_candidates_each_narrow_their_own_scope_to_the_surviving_role_index(monk
     # The joint scope probe uses the KEN/USD body. Per-recipient reads retain each candidate facet.
     # Every body carries both role columns, as the service returns them.
     _fetch_bodies = {
-        (_SV_CAND_A, _KEN): _csv_header(["creditor", "debtor"])
-        + _csv_row(
+        (_SV_CAND_A, _KEN): csv_header(["creditor", "debtor"])
+        + csv_row(
             stat_var=_SV_CAND_A,
             role_dcids=[_UNBOUND_DONOR, _KEN],
             fixture=ObsFacetFixture(
@@ -510,8 +510,8 @@ def test_candidates_each_narrow_their_own_scope_to_the_surviving_role_index(monk
             date_str="2021",
             value=1.0,
         ),
-        (_SV_CAND_A, _NOR): _csv_header(["creditor", "debtor"])
-        + _csv_row(
+        (_SV_CAND_A, _NOR): csv_header(["creditor", "debtor"])
+        + csv_row(
             stat_var=_SV_CAND_A,
             role_dcids=[_UNBOUND_DONOR, _NOR],
             fixture=ObsFacetFixture(
@@ -520,8 +520,8 @@ def test_candidates_each_narrow_their_own_scope_to_the_surviving_role_index(monk
             date_str="2023",
             value=1.0,
         ),
-        (_SV_CAND_B, _KEN): _csv_header(["creditor", "debtor"])
-        + _csv_row(
+        (_SV_CAND_B, _KEN): csv_header(["creditor", "debtor"])
+        + csv_row(
             stat_var=_SV_CAND_B,
             role_dcids=[_UNBOUND_DONOR, _KEN],
             fixture=ObsFacetFixture(
@@ -530,8 +530,8 @@ def test_candidates_each_narrow_their_own_scope_to_the_surviving_role_index(monk
             date_str="2021",
             value=1.0,
         ),
-        (_SV_CAND_B, _NOR): _csv_header(["creditor", "debtor"])
-        + _csv_row(
+        (_SV_CAND_B, _NOR): csv_header(["creditor", "debtor"])
+        + csv_row(
             stat_var=_SV_CAND_B,
             role_dcids=[_UNBOUND_DONOR, _NOR],
             fixture=ObsFacetFixture(
@@ -549,9 +549,9 @@ def test_candidates_each_narrow_their_own_scope_to_the_surviving_role_index(monk
         debtor_param = params.get("c[debtor]", "")
         debtor_dcids = debtor_param.split(",") if debtor_param else []
         if len(debtor_dcids) == 1:
-            body = _fetch_bodies.get((sv, debtor_dcids[0]), _csv_header(["creditor", "debtor"]))
+            body = _fetch_bodies.get((sv, debtor_dcids[0]), csv_header(["creditor", "debtor"]))
         else:
-            body = _decision_bodies.get(sv, _csv_header(["creditor", "debtor"]))
+            body = _decision_bodies.get(sv, csv_header(["creditor", "debtor"]))
         return httpx.Response(200, text=body, headers={"content-type": _SDMX_CSV_CONTENT_TYPE})
 
     materialise_sdmx = MaterialiseSdmxClient(

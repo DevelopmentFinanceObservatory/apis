@@ -10,7 +10,7 @@ import pytest
 from dfo_data_tools.assembler.core.errors import RevisionNotFound
 from dfo_data_tools.assembler.pipeline.write import write_component
 from presentation_store import pin_card_frames
-from tests.data_tools.assembler._pipeline_support import _malaria_intent
+from tests.data_tools.assembler._pipeline_support import malaria_intent
 
 _PLAIN = {"base_content_version": "cv_plain", "minting": None}
 _CUT = {"base_content_version": "cv_plain", "minting": {"without_party_totals": True}}
@@ -54,7 +54,7 @@ def _create(frame_store, revision_store, release_registry, intent):
 
 
 def test_create_and_revise_pin_nothing(frame_store, revision_store, release_registry):
-    frame, intent = _malaria_intent()
+    frame, intent = malaria_intent()
     frame_store.put(resolved_frame=frame)
     created = _create(frame_store, revision_store, release_registry, intent)
 
@@ -72,7 +72,7 @@ def test_create_and_revise_pin_nothing(frame_store, revision_store, release_regi
 
 
 def test_a_failed_create_pins_nothing(frame_store, revision_store, release_registry):
-    frame, intent = _malaria_intent()
+    frame, intent = malaria_intent()
     frame_store.put(resolved_frame=frame)
     failing_store = _FailingRevisionStore(
         inner=revision_store, exc=RuntimeError("write transaction failed")
@@ -90,7 +90,7 @@ def test_a_failed_create_pins_nothing(frame_store, revision_store, release_regis
 def test_pin_card_frames_pins_the_revision_frame_for_the_component(
     frame_store, revision_store, release_registry
 ):
-    frame, intent = _malaria_intent()
+    frame, intent = malaria_intent()
     frame_store.put(resolved_frame=frame)
     created = _create(frame_store, revision_store, release_registry, intent)
 
@@ -114,7 +114,7 @@ def test_pin_card_frames_pins_the_revision_frame_for_the_component(
 def test_pin_card_frames_refuses_a_revision_the_component_lacks(
     frame_store, revision_store, release_registry
 ):
-    frame, intent = _malaria_intent()
+    frame, intent = malaria_intent()
     frame_store.put(resolved_frame=frame)
     created = _create(frame_store, revision_store, release_registry, intent)
 
@@ -143,7 +143,7 @@ def test_pin_card_frames_refuses_a_revision_the_component_lacks(
 def test_a_revise_keeps_the_rendering_the_create_recorded(
     frame_store, revision_store, release_registry, created_with, kept
 ):
-    frame, intent = _malaria_intent()
+    frame, intent = malaria_intent()
     frame_store.put(resolved_frame=dataclasses.replace(frame, rendering=_CUT))
     created = _create(frame_store, revision_store, release_registry, intent)
     first = revision_store._revisions[created.component_id][0]
@@ -175,7 +175,7 @@ def test_a_revise_keeps_the_rendering_the_create_recorded(
 def test_in_transaction_rebuild_resolves_against_fresh_state_not_the_stale_pre_read(
     frame_store, revision_store, release_registry, monkeypatch
 ):
-    frame, intent = _malaria_intent()
+    frame, intent = malaria_intent()
     frame_store.put(resolved_frame=frame)
     created = write_component(
         intent=intent,

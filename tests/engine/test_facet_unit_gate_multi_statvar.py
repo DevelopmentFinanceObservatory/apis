@@ -55,8 +55,8 @@ from tests.engine._fake_sdmx import FakeSdmxClient
 from tests.engine._harness import (
     MATERIALISE_BASE_URL,
     ObsFacetFixture,
-    _csv_header,
-    _csv_row,
+    csv_header,
+    csv_row,
     door_roles_for_test_query,
     materialise_double_from_obs,
     preview_and_plan,
@@ -106,24 +106,24 @@ def _std_arcs(label: str, *, meas_prop: str) -> dict:
     }
 
 
-_SV_A = "Test_UnitGate_SourceA"
-_SV_B = "Test_UnitGate_SourceB"
-_SV_C = "Test_UnitGate_Alt"
+SV_A = "Test_UnitGate_SourceA"
+SV_B = "Test_UnitGate_SourceB"
+SV_C = "Test_UnitGate_Alt"
 _QUERY = "unit gate multi statvar test variable in Kenya"
 
-_NODES = {
+NODES = {
     "country/KEN": {"label": "Kenya", "type": "Country"},
-    _SV_A: {
+    SV_A: {
         "label": "Unit gate SourceA",
         "type": "StatisticalVariable",
         "arcs": _sv_arcs("Unit gate multi statvar test variable, source A", _VAL_A),
     },
-    _SV_B: {
+    SV_B: {
         "label": "Unit gate SourceB",
         "type": "StatisticalVariable",
         "arcs": _sv_arcs("Unit gate multi statvar test variable, source B", _VAL_B),
     },
-    _SV_C: {
+    SV_C: {
         "label": "Unit gate alternate",
         "type": "StatisticalVariable",
         "arcs": _std_arcs("Unit gate alternate", meas_prop="testUnitGateAlt"),
@@ -169,7 +169,7 @@ def _set_bind_llm() -> object:
     return _SetBindLLM()
 
 
-def _obs_facet(*, unit: str, value: float, provenance_id: str = _SOURCE_PROVENANCE) -> dict:
+def obs_facet(*, unit: str, value: float, provenance_id: str = _SOURCE_PROVENANCE) -> dict:
     """One 2020 point under a facet id naming its source and unit, as the graph keys a facet
     by both, so StatVars sharing a source and unit share the facet."""
     return {
@@ -196,14 +196,14 @@ def _sdmx_with_rate_anchor(
     bodies: dict[str, str] = {}
     for key, facet_dicts in obs.items():
         sv, entity = key.split("|", 1)
-        body = bodies.get(sv, _csv_header(["observationAbout"]))
+        body = bodies.get(sv, csv_header(["observationAbout"]))
         for i, facet_dict in enumerate(facet_dicts):
             fixture = ObsFacetFixture(
                 facet_id=facet_dict.get("facetId") or f"f{i}",
                 unit=facet_dict.get("unit"),
                 provenance_id=facet_dict.get("provenanceId"),
             )
-            body += _csv_row(
+            body += csv_row(
                 stat_var=sv,
                 role_dcids=[entity],
                 fixture=fixture,
@@ -214,7 +214,7 @@ def _sdmx_with_rate_anchor(
 
     def observations(request: httpx.Request) -> httpx.Response:
         sv = request.url.params.get("c[variableMeasured]", "")
-        body = bodies.get(sv, _csv_header(["observationAbout"]))
+        body = bodies.get(sv, csv_header(["observationAbout"]))
         return httpx.Response(200, text=body, headers={"content-type": _SDMX_CSV_CONTENT_TYPE})
 
     server = RateTableServer(
@@ -224,12 +224,12 @@ def _sdmx_with_rate_anchor(
     return server.client(base_url=MATERIALISE_BASE_URL)
 
 
-def _run(**kwargs):
+def run(**kwargs):
     """Resolve the test query over `obs` (`_resolution`)."""
-    return asyncio.run(_resolution(**kwargs))
+    return asyncio.run(resolution(**kwargs))
 
 
-def _resolution(
+def resolution(
     *,
     obs: dict,
     unit_text: str | None,
@@ -240,11 +240,11 @@ def _resolution(
     rates: dict[str, dict[int, float]] = _USD_ONLY,
     include_observations: bool = True,
     stream_observations: bool = False,
-    nodes: dict = _NODES,
+    nodes: dict = NODES,
 ):
     """The resolve of the test query over `obs` and `nodes`; `sdmx_obs` overrides the rows the
     SDMX double serves and `rates` the exchange-rate table."""
-    detect_svs = [_SV_A, _SV_B]
+    detect_svs = [SV_A, SV_B]
     cosine_scores = [0.95, 0.9]
     if also_plausible_svs is not None:
         detect_svs = [*detect_svs, *also_plausible_svs]
@@ -259,8 +259,8 @@ def _resolution(
     materialise_sdmx = _sdmx_with_rate_anchor(obs if sdmx_obs is None else sdmx_obs, rates)
     # Nominal facets and a DAC conversion recipe let unit planning reach the availability gate.
     materialise_graph._arcs = {
-        _SV_A: {**_member_arcs(_NODES[_SV_A]["arcs"]), **CONVERTIBLE_STAT_VAR_ARCS},
-        _SV_B: {**_member_arcs(_NODES[_SV_B]["arcs"]), **CONVERTIBLE_STAT_VAR_ARCS},
+        SV_A: {**_member_arcs(NODES[SV_A]["arcs"]), **CONVERTIBLE_STAT_VAR_ARCS},
+        SV_B: {**_member_arcs(NODES[SV_B]["arcs"]), **CONVERTIBLE_STAT_VAR_ARCS},
         **conversion_arcs(
             recipe_id=_RECIPE,
             provenance_id=_SOURCE_PROVENANCE,
@@ -269,7 +269,7 @@ def _resolution(
     }
     materialise_graph._subjects = {
         ("testUnitGateExpenditure", "measuredProperty"): SubjectPage(
-            dcids=(_SV_A, _SV_B), truncated=False
+            dcids=(SV_A, SV_B), truncated=False
         ),
     }
     return resolve_variable(
@@ -304,10 +304,10 @@ def test_single_shape_rate_gap_refuses_rate_coverage_gap():
     finds the gap from the plan before any read and refuses with the cause the conversion
     would raise."""
     obs = {
-        f"{_SV_A}|country/KEN": [_obs_facet(unit="CurrencyUSD", value=10.0)],
-        f"{_SV_B}|country/KEN": [_obs_facet(unit="CurrencyEUR", value=5.0)],
+        f"{SV_A}|country/KEN": [obs_facet(unit="CurrencyUSD", value=10.0)],
+        f"{SV_B}|country/KEN": [obs_facet(unit="CurrencyEUR", value=5.0)],
     }
-    result = _run(
+    result = run(
         obs=obs, unit_text="GBP", rates={"CurrencyUSD": {2020: 1.0}, "CurrencyEUR": {2020: 0.9}}
     )
     assert result.status == "no_data"
@@ -327,17 +327,17 @@ def test_a_covered_conversion_answers_definite_without_an_observation_read(monke
 
     monkeypatch.setattr(preview_dispatch, "_build_observations", _no_read)
     obs = {
-        f"{_SV_A}|country/KEN": [_obs_facet(unit="CurrencyUSD", value=10.0)],
-        f"{_SV_B}|country/KEN": [_obs_facet(unit="CurrencyEUR", value=5.0)],
+        f"{SV_A}|country/KEN": [obs_facet(unit="CurrencyUSD", value=10.0)],
+        f"{SV_B}|country/KEN": [obs_facet(unit="CurrencyEUR", value=5.0)],
     }
-    result = _run(
+    result = run(
         obs=obs,
         unit_text="US dollars",
         rates={"CurrencyUSD": {2020: 1.0}, "CurrencyEUR": {2020: 0.9}},
         include_observations=False,
     )
     assert result.status == "definite", result
-    assert {sv.ref.ref for sv in result.specs[0].resolved.members} == {_SV_A, _SV_B}
+    assert {sv.ref.ref for sv in result.specs[0].resolved.members} == {SV_A, SV_B}
     assert member_departures(result) == [(f"how:{_PROP}", "Unit gate SourceB", _SOURCE_PROVENANCE)]
 
 
@@ -362,11 +362,11 @@ def test_a_unit_gate_refusal_never_probes_coverage(monkeypatch):
     )
 
     obs = {
-        f"{_SV_A}|country/KEN": [_obs_facet(unit="CurrencyUSD", value=10.0)],
-        f"{_SV_B}|country/KEN": [_obs_facet(unit="CurrencyEUR", value=5.0)],
+        f"{SV_A}|country/KEN": [obs_facet(unit="CurrencyUSD", value=10.0)],
+        f"{SV_B}|country/KEN": [obs_facet(unit="CurrencyEUR", value=5.0)],
     }
     # A pound request with no pound rate refuses at the gate (`test_single_shape_rate_gap_…`).
-    result = _run(obs=obs, unit_text="GBP", include_option_coverage=True)
+    result = run(obs=obs, unit_text="GBP", include_option_coverage=True)
     assert result.status == "no_data"
     assert result.no_data_reason == "rate_coverage_gap"
 
@@ -375,15 +375,15 @@ def test_single_shape_full_coverage_answers_definite_with_all_series():
     """Both StatVars satisfy the USD request and contribute a series, so the part names no
     member left out."""
     obs = {
-        f"{_SV_A}|country/KEN": [_obs_facet(unit="CurrencyUSD", value=10.0)],
-        f"{_SV_B}|country/KEN": [_obs_facet(unit="CurrencyUSD", value=20.0)],
+        f"{SV_A}|country/KEN": [obs_facet(unit="CurrencyUSD", value=10.0)],
+        f"{SV_B}|country/KEN": [obs_facet(unit="CurrencyUSD", value=20.0)],
     }
-    result = _run(obs=obs, unit_text="US dollars")
+    result = run(obs=obs, unit_text="US dollars")
     assert result.status == "definite", f"expected definite, got {result.status!r}"
     spec = result.specs[0]
-    assert {sv.ref.ref for sv in spec.resolved.members} == {_SV_A, _SV_B}
+    assert {sv.ref.ref for sv in spec.resolved.members} == {SV_A, SV_B}
     assert spec.resolved.observations is not None
-    assert {s.stat_var.ref for s in spec.resolved.observations.series} == {_SV_A, _SV_B}
+    assert {s.stat_var.ref for s in spec.resolved.observations.series} == {SV_A, SV_B}
     assert member_departures(result) == []
 
 
@@ -392,24 +392,24 @@ def test_single_shape_empty_read_answers_from_the_plan():
     gate decides from the plan, which serves both StatVars, so the answer is definite and
     its preview holds SV_A's series alone, as an answer without a unit request does."""
     obs = {
-        f"{_SV_A}|country/KEN": [_obs_facet(unit="CurrencyUSD", value=10.0)],
-        f"{_SV_B}|country/KEN": [_obs_facet(unit="CurrencyUSD", value=20.0)],
+        f"{SV_A}|country/KEN": [obs_facet(unit="CurrencyUSD", value=10.0)],
+        f"{SV_B}|country/KEN": [obs_facet(unit="CurrencyUSD", value=20.0)],
     }
-    result = _run(
+    result = run(
         obs=obs,
         unit_text="US dollars",
-        sdmx_obs={f"{_SV_A}|country/KEN": obs[f"{_SV_A}|country/KEN"]},
+        sdmx_obs={f"{SV_A}|country/KEN": obs[f"{SV_A}|country/KEN"]},
     )
     assert result.status == "definite", (
         f"expected definite, got {result.status!r} (no_data_reason={result.no_data_reason!r})"
     )
     spec = result.specs[0]
-    assert {sv.ref.ref for sv in spec.resolved.members} == {_SV_A, _SV_B}
+    assert {sv.ref.ref for sv in spec.resolved.members} == {SV_A, SV_B}
     assert spec.resolved.observations is not None
-    assert {s.stat_var.ref for s in spec.resolved.observations.series if s.total_obs} == {_SV_A}
+    assert {s.stat_var.ref for s in spec.resolved.observations.series if s.total_obs} == {SV_A}
 
 
-class _SetPlusAltBindLLM:
+class SetPlusAltBindLLM:
     """Elects the SET group (SV_A/SV_B, index 0) and flags the plain
     aggregate alt shape (SV_C, index 1) as also_plausible -- the candidates
     fan-out this drop test exercises."""
@@ -441,20 +441,20 @@ def test_a_partly_served_candidate_stays_beside_the_full_alternate():
     the SET reading's source, by that source and unit, so the text is true of the one reading
     it concerns."""
     obs = {
-        f"{_SV_A}|country/KEN": [_obs_facet(unit="CurrencyUSD", value=10.0)],
-        f"{_SV_B}|country/KEN": [_obs_facet(unit="CurrencyEUR", value=5.0)],
-        f"{_SV_C}|country/KEN": [_obs_facet(unit="CurrencyUSD", value=20.0)],
+        f"{SV_A}|country/KEN": [obs_facet(unit="CurrencyUSD", value=10.0)],
+        f"{SV_B}|country/KEN": [obs_facet(unit="CurrencyEUR", value=5.0)],
+        f"{SV_C}|country/KEN": [obs_facet(unit="CurrencyUSD", value=20.0)],
     }
-    result = _run(
+    result = run(
         obs=obs,
         unit_text="US dollars",
-        llm=_SetPlusAltBindLLM(),
-        also_plausible_svs=[_SV_C],
+        llm=SetPlusAltBindLLM(),
+        also_plausible_svs=[SV_C],
     )
     assert result.status == "candidates", f"expected both candidates, got status={result.status!r}"
     assert [{sv.ref.ref for sv in spec.resolved.members} for spec in result.specs] == [
-        {_SV_A, _SV_B},
-        {_SV_C},
+        {SV_A, SV_B},
+        {SV_C},
     ]
     assert member_departures(result) == [(f"how:{_PROP}", "Unit gate SourceB", _SOURCE_PROVENANCE)]
     assert member_departure_texts(result) == [
@@ -605,8 +605,8 @@ def _run_role_bulk(
     covered_svs = (_ROLE_SV_A, _ROLE_SV_B)
     facets = facets if facets is not None else _one_usd_facet(covered_svs)
     coverage = _role_coverage(monkeypatch, covered_svs, facets)
-    body = _csv_header(["provider", "recipient"]) + "".join(
-        _csv_row(
+    body = csv_header(["provider", "recipient"]) + "".join(
+        csv_row(
             stat_var=sv,
             role_dcids=[_NOR, r],
             fixture=ObsFacetFixture(

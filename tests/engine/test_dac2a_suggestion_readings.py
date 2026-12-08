@@ -40,26 +40,26 @@ from search.models import (
 )
 from tests.engine._harness import offline_resolve
 from tests.engine.test_dac2a_destination_populations import (
-    _AT_TOTAL,
-    _AT_TOTAL_NET,
-    _BILATERAL,
-    _DEVELOPING,
-    _FRA,
-    _KEN,
-    _VARIABLE,
-    _counted,
+    AT_TOTAL,
+    AT_TOTAL_NET,
+    BILATERAL,
+    DEVELOPING,
+    FRA,
+    KEN,
+    VARIABLE,
+    ScriptedLLM,
+    TableRead,
     _coverage,  # noqa: F401 (autouse fixture)
-    _ended_state,
-    _graph_with_parties,
-    _identity,
-    _patched_coverage,
-    _resolve_resubmit,
-    _resubmit,
-    _ScriptedLLM,
-    _sdmx,
-    _table_reads,
-    _TableRead,
-    _years_short,
+    base_identity,
+    counted,
+    ended_state,
+    fake_sdmx,
+    graph_with_parties,
+    patched_coverage,
+    resolve_resubmit,
+    resubmit_request,
+    table_reads,
+    years_short,
 )
 
 
@@ -69,11 +69,11 @@ def _provenance(spec: Spec) -> str | None:
 
 
 @pytest.fixture
-def population_reads(monkeypatch: pytest.MonkeyPatch) -> list[_TableRead]:
+def population_reads(monkeypatch: pytest.MonkeyPatch) -> list[TableRead]:
     """Every read of a part's table from here on (`_table_reads`). It holds the fresh H1
     answer's one read within the population and none by a suggestion or flagged match built
     over it."""
-    return _table_reads(monkeypatch)
+    return table_reads(monkeypatch)
 
 
 # The fresh H1 answer's own read, the only table read a suggestion or match beside it leaves.
@@ -87,7 +87,7 @@ def fresh_state(monkeypatch: pytest.MonkeyPatch) -> Callable[[], ResolveState]:
     the composite."""
 
     def run() -> ResolveState:
-        state = _ended_state(monkeypatch, "H1")
+        state = ended_state(monkeypatch, "H1")
         assert state.reading is not None and state.reading.table is not None
         return state
 
@@ -126,9 +126,9 @@ def test_a_flagged_match_settling_on_the_bilateral_composite_is_minted_as_it(
     match = asyncio.run(phase_shared._elected_flagged_match(state))
 
     flagged = match.spec
-    assert _provenance(flagged) == _BILATERAL
+    assert _provenance(flagged) == BILATERAL
     assert flagged.spec_id == identity_spec_id(flagged.definition.identity)
-    assert _counted(population_reads) == _ANSWER_READ
+    assert counted(population_reads) == _ANSWER_READ
     assert state.minted is answered
     assert match.minted is not None
     assert [minted.mint.spec_id for minted in match.matched] == [flagged.spec_id]
@@ -215,7 +215,7 @@ def test_a_flagged_match_whose_composite_refuses_its_read_says_it_reads_total_od
     assert degraded == ["reading election"]
 
     assert match.minted is None
-    assert _provenance(match.spec) != _BILATERAL
+    assert _provenance(match.spec) != BILATERAL
     withheld = [
         w.params
         for w in _coded(state, "bilateral_reading_unavailable")
@@ -327,19 +327,22 @@ def test_a_refusal_that_read_nothing_keeps_its_own_reason_when_no_composite_can_
     assert isinstance(refused, RegionResult)
     assert (refused.status, refused.no_data_reason) == ("no_data", reason)
     (flagged,) = refused.flagged_match or ()
-    assert _provenance(flagged) != _BILATERAL
+    assert _provenance(flagged) != BILATERAL
     assert record.reads == []
 
 
 def test_a_resubmit_refusal_s_flagged_match_is_the_composite() -> None:
     """A composite posted with a destination that holds no row in its population refuses
     `no_observations` with the composite as its flagged match."""
-    posted = _identity(_BILATERAL).model_copy(
-        update={"entities": {"origin": [_FRA], "destination": [_KEN]}, "open_roles": None}
+    posted = base_identity(BILATERAL).model_copy(
+        update={"entities": {"origin": [FRA], "destination": [KEN]}, "open_roles": None}
     )
 
     response = offline_resolve(
-        _resubmit(posted), graph=_graph_with_parties(), llm=_ScriptedLLM(_VARIABLE), sdmx=_sdmx()
+        resubmit_request(posted),
+        graph=graph_with_parties(),
+        llm=ScriptedLLM(VARIABLE),
+        sdmx=fake_sdmx(),
     )
 
     (part,) = response.parts
@@ -347,7 +350,7 @@ def test_a_resubmit_refusal_s_flagged_match_is_the_composite() -> None:
     flagged = part.no_data.flagged_match
     assert isinstance(flagged, Spec)
     assert flagged.spec_id == identity_spec_id(posted)
-    assert _provenance(flagged) == _BILATERAL
+    assert _provenance(flagged) == BILATERAL
 
 
 def test_a_nearest_real_suggestion_settling_on_the_bilateral_composite_is_minted_as_it(
@@ -376,12 +379,12 @@ def test_a_nearest_real_suggestion_settling_on_the_bilateral_composite_is_minted
     )
     near = asyncio.run(phase_place_materialise._nearest_real_for(state, level=level))
 
-    assert _counted(population_reads) == _ANSWER_READ
+    assert counted(population_reads) == _ANSWER_READ
     assert near is not None
     (composite,) = near
-    assert _provenance(composite) == _BILATERAL
+    assert _provenance(composite) == BILATERAL
     assert composite.spec_id == identity_spec_id(composite.definition.identity)
-    again = _resolve_resubmit(composite.definition.identity)
+    again = resolve_resubmit(composite.definition.identity)
     assert again.spec.spec_id == composite.spec_id
     assert opened_within and all(within for within in opened_within)
     own = [w for w in _coded(state, "role_scope_defaulted") if w.spec_id == composite.spec_id]
@@ -397,8 +400,8 @@ def test_each_reading_the_bilateral_default_cannot_reach_says_so_under_its_own_s
     part reads total ODA, and a nearest-real suggestion and a flagged match of it, each
     elected at its own read, each carry `bilateral_reading_unavailable` keyed to its own
     spec_id, though their messages match."""
-    _years_short(monkeypatch)
-    state = _ended_state(monkeypatch, "H6")
+    years_short(monkeypatch)
+    state = ended_state(monkeypatch, "H6")
     assert state.reading is not None and state.reading.table is None
 
     suggestion = _level_suggestion(state, monkeypatch)
@@ -435,7 +438,7 @@ def test_a_netting_basis_relaxation_elects_the_bilateral_composite_as_its_resubm
     with caplog.at_level("WARNING"):
         near = asyncio.run(phase_place_materialise._nearest_real_for(state))
 
-    assert _counted(population_reads) == _ANSWER_READ
+    assert counted(population_reads) == _ANSWER_READ
     assert near is not None
     (relaxed,) = [
         spec
@@ -445,8 +448,8 @@ def test_a_netting_basis_relaxation_elects_the_bilateral_composite_as_its_resubm
             for slot in spec.definition.identity.slots
         )
     ]
-    assert _provenance(relaxed) == _BILATERAL
-    again = _resolve_resubmit(relaxed.definition.identity)
+    assert _provenance(relaxed) == BILATERAL
+    again = resolve_resubmit(relaxed.definition.identity)
     assert again.spec.spec_id == relaxed.spec_id
     assert any(within for within in opened_within)
     monitor = [r for r in caplog.records if r.name == reading.__name__ and r.levelno >= 30]
@@ -456,8 +459,8 @@ def test_a_netting_basis_relaxation_elects_the_bilateral_composite_as_its_resubm
 @pytest.mark.parametrize(
     ("scenario", "held"),
     [
-        pytest.param("D2", _AT_TOTAL, id="D2"),
-        pytest.param("D2-ranking", _AT_TOTAL_NET, id="D2-ranking"),
+        pytest.param("D2", AT_TOTAL, id="D2"),
+        pytest.param("D2-ranking", AT_TOTAL_NET, id="D2-ranking"),
     ],
 )
 def test_a_part_naming_no_destination_reads_the_total_inside_its_read_alone(
@@ -470,7 +473,7 @@ def test_a_part_naming_no_destination_reads_the_total_inside_its_read_alone(
     an identity binding no destination, as the composite the answer is minted as binds
     none, while it lists the total among its entities as the answer does
     (`reading.roles_read`)."""
-    _patched_coverage(monkeypatch, held)
+    patched_coverage(monkeypatch, held)
     before: list[ResolveState] = []
     task = phase_place_materialise._materialise_task
 
@@ -479,14 +482,14 @@ def test_a_part_naming_no_destination_reads_the_total_inside_its_read_alone(
         return task(state)
 
     monkeypatch.setattr(phase_place_materialise, "_materialise_task", reading_from)
-    state = _ended_state(monkeypatch, scenario, sdmx=_sdmx(held))
+    state = ended_state(monkeypatch, scenario, sdmx=fake_sdmx(held))
 
     assert state.reading is not None and state.reading.table is not None
     (unread,) = before
     for place in (unread, state.place):
         assert place.roles.destination_dcids == []
         assert place.roles.where_dcids == []
-        assert place.roles.obs_destination_dcid != _DEVELOPING
+        assert place.roles.obs_destination_dcid != DEVELOPING
     assert not [b for b in state.bindings if b.axis == "where" and b.value_dcids]
 
     # The relaxation reads at the part's own place, as for a shape installed with its
@@ -508,12 +511,12 @@ def test_a_part_naming_no_destination_reads_the_total_inside_its_read_alone(
 
     assert near is not None
     (suggestion,) = near
-    assert _provenance(suggestion) == _BILATERAL
+    assert _provenance(suggestion) == BILATERAL
     assert "destination" not in suggestion.definition.identity.entities
-    assert subjects == [[_DEVELOPING]]
+    assert subjects == [[DEVELOPING]]
     listed = [(entity.ref, entity.role) for entity in suggestion.resolved.entities]
     answered = [(entity.ref.ref, entity.role.axis) for entity in state.entity_objects]
-    assert (_DEVELOPING, "destination") in listed
+    assert (DEVELOPING, "destination") in listed
     assert listed == answered
 
 
@@ -524,8 +527,8 @@ def test_a_standard_relaxation_reads_with_the_totals_its_reading_binds(
     binds on the axes the part leaves out (`reading.ReadBinding.entities`), as the answer's
     own read does (`phase_place_materialise._materialise_task`), so a suggestion minted as
     the composite reads the rows it is labelled with."""
-    _patched_coverage(monkeypatch, _AT_TOTAL)
-    state = _ended_state(monkeypatch, "D2", sdmx=_sdmx(_AT_TOTAL))
+    patched_coverage(monkeypatch, AT_TOTAL)
+    state = ended_state(monkeypatch, "D2", sdmx=fake_sdmx(AT_TOTAL))
     assert state.reading is not None and state.reading.totals
     state.unsettled_place = None
     read = state.mat_result
@@ -545,5 +548,5 @@ def test_a_standard_relaxation_reads_with_the_totals_its_reading_binds(
 
     assert entities
     assert all(
-        _DEVELOPING in [dcid for dcids in bound.values() for dcid in dcids] for bound in entities
+        DEVELOPING in [dcid for dcids in bound.values() for dcid in dcids] for bound in entities
     )

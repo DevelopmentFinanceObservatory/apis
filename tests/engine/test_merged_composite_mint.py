@@ -22,33 +22,33 @@ from search.models import (
     ResubmitIdentityEntry,
 )
 from tests.engine._harness import offline_resolve
-from tests.engine.test_aid_dataset_bind_e2e import _ScriptedLLM
+from tests.engine.test_aid_dataset_bind_e2e import ScriptedLLM
 from tests.engine.test_dac2a_destination_populations import (
-    _AGENCY,
-    _BILATERAL,
-    _DAC2A_ATTRIBUTED,
-    _DAC2A_MEMBER,
-    _ETH,
-    _FRA,
-    _HELD,
-    _VARIABLE,
-    _answer,
-    _counted,
-    _identity,
-    _patched_coverage,
-    _ref,
-    _sdmx,
-    _table_reads,
+    AGENCY,
+    BILATERAL,
+    DAC2A_ATTRIBUTED,
+    DAC2A_MEMBER,
+    ETH,
+    FRA,
+    HELD,
+    VARIABLE,
+    answer,
+    base_identity,
+    counted,
+    fake_sdmx,
+    patched_coverage,
+    ref,
+    table_reads,
 )
-from tests.engine.test_whole_total_bind_e2e import _ALL_RECIPIENTS, _graph
+from tests.engine.test_whole_total_bind_e2e import ALL_RECIPIENTS, whole_total_graph
 from tests.fixtures import FakeGraph
 
-_DAC2A_NET = _DAC2A_MEMBER.replace("_Gross_", "_Net_")
+_DAC2A_NET = DAC2A_MEMBER.replace("_Gross_", "_Net_")
 _NET_HELD = {
-    **_HELD,
-    (_DAC2A_NET, _FRA, _ETH): 90,
-    (_DAC2A_NET, _FRA, _AGENCY): 190,
-    (_DAC2A_NET, _FRA, _ALL_RECIPIENTS): 450,
+    **HELD,
+    (_DAC2A_NET, FRA, ETH): 90,
+    (_DAC2A_NET, FRA, AGENCY): 190,
+    (_DAC2A_NET, FRA, ALL_RECIPIENTS): 450,
 }
 
 
@@ -57,7 +57,7 @@ def _netting(identity: BaseIdentity, basis: str) -> BaseIdentity:
     slots = [
         slot.model_dump(mode="json")
         if slot.property != "nettingBasis"
-        else {"property": "nettingBasis", "binding": _ref(basis)}
+        else {"property": "nettingBasis", "binding": ref(basis)}
         for slot in identity.slots
     ]
     return BaseIdentity.model_validate(
@@ -68,8 +68,10 @@ def _netting(identity: BaseIdentity, basis: str) -> BaseIdentity:
 def _graph_holding_net() -> FakeGraph:
     """The whole-total fixture graph finding DAC2a's gross and net members and the imputed
     one, holding the agency and the total spanning both sides, which a part's reads post."""
-    graph = _graph(variable=_VARIABLE, members=(_DAC2A_MEMBER, _DAC2A_ATTRIBUTED, _DAC2A_NET))
-    for dcid in (_AGENCY, _ALL_RECIPIENTS):
+    graph = whole_total_graph(
+        variable=VARIABLE, members=(DAC2A_MEMBER, DAC2A_ATTRIBUTED, _DAC2A_NET)
+    )
+    for dcid in (AGENCY, ALL_RECIPIENTS):
         graph._nodes.setdefault(dcid, {"label": dcid, "type": "Organization"})
     return graph
 
@@ -79,15 +81,15 @@ def _resubmit(*identities: BaseIdentity) -> Any:
         ResolveRequest(
             input=DatasetResubmitInput(
                 entries=[
-                    ResubmitIdentityEntry(variable_text=_VARIABLE, identity=identity)
+                    ResubmitIdentityEntry(variable_text=VARIABLE, identity=identity)
                     for identity in identities
                 ]
             ),
             response_options=ResolveOptions(include_observations=False),
         ),
         graph=_graph_holding_net(),
-        llm=_ScriptedLLM(_VARIABLE),
-        sdmx=_sdmx(_NET_HELD),
+        llm=ScriptedLLM(VARIABLE),
+        sdmx=fake_sdmx(_NET_HELD),
     )
 
 
@@ -98,19 +100,19 @@ def test_a_merged_bilateral_composite_answers_as_a_resubmit_of_its_definition(
     bases, minted over the merged identity from its members' facets, with no read of the
     population beyond each member's own: its scope, entities, headline, coverage and
     warnings are a resubmit's of its merged definition."""
-    _patched_coverage(monkeypatch, _NET_HELD)
-    bilateral = _identity(_BILATERAL)
-    reads = _table_reads(monkeypatch)
+    patched_coverage(monkeypatch, _NET_HELD)
+    bilateral = base_identity(BILATERAL)
+    reads = table_reads(monkeypatch)
     gross, net = _parts(_resubmit(_netting(bilateral, "Gross"), _netting(bilateral, "Net")))
 
-    assert _counted(reads) == [("resubmit", True), ("resubmit", True)]
+    assert counted(reads) == [("resubmit", True), ("resubmit", True)]
 
     assert gross.spec == net.spec
     (again,) = _parts(_resubmit(gross.spec.definition.identity))
     assert again.spec.spec_id == gross.spec.spec_id
-    assert _answer(gross.spec, gross) == _answer(again.spec, again)
+    assert answer(gross.spec, gross) == answer(again.spec, again)
     scope = gross.spec.resolved.scope
-    assert scope is not None and [member.ref for member in scope.members] == [_ETH]
+    assert scope is not None and [member.ref for member in scope.members] == [ETH]
 
 
 def _parts(response: Any) -> list[DefinitePart]:

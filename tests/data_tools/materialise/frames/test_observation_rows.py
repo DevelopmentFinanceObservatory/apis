@@ -122,7 +122,7 @@ def _sdmx_serving(body: str) -> SdmxClient:
     return SdmxClient(base_url=OURS_API, transport=httpx.MockTransport(handler))
 
 
-def _sdmx_never_called() -> SdmxClient:
+def sdmx_never_called() -> SdmxClient:
     def handler(request: httpx.Request) -> httpx.Response:
         raise AssertionError(f"a UN variable reached the SDMX service: {request.url}")
 
@@ -138,7 +138,7 @@ def _table(
     max_rows: int | None = None,
 ) -> tuple[tuple[str, ...], pa.Table]:
     with stream_observation_batches(
-        sdmx=_sdmx_never_called(),
+        sdmx=sdmx_never_called(),
         graph=graph,
         variables=[UN_VARIABLE],
         entities={"observationAbout": places},
@@ -336,7 +336,7 @@ def test_a_fetch_mixing_un_and_other_variables_refuses(graph: OriginGraphClient)
     with (
         pytest.raises(MaterialisationUsageError),
         stream_observation_batches(
-            sdmx=_sdmx_never_called(),
+            sdmx=sdmx_never_called(),
             graph=graph,
             variables=[UN_VARIABLE, "Count_Person"],
             entities={"observationAbout": ["country/KEN"]},
@@ -349,7 +349,7 @@ def test_un_rows_need_the_origin_graph_client() -> None:
     with (
         pytest.raises(MaterialisationUsageError),
         stream_observation_batches(
-            sdmx=_sdmx_never_called(),
+            sdmx=sdmx_never_called(),
             graph=FakeGraphReader(),
             variables=[UN_VARIABLE],
             entities={"observationAbout": ["country/KEN"]},
@@ -397,7 +397,7 @@ def test_a_preview_of_a_un_variable_serves_its_rows_without_sdmx(
     graph: OriginGraphClient,
 ) -> None:
     result = materialise_preview(
-        _request(UN_VARIABLE), sdmx=_sdmx_never_called(), graph=graph, limit=10
+        _request(UN_VARIABLE), sdmx=sdmx_never_called(), graph=graph, limit=10
     )
 
     assert result.total_rows == 5
@@ -420,13 +420,13 @@ def test_a_preview_refuses_loudly_when_the_un_is_down(
     deployments.fail_rows_only = True
 
     with pytest.raises(SdmxHttpError):
-        materialise_preview(_request(UN_VARIABLE), sdmx=_sdmx_never_called(), graph=graph, limit=10)
+        materialise_preview(_request(UN_VARIABLE), sdmx=sdmx_never_called(), graph=graph, limit=10)
     assert any("value" not in r.url.params.get_list("select") for r in deployments.un_requests)
 
 
 def _mint_kwargs(graph: OriginGraphClient) -> dict:
     return {
-        "sdmx": _sdmx_never_called(),
+        "sdmx": sdmx_never_called(),
         "graph": graph,
         "materialiser_build": "build-1",
         "capability_version": "cap-1",

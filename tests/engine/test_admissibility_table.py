@@ -73,14 +73,14 @@ from tests.engine._fake_coverage import empty_coverage_snapshot
 from tests.engine._fake_sdmx import FakeSdmxClient
 from tests.engine._harness import make_request, offline_resolve, ref_dcid
 from tests.engine._quantity import NO_QUANTITY, QuantityReadOnlyLLM
-from tests.engine.test_count_units import _MORTALITY, _REPORTED_CASES
+from tests.engine.test_count_units import MORTALITY, REPORTED_CASES
 from tests.fixtures import FakeGraph, make_resolver
 
 _GDP = "GrossDomesticProduction"
 _GNI = "GrossNationalIncome"
 _GVA = "GrossValueAdded"
-_NOMINAL_GDP_SV = "Amount_EconomicActivity_GrossDomesticProduction_Nominal"
-_IMF_GDP_SV = (
+NOMINAL_GDP_SV = "Amount_EconomicActivity_GrossDomesticProduction_Nominal"
+IMF_GDP_SV = (
     "ValueAdded_EconomicProduction_IncludingProductTaxes_GrossOfFixedCapitalConsumption_Nominal"
 )
 
@@ -241,7 +241,7 @@ _GNI_PPP_PC = _gdp(
 )
 # The country-level GDP shapes of the Kenya and India menus.
 _NOMINAL_GDP = _gdp(
-    "Nominal", label="Nominal gross domestic product", members=_activity(_NOMINAL_GDP_SV, _GDP)
+    "Nominal", label="Nominal gross domestic product", members=_activity(NOMINAL_GDP_SV, _GDP)
 )
 _NOMINAL_GDP_WITH_SECTORS = _gdp(
     "Nominal",
@@ -253,7 +253,7 @@ _NOMINAL_GDP_WITH_SECTORS = _gdp(
             )
             for sector in ("Agriculture", "Industry", "Services")
         },
-        _NOMINAL_GDP_SV: _arcs({"activitySource": _GDP}),
+        NOMINAL_GDP_SV: _arcs({"activitySource": _GDP}),
     },
 )
 _INFLATION_ADJUSTED_GDP = _gdp(
@@ -285,7 +285,7 @@ _IMF_GDP = _shape(
     "Nominal",
     None,
     label="Gross domestic product (GDP), Current prices",
-    members=(_IMF_GDP_SV,),
+    members=(IMF_GDP_SV,),
 )
 _IMF_GDP_PER_CAPITA = _shape(
     "EconomicProduction",
@@ -293,7 +293,7 @@ _IMF_GDP_PER_CAPITA = _shape(
     "Nominal",
     "Count_Person",
     label="GDP, Current prices, Per capita",
-    members=(f"{_IMF_GDP_SV}_AsAFractionOf_Count_Person",),
+    members=(f"{IMF_GDP_SV}_AsAFractionOf_Count_Person",),
 )
 _GDP_GROWTH = _gdp(
     None,
@@ -337,7 +337,7 @@ class Row(NamedTuple):
 
 
 _GDP_MENTIONED = (_binding("activitySource", [_GDP]),)
-_GDP_SOLE_OPTION = (_binding("activitySource", [_GDP], "sole_option"),)
+GDP_SOLE_OPTION = (_binding("activitySource", [_GDP], "sole_option"),)
 
 ROWS = [
     pytest.param(
@@ -583,7 +583,7 @@ ROWS = [
         id="births-refuse-a-per-person-fraction",
     ),
     pytest.param(
-        Row("measles incidence rate", _MORTALITY, _REPORTED_CASES, "pin:normalisation"),
+        Row("measles incidence rate", MORTALITY, REPORTED_CASES, "pin:normalisation"),
         id="measles-incidence-rate-refuses-reported-cases",
     ),
     pytest.param(
@@ -931,7 +931,7 @@ ROWS = [
             _GDP_PC_UNRESOLVED,
             _GNI_PPP_PC,
             "concept:activitySource",
-            _GDP_SOLE_OPTION,
+            GDP_SOLE_OPTION,
         ),
         id="gdp-per-capita-of-vietnam-sole-option-refuses-gni-ppp",
     ),
@@ -973,7 +973,7 @@ ROWS = [
         id="nominal-with-data-refuses-real-gdp-by-default",
     ),
     pytest.param(
-        Row("GDP in Kenya", _NOMINAL_GDP, _GNI_PPP, "concept:activitySource", _GDP_SOLE_OPTION),
+        Row("GDP in Kenya", _NOMINAL_GDP, _GNI_PPP, "concept:activitySource", GDP_SOLE_OPTION),
         id="gdp-sole-option-refuses-gni-ppp",
     ),
     pytest.param(
@@ -1141,7 +1141,7 @@ ROWS = [
         id="real-with-data-on-an-open-price-basis-admits-inflation-adjusted-gdp",
     ),
     pytest.param(
-        Row("GDP India", _INFLATION_ADJUSTED_GDP, _IMF_GDP, None, _GDP_SOLE_OPTION),
+        Row("GDP India", _INFLATION_ADJUSTED_GDP, _IMF_GDP, None, GDP_SOLE_OPTION),
         id="inflation-adjusted-gdp-admits-imf-gdp",
     ),
     pytest.param(
@@ -1150,7 +1150,7 @@ ROWS = [
             _INFLATION_ADJUSTED_GDP,
             _GDP_PER_PERSON,
             "specialisation:normalisation",
-            _GDP_SOLE_OPTION,
+            GDP_SOLE_OPTION,
         ),
         id="inflation-adjusted-gdp-refuses-gdp-per-person",
     ),
@@ -1181,7 +1181,7 @@ ROWS = [
             _NOMINAL_GDP,
             _IMF_GDP,
             None,
-            _GDP_SOLE_OPTION,
+            GDP_SOLE_OPTION,
             elected_has_data=True,
             both_orders=True,
         ),
@@ -1571,13 +1571,13 @@ def test_the_nominal_shape_passes_on_nominal_gdp_alone():
     members fail on activitySource and nominal GDP passes. The shape is no registry twin,
     so it is offered whole."""
     pins = query_pins(
-        "GDP India", quantity=quantity_requirement(["GDP India"]), bindings=_GDP_SOLE_OPTION
+        "GDP India", quantity=quantity_requirement(["GDP India"]), bindings=GDP_SOLE_OPTION
     )
 
     verdict = AlternateJudge(pins, _INFLATION_ADJUSTED_GDP).verdict(_NOMINAL_GDP_WITH_SECTORS)
     offered = offered_alternates(pins, _INFLATION_ADJUSTED_GDP, {1: _NOMINAL_GDP_WITH_SECTORS})[1]
 
-    assert (verdict.reason, [m.dcid for m in verdict.passing]) == (None, [_NOMINAL_GDP_SV])
+    assert (verdict.reason, [m.dcid for m in verdict.passing]) == (None, [NOMINAL_GDP_SV])
     assert offered is _NOMINAL_GDP_WITH_SECTORS
 
 
@@ -1599,7 +1599,7 @@ def test_the_reason_depends_on_the_binding():
         },
     )
     bound = query_pins(
-        "GDP India", quantity=quantity_requirement(["GDP India"]), bindings=_GDP_SOLE_OPTION
+        "GDP India", quantity=quantity_requirement(["GDP India"]), bindings=GDP_SOLE_OPTION
     )
     unbound = query_pins(
         "GDP India", quantity=quantity_requirement(["GDP India"]), elected_has_data=True
@@ -1658,12 +1658,12 @@ def test_973_gni_is_no_reading_of_gdp():
     )
 
 
-_KEN = "country/KEN"
-_FACETS = [{"earliestDate": "2015", "latestDate": "2022", "obsCount": 5}]
-_KENYA = {"Kenya": _KEN}
+KEN = "country/KEN"
+FACETS = [{"earliestDate": "2015", "latestDate": "2022", "obsCount": 5}]
+KENYA = {"Kenya": KEN}
 
 
-def _node(
+def node(
     dcid_label: str,
     qualifier: str,
     constraints: dict[str, str],
@@ -1686,7 +1686,7 @@ def _node(
     }
 
 
-class _SoleOptionLLM:
+class SoleOptionLLM:
     """Elects shape 0, binds `bindings`, and nominates `also_plausible`."""
 
     def __init__(
@@ -1702,15 +1702,15 @@ class _SoleOptionLLM:
         return elected_reply(0, bindings=self._bindings, also_plausible=self._also_plausible), None
 
 
-def _resolve_gdp_of_kenya(
+def resolve_gdp_of_kenya(
     svs: dict[str, dict],
     scores: list[float],
     obs: Mapping[str, str | None],
     also_plausible,
-    bindings: Sequence[SlotBindingDraft] = _GDP_SOLE_OPTION,
+    bindings: Sequence[SlotBindingDraft] = GDP_SOLE_OPTION,
     *,
     binder: Binder | None = None,
-    places: Mapping[str, str] = _KENYA,
+    places: Mapping[str, str] = KENYA,
     absent: Collection[tuple[str, str]] = (),
 ):
     """Resolve "GDP of <places>" over `svs`, each StatVar in `obs` holding data at every
@@ -1724,7 +1724,7 @@ def _resolve_gdp_of_kenya(
         detect={query: {"svs": list(svs), "cosine_scores": scores}},
         resolve=dict(places),
         obs={
-            f"{sv}|{dcid}": [{**facet, "provenanceId": provenance} for facet in _FACETS]
+            f"{sv}|{dcid}": [{**facet, "provenanceId": provenance} for facet in FACETS]
             for sv, provenance in obs.items()
             for dcid in places.values()
             if (sv, dcid) not in absent
@@ -1741,7 +1741,7 @@ def _resolve_gdp_of_kenya(
             graph=graph,
             resolver=make_resolver(graph),
             binder=binder,
-            llm=_SoleOptionLLM(also_plausible, bindings),
+            llm=SoleOptionLLM(also_plausible, bindings),
             base_timing={},
             sdmx=FakeSdmxClient(
                 observations={}, availability={}, scope_availability=graph.scope_availability
@@ -1757,12 +1757,12 @@ def _served(result) -> list[list[str]]:
 
 def test_973_candidate_admission():
     """A sole-option GDP binding refuses the GNI PPP nomination at candidate admission."""
-    result = _resolve_gdp_of_kenya(
+    result = resolve_gdp_of_kenya(
         {
-            "NominalGdp973": _node(
+            "NominalGdp973": node(
                 "Nominal gross domestic product", "Nominal", {"activitySource": _GDP}
             ),
-            "PppGni973": _node(
+            "PppGni973": node(
                 "Gross national income at purchasing power parity",
                 "PurchasingPowerParity",
                 {"activitySource": _GNI},
@@ -1779,14 +1779,14 @@ def test_973_candidate_admission():
 
 def test_973_reelection_sibling():
     """An empty inflation-adjusted GDP election is not answered by GNI PPP's data."""
-    result = _resolve_gdp_of_kenya(
+    result = resolve_gdp_of_kenya(
         {
-            "InflationAdjustedGdp973": _node(
+            "InflationAdjustedGdp973": node(
                 "Inflation-adjusted gross domestic product",
                 "InflationAdjusted",
                 {"activitySource": _GDP},
             ),
-            "PppGni973": _node(
+            "PppGni973": node(
                 "Gross national income at purchasing power parity",
                 "PurchasingPowerParity",
                 {"activitySource": _GNI},
@@ -1805,7 +1805,7 @@ def test_the_imf_series_is_a_twin_of_the_elected_gdp_reading():
     the elected reading is GDP alone, so the IMF series is its registered twin. Bound to a
     sector, the reading has no twin."""
     gdp = query_pins(
-        "GDP India", quantity=quantity_requirement(["GDP India"]), bindings=_GDP_SOLE_OPTION
+        "GDP India", quantity=quantity_requirement(["GDP India"]), bindings=GDP_SOLE_OPTION
     )
     agriculture = query_pins(
         "GDP India",
@@ -1816,7 +1816,7 @@ def test_the_imf_series_is_a_twin_of_the_elected_gdp_reading():
     assert inadmissible_reason(gdp, _NOMINAL_GDP_WITH_SECTORS, _IMF_GDP) is None
     assert _registry_twins(
         AlternateJudge(gdp, _NOMINAL_GDP_WITH_SECTORS).served_dcids, _IMF_GDP
-    ).keys() == {_IMF_GDP_SV}
+    ).keys() == {IMF_GDP_SV}
     assert not _registry_twins(
         AlternateJudge(agriculture, _NOMINAL_GDP_WITH_SECTORS).served_dcids, _IMF_GDP
     )
@@ -1867,26 +1867,26 @@ def test_the_twin_check_looks_up_registered_members_alone(monkeypatch):
     assert clusters.read == []
 
     gdp = query_pins(
-        "GDP India", quantity=quantity_requirement(["GDP India"]), bindings=_GDP_SOLE_OPTION
+        "GDP India", quantity=quantity_requirement(["GDP India"]), bindings=GDP_SOLE_OPTION
     )
     assert twin_alternates(gdp, _NOMINAL_GDP_WITH_SECTORS, [(1, _IMF_GDP)]) == [1]
-    assert sorted(clusters.read) == sorted([_NOMINAL_GDP_SV, _IMF_GDP_SV])
+    assert sorted(clusters.read) == sorted([NOMINAL_GDP_SV, IMF_GDP_SV])
 
 
 _WB_GVA_AGRICULTURE_SV = "Amount_EconomicActivity_GrossValueAdded_Agriculture_Nominal"
-_WB_NOMINAL_GDP_NODES = {
-    _WB_GVA_AGRICULTURE_SV: _node(
+WB_NOMINAL_GDP_NODES = {
+    _WB_GVA_AGRICULTURE_SV: node(
         "Gross value added: agriculture",
         "Nominal",
         {"activitySource": _GVA, "economicSector": "Agriculture"},
     ),
-    _NOMINAL_GDP_SV: _node("Nominal gross domestic product", "Nominal", {"activitySource": _GDP}),
+    NOMINAL_GDP_SV: node("Nominal gross domestic product", "Nominal", {"activitySource": _GDP}),
 }
 _IMF_CONSTRAINTS = {
     "fixedCapitalConsumptionBasis": "GrossOfFixedCapitalConsumption",
     "productTaxBasis": "IncludingProductTaxes",
 }
-_IMF_GDP_NODE = _node(
+IMF_GDP_NODE = node(
     "Gross domestic product (GDP), Current prices",
     "Nominal",
     _IMF_CONSTRAINTS,
@@ -1895,8 +1895,8 @@ _IMF_GDP_NODE = _node(
 )
 _GDP_PROVENANCE = {
     _WB_GVA_AGRICULTURE_SV: "dc/base/WorldDevelopmentIndicators",
-    _NOMINAL_GDP_SV: "dc/base/WorldDevelopmentIndicators",
-    _IMF_GDP_SV: "provenance/IMFWorldEconomicOutlook",
+    NOMINAL_GDP_SV: "dc/base/WorldDevelopmentIndicators",
+    IMF_GDP_SV: "provenance/IMFWorldEconomicOutlook",
 }
 
 
@@ -1908,11 +1908,11 @@ def _equivalent_readings(result) -> list[list[list[str]]]:
     ]
 
 
-_IMF_BINDINGS = [_binding(prop, [value], "sole_option") for prop, value in _IMF_CONSTRAINTS.items()]
-_SOMALIA = {"Kenya": _KEN, "Somalia": "country/SOM"}
+IMF_BINDINGS = [_binding(prop, [value], "sole_option") for prop, value in _IMF_CONSTRAINTS.items()]
+SOMALIA = {"Kenya": KEN, "Somalia": "country/SOM"}
 # Recall scores within the near-neighbour margin, which nominates the World Bank shape when
 # bind does not, and scores outside it that keep the shape on the menu un-nominated.
-_TIED = [0.9, 0.89, 0.85]
+TIED = [0.9, 0.89, 0.85]
 _APART = [0.9, 0.85, 0.84]
 
 
@@ -1930,85 +1930,85 @@ _APART = [0.9, 0.85, 0.84]
     ),
     [
         pytest.param(
-            {**_WB_NOMINAL_GDP_NODES, _IMF_GDP_SV: _IMF_GDP_NODE},
-            _GDP_SOLE_OPTION,
-            _TIED,
+            {**WB_NOMINAL_GDP_NODES, IMF_GDP_SV: IMF_GDP_NODE},
+            GDP_SOLE_OPTION,
+            TIED,
             [1],
-            _KENYA,
+            KENYA,
             (),
-            _NOMINAL_GDP_SV,
-            _IMF_GDP_SV,
+            NOMINAL_GDP_SV,
+            IMF_GDP_SV,
             None,
             id="world-bank-elected",
         ),
         pytest.param(
-            {**_WB_NOMINAL_GDP_NODES, _IMF_GDP_SV: _IMF_GDP_NODE},
-            _GDP_SOLE_OPTION,
+            {**WB_NOMINAL_GDP_NODES, IMF_GDP_SV: IMF_GDP_NODE},
+            GDP_SOLE_OPTION,
             _APART,
             None,
-            _KENYA,
+            KENYA,
             (),
-            _NOMINAL_GDP_SV,
-            _IMF_GDP_SV,
+            NOMINAL_GDP_SV,
+            IMF_GDP_SV,
             None,
             id="world-bank-elected-not-nominated",
         ),
         pytest.param(
-            {_IMF_GDP_SV: _IMF_GDP_NODE, **_WB_NOMINAL_GDP_NODES},
-            _IMF_BINDINGS,
-            _TIED,
+            {IMF_GDP_SV: IMF_GDP_NODE, **WB_NOMINAL_GDP_NODES},
+            IMF_BINDINGS,
+            TIED,
             [1],
-            _KENYA,
+            KENYA,
             (),
-            _NOMINAL_GDP_SV,
-            _IMF_GDP_SV,
+            NOMINAL_GDP_SV,
+            IMF_GDP_SV,
             None,
             id="imf-elected-world-bank-preferred",
         ),
         pytest.param(
-            {_IMF_GDP_SV: _IMF_GDP_NODE, **_WB_NOMINAL_GDP_NODES},
-            _IMF_BINDINGS,
+            {IMF_GDP_SV: IMF_GDP_NODE, **WB_NOMINAL_GDP_NODES},
+            IMF_BINDINGS,
             _APART,
             None,
-            _KENYA,
+            KENYA,
             (),
-            _NOMINAL_GDP_SV,
-            _IMF_GDP_SV,
+            NOMINAL_GDP_SV,
+            IMF_GDP_SV,
             None,
             id="imf-elected-world-bank-not-nominated",
         ),
         pytest.param(
-            {_IMF_GDP_SV: _IMF_GDP_NODE, **_WB_NOMINAL_GDP_NODES},
-            _IMF_BINDINGS,
-            _TIED,
+            {IMF_GDP_SV: IMF_GDP_NODE, **WB_NOMINAL_GDP_NODES},
+            IMF_BINDINGS,
+            TIED,
             [1],
-            _SOMALIA,
-            ((_NOMINAL_GDP_SV, "country/SOM"),),
-            _IMF_GDP_SV,
-            _NOMINAL_GDP_SV,
+            SOMALIA,
+            ((NOMINAL_GDP_SV, "country/SOM"),),
+            IMF_GDP_SV,
+            NOMINAL_GDP_SV,
             ReplyBinder(),
             id="imf-elected-world-bank-lacks-a-place",
         ),
         pytest.param(
-            {_IMF_GDP_SV: _IMF_GDP_NODE, **_WB_NOMINAL_GDP_NODES},
-            _IMF_BINDINGS,
+            {IMF_GDP_SV: IMF_GDP_NODE, **WB_NOMINAL_GDP_NODES},
+            IMF_BINDINGS,
             _APART,
             None,
-            _SOMALIA,
-            ((_NOMINAL_GDP_SV, "country/SOM"),),
-            _IMF_GDP_SV,
-            _NOMINAL_GDP_SV,
+            SOMALIA,
+            ((NOMINAL_GDP_SV, "country/SOM"),),
+            IMF_GDP_SV,
+            NOMINAL_GDP_SV,
             None,
             id="imf-elected-world-bank-not-nominated-lacks-a-place",
         ),
         pytest.param(
-            {_IMF_GDP_SV: _IMF_GDP_NODE, **_WB_NOMINAL_GDP_NODES},
-            _IMF_BINDINGS,
-            _TIED,
+            {IMF_GDP_SV: IMF_GDP_NODE, **WB_NOMINAL_GDP_NODES},
+            IMF_BINDINGS,
+            TIED,
             [1],
             {"Cuba": "country/CUB"},
-            ((_IMF_GDP_SV, "country/CUB"),),
-            _NOMINAL_GDP_SV,
+            ((IMF_GDP_SV, "country/CUB"),),
+            NOMINAL_GDP_SV,
             None,
             None,
             id="imf-elected-without-data-world-bank-answers",
@@ -2025,7 +2025,7 @@ def test_a_bare_gdp_lists_its_registered_twin_as_an_equivalent_reading(
     World Bank series lacks a place the IMF series covers, the elected IMF series stays
     first. Where the elected IMF series has no data at the place, the World Bank series
     answers for it and lists nothing, since the IMF series holds nothing to read."""
-    result = _resolve_gdp_of_kenya(
+    result = resolve_gdp_of_kenya(
         svs,
         scores,
         _GDP_PROVENANCE,
@@ -2261,7 +2261,7 @@ def _entry(shape: ShapeDraft) -> tuple[str, list[str]]:
 
 @pytest.mark.parametrize(
     "inflation_adjusted_places",
-    [{}, {_KEN: _YEARS}],
+    [{}, {KEN: _YEARS}],
     ids=["inflation-adjusted-empty", "inflation-adjusted-covered"],
 )
 @pytest.mark.parametrize(
@@ -2273,7 +2273,7 @@ def test_inflation_adjusted_gdp_leaves_beside_nominal_gdp(inflation_adjusted_pla
     India menu the counterpart sits among the sector value-added members."""
     collapsed = _collapse(
         _covering(_INFLATION_ADJUSTED_GDP, inflation_adjusted_places),
-        _covering(nominal, {_KEN: _YEARS}),
+        _covering(nominal, {KEN: _YEARS}),
     )
 
     assert collapsed == [_entry(nominal)]
@@ -2282,14 +2282,14 @@ def test_inflation_adjusted_gdp_leaves_beside_nominal_gdp(inflation_adjusted_pla
 @pytest.mark.parametrize(
     ("nominal_places", "kept"),
     [
-        pytest.param({_KEN: _YEARS}, [_NOMINAL_GDP], id="nominal-covered"),
+        pytest.param({KEN: _YEARS}, [_NOMINAL_GDP], id="nominal-covered"),
         pytest.param({}, [_NOMINAL_GDP, _REAL_GDP], id="nominal-empty"),
         pytest.param(None, [_NOMINAL_GDP, _REAL_GDP], id="nominal-unknown"),
     ],
 )
 def test_real_gdp_leaves_only_where_nominal_gdp_covers_it(nominal_places, kept):
     collapsed = _collapse(
-        _covering(_NOMINAL_GDP, nominal_places), _covering(_REAL_GDP, {_KEN: _YEARS})
+        _covering(_NOMINAL_GDP, nominal_places), _covering(_REAL_GDP, {KEN: _YEARS})
     )
 
     assert collapsed == [_entry(shape) for shape in kept]
@@ -2322,8 +2322,8 @@ def test_only_members_with_a_nominal_counterpart_leave():
 
     (nominal, real) = collapse_measure_families(
         [
-            _covering(_NOMINAL_GDP_WITH_SECTORS, {_KEN: _YEARS}, score=0.8),
-            _covering(real_by_activity, {_KEN: _YEARS}, score=0.9),
+            _covering(_NOMINAL_GDP_WITH_SECTORS, {KEN: _YEARS}, score=0.8),
+            _covering(real_by_activity, {KEN: _YEARS}, score=0.9),
         ],
         get_index(),
         get_measure_index().axes,
@@ -2360,8 +2360,8 @@ def test_a_named_ppp_reading_ranks_first():
     )
 
     collapsed = _collapse(
-        _covering(_NOMINAL_GDP, {_KEN: _YEARS}),
-        _covering(gdp_ppp, {_KEN: _YEARS}),
+        _covering(_NOMINAL_GDP, {KEN: _YEARS}),
+        _covering(gdp_ppp, {KEN: _YEARS}),
         named=("PurchasingPowerParity",),
     )
 
@@ -2378,8 +2378,8 @@ def test_an_unranked_qualifier_takes_no_part():
         members=_activity("GrowthRate_Annual", _GDP),
     )
     shapes = [
-        _covering(_GDP_GROWTH, {_KEN: _YEARS}),
-        _covering(annual, {_KEN: _YEARS}),
+        _covering(_GDP_GROWTH, {KEN: _YEARS}),
+        _covering(annual, {KEN: _YEARS}),
         _covering(
             dataclasses.replace(_GROWTH_REAL, sv_arc_facts=_activity("RealGrowth", _GDP)), {}
         ),
@@ -2402,44 +2402,44 @@ def test_a_role_bearing_pair_reaches_bind_when_its_availability_is_unknown():
     ("nominal_places", "window", "real_leaves"),
     [
         pytest.param(
-            {_KEN: _held(2010, 2019)},
+            {KEN: _held(2010, 2019)},
             TimeWindow(start_year=2020, end_year=2020),
             False,
             id="nominal-lacks-the-year",
         ),
         pytest.param(
-            {_KEN: _held(2010, 2019)},
+            {KEN: _held(2010, 2019)},
             TimeWindow(start_year=2015, end_year=2018),
             True,
             id="nominal-holds-the-window",
         ),
         pytest.param(
-            {_KEN: _held(2010, 2019, dated=False)},
+            {KEN: _held(2010, 2019, dated=False)},
             TimeWindow(start_year=2015, end_year=2018),
             False,
             id="nominal-span-proves-only-its-ends",
         ),
         pytest.param(
-            {_KEN: ObservedYears(first=2010, last=2019, years=frozenset({2010, 2019}))},
+            {KEN: ObservedYears(first=2010, last=2019, years=frozenset({2010, 2019}))},
             TimeWindow(start_year=2015, end_year=2015),
             False,
             id="nominal-gap-at-the-year",
         ),
         pytest.param(
-            {_KEN: _held(2010, 2019)},
+            {KEN: _held(2010, 2019)},
             TimeWindow(start_year=2023),
             True,
             id="real-holds-no-requested-year",
         ),
-        pytest.param({_KEN: _held(2010, 2019)}, "latest", False, id="real-is-more-recent"),
-        pytest.param({_KEN: _held(2010, 2021)}, "latest", True, id="nominal-is-as-recent"),
+        pytest.param({KEN: _held(2010, 2019)}, "latest", False, id="real-is-more-recent"),
+        pytest.param({KEN: _held(2010, 2021)}, "latest", True, id="nominal-is-as-recent"),
         pytest.param(
-            {_KEN: ObservedYears(first=None, last=None, years=None)},
+            {KEN: ObservedYears(first=None, last=None, years=None)},
             TimeWindow(start_year=2015),
             False,
             id="nominal-years-unknown",
         ),
-        pytest.param({_KEN: _held(2010, 2021)}, None, True, id="undated"),
+        pytest.param({KEN: _held(2010, 2021)}, None, True, id="undated"),
     ],
 )
 @pytest.mark.parametrize("real_dated", [True, False], ids=["real-dated", "real-span"])
@@ -2449,7 +2449,7 @@ def test_cover_is_date_aware(nominal_places, window, real_leaves, real_dated):
     between a span's ends is shown only by a dated read."""
     collapsed = _collapse(
         _covering(_NOMINAL_GDP, nominal_places),
-        _covering(_REAL_GDP, {_KEN: _held(2010, 2021, dated=real_dated)}),
+        _covering(_REAL_GDP, {KEN: _held(2010, 2021, dated=real_dated)}),
         window=window,
     )
 
@@ -2463,16 +2463,16 @@ def test_a_nominal_span_around_the_year_keeps_the_only_reading_holding_it():
     real_sv = "Amount_EconomicActivity_GrossDomesticProduction_RealValue"
     query = "GDP of Kenya in 2015"
     svs = {
-        real_sv: _node("Real gross domestic product", "RealValue", {"activitySource": _GDP}),
-        _NOMINAL_GDP_SV: _WB_NOMINAL_GDP_NODES[_NOMINAL_GDP_SV],
+        real_sv: node("Real gross domestic product", "RealValue", {"activitySource": _GDP}),
+        NOMINAL_GDP_SV: WB_NOMINAL_GDP_NODES[NOMINAL_GDP_SV],
     }
     provenance = "dc/base/WorldDevelopmentIndicators"
     graph = FakeGraph(
-        nodes={_KEN: {"label": "Kenya", "type": "Country"}, **svs},
+        nodes={KEN: {"label": "Kenya", "type": "Country"}, **svs},
         detect={query: {"svs": list(svs), "cosine_scores": [0.9, 0.85]}},
-        resolve={"Kenya": _KEN},
+        resolve={"Kenya": KEN},
         obs={
-            f"{real_sv}|{_KEN}": [
+            f"{real_sv}|{KEN}": [
                 {
                     "earliestDate": "2015",
                     "latestDate": "2015",
@@ -2483,7 +2483,7 @@ def test_a_nominal_span_around_the_year_keeps_the_only_reading_holding_it():
                     "provenanceId": provenance,
                 }
             ],
-            f"{_NOMINAL_GDP_SV}|{_KEN}": [
+            f"{NOMINAL_GDP_SV}|{KEN}": [
                 {
                     "earliestDate": "2010",
                     "latestDate": "2020",
@@ -2509,7 +2509,7 @@ def test_a_nominal_span_around_the_year_keeps_the_only_reading_holding_it():
             pac=True,
             graph=graph,
             resolver=make_resolver(graph),
-            llm=_SoleOptionLLM(None, _GDP_SOLE_OPTION),
+            llm=SoleOptionLLM(None, GDP_SOLE_OPTION),
             base_timing={},
             sdmx=FakeSdmxClient(
                 observations={}, availability={}, scope_availability=graph.scope_availability
@@ -2525,8 +2525,8 @@ def test_a_nominal_span_around_the_year_keeps_the_only_reading_holding_it():
 def test_cover_is_per_place():
     """Nominal GDP lacks Somalia, so Real GDP stays for "GDP of Kenya and Somalia"."""
     collapsed = _collapse(
-        _covering(_NOMINAL_GDP, {_KEN: _YEARS}),
-        _covering(_REAL_GDP, {_KEN: _YEARS, _SOM: _YEARS}),
+        _covering(_NOMINAL_GDP, {KEN: _YEARS}),
+        _covering(_REAL_GDP, {KEN: _YEARS, _SOM: _YEARS}),
     )
 
     assert collapsed == [_entry(_NOMINAL_GDP), _entry(_REAL_GDP)]
@@ -2766,13 +2766,13 @@ INTERPRETATION_CASES = [
     ),
     pytest.param(
         _part("measles incidence rate Kenya", places={"Kenya": (_ADM_KENYA, ())}),
-        _REPORTED_CASES,
+        REPORTED_CASES,
         ("denominator_not_available", "form"),
         id="an-incidence-rate-refuses-the-reported-case-count",
     ),
     pytest.param(
         _part("measles incidence rate Kenya", places={"Kenya": (_ADM_KENYA, ())}),
-        _MORTALITY,
+        MORTALITY,
         (None, None),
         id="an-incidence-rate-admits-the-mortality-rate",
     ),

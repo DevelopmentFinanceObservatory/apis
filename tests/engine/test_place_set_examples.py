@@ -432,7 +432,7 @@ def test_an_option_posted_back_keeps_the_reading_of_each_set(
     pinned to its node. Posted back with Congo picked, the part binds what the same request
     with the pick in hand binds, under the same definition."""
     for dcid in _CONGOS:
-        monkeypatch.setitem(world._NODES, dcid, {"label": dcid, "type": "Country", "arcs": {}})
+        monkeypatch.setitem(world.NODES, dcid, {"label": dcid, "type": "Country", "arcs": {}})
     doors = Doors(monkeypatch)
     monkeypatch.setitem(
         entity_resolver.QUERY_ALIASES,

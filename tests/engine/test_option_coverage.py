@@ -63,7 +63,7 @@ def _facet(*, obs_count: int, earliest: str, latest: str) -> MaterialiseFacet:
 _FERTILITY_KEN_KEY = "FertilityRate_Person_Female|country/KEN"
 
 
-def _fertility_kenya_materialise():
+def fertility_kenya_materialise():
     obs = _load_json("graph_obs.json")
     return materialise_double_from_obs({_FERTILITY_KEN_KEY: obs[_FERTILITY_KEN_KEY]})
 
@@ -491,7 +491,7 @@ def test_raw_text_include_option_coverage_populates_gender():
     """With the include_option_coverage flag on, the currently-bound gender
     option's own coverage is populated (reconstructing the same SV the resolve
     already confirmed)."""
-    materialise_graph, materialise_sdmx = _fertility_kenya_materialise()
+    materialise_graph, materialise_sdmx = fertility_kenya_materialise()
     req = ResolveRequest(
         input=RawTextInput(query="fertility rate in Kenya"),
         response_options=ResolveOptions(include_option_coverage=True),
@@ -554,7 +554,7 @@ def test_available_at_place_false_never_probes_coverage(monkeypatch):
 def test_resubmit_include_option_coverage_populates_coverage():
     """On-demand popover refresh via a resubmit gets the same computation
     without a full raw_text re-resolve."""
-    materialise_graph, materialise_sdmx = _fertility_kenya_materialise()
+    materialise_graph, materialise_sdmx = fertility_kenya_materialise()
     # First resolve normally to get a real shape_id + slots to resubmit.
     base = offline_resolve(
         ResolveRequest(input=RawTextInput(query="fertility rate in Kenya")),
@@ -614,7 +614,7 @@ def test_sse_streams_trailing_slot_options_after_response_before_done():
     from datetime import date
     from unittest.mock import patch
 
-    materialise_graph, materialise_sdmx = _fertility_kenya_materialise()
+    materialise_graph, materialise_sdmx = fertility_kenya_materialise()
     app = search_app(
         graph=FakeGraph(),
         resolver=make_resolver(FakeGraph()),

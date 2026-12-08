@@ -17,7 +17,7 @@ import pytest
 from dfo_data_tools.assembler.core.errors import WriteRefused
 from dfo_data_tools.assembler.core.write_token import CreateRequestInvalid, write_token_digest
 from dfo_data_tools.assembler.pipeline.write import write_component
-from tests.data_tools.assembler._pipeline_support import _malaria_intent
+from tests.data_tools.assembler._pipeline_support import malaria_intent
 
 
 def _client_token() -> str:
@@ -43,7 +43,7 @@ class _CountingFrameStore:
 
 @pytest.fixture
 def frame_store(frame_store):
-    frame, _intent = _malaria_intent()
+    frame, _intent = malaria_intent()
     frame_store.put(resolved_frame=frame)
     return _CountingFrameStore(inner=frame_store)
 
@@ -59,7 +59,7 @@ def _create(
     write_token=None,
 ):
     return write_component(
-        intent=intent if intent is not None else _malaria_intent()[1],
+        intent=intent if intent is not None else malaria_intent()[1],
         component_id=None,
         composition_id=composition_id,
         write_token=write_token,
@@ -119,7 +119,7 @@ def test_a_retried_create_returns_the_first_reply_without_frame_work(
 
 def test_a_replay_matches_an_intent_with_its_keys_reordered(create):
     token = _client_token()
-    intent = _malaria_intent()[1]
+    intent = malaria_intent()[1]
     first = create(create_write_token=token, intent=intent)
 
     again = create(create_write_token=token, intent=dict(reversed(list(intent.items()))))
@@ -188,7 +188,7 @@ def test_the_same_token_with_a_different_request_is_refused(create, revision_sto
     first = create(create_write_token=token)
 
     with pytest.raises(CreateRequestInvalid) as refused:
-        create(create_write_token=token, intent=_malaria_intent(title="Another title")[1])
+        create(create_write_token=token, intent=malaria_intent(title="Another title")[1])
 
     assert refused.value.pointer == "/write_token"
     assert "different request" in refused.value.detail
@@ -272,7 +272,7 @@ def test_a_token_on_a_revise_is_refused(create, frame_store, revision_store, rel
 
 def test_an_intent_outside_i_json_is_refused_at_intent(create):
     with pytest.raises(CreateRequestInvalid) as refused:
-        create(create_write_token=_client_token(), intent=_malaria_intent(title=2**60)[1])
+        create(create_write_token=_client_token(), intent=malaria_intent(title=2**60)[1])
 
     assert refused.value.pointer == "/intent"
 

@@ -48,11 +48,11 @@ from tests.engine._fake_coverage import (
 )
 from tests.engine._fake_sdmx import FakeSdmxClient
 from tests.engine._harness import (
-    _SDMX_CSV_CONTENT_TYPE,
     MATERIALISE_BASE_URL,
+    SDMX_CSV_CONTENT_TYPE,
     ObsFacetFixture,
-    _csv_header,
-    _csv_row,
+    csv_header,
+    csv_row,
     door_roles_for_test_query,
     materialise_double_from_obs,
     walk_options,
@@ -61,16 +61,16 @@ from tests.engine._harness import (
 from tests.engine._quantity import NO_QUANTITY
 from tests.fixtures import FakeGraph, make_resolver
 
-_FLOW = "TESTFIXTURE/CitedSources/Flow"
-_ALT_FLOW = "TESTFIXTURE/CitedSources/FlowAlt"
-_ALAND, _BLAND, _CREDITOR = "country/AAA", "country/BBB", "country/CRA"
-_PLACES = {"Aland": _ALAND, "Bland": _BLAND}
-_IDS, _ALT, _PROJ = "dc/base/Ids", "dc/base/Alt", "dc/base/Proj"
-_LABELS = {_IDS: "IDS", _ALT: "Alternative", _PROJ: "Projections"}
+FLOW = "TESTFIXTURE/CitedSources/Flow"
+ALT_FLOW = "TESTFIXTURE/CitedSources/FlowAlt"
+ALAND, BLAND, CREDITOR = "country/AAA", "country/BBB", "country/CRA"
+_PLACES = {"Aland": ALAND, "Bland": BLAND}
+IDS, ALT, _PROJ = "dc/base/Ids", "dc/base/Alt", "dc/base/Proj"
+LABELS = {IDS: "IDS", ALT: "Alternative", _PROJ: "Projections"}
 _ROLE_NAMES = RoleNames(donor="creditor", recipient="debtor")
-_CLOSED = DateRequest(window=TimeWindow(start_year=2015, end_year=2020), latest=False)
+CLOSED = DateRequest(window=TimeWindow(start_year=2015, end_year=2020), latest=False)
 
-_ROUTES = pytest.mark.parametrize(
+ROUTES = pytest.mark.parametrize(
     ("discovered", "bulk"),
     [(False, False), (False, True), (True, False), (True, True)],
     ids=["named-per_pair", "named-bulk", "discovered-per_pair", "discovered-bulk"],
@@ -88,29 +88,29 @@ def _flow_arcs(measured_property: str = "amount") -> dict:
     }
 
 
-def _nodes() -> dict:
+def nodes() -> dict:
     return {
         **{dcid: {"label": name, "type": "Country"} for name, dcid in _PLACES.items()},
-        _FLOW: {"label": "Test flow", "arcs": _flow_arcs()},
-        _ALT_FLOW: {"label": "Alternate flow", "arcs": _flow_arcs("amountAlt")},
-        **{dcid: {"label": label} for dcid, label in _LABELS.items()},
+        FLOW: {"label": "Test flow", "arcs": _flow_arcs()},
+        ALT_FLOW: {"label": "Alternate flow", "arcs": _flow_arcs("amountAlt")},
+        **{dcid: {"label": label} for dcid, label in LABELS.items()},
     }
 
 
-def _two_source_rows(flow: str = _FLOW, unserved_years: range = range(2016, 2019)) -> list:
+def two_source_rows(flow: str = FLOW, unserved_years: range = range(2016, 2019)) -> list:
     """Aland and Bland hold `f1` for 2010 to 2020, and Aland a second facet `f9` the
     2015 to 2020 plan serves no point from: a shorter series the election ranks below `f1`."""
     return [
-        (flow, "f1", _CREDITOR, _ALAND, list(range(2010, 2021))),
-        (flow, "f1", _CREDITOR, _BLAND, list(range(2010, 2021))),
-        (flow, "f9", _CREDITOR, _ALAND, list(unserved_years)),
+        (flow, "f1", CREDITOR, ALAND, list(range(2010, 2021))),
+        (flow, "f1", CREDITOR, BLAND, list(range(2010, 2021))),
+        (flow, "f9", CREDITOR, ALAND, list(unserved_years)),
     ]
 
 
-_TWO_SOURCES = {"f1": FacetMetadata(provenance_id=_IDS), "f9": FacetMetadata(provenance_id=_ALT)}
+TWO_SOURCES = {"f1": FacetMetadata(provenance_id=IDS), "f9": FacetMetadata(provenance_id=ALT)}
 
 
-class _BindLLM:
+class BindLLM:
     """Elects shape index 0, with `also_plausible` shapes kept as candidates."""
 
     def __init__(self, also_plausible: tuple[int, ...] = ()) -> None:
@@ -126,7 +126,7 @@ class _BindLLM:
         )
 
 
-def _spy_plans(monkeypatch, module) -> list[ReadPlan | None]:
+def spy_plans(monkeypatch, module) -> list[ReadPlan | None]:
     """Record the plan of every answer `module` filters (`facets.filter_answer`)."""
     plans: list[ReadPlan | None] = []
     real = module.filter_answer
@@ -140,7 +140,7 @@ def _spy_plans(monkeypatch, module) -> list[ReadPlan | None]:
     return plans
 
 
-def _role_answer(
+def role_answer(
     monkeypatch,
     search_settings,
     *,
@@ -148,9 +148,9 @@ def _role_answer(
     bulk: bool,
     rows: list[CoverageRow],
     metadata: dict[str, FacetMetadata],
-    flows: tuple[str, ...] = (_FLOW,),
-    date_request: DateRequest | None = _CLOSED,
-    llm: _BindLLM | None = None,
+    flows: tuple[str, ...] = (FLOW,),
+    date_request: DateRequest | None = CLOSED,
+    llm: BindLLM | None = None,
     sdmx: FakeSdmxClient | None = None,
     unit_text: str | None = None,
     options: EngineOptions | None = None,
@@ -167,7 +167,7 @@ def _role_answer(
     entities = [] if discovered else list(_PLACES)
     query = "debt flows" if discovered else "debt flows to Aland and Bland"
     graph = FakeGraph(
-        nodes=_nodes(),
+        nodes=nodes(),
         detect={
             query: {
                 "svs": list(flows),
@@ -188,7 +188,7 @@ def _role_answer(
             pac=True,
             graph=graph,
             resolver=make_resolver(graph),
-            llm=llm or _BindLLM(),
+            llm=llm or BindLLM(),
             sdmx=sdmx or FakeSdmxClient(observations={}, availability={}),
             base_timing={},
             unit_text=unit_text,
@@ -199,7 +199,7 @@ def _role_answer(
     return result, index
 
 
-def _resubmit(
+def resubmit(
     spec: Spec,
     index,
     *,
@@ -213,7 +213,7 @@ def _resubmit(
         identity = BaseIdentity.model_validate(
             {**identity.model_dump(mode="python"), "facets": facets}
         )
-    graph = FakeGraph(nodes=_nodes(), detect={}, resolve={}, obs={})
+    graph = FakeGraph(nodes=nodes(), detect={}, resolve={}, obs={})
     options = options or EngineOptions()
     return resolve_spec_resubmit(
         inp=ResubmitIdentityPayload(identity=identity),
@@ -245,7 +245,7 @@ def _assert_cites(spec: Spec, plan: ReadPlan | None, expected: list[str]) -> str
     sources, count, sentence = _stated_sources(spec)
     assert sources == expected
     assert count == len(expected)
-    for dcid, label in _LABELS.items():
+    for dcid, label in LABELS.items():
         assert (label in sentence) == (dcid in expected), sentence
     return sentence
 
@@ -255,28 +255,28 @@ def _assert_cites(spec: Spec, plan: ReadPlan | None, expected: list[str]) -> str
 # ---------------------------------------------------------------------------
 
 
-@_ROUTES
+@ROUTES
 def test_an_unchanged_role_resubmit_states_the_sources_its_first_answer_did(
     monkeypatch, search_settings, discovered: bool, bulk: bool
 ) -> None:
-    first, index = _role_answer(
+    first, index = role_answer(
         monkeypatch,
         search_settings,
         discovered=discovered,
         bulk=bulk,
-        rows=_two_source_rows(),
-        metadata=_TWO_SOURCES,
+        rows=two_source_rows(),
+        metadata=TWO_SOURCES,
     )
     assert first.status == "definite", (first.status, first.no_data_reason)
-    plans = _spy_plans(monkeypatch, promote_ground)
+    plans = spy_plans(monkeypatch, promote_ground)
 
-    again = _resubmit(first.specs[0], index)
+    again = resubmit(first.specs[0], index)
 
     assert again.status == "definite", (again.status, again.no_data_reason)
     assert again.specs[0].spec_id == first.specs[0].spec_id
     (plan,) = plans
     assert isinstance(plan, BulkPlan if bulk else PairPlan)
-    _assert_cites(again.specs[0], plan, [_IDS])
+    _assert_cites(again.specs[0], plan, [IDS])
     assert _stated_sources(again.specs[0]) == _stated_sources(first.specs[0])
 
 
@@ -284,11 +284,11 @@ def test_an_unchanged_role_resubmit_states_the_sources_its_first_answer_did(
 # A unit request and a unit filter cite what the plan serves under that unit.
 # ---------------------------------------------------------------------------
 
-_USD = "CurrencyUSD"
+USD = "CurrencyUSD"
 _UNIT_ARCS = {
-    _FLOW: {"measurementQualifier": ("Nominal",)},
-    _ALT_FLOW: {"measurementQualifier": ("Nominal",)},
-    _USD: {"typeOf": ("CurrencyUnit",), "rateEntity": ("dc/base/UsRate",)},
+    FLOW: {"measurementQualifier": ("Nominal",)},
+    ALT_FLOW: {"measurementQualifier": ("Nominal",)},
+    USD: {"typeOf": ("CurrencyUnit",), "rateEntity": ("dc/base/UsRate",)},
 }
 
 
@@ -304,42 +304,42 @@ class _DollarCase:
     years: range
 
 
-_DOLLAR_CASES = {
+DOLLAR_CASES = {
     # Both report dollars, and the plan elects the longer IDS series.
     "both_sources": _DollarCase(
         metadata={
-            "f1": FacetMetadata(provenance_id=_IDS, unit=_USD),
-            "f9": FacetMetadata(provenance_id=_ALT, unit=_USD),
+            "f1": FacetMetadata(provenance_id=IDS, unit=USD),
+            "f9": FacetMetadata(provenance_id=ALT, unit=USD),
         },
         facet_id="f1",
-        source=_IDS,
-        places=(_ALAND, _BLAND),
+        source=IDS,
+        places=(ALAND, BLAND),
         years=range(2015, 2021),
     ),
     # IDS reports no unit, so the plan under the request serves Alternative at Aland.
     "runner_up_alone": _DollarCase(
         metadata={
-            "f1": FacetMetadata(provenance_id=_IDS),
-            "f9": FacetMetadata(provenance_id=_ALT, unit=_USD),
+            "f1": FacetMetadata(provenance_id=IDS),
+            "f9": FacetMetadata(provenance_id=ALT, unit=USD),
         },
         facet_id="f9",
-        source=_ALT,
-        places=(_ALAND,),
+        source=ALT,
+        places=(ALAND,),
         years=range(2016, 2019),
     ),
 }
-_DOLLARS = pytest.mark.parametrize("dollars", list(_DOLLAR_CASES))
+_DOLLARS = pytest.mark.parametrize("dollars", list(DOLLAR_CASES))
 
 
-def _dollar_options(case: _DollarCase, flows: tuple[str, ...] = (_FLOW,)) -> EngineOptions:
+def dollar_options(case: _DollarCase, flows: tuple[str, ...] = (FLOW,)) -> EngineOptions:
     """Materialise doubles serving each flow's dollar facet at the places it covers."""
-    fixture = ObsFacetFixture(facet_id=case.facet_id, provenance_id=case.source, unit=_USD)
+    fixture = ObsFacetFixture(facet_id=case.facet_id, provenance_id=case.source, unit=USD)
     bodies = {
-        flow: _csv_header(["creditor", "debtor"])
+        flow: csv_header(["creditor", "debtor"])
         + "".join(
-            _csv_row(
+            csv_row(
                 stat_var=flow,
-                role_dcids=[_CREDITOR, place],
+                role_dcids=[CREDITOR, place],
                 fixture=fixture,
                 date_str=str(case.years[-1]),
                 value=1.0,
@@ -352,7 +352,7 @@ def _dollar_options(case: _DollarCase, flows: tuple[str, ...] = (_FLOW,)) -> Eng
     def handler(request: httpx.Request) -> httpx.Response:
         flow = request.url.params.get("c[variableMeasured]", "")
         return httpx.Response(
-            200, text=bodies[flow], headers={"content-type": _SDMX_CSV_CONTENT_TYPE}
+            200, text=bodies[flow], headers={"content-type": SDMX_CSV_CONTENT_TYPE}
         )
 
     return EngineOptions(
@@ -364,7 +364,7 @@ def _dollar_options(case: _DollarCase, flows: tuple[str, ...] = (_FLOW,)) -> Eng
     )
 
 
-def _dollar_series(case: _DollarCase, flows: tuple[str, ...] = (_FLOW,)) -> FakeSdmxClient:
+def dollar_series(case: _DollarCase, flows: tuple[str, ...] = (FLOW,)) -> FakeSdmxClient:
     """The bulk read's rows: each flow's dollar facet at the places it covers."""
     years = [str(y) for y in case.years]
     facet = Facet(
@@ -375,18 +375,18 @@ def _dollar_series(case: _DollarCase, flows: tuple[str, ...] = (_FLOW,)) -> Fake
         dates=years,
         values=[1.0] * len(years),
         provenance_id=case.source,
-        unit=_USD,
+        unit=USD,
     )
     return FakeSdmxClient(
         observations={
-            flow: {(("creditor", _CREDITOR), ("debtor", place)): [facet] for place in case.places}
+            flow: {(("creditor", CREDITOR), ("debtor", place)): [facet] for place in case.places}
             for flow in flows
         },
         availability={},
     )
 
 
-@_ROUTES
+@ROUTES
 @_DOLLARS
 def test_a_unit_request_cites_the_sources_its_plan_serves(
     monkeypatch, search_settings, discovered: bool, bulk: bool, dollars: str
@@ -394,19 +394,19 @@ def test_a_unit_request_cites_the_sources_its_plan_serves(
     """A "USD" request states the one source its plan serves in dollars: IDS when both
     report dollars, although Alternative holds dollars in the same years, and Alternative
     when it alone does, although the unfiltered plan serves IDS."""
-    case = _DOLLAR_CASES[dollars]
-    plans = _spy_plans(monkeypatch, phase_answer)
+    case = DOLLAR_CASES[dollars]
+    plans = spy_plans(monkeypatch, phase_answer)
 
-    result, _index = _role_answer(
+    result, _index = role_answer(
         monkeypatch,
         search_settings,
         discovered=discovered,
         bulk=bulk,
-        rows=_two_source_rows(),
+        rows=two_source_rows(),
         metadata=case.metadata,
         unit_text="USD",
-        sdmx=_dollar_series(case),
-        options=_dollar_options(case),
+        sdmx=dollar_series(case),
+        options=dollar_options(case),
     )
 
     assert result.status == "definite", (result.status, result.no_data_reason)
@@ -415,32 +415,32 @@ def test_a_unit_request_cites_the_sources_its_plan_serves(
     _assert_cites(result.specs[0], plan, [case.source])
 
 
-@_ROUTES
+@ROUTES
 def test_a_unit_filter_cites_the_sources_the_narrowed_plan_serves(
     monkeypatch, search_settings, discovered: bool, bulk: bool
 ) -> None:
     """IDS reports US dollars and Alternative euros. The first answer serves and cites IDS;
     a resubmit posting the euro unit serves Alternative at Aland, and cites it alone."""
-    first, index = _role_answer(
+    first, index = role_answer(
         monkeypatch,
         search_settings,
         discovered=discovered,
         bulk=bulk,
-        rows=_two_source_rows(),
+        rows=two_source_rows(),
         metadata={
-            "f1": FacetMetadata(provenance_id=_IDS, unit="USD"),
-            "f9": FacetMetadata(provenance_id=_ALT, unit="EUR"),
+            "f1": FacetMetadata(provenance_id=IDS, unit="USD"),
+            "f9": FacetMetadata(provenance_id=ALT, unit="EUR"),
         },
     )
     assert first.status == "definite", (first.status, first.no_data_reason)
-    assert _stated_sources(first.specs[0])[0] == [_IDS]
-    plans = _spy_plans(monkeypatch, promote_ground)
+    assert _stated_sources(first.specs[0])[0] == [IDS]
+    plans = spy_plans(monkeypatch, promote_ground)
 
-    again = _resubmit(first.specs[0], index, facets={"unit": IdentityBindingValue(ref="EUR")})
+    again = resubmit(first.specs[0], index, facets={"unit": IdentityBindingValue(ref="EUR")})
 
     assert again.status == "definite", (again.status, again.no_data_reason)
     (plan,) = plans
-    _assert_cites(again.specs[0], plan, [_ALT])
+    _assert_cites(again.specs[0], plan, [ALT])
 
 
 # ---------------------------------------------------------------------------
@@ -448,56 +448,56 @@ def test_a_unit_filter_cites_the_sources_the_narrowed_plan_serves(
 # ---------------------------------------------------------------------------
 
 
-def _candidate_rows() -> list[CoverageRow]:
-    return [*_two_source_rows(_FLOW), *_two_source_rows(_ALT_FLOW)]
+def candidate_rows() -> list[CoverageRow]:
+    return [*two_source_rows(FLOW), *two_source_rows(ALT_FLOW)]
 
 
-@_ROUTES
+@ROUTES
 def test_an_also_plausible_candidate_cites_the_sources_its_plan_serves(
     monkeypatch, search_settings, discovered: bool, bulk: bool
 ) -> None:
-    flows = (_FLOW, _ALT_FLOW)
-    plans = _spy_plans(monkeypatch, candidate_grounding)
+    flows = (FLOW, ALT_FLOW)
+    plans = spy_plans(monkeypatch, candidate_grounding)
 
-    result, _index = _role_answer(
+    result, _index = role_answer(
         monkeypatch,
         search_settings,
         discovered=discovered,
         bulk=bulk,
-        rows=_candidate_rows(),
-        metadata=_TWO_SOURCES,
+        rows=candidate_rows(),
+        metadata=TWO_SOURCES,
         flows=flows,
-        llm=_BindLLM(also_plausible=(1,)),
+        llm=BindLLM(also_plausible=(1,)),
     )
 
     assert result.status == "candidates", (result.status, result.no_data_reason)
     assert len(result.specs) == len(plans) == 2
     for spec, plan in zip(result.specs, plans, strict=True):
         assert isinstance(plan, BulkPlan if bulk else PairPlan)
-        _assert_cites(spec, plan, [_IDS])
+        _assert_cites(spec, plan, [IDS])
 
 
-@_ROUTES
+@ROUTES
 @_DOLLARS
 def test_an_also_plausible_candidate_under_a_unit_request_cites_its_plan(
     monkeypatch, search_settings, discovered: bool, bulk: bool, dollars: str
 ) -> None:
-    case = _DOLLAR_CASES[dollars]
-    flows = (_FLOW, _ALT_FLOW)
-    plans = _spy_plans(monkeypatch, candidate_grounding)
+    case = DOLLAR_CASES[dollars]
+    flows = (FLOW, ALT_FLOW)
+    plans = spy_plans(monkeypatch, candidate_grounding)
 
-    result, _index = _role_answer(
+    result, _index = role_answer(
         monkeypatch,
         search_settings,
         discovered=discovered,
         bulk=bulk,
-        rows=_candidate_rows(),
+        rows=candidate_rows(),
         metadata=case.metadata,
         flows=flows,
-        llm=_BindLLM(also_plausible=(1,)),
+        llm=BindLLM(also_plausible=(1,)),
         unit_text="USD",
-        sdmx=_dollar_series(case, flows),
-        options=_dollar_options(case, flows),
+        sdmx=dollar_series(case, flows),
+        options=dollar_options(case, flows),
     )
 
     assert result.status == "candidates", (result.status, result.no_data_reason)
@@ -511,7 +511,7 @@ def test_an_also_plausible_candidate_under_a_unit_request_cites_its_plan(
 # ---------------------------------------------------------------------------
 
 
-@_ROUTES
+@ROUTES
 @pytest.mark.parametrize("second_source", [False, True], ids=["one_facet", "sourced_runner_up"])
 def test_a_plan_serving_no_provenance_cites_nothing(
     monkeypatch, search_settings, discovered: bool, bulk: bool, second_source: bool
@@ -519,17 +519,17 @@ def test_a_plan_serving_no_provenance_cites_nothing(
     """`f1` carries no provenance at either place. With `second_source`, Aland also holds
     the shorter `f9` from Alternative, which no plan elects: the role index lists that
     source and the answer does not cite it."""
-    plans = _spy_plans(monkeypatch, phase_answer)
+    plans = spy_plans(monkeypatch, phase_answer)
 
-    result, _index = _role_answer(
+    result, _index = role_answer(
         monkeypatch,
         search_settings,
         discovered=discovered,
         bulk=bulk,
-        rows=_two_source_rows() if second_source else _two_source_rows()[:2],
+        rows=two_source_rows() if second_source else two_source_rows()[:2],
         metadata={
             "f1": FacetMetadata(provenance_id=None),
-            "f9": FacetMetadata(provenance_id=_ALT),
+            "f9": FacetMetadata(provenance_id=ALT),
         },
     )
 
@@ -545,17 +545,17 @@ def test_a_plan_serving_no_provenance_cites_nothing(
 # The standard route.
 # ---------------------------------------------------------------------------
 
-_USD_SOURCE, _EUR_SOURCE = "dc/base/UsdSource", "dc/base/EurSource"
-_STANDARD_LABELS = {_USD_SOURCE: "USD Source", _EUR_SOURCE: "EUR Source"}
+USD_SOURCE, EUR_SOURCE = "dc/base/UsdSource", "dc/base/EurSource"
+_STANDARD_LABELS = {USD_SOURCE: "USD Source", EUR_SOURCE: "EUR Source"}
 
 
-def _fertility(monkeypatch, *, time_text: str | None = None) -> tuple[Spec, ReadPlan | None]:
+def fertility(monkeypatch, *, time_text: str | None = None) -> tuple[Spec, ReadPlan | None]:
     """Kenya's fertility rate, which holds USD Source for 2018 to 2020 and EUR Source for
     2015 to 2016. Returns the answer and its plan."""
-    plans = _spy_plans(monkeypatch, phase_answer)
-    result = parsed._resolve_parsed(
-        [parsed._fertility_kenya_part(time_text=time_text)],
-        graph=parsed._graph_with_two_unit_facets_on_fertility_kenya(),
+    plans = spy_plans(monkeypatch, phase_answer)
+    result = parsed.resolve_parsed(
+        [parsed.fertility_kenya_part(time_text=time_text)],
+        graph=parsed.graph_with_two_unit_facets_on_fertility_kenya(),
     )
     assert result.status == "definite", result
     (plan,) = plans
@@ -576,31 +576,31 @@ def _assert_cites_standard(spec: Spec, plan: ReadPlan | None, expected: list[str
 def test_a_standard_answer_cites_the_sources_its_plan_serves(monkeypatch, time_text) -> None:
     """EUR Source holds no point the plan serves under a latest, a 2018 to 2020 or a
     dateless request, so the sentence and `resolved_sources` name USD Source alone."""
-    spec, plan = _fertility(monkeypatch, time_text=time_text)
+    spec, plan = fertility(monkeypatch, time_text=time_text)
 
-    _assert_cites_standard(spec, plan, [_USD_SOURCE])
+    _assert_cites_standard(spec, plan, [USD_SOURCE])
 
 
-def _resubmit_fertility(monkeypatch, spec: Spec, *, facets: dict | None = None):
-    plans = _spy_plans(monkeypatch, promote_ground)
+def resubmit_fertility(monkeypatch, spec: Spec, *, facets: dict | None = None):
+    plans = spy_plans(monkeypatch, promote_ground)
     identity = spec.definition.identity
     if facets is not None:
         identity = BaseIdentity.model_validate(
             {**identity.model_dump(mode="python"), "facets": facets}
         )
-    materialise_graph, materialise_sdmx = materialise_double_from_obs(parsed._two_unit_facets_obs())
+    materialise_graph, materialise_sdmx = materialise_double_from_obs(parsed.two_unit_facets_obs())
     region = resolve_spec_resubmit(
         inp=ResubmitIdentityPayload(
             identity=identity,
         ),
-        graph=parsed._graph_with_two_unit_facets_on_fertility_kenya(),
+        graph=parsed.graph_with_two_unit_facets_on_fertility_kenya(),
         sdmx=FakeSdmxClient(observations={}, availability={}),
         coverage=empty_coverage_snapshot(),
         options=walk_options(
-            parsed._graph_with_two_unit_facets_on_fertility_kenya(),
+            parsed.graph_with_two_unit_facets_on_fertility_kenya(),
             EngineOptions(
                 materialise_graph=with_member_arcs(
-                    materialise_graph, parsed._graph_with_two_unit_facets_on_fertility_kenya()
+                    materialise_graph, parsed.graph_with_two_unit_facets_on_fertility_kenya()
                 ),
                 materialise_sdmx=materialise_sdmx,
             ),
@@ -614,24 +614,24 @@ def _resubmit_fertility(monkeypatch, spec: Spec, *, facets: dict | None = None):
 def test_an_unchanged_standard_resubmit_states_the_sources_its_first_answer_did(
     monkeypatch,
 ) -> None:
-    first, _plan = _fertility(monkeypatch)
+    first, _plan = fertility(monkeypatch)
 
-    again, plan = _resubmit_fertility(monkeypatch, first)
+    again, plan = resubmit_fertility(monkeypatch, first)
 
     assert again.spec_id == first.spec_id
-    _assert_cites_standard(again, plan, [_USD_SOURCE])
+    _assert_cites_standard(again, plan, [USD_SOURCE])
     assert _stated_sources(again) == _stated_sources(first)
 
 
 def test_a_standard_unit_filter_cites_the_sources_the_narrowed_plan_serves(monkeypatch) -> None:
     """A resubmit posting the euro unit serves EUR Source's two points and cites it alone."""
-    first, _plan = _fertility(monkeypatch)
+    first, _plan = fertility(monkeypatch)
 
-    again, plan = _resubmit_fertility(
+    again, plan = resubmit_fertility(
         monkeypatch, first, facets={"unit": IdentityBindingValue(ref="CurrencyEUR")}
     )
 
-    _assert_cites_standard(again, plan, [_EUR_SOURCE])
+    _assert_cites_standard(again, plan, [EUR_SOURCE])
 
 
 # ---------------------------------------------------------------------------
@@ -692,7 +692,7 @@ def _two_place_answer(obs: dict, places: tuple[str, ...], date_request: DateRequ
             pac=True,
             graph=graph,
             resolver=make_resolver(graph),
-            llm=_BindLLM(),
+            llm=BindLLM(),
             base_timing={},
             sdmx=FakeSdmxClient(observations={}, availability={}),
             coverage=empty_coverage_snapshot(),
@@ -732,7 +732,7 @@ def test_a_two_place_resubmit_cites_the_source_its_first_answer_cites(monkeypatc
     """However the places were named, a first answer and its resubmit cite WDI alone, the
     source covering both places, and neither cites the Projections only Zeta holds, so the
     sentence and `resolved_sources` agree on both."""
-    plans = _spy_plans(monkeypatch, phase_answer)
+    plans = spy_plans(monkeypatch, phase_answer)
     first = _two_place_answer(_PROJECTION_AT_ZETA, places, None)
     assert first.status == "definite", (first.status, first.no_data_reason)
     assert plans and plans[0] is not None

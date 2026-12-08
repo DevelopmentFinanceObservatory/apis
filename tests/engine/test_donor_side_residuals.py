@@ -18,7 +18,7 @@ from search.engine.spec_build import NamedGroup
 from search.engine.spec_id import build_spec_identity
 from search.models import EntityGroup, ResolvedEntity, ResubmitIdentityPayload
 from tests.engine._base_identity import DECLARING_SHAPE, origin_entity
-from tests.engine.test_departures import _spec
+from tests.engine.test_departures import served_spec
 from tests.fixtures import FakeGraph
 
 _RESIDUAL = PartyRow(
@@ -51,7 +51,7 @@ def _residual_indexed(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def test_the_departures_count_a_donor_role_s_members_and_name_its_residual_apart() -> None:
-    spec = _spec()
+    spec = served_spec()
     entities = [
         ResolvedEntity(ref=dcid, label=dcid, role="origin") for dcid in (*_MEMBERS, _RESIDUAL.dcid)
     ]

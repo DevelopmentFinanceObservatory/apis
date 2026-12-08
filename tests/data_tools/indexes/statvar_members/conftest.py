@@ -206,7 +206,7 @@ class FlakyMemberArcReader(FakeMemberArcReader):
         return result
 
 
-_KENYA_LIFE_EXPECTANCY_ARCS: dict[str, dict[str, tuple[str, ...]]] = {
+KENYA_LIFE_EXPECTANCY_ARCS: dict[str, dict[str, tuple[str, ...]]] = {
     "LifeExpectancy_Person": {
         "typeOf": ("StatisticalVariable",),
         "populationType": ("Person",),
@@ -294,7 +294,7 @@ _MALE_FEMALE_ONLY_ARCS: dict[str, dict[str, tuple[str, ...]]] = {
 
 
 def kenya_reader(*, force_truncated: bool = False) -> FakeMemberArcReader:
-    return FakeMemberArcReader(arcs=_KENYA_LIFE_EXPECTANCY_ARCS, force_truncated=force_truncated)
+    return FakeMemberArcReader(arcs=KENYA_LIFE_EXPECTANCY_ARCS, force_truncated=force_truncated)
 
 
 def male_female_only_reader(*, force_truncated: bool = False) -> FakeMemberArcReader:

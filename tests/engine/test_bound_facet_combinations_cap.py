@@ -30,7 +30,7 @@ from tests.engine._harness import (
     sdmx_double,
     stub_preview_result,
 )
-from tests.engine.test_convertibility import _obs_facet, _resubmit
+from tests.engine.test_convertibility import obs_facet, resubmit
 from tests.fixtures import FakeGraph
 
 # These cases raise before reading coverage, so an empty index suffices.
@@ -198,9 +198,9 @@ def test_promote_door_returns_422_facet_probe_ceiling_over_the_wire():
     """The promote endpoint maps an over-cap binding to `facet_probe_ceiling` with status 422."""
     provenance_refs = [f"prov{i}" for i in range(_BOUND_FACET_COMBINATIONS_MAX + 1)]
     with pytest.raises(EngineInputError) as exc_info:
-        _resubmit(
+        resubmit(
             request=IdentityUnitRequest(currency="USD", prices="current"),
-            obs_facets=[_obs_facet(unit="CurrencyUSD")],
+            obs_facets=[obs_facet(unit="CurrencyUSD")],
             nominal=True,
             provenance_declares_recipe={},
             provenance_refs=provenance_refs,

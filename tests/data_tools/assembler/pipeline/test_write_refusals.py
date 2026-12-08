@@ -19,7 +19,7 @@ from dfo_data_tools.assembler.core.ports import DraftNotFound, FrameRef, FrameUn
 from dfo_data_tools.assembler.pipeline.write import write_component
 from dfo_data_tools.assembler.testing.fakes import FakeReleaseRegistry, FakeRevisionStore
 from dfo_data_tools.assembler.testing.frames import build_resolved_frame, malaria_ethiopia_rows
-from tests.data_tools.assembler._pipeline_support import _malaria_intent, _stored_resolved_frame
+from tests.data_tools.assembler._pipeline_support import malaria_intent, stored_resolved_frame
 
 
 def _release_excluding(release, member):
@@ -45,7 +45,7 @@ def _release_excluding(release, member):
 def test_patch_with_one_illegal_field_among_three_applies_nothing(
     frame_store, revision_store, release_registry
 ):
-    frame, intent = _malaria_intent()
+    frame, intent = malaria_intent()
     frame_store.put(resolved_frame=frame)
     created = write_component(
         intent=intent,
@@ -81,7 +81,7 @@ def test_patch_with_one_illegal_field_among_three_applies_nothing(
 def test_create_missing_select_carries_minimal_intent(
     frame_store, revision_store, release_registry
 ):
-    frame, intent = _malaria_intent()
+    frame, intent = malaria_intent()
     frame_store.put(resolved_frame=frame)
     del intent["select"]
 
@@ -102,7 +102,7 @@ def test_create_missing_select_carries_minimal_intent(
 def test_create_missing_type_is_correct_and_retry_naming_the_legal_types(
     frame_store, revision_store, release_registry
 ):
-    frame, intent = _malaria_intent()
+    frame, intent = malaria_intent()
     frame_store.put(resolved_frame=frame)
     del intent["type"]
 
@@ -127,7 +127,7 @@ def test_create_with_a_garbage_type_is_schema_invalid_not_release_mismatch(
     frame_store, revision_store, release_registry
 ):
     """Unknown types raise `SchemaInvalid`. Unserved known types raise `ReleaseMismatch`."""
-    frame, intent = _malaria_intent(type="pie_chart")
+    frame, intent = malaria_intent(type="pie_chart")
     frame_store.put(resolved_frame=frame)
 
     with pytest.raises(SchemaInvalid) as excinfo:
@@ -155,7 +155,7 @@ def test_create_naming_a_grammar_valid_unshipped_type_is_release_mismatch(
     """
     reduced = _release_excluding(release, "source_card")
     release_registry = FakeReleaseRegistry(release=reduced)
-    frame, intent = _malaria_intent(type="source_card")
+    frame, intent = malaria_intent(type="source_card")
     frame_store.put(resolved_frame=frame)
 
     with pytest.raises(ReleaseMismatch) as excinfo:
@@ -174,7 +174,7 @@ def test_create_naming_a_grammar_valid_unshipped_type_is_release_mismatch(
 
 
 def test_empty_select_refuses_binding_invalid(frame_store, revision_store, release_registry):
-    frame, intent = _malaria_intent(select={})
+    frame, intent = malaria_intent(select={})
     frame_store.put(resolved_frame=frame)
 
     with pytest.raises(BindingInvalid) as excinfo:
@@ -192,7 +192,7 @@ def test_empty_select_refuses_binding_invalid(frame_store, revision_store, relea
 def test_two_arrayed_dimensions_in_line_chart_select_refuses_binding_invalid(
     frame_store, revision_store, release_registry
 ):
-    frame, intent = _malaria_intent(
+    frame, intent = malaria_intent(
         select={
             "stat_var": "dcid:MalariaGrantDisbursements",
             "recipient": ["country/ETH"],
@@ -349,7 +349,7 @@ def test_a_chart_over_series_with_different_units_refuses_comparable_units(
     them refuses on its units, after resolution lets them through. Two composed units that
     differ in one side refuse the same way, and so do aid deflated by the donor's prices beside
     debt deflated by the recipient's, in one currency and base year."""
-    rf = _stored_resolved_frame(
+    rf = stored_resolved_frame(
         frame_ref=FrameRef(spec_id="spec_" + "6" * 32, content_version="cv_" + "7" * 32),
         role_keys=("recipient",),
         rows=[
@@ -417,7 +417,7 @@ def test_series_units_compare_by_their_frame_cells_not_their_labels(
 ):
     """Two units that differ in the frame differ on a card, whatever their labels read: a
     line_chart over them refuses and a table reports no shared unit."""
-    rf = _stored_resolved_frame(
+    rf = stored_resolved_frame(
         frame_ref=FrameRef(spec_id="spec_" + "4" * 32, content_version="cv_" + "5" * 32),
         role_keys=("recipient",),
         rows=[
@@ -483,7 +483,7 @@ def test_revising_an_unknown_component_id_raises_draft_not_found(
 def test_creating_into_an_unknown_composition_id_raises_draft_not_found(
     frame_store, revision_store, release_registry
 ):
-    frame, intent = _malaria_intent()
+    frame, intent = malaria_intent()
     frame_store.put(resolved_frame=frame)
     with pytest.raises(DraftNotFound) as excinfo:
         write_component(
@@ -624,7 +624,7 @@ def test_an_oversized_create_refuses_before_pinning_or_storing(
     """The cap runs in `_finish_candidate`, ahead of the write transaction, so an
     oversized create leaves no pin and no revision behind."""
     monkeypatch.setattr(candidate_module, "MAX_ENVELOPE_BYTES", 100)
-    frame, intent = _malaria_intent()
+    frame, intent = malaria_intent()
     frame_store.put(resolved_frame=frame)
 
     with pytest.raises(ResourceExhausted) as excinfo:
@@ -645,7 +645,7 @@ def test_an_oversized_create_refuses_before_pinning_or_storing(
 def test_an_oversized_revise_refuses_and_leaves_the_head_revision(
     frame_store, revision_store, release_registry, monkeypatch
 ):
-    frame, intent = _malaria_intent()
+    frame, intent = malaria_intent()
     frame_store.put(resolved_frame=frame)
     created = write_component(
         intent=intent,
@@ -679,7 +679,7 @@ def test_the_envelope_cap_measures_compact_utf8_json(
 
     Compact separators set the measured size. The exact size admits; one byte less refuses.
     """
-    frame, intent = _malaria_intent(title="Paludisme en Éthiopie : décaissements")
+    frame, intent = malaria_intent(title="Paludisme en Éthiopie : décaissements")
     frame_store.put(resolved_frame=frame)
     measuring_store = FakeRevisionStore()
     measured = write_component(

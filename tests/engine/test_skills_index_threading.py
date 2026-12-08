@@ -37,7 +37,7 @@ from search.models import (
 )
 from tests.data_tools.indexes.skills_index.conftest import FakeSkillsGraph, skill_node
 from tests.engine._builders import conjoin_spec as _spec
-from tests.engine._conjoin_fixtures import _PERSON_SHAPE, _region
+from tests.engine._conjoin_fixtures import PERSON_SHAPE, region_result
 
 _EMPTY_INDEX = SkillsIndex(skills={}, node_to_skills={}, issues=(), may_omit_published_skills=False)
 _INCOMPLETE_INDEX = SkillsIndex(
@@ -103,8 +103,8 @@ class TestSkillsIndexUnavailableWarningHelper:
 
 class TestSkillsIndexUnavailableOnEnvelope:
     def test_appears_when_option_set_and_snapshot_none(self):
-        spec = _spec(_PERSON_SHAPE, "any")
-        region = _region(spec, "population")
+        spec = _spec(PERSON_SHAPE, "any")
+        region = region_result(spec, "population")
         response = assemble_region(
             region, **_assemble_kwargs(include_skills=True, skills_index=None)
         )
@@ -112,15 +112,15 @@ class TestSkillsIndexUnavailableOnEnvelope:
         assert SKILLS_INDEX_UNAVAILABLE in codes
 
     def test_absent_when_option_absent(self):
-        spec = _spec(_PERSON_SHAPE, "any")
-        region = _region(spec, "population")
+        spec = _spec(PERSON_SHAPE, "any")
+        region = region_result(spec, "population")
         response = assemble_region(region, **_assemble_kwargs())
         codes = [w.code for w in response.diagnostics.warnings]
         assert SKILLS_INDEX_UNAVAILABLE not in codes
 
     def test_absent_when_snapshot_already_available(self):
-        spec = _spec(_PERSON_SHAPE, "any")
-        region = _region(spec, "population")
+        spec = _spec(PERSON_SHAPE, "any")
+        region = region_result(spec, "population")
         response = assemble_region(
             region, **_assemble_kwargs(include_skills=True, skills_index=_EMPTY_INDEX)
         )
@@ -167,7 +167,7 @@ class TestSkillsIndexIncompleteWarningHelper:
 
 
 def _person_skill_index(*, may_omit: bool) -> SkillsIndex:
-    """A built index whose one skill applies to `Person`, which `_PERSON_SHAPE` names, with
+    """A built index whose one skill applies to `Person`, which `PERSON_SHAPE` names, with
     `may_omit_published_skills` set to `may_omit`."""
     graph = FakeSkillsGraph(
         subjects={
@@ -182,7 +182,7 @@ def _person_skill_index(*, may_omit: bool) -> SkillsIndex:
 
 
 def _envelope_codes(skills_index: SkillsIndex | None, *, include_skills: bool = True) -> list[str]:
-    region = _region(_spec(_PERSON_SHAPE, "any"), "population")
+    region = region_result(_spec(PERSON_SHAPE, "any"), "population")
     response = assemble_region(
         region, **_assemble_kwargs(include_skills=include_skills, skills_index=skills_index)
     )
@@ -351,7 +351,7 @@ class TestSkillsNotMatchableOnUnsupportedPart:
 
 class TestSkillsNotMatchableThroughAssembleRegion:
     def test_no_data_part_carries_skills_not_matchable(self):
-        region = _region(
+        region = region_result(
             None, "population", status="no_data", no_data_reason="variable_not_resolved"
         )
         response = assemble_region(region, **_assemble_kwargs(include_skills=True))
@@ -361,7 +361,7 @@ class TestSkillsNotMatchableThroughAssembleRegion:
         assert SKILLS_NOT_MATCHABLE in codes
 
     def test_no_data_part_omits_skills_not_matchable_when_flag_off(self):
-        region = _region(
+        region = region_result(
             None, "population", status="no_data", no_data_reason="variable_not_resolved"
         )
         response = assemble_region(region, **_assemble_kwargs())
@@ -394,8 +394,8 @@ class TestSkillsNotMatchableThroughAssembleRegion:
     def test_definite_part_never_carries_skills_not_matchable(self):
         """A definite part always answers with a spec, so it is never a
         skills_not_matchable candidate regardless of the flag."""
-        spec = _spec(_PERSON_SHAPE, "any")
-        region = _region(spec, "population")
+        spec = _spec(PERSON_SHAPE, "any")
+        region = region_result(spec, "population")
         response = assemble_region(region, **_assemble_kwargs(include_skills=True))
         part = response.parts[0]
         assert isinstance(part, DefinitePart)
@@ -405,8 +405,8 @@ class TestSkillsNotMatchableThroughAssembleRegion:
     def test_candidates_part_never_carries_skills_not_matchable(self):
         """A candidates part's specs each carry their own bound shape, so it
         is never a skills_not_matchable candidate either."""
-        spec_a = _spec(_PERSON_SHAPE, "any", sv_dcid="sv_a")
-        spec_b = _spec(_PERSON_SHAPE, "other", sv_dcid="sv_b")
+        spec_a = _spec(PERSON_SHAPE, "any", sv_dcid="sv_a")
+        spec_b = _spec(PERSON_SHAPE, "other", sv_dcid="sv_b")
         region = RegionResult(
             variable_text="population",
             status="candidates",

@@ -36,7 +36,7 @@ from dfo_data_tools.assembler.testing.frames import (
 )
 from dfo_data_tools.platform.wire.codes import bound_registry_endpoint
 from presentation_api.refusals import binding_invalid_spec
-from tests.data_tools.assembler._pipeline_support import _malaria_intent
+from tests.data_tools.assembler._pipeline_support import malaria_intent
 
 # -- create / envelope validity -----------------------------------------------
 
@@ -79,7 +79,7 @@ def test_current_coordinate_shape_is_exactly_compatible_with_pre_row_count_worke
 def test_create_line_chart_from_the_worked_intent_validates_against_schemas(
     frame_store, revision_store, release_registry
 ):
-    frame, intent = _malaria_intent()
+    frame, intent = malaria_intent()
     frame_store.put(resolved_frame=frame)
 
     reply = write_component(
@@ -110,7 +110,7 @@ def test_the_line_chart_schema_refuses_a_span_period(
     """The catalogue schema holds a line chart's periods to points, so a span that reaches a
     line chart past its builder fails `stamp_envelope`. The point row is the control, and the
     two rows differ only in that one period."""
-    frame, intent = _malaria_intent()
+    frame, intent = malaria_intent()
     frame_store.put(resolved_frame=frame)
     reply = write_component(
         intent=intent,
@@ -526,7 +526,7 @@ def test_line_chart_resolves_linear_scale_and_unbounded_range_when_the_intent_om
 ):
     """A resolved line_chart carries `scale: "linear"` and an unbounded
     `range` when the intent carries neither field itself."""
-    frame, intent = _malaria_intent()
+    frame, intent = malaria_intent()
     frame_store.put(resolved_frame=frame)
 
     reply = write_component(
@@ -549,7 +549,7 @@ def test_line_chart_resolves_linear_scale_and_unbounded_range_when_the_intent_om
 def test_revise_title_mints_revision_2_byte_identical_outside_the_write_set(
     frame_store, revision_store, release_registry
 ):
-    frame, intent = _malaria_intent()
+    frame, intent = malaria_intent()
     frame_store.put(resolved_frame=frame)
     created = write_component(
         intent=intent,
@@ -590,7 +590,7 @@ def test_revise_title_mints_revision_2_byte_identical_outside_the_write_set(
 def test_no_op_patch_returns_same_revision_and_nothing_minted(
     frame_store, revision_store, release_registry
 ):
-    frame, intent = _malaria_intent()
+    frame, intent = malaria_intent()
     frame_store.put(resolved_frame=frame)
     created = write_component(
         intent=intent,
@@ -632,7 +632,7 @@ def test_revise_under_a_new_catalogue_release_mints_a_new_revision_under_it(
     The reply uses the new formatter profile, and readback matches its summary apart from `changed`.
     """
     release_x = release_registry.pinned()
-    frame, intent = _malaria_intent()
+    frame, intent = malaria_intent()
     frame_store.put(resolved_frame=frame)
     created = write_component(
         intent=intent,
@@ -707,7 +707,7 @@ def test_an_idempotent_create_replay_formats_with_revision_1s_stored_profile(
 ):
     """A replay on an instance pinning another release reads revision 1's stored profile."""
     release_x = release_registry.pinned()
-    frame, intent = _malaria_intent()
+    frame, intent = malaria_intent()
     frame_store.put(resolved_frame=frame)
     create_write_token = "cmw_" + "a" * 22
     created = write_component(
@@ -751,7 +751,7 @@ def test_a_revise_on_an_older_instance_refuses_and_the_head_keeps_its_release(
 ):
     """CalVer compares as integers, so a 2026.10.0 head is newer than a 2026.9.0 instance."""
     release = release_registry.pinned()
-    frame, intent = _malaria_intent()
+    frame, intent = malaria_intent()
     frame_store.put(resolved_frame=frame)
     created = write_component(
         intent=intent,
@@ -797,7 +797,7 @@ def test_a_revise_refuses_when_a_newer_release_moves_the_head_during_the_write(
     frame_store, revision_store, release_registry
 ):
     release = release_registry.pinned()
-    frame, intent = _malaria_intent()
+    frame, intent = malaria_intent()
     frame_store.put(resolved_frame=frame)
     created = write_component(
         intent=intent,
@@ -834,7 +834,7 @@ def test_a_revise_refuses_when_a_newer_release_moves_the_head_during_the_write(
 def test_identical_retry_after_simulated_transport_failure_is_idempotent(
     frame_store, revision_store, release_registry
 ):
-    frame, intent = _malaria_intent()
+    frame, intent = malaria_intent()
     frame_store.put(resolved_frame=frame)
     created = write_component(
         intent=intent,

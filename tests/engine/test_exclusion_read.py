@@ -51,7 +51,7 @@ from tests.engine._fake_sdmx import FakeSdmxClient
 from tests.engine._harness import make_request, offline_resolve
 from tests.engine._index_slots import CRS, IATI, dataset_flow_slot_keys
 from tests.engine._quantity import NO_QUANTITY
-from tests.engine.test_qualifier_suppression_and_provenance import _E2E_QUERY, _e2e_graph
+from tests.engine.test_qualifier_suppression_and_provenance import E2E_QUERY, e2e_graph
 
 pytestmark = pytest.mark.reads_exclusions
 
@@ -984,7 +984,7 @@ class _ScriptedLLM:
         read: ExclusionRead,
         *,
         kind: str = "resolution",
-        variables: tuple[str, ...] = (_E2E_QUERY,),
+        variables: tuple[str, ...] = (E2E_QUERY,),
     ) -> None:
         self._read = read
         self._kind = kind
@@ -1010,7 +1010,7 @@ class _ScriptedLLM:
 def _resolve(query: str, llm: _ScriptedLLM):
     return offline_resolve(
         make_request(query),
-        graph=_e2e_graph(),
+        graph=e2e_graph(),
         llm=llm,
         sdmx=FakeSdmxClient(observations={}, availability={}),
     )
@@ -1019,13 +1019,13 @@ def _resolve(query: str, llm: _ScriptedLLM):
 def test_an_answer_with_a_stretch_left_out_equals_the_query_without_it_and_says_so():
     """The relation every exclusion row holds to the same query with the stretch deleted: one
     answer, the phrase quoted, nothing claiming the measure leaves it out."""
-    query = f"{_E2E_QUERY} to Kenya {_STRETCH}"
+    query = f"{E2E_QUERY} to Kenya {_STRETCH}"
     llm = _ScriptedLLM(_read(_STRETCH))
 
     answered = _resolve(query, llm)
-    plain = _resolve(f"{_E2E_QUERY} to Kenya", _ScriptedLLM(ExclusionRead(exclusions=[])))
+    plain = _resolve(f"{E2E_QUERY} to Kenya", _ScriptedLLM(ExclusionRead(exclusions=[])))
 
-    assert llm.prompts["Extraction"][-1] == f"{_E2E_QUERY} to Kenya ;"
+    assert llm.prompts["Extraction"][-1] == f"{E2E_QUERY} to Kenya ;"
     assert not any(_STRETCH in prompt for prompt in llm.prompts["_UniversalBindOutput"])
     assert answered.query_echo.raw_query == query
     assert answered.parts[0].spec.definition.spec_id == plain.parts[0].spec.definition.spec_id
@@ -1064,7 +1064,7 @@ def test_a_stretch_binding_repair_bound_is_met_by_an_answer_binding_it(monkeypat
 
     monkeypatch.setattr(phase_election, "apply_named_exclusions", bind_it)
 
-    answered = _resolve(f"{_E2E_QUERY} to Kenya {_STRETCH}", _ScriptedLLM(_read(_STRETCH)))
+    answered = _resolve(f"{E2E_QUERY} to Kenya {_STRETCH}", _ScriptedLLM(_read(_STRETCH)))
 
     assert seen == [_STRETCH]
     warned = QUERY_QUALIFIER_DROPPED in [w.code for w in answered.diagnostics.warnings]
@@ -1073,7 +1073,7 @@ def test_a_stretch_binding_repair_bound_is_met_by_an_answer_binding_it(monkeypat
 
 
 def test_the_read_has_its_own_step_on_the_envelope_and_on_no_part():
-    answered = _resolve(f"{_E2E_QUERY} to Kenya", _ScriptedLLM(ExclusionRead(exclusions=[])))
+    answered = _resolve(f"{E2E_QUERY} to Kenya", _ScriptedLLM(ExclusionRead(exclusions=[])))
 
     assert {"extract", "exclusion_read"} <= set(answered.diagnostics.timing_ms.by_step)
     assert "exclusion_read" not in answered.parts[0].timing_ms.by_step
@@ -1102,7 +1102,7 @@ def test_a_disposition_keeps_its_answer_and_discloses_the_stretch(kind, answer):
 
 
 def test_a_query_with_nothing_left_out_sends_extraction_its_own_bytes():
-    query = f"{_E2E_QUERY} to Kenya"
+    query = f"{E2E_QUERY} to Kenya"
     llm = _ScriptedLLM(ExclusionRead(exclusions=[]))
 
     _resolve(query, llm)

@@ -624,14 +624,14 @@ def test_each_component_run_is_charged_only_the_rows_the_composite_keeps(monkeyp
         for year in years
     ]
     results = {
-        "bilateral": composite_test._component(
+        "bilateral": composite_test.component(
             _STACKED,
             "bilateral",
             crs_rows,
             provenance=CRS_PROVENANCE,
             members=sorted({row[0] for row in crs_rows}),
         ),
-        "imputed": composite_test._component(
+        "imputed": composite_test.component(
             _STACKED,
             "imputed",
             imputed_rows,

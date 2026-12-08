@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dfo_data_tools.materialise.rates.recipe_bodies import RECIPE_BODIES
 from search.engine.retrieval.derive import CONVERSION_TABLE_STAT_VARS, derive_shapes
-from tests.engine._discover_fixtures import _std_sv_arcs
+from tests.engine._discover_fixtures import std_sv_arcs
 from tests.fixtures import FakeGraph
 
 _ANSWER_SV = "Recalled_Person_Count"
@@ -22,11 +22,11 @@ def test_every_recipe_s_rate_and_deflator_variable_is_a_table_stat_var():
 def test_recalled_table_stat_vars_never_reach_confirmation():
     graph = FakeGraph(
         nodes={
-            _ANSWER_SV: {"label": "answer", "arcs": _std_sv_arcs("Person", "count")},
-            _RATE_SV: {"label": "rate", "arcs": _std_sv_arcs("CurrencyUnit", "exchangeRate")},
+            _ANSWER_SV: {"label": "answer", "arcs": std_sv_arcs("Person", "count")},
+            _RATE_SV: {"label": "rate", "arcs": std_sv_arcs("CurrencyUnit", "exchangeRate")},
             _DEFLATOR_SV: {
                 "label": "deflator",
-                "arcs": _std_sv_arcs("EconomicActivity", "deflator"),
+                "arcs": std_sv_arcs("EconomicActivity", "deflator"),
             },
         },
         obs={},

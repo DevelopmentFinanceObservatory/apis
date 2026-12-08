@@ -13,29 +13,29 @@ from search.engine.region import candidate_unit_election as candidate_unit_elect
 from search.engine.region.observations import dispatch as dispatch_module
 from search.engine.region.observations import fetch as fetch_module
 from tests.engine.test_facet_unit_gate_multi_statvar import (
-    _SV_A,
-    _SV_B,
-    _SV_C,
-    _obs_facet,
-    _run,
-    _SetPlusAltBindLLM,
+    SV_A,
+    SV_B,
+    SV_C,
+    SetPlusAltBindLLM,
+    obs_facet,
+    run,
 )
 
 
 def _three_way_obs() -> dict:
     return {
-        f"{_SV_A}|country/KEN": [_obs_facet(unit="CurrencyUSD", value=10.0)],
-        f"{_SV_B}|country/KEN": [_obs_facet(unit="CurrencyUSD", value=20.0)],
-        f"{_SV_C}|country/KEN": [_obs_facet(unit="CurrencyUSD", value=20.0)],
+        f"{SV_A}|country/KEN": [obs_facet(unit="CurrencyUSD", value=10.0)],
+        f"{SV_B}|country/KEN": [obs_facet(unit="CurrencyUSD", value=20.0)],
+        f"{SV_C}|country/KEN": [obs_facet(unit="CurrencyUSD", value=20.0)],
     }
 
 
 def _three_way(**kwargs):
-    return _run(
+    return run(
         obs=_three_way_obs(),
         unit_text="US dollars",
-        llm=_SetPlusAltBindLLM(),
-        also_plausible_svs=[_SV_C],
+        llm=SetPlusAltBindLLM(),
+        also_plausible_svs=[SV_C],
         **kwargs,
     )
 
@@ -55,7 +55,7 @@ def test_the_candidates_gate_reads_no_preview(monkeypatch):
     result = _three_way()
 
     assert result.status == "candidates", result
-    assert _spec_svs(result) == {frozenset({_SV_A, _SV_B}), frozenset({_SV_C})}
+    assert _spec_svs(result) == {frozenset({SV_A, SV_B}), frozenset({SV_C})}
 
 
 def test_a_preview_read_timeout_leaves_both_candidates_admitted(monkeypatch):
@@ -69,7 +69,7 @@ def test_a_preview_read_timeout_leaves_both_candidates_admitted(monkeypatch):
     result = _three_way()
 
     assert result.status == "candidates", result
-    assert _spec_svs(result) == {frozenset({_SV_A, _SV_B}), frozenset({_SV_C})}
+    assert _spec_svs(result) == {frozenset({SV_A, SV_B}), frozenset({SV_C})}
 
 
 def test_an_oversized_preview_leaves_both_candidates_admitted(search_settings):
@@ -80,7 +80,7 @@ def test_an_oversized_preview_leaves_both_candidates_admitted(search_settings):
 
     assert result.status == "candidates", result
     assert result.unsupported is None
-    assert _spec_svs(result) == {frozenset({_SV_A, _SV_B}), frozenset({_SV_C})}
+    assert _spec_svs(result) == {frozenset({SV_A, SV_B}), frozenset({SV_C})}
 
 
 def test_unestablished_candidate_election_fails_the_request(monkeypatch):
@@ -92,11 +92,11 @@ def test_unestablished_candidate_election_fails_the_request(monkeypatch):
 
     monkeypatch.setattr(candidate_unit_election_module, "decide_spec_unit", _raise)
     with pytest.raises(UpstreamVersionChangedError):
-        _run(
+        run(
             obs=_three_way_obs(),
             unit_text="US dollars",
-            llm=_SetPlusAltBindLLM(),
-            also_plausible_svs=[_SV_C],
+            llm=SetPlusAltBindLLM(),
+            also_plausible_svs=[SV_C],
         )
 
 
@@ -105,13 +105,13 @@ def test_an_empty_read_leaves_the_candidate_admitted():
     so the SET candidate's plan serves both StatVars and the candidate is admitted beside the
     SV_C alternate: the gate reads no preview."""
     obs = _three_way_obs()
-    result = _run(
+    result = run(
         obs=obs,
         unit_text="US dollars",
-        llm=_SetPlusAltBindLLM(),
-        also_plausible_svs=[_SV_C],
-        sdmx_obs={key: facets for key, facets in obs.items() if not key.startswith(_SV_B)},
+        llm=SetPlusAltBindLLM(),
+        also_plausible_svs=[SV_C],
+        sdmx_obs={key: facets for key, facets in obs.items() if not key.startswith(SV_B)},
     )
 
     assert result.status == "candidates", result
-    assert _spec_svs(result) == {frozenset({_SV_A, _SV_B}), frozenset({_SV_C})}
+    assert _spec_svs(result) == {frozenset({SV_A, SV_B}), frozenset({SV_C})}

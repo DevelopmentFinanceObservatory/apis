@@ -72,18 +72,18 @@ from tests.engine._fake_coverage import (
 )
 from tests.engine._fake_sdmx import FakeSdmxClient
 from tests.engine._harness import (
-    _SDMX_CSV_CONTENT_TYPE,
     MATERIALISE_BASE_URL,
+    SDMX_CSV_CONTENT_TYPE,
     ObsFacetFixture,
-    _csv_header,
-    _csv_row,
     bulk_plan,
+    csv_header,
+    csv_row,
 )
 from tests.fixtures import FakeGraph, make_resolver
 
 _SV = "TESTFIXTURE/ElectionAgreement/Flow"
 _DONOR = "TESTFIXTURE/ElectionAgreement/UnboundDonor"
-_KEN, _NOR = "country/KEN", "country/NOR"
+KEN, NOR = "country/KEN", "country/NOR"
 _ROLES = ("creditor", "debtor")
 _ROLE_NAMES = {_SV: RoleNames(donor="creditor", recipient="debtor")}
 _DFO_PROVENANCE = "provenance/DfoImport"
@@ -94,7 +94,7 @@ def _rows(facets: dict[str, list[int]]) -> list:
     return [
         (_SV, facet_id, _DONOR, recipient, years)
         for facet_id, years in facets.items()
-        for recipient in (_KEN, _NOR)
+        for recipient in (KEN, NOR)
     ]
 
 
@@ -105,11 +105,11 @@ def _elections(
     materialise's per-pair selection under a `latest` window."""
     index = build_coverage_index(_rows(facets), role_names=_ROLE_NAMES, facet_metadata=metadata)
     bulk = bulk_plan(
-        [_SV], {"debtor": [_KEN, _NOR]}, coverage=FakeCoverageService(index).snapshot()
+        [_SV], {"debtor": [KEN, NOR]}, coverage=FakeCoverageService(index).snapshot()
     ).elected
     assert bulk is not None
     per_pair: dict[str, str] = {}
-    for recipient in (_KEN, _NOR):
+    for recipient in (KEN, NOR):
         request = MaterialisationRequest(
             stat_var=f"dcid:{_SV}",
             role_bindings={"debtor": [recipient]},
@@ -146,7 +146,7 @@ def test_a_recorded_facet_wins_on_both_paths_over_a_projection_covering_the_same
     )
 
     assert bulk == "f-rec"
-    assert per_pair == {_KEN: "f-rec", _NOR: "f-rec"}
+    assert per_pair == {KEN: "f-rec", NOR: "f-rec"}
 
 
 def test_dfo_precedence_elects_the_dfo_facet_on_both_paths(
@@ -174,7 +174,7 @@ def test_dfo_precedence_elects_the_dfo_facet_on_both_paths(
     )
 
     assert bulk == "f-dfo"
-    assert per_pair == {_KEN: "f-dfo", _NOR: "f-dfo"}
+    assert per_pair == {KEN: "f-dfo", NOR: "f-dfo"}
 
 
 # ---------------------------------------------------------------------------
@@ -200,7 +200,7 @@ def _assert_dated_by_served_points(spec: Spec) -> None:
 def test_pair_path_names_the_variables_latest_period():
     """Standard per-pair preview: Kenya's recorded 2024, the variable's latest period, which
     Ethiopia's 2019 does not reach, never Kenya's 2032 projection."""
-    spec = latest_projection._resolve_buffered("Kenya", "Ethiopia")
+    spec = latest_projection.resolve_buffered("Kenya", "Ethiopia")
 
     _assert_dated_by_served_points(spec)
     assert spec.resolved.coverage.window == TimeWindow(start_year=2024, end_year=2024)
@@ -224,9 +224,9 @@ def test_scope_bulk_path_names_the_served_facets_latest_period(
     serves only A1, and a newer A2 point the read returns cannot set the period. A2 is
     unserved on every row, so the scope-partial warning counts one of two places. Only where
     the index dates A2 past its read is the drop logged as a disagreement."""
-    graph = place_scope._make_graph(
+    graph = place_scope.make_graph(
         obs={
-            f"{place_scope._SV}|country/A1": [
+            f"{place_scope.SV}|country/A1": [
                 {
                     "facetId": "f-rec",
                     "earliestDate": "2010",
@@ -245,7 +245,7 @@ def test_scope_bulk_path_names_the_served_facets_latest_period(
                     "values": [1.0] * 8,
                 },
             ],
-            f"{place_scope._SV}|country/A2": [
+            f"{place_scope.SV}|country/A2": [
                 {
                     "facetId": "f-rec",
                     "earliestDate": "2010",
@@ -261,7 +261,7 @@ def test_scope_bulk_path_names_the_served_facets_latest_period(
         observations={},
         availability={},
         subject_observations={
-            place_scope._SV: {
+            place_scope.SV: {
                 "country/A1": [_scope_row("country/A1", "f-rec", "2024")],
                 "country/A2": [_scope_row("country/A2", "f-rec", a2_read)],
             }
@@ -271,15 +271,15 @@ def test_scope_bulk_path_names_the_served_facets_latest_period(
     with caplog.at_level(logging.WARNING):
         result = asyncio.run(
             resolve_variable(
-                place_scope._DETECT_QUERY,
+                place_scope.DETECT_QUERY,
                 entities=[],
                 date_request=DateRequest(window=None, latest=True),
-                detect_query=place_scope._DETECT_QUERY,
-                role_query=place_scope._DETECT_QUERY,
+                detect_query=place_scope.DETECT_QUERY,
+                role_query=place_scope.DETECT_QUERY,
                 pac=True,
                 graph=graph,
                 resolver=make_resolver(graph),
-                llm=place_scope._FixedBindLLM(),
+                llm=place_scope.FixedBindLLM(),
                 base_timing={},
                 sdmx=sdmx,
                 coverage=empty_coverage_snapshot(),
@@ -298,13 +298,13 @@ def test_scope_bulk_path_names_the_served_facets_latest_period(
     ]
     dropped = [r for r in caplog.records if "the scope read disagree" in r.getMessage()]
     assert [r.args for r in dropped] == (
-        [(1, [(place_scope._SV, "country/A2")])] if a2_indexed_to > int(a2_read) else []
+        [(1, [(place_scope.SV, "country/A2")])] if a2_indexed_to > int(a2_read) else []
     )
 
 
 def _scope_row(entity: str, facet_id: str, year: str) -> SdmxObservation:
     return SdmxObservation(
-        variable=place_scope._SV,
+        variable=place_scope.SV,
         role_values={"observationAbout": entity},
         unit=None,
         measurement_method=None,
@@ -317,16 +317,16 @@ def _scope_row(entity: str, facet_id: str, year: str) -> SdmxObservation:
     )
 
 
-def _role_row(recipient: str, facet_id: str, years: range) -> tuple:
-    return (role_bearing._SV_DCID, facet_id, ABSENT_ENTITY, recipient, list(years))
+def role_row(recipient: str, facet_id: str, years: range) -> tuple:
+    return (role_bearing.SV_DCID, facet_id, ABSENT_ENTITY, recipient, list(years))
 
 
 # A one-role debtor variable, as IDS totals are. Kenya holds recorded `f-rec` values to 2024
 # and an `Estimated` projection `f-est` to 2032; Norway holds only `f-old`, which ends in 2019
 # and has the most observations of any facet.
 _ROLE_FACETS: dict[str, list[tuple[str, range, str | None]]] = {
-    _KEN: [("f-rec", range(2010, 2025), None), ("f-est", range(2025, 2033), "Estimated")],
-    _NOR: [("f-old", range(1990, 2020), None)],
+    KEN: [("f-rec", range(2010, 2025), None), ("f-est", range(2025, 2033), "Estimated")],
+    NOR: [("f-old", range(1990, 2020), None)],
 }
 type _RoleFacets = dict[str, list[tuple[str, range, str | None]]]
 
@@ -347,7 +347,7 @@ def _role_metadata(
     }
 
 
-def _role_materialise_sdmx(
+def role_materialise_sdmx(
     role_facets: _RoleFacets, provenances: Mapping[str, str] = MappingProxyType({})
 ) -> MaterialiseSdmxClient:
     """Serve each dispatched facet's rows for the bound debtors, or its latest row under
@@ -355,7 +355,7 @@ def _role_materialise_sdmx(
 
     def handler(request: httpx.Request) -> httpx.Response:
         params = request.url.params
-        body = _csv_header(["debtor"])
+        body = csv_header(["debtor"])
         recipients = params.get("c[debtor]", "").split(",")
         facet_ids = params.get("c[facetId]")
         latest = params.get("c[TIME_PERIOD]") == "LATEST"
@@ -370,14 +370,14 @@ def _role_materialise_sdmx(
                 measurement_method=method,
             )
             for year in [years[-1]] if latest else years:
-                body += _csv_row(
-                    stat_var=role_bearing._SV_DCID,
+                body += csv_row(
+                    stat_var=role_bearing.SV_DCID,
                     role_dcids=[recipient],
                     fixture=fixture,
                     date_str=str(year),
                     value=float(year),
                 )
-        return httpx.Response(200, text=body, headers={"content-type": _SDMX_CSV_CONTENT_TYPE})
+        return httpx.Response(200, text=body, headers={"content-type": SDMX_CSV_CONTENT_TYPE})
 
     return MaterialiseSdmxClient(
         base_url=MATERIALISE_BASE_URL, transport=httpx.MockTransport(handler)
@@ -401,19 +401,19 @@ def _role_answer(
     provenances = provenances or {}
     search_settings(obs_preview_max_pairs=max_pairs)
     rows = [
-        _role_row(recipient, facet_id, years)
+        role_row(recipient, facet_id, years)
         for recipient, facets in role_facets.items()
         for facet_id, years, _method in facets
     ]
     index = patch_coverage(
         monkeypatch,
         rows,
-        role_names={role_bearing._SV_DCID: RoleNames(donor=None, recipient="debtor")},
+        role_names={role_bearing.SV_DCID: RoleNames(donor=None, recipient="debtor")},
         facet_metadata=_role_metadata(role_facets, provenances),
     )
     sdmx = FakeSdmxClient(
         observations={
-            role_bearing._SV_DCID: {
+            role_bearing.SV_DCID: {
                 (("debtor", recipient),): [
                     Facet(
                         facet_id=facet_id,
@@ -430,17 +430,17 @@ def _role_answer(
         },
         availability={},
     )
-    result = role_bearing._run(
+    result = role_bearing.run(
         entities=[] if discovered else ["Kenya", "Norway"],
-        sv_dcid=role_bearing._SV_DCID,
-        sv_arcs=role_bearing._declaring_arcs(observation_properties=["debtor"]),
-        resolve={"Kenya": _KEN, "Norway": _NOR},
+        sv_dcid=role_bearing.SV_DCID,
+        sv_arcs=role_bearing.declaring_arcs(observation_properties=["debtor"]),
+        resolve={"Kenya": KEN, "Norway": NOR},
         sv_score=0.9,
         role_query="debt flows" if discovered else "debt flows to Kenya and Norway",
         sdmx=sdmx,
         include_observations=include_observations,
         materialise_graph=FakeGraphReader(),
-        materialise_sdmx=_role_materialise_sdmx(role_facets, provenances),
+        materialise_sdmx=role_materialise_sdmx(role_facets, provenances),
         date_request=date_request or DateRequest(window=None, latest=True),
         coverage=FakeCoverageService(index).snapshot(),
     )
@@ -462,7 +462,7 @@ def test_role_pair_path_elects_each_recipients_facet_as_the_preview_does(
         next(e.ref for e in s.entities if e.role == "destination"): [p.date for p in s.points]
         for s in observations.series
     }
-    assert served == {_KEN: ["2024"]}
+    assert served == {KEN: ["2024"]}
     _assert_dated_by_served_points(spec)
 
 
@@ -476,8 +476,8 @@ def test_role_pair_path_dates_each_pair_by_its_joint_dispatch_group(monkeypatch,
         search_settings,
         max_pairs=120,
         role_facets={
-            _KEN: [("f-a", range(1990, 2020), None), ("f-b", range(2015, 2025), None)],
-            _NOR: [("f-a", range(1990, 2023), None)],
+            KEN: [("f-a", range(1990, 2020), None), ("f-b", range(2015, 2025), None)],
+            NOR: [("f-a", range(1990, 2023), None)],
         },
     )
 
@@ -487,7 +487,7 @@ def test_role_pair_path_dates_each_pair_by_its_joint_dispatch_group(monkeypatch,
         next(e.ref for e in s.entities if e.role == "destination"): [p.date for p in s.points]
         for s in observations.series
     }
-    assert served == {_KEN: ["2024"]}
+    assert served == {KEN: ["2024"]}
     _assert_dated_by_served_points(spec)
     assert spec.resolved.coverage.window == TimeWindow(start_year=2024, end_year=2024)
     headline = spec.resolved.headline
@@ -504,8 +504,8 @@ def test_discovered_pair_path_serves_the_variables_latest_period(monkeypatch, se
         search_settings,
         max_pairs=120,
         role_facets={
-            _KEN: [("f-a", range(2010, 2021), None)],
-            _NOR: [("f-a", range(2012, 2022), None)],
+            KEN: [("f-a", range(2010, 2021), None)],
+            NOR: [("f-a", range(2012, 2022), None)],
         },
         discovered=True,
     )
@@ -516,7 +516,7 @@ def test_discovered_pair_path_serves_the_variables_latest_period(monkeypatch, se
         next(e.ref for e in s.entities if e.role == "destination"): [p.date for p in s.points]
         for s in observations.series
     }
-    assert served == {_NOR: ["2021"]}
+    assert served == {NOR: ["2021"]}
     _assert_dated_by_served_points(spec)
     assert spec.resolved.coverage.window == TimeWindow(start_year=2021, end_year=2021)
 
@@ -532,8 +532,8 @@ def test_role_bulk_path_names_the_served_facets_pairs(monkeypatch, search_settin
 # Kenya's recorded `f-rec` runs to 2024 and Norway's to 2022, and an `Estimated` facet of the
 # same source projects both to 2032 from the year each record ends.
 _CONTINUED_FACETS: _RoleFacets = {
-    _KEN: [("f-rec", range(2010, 2025), None), ("f-est", range(2024, 2033), "Estimated")],
-    _NOR: [("f-rec", range(2010, 2023), None), ("f-est", range(2022, 2033), "Estimated")],
+    KEN: [("f-rec", range(2010, 2025), None), ("f-est", range(2024, 2033), "Estimated")],
+    NOR: [("f-rec", range(2010, 2023), None), ("f-est", range(2022, 2033), "Estimated")],
 }
 
 
@@ -542,22 +542,22 @@ def _minted_periods(role_facets: _RoleFacets, *, start: int, end: int) -> dict[s
     at each debtor, over the coverage and SDMX doubles a Search answer reads."""
     index = build_coverage_index(
         [
-            _role_row(recipient, facet_id, years)
+            role_row(recipient, facet_id, years)
             for recipient, facets in role_facets.items()
             for facet_id, years, _method in facets
         ],
-        role_names={role_bearing._SV_DCID: RoleNames(donor=None, recipient="debtor")},
+        role_names={role_bearing.SV_DCID: RoleNames(donor=None, recipient="debtor")},
         facet_metadata=_role_metadata(role_facets),
     )
     result = materialise_preview(
         MaterialisationRequest(
-            stat_var=f"dcid:{role_bearing._SV_DCID}",
-            role_bindings={"debtor": [_KEN, _NOR]},
+            stat_var=f"dcid:{role_bearing.SV_DCID}",
+            role_bindings={"debtor": [KEN, NOR]},
             declared_roles=("debtor",),
             facet_bindings={},
             window=RequestedWindow(kind="range", start_year=start, end_year=end),
         ),
-        sdmx=_role_materialise_sdmx(role_facets),
+        sdmx=role_materialise_sdmx(role_facets),
         graph=FakeGraphReader(),
         limit=1000,
         coverage=index,
@@ -572,13 +572,13 @@ def _minted_periods(role_facets: _RoleFacets, *, start: int, end: int) -> dict[s
 _CONTINUED_WINDOWS = pytest.mark.parametrize(
     ("start", "end", "estimated"),
     [
-        pytest.param(2020, 2027, {_KEN, _NOR}, id="past-every-series"),
+        pytest.param(2020, 2027, {KEN, NOR}, id="past-every-series"),
         # Kenya's recorded series reaches 2024 and Norway's ends in 2022, so only Norway's
         # 2023 and 2024 come from the estimates.
-        pytest.param(2020, 2024, {_NOR}, id="past-one-series"),
+        pytest.param(2020, 2024, {NOR}, id="past-one-series"),
         # Norway's recorded series ends before the window opens, and still ends the
         # selection's first series, as the mint reads every year.
-        pytest.param(2023, 2024, {_NOR}, id="window-opens-after-one-series-ends"),
+        pytest.param(2023, 2024, {NOR}, id="window-opens-after-one-series-ends"),
         pytest.param(2020, 2022, set(), id="control-every-series-reaches-the-end"),
     ],
 )
@@ -608,7 +608,7 @@ def test_search_serves_the_periods_a_mint_of_its_spec_continues(
         for s in observations.series
     }
     years = [str(year) for year in range(start, end + 1)]
-    assert served == {_KEN: years, _NOR: years}
+    assert served == {KEN: years, NOR: years}
     assert served == _minted_periods(_CONTINUED_FACETS, start=start, end=end)
     assert {
         next(e.ref for e in s.entities if e.role == "destination")
@@ -652,7 +652,7 @@ def _dataset_member(dataset: str | None) -> IndexMemberFacts:
     `dataset` was elected for."""
     return IndexMemberFacts(
         row=StatVarRow(
-            dcid=role_bearing._SV_DCID,
+            dcid=role_bearing.SV_DCID,
             population_type="EconomicActivity",
             measured_property="amount",
             stat_type="measuredValue",
@@ -682,11 +682,11 @@ def test_a_plan_and_a_mint_keep_a_member_by_one_dataset_test_before_they_rank():
             latest_date="2020",
         )
 
-    sv = role_bearing._SV_DCID
+    sv = role_bearing.SV_DCID
     candidates = [facet(_OTHER, 9), facet(_ELECTED, 1)]
     request = MaterialisationRequest(
         stat_var=f"dcid:{sv}",
-        role_bindings={"debtor": [_KEN]},
+        role_bindings={"debtor": [KEN]},
         declared_roles=("debtor",),
         facet_bindings={},
         window=RequestedWindow(kind="all"),
@@ -697,7 +697,7 @@ def test_a_plan_and_a_mint_keep_a_member_by_one_dataset_test_before_they_rank():
 
     series = [
         PlanSeries(stat_var=sv, role_tuple=(("debtor", place),), candidates=tuple(candidates))
-        for place in (_KEN, _NOR)
+        for place in (KEN, NOR)
     ]
     members = {sv: _dataset_member(_ELECTED)}
     pairs = in_elected_datasets(
@@ -721,7 +721,7 @@ def test_a_role_answer_serves_an_index_member_from_its_elected_dataset(
     destinations."""
     role_facets: _RoleFacets = {
         place: [("f-other", range(1990, 2025), None), ("f-elected", range(2015, 2025), None)]
-        for place in (_KEN, _NOR)
+        for place in (KEN, NOR)
     }
     provenances = {"f-other": _OTHER, "f-elected": _ELECTED}
 
@@ -729,7 +729,7 @@ def test_a_role_answer_serves_an_index_member_from_its_elected_dataset(
         monkeypatch.setattr(
             role_resolve,
             "shape_member_facts",
-            lambda shape, query: ({role_bearing._SV_DCID: _dataset_member(dataset)}, True),
+            lambda shape, query: ({role_bearing.SV_DCID: _dataset_member(dataset)}, True),
         )
         return _role_answer(
             monkeypatch,
@@ -821,7 +821,7 @@ def test_a_member_mint_a_group_mint_and_a_plan_serve_one_declared_method(
             (sv, facet_id, ABSENT_ENTITY, recipient, list(held))
             for sv in declaring
             for facet_id, held in years.items()
-            for recipient in (_KEN, _NOR)
+            for recipient in (KEN, NOR)
         ],
         role_names=dict.fromkeys(members, RoleNames(donor=None, recipient="debtor")),
         facet_metadata={
@@ -843,13 +843,13 @@ def test_a_member_mint_a_group_mint_and_a_plan_serve_one_declared_method(
     graph = FakeGraphReader(
         policies={(f"dcid:{sv}", "measurementMethod"): policy for sv in declaring}
     )
-    bound: BoundRoles = {"recipient": frozenset({_KEN, _NOR})}
+    bound: BoundRoles = {"recipient": frozenset({KEN, NOR})}
     probes = member_probes(index, variables=members, bound=bound)
     candidates = [probes[sv].candidates if sv in probes else [] for sv in members]
     requests = [
         MaterialisationRequest(
             stat_var=f"dcid:{sv}",
-            role_bindings={"debtor": [_KEN, _NOR]},
+            role_bindings={"debtor": [KEN, NOR]},
             declared_roles=("debtor",),
             facet_bindings={},
             window=RequestedWindow(kind="range", start_year=window[0], end_year=window[1]),
@@ -869,7 +869,7 @@ def test_a_member_mint_a_group_mint_and_a_plan_serve_one_declared_method(
         members,
         member_facts=dict.fromkeys(members, _dataset_member(_ONE_CLIMATE)),
         names={"destination": "debtor"},
-        subject_dcids=[_KEN, _NOR],
+        subject_dcids=[KEN, NOR],
         origin_dcids=[],
         bound_roles=bound,
         years=role_years(
@@ -910,7 +910,7 @@ def _method_plan(
             (sv, facet_id, ABSENT_ENTITY, recipient, list(years))
             for sv in members
             for facet_id, (_method, years) in held.items()
-            for recipient in (_KEN, _NOR)
+            for recipient in (KEN, NOR)
         ],
         role_names=dict.fromkeys(members, RoleNames(donor=None, recipient="debtor")),
         facet_metadata={
@@ -923,12 +923,12 @@ def _method_plan(
             for facet_id, (method, _years) in held.items()
         },
     )
-    bound: BoundRoles = {"recipient": frozenset({_KEN, _NOR})}
+    bound: BoundRoles = {"recipient": frozenset({KEN, NOR})}
     plan = role_resolve._role_plan(
         members,
         member_facts=dict.fromkeys(members, _dataset_member(_ONE_CLIMATE)),
         names={"destination": "debtor"},
-        subject_dcids=[_KEN, _NOR],
+        subject_dcids=[KEN, NOR],
         origin_dcids=[],
         bound_roles=bound,
         years=role_years(date_request, index.horizon),
@@ -1024,7 +1024,7 @@ def test_a_one_member_plan_serves_the_method_its_member_mint_serves(
     window = date_request.window
     request = MaterialisationRequest(
         stat_var=f"dcid:{sv}",
-        role_bindings={"debtor": [_KEN, _NOR]},
+        role_bindings={"debtor": [KEN, NOR]},
         declared_roles=("debtor",),
         facet_bindings={},
         window=RequestedWindow(kind="latest")

@@ -10,7 +10,7 @@ from dfo_data_tools.assembler.core.ports import FrameRef
 from dfo_data_tools.assembler.mint.validate import component_registry
 from dfo_data_tools.assembler.pipeline.write import write_component
 from dfo_data_tools.assembler.testing.frames import build_resolved_frame
-from tests.data_tools.assembler._pipeline_support import _bar_chart_intent, _malaria_intent
+from tests.data_tools.assembler._pipeline_support import bar_chart_intent, malaria_intent
 
 
 def _non_positive_frame():
@@ -74,7 +74,7 @@ def test_authored_log_scale_over_a_non_positive_point_refuses_at_scale(
 def test_authored_line_chart_range_that_crops_data_refuses_under_range(
     frame_store, revision_store, release_registry
 ):
-    frame, intent = _malaria_intent(scale="linear", range={"min": 400, "max": 460})
+    frame, intent = malaria_intent(scale="linear", range={"min": 400, "max": 460})
     frame_store.put(resolved_frame=frame)
 
     with pytest.raises(ConstraintViolation) as excinfo:
@@ -91,7 +91,7 @@ def test_authored_line_chart_range_that_crops_data_refuses_under_range(
 def test_authored_bar_chart_range_that_crops_data_refuses_under_range(
     frame_store, revision_store, release_registry
 ):
-    frame, intent = _bar_chart_intent(scale="linear", range={"min": None, "max": 450})
+    frame, intent = bar_chart_intent(scale="linear", range={"min": None, "max": 450})
     frame_store.put(resolved_frame=frame)
 
     with pytest.raises(ConstraintViolation) as excinfo:
@@ -108,7 +108,7 @@ def test_authored_bar_chart_range_that_crops_data_refuses_under_range(
 def test_authored_bar_chart_range_excluding_zero_refuses_bar_zero_in_domain(
     frame_store, revision_store, release_registry
 ):
-    frame, intent = _bar_chart_intent(scale="linear", range={"min": 390, "max": 460})
+    frame, intent = bar_chart_intent(scale="linear", range={"min": 390, "max": 460})
     frame_store.put(resolved_frame=frame)
 
     with pytest.raises(ConstraintViolation) as excinfo:
@@ -125,7 +125,7 @@ def test_authored_bar_chart_range_excluding_zero_refuses_bar_zero_in_domain(
 def test_authored_bar_chart_log_scale_refuses_bar_zero_in_domain(
     frame_store, revision_store, release_registry
 ):
-    frame, intent = _bar_chart_intent(scale="log")
+    frame, intent = bar_chart_intent(scale="log")
     frame_store.put(resolved_frame=frame)
 
     with pytest.raises(ConstraintViolation) as excinfo:
@@ -142,7 +142,7 @@ def test_authored_bar_chart_log_scale_refuses_bar_zero_in_domain(
 def test_authored_bar_chart_range_including_zero_resolves_and_validates(
     frame_store, revision_store, release_registry
 ):
-    frame, intent = _bar_chart_intent(scale="linear", range={"min": -10, "max": 460})
+    frame, intent = bar_chart_intent(scale="linear", range={"min": -10, "max": 460})
     frame_store.put(resolved_frame=frame)
 
     created = _write(
@@ -170,7 +170,7 @@ def test_authored_bar_chart_range_including_zero_resolves_and_validates(
 def test_authored_line_chart_scale_and_range_containing_data_resolve_and_validate(
     frame_store, revision_store, release_registry
 ):
-    frame, intent = _malaria_intent(scale="linear", range={"min": 390, "max": 460})
+    frame, intent = malaria_intent(scale="linear", range={"min": 390, "max": 460})
     frame_store.put(resolved_frame=frame)
 
     created = _write(
@@ -201,7 +201,7 @@ def test_authored_bar_chart_scale_and_range_containing_data_resolve_and_validate
     # A half-open bound (only `max` set) contains the visible data without
     # excluding zero, so `bar_zero_in_domain` stays quiet alongside
     # `range_contains_visible_data`.
-    frame, intent = _bar_chart_intent(scale="linear", range={"min": None, "max": 460})
+    frame, intent = bar_chart_intent(scale="linear", range={"min": None, "max": 460})
     frame_store.put(resolved_frame=frame)
 
     created = _write(
@@ -228,7 +228,7 @@ def test_authored_bar_chart_scale_and_range_containing_data_resolve_and_validate
 
 @pytest.mark.parametrize(
     "build_intent,axis_key",
-    [(_malaria_intent, "y_axis"), (_bar_chart_intent, "value_axis")],
+    [(malaria_intent, "y_axis"), (bar_chart_intent, "value_axis")],
 )
 def test_intent_without_scale_or_range_keeps_the_defaults(
     build_intent, axis_key, frame_store, revision_store, release_registry

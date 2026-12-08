@@ -53,7 +53,6 @@ from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
     documenting,
 )
 from tests.data_tools.indexes.series_coverage.support import (
-    _ROWS,
     BUILD_EPOCH_YEAR,
     COVERAGE_SLICE_BUILD,
     DEU,
@@ -63,6 +62,7 @@ from tests.data_tools.indexes.series_coverage.support import (
     FRA,
     KEN,
     ROLE_NAMES,
+    ROWS,
     UNICEF,
     V1,
     V2,
@@ -74,7 +74,7 @@ from tests.data_tools.indexes.series_coverage.support import (
     with_repeated_dictionaries,
 )
 
-_CRS_PROVENANCE = "provenance/OECDCreditorReportingSystem"
+CRS_PROVENANCE = "provenance/OECDCreditorReportingSystem"
 
 
 @pytest.fixture
@@ -86,10 +86,10 @@ def index() -> CoverageIndex:
 # windowing tests below, which need row shapes support.py's own shared
 # fixture doesn't carry (a facet with data confined to an arbitrary narrow
 # span; a window that reaches past the horizon's epoch or its last year).
-_WINDOW_SV = "FixtureStatVar_WindowTestFacet"
-_WINDOW_FACET = "window-test-facet"
+WINDOW_SV = "FixtureStatVar_WindowTestFacet"
+WINDOW_FACET = "window-test-facet"
 _WINDOW_ROLE_NAMES = {
-    _WINDOW_SV: RoleNames(donor="financingProvider", recipient="financingRecipient")
+    WINDOW_SV: RoleNames(donor="financingProvider", recipient="financingRecipient")
 }
 
 
@@ -106,19 +106,19 @@ def test_excluded_rows_read_the_same_from_every_role_column_encoding(donors: str
     other = "FixtureStatVar_OtherFlow"
     table, horizon = coverage_table(
         [
-            (_WINDOW_SV, _WINDOW_FACET, FRA, KEN, [2020]),
-            (_WINDOW_SV, _WINDOW_FACET, DEU, KEN, [2020]),
-            (other, _WINDOW_FACET, FRA, KEN, [2020]),
-            (other, _WINDOW_FACET, DEU, ETH, [2020]),
+            (WINDOW_SV, WINDOW_FACET, FRA, KEN, [2020]),
+            (WINDOW_SV, WINDOW_FACET, DEU, KEN, [2020]),
+            (other, WINDOW_FACET, FRA, KEN, [2020]),
+            (other, WINDOW_FACET, DEU, ETH, [2020]),
         ]
     )
     idx = CoverageIndex(
-        table, {**_WINDOW_ROLE_NAMES, other: _WINDOW_ROLE_NAMES[_WINDOW_SV]}, horizon=horizon
+        table, {**_WINDOW_ROLE_NAMES, other: _WINDOW_ROLE_NAMES[WINDOW_SV]}, horizon=horizon
     )
     rows = idx._rows.table.combine_chunks()
     column = cast("pa.DictionaryArray", rows["donor"].chunk(0))
     if donors == "dictionary_with_null":
-        first = rows["variable"].to_pylist().index(_WINDOW_SV)
+        first = rows["variable"].to_pylist().index(WINDOW_SV)
         nulls = pa.array(
             [i == first and donor == FRA for i, donor in enumerate(column.to_pylist())]
         )
@@ -126,7 +126,7 @@ def test_excluded_rows_read_the_same_from_every_role_column_encoding(donors: str
         column = pa.DictionaryArray.from_arrays(indices, column.dictionary)
     encoded = column if donors != "plain" else column.cast(pa.string())
     rows = rows.set_column(rows.schema.get_field_index("donor"), "donor", encoded)
-    excluded = [(_WINDOW_SV, "donor", FRA), (other, "donor", DEU), ("Unknown_Flow", "donor", FRA)]
+    excluded = [(WINDOW_SV, "donor", FRA), (other, "donor", DEU), ("Unknown_Flow", "donor", FRA)]
 
     expected = [
         (variable, "donor", donor) in excluded
@@ -145,9 +145,9 @@ def test_filter_candidates_windowed_to_a_year_with_no_data_reports_nothing() -> 
     # A facet with data only 2020-2024 (no row's year_mask carries a 2015 bit)
     # must not survive a 2015 window at all: no candidate with a zero count,
     # no candidate whose dates a caller could later mistake for confirmed data.
-    idx = _window_index([(_WINDOW_SV, _WINDOW_FACET, FRA, KEN, [2020, 2021, 2022, 2023, 2024])])
+    idx = _window_index([(WINDOW_SV, WINDOW_FACET, FRA, KEN, [2020, 2021, 2022, 2023, 2024])])
     result = idx.filter_candidates(
-        variables=[_WINDOW_SV],
+        variables=[WINDOW_SV],
         bound={"recipient": frozenset({KEN})},
         first_year=2015,
         last_year=2015,
@@ -156,9 +156,9 @@ def test_filter_candidates_windowed_to_a_year_with_no_data_reports_nothing() -> 
 
 
 def test_filter_candidates_windowed_to_a_year_with_data_reports_the_exact_count() -> None:
-    idx = _window_index([(_WINDOW_SV, _WINDOW_FACET, FRA, KEN, [2020, 2021, 2022, 2023, 2024])])
+    idx = _window_index([(WINDOW_SV, WINDOW_FACET, FRA, KEN, [2020, 2021, 2022, 2023, 2024])])
     [coverage] = idx.filter_candidates(
-        variables=[_WINDOW_SV],
+        variables=[WINDOW_SV],
         bound={"recipient": frozenset({KEN})},
         first_year=2022,
         last_year=2022,
@@ -173,12 +173,12 @@ def test_filter_candidates_windowed_count_sums_across_rows_sharing_a_facet() -> 
     # is their summed per-year observations, not either row's own count alone.
     idx = _window_index(
         [
-            (_WINDOW_SV, _WINDOW_FACET, FRA, KEN, [2020, 2021, 2022]),
-            (_WINDOW_SV, _WINDOW_FACET, DEU, KEN, [2021, 2022, 2023]),
+            (WINDOW_SV, WINDOW_FACET, FRA, KEN, [2020, 2021, 2022]),
+            (WINDOW_SV, WINDOW_FACET, DEU, KEN, [2021, 2022, 2023]),
         ]
     )
     [coverage] = idx.filter_candidates(
-        variables=[_WINDOW_SV],
+        variables=[WINDOW_SV],
         bound={"recipient": frozenset({KEN})},
         first_year=2021,
         last_year=2022,
@@ -193,9 +193,9 @@ def test_filter_candidates_clamps_a_window_starting_before_epoch_year() -> None:
     # span) can start well before it. The row's real years (2020-2022) still
     # overlap the clamped window, so this must not raise and must not lose
     # the overlapping years.
-    idx = _window_index([(_WINDOW_SV, _WINDOW_FACET, FRA, KEN, [2020, 2021, 2022])])
+    idx = _window_index([(WINDOW_SV, WINDOW_FACET, FRA, KEN, [2020, 2021, 2022])])
     [coverage] = idx.filter_candidates(
-        variables=[_WINDOW_SV],
+        variables=[WINDOW_SV],
         bound={"recipient": frozenset({KEN})},
         first_year=1900,
         last_year=2021,
@@ -207,9 +207,9 @@ def test_filter_candidates_clamps_a_window_starting_before_epoch_year() -> None:
 def test_filter_candidates_clamps_a_window_ending_after_the_representable_range() -> None:
     # A one-word horizon ends at 2023; a requested window can end well past
     # it without raising, and the overlapping years still survive.
-    idx = _window_index([(_WINDOW_SV, _WINDOW_FACET, FRA, KEN, [2020, 2021, 2022])])
+    idx = _window_index([(WINDOW_SV, WINDOW_FACET, FRA, KEN, [2020, 2021, 2022])])
     [coverage] = idx.filter_candidates(
-        variables=[_WINDOW_SV],
+        variables=[WINDOW_SV],
         bound={"recipient": frozenset({KEN})},
         first_year=2021,
         last_year=3000,
@@ -221,9 +221,9 @@ def test_filter_candidates_clamps_a_window_ending_after_the_representable_range(
 def test_filter_candidates_a_window_entirely_outside_the_representable_range_is_empty() -> None:
     # first_year/last_year both fall before the epoch: clamping leaves
     # first_year > last_year, which must report no candidates, never raise.
-    idx = _window_index([(_WINDOW_SV, _WINDOW_FACET, FRA, KEN, [2020, 2021, 2022])])
+    idx = _window_index([(WINDOW_SV, WINDOW_FACET, FRA, KEN, [2020, 2021, 2022])])
     result = idx.filter_candidates(
-        variables=[_WINDOW_SV],
+        variables=[WINDOW_SV],
         bound={"recipient": frozenset({KEN})},
         first_year=1900,
         last_year=1950,
@@ -502,9 +502,9 @@ def test_pair_rows_windowed_bound_matches_the_narrowed_unbound_read(bound: Bound
 # FRA->KEN spans the word boundary (2022-2025 plus 2027); DEU->KEN has data
 # only in word 1 (2024); FRA->ETH only in word 0 (2017).
 _BOUNDARY_ROWS = [
-    (_WINDOW_SV, _WINDOW_FACET, FRA, KEN, [2022, 2023, 2024, 2025, 2027]),
-    (_WINDOW_SV, _WINDOW_FACET, DEU, KEN, [2024]),
-    (_WINDOW_SV, _WINDOW_FACET, FRA, ETH, [2017]),
+    (WINDOW_SV, WINDOW_FACET, FRA, KEN, [2022, 2023, 2024, 2025, 2027]),
+    (WINDOW_SV, WINDOW_FACET, DEU, KEN, [2024]),
+    (WINDOW_SV, WINDOW_FACET, FRA, ETH, [2017]),
 ]
 
 
@@ -517,7 +517,7 @@ def boundary_index() -> CoverageIndex:
 
 def test_filter_candidates_windowed_across_the_word_boundary(boundary_index) -> None:
     [coverage] = boundary_index.filter_candidates(
-        variables=[_WINDOW_SV], first_year=2023, last_year=2024
+        variables=[WINDOW_SV], first_year=2023, last_year=2024
     )
     [facet] = coverage.facets
     assert facet.year_counts == {2023: 1, 2024: 2}
@@ -525,25 +525,25 @@ def test_filter_candidates_windowed_across_the_word_boundary(boundary_index) -> 
 
 
 def test_filter_candidates_unwindowed_reads_both_words(boundary_index) -> None:
-    [coverage] = boundary_index.filter_candidates(variables=[_WINDOW_SV])
+    [coverage] = boundary_index.filter_candidates(variables=[WINDOW_SV])
     assert coverage.n_obs == 7
     assert (coverage.first_year, coverage.last_year) == (2017, 2027)
 
 
 def test_pair_rows_windowed_across_the_word_boundary(boundary_index) -> None:
-    rows = boundary_index.pair_rows(variables=[_WINDOW_SV], first_year=2023, last_year=2024)
+    rows = boundary_index.pair_rows(variables=[WINDOW_SV], first_year=2023, last_year=2024)
     assert _pair_map(rows) == {
-        (_WINDOW_SV, _WINDOW_FACET, FRA, KEN): 2,
-        (_WINDOW_SV, _WINDOW_FACET, DEU, KEN): 1,
+        (WINDOW_SV, WINDOW_FACET, FRA, KEN): 2,
+        (WINDOW_SV, WINDOW_FACET, DEU, KEN): 1,
     }
     [group] = rows.groups()
     assert (group.pair_count, group.last_year) == (2, 2024)
     # A narrower read over the same rows, entirely inside word 1.
-    assert rows.n_obs(variable=_WINDOW_SV, facet_id=_WINDOW_FACET, first_year=2024) == 2
+    assert rows.n_obs(variable=WINDOW_SV, facet_id=WINDOW_FACET, first_year=2024) == 2
 
 
 def test_pair_rows_first_and_last_year_cross_words(boundary_index) -> None:
-    rows = boundary_index.pair_rows(variables=[_WINDOW_SV], first_year=2023, last_year=2027)
+    rows = boundary_index.pair_rows(variables=[WINDOW_SV], first_year=2023, last_year=2027)
     table = rows._table.to_pylist()
     fra_ken = next(r for r in table if r["donor"] == FRA and r["recipient"] == KEN)
     assert (fra_ken["first_year"], fra_ken["last_year"], fra_ken["n_obs"]) == (2023, 2027, 4)
@@ -551,10 +551,10 @@ def test_pair_rows_first_and_last_year_cross_words(boundary_index) -> None:
 
 def test_open_axis_windowed_to_word_one_only(boundary_index) -> None:
     assert boundary_index.open_axis(
-        variables=[_WINDOW_SV], axis="donor", first_year=2024, last_year=2087
+        variables=[WINDOW_SV], axis="donor", first_year=2024, last_year=2087
     ) == {FRA, DEU}
     assert boundary_index.open_axis(
-        variables=[_WINDOW_SV], axis="recipient", first_year=1960, last_year=2023
+        variables=[WINDOW_SV], axis="recipient", first_year=1960, last_year=2023
     ) == {KEN, ETH}
 
 
@@ -601,7 +601,7 @@ def test_grouped_restricts_to_the_named_variables(index) -> None:
 
 
 def test_headline_finds_the_latest_year_in_the_second_word(boundary_index) -> None:
-    headline = boundary_index.headline(variables=[_WINDOW_SV])
+    headline = boundary_index.headline(variables=[WINDOW_SV])
     assert headline is not None
     assert (headline.year, headline.observations, headline.series) == (2027, 1, 1)
 
@@ -613,7 +613,7 @@ def _recent(headline) -> list[tuple[int, int, dict[str, int]]]:
 def test_headline_counts_the_two_years_before_the_latest_and_keeps_an_empty_one(
     boundary_index,
 ) -> None:
-    headline = boundary_index.headline(variables=[_WINDOW_SV])
+    headline = boundary_index.headline(variables=[WINDOW_SV])
     assert headline is not None
     assert _recent(headline) == [
         (2027, 1, {"donor": 1, "recipient": 1}),
@@ -626,7 +626,7 @@ def test_headline_counts_the_two_years_before_the_latest_and_keeps_an_empty_one(
 def test_headline_window_picks_the_latest_year_but_not_the_years_counted(boundary_index) -> None:
     """2024 holds two series (France and Germany into Kenya). 2023 and 2022 lie outside the
     window and still count what the rows hold."""
-    headline = boundary_index.headline(variables=[_WINDOW_SV], first_year=2024, last_year=2024)
+    headline = boundary_index.headline(variables=[WINDOW_SV], first_year=2024, last_year=2024)
     assert headline is not None
     assert headline.year == 2024
     assert _recent(headline) == [
@@ -665,21 +665,21 @@ def test_elected_year_is_the_newest_recent_year_half_as_full_as_the_fullest(
 _SECOND_SV = "FixtureStatVar_SecondElection"
 _ELECTION_ROLE_NAMES = {
     sv: RoleNames(donor="financingProvider", recipient="financingRecipient")
-    for sv in (_WINDOW_SV, _SECOND_SV)
+    for sv in (WINDOW_SV, _SECOND_SV)
 }
 
 
-def _donor(i: int) -> str:
+def donor(i: int) -> str:
     return f"country/D{i:03d}"
 
 
-def _donor_rows(
-    variable: str, series_by_year: Mapping[int, int], *, facet_id: str = _WINDOW_FACET
+def donor_rows(
+    variable: str, series_by_year: Mapping[int, int], *, facet_id: str = WINDOW_FACET
 ) -> list[tuple[str, str, str, str, list[int]]]:
     """One series per donor into Kenya, the first `series_by_year[year]` donors holding
     `year`."""
     return [
-        (variable, facet_id, _donor(i), KEN, [y for y, held in series_by_year.items() if i < held])
+        (variable, facet_id, donor(i), KEN, [y for y, held in series_by_year.items() if i < held])
         for i in range(max(series_by_year.values()))
     ]
 
@@ -717,7 +717,7 @@ def _elected(
     return elected
 
 
-def _election_index(
+def election_index(
     rows: list[tuple[str, str, str, str, list[int]]],
     facet_metadata: Mapping[str, FacetMetadata] | None = None,
     *,
@@ -738,17 +738,17 @@ def test_a_latest_read_serves_and_heads_the_year_elected_over_the_series_it_hold
     read serves the nine holding it and the headline counts them, beside the raw counts of
     all three years. The nine alone would elect 2025, which five of them hold, so every
     count takes the year elected over all eleven."""
-    idx = _election_index(_donor_rows(_WINDOW_SV, {2025: 5, 2024: 9, 2023: 11}))
+    idx = election_index(donor_rows(WINDOW_SV, {2025: 5, 2024: 9, 2023: 11}))
 
-    elected = _elected(idx, variables=[_WINDOW_SV])
-    served = idx.series_years(variables=[_WINDOW_SV], latest=elected)
-    headline = idx.headline(variables=[_WINDOW_SV], elected=elected)
+    elected = _elected(idx, variables=[WINDOW_SV])
+    served = idx.series_years(variables=[WINDOW_SV], latest=elected)
+    headline = idx.headline(variables=[WINDOW_SV], elected=elected)
 
-    assert elected == {_WINDOW_SV: 2024}
+    assert elected == {WINDOW_SV: 2024}
     assert served is not None
     epoch = idx.horizon.epoch_year
     assert dict(zip(served.keys(), served.year_bits(), strict=True)) == {
-        (_WINDOW_SV, KEN, _donor(i)): 1 << (2024 - epoch) for i in range(9)
+        (WINDOW_SV, KEN, donor(i)): 1 << (2024 - epoch) for i in range(9)
     }
     assert headline is not None
     assert (headline.year, headline.series, dict(headline.role_counts)) == (
@@ -761,14 +761,14 @@ def test_a_latest_read_serves_and_heads_the_year_elected_over_the_series_it_hold
         (2024, 9, {"donor": 9, "recipient": 1}),
         (2023, 11, {"donor": 11, "recipient": 1}),
     ]
-    assert family(idx, [_WINDOW_SV]) == FamilyLatest(year=2024, series=9)
-    survivors = [(_WINDOW_SV, _WINDOW_FACET, KEN, _donor(i)) for i in range(9)]
-    assert _elected(idx, variables=[_WINDOW_SV], served=survivors) == {_WINDOW_SV: 2025}
-    assert family(idx, [_WINDOW_SV], served=survivors) == FamilyLatest(year=2025, series=5)
-    by_year = idx.series_by_year(variables=[_WINDOW_SV], first_year=2022, last_year=2025)
+    assert family(idx, [WINDOW_SV]) == FamilyLatest(year=2024, series=9)
+    survivors = [(WINDOW_SV, WINDOW_FACET, KEN, donor(i)) for i in range(9)]
+    assert _elected(idx, variables=[WINDOW_SV], served=survivors) == {WINDOW_SV: 2025}
+    assert family(idx, [WINDOW_SV], served=survivors) == FamilyLatest(year=2025, series=5)
+    by_year = idx.series_by_year(variables=[WINDOW_SV], first_year=2022, last_year=2025)
     assert by_year == {2022: 0, **{c.year: c.series for c in headline.recent_years}}
     assert idx.series_by_year(
-        variables=[_WINDOW_SV], served=survivors, first_year=2025, last_year=2025
+        variables=[WINDOW_SV], served=survivors, first_year=2025, last_year=2025
     ) == {2025: 5}
     assert idx.series_by_year(variables=["Unknown"], first_year=2024, last_year=2025) == {
         2024: 0,
@@ -784,20 +784,20 @@ def test_a_latest_read_elects_no_year_after_the_one_the_index_was_built_in() -> 
     the first. A window from 2025 to 2030 heads 2030 with six series. An index
     stating no build year elects the projected 2030."""
     rows = [
-        *_donor_rows(_WINDOW_SV, {2030: 6, 2027: 6, 2026: 1, 2025: 1, 2024: 3}),
-        *_donor_rows(_SECOND_SV, {2030: 3, 2029: 3}),
+        *donor_rows(WINDOW_SV, {2030: 6, 2027: 6, 2026: 1, 2025: 1, 2024: 3}),
+        *donor_rows(_SECOND_SV, {2030: 3, 2029: 3}),
     ]
-    idx = _election_index(rows, build_year=2026)
-    variables = [_WINDOW_SV, _SECOND_SV]
+    idx = election_index(rows, build_year=2026)
+    variables = [WINDOW_SV, _SECOND_SV]
 
     elected = _elected(idx, variables=variables)
-    headline = idx.headline(variables=[_WINDOW_SV], elected=elected)
+    headline = idx.headline(variables=[WINDOW_SV], elected=elected)
     both = idx.headline(variables=variables, elected=elected)
     alone = idx.headline(variables=[_SECOND_SV], elected=elected)
     projected = idx.series_years(variables=[_SECOND_SV], latest=elected)
-    named = idx.headline(variables=[_WINDOW_SV], first_year=2025, last_year=2030)
+    named = idx.headline(variables=[WINDOW_SV], first_year=2025, last_year=2030)
 
-    assert elected == {_WINDOW_SV: 2024}
+    assert elected == {WINDOW_SV: 2024}
     assert headline is not None
     assert (headline.year, headline.series) == (2024, 3)
     assert [(c.year, c.series) for c in headline.recent_years] == [(2026, 1), (2025, 1), (2024, 3)]
@@ -815,8 +815,8 @@ def test_a_latest_read_elects_no_year_after_the_one_the_index_was_built_in() -> 
         6,
         [2030, 2029, 2028],
     )
-    assert _elected(_election_index(rows), variables=variables) == {
-        _WINDOW_SV: 2030,
+    assert _elected(election_index(rows), variables=variables) == {
+        WINDOW_SV: 2030,
         _SECOND_SV: 2030,
     }
 
@@ -825,33 +825,33 @@ def test_a_latest_election_counts_the_series_the_read_selects() -> None:
     """Two donors hold 2025 and eight 2024 in one facet, and two more hold 2025 in
     another. Both facets elect 2025, four of eight, and the first alone 2024, as do both
     without one of the 2025 donors and both at four donors of whom one holds 2025."""
-    idx = _election_index(
+    idx = election_index(
         [
-            *_donor_rows(_WINDOW_SV, {2025: 2, 2024: 8}),
-            (_WINDOW_SV, _OTHER_FACET, _donor(2), KEN, [2025]),
-            (_WINDOW_SV, _OTHER_FACET, _donor(3), KEN, [2025]),
+            *donor_rows(WINDOW_SV, {2025: 2, 2024: 8}),
+            (WINDOW_SV, _OTHER_FACET, donor(2), KEN, [2025]),
+            (WINDOW_SV, _OTHER_FACET, donor(3), KEN, [2025]),
         ]
     )
 
-    assert _elected(idx, variables=[_WINDOW_SV]) == {_WINDOW_SV: 2025}
+    assert _elected(idx, variables=[WINDOW_SV]) == {WINDOW_SV: 2025}
     assert _elected(
-        idx, variables=[_WINDOW_SV], admits=lambda _variable, facet: facet == _WINDOW_FACET
-    ) == {_WINDOW_SV: 2024}
-    assert _elected(
-        idx, variables=[_WINDOW_SV], served=[(_WINDOW_SV, _WINDOW_FACET, None, None)]
-    ) == {_WINDOW_SV: 2024}
-    assert _elected(idx, variables=[_WINDOW_SV], excluded=[(_WINDOW_SV, "donor", _donor(0))]) == {
-        _WINDOW_SV: 2024
+        idx, variables=[WINDOW_SV], admits=lambda _variable, facet: facet == WINDOW_FACET
+    ) == {WINDOW_SV: 2024}
+    assert _elected(idx, variables=[WINDOW_SV], served=[(WINDOW_SV, WINDOW_FACET, None, None)]) == {
+        WINDOW_SV: 2024
+    }
+    assert _elected(idx, variables=[WINDOW_SV], excluded=[(WINDOW_SV, "donor", donor(0))]) == {
+        WINDOW_SV: 2024
     }
     assert idx.series_by_year(
-        variables=[_WINDOW_SV],
-        excluded=[(_WINDOW_SV, "donor", _donor(0))],
+        variables=[WINDOW_SV],
+        excluded=[(WINDOW_SV, "donor", donor(0))],
         first_year=2024,
         last_year=2025,
     ) == {2024: 7, 2025: 3}
     assert _elected(
-        idx, variables=[_WINDOW_SV], bound={"donor": frozenset(map(_donor, (0, 5, 6, 7)))}
-    ) == {_WINDOW_SV: 2024}
+        idx, variables=[WINDOW_SV], bound={"donor": frozenset(map(donor, (0, 5, 6, 7)))}
+    ) == {WINDOW_SV: 2024}
 
 
 _IDS_PROVENANCE = "provenance/WorldBankInternationalDebtStatistics"
@@ -868,34 +868,34 @@ def test_a_read_holds_back_partial_and_projected_years_unless_it_opts_in() -> No
     facet candidates counted for such a read (`filter_facet_candidates`) hold neither run's
     points. Opting in to each kind serves its years again."""
     rows = [
-        *_donor_rows(_WINDOW_SV, {2025: 6, 2024: 10, 2023: 10}),
-        *_donor_rows(_SECOND_SV, {2025: 4, 2024: 4}, facet_id=_IDS_REPORTED),
-        *_donor_rows(_SECOND_SV, dict.fromkeys(range(2026, 2031), 4), facet_id=_IDS_ESTIMATED),
+        *donor_rows(WINDOW_SV, {2025: 6, 2024: 10, 2023: 10}),
+        *donor_rows(_SECOND_SV, {2025: 4, 2024: 4}, facet_id=_IDS_REPORTED),
+        *donor_rows(_SECOND_SV, dict.fromkeys(range(2026, 2031), 4), facet_id=_IDS_ESTIMATED),
     ]
-    idx = _election_index(
+    idx = election_index(
         rows,
         {
-            _WINDOW_FACET: FacetMetadata(provenance_id=_CRS_PROVENANCE, unit="USD"),
+            WINDOW_FACET: FacetMetadata(provenance_id=CRS_PROVENANCE, unit="USD"),
             _IDS_REPORTED: FacetMetadata(provenance_id=_IDS_PROVENANCE, unit="USD"),
             _IDS_ESTIMATED: FacetMetadata(
                 provenance_id=_IDS_PROVENANCE, measurement_method="Estimated", unit="USD"
             ),
         },
     )
-    variables = [_WINDOW_SV, _SECOND_SV]
-    crs = {_CRS_PROVENANCE: dev_provenance_nodes()[_CRS_PROVENANCE]}
+    variables = [WINDOW_SV, _SECOND_SV]
+    crs = {CRS_PROVENANCE: dev_provenance_nodes()[CRS_PROVENANCE]}
     unmarked = {_IDS_PROVENANCE: {"lastDataRefreshDate": ("2026-10-29",)}}
 
     with bound_catalogue(documenting({**crs, **unmarked})):
         elected = _elected(idx, variables=variables)
-        headline = idx.headline(variables=[_WINDOW_SV], elected=elected)
+        headline = idx.headline(variables=[WINDOW_SV], elected=elected)
         extent = idx.served_extent(variables=variables, first_year=2020, last_year=2030)
         opted = {
             kind: _elected(idx, variables=variables, include=frozenset({kind}))
             for kind in ("partial", "projected")
         }
         opted_headline = idx.headline(
-            variables=[_WINDOW_SV],
+            variables=[WINDOW_SV],
             elected=opted["partial"],
             include=frozenset({"partial"}),
         )
@@ -906,8 +906,8 @@ def test_a_read_holds_back_partial_and_projected_years_unless_it_opts_in() -> No
                 include=frozenset(kinds),
             )
             for variable, kinds in (
-                (_WINDOW_SV, ()),
-                (_WINDOW_SV, ("partial",)),
+                (WINDOW_SV, ()),
+                (WINDOW_SV, ("partial",)),
                 (_SECOND_SV, ()),
                 (_SECOND_SV, ("projected",)),
             )
@@ -924,26 +924,26 @@ def test_a_read_holds_back_partial_and_projected_years_unless_it_opts_in() -> No
             for kinds in ((), ("partial",), ("projected",))
         }
 
-    assert elected == {_WINDOW_SV: 2024, _SECOND_SV: 2025}
+    assert elected == {WINDOW_SV: 2024, _SECOND_SV: 2025}
     assert headline is not None
     assert [c.year for c in headline.recent_years] == [2024, 2023, 2022]
     assert extent is not None and extent.last_year == 2025
     assert opted == {
-        "partial": {_WINDOW_SV: 2025, _SECOND_SV: 2025},
-        "projected": {_WINDOW_SV: 2024, _SECOND_SV: 2030},
+        "partial": {WINDOW_SV: 2025, _SECOND_SV: 2025},
+        "projected": {WINDOW_SV: 2024, _SECOND_SV: 2030},
     }
     assert opted_headline is not None
     assert (opted_headline.year, opted_headline.series) == (2025, 6)
     for bound in (False, True):
-        assert held[(_WINDOW_SV, (), bound)] == {2023, 2024}
-        assert held[(_WINDOW_SV, ("partial",), bound)] == {2023, 2024, 2025}
+        assert held[(WINDOW_SV, (), bound)] == {2023, 2024}
+        assert held[(WINDOW_SV, ("partial",), bound)] == {2023, 2024, 2025}
         assert held[(_SECOND_SV, (), bound)] == {2024, 2025}
         assert held[(_SECOND_SV, ("projected",), bound)] == set(range(2024, 2031))
     assert candidates == {
-        (): {_WINDOW_FACET: (20, 2024), _IDS_REPORTED: (8, 2025)},
-        ("partial",): {_WINDOW_FACET: (26, 2025), _IDS_REPORTED: (8, 2025)},
+        (): {WINDOW_FACET: (20, 2024), _IDS_REPORTED: (8, 2025)},
+        ("partial",): {WINDOW_FACET: (26, 2025), _IDS_REPORTED: (8, 2025)},
         ("projected",): {
-            _WINDOW_FACET: (20, 2024),
+            WINDOW_FACET: (20, 2024),
             _IDS_REPORTED: (8, 2025),
             _IDS_ESTIMATED: (20, 2030),
         },
@@ -958,25 +958,25 @@ def test_a_declared_dataset_holds_back_each_member_from_its_earliest_member_mark
     from tests.data_tools.materialise._ledger import NORTH, SOUTH, bound_ledger_index
 
     north, south = "ledger-north", "ledger-south"
-    idx = _election_index(
+    idx = election_index(
         [
-            *_donor_rows(_WINDOW_SV, {2025: 3, 2024: 3}, facet_id=north),
-            *_donor_rows(_SECOND_SV, {2025: 3, 2024: 3}, facet_id=south),
+            *donor_rows(WINDOW_SV, {2025: 3, 2024: 3}, facet_id=north),
+            *donor_rows(_SECOND_SV, {2025: 3, 2024: 3}, facet_id=south),
         ],
         {
             north: FacetMetadata(provenance_id=NORTH, unit="USD"),
             south: FacetMetadata(provenance_id=SOUTH, unit="USD"),
         },
     )
-    crs = dev_provenance_nodes()[_CRS_PROVENANCE]
+    crs = dev_provenance_nodes()[CRS_PROVENANCE]
     unmarked = {prop: values for prop, values in crs.items() if prop != "partialObservationDate"}
     nodes = {NORTH: {**unmarked, "partialObservationDate": ("2025",)}, SOUTH: unmarked}
 
     with bound_ledger_index(), bound_catalogue(documenting(nodes)):
-        held = {sv: idx.years_held(variables=[sv]) for sv in (_WINDOW_SV, _SECOND_SV)}
+        held = {sv: idx.years_held(variables=[sv]) for sv in (WINDOW_SV, _SECOND_SV)}
         opted = idx.years_held(variables=[_SECOND_SV], include=frozenset({"partial"}))
 
-    assert held == {_WINDOW_SV: {2024}, _SECOND_SV: {2024}}
+    assert held == {WINDOW_SV: {2024}, _SECOND_SV: {2024}}
     assert opted == {2024, 2025}
 
 
@@ -985,35 +985,35 @@ def test_a_facet_without_metadata_is_served_whole_and_logged(
 ) -> None:
     """No metadata names the facet's source, so no cut can judge its 2025, and the index
     says so once."""
-    idx = _election_index(_donor_rows(_WINDOW_SV, {2025: 6, 2024: 10}))
+    idx = election_index(donor_rows(WINDOW_SV, {2025: 6, 2024: 10}))
     held_cut.warn_unjudged.cache_clear()
-    crs = {_CRS_PROVENANCE: dev_provenance_nodes()[_CRS_PROVENANCE]}
+    crs = {CRS_PROVENANCE: dev_provenance_nodes()[CRS_PROVENANCE]}
 
     with bound_catalogue(documenting(crs)), caplog.at_level(logging.WARNING):
-        held = idx.years_held(variables=[_WINDOW_SV], bound={"recipient": frozenset({KEN})})
-        idx.years_held(variables=[_WINDOW_SV], bound={"recipient": frozenset({KEN})})
+        held = idx.years_held(variables=[WINDOW_SV], bound={"recipient": frozenset({KEN})})
+        idx.years_held(variables=[WINDOW_SV], bound={"recipient": frozenset({KEN})})
 
     assert held == {2024, 2025}
-    assert [r.args for r in caplog.records if r.name == held_cut.__name__] == [(_WINDOW_FACET,)]
+    assert [r.args for r in caplog.records if r.name == held_cut.__name__] == [(WINDOW_FACET,)]
 
 
 def test_a_two_variable_headline_names_the_newest_elected_year_and_counts_its_variable() -> None:
     """One variable holds 2025 at four of five donors and elects it. The other holds 2025
     at one of six and elects 2024. The headline names 2025 with the four series serving it,
     where `recent_years` counts all five that hold it."""
-    idx = _election_index(
+    idx = election_index(
         [
-            *_donor_rows(_WINDOW_SV, {2025: 4, 2024: 5}),
-            *_donor_rows(_SECOND_SV, {2025: 1, 2024: 6}),
+            *donor_rows(WINDOW_SV, {2025: 4, 2024: 5}),
+            *donor_rows(_SECOND_SV, {2025: 1, 2024: 6}),
         ]
     )
-    variables = [_WINDOW_SV, _SECOND_SV]
+    variables = [WINDOW_SV, _SECOND_SV]
 
     elected = _elected(idx, variables=variables)
     headline = idx.headline(variables=variables, elected=elected)
     extent = idx.served_extent(variables=variables, latest=elected)
 
-    assert elected == {_WINDOW_SV: 2025, _SECOND_SV: 2024}
+    assert elected == {WINDOW_SV: 2025, _SECOND_SV: 2024}
     assert headline is not None
     assert (headline.year, headline.series, dict(headline.role_counts)) == (
         2025,
@@ -1040,17 +1040,17 @@ def test_a_latest_headline_states_the_series_without_its_year_and_their_latest_y
     and end between 2019 and 2023. Donor 0 also holds a series of another facet ending in
     2020, which counts for nothing: its other facet holds 2024 for the same series."""
     rows = [
-        *_donor_rows(_WINDOW_SV, {2025: 5, 2024: 9, 2023: 11}),
-        (_WINDOW_SV, _WINDOW_FACET, _donor(11), KEN, [2021, 2022]),
-        (_WINDOW_SV, _WINDOW_FACET, _donor(12), KEN, [2019]),
-        (_WINDOW_SV, "facet/other", _donor(0), KEN, [2020]),
+        *donor_rows(WINDOW_SV, {2025: 5, 2024: 9, 2023: 11}),
+        (WINDOW_SV, WINDOW_FACET, donor(11), KEN, [2021, 2022]),
+        (WINDOW_SV, WINDOW_FACET, donor(12), KEN, [2019]),
+        (WINDOW_SV, "facet/other", donor(0), KEN, [2020]),
     ]
-    idx = _election_index(rows)
+    idx = election_index(rows)
 
-    elected = _elected(idx, variables=[_WINDOW_SV])
-    headline = idx.headline(variables=[_WINDOW_SV], elected=elected)
+    elected = _elected(idx, variables=[WINDOW_SV])
+    headline = idx.headline(variables=[WINDOW_SV], elected=elected)
 
-    assert elected == {_WINDOW_SV: 2024}
+    assert elected == {WINDOW_SV: 2024}
     assert headline is not None
     assert (headline.year, headline.series) == (2024, 9)
     assert headline.missing == MissingYear(series=4, start_year=2019, end_year=2023)
@@ -1058,9 +1058,9 @@ def test_a_latest_headline_states_the_series_without_its_year_and_their_latest_y
 
 def test_a_latest_headline_states_no_series_without_its_year_when_every_series_holds_it() -> None:
     """Every series holds 2024, the year the read serves, so none is missing it."""
-    idx = _election_index(_donor_rows(_WINDOW_SV, {2024: 3, 2023: 3}))
+    idx = election_index(donor_rows(WINDOW_SV, {2024: 3, 2023: 3}))
 
-    headline = idx.headline(variables=[_WINDOW_SV], elected={_WINDOW_SV: 2024})
+    headline = idx.headline(variables=[WINDOW_SV], elected={WINDOW_SV: 2024})
 
     assert headline is not None
     assert (headline.year, headline.missing) == (2024, None)
@@ -1082,14 +1082,14 @@ def test_a_latest_headline_counts_a_series_its_read_did_not_serve_as_missing_the
     newest indexed year before it, 2023, and is left out of the year's counts. A series the
     read did not read counts in 2024 as the index dates it. `recent_years` keeps the index's
     counts of all five."""
-    idx = _election_index(_donor_rows(_WINDOW_SV, {2024: 5, 2023: 5}))
+    idx = election_index(donor_rows(WINDOW_SV, {2024: 5, 2023: 5}))
 
     headline = idx.headline(
-        variables=[_WINDOW_SV],
-        elected={_WINDOW_SV: 2024},
+        variables=[WINDOW_SV],
+        elected={WINDOW_SV: 2024},
         latest_read=LatestRead(
-            served=series_keys((_WINDOW_SV, KEN, _donor(i)) for i in served),
-            read=None if read is None else series_keys((_WINDOW_SV, KEN, _donor(i)) for i in read),
+            served=series_keys((WINDOW_SV, KEN, donor(i)) for i in served),
+            read=None if read is None else series_keys((WINDOW_SV, KEN, donor(i)) for i in read),
         ),
     )
 
@@ -1121,17 +1121,17 @@ def test_missing_year_counts_against_the_read_and_dates_before_the_year(
     read (`read`): read at the gapped series alone, the first series, which the index dates
     in 2024, is not missing."""
     years = {0: [2023, 2024], 1: [2022, 2025], 2: [2025]}
-    idx = _election_index(
-        [(_WINDOW_SV, _WINDOW_FACET, _donor(i), KEN, held_years) for i, held_years in years.items()]
+    idx = election_index(
+        [(WINDOW_SV, WINDOW_FACET, donor(i), KEN, held_years) for i, held_years in years.items()]
     )
 
     stated = idx.missing_at(
-        selection=SeriesSelection(variables=[_WINDOW_SV]),
+        selection=SeriesSelection(variables=[WINDOW_SV]),
         latest_read=None
         if held is None
         else LatestRead(
-            served=series_keys((_WINDOW_SV, KEN, _donor(i)) for i in held),
-            read=None if read is None else series_keys((_WINDOW_SV, KEN, _donor(i)) for i in read),
+            served=series_keys((WINDOW_SV, KEN, donor(i)) for i in held),
+            read=None if read is None else series_keys((WINDOW_SV, KEN, donor(i)) for i in read),
         ),
         year=2024,
     )
@@ -1142,9 +1142,9 @@ def test_missing_year_counts_against_the_read_and_dates_before_the_year(
 def test_a_window_headline_states_no_series_without_its_year() -> None:
     """A read of a window serves every year in it, so its headline states no series
     missing its latest year, whatever series end earlier."""
-    idx = _election_index(_donor_rows(_WINDOW_SV, {2024: 3, 2023: 5}))
+    idx = election_index(donor_rows(WINDOW_SV, {2024: 3, 2023: 5}))
 
-    headline = idx.headline(variables=[_WINDOW_SV])
+    headline = idx.headline(variables=[WINDOW_SV])
 
     assert headline is not None
     assert (headline.year, headline.missing) == (2024, None)
@@ -1154,15 +1154,15 @@ def test_a_window_headline_states_no_series_without_its_year() -> None:
 def test_headline_recent_years_stop_at_the_horizon(offset) -> None:
     """The artifact holds no year before its epoch, so `recent_years` lists none."""
     latest = BUILD_EPOCH_YEAR + offset
-    idx = _window_index([(_WINDOW_SV, _WINDOW_FACET, FRA, KEN, [latest])])
-    headline = idx.headline(variables=[_WINDOW_SV])
+    idx = _window_index([(WINDOW_SV, WINDOW_FACET, FRA, KEN, [latest])])
+    headline = idx.headline(variables=[WINDOW_SV])
     assert headline is not None
     assert [c.year for c in headline.recent_years] == list(range(latest, BUILD_EPOCH_YEAR - 1, -1))
 
 
 def test_estimate_counts_rows_across_the_word_boundary(boundary_index) -> None:
     estimate = boundary_index.estimate(
-        variables=[_WINDOW_SV],
+        variables=[WINDOW_SV],
         bound={"recipient": frozenset({KEN})},
         first_year=2023,
         last_year=2024,
@@ -1194,30 +1194,30 @@ def test_loaded_index_holds_key_columns_dictionary_encoded(index) -> None:
 def test_plain_string_table_is_dictionary_encoded_and_answers_in_str() -> None:
     idx = _window_index(
         [
-            (_WINDOW_SV, _WINDOW_FACET, FRA, KEN, [2020, 2021]),
-            (_WINDOW_SV, _WINDOW_FACET, DEU, KEN, [2021]),
+            (WINDOW_SV, WINDOW_FACET, FRA, KEN, [2020, 2021]),
+            (WINDOW_SV, WINDOW_FACET, DEU, KEN, [2021]),
         ]
     )
     for name in _KEY_COLUMNS:
         assert pa.types.is_dictionary(idx._rows.table.schema.field(name).type), name
-    donors = idx.open_axis(variables=[_WINDOW_SV], axis="donor")
+    donors = idx.open_axis(variables=[WINDOW_SV], axis="donor")
     assert donors == {FRA, DEU}
     assert all(type(donor) is str for donor in donors)
-    pairs = idx.pair_rows(variables=[_WINDOW_SV]).pairs(variable=_WINDOW_SV, facet_id=_WINDOW_FACET)
+    pairs = idx.pair_rows(variables=[WINDOW_SV]).pairs(variable=WINDOW_SV, facet_id=WINDOW_FACET)
     assert all(type(d) is str and type(r) is str for d, r, _n_obs in pairs)
-    [coverage] = idx.filter_candidates(variables=[_WINDOW_SV])
+    [coverage] = idx.filter_candidates(variables=[WINDOW_SV])
     assert type(coverage.variable) is str
     assert type(coverage.facets[0].facet_id) is str
 
 
 def test_multi_chunk_table_is_unified_into_one_chunk() -> None:
-    first, horizon = coverage_table([(_WINDOW_SV, _WINDOW_FACET, FRA, KEN, [2020])])
-    second, _horizon = coverage_table([(_WINDOW_SV, _WINDOW_FACET, DEU, ETH, [2021])])
+    first, horizon = coverage_table([(WINDOW_SV, WINDOW_FACET, FRA, KEN, [2020])])
+    second, _horizon = coverage_table([(WINDOW_SV, WINDOW_FACET, DEU, ETH, [2021])])
     chunked = pa.concat_tables([first, second])
     assert chunked["donor"].num_chunks == 2
     idx = CoverageIndex(chunked, _WINDOW_ROLE_NAMES, horizon=horizon)
     assert idx._rows.table["donor"].num_chunks == 1
-    pairs = idx.pair_rows(variables=[_WINDOW_SV]).pairs(variable=_WINDOW_SV, facet_id=_WINDOW_FACET)
+    pairs = idx.pair_rows(variables=[WINDOW_SV]).pairs(variable=WINDOW_SV, facet_id=WINDOW_FACET)
     assert {(d, r) for d, r, _n_obs in pairs} == {(FRA, KEN), (DEU, ETH)}
 
 
@@ -1225,9 +1225,9 @@ def test_empty_table_builds_an_index_that_answers_nothing() -> None:
     horizon = YearHorizon(epoch_year=BUILD_EPOCH_YEAR, mask_words=1)
     idx = CoverageIndex(horizon.schema.empty_table(), {}, horizon=horizon)
     assert idx.num_rows == 0
-    assert idx.pair_rows(variables=[_WINDOW_SV]).groups() == []
-    assert idx.filter_candidates(variables=[_WINDOW_SV]) == []
-    assert idx.facet_summary.variable(_WINDOW_SV) is None
+    assert idx.pair_rows(variables=[WINDOW_SV]).groups() == []
+    assert idx.filter_candidates(variables=[WINDOW_SV]) == []
+    assert idx.facet_summary.variable(WINDOW_SV) is None
 
 
 _FLOW_ROLES = RoleNames(donor="financingProvider", recipient="financingRecipient")
@@ -1411,8 +1411,8 @@ def test_repeated_series_key_is_refused() -> None:
     with pytest.raises(ValueError, match="repeating a"):
         _window_index(
             [
-                (_WINDOW_SV, _WINDOW_FACET, FRA, KEN, [2020]),
-                (_WINDOW_SV, _WINDOW_FACET, FRA, KEN, [2021]),
+                (WINDOW_SV, WINDOW_FACET, FRA, KEN, [2020]),
+                (WINDOW_SV, WINDOW_FACET, FRA, KEN, [2021]),
             ]
         )
 
@@ -1461,10 +1461,10 @@ def test_headline_role_counts_at_the_latest_year(index) -> None:
 
 def test_headline_inside_a_window_stops_at_its_last_year() -> None:
     """A facet holding 2015 to 2030 heads a 2020 to 2026 window in 2026."""
-    idx = _window_index([(_WINDOW_SV, _WINDOW_FACET, FRA, KEN, list(range(2015, 2031)))])
+    idx = _window_index([(WINDOW_SV, WINDOW_FACET, FRA, KEN, list(range(2015, 2031)))])
 
-    windowed = idx.headline(variables=[_WINDOW_SV], first_year=2020, last_year=2026)
-    lifetime = idx.headline(variables=[_WINDOW_SV])
+    windowed = idx.headline(variables=[WINDOW_SV], first_year=2020, last_year=2026)
+    lifetime = idx.headline(variables=[WINDOW_SV])
 
     assert windowed is not None and windowed.year == 2026
     assert lifetime is not None and lifetime.year == 2030
@@ -1475,12 +1475,12 @@ def test_pair_rows_report_the_largest_row_and_its_members_with_data() -> None:
     largest row counts three and only Kenya has data."""
     idx = _window_index(
         [
-            (_WINDOW_SV, _WINDOW_FACET, FRA, KEN, list(range(2020, 2025))),
-            (_WINDOW_SV, _WINDOW_FACET, FRA, ETH, [2024]),
+            (WINDOW_SV, WINDOW_FACET, FRA, KEN, list(range(2020, 2025))),
+            (WINDOW_SV, WINDOW_FACET, FRA, ETH, [2024]),
         ]
     )
-    rows = idx.pair_rows(variables=[_WINDOW_SV])
-    lookup = {"variable": _WINDOW_SV, "facet_id": _WINDOW_FACET}
+    rows = idx.pair_rows(variables=[WINDOW_SV])
+    lookup = {"variable": WINDOW_SV, "facet_id": WINDOW_FACET}
 
     assert rows.max_n_obs(**lookup) == 5
     assert rows.max_n_obs(**lookup, first_year=2020, last_year=2022) == 3
@@ -1500,7 +1500,7 @@ _OTHER_FACET = "window-test-other-facet"
         ({}, ServedExtent(rows=6, series=2, first_year=2018, last_year=2024)),
         ({"latest": {}}, ServedExtent(rows=1, series=1, first_year=2024, last_year=2024)),
         (
-            {"latest": {_WINDOW_SV: 2020}},
+            {"latest": {WINDOW_SV: 2020}},
             ServedExtent(rows=1, series=1, first_year=2020, last_year=2020),
         ),
         (
@@ -1508,11 +1508,11 @@ _OTHER_FACET = "window-test-other-facet"
             ServedExtent(rows=3, series=1, first_year=2019, last_year=2021),
         ),
         (
-            {"served": [(_WINDOW_SV, _WINDOW_FACET, None, None)]},
+            {"served": [(WINDOW_SV, WINDOW_FACET, None, None)]},
             ServedExtent(rows=4, series=2, first_year=2018, last_year=2024),
         ),
         (
-            {"excluded": [(_WINDOW_SV, "recipient", ETH)]},
+            {"excluded": [(WINDOW_SV, "recipient", ETH)]},
             ServedExtent(rows=5, series=1, first_year=2018, last_year=2022),
         ),
     ],
@@ -1527,13 +1527,13 @@ def test_served_extent_counts_each_series_years_once_across_its_facets(
     series holding it, and with none elected the variable's own latest year."""
     idx = _window_index(
         [
-            (_WINDOW_SV, _WINDOW_FACET, FRA, KEN, [2018, 2019, 2020]),
-            (_WINDOW_SV, _OTHER_FACET, FRA, KEN, [2020, 2021, 2022]),
-            (_WINDOW_SV, _WINDOW_FACET, FRA, ETH, [2024]),
+            (WINDOW_SV, WINDOW_FACET, FRA, KEN, [2018, 2019, 2020]),
+            (WINDOW_SV, _OTHER_FACET, FRA, KEN, [2020, 2021, 2022]),
+            (WINDOW_SV, WINDOW_FACET, FRA, ETH, [2024]),
         ]
     )
 
-    assert idx.served_extent(variables=[_WINDOW_SV], **read) == expected
+    assert idx.served_extent(variables=[WINDOW_SV], **read) == expected
 
 
 def test_headline_none_when_nothing_survives(index) -> None:
@@ -1598,8 +1598,8 @@ def test_role_names_are_carried_through(index) -> None:
 def test_year_mask_invariant_holds_for_every_row_in_the_test_artifact() -> None:
     # Sanity check on the fixture itself: the mask words' own bit count agrees
     # with the n_obs support.py wrote for every row it built.
-    _table, horizon = coverage_table(_ROWS)
-    for _variable, _facet_id, _donor, _recipient, years in _ROWS:
+    _table, horizon = coverage_table(ROWS)
+    for _variable, _facet_id, _donor, _recipient, years in ROWS:
         assert sum(word.bit_count() for word in horizon.masks_from_years(years)) == len(years)
 
 
@@ -1706,8 +1706,8 @@ def test_dictionaries_repeating_a_value_answer_like_plain_strings(chunks: int) -
 def test_repeated_series_key_across_repeated_dictionary_codes_is_refused() -> None:
     table, horizon = coverage_table(
         [
-            (_WINDOW_SV, _WINDOW_FACET, FRA, KEN, [2020]),
-            (_WINDOW_SV, _WINDOW_FACET, FRA, KEN, [2021]),
+            (WINDOW_SV, WINDOW_FACET, FRA, KEN, [2020]),
+            (WINDOW_SV, WINDOW_FACET, FRA, KEN, [2021]),
         ]
     )
     repeated = with_repeated_dictionaries(table, chunks=1)
@@ -2043,7 +2043,7 @@ def test_lookups_pass_only_the_requested_variables_rows_to_any_kernel(
 def test_pair_facet_candidates_match_a_filter_on_each_pair(index, pair_roles) -> None:
     """One grouped read returns what `filter_candidates` returns for each pair bound alone,
     with rows on a role outside the pair pooled into it."""
-    variables = sorted({row[0] for row in _ROWS})
+    variables = sorted({row[0] for row in ROWS})
 
     by_pair = index.pair_facet_candidates(variables=variables, bound={}, pair_roles=pair_roles)
 
@@ -2073,7 +2073,7 @@ def test_pair_count_counts_the_pairs_pair_facet_candidates_returns(
 ) -> None:
     """The count a read decision takes before building any pair equals the pairs it would
     build, without building them."""
-    variables = sorted({row[0] for row in _ROWS})
+    variables = sorted({row[0] for row in ROWS})
     first_year, last_year = years
     arguments = {
         "variables": variables,
@@ -2100,16 +2100,16 @@ def test_a_range_selects_pairs_holding_data_in_it_and_keeps_their_facets_from_ev
     other = "other-facet"
     idx = _window_index(
         [
-            (_WINDOW_SV, _WINDOW_FACET, FRA, KEN, [2005, 2020, 2021, 2022]),
-            (_WINDOW_SV, other, FRA, KEN, [2005]),
-            (_WINDOW_SV, _WINDOW_FACET, DEU, ETH, [2000]),
+            (WINDOW_SV, WINDOW_FACET, FRA, KEN, [2005, 2020, 2021, 2022]),
+            (WINDOW_SV, other, FRA, KEN, [2005]),
+            (WINDOW_SV, WINDOW_FACET, DEU, ETH, [2000]),
         ]
     )
     kenya = (KEN,) if pair_roles == ("recipient",) else (KEN, FRA)
 
     def pairs(first_year: int | None, last_year: int | None):
         return idx.pair_facet_candidates(
-            variables=[_WINDOW_SV],
+            variables=[WINDOW_SV],
             bound={},
             pair_roles=pair_roles,
             first_year=first_year,
@@ -2118,7 +2118,7 @@ def test_a_range_selects_pairs_holding_data_in_it_and_keeps_their_facets_from_ev
 
     def count(first_year: int | None, last_year: int | None) -> int:
         return idx.pair_count(
-            variables=[_WINDOW_SV],
+            variables=[WINDOW_SV],
             bound={},
             pair_roles=pair_roles,
             first_year=first_year,
@@ -2127,12 +2127,12 @@ def test_a_range_selects_pairs_holding_data_in_it_and_keeps_their_facets_from_ev
 
     by_pair = pairs(2020, 2022)
 
-    assert list(by_pair) == [(_WINDOW_SV, kenya)]
+    assert list(by_pair) == [(WINDOW_SV, kenya)]
     assert [
-        (f.facet_id, f.first_year, f.last_year, f.n_obs) for f in by_pair[_WINDOW_SV, kenya]
+        (f.facet_id, f.first_year, f.last_year, f.n_obs) for f in by_pair[WINDOW_SV, kenya]
     ] == [
         (other, 2005, 2005, 1),
-        (_WINDOW_FACET, 2005, 2022, 4),
+        (WINDOW_FACET, 2005, 2022, 4),
     ]
     assert count(2020, 2022) == 1
     assert len(pairs(None, None)) == count(None, None) == 2
@@ -2146,31 +2146,31 @@ _OTHER_METHOD_FACET = "other-method-facet"
     [
         pytest.param(
             {},
-            {(_WINDOW_SV, KEN, FRA): [2005, 2020, 2021, 2022], (_WINDOW_SV, ETH, DEU): [2000]},
-            KeptFacets(frozenset({_WINDOW_FACET, _OTHER_METHOD_FACET}), groups=2),
+            {(WINDOW_SV, KEN, FRA): [2005, 2020, 2021, 2022], (WINDOW_SV, ETH, DEU): [2000]},
+            KeptFacets(frozenset({WINDOW_FACET, _OTHER_METHOD_FACET}), groups=2),
             id="every-year",
         ),
         pytest.param(
             {"first_year": 2020, "last_year": 2022},
-            {(_WINDOW_SV, KEN, FRA): [2020, 2021, 2022]},
-            KeptFacets(frozenset({_WINDOW_FACET}), groups=1),
+            {(WINDOW_SV, KEN, FRA): [2020, 2021, 2022]},
+            KeptFacets(frozenset({WINDOW_FACET}), groups=1),
             id="a-range",
         ),
         pytest.param(
             {"latest": {}},
-            {(_WINDOW_SV, KEN, FRA): [2022]},
-            KeptFacets(frozenset({_WINDOW_FACET, _OTHER_METHOD_FACET}), groups=2),
+            {(WINDOW_SV, KEN, FRA): [2022]},
+            KeptFacets(frozenset({WINDOW_FACET, _OTHER_METHOD_FACET}), groups=2),
             id="latest-keeps-the-variables-latest-year",
         ),
         pytest.param(
-            {"latest": {_WINDOW_SV: 2005}},
-            {(_WINDOW_SV, KEN, FRA): [2005]},
-            KeptFacets(frozenset({_WINDOW_FACET, _OTHER_METHOD_FACET}), groups=2),
+            {"latest": {WINDOW_SV: 2005}},
+            {(WINDOW_SV, KEN, FRA): [2005]},
+            KeptFacets(frozenset({WINDOW_FACET, _OTHER_METHOD_FACET}), groups=2),
             id="latest-keeps-the-elected-year",
         ),
         pytest.param(
-            {"admits": lambda _variable, facet: facet != _WINDOW_FACET},
-            {(_WINDOW_SV, KEN, FRA): [2005]},
+            {"admits": lambda _variable, facet: facet != WINDOW_FACET},
+            {(WINDOW_SV, KEN, FRA): [2005]},
             KeptFacets(frozenset({_OTHER_METHOD_FACET}), groups=1),
             id="an-admitted-facet",
         ),
@@ -2184,16 +2184,16 @@ def test_series_years_or_each_series_facets(read, expected, kept) -> None:
     serves that year from KEN, which holds it."""
     table, horizon = coverage_table(
         [
-            (_WINDOW_SV, _WINDOW_FACET, FRA, KEN, [2005, 2020, 2021, 2022]),
-            (_WINDOW_SV, _OTHER_METHOD_FACET, FRA, KEN, [2005]),
-            (_WINDOW_SV, _WINDOW_FACET, DEU, ETH, [2000]),
+            (WINDOW_SV, WINDOW_FACET, FRA, KEN, [2005, 2020, 2021, 2022]),
+            (WINDOW_SV, _OTHER_METHOD_FACET, FRA, KEN, [2005]),
+            (WINDOW_SV, WINDOW_FACET, DEU, ETH, [2000]),
         ]
     )
     idx = CoverageIndex(
         table,
         _WINDOW_ROLE_NAMES,
         {
-            _WINDOW_FACET: FacetMetadata(provenance_id="p", observation_period="P1Y"),
+            WINDOW_FACET: FacetMetadata(provenance_id="p", observation_period="P1Y"),
             _OTHER_METHOD_FACET: FacetMetadata(
                 provenance_id="p", measurement_method="Other", observation_period="P1Y"
             ),
@@ -2201,14 +2201,14 @@ def test_series_years_or_each_series_facets(read, expected, kept) -> None:
         horizon=horizon,
     )
 
-    found = idx.series_years(variables=[_WINDOW_SV], **read)
+    found = idx.series_years(variables=[WINDOW_SV], **read)
 
     assert found is not None
     epoch = idx.horizon.epoch_year
     assert dict(zip(found.keys(), found.year_bits(), strict=True)) == {
         key: sum(1 << (year - epoch) for year in years) for key, years in expected.items()
     }
-    assert found.variables == {_WINDOW_SV: kept}
+    assert found.variables == {WINDOW_SV: kept}
 
 
 def test_a_scoped_read_keeps_the_admitted_provenances_facets_judging_each_provenance_once(
@@ -2219,12 +2219,12 @@ def test_a_scoped_read_keeps_the_admitted_provenances_facets_judging_each_proven
     the number of series, and builds the facet set of each admitted set of provenances
     once."""
     other = "provenance/Other"
-    table, horizon = coverage_table(_ROWS)
+    table, horizon = coverage_table(ROWS)
     idx = CoverageIndex(
         table,
         ROLE_NAMES,
         {
-            FACET_ACTUALS: FacetMetadata(provenance_id=_CRS_PROVENANCE, observation_period="P1Y"),
+            FACET_ACTUALS: FacetMetadata(provenance_id=CRS_PROVENANCE, observation_period="P1Y"),
             FACET_PROJECTED: FacetMetadata(provenance_id=other, observation_period="P1Y"),
         },
         horizon=horizon,
@@ -2243,16 +2243,16 @@ def test_a_scoped_read_keeps_the_admitted_provenances_facets_judging_each_proven
         coverage_index_module.pa, "array", lambda *a, **k: built.append(a[0]) or array(*a, **k)
     )
 
-    with bound_catalogue(FakeCatalogue().scoped(frozenset({_CRS_PROVENANCE}))):
+    with bound_catalogue(FakeCatalogue().scoped(frozenset({CRS_PROVENANCE}))):
         crs = idx.admitted_pairs(variable=V1)
-    with bound_catalogue(FakeCatalogue().scoped(frozenset({_CRS_PROVENANCE}))):
+    with bound_catalogue(FakeCatalogue().scoped(frozenset({CRS_PROVENANCE}))):
         again = idx.admitted_pairs(variable=V1)
     with bound_catalogue(FakeCatalogue().scoped(frozenset({other}))):
         projected = idx.admitted_pairs(variable=V1)
 
     assert crs == again == {FACET_ACTUALS: frozenset({(FRA, KEN), (DEU, KEN), (FRA, ETH)})}
     assert projected == {FACET_PROJECTED: frozenset({(FRA, KEN)})}
-    assert sorted(asked) == sorted([_CRS_PROVENANCE, other] * 3)
+    assert sorted(asked) == sorted([CRS_PROVENANCE, other] * 3)
     assert built == [[FACET_ACTUALS], [FACET_PROJECTED]]
 
 
@@ -2261,13 +2261,13 @@ def test_a_scoped_read_keeps_the_admitted_provenances_facets_judging_each_proven
 # provenances, and rows posted out of `(variable, facet_id)` order.
 _YEARS_HELD_ROWS: list[tuple[str, str, str, str, list[int]]] = [
     (_SECOND_SV, _OTHER_FACET, FRA, KEN, [2049]),
-    (_WINDOW_SV, _WINDOW_FACET, FRA, KEN, list(range(1960, 2031))),
-    (_WINDOW_SV, _OTHER_FACET, DEU, KEN, [1961, 2023, 2024, 2040]),
-    (_SECOND_SV, _WINDOW_FACET, DEU, ETH, [1975, 2010]),
-    (_WINDOW_SV, _WINDOW_FACET, DEU, ETH, [2000, 2024, 2025]),
-    (_SECOND_SV, _WINDOW_FACET, FRA, KEN, [1975, 2047]),
+    (WINDOW_SV, WINDOW_FACET, FRA, KEN, list(range(1960, 2031))),
+    (WINDOW_SV, _OTHER_FACET, DEU, KEN, [1961, 2023, 2024, 2040]),
+    (_SECOND_SV, WINDOW_FACET, DEU, ETH, [1975, 2010]),
+    (WINDOW_SV, WINDOW_FACET, DEU, ETH, [2000, 2024, 2025]),
+    (_SECOND_SV, WINDOW_FACET, FRA, KEN, [1975, 2047]),
 ]
-_YEARS_HELD_PROVENANCES = {_WINDOW_FACET: _CRS_PROVENANCE, _OTHER_FACET: "provenance/Other"}
+_YEARS_HELD_PROVENANCES = {WINDOW_FACET: CRS_PROVENANCE, _OTHER_FACET: "provenance/Other"}
 
 
 def _reference_years(variables: Sequence[str], facets: Sequence[str]) -> dict[int, int]:
@@ -2284,12 +2284,12 @@ def _reference_years(variables: Sequence[str], facets: Sequence[str]) -> dict[in
 @pytest.mark.parametrize(
     ("variables", "scope"),
     [
-        ([_WINDOW_SV], None),
+        ([WINDOW_SV], None),
         ([_SECOND_SV], None),
-        ([_SECOND_SV, _WINDOW_SV, "Unknown"], None),
+        ([_SECOND_SV, WINDOW_SV, "Unknown"], None),
         (["Unknown"], None),
-        ([_WINDOW_SV, _SECOND_SV], _CRS_PROVENANCE),
-        ([_WINDOW_SV, _SECOND_SV], "provenance/Other"),
+        ([WINDOW_SV, _SECOND_SV], CRS_PROVENANCE),
+        ([WINDOW_SV, _SECOND_SV], "provenance/Other"),
     ],
 )
 def test_years_held_and_series_by_year_match_a_row_by_row_count(
@@ -2340,7 +2340,7 @@ def test_provenance_years_or_every_series_of_the_provenance_across_mask_words() 
         },
         horizon=horizon,
     )
-    variables = [_WINDOW_SV, _SECOND_SV]
+    variables = [WINDOW_SV, _SECOND_SV]
 
     for facet, provenance in _YEARS_HELD_PROVENANCES.items():
         assert idx.provenance_years(provenance) == frozenset(_reference_years(variables, [facet]))
@@ -2368,16 +2368,16 @@ def test_series_provenances_names_each_series_filer_whatever_the_scope(
     idx = CoverageIndex(
         table,
         _ELECTION_ROLE_NAMES,
-        {_WINDOW_FACET: FacetMetadata(provenance_id=_CRS_PROVENANCE, observation_period="P1Y")},
+        {WINDOW_FACET: FacetMetadata(provenance_id=CRS_PROVENANCE, observation_period="P1Y")},
         horizon=horizon,
     )
     expected = {
-        (variable, donor, recipient, _CRS_PROVENANCE if facet == _WINDOW_FACET else None)
+        (variable, donor, recipient, CRS_PROVENANCE if facet == WINDOW_FACET else None)
         for variable, facet, donor, recipient, _years in _YEARS_HELD_ROWS
-        if variable == _WINDOW_SV and recipient in bound.get("recipient", {recipient})
+        if variable == WINDOW_SV and recipient in bound.get("recipient", {recipient})
     }
 
-    variables = [_WINDOW_SV, "FixtureStatVar_Unknown"]
+    variables = [WINDOW_SV, "FixtureStatVar_Unknown"]
 
     def read() -> tuple[pa.Table, frozenset[str | None]]:
         return (
@@ -2386,7 +2386,7 @@ def test_series_provenances_names_each_series_filer_whatever_the_scope(
         )
 
     if scoped:
-        with bound_catalogue(FakeCatalogue().scoped(frozenset({_CRS_PROVENANCE}))):
+        with bound_catalogue(FakeCatalogue().scoped(frozenset({CRS_PROVENANCE}))):
             found, filers = read()
     else:
         found, filers = read()
@@ -2405,7 +2405,7 @@ def test_series_provenances_names_each_series_filer_whatever_the_scope(
 @pytest.mark.parametrize("unnamed", [False, True], ids=["named-facets", "unnamed-facet"])
 @pytest.mark.parametrize(
     "provenances",
-    [frozenset({_CRS_PROVENANCE, "provenance/Other"}), frozenset({_CRS_PROVENANCE})],
+    [frozenset({CRS_PROVENANCE, "provenance/Other"}), frozenset({CRS_PROVENANCE})],
     ids=["both-filers", "one-filer"],
 )
 def test_series_filers_counts_and_names_what_series_provenances_lists(
@@ -2424,7 +2424,7 @@ def test_series_filers_counts_and_names_what_series_provenances_lists(
     if not packed:
         monkeypatch.setattr(key_codes, "fits", lambda widths: False)
     table, horizon = coverage_table(_YEARS_HELD_ROWS)
-    named = {_WINDOW_FACET: _CRS_PROVENANCE} if unnamed else _YEARS_HELD_PROVENANCES
+    named = {WINDOW_FACET: CRS_PROVENANCE} if unnamed else _YEARS_HELD_PROVENANCES
     idx = CoverageIndex(
         table,
         _ELECTION_ROLE_NAMES,
@@ -2434,7 +2434,7 @@ def test_series_filers_counts_and_names_what_series_provenances_lists(
         },
         horizon=horizon,
     )
-    groups = {_WINDOW_SV: 0, _SECOND_SV: 1}
+    groups = {WINDOW_SV: 0, _SECOND_SV: 1}
     listed = [
         row
         for row in idx.series_provenances(variables=list(groups)).to_pylist()
@@ -2453,7 +2453,7 @@ def test_series_filers_counts_and_names_what_series_provenances_lists(
         )
     queries = [
         *sorted(by_series),
-        (_WINDOW_SV, FRA, ETH),
+        (WINDOW_SV, FRA, ETH),
         ("FixtureStatVar_Unknown", FRA, KEN),
     ]
     observed = pa.table(
@@ -2503,11 +2503,11 @@ def test_a_code_index_reused_across_coverage_swaps_keeps_no_dead_coverage_facets
     monkeypatch.setattr(
         "dfo_data_tools.indexes.series_coverage.reads.held_cut.get_index", lambda: code_index
     )
-    metadata = {_WINDOW_FACET: FacetMetadata(provenance_id=_CRS_PROVENANCE, unit="USD")}
+    metadata = {WINDOW_FACET: FacetMetadata(provenance_id=CRS_PROVENANCE, unit="USD")}
     built: list[weakref.ref[np.ndarray]] = []
 
     for years in range(1, 4):
-        view = _election_index(_donor_rows(_WINDOW_SV, {2025: years}), metadata)
+        view = election_index(donor_rows(WINDOW_SV, {2025: years}), metadata)
         built.append(weakref.ref(view._cut.held_facets().provenance))
         del view
         gc.collect()

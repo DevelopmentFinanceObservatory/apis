@@ -36,7 +36,7 @@ from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
     restrictive_catalogue,
 )
 from tests.engine._builders import place_sets
-from tests.engine._discover_fixtures import _std_sv_arcs
+from tests.engine._discover_fixtures import std_sv_arcs
 from tests.engine._fake_coverage import empty_coverage_snapshot
 from tests.engine._quantity import QuantityReadOnlyLLM
 from tests.engine._source_scopes import part_scope
@@ -81,12 +81,12 @@ def _two_root_graph(weak_population: str = "Household") -> FakeGraph:
                 }
             }
         },
-        "StrongExpanded_1": {"label": "s1", "arcs": _std_sv_arcs("Country", "count")},
-        "StrongExpanded_2": {"label": "s2", "arcs": _std_sv_arcs("Country", "count")},
-        "WeakExpanded_1": {"label": "w1", "arcs": _std_sv_arcs(weak_population, "count")},
-        "WeakExpanded_2": {"label": "w2", "arcs": _std_sv_arcs(weak_population, "count")},
-        "RecallHigh_SV": {"label": "high", "arcs": _std_sv_arcs("Person", "count")},
-        "RecallLow_SV": {"label": "low", "arcs": _std_sv_arcs("Institution", "count")},
+        "StrongExpanded_1": {"label": "s1", "arcs": std_sv_arcs("Country", "count")},
+        "StrongExpanded_2": {"label": "s2", "arcs": std_sv_arcs("Country", "count")},
+        "WeakExpanded_1": {"label": "w1", "arcs": std_sv_arcs(weak_population, "count")},
+        "WeakExpanded_2": {"label": "w2", "arcs": std_sv_arcs(weak_population, "count")},
+        "RecallHigh_SV": {"label": "high", "arcs": std_sv_arcs("Person", "count")},
+        "RecallLow_SV": {"label": "low", "arcs": std_sv_arcs("Institution", "count")},
     }
     return FakeGraph(nodes=nodes, obs={}, detect={}, resolve={})
 
@@ -946,9 +946,9 @@ def _two_clamped_roots_graph() -> FakeGraph:
                 }
             }
         },
-        "RootAExpanded_1": {"label": "a1", "arcs": _std_sv_arcs("PopA", "count")},
-        "RootBExpanded_1": {"label": "b1", "arcs": _std_sv_arcs("PopB", "count")},
-        "RecallReal_SV": {"label": "real", "arcs": _std_sv_arcs("Person", "count")},
+        "RootAExpanded_1": {"label": "a1", "arcs": std_sv_arcs("PopA", "count")},
+        "RootBExpanded_1": {"label": "b1", "arcs": std_sv_arcs("PopB", "count")},
+        "RecallReal_SV": {"label": "real", "arcs": std_sv_arcs("Person", "count")},
     }
     return FakeGraph(nodes=nodes, obs={}, detect={}, resolve={})
 

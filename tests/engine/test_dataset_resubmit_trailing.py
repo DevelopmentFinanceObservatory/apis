@@ -33,7 +33,7 @@ from search.models import (
 )
 from tests.engine._fake_coverage import empty_coverage_snapshot
 from tests.engine._fake_sdmx import FakeSdmxClient
-from tests.engine.test_entry_rate_cache import _gdp_identity, _stub_region
+from tests.engine.test_entry_rate_cache import gdp_identity, stub_region
 from tests.fixtures import FakeGraph, FakeLLM, make_resolver
 
 
@@ -56,7 +56,7 @@ def _run(
 
     graph = FakeGraph()
     entries = [
-        ResubmitIdentityEntry(variable_text=f"GDP {i}", identity=_gdp_identity())
+        ResubmitIdentityEntry(variable_text=f"GDP {i}", identity=gdp_identity())
         for i in range(len(regions))
     ]
     if candidates:
@@ -66,7 +66,7 @@ def _run(
                 ordering="broadest_first",
                 truncated=False,
                 candidates=[
-                    ResubmitCandidate(identity=_gdp_identity(), entity_groups={}) for _ in regions
+                    ResubmitCandidate(identity=gdp_identity(), entity_groups={}) for _ in regions
                 ],
             )
         ]
@@ -126,7 +126,7 @@ def test_the_trailing_stream_runs_to_the_full_read_bound_only_after_a_full_read(
     deadline = time.monotonic() + 30
     extended = deadline + settings().resubmit_full_read_timeout_s - settings().request_timeout_s
     regions = [
-        dataclasses.replace(_stub_region(None), reads_deadline=deadline) for _ in range(parts)
+        dataclasses.replace(stub_region(None), reads_deadline=deadline) for _ in range(parts)
     ]
     if full_read:
         regions[-1] = dataclasses.replace(regions[-1], reads_deadline=extended)
@@ -145,7 +145,7 @@ def test_the_trailing_stream_runs_to_the_full_read_bound_only_after_a_full_read(
 def test_a_degraded_part_marks_the_done_event_degraded_leg(
     parts: int, stream: bool, degraded: bool
 ):
-    regions = [_stub_region(None) for _ in range(parts)]
+    regions = [stub_region(None) for _ in range(parts)]
     regions[0] = dataclasses.replace(regions[0], degraded=degraded)
 
     _trailing, done = _run(regions, deadline=time.monotonic() + 30, stream=stream)
@@ -154,7 +154,7 @@ def test_a_degraded_part_marks_the_done_event_degraded_leg(
 
 
 def test_a_degraded_candidate_marks_the_done_event_degraded_leg():
-    regions = [_stub_region(None), dataclasses.replace(_stub_region(None), degraded=True)]
+    regions = [stub_region(None), dataclasses.replace(stub_region(None), degraded=True)]
 
     _trailing, done = _run(regions, deadline=time.monotonic() + 30, stream=False, candidates=True)
 
@@ -163,11 +163,9 @@ def test_a_degraded_candidate_marks_the_done_event_degraded_leg():
 
 def _promote(status: str, spec_id: str = "") -> RegionResult:
     if status == "no_data":
-        return _stub_region(None)
+        return stub_region(None)
     spec = SimpleNamespace(spec_id=spec_id)
-    return dataclasses.replace(
-        _stub_region(None), status=status, specs=(spec,), no_data_reason=None
-    )
+    return dataclasses.replace(stub_region(None), status=status, specs=(spec,), no_data_reason=None)
 
 
 @pytest.mark.parametrize("survivors", [0, 1, 2])

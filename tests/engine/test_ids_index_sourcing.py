@@ -133,7 +133,7 @@ def _crs_rows() -> list:
     return rows
 
 
-def _crs_arcs(row) -> dict:
+def crs_arcs(row) -> dict:
     return {
         "typeOf": {"nodes": [{"dcid": "StatisticalVariable"}]},
         "name": {"nodes": [{"value": row.dcid}]},
@@ -156,7 +156,7 @@ def _graph(arcs_by_sv: dict[str, dict]) -> FakeGraph:
     return FakeGraph(nodes=nodes, obs={}, detect={}, resolve={})
 
 
-def _derive_one(arcs_by_sv: dict[str, dict]) -> ShapeDraft:
+def derive_one(arcs_by_sv: dict[str, dict]) -> ShapeDraft:
     svs = list(arcs_by_sv)
     shapes = derive_shapes(
         confirmed_svs=svs,
@@ -168,8 +168,8 @@ def _derive_one(arcs_by_sv: dict[str, dict]) -> ShapeDraft:
     return shapes[0]
 
 
-def _ids_shape() -> ShapeDraft:
-    return _derive_one(
+def ids_shape_draft() -> ShapeDraft:
+    return derive_one(
         {
             sv: _ids_arcs(flow, by_creditor=sv == _IDS_DEBT_SERVICE_BY_CREDITOR)
             for sv, flow in _IDS_FLOWS.items()
@@ -177,8 +177,8 @@ def _ids_shape() -> ShapeDraft:
     )
 
 
-def _crs_shape() -> ShapeDraft:
-    return _derive_one({row.dcid: _crs_arcs(row) for row in _crs_rows()})
+def crs_shape() -> ShapeDraft:
+    return derive_one({row.dcid: crs_arcs(row) for row in _crs_rows()})
 
 
 def _taxonomy_for(shape: ShapeDraft, prop: str) -> list[str]:
@@ -195,7 +195,7 @@ def _withheld_measure_axes() -> frozenset[str]:
 
 
 def test_an_ids_flow_pool_derives_its_taxonomy_from_its_own_members():
-    shape = _ids_shape()
+    shape = ids_shape_draft()
 
     assert shape.slot_taxonomy_index_sourced is False
     assert _taxonomy_for(shape, "guaranteeStatus") == [_PPG]
@@ -203,7 +203,7 @@ def test_an_ids_flow_pool_derives_its_taxonomy_from_its_own_members():
 
 
 def test_a_crs_pool_on_the_same_five_tuple_stays_index_sourced():
-    shape = _crs_shape()
+    shape = crs_shape()
 
     assert shape.slot_taxonomy_index_sourced is True
     assert index_carries_shape(shape)
@@ -214,7 +214,7 @@ def test_a_crs_pool_on_the_same_five_tuple_stays_index_sourced():
 
 def _mixed_shapes() -> tuple[ShapeDraft, ShapeDraft]:
     """Derive a pool holding CRS index rows and the IDS PPG flows on one five-tuple."""
-    arcs = {row.dcid: _crs_arcs(row) for row in _crs_rows()}
+    arcs = {row.dcid: crs_arcs(row) for row in _crs_rows()}
     arcs.update(
         (sv, _ids_arcs(flow, by_creditor=sv == _IDS_DEBT_SERVICE_BY_CREDITOR))
         for sv, flow in _IDS_FLOWS.items()
@@ -264,7 +264,7 @@ def test_the_index_shape_of_a_mixed_pool_equals_the_pure_crs_shape():
     """The CRS half of a mixed pool binds exactly as the CRS rows would alone."""
     crs, _ = _mixed_shapes()
 
-    assert crs == _crs_shape()
+    assert crs == crs_shape()
 
 
 def test_the_index_shape_of_a_mixed_pool_elects_its_crs_family():
@@ -373,7 +373,7 @@ def test_a_recall_shape_asserting_the_named_value_stays_beside_the_index_shape()
 
 
 def test_an_ids_only_pool_naming_its_own_net_value_keeps_its_shape():
-    ids = _derive_one({_IDS_NET_FLOW: _ids_net_flow_arcs()})
+    ids = derive_one({_IDS_NET_FLOW: _ids_net_flow_arcs()})
 
     assert _collapse([ids], _named("nettingBasis", "Net")) == [_half(ids)]
 
@@ -384,7 +384,7 @@ def test_an_ids_only_pool_naming_its_own_net_value_keeps_its_shape():
 def test_a_recall_sourced_shape_elects_no_index_family():
     index = get_index()
     axes = get_measure_index().axes
-    ids, crs = _ids_shape(), _crs_shape()
+    ids, crs = ids_shape_draft(), crs_shape()
 
     assert elect_measure_family(ids, index, axes, shape_query(ids, [], ())) is None
     assert elect_measure_family(crs, index, axes, shape_query(crs, [], ())) is not None
@@ -393,7 +393,7 @@ def test_a_recall_sourced_shape_elects_no_index_family():
 def test_a_recall_sourced_shape_passes_through_family_collapse():
     """An IDS `FinancialFlow` shape keeps its place beside a CRS `FinancialObligation`
     shape; `populationType` is a free measure axis, so two index shapes would collapse."""
-    ids_shape = _ids_shape()
+    ids_shape = ids_shape_draft()
     commitment_row = next(
         row
         for row in get_index().statvars
@@ -405,7 +405,7 @@ def test_a_recall_sourced_shape_passes_through_family_collapse():
         ids_shape,
         shape_id="financialobligation_amount_measuredvalue_nominal",
         pop_type_dcid="FinancialObligation",
-        sv_arc_facts={commitment_row.dcid: _crs_arcs(commitment_row)},
+        sv_arc_facts={commitment_row.dcid: crs_arcs(commitment_row)},
     )
 
     collapsed = collapse_measure_families(
@@ -421,7 +421,7 @@ def test_a_recall_sourced_shape_passes_through_family_collapse():
 def test_a_recall_sourced_financial_flow_shape_renders_its_flow_type_slot():
     prompt = _build_universal_bind_prompt(
         "public and publicly guaranteed external debt service",
-        [_ids_shape()],
+        [ids_shape_draft()],
         withheld_measure_axes=_withheld_measure_axes(),
     )
 
@@ -432,7 +432,7 @@ def test_a_recall_sourced_financial_flow_shape_renders_its_flow_type_slot():
 
 def test_an_index_sourced_financial_flow_shape_withholds_its_flow_type_slot():
     prompt = _build_universal_bind_prompt(
-        "ODA disbursements", [_crs_shape()], withheld_measure_axes=_withheld_measure_axes()
+        "ODA disbursements", [crs_shape()], withheld_measure_axes=_withheld_measure_axes()
     )
 
     assert "property_dcid=financialFlowType" not in prompt
@@ -441,7 +441,7 @@ def test_an_index_sourced_financial_flow_shape_withholds_its_flow_type_slot():
 
 def test_a_crs_bind_prompt_is_byte_identical_to_withholding_every_measure_slot():
     """A CRS prompt equals the one built when every shape withheld its measure slots."""
-    crs = _crs_shape()
+    crs = crs_shape()
     withheld = _withheld_measure_axes()
     stripped = dataclasses.replace(
         crs, slot_keys=tuple(s for s in crs.slot_keys if s.property_dcid not in withheld)
@@ -794,8 +794,8 @@ def test_an_ids_shape_id_is_the_same_whether_or_not_crs_rows_were_recalled():
     the five-tuple's slug with or without the IDS group."""
     crs, ids = _mixed_shapes()
 
-    assert _ids_shape().shape_id == ids.shape_id == f"{crs.shape_id}_by_role"
-    assert _crs_shape().shape_id == crs.shape_id == "financialflow_amount_measuredvalue_nominal"
+    assert ids_shape_draft().shape_id == ids.shape_id == f"{crs.shape_id}_by_role"
+    assert crs_shape().shape_id == crs.shape_id == "financialflow_amount_measuredvalue_nominal"
 
 
 def _ids_no_op_resubmit() -> tuple[ShapeDraft, _PromoteState]:
@@ -807,8 +807,8 @@ def _ids_no_op_resubmit() -> tuple[ShapeDraft, _PromoteState]:
 
 def _crs_no_op_resubmit() -> tuple[ShapeDraft, _PromoteState]:
     rows = _crs_rows()
-    graph = _graph({row.dcid: _crs_arcs(row) for row in rows})
-    return _crs_shape(), _promote_state(graph, _crs_identity_slots())
+    graph = _graph({row.dcid: crs_arcs(row) for row in rows})
+    return crs_shape(), _promote_state(graph, _crs_identity_slots())
 
 
 @pytest.mark.parametrize(

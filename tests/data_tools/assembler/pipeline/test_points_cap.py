@@ -22,7 +22,7 @@ from dfo_data_tools.assembler.pipeline.write import write_component
 from dfo_data_tools.assembler.testing.fakes import FakeReleaseRegistry
 from dfo_data_tools.assembler.testing.frames import build_resolved_frame
 from tests.data_tools.assembler._catalogue import with_line_chart_cap
-from tests.data_tools.assembler._pipeline_support import _multi_recipient_frame, computed_record
+from tests.data_tools.assembler._pipeline_support import computed_record, multi_recipient_frame
 
 # -- line chart series cap ----------------------------------------------------
 
@@ -915,7 +915,7 @@ def test_realistic_all_positive_entity_mode_bar_chart_succeeds(
     frame_store, revision_store, release_registry
 ):
     """All-positive entity-mode bars pass `bar_zero_in_domain`."""
-    rf = _multi_recipient_frame()
+    rf = multi_recipient_frame()
     frame_store.put(resolved_frame=rf)
 
     reply = write_component(
