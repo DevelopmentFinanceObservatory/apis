@@ -178,12 +178,6 @@ from dfo_apis.datasets.analysis.runner.requests import (
     StatVarsNeeded,
     StoredHead,
 )
-from dfo_apis.datasets.doors.minting.definition import (
-    JudgedHead,
-    judge_head,
-    served_spec,
-    settle_head,
-)
 from dfo_apis.datasets.doors.minting.refresh import RefreshRebuildFailed
 from dfo_apis.datasets.frames.default_enrichment import (
     KIND_COLUMNS,
@@ -210,6 +204,12 @@ from dfo_apis.datasets.render.reshape import (
     states_move_facts,
 )
 from dfo_apis.datasets.runtime.timings import phase
+from dfo_apis.datasets.serving.heads.heads import (
+    JudgedHead,
+    judge_head,
+    served_spec,
+    settle_head,
+)
 from dfo_apis.datasets.serving.heads.render_ahead import (
     mark_recorded_read,
     mark_root_read,

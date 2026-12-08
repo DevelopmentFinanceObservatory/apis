@@ -60,12 +60,12 @@ from dfo_apis.datasets.analysis.runner.requests import (
     SpecRoot,
 )
 from dfo_apis.datasets.doors.computed import analysis as analysis_door
-from dfo_apis.datasets.doors.minting.definition import JudgedHead
 from dfo_apis.datasets.doors.minting.refresh import RefreshRebuildFailed
 from dfo_apis.datasets.frames.default_enrichment import coverage_roles, enrichment_columns
 from dfo_apis.datasets.frames.move_facts import serving_facts_stamp
 from dfo_apis.datasets.render.reshape import render_and_store
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
+from dfo_apis.datasets.serving.heads.heads import JudgedHead
 from dfo_apis.datasets.serving.operations.submit import OperationSubmitted
 from dfo_apis.datasets.serving.reads import frame_rendering as current
 from dfo_apis.datasets.serving.reads.frame_rendering import StoredHeadVersion
