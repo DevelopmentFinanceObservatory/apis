@@ -64,6 +64,7 @@ from description.facts import (
     StatusCounts,
 )
 from description.steps import ComposedUnit, LeftOut, SimpleUnit, Step, VariableSide
+from description.steps_text import _ranked_totals
 from description.vocabulary import Vocabulary, build_vocabulary
 from dfo_analysis_engine.calls import admit, build_op_spec, call_verb, derive_frame_content_version
 from dfo_analysis_engine.steps import TotalMembers
@@ -2356,3 +2357,73 @@ def test_a_rank_counts_unranked_members_and_undeclared_totals_apart(
     assert isinstance(step.left_out, list)
     (gap,) = step.left_out
     assert (gap.unranked_members, gap.undeclared_totals) == counts
+
+
+@pytest.mark.parametrize(
+    ("op", "params", "gap"),
+    [
+        pytest.param(
+            "rank",
+            {"rank_by": ["financingProvider"]},
+            LeftOut(reason="party_total", count=2, of="pooled_entities", role="financingProvider"),
+            id="a-total-on-the-ranked-role",
+        ),
+        pytest.param(
+            "rank",
+            {"rank_by": ["financingProvider", "financingRecipient"]},
+            LeftOut(reason="party_total", count=2, of="pooled_entities", role="financingRecipient"),
+            id="a-total-on-a-second-ranked-role",
+        ),
+        pytest.param(
+            "rank",
+            {"rank_by": ["financingProvider"]},
+            LeftOut(reason="party_total", count=2, of="pooled_entities", role="financingRecipient"),
+            id="a-total-on-a-role-not-ranked",
+        ),
+        pytest.param(
+            "rank",
+            {"limit": 2},
+            LeftOut(reason="party_total", count=2, of="pooled_entities", role="financingProvider"),
+            id="a-rank-with-no-rank-by",
+        ),
+        pytest.param(
+            "rank",
+            {"rank_by": ["financingProvider"]},
+            LeftOut(
+                reason="party_residual", count=2, of="pooled_entities", role="financingProvider"
+            ),
+            id="a-residual-on-the-ranked-role",
+        ),
+        pytest.param(
+            "rank",
+            {"rank_by": ["financingProvider"]},
+            LeftOut(reason="party_total", count=2, of="entities"),
+            id="a-total-of-entities",
+        ),
+        pytest.param(
+            "aggregate",
+            {"group_by": ["financingProvider"]},
+            LeftOut(reason="party_total", count=2, of="pooled_entities", role="financingProvider"),
+            id="a-total-left-out-of-a-sum",
+        ),
+    ],
+)
+def test_the_caveat_text_counts_the_totals_whose_counts_decide_the_coverage_gap(
+    op: str, params: dict[str, Any], gap: LeftOut
+) -> None:
+    """The caveat text words the member counts of the same left-out entries whose counts
+    decide whether a step raises a coverage gap: a party total a ranking leaves out of a role
+    it ranks."""
+    step = Step(id="s2", op=op, input="s1", params=params, kept={"entities": 2})
+    counted = {
+        counts: gap.model_copy(
+            update={"unranked_members": counts[0], "undeclared_totals": counts[1]}
+        )
+        for counts in [(0, 0), (1, 0)]
+    }
+
+    decides = description_record._left_out_gap(step, counted[0, 0]) != (
+        description_record._left_out_gap(step, counted[1, 0])
+    )
+
+    assert decides is (_ranked_totals(step, [gap]) == [gap])

@@ -245,8 +245,9 @@ class StepLeftOut:
     sentence (14, "14 group totals"). On a rank, `unranked` counts the members of the party
     totals it left out of a role it ranks that hold no rank, as a number and in words with
     their noun (5, "5 providers"), or is `None` where no total counts any;
-    `undeclared_totals` counts those totals whose members are not known; and `unchecked` says
-    whether the rank left such totals out without counting either (`LeftOut`).
+    `undeclared_totals` counts those totals whose members are not known; and
+    `unchecked_totals` counts those totals the rank left out without counting either
+    (`LeftOut`).
     """
 
     operation: str
@@ -256,7 +257,7 @@ class StepLeftOut:
     pooled: list[tuple[int, str]] = field(default_factory=list)
     unranked: tuple[int, str] | None = None
     undeclared_totals: int = 0
-    unchecked: bool = False
+    unchecked_totals: int = 0
 
 
 def left_out_of(
@@ -297,7 +298,9 @@ def left_out_of(
                 for gap in ranked_totals
                 if gap.undeclared_totals is not MISSING
             ),
-            unchecked=any(gap.unranked_members is MISSING for gap in ranked_totals),
+            unchecked_totals=sum(
+                gap.count for gap in ranked_totals if gap.unranked_members is MISSING
+            ),
         )
     return None
 

@@ -356,14 +356,14 @@ def test_a_pooled_residual_is_counted_in_searchs_words() -> None:
         ),
         pytest.param(
             (_TOTALS_CUT.model_copy(update={"unranked_members": 0, "undeclared_totals": 2}),),
-            "14 group totals were left out of the ranking. 2 of those totals have members that "
+            "14 group totals were left out of the ranking. Of those totals, 2 have members that "
             "are not known, so some of their amounts may appear in no figure here.",
             id="totals-with-undeclared-groups",
         ),
         pytest.param(
             (_TOTALS_CUT.model_copy(update={"undeclared_totals": 1}),),
             "14 group totals were left out of the ranking. Those totals include 5 providers "
-            "that are not ranked, so their amounts appear in no figure here. 1 of those totals "
+            "that are not ranked, so their amounts appear in no figure here. Of those totals, 1 "
             "has members that are not known, so some of their amounts may appear in no figure "
             "here.",
             id="totals-with-unranked-members-and-an-undeclared-group",
@@ -374,9 +374,24 @@ def test_a_pooled_residual_is_counted_in_searchs_words() -> None:
                     reason="party_total", count=14, of="pooled_entities", role="financingProvider"
                 ),
             ),
-            "14 group totals were left out of the ranking. The members of those totals were not "
-            "checked against the ranking, so some of their amounts may appear in no figure here.",
+            "14 group totals were left out of the ranking. Of those totals, 14 were not checked "
+            "against the ranking, so some of their amounts may appear in no figure here.",
             id="totals-not-counted",
+        ),
+        pytest.param(
+            (
+                LeftOut(
+                    reason="party_total",
+                    count=1,
+                    of="pooled_entities",
+                    role="financingProvider",
+                    unranked_members=0,
+                    undeclared_totals=1,
+                ),
+            ),
+            "1 group total was left out of the ranking. Of those totals, 1 has members that are "
+            "not known, so some of their amounts may appear in no figure here.",
+            id="one-undeclared-total",
         ),
         pytest.param(
             (
@@ -427,6 +442,31 @@ def test_a_rank_coverage_gap_counts_the_pooled_parties_it_left_out(
             family="aid",
         )
         == text
+    )
+
+
+def test_a_rank_of_two_roles_words_each_roles_totals_by_their_own_counts() -> None:
+    """A ranking of providers and recipients that counted the provider totals' members and
+    not the recipient totals' says the 3 recipient totals were not checked, and holds the
+    provider totals' counts to theirs."""
+    rank = _ranked_cuts(
+        _TOTALS_CUT.model_copy(update={"undeclared_totals": 2}),
+        LeftOut(reason="party_total", count=3, of="pooled_entities", role="financingRecipient"),
+    )
+    rank = rank.model_copy(
+        update={"params": {**rank.params, "rank_by": ["financingProvider", "financingRecipient"]}}
+    )
+
+    assert caveat_text(
+        {"kind": "coverage_gap", "step": "s2"},
+        steps=[_retrieve("s1", _ODA), rank],
+        vocabulary=_vocabulary(),
+        grain="year",
+        family="aid",
+    ).endswith(
+        "Those totals include 5 providers that are not ranked, so their amounts appear in no "
+        "figure here. Of those totals, 2 have members that are not known and 3 were not "
+        "checked against the ranking, so some of their amounts may appear in no figure here."
     )
 
 
