@@ -72,7 +72,7 @@ from tests.apis.datasets._analysis_doubles import (
 from tests.apis.datasets._release_doubles import IndexServingRelease
 from tests.apis.datasets._render_inputs import SITE
 from tests.apis.datasets._version_record_store import FakeVersionRecordDatasetStore
-from tests.apis.datasets.conftest import FakeDatasetStore
+from tests.apis.datasets.support.fixtures import FakeDatasetStore
 from tests.apis.datasets.test_analysis import _stored_frame_of
 from tests.apis.datasets.test_definition_door import _client
 from tests.apis.datasets.test_serve_groupby_collapse import (

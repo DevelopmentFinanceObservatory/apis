@@ -34,13 +34,13 @@ type Site = tuple[str, str, str]
 """A call as `(path under src, enclosing function, callee)`."""
 
 _EXEMPT: dict[Site, str] = {
-    ("dfo_apis/datasets/maintenance.py", "_frame1_only_versions", "rendering_key"): (
+    ("dfo_apis/maintenance/cli.py", "_frame1_only_versions", "rendering_key"): (
         "looks up the canonical frame, which has no party-kind cell"
     ),
-    ("dfo_apis/datasets/maintenance.py", "_hashless_versions", "rendering_key"): (
+    ("dfo_apis/maintenance/cli.py", "_hashless_versions", "rendering_key"): (
         "looks up the canonical frame, which has no party-kind cell"
     ),
-    ("dfo_apis/datasets/maintenance.py", "run_backfill_frame1", "ArtifactRecord"): (
+    ("dfo_apis/maintenance/cli.py", "run_backfill_frame1", "ArtifactRecord"): (
         "re-links a canonical frame document, which has no party-kind cell"
     ),
     ("dfo_apis/datasets/render.py", "render_and_store_canonical_frame", "ArtifactRecord"): (

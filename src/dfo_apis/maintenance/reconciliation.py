@@ -12,7 +12,7 @@ working location and leaves it out of the missing objects. Every pinned row and 
 working row should have its object, so each one the bucket lacks is missing. An object stays out
 of the orphaned objects while any row for its tier, expired or not, names it.
 
-`dfo_apis.datasets.maintenance` runs this read-only sweep daily. Bucket and database reads are
+`dfo_apis.maintenance.cli` runs this read-only sweep daily. Bucket and database reads are
 unsynchronised, so writes in flight can appear as missing or orphaned objects. Confirm a report
 with another sweep after writes settle before acting on it.
 """

@@ -5630,7 +5630,7 @@ def test_settle_counts_factless_versions_and_labels_raw_pin_principals(live_stor
     image's write after 0026) into the secret's label and returns 0, and a second run changes
     nothing. A version row holding no facts and one whose profile names the enrichment `kind`
     each add one to its count and stay as they are."""
-    from dfo_apis.datasets.maintenance import run_settle
+    from dfo_apis.maintenance.cli import run_settle
 
     suffix = uuid4().hex
     factless = f"spec_settle_factless_{suffix}"
@@ -5689,7 +5689,7 @@ def test_settle_counts_factless_versions_and_labels_raw_pin_principals(live_stor
 def test_settle_leaves_labels_and_caller_keys_as_they_are(live_store):
     """Only a raw secret is rewritten. An open caller's `ip:` or `user:` key and a principal's label stay
     as stored over two runs, so a caller's repeat pin still matches its own reference."""
-    from dfo_apis.datasets.maintenance import run_settle
+    from dfo_apis.maintenance.cli import run_settle
 
     suffix = uuid4().hex
     pinned = f"spec_settle_keys_{suffix}"
@@ -5729,7 +5729,7 @@ def test_settle_waits_for_a_pin_in_flight_and_folds_the_raw_row_into_it(live_sto
     """A pin under the label of a raw row, uncommitted when settle starts, would collide with
     settle's rewrite of that row. Settle queues behind it, then folds the raw row into the
     pin's and counts nothing left."""
-    from dfo_apis.datasets.maintenance import run_settle
+    from dfo_apis.maintenance.cli import run_settle
 
     suffix = uuid4().hex
     pinned = f"spec_settle_race_{suffix}"

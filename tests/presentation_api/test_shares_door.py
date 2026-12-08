@@ -21,7 +21,6 @@ from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
 from pydantic import SecretStr
 
-from dfo_apis.datasets import maintenance
 from dfo_apis.datasets.allowance import AllowanceExhausted, AllowanceKind, LiveAllowanceLedger
 from dfo_apis.datasets.principals import Grant, Principals
 from dfo_apis.datasets.retention_admission import (
@@ -30,6 +29,7 @@ from dfo_apis.datasets.retention_admission import (
     PinUnitHeld,
     copy_to_pinned,
 )
+from dfo_apis.maintenance import cli as maintenance
 from dfo_apis.stores.artifacts import Tier
 from dfo_data_tools.assembler.core.errors import FrameUnavailable
 from dfo_data_tools.assembler.core.ports import FrameRef

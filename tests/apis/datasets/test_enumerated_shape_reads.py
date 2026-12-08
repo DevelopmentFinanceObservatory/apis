@@ -24,7 +24,7 @@ from search.engine.bind import SlotBindingDraft
 from search.engine.retrieval.bound_values import bound_values_from_bindings
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
 from tests.apis.datasets._member_bounds import mint_bounds
-from tests.apis.datasets.conftest import FakeDatasetStore
+from tests.apis.datasets.support.fixtures import FakeDatasetStore
 
 _SPEC_ID = "spec_test"
 

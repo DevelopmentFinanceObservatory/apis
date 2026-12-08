@@ -19,9 +19,9 @@ from dfo_apis.datasets import door_executor
 from dfo_apis.datasets import serve as serve_module
 from dfo_apis.datasets.config import DatasetsBuildSettings
 from dfo_apis.datasets.doors.snapshot import build_snapshot_door
-from dfo_apis.datasets.reconciliation import sweep_tier
 from dfo_apis.datasets.version_store import LiveVersionRecordWriter
 from dfo_apis.datasets.versions import ArtifactRecord, VersionRecord
+from dfo_apis.maintenance.reconciliation import sweep_tier
 from dfo_apis.stores.artifacts import (
     ArtifactLocation,
     ArtifactSink,
@@ -66,7 +66,7 @@ from tests.apis.datasets._snapshot_doubles import (
     version_body,
 )
 from tests.apis.datasets._version_facts import facts_from_body
-from tests.apis.datasets.conftest import FakeDatasetStore
+from tests.apis.datasets.support.fixtures import FakeDatasetStore
 from tests.apis.datasets.test_pin_door import FakeArtifactReferenceWriter
 
 # --- Backpressure on the read executor ---

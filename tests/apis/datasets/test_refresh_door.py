@@ -63,7 +63,7 @@ from tests.apis.datasets._app_factories import make_client
 from tests.apis.datasets._frame_doubles import link_frame1_only
 from tests.apis.datasets._operation_store import FakeOperationDatasetStore
 from tests.apis.datasets._version_record_store import FakeVersionRecordDatasetStore
-from tests.apis.datasets.conftest import FakeDatasetStore
+from tests.apis.datasets.support.fixtures import FakeDatasetStore
 from tests.apis.datasets.test_definition_concurrency import _SETTINGS_ENV
 from tests.apis.datasets.test_definition_door import (
     _CSV_HEADER,

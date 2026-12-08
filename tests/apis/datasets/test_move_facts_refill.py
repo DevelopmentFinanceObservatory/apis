@@ -24,7 +24,7 @@ from typing import Any, cast
 import pyarrow.parquet as pq
 import pytest
 
-from dfo_apis.datasets import analysis, current, ledger, move_facts, pricing, recipe_replay, render
+from dfo_apis.datasets import analysis, current, ledger, move_facts, pricing, render
 from dfo_apis.datasets.config import DatasetsBuildSettings
 from dfo_apis.datasets.manifest_models import FactsKey, facts_row
 from dfo_apis.datasets.mint_models import MintOptions
@@ -52,6 +52,7 @@ from dfo_apis.datasets.render import (
 )
 from dfo_apis.datasets.version_store import enriched_rendering_key
 from dfo_apis.datasets.versions import NO_PARTY_ROLE, ArtifactRecord
+from dfo_apis.maintenance.recipes import replay as recipe_replay
 from dfo_apis.stores.artifacts import Tier
 from dfo_apis.stores.dataset_records import snapshot as snapshot_module
 from dfo_apis.stores.dataset_records.snapshot import (

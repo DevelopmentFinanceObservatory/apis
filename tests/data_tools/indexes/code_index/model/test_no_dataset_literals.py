@@ -23,6 +23,7 @@ _ROOTS = (
     _REPO / "src" / "search" / "engine",
     _REPO / "src" / "search" / "catalogue",
     _REPO / "src" / "dfo_apis" / "datasets",
+    _REPO / "src" / "dfo_apis" / "maintenance",
     _REPO / "packages" / "dfo-data-tools" / "src" / "dfo_data_tools" / "indexes" / "code_index",
 )
 _DECLARATIONS = _ROOTS[-1] / "model" / "declarations.py"

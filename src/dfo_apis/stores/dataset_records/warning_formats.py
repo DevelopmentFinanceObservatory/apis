@@ -7,7 +7,7 @@ message names something, so a message no rewrite can parse still counts. The rew
 exactly. `rewrite_old_formats` rewrites every format but one, with the functions of
 `warning_rewrite.sql`: the old member sentence (`MEMBER_SENTENCE`), whose split into
 off-cadence and out-of-window members needs graph reads, is left to
-`dfo_apis.datasets.warning_backfill`. `datasets-maintenance rewrite-warnings` runs the rewrite on
+`dfo_apis.maintenance.warning_backfill`. `datasets-maintenance rewrite-warnings` runs the rewrite on
 every deploy run whose target image serves, once the services have moved, scanning
 `datasets.version_record`, so the next deploy rewrites a row an old revision wrote in an old
 format while one ran.

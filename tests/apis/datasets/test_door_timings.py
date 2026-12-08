@@ -42,7 +42,7 @@ from tests.apis.datasets._snapshot_doubles import (
     _version,
 )
 from tests.apis.datasets._snapshot_doubles import make_client_for_door as _make_snapshot_client
-from tests.apis.datasets.conftest import FakeDatasetStore, wire_definition_for
+from tests.apis.datasets.support.fixtures import FakeDatasetStore, wire_definition_for
 from tests.apis.datasets.test_mint_concurrency import _BODY, _coverage_service, _default_graph
 from tests.apis.datasets.test_mint_primes_head import _client as _primed_client
 from tests.apis.datasets.test_mint_primes_head import _CountingTransport as _PrimedTransport

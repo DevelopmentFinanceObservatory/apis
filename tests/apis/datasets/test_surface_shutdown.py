@@ -34,7 +34,7 @@ from tests.apis.datasets._snapshot_doubles import (
     _version,
 )
 from tests.apis.datasets._store_fault_doubles import BlockingFakeDatasetStore
-from tests.apis.datasets.conftest import wire_definition_for
+from tests.apis.datasets.support.fixtures import wire_definition_for
 from tests.apis.datasets.test_deps_lifecycle import (
     _RecordingGraphReader,
     _RecordingSdmxClient,
