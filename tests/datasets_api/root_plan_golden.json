@@ -229,6 +229,162 @@
           "present_cell_count": 2,
           "realised_coverage_fraction": 1.0,
           "resolved_unit": "USD",
+          "series_points": [
+            {
+              "count": 1,
+              "first": {
+                "group_key": [
+                  [
+                    "stat_var",
+                    "dcid:FamilyMemberA"
+                  ],
+                  [
+                    "time_period",
+                    "2020"
+                  ]
+                ],
+                "row_count": 1,
+                "time_period_max": "2020",
+                "time_period_min": "2020",
+                "value": 1000.0,
+                "value_period": null
+              },
+              "highest": {
+                "group_key": [
+                  [
+                    "stat_var",
+                    "dcid:FamilyMemberA"
+                  ],
+                  [
+                    "time_period",
+                    "2020"
+                  ]
+                ],
+                "row_count": 1,
+                "time_period_max": "2020",
+                "time_period_min": "2020",
+                "value": 1000.0,
+                "value_period": null
+              },
+              "key": [
+                [
+                  "stat_var",
+                  "dcid:FamilyMemberA"
+                ]
+              ],
+              "latest": {
+                "group_key": [
+                  [
+                    "stat_var",
+                    "dcid:FamilyMemberA"
+                  ],
+                  [
+                    "time_period",
+                    "2020"
+                  ]
+                ],
+                "row_count": 1,
+                "time_period_max": "2020",
+                "time_period_min": "2020",
+                "value": 1000.0,
+                "value_period": null
+              },
+              "lowest": {
+                "group_key": [
+                  [
+                    "stat_var",
+                    "dcid:FamilyMemberA"
+                  ],
+                  [
+                    "time_period",
+                    "2020"
+                  ]
+                ],
+                "row_count": 1,
+                "time_period_max": "2020",
+                "time_period_min": "2020",
+                "value": 1000.0,
+                "value_period": null
+              }
+            },
+            {
+              "count": 1,
+              "first": {
+                "group_key": [
+                  [
+                    "stat_var",
+                    "dcid:FamilyMemberB"
+                  ],
+                  [
+                    "time_period",
+                    "2020"
+                  ]
+                ],
+                "row_count": 1,
+                "time_period_max": "2020",
+                "time_period_min": "2020",
+                "value": 500.0,
+                "value_period": null
+              },
+              "highest": {
+                "group_key": [
+                  [
+                    "stat_var",
+                    "dcid:FamilyMemberB"
+                  ],
+                  [
+                    "time_period",
+                    "2020"
+                  ]
+                ],
+                "row_count": 1,
+                "time_period_max": "2020",
+                "time_period_min": "2020",
+                "value": 500.0,
+                "value_period": null
+              },
+              "key": [
+                [
+                  "stat_var",
+                  "dcid:FamilyMemberB"
+                ]
+              ],
+              "latest": {
+                "group_key": [
+                  [
+                    "stat_var",
+                    "dcid:FamilyMemberB"
+                  ],
+                  [
+                    "time_period",
+                    "2020"
+                  ]
+                ],
+                "row_count": 1,
+                "time_period_max": "2020",
+                "time_period_min": "2020",
+                "value": 500.0,
+                "value_period": null
+              },
+              "lowest": {
+                "group_key": [
+                  [
+                    "stat_var",
+                    "dcid:FamilyMemberB"
+                  ],
+                  [
+                    "time_period",
+                    "2020"
+                  ]
+                ],
+                "row_count": 1,
+                "time_period_max": "2020",
+                "time_period_min": "2020",
+                "value": 500.0,
+                "value_period": null
+              }
+            }
+          ],
           "skipped_cell_count": 0,
           "warnings": []
         },
@@ -444,6 +600,162 @@
           "present_cell_count": 2,
           "realised_coverage_fraction": 1.0,
           "resolved_unit": "USD",
+          "series_points": [
+            {
+              "count": 1,
+              "first": {
+                "group_key": [
+                  [
+                    "stat_var",
+                    "dcid:FamilyMemberA"
+                  ],
+                  [
+                    "time_period",
+                    "2020"
+                  ]
+                ],
+                "row_count": 1,
+                "time_period_max": "2020",
+                "time_period_min": "2020",
+                "value": 1000.0,
+                "value_period": null
+              },
+              "highest": {
+                "group_key": [
+                  [
+                    "stat_var",
+                    "dcid:FamilyMemberA"
+                  ],
+                  [
+                    "time_period",
+                    "2020"
+                  ]
+                ],
+                "row_count": 1,
+                "time_period_max": "2020",
+                "time_period_min": "2020",
+                "value": 1000.0,
+                "value_period": null
+              },
+              "key": [
+                [
+                  "stat_var",
+                  "dcid:FamilyMemberA"
+                ]
+              ],
+              "latest": {
+                "group_key": [
+                  [
+                    "stat_var",
+                    "dcid:FamilyMemberA"
+                  ],
+                  [
+                    "time_period",
+                    "2020"
+                  ]
+                ],
+                "row_count": 1,
+                "time_period_max": "2020",
+                "time_period_min": "2020",
+                "value": 1000.0,
+                "value_period": null
+              },
+              "lowest": {
+                "group_key": [
+                  [
+                    "stat_var",
+                    "dcid:FamilyMemberA"
+                  ],
+                  [
+                    "time_period",
+                    "2020"
+                  ]
+                ],
+                "row_count": 1,
+                "time_period_max": "2020",
+                "time_period_min": "2020",
+                "value": 1000.0,
+                "value_period": null
+              }
+            },
+            {
+              "count": 1,
+              "first": {
+                "group_key": [
+                  [
+                    "stat_var",
+                    "dcid:FamilyMemberB"
+                  ],
+                  [
+                    "time_period",
+                    "2020"
+                  ]
+                ],
+                "row_count": 1,
+                "time_period_max": "2020",
+                "time_period_min": "2020",
+                "value": 500.0,
+                "value_period": null
+              },
+              "highest": {
+                "group_key": [
+                  [
+                    "stat_var",
+                    "dcid:FamilyMemberB"
+                  ],
+                  [
+                    "time_period",
+                    "2020"
+                  ]
+                ],
+                "row_count": 1,
+                "time_period_max": "2020",
+                "time_period_min": "2020",
+                "value": 500.0,
+                "value_period": null
+              },
+              "key": [
+                [
+                  "stat_var",
+                  "dcid:FamilyMemberB"
+                ]
+              ],
+              "latest": {
+                "group_key": [
+                  [
+                    "stat_var",
+                    "dcid:FamilyMemberB"
+                  ],
+                  [
+                    "time_period",
+                    "2020"
+                  ]
+                ],
+                "row_count": 1,
+                "time_period_max": "2020",
+                "time_period_min": "2020",
+                "value": 500.0,
+                "value_period": null
+              },
+              "lowest": {
+                "group_key": [
+                  [
+                    "stat_var",
+                    "dcid:FamilyMemberB"
+                  ],
+                  [
+                    "time_period",
+                    "2020"
+                  ]
+                ],
+                "row_count": 1,
+                "time_period_max": "2020",
+                "time_period_min": "2020",
+                "value": 500.0,
+                "value_period": null
+              }
+            }
+          ],
           "skipped_cell_count": 0,
           "warnings": []
         },
@@ -658,6 +970,162 @@
           "present_cell_count": 2,
           "realised_coverage_fraction": 1.0,
           "resolved_unit": "USD",
+          "series_points": [
+            {
+              "count": 1,
+              "first": {
+                "group_key": [
+                  [
+                    "stat_var",
+                    "dcid:FamilyMemberA"
+                  ],
+                  [
+                    "time_period",
+                    "2020"
+                  ]
+                ],
+                "row_count": 1,
+                "time_period_max": "2020",
+                "time_period_min": "2020",
+                "value": 1000.0,
+                "value_period": null
+              },
+              "highest": {
+                "group_key": [
+                  [
+                    "stat_var",
+                    "dcid:FamilyMemberA"
+                  ],
+                  [
+                    "time_period",
+                    "2020"
+                  ]
+                ],
+                "row_count": 1,
+                "time_period_max": "2020",
+                "time_period_min": "2020",
+                "value": 1000.0,
+                "value_period": null
+              },
+              "key": [
+                [
+                  "stat_var",
+                  "dcid:FamilyMemberA"
+                ]
+              ],
+              "latest": {
+                "group_key": [
+                  [
+                    "stat_var",
+                    "dcid:FamilyMemberA"
+                  ],
+                  [
+                    "time_period",
+                    "2020"
+                  ]
+                ],
+                "row_count": 1,
+                "time_period_max": "2020",
+                "time_period_min": "2020",
+                "value": 1000.0,
+                "value_period": null
+              },
+              "lowest": {
+                "group_key": [
+                  [
+                    "stat_var",
+                    "dcid:FamilyMemberA"
+                  ],
+                  [
+                    "time_period",
+                    "2020"
+                  ]
+                ],
+                "row_count": 1,
+                "time_period_max": "2020",
+                "time_period_min": "2020",
+                "value": 1000.0,
+                "value_period": null
+              }
+            },
+            {
+              "count": 1,
+              "first": {
+                "group_key": [
+                  [
+                    "stat_var",
+                    "dcid:FamilyMemberB"
+                  ],
+                  [
+                    "time_period",
+                    "2020"
+                  ]
+                ],
+                "row_count": 1,
+                "time_period_max": "2020",
+                "time_period_min": "2020",
+                "value": 500.0,
+                "value_period": null
+              },
+              "highest": {
+                "group_key": [
+                  [
+                    "stat_var",
+                    "dcid:FamilyMemberB"
+                  ],
+                  [
+                    "time_period",
+                    "2020"
+                  ]
+                ],
+                "row_count": 1,
+                "time_period_max": "2020",
+                "time_period_min": "2020",
+                "value": 500.0,
+                "value_period": null
+              },
+              "key": [
+                [
+                  "stat_var",
+                  "dcid:FamilyMemberB"
+                ]
+              ],
+              "latest": {
+                "group_key": [
+                  [
+                    "stat_var",
+                    "dcid:FamilyMemberB"
+                  ],
+                  [
+                    "time_period",
+                    "2020"
+                  ]
+                ],
+                "row_count": 1,
+                "time_period_max": "2020",
+                "time_period_min": "2020",
+                "value": 500.0,
+                "value_period": null
+              },
+              "lowest": {
+                "group_key": [
+                  [
+                    "stat_var",
+                    "dcid:FamilyMemberB"
+                  ],
+                  [
+                    "time_period",
+                    "2020"
+                  ]
+                ],
+                "row_count": 1,
+                "time_period_max": "2020",
+                "time_period_min": "2020",
+                "value": 500.0,
+                "value_period": null
+              }
+            }
+          ],
           "skipped_cell_count": 0,
           "warnings": []
         },
@@ -872,6 +1340,162 @@
           "present_cell_count": 2,
           "realised_coverage_fraction": 1.0,
           "resolved_unit": "USD",
+          "series_points": [
+            {
+              "count": 1,
+              "first": {
+                "group_key": [
+                  [
+                    "stat_var",
+                    "dcid:FamilyMemberA"
+                  ],
+                  [
+                    "time_period",
+                    "2020"
+                  ]
+                ],
+                "row_count": 1,
+                "time_period_max": "2020",
+                "time_period_min": "2020",
+                "value": 1000.0,
+                "value_period": null
+              },
+              "highest": {
+                "group_key": [
+                  [
+                    "stat_var",
+                    "dcid:FamilyMemberA"
+                  ],
+                  [
+                    "time_period",
+                    "2020"
+                  ]
+                ],
+                "row_count": 1,
+                "time_period_max": "2020",
+                "time_period_min": "2020",
+                "value": 1000.0,
+                "value_period": null
+              },
+              "key": [
+                [
+                  "stat_var",
+                  "dcid:FamilyMemberA"
+                ]
+              ],
+              "latest": {
+                "group_key": [
+                  [
+                    "stat_var",
+                    "dcid:FamilyMemberA"
+                  ],
+                  [
+                    "time_period",
+                    "2020"
+                  ]
+                ],
+                "row_count": 1,
+                "time_period_max": "2020",
+                "time_period_min": "2020",
+                "value": 1000.0,
+                "value_period": null
+              },
+              "lowest": {
+                "group_key": [
+                  [
+                    "stat_var",
+                    "dcid:FamilyMemberA"
+                  ],
+                  [
+                    "time_period",
+                    "2020"
+                  ]
+                ],
+                "row_count": 1,
+                "time_period_max": "2020",
+                "time_period_min": "2020",
+                "value": 1000.0,
+                "value_period": null
+              }
+            },
+            {
+              "count": 1,
+              "first": {
+                "group_key": [
+                  [
+                    "stat_var",
+                    "dcid:FamilyMemberB"
+                  ],
+                  [
+                    "time_period",
+                    "2020"
+                  ]
+                ],
+                "row_count": 1,
+                "time_period_max": "2020",
+                "time_period_min": "2020",
+                "value": 500.0,
+                "value_period": null
+              },
+              "highest": {
+                "group_key": [
+                  [
+                    "stat_var",
+                    "dcid:FamilyMemberB"
+                  ],
+                  [
+                    "time_period",
+                    "2020"
+                  ]
+                ],
+                "row_count": 1,
+                "time_period_max": "2020",
+                "time_period_min": "2020",
+                "value": 500.0,
+                "value_period": null
+              },
+              "key": [
+                [
+                  "stat_var",
+                  "dcid:FamilyMemberB"
+                ]
+              ],
+              "latest": {
+                "group_key": [
+                  [
+                    "stat_var",
+                    "dcid:FamilyMemberB"
+                  ],
+                  [
+                    "time_period",
+                    "2020"
+                  ]
+                ],
+                "row_count": 1,
+                "time_period_max": "2020",
+                "time_period_min": "2020",
+                "value": 500.0,
+                "value_period": null
+              },
+              "lowest": {
+                "group_key": [
+                  [
+                    "stat_var",
+                    "dcid:FamilyMemberB"
+                  ],
+                  [
+                    "time_period",
+                    "2020"
+                  ]
+                ],
+                "row_count": 1,
+                "time_period_max": "2020",
+                "time_period_min": "2020",
+                "value": 500.0,
+                "value_period": null
+              }
+            }
+          ],
           "skipped_cell_count": 0,
           "warnings": []
         },
@@ -1095,6 +1719,162 @@
           "present_cell_count": 2,
           "realised_coverage_fraction": 1.0,
           "resolved_unit": "USD",
+          "series_points": [
+            {
+              "count": 1,
+              "first": {
+                "group_key": [
+                  [
+                    "stat_var",
+                    "dcid:FamilyMemberA"
+                  ],
+                  [
+                    "time_period",
+                    "2020"
+                  ]
+                ],
+                "row_count": 1,
+                "time_period_max": "2020",
+                "time_period_min": "2020",
+                "value": 1000.0,
+                "value_period": null
+              },
+              "highest": {
+                "group_key": [
+                  [
+                    "stat_var",
+                    "dcid:FamilyMemberA"
+                  ],
+                  [
+                    "time_period",
+                    "2020"
+                  ]
+                ],
+                "row_count": 1,
+                "time_period_max": "2020",
+                "time_period_min": "2020",
+                "value": 1000.0,
+                "value_period": null
+              },
+              "key": [
+                [
+                  "stat_var",
+                  "dcid:FamilyMemberA"
+                ]
+              ],
+              "latest": {
+                "group_key": [
+                  [
+                    "stat_var",
+                    "dcid:FamilyMemberA"
+                  ],
+                  [
+                    "time_period",
+                    "2020"
+                  ]
+                ],
+                "row_count": 1,
+                "time_period_max": "2020",
+                "time_period_min": "2020",
+                "value": 1000.0,
+                "value_period": null
+              },
+              "lowest": {
+                "group_key": [
+                  [
+                    "stat_var",
+                    "dcid:FamilyMemberA"
+                  ],
+                  [
+                    "time_period",
+                    "2020"
+                  ]
+                ],
+                "row_count": 1,
+                "time_period_max": "2020",
+                "time_period_min": "2020",
+                "value": 1000.0,
+                "value_period": null
+              }
+            },
+            {
+              "count": 1,
+              "first": {
+                "group_key": [
+                  [
+                    "stat_var",
+                    "dcid:FamilyMemberB"
+                  ],
+                  [
+                    "time_period",
+                    "2020"
+                  ]
+                ],
+                "row_count": 1,
+                "time_period_max": "2020",
+                "time_period_min": "2020",
+                "value": 500.0,
+                "value_period": null
+              },
+              "highest": {
+                "group_key": [
+                  [
+                    "stat_var",
+                    "dcid:FamilyMemberB"
+                  ],
+                  [
+                    "time_period",
+                    "2020"
+                  ]
+                ],
+                "row_count": 1,
+                "time_period_max": "2020",
+                "time_period_min": "2020",
+                "value": 500.0,
+                "value_period": null
+              },
+              "key": [
+                [
+                  "stat_var",
+                  "dcid:FamilyMemberB"
+                ]
+              ],
+              "latest": {
+                "group_key": [
+                  [
+                    "stat_var",
+                    "dcid:FamilyMemberB"
+                  ],
+                  [
+                    "time_period",
+                    "2020"
+                  ]
+                ],
+                "row_count": 1,
+                "time_period_max": "2020",
+                "time_period_min": "2020",
+                "value": 500.0,
+                "value_period": null
+              },
+              "lowest": {
+                "group_key": [
+                  [
+                    "stat_var",
+                    "dcid:FamilyMemberB"
+                  ],
+                  [
+                    "time_period",
+                    "2020"
+                  ]
+                ],
+                "row_count": 1,
+                "time_period_max": "2020",
+                "time_period_min": "2020",
+                "value": 500.0,
+                "value_period": null
+              }
+            }
+          ],
           "skipped_cell_count": 0,
           "warnings": []
         },
@@ -1318,6 +2098,162 @@
           "present_cell_count": 2,
           "realised_coverage_fraction": 1.0,
           "resolved_unit": "USD",
+          "series_points": [
+            {
+              "count": 1,
+              "first": {
+                "group_key": [
+                  [
+                    "stat_var",
+                    "dcid:FamilyMemberA"
+                  ],
+                  [
+                    "time_period",
+                    "2020"
+                  ]
+                ],
+                "row_count": 1,
+                "time_period_max": "2020",
+                "time_period_min": "2020",
+                "value": 1000.0,
+                "value_period": null
+              },
+              "highest": {
+                "group_key": [
+                  [
+                    "stat_var",
+                    "dcid:FamilyMemberA"
+                  ],
+                  [
+                    "time_period",
+                    "2020"
+                  ]
+                ],
+                "row_count": 1,
+                "time_period_max": "2020",
+                "time_period_min": "2020",
+                "value": 1000.0,
+                "value_period": null
+              },
+              "key": [
+                [
+                  "stat_var",
+                  "dcid:FamilyMemberA"
+                ]
+              ],
+              "latest": {
+                "group_key": [
+                  [
+                    "stat_var",
+                    "dcid:FamilyMemberA"
+                  ],
+                  [
+                    "time_period",
+                    "2020"
+                  ]
+                ],
+                "row_count": 1,
+                "time_period_max": "2020",
+                "time_period_min": "2020",
+                "value": 1000.0,
+                "value_period": null
+              },
+              "lowest": {
+                "group_key": [
+                  [
+                    "stat_var",
+                    "dcid:FamilyMemberA"
+                  ],
+                  [
+                    "time_period",
+                    "2020"
+                  ]
+                ],
+                "row_count": 1,
+                "time_period_max": "2020",
+                "time_period_min": "2020",
+                "value": 1000.0,
+                "value_period": null
+              }
+            },
+            {
+              "count": 1,
+              "first": {
+                "group_key": [
+                  [
+                    "stat_var",
+                    "dcid:FamilyMemberB"
+                  ],
+                  [
+                    "time_period",
+                    "2020"
+                  ]
+                ],
+                "row_count": 1,
+                "time_period_max": "2020",
+                "time_period_min": "2020",
+                "value": 500.0,
+                "value_period": null
+              },
+              "highest": {
+                "group_key": [
+                  [
+                    "stat_var",
+                    "dcid:FamilyMemberB"
+                  ],
+                  [
+                    "time_period",
+                    "2020"
+                  ]
+                ],
+                "row_count": 1,
+                "time_period_max": "2020",
+                "time_period_min": "2020",
+                "value": 500.0,
+                "value_period": null
+              },
+              "key": [
+                [
+                  "stat_var",
+                  "dcid:FamilyMemberB"
+                ]
+              ],
+              "latest": {
+                "group_key": [
+                  [
+                    "stat_var",
+                    "dcid:FamilyMemberB"
+                  ],
+                  [
+                    "time_period",
+                    "2020"
+                  ]
+                ],
+                "row_count": 1,
+                "time_period_max": "2020",
+                "time_period_min": "2020",
+                "value": 500.0,
+                "value_period": null
+              },
+              "lowest": {
+                "group_key": [
+                  [
+                    "stat_var",
+                    "dcid:FamilyMemberB"
+                  ],
+                  [
+                    "time_period",
+                    "2020"
+                  ]
+                ],
+                "row_count": 1,
+                "time_period_max": "2020",
+                "time_period_min": "2020",
+                "value": 500.0,
+                "value_period": null
+              }
+            }
+          ],
           "skipped_cell_count": 0,
           "warnings": []
         },
@@ -1532,6 +2468,162 @@
           "present_cell_count": 2,
           "realised_coverage_fraction": 1.0,
           "resolved_unit": "USD",
+          "series_points": [
+            {
+              "count": 1,
+              "first": {
+                "group_key": [
+                  [
+                    "stat_var",
+                    "dcid:FamilyMemberA"
+                  ],
+                  [
+                    "time_period",
+                    "2020"
+                  ]
+                ],
+                "row_count": 1,
+                "time_period_max": "2020",
+                "time_period_min": "2020",
+                "value": 1000.0,
+                "value_period": null
+              },
+              "highest": {
+                "group_key": [
+                  [
+                    "stat_var",
+                    "dcid:FamilyMemberA"
+                  ],
+                  [
+                    "time_period",
+                    "2020"
+                  ]
+                ],
+                "row_count": 1,
+                "time_period_max": "2020",
+                "time_period_min": "2020",
+                "value": 1000.0,
+                "value_period": null
+              },
+              "key": [
+                [
+                  "stat_var",
+                  "dcid:FamilyMemberA"
+                ]
+              ],
+              "latest": {
+                "group_key": [
+                  [
+                    "stat_var",
+                    "dcid:FamilyMemberA"
+                  ],
+                  [
+                    "time_period",
+                    "2020"
+                  ]
+                ],
+                "row_count": 1,
+                "time_period_max": "2020",
+                "time_period_min": "2020",
+                "value": 1000.0,
+                "value_period": null
+              },
+              "lowest": {
+                "group_key": [
+                  [
+                    "stat_var",
+                    "dcid:FamilyMemberA"
+                  ],
+                  [
+                    "time_period",
+                    "2020"
+                  ]
+                ],
+                "row_count": 1,
+                "time_period_max": "2020",
+                "time_period_min": "2020",
+                "value": 1000.0,
+                "value_period": null
+              }
+            },
+            {
+              "count": 1,
+              "first": {
+                "group_key": [
+                  [
+                    "stat_var",
+                    "dcid:FamilyMemberB"
+                  ],
+                  [
+                    "time_period",
+                    "2020"
+                  ]
+                ],
+                "row_count": 1,
+                "time_period_max": "2020",
+                "time_period_min": "2020",
+                "value": 500.0,
+                "value_period": null
+              },
+              "highest": {
+                "group_key": [
+                  [
+                    "stat_var",
+                    "dcid:FamilyMemberB"
+                  ],
+                  [
+                    "time_period",
+                    "2020"
+                  ]
+                ],
+                "row_count": 1,
+                "time_period_max": "2020",
+                "time_period_min": "2020",
+                "value": 500.0,
+                "value_period": null
+              },
+              "key": [
+                [
+                  "stat_var",
+                  "dcid:FamilyMemberB"
+                ]
+              ],
+              "latest": {
+                "group_key": [
+                  [
+                    "stat_var",
+                    "dcid:FamilyMemberB"
+                  ],
+                  [
+                    "time_period",
+                    "2020"
+                  ]
+                ],
+                "row_count": 1,
+                "time_period_max": "2020",
+                "time_period_min": "2020",
+                "value": 500.0,
+                "value_period": null
+              },
+              "lowest": {
+                "group_key": [
+                  [
+                    "stat_var",
+                    "dcid:FamilyMemberB"
+                  ],
+                  [
+                    "time_period",
+                    "2020"
+                  ]
+                ],
+                "row_count": 1,
+                "time_period_max": "2020",
+                "time_period_min": "2020",
+                "value": 500.0,
+                "value_period": null
+              }
+            }
+          ],
           "skipped_cell_count": 0,
           "warnings": []
         },
@@ -1771,6 +2863,162 @@
           "present_cell_count": 2,
           "realised_coverage_fraction": 1.0,
           "resolved_unit": "USD",
+          "series_points": [
+            {
+              "count": 1,
+              "first": {
+                "group_key": [
+                  [
+                    "stat_var",
+                    "dcid:FamilyMemberA"
+                  ],
+                  [
+                    "time_period",
+                    "2020"
+                  ]
+                ],
+                "row_count": 1,
+                "time_period_max": "2020",
+                "time_period_min": "2020",
+                "value": 1000.0,
+                "value_period": null
+              },
+              "highest": {
+                "group_key": [
+                  [
+                    "stat_var",
+                    "dcid:FamilyMemberA"
+                  ],
+                  [
+                    "time_period",
+                    "2020"
+                  ]
+                ],
+                "row_count": 1,
+                "time_period_max": "2020",
+                "time_period_min": "2020",
+                "value": 1000.0,
+                "value_period": null
+              },
+              "key": [
+                [
+                  "stat_var",
+                  "dcid:FamilyMemberA"
+                ]
+              ],
+              "latest": {
+                "group_key": [
+                  [
+                    "stat_var",
+                    "dcid:FamilyMemberA"
+                  ],
+                  [
+                    "time_period",
+                    "2020"
+                  ]
+                ],
+                "row_count": 1,
+                "time_period_max": "2020",
+                "time_period_min": "2020",
+                "value": 1000.0,
+                "value_period": null
+              },
+              "lowest": {
+                "group_key": [
+                  [
+                    "stat_var",
+                    "dcid:FamilyMemberA"
+                  ],
+                  [
+                    "time_period",
+                    "2020"
+                  ]
+                ],
+                "row_count": 1,
+                "time_period_max": "2020",
+                "time_period_min": "2020",
+                "value": 1000.0,
+                "value_period": null
+              }
+            },
+            {
+              "count": 1,
+              "first": {
+                "group_key": [
+                  [
+                    "stat_var",
+                    "dcid:FamilyMemberB"
+                  ],
+                  [
+                    "time_period",
+                    "2020"
+                  ]
+                ],
+                "row_count": 1,
+                "time_period_max": "2020",
+                "time_period_min": "2020",
+                "value": 500.0,
+                "value_period": null
+              },
+              "highest": {
+                "group_key": [
+                  [
+                    "stat_var",
+                    "dcid:FamilyMemberB"
+                  ],
+                  [
+                    "time_period",
+                    "2020"
+                  ]
+                ],
+                "row_count": 1,
+                "time_period_max": "2020",
+                "time_period_min": "2020",
+                "value": 500.0,
+                "value_period": null
+              },
+              "key": [
+                [
+                  "stat_var",
+                  "dcid:FamilyMemberB"
+                ]
+              ],
+              "latest": {
+                "group_key": [
+                  [
+                    "stat_var",
+                    "dcid:FamilyMemberB"
+                  ],
+                  [
+                    "time_period",
+                    "2020"
+                  ]
+                ],
+                "row_count": 1,
+                "time_period_max": "2020",
+                "time_period_min": "2020",
+                "value": 500.0,
+                "value_period": null
+              },
+              "lowest": {
+                "group_key": [
+                  [
+                    "stat_var",
+                    "dcid:FamilyMemberB"
+                  ],
+                  [
+                    "time_period",
+                    "2020"
+                  ]
+                ],
+                "row_count": 1,
+                "time_period_max": "2020",
+                "time_period_min": "2020",
+                "value": 500.0,
+                "value_period": null
+              }
+            }
+          ],
           "skipped_cell_count": 0,
           "warnings": []
         },
@@ -2033,6 +3281,162 @@
           "present_cell_count": 2,
           "realised_coverage_fraction": 1.0,
           "resolved_unit": "USD",
+          "series_points": [
+            {
+              "count": 1,
+              "first": {
+                "group_key": [
+                  [
+                    "stat_var",
+                    "dcid:FamilyMemberA"
+                  ],
+                  [
+                    "time_period",
+                    "2020"
+                  ]
+                ],
+                "row_count": 1,
+                "time_period_max": "2020",
+                "time_period_min": "2020",
+                "value": 1000.0,
+                "value_period": null
+              },
+              "highest": {
+                "group_key": [
+                  [
+                    "stat_var",
+                    "dcid:FamilyMemberA"
+                  ],
+                  [
+                    "time_period",
+                    "2020"
+                  ]
+                ],
+                "row_count": 1,
+                "time_period_max": "2020",
+                "time_period_min": "2020",
+                "value": 1000.0,
+                "value_period": null
+              },
+              "key": [
+                [
+                  "stat_var",
+                  "dcid:FamilyMemberA"
+                ]
+              ],
+              "latest": {
+                "group_key": [
+                  [
+                    "stat_var",
+                    "dcid:FamilyMemberA"
+                  ],
+                  [
+                    "time_period",
+                    "2020"
+                  ]
+                ],
+                "row_count": 1,
+                "time_period_max": "2020",
+                "time_period_min": "2020",
+                "value": 1000.0,
+                "value_period": null
+              },
+              "lowest": {
+                "group_key": [
+                  [
+                    "stat_var",
+                    "dcid:FamilyMemberA"
+                  ],
+                  [
+                    "time_period",
+                    "2020"
+                  ]
+                ],
+                "row_count": 1,
+                "time_period_max": "2020",
+                "time_period_min": "2020",
+                "value": 1000.0,
+                "value_period": null
+              }
+            },
+            {
+              "count": 1,
+              "first": {
+                "group_key": [
+                  [
+                    "stat_var",
+                    "dcid:FamilyMemberB"
+                  ],
+                  [
+                    "time_period",
+                    "2020"
+                  ]
+                ],
+                "row_count": 1,
+                "time_period_max": "2020",
+                "time_period_min": "2020",
+                "value": 500.0,
+                "value_period": null
+              },
+              "highest": {
+                "group_key": [
+                  [
+                    "stat_var",
+                    "dcid:FamilyMemberB"
+                  ],
+                  [
+                    "time_period",
+                    "2020"
+                  ]
+                ],
+                "row_count": 1,
+                "time_period_max": "2020",
+                "time_period_min": "2020",
+                "value": 500.0,
+                "value_period": null
+              },
+              "key": [
+                [
+                  "stat_var",
+                  "dcid:FamilyMemberB"
+                ]
+              ],
+              "latest": {
+                "group_key": [
+                  [
+                    "stat_var",
+                    "dcid:FamilyMemberB"
+                  ],
+                  [
+                    "time_period",
+                    "2020"
+                  ]
+                ],
+                "row_count": 1,
+                "time_period_max": "2020",
+                "time_period_min": "2020",
+                "value": 500.0,
+                "value_period": null
+              },
+              "lowest": {
+                "group_key": [
+                  [
+                    "stat_var",
+                    "dcid:FamilyMemberB"
+                  ],
+                  [
+                    "time_period",
+                    "2020"
+                  ]
+                ],
+                "row_count": 1,
+                "time_period_max": "2020",
+                "time_period_min": "2020",
+                "value": 500.0,
+                "value_period": null
+              }
+            }
+          ],
           "skipped_cell_count": 0,
           "warnings": []
         },
@@ -2247,6 +3651,162 @@
           "present_cell_count": 2,
           "realised_coverage_fraction": 1.0,
           "resolved_unit": "USD",
+          "series_points": [
+            {
+              "count": 1,
+              "first": {
+                "group_key": [
+                  [
+                    "stat_var",
+                    "dcid:FamilyMemberA"
+                  ],
+                  [
+                    "time_period",
+                    "2020"
+                  ]
+                ],
+                "row_count": 1,
+                "time_period_max": "2020",
+                "time_period_min": "2020",
+                "value": 1000.0,
+                "value_period": null
+              },
+              "highest": {
+                "group_key": [
+                  [
+                    "stat_var",
+                    "dcid:FamilyMemberA"
+                  ],
+                  [
+                    "time_period",
+                    "2020"
+                  ]
+                ],
+                "row_count": 1,
+                "time_period_max": "2020",
+                "time_period_min": "2020",
+                "value": 1000.0,
+                "value_period": null
+              },
+              "key": [
+                [
+                  "stat_var",
+                  "dcid:FamilyMemberA"
+                ]
+              ],
+              "latest": {
+                "group_key": [
+                  [
+                    "stat_var",
+                    "dcid:FamilyMemberA"
+                  ],
+                  [
+                    "time_period",
+                    "2020"
+                  ]
+                ],
+                "row_count": 1,
+                "time_period_max": "2020",
+                "time_period_min": "2020",
+                "value": 1000.0,
+                "value_period": null
+              },
+              "lowest": {
+                "group_key": [
+                  [
+                    "stat_var",
+                    "dcid:FamilyMemberA"
+                  ],
+                  [
+                    "time_period",
+                    "2020"
+                  ]
+                ],
+                "row_count": 1,
+                "time_period_max": "2020",
+                "time_period_min": "2020",
+                "value": 1000.0,
+                "value_period": null
+              }
+            },
+            {
+              "count": 1,
+              "first": {
+                "group_key": [
+                  [
+                    "stat_var",
+                    "dcid:FamilyMemberB"
+                  ],
+                  [
+                    "time_period",
+                    "2020"
+                  ]
+                ],
+                "row_count": 1,
+                "time_period_max": "2020",
+                "time_period_min": "2020",
+                "value": 500.0,
+                "value_period": null
+              },
+              "highest": {
+                "group_key": [
+                  [
+                    "stat_var",
+                    "dcid:FamilyMemberB"
+                  ],
+                  [
+                    "time_period",
+                    "2020"
+                  ]
+                ],
+                "row_count": 1,
+                "time_period_max": "2020",
+                "time_period_min": "2020",
+                "value": 500.0,
+                "value_period": null
+              },
+              "key": [
+                [
+                  "stat_var",
+                  "dcid:FamilyMemberB"
+                ]
+              ],
+              "latest": {
+                "group_key": [
+                  [
+                    "stat_var",
+                    "dcid:FamilyMemberB"
+                  ],
+                  [
+                    "time_period",
+                    "2020"
+                  ]
+                ],
+                "row_count": 1,
+                "time_period_max": "2020",
+                "time_period_min": "2020",
+                "value": 500.0,
+                "value_period": null
+              },
+              "lowest": {
+                "group_key": [
+                  [
+                    "stat_var",
+                    "dcid:FamilyMemberB"
+                  ],
+                  [
+                    "time_period",
+                    "2020"
+                  ]
+                ],
+                "row_count": 1,
+                "time_period_max": "2020",
+                "time_period_min": "2020",
+                "value": 500.0,
+                "value_period": null
+              }
+            }
+          ],
           "skipped_cell_count": 0,
           "warnings": []
         },
@@ -2493,6 +4053,162 @@
           "present_cell_count": 2,
           "realised_coverage_fraction": 1.0,
           "resolved_unit": "USD",
+          "series_points": [
+            {
+              "count": 1,
+              "first": {
+                "group_key": [
+                  [
+                    "stat_var",
+                    "dcid:FamilyMemberA"
+                  ],
+                  [
+                    "time_period",
+                    "2020"
+                  ]
+                ],
+                "row_count": 1,
+                "time_period_max": "2020",
+                "time_period_min": "2020",
+                "value": 1000.0,
+                "value_period": null
+              },
+              "highest": {
+                "group_key": [
+                  [
+                    "stat_var",
+                    "dcid:FamilyMemberA"
+                  ],
+                  [
+                    "time_period",
+                    "2020"
+                  ]
+                ],
+                "row_count": 1,
+                "time_period_max": "2020",
+                "time_period_min": "2020",
+                "value": 1000.0,
+                "value_period": null
+              },
+              "key": [
+                [
+                  "stat_var",
+                  "dcid:FamilyMemberA"
+                ]
+              ],
+              "latest": {
+                "group_key": [
+                  [
+                    "stat_var",
+                    "dcid:FamilyMemberA"
+                  ],
+                  [
+                    "time_period",
+                    "2020"
+                  ]
+                ],
+                "row_count": 1,
+                "time_period_max": "2020",
+                "time_period_min": "2020",
+                "value": 1000.0,
+                "value_period": null
+              },
+              "lowest": {
+                "group_key": [
+                  [
+                    "stat_var",
+                    "dcid:FamilyMemberA"
+                  ],
+                  [
+                    "time_period",
+                    "2020"
+                  ]
+                ],
+                "row_count": 1,
+                "time_period_max": "2020",
+                "time_period_min": "2020",
+                "value": 1000.0,
+                "value_period": null
+              }
+            },
+            {
+              "count": 1,
+              "first": {
+                "group_key": [
+                  [
+                    "stat_var",
+                    "dcid:FamilyMemberB"
+                  ],
+                  [
+                    "time_period",
+                    "2020"
+                  ]
+                ],
+                "row_count": 1,
+                "time_period_max": "2020",
+                "time_period_min": "2020",
+                "value": 500.0,
+                "value_period": null
+              },
+              "highest": {
+                "group_key": [
+                  [
+                    "stat_var",
+                    "dcid:FamilyMemberB"
+                  ],
+                  [
+                    "time_period",
+                    "2020"
+                  ]
+                ],
+                "row_count": 1,
+                "time_period_max": "2020",
+                "time_period_min": "2020",
+                "value": 500.0,
+                "value_period": null
+              },
+              "key": [
+                [
+                  "stat_var",
+                  "dcid:FamilyMemberB"
+                ]
+              ],
+              "latest": {
+                "group_key": [
+                  [
+                    "stat_var",
+                    "dcid:FamilyMemberB"
+                  ],
+                  [
+                    "time_period",
+                    "2020"
+                  ]
+                ],
+                "row_count": 1,
+                "time_period_max": "2020",
+                "time_period_min": "2020",
+                "value": 500.0,
+                "value_period": null
+              },
+              "lowest": {
+                "group_key": [
+                  [
+                    "stat_var",
+                    "dcid:FamilyMemberB"
+                  ],
+                  [
+                    "time_period",
+                    "2020"
+                  ]
+                ],
+                "row_count": 1,
+                "time_period_max": "2020",
+                "time_period_min": "2020",
+                "value": 500.0,
+                "value_period": null
+              }
+            }
+          ],
           "skipped_cell_count": 0,
           "warnings": []
         },
@@ -2715,6 +4431,162 @@
           "present_cell_count": 2,
           "realised_coverage_fraction": 1.0,
           "resolved_unit": "USD",
+          "series_points": [
+            {
+              "count": 1,
+              "first": {
+                "group_key": [
+                  [
+                    "stat_var",
+                    "dcid:FamilyMemberA"
+                  ],
+                  [
+                    "time_period",
+                    "2020"
+                  ]
+                ],
+                "row_count": 1,
+                "time_period_max": "2020",
+                "time_period_min": "2020",
+                "value": 1000.0,
+                "value_period": null
+              },
+              "highest": {
+                "group_key": [
+                  [
+                    "stat_var",
+                    "dcid:FamilyMemberA"
+                  ],
+                  [
+                    "time_period",
+                    "2020"
+                  ]
+                ],
+                "row_count": 1,
+                "time_period_max": "2020",
+                "time_period_min": "2020",
+                "value": 1000.0,
+                "value_period": null
+              },
+              "key": [
+                [
+                  "stat_var",
+                  "dcid:FamilyMemberA"
+                ]
+              ],
+              "latest": {
+                "group_key": [
+                  [
+                    "stat_var",
+                    "dcid:FamilyMemberA"
+                  ],
+                  [
+                    "time_period",
+                    "2020"
+                  ]
+                ],
+                "row_count": 1,
+                "time_period_max": "2020",
+                "time_period_min": "2020",
+                "value": 1000.0,
+                "value_period": null
+              },
+              "lowest": {
+                "group_key": [
+                  [
+                    "stat_var",
+                    "dcid:FamilyMemberA"
+                  ],
+                  [
+                    "time_period",
+                    "2020"
+                  ]
+                ],
+                "row_count": 1,
+                "time_period_max": "2020",
+                "time_period_min": "2020",
+                "value": 1000.0,
+                "value_period": null
+              }
+            },
+            {
+              "count": 1,
+              "first": {
+                "group_key": [
+                  [
+                    "stat_var",
+                    "dcid:FamilyMemberB"
+                  ],
+                  [
+                    "time_period",
+                    "2020"
+                  ]
+                ],
+                "row_count": 1,
+                "time_period_max": "2020",
+                "time_period_min": "2020",
+                "value": 500.0,
+                "value_period": null
+              },
+              "highest": {
+                "group_key": [
+                  [
+                    "stat_var",
+                    "dcid:FamilyMemberB"
+                  ],
+                  [
+                    "time_period",
+                    "2020"
+                  ]
+                ],
+                "row_count": 1,
+                "time_period_max": "2020",
+                "time_period_min": "2020",
+                "value": 500.0,
+                "value_period": null
+              },
+              "key": [
+                [
+                  "stat_var",
+                  "dcid:FamilyMemberB"
+                ]
+              ],
+              "latest": {
+                "group_key": [
+                  [
+                    "stat_var",
+                    "dcid:FamilyMemberB"
+                  ],
+                  [
+                    "time_period",
+                    "2020"
+                  ]
+                ],
+                "row_count": 1,
+                "time_period_max": "2020",
+                "time_period_min": "2020",
+                "value": 500.0,
+                "value_period": null
+              },
+              "lowest": {
+                "group_key": [
+                  [
+                    "stat_var",
+                    "dcid:FamilyMemberB"
+                  ],
+                  [
+                    "time_period",
+                    "2020"
+                  ]
+                ],
+                "row_count": 1,
+                "time_period_max": "2020",
+                "time_period_min": "2020",
+                "value": 500.0,
+                "value_period": null
+              }
+            }
+          ],
           "skipped_cell_count": 0,
           "warnings": []
         },
@@ -2936,6 +4808,162 @@
           "present_cell_count": 2,
           "realised_coverage_fraction": 1.0,
           "resolved_unit": "USD",
+          "series_points": [
+            {
+              "count": 1,
+              "first": {
+                "group_key": [
+                  [
+                    "stat_var",
+                    "dcid:FamilyMemberA"
+                  ],
+                  [
+                    "time_period",
+                    "2020"
+                  ]
+                ],
+                "row_count": 1,
+                "time_period_max": "2020",
+                "time_period_min": "2020",
+                "value": 1000.0,
+                "value_period": null
+              },
+              "highest": {
+                "group_key": [
+                  [
+                    "stat_var",
+                    "dcid:FamilyMemberA"
+                  ],
+                  [
+                    "time_period",
+                    "2020"
+                  ]
+                ],
+                "row_count": 1,
+                "time_period_max": "2020",
+                "time_period_min": "2020",
+                "value": 1000.0,
+                "value_period": null
+              },
+              "key": [
+                [
+                  "stat_var",
+                  "dcid:FamilyMemberA"
+                ]
+              ],
+              "latest": {
+                "group_key": [
+                  [
+                    "stat_var",
+                    "dcid:FamilyMemberA"
+                  ],
+                  [
+                    "time_period",
+                    "2020"
+                  ]
+                ],
+                "row_count": 1,
+                "time_period_max": "2020",
+                "time_period_min": "2020",
+                "value": 1000.0,
+                "value_period": null
+              },
+              "lowest": {
+                "group_key": [
+                  [
+                    "stat_var",
+                    "dcid:FamilyMemberA"
+                  ],
+                  [
+                    "time_period",
+                    "2020"
+                  ]
+                ],
+                "row_count": 1,
+                "time_period_max": "2020",
+                "time_period_min": "2020",
+                "value": 1000.0,
+                "value_period": null
+              }
+            },
+            {
+              "count": 1,
+              "first": {
+                "group_key": [
+                  [
+                    "stat_var",
+                    "dcid:FamilyMemberB"
+                  ],
+                  [
+                    "time_period",
+                    "2020"
+                  ]
+                ],
+                "row_count": 1,
+                "time_period_max": "2020",
+                "time_period_min": "2020",
+                "value": 500.0,
+                "value_period": null
+              },
+              "highest": {
+                "group_key": [
+                  [
+                    "stat_var",
+                    "dcid:FamilyMemberB"
+                  ],
+                  [
+                    "time_period",
+                    "2020"
+                  ]
+                ],
+                "row_count": 1,
+                "time_period_max": "2020",
+                "time_period_min": "2020",
+                "value": 500.0,
+                "value_period": null
+              },
+              "key": [
+                [
+                  "stat_var",
+                  "dcid:FamilyMemberB"
+                ]
+              ],
+              "latest": {
+                "group_key": [
+                  [
+                    "stat_var",
+                    "dcid:FamilyMemberB"
+                  ],
+                  [
+                    "time_period",
+                    "2020"
+                  ]
+                ],
+                "row_count": 1,
+                "time_period_max": "2020",
+                "time_period_min": "2020",
+                "value": 500.0,
+                "value_period": null
+              },
+              "lowest": {
+                "group_key": [
+                  [
+                    "stat_var",
+                    "dcid:FamilyMemberB"
+                  ],
+                  [
+                    "time_period",
+                    "2020"
+                  ]
+                ],
+                "row_count": 1,
+                "time_period_max": "2020",
+                "time_period_min": "2020",
+                "value": 500.0,
+                "value_period": null
+              }
+            }
+          ],
           "skipped_cell_count": 0,
           "warnings": []
         },
@@ -3150,6 +5178,162 @@
           "present_cell_count": 2,
           "realised_coverage_fraction": 1.0,
           "resolved_unit": "USD",
+          "series_points": [
+            {
+              "count": 1,
+              "first": {
+                "group_key": [
+                  [
+                    "stat_var",
+                    "dcid:FamilyMemberA"
+                  ],
+                  [
+                    "time_period",
+                    "2020"
+                  ]
+                ],
+                "row_count": 1,
+                "time_period_max": "2020",
+                "time_period_min": "2020",
+                "value": 1000.0,
+                "value_period": null
+              },
+              "highest": {
+                "group_key": [
+                  [
+                    "stat_var",
+                    "dcid:FamilyMemberA"
+                  ],
+                  [
+                    "time_period",
+                    "2020"
+                  ]
+                ],
+                "row_count": 1,
+                "time_period_max": "2020",
+                "time_period_min": "2020",
+                "value": 1000.0,
+                "value_period": null
+              },
+              "key": [
+                [
+                  "stat_var",
+                  "dcid:FamilyMemberA"
+                ]
+              ],
+              "latest": {
+                "group_key": [
+                  [
+                    "stat_var",
+                    "dcid:FamilyMemberA"
+                  ],
+                  [
+                    "time_period",
+                    "2020"
+                  ]
+                ],
+                "row_count": 1,
+                "time_period_max": "2020",
+                "time_period_min": "2020",
+                "value": 1000.0,
+                "value_period": null
+              },
+              "lowest": {
+                "group_key": [
+                  [
+                    "stat_var",
+                    "dcid:FamilyMemberA"
+                  ],
+                  [
+                    "time_period",
+                    "2020"
+                  ]
+                ],
+                "row_count": 1,
+                "time_period_max": "2020",
+                "time_period_min": "2020",
+                "value": 1000.0,
+                "value_period": null
+              }
+            },
+            {
+              "count": 1,
+              "first": {
+                "group_key": [
+                  [
+                    "stat_var",
+                    "dcid:FamilyMemberB"
+                  ],
+                  [
+                    "time_period",
+                    "2020"
+                  ]
+                ],
+                "row_count": 1,
+                "time_period_max": "2020",
+                "time_period_min": "2020",
+                "value": 500.0,
+                "value_period": null
+              },
+              "highest": {
+                "group_key": [
+                  [
+                    "stat_var",
+                    "dcid:FamilyMemberB"
+                  ],
+                  [
+                    "time_period",
+                    "2020"
+                  ]
+                ],
+                "row_count": 1,
+                "time_period_max": "2020",
+                "time_period_min": "2020",
+                "value": 500.0,
+                "value_period": null
+              },
+              "key": [
+                [
+                  "stat_var",
+                  "dcid:FamilyMemberB"
+                ]
+              ],
+              "latest": {
+                "group_key": [
+                  [
+                    "stat_var",
+                    "dcid:FamilyMemberB"
+                  ],
+                  [
+                    "time_period",
+                    "2020"
+                  ]
+                ],
+                "row_count": 1,
+                "time_period_max": "2020",
+                "time_period_min": "2020",
+                "value": 500.0,
+                "value_period": null
+              },
+              "lowest": {
+                "group_key": [
+                  [
+                    "stat_var",
+                    "dcid:FamilyMemberB"
+                  ],
+                  [
+                    "time_period",
+                    "2020"
+                  ]
+                ],
+                "row_count": 1,
+                "time_period_max": "2020",
+                "time_period_min": "2020",
+                "value": 500.0,
+                "value_period": null
+              }
+            }
+          ],
           "skipped_cell_count": 0,
           "warnings": []
         },
@@ -3364,6 +5548,162 @@
           "present_cell_count": 2,
           "realised_coverage_fraction": 1.0,
           "resolved_unit": "USD",
+          "series_points": [
+            {
+              "count": 1,
+              "first": {
+                "group_key": [
+                  [
+                    "stat_var",
+                    "dcid:FamilyMemberA"
+                  ],
+                  [
+                    "time_period",
+                    "2020"
+                  ]
+                ],
+                "row_count": 1,
+                "time_period_max": "2020",
+                "time_period_min": "2020",
+                "value": 1000.0,
+                "value_period": null
+              },
+              "highest": {
+                "group_key": [
+                  [
+                    "stat_var",
+                    "dcid:FamilyMemberA"
+                  ],
+                  [
+                    "time_period",
+                    "2020"
+                  ]
+                ],
+                "row_count": 1,
+                "time_period_max": "2020",
+                "time_period_min": "2020",
+                "value": 1000.0,
+                "value_period": null
+              },
+              "key": [
+                [
+                  "stat_var",
+                  "dcid:FamilyMemberA"
+                ]
+              ],
+              "latest": {
+                "group_key": [
+                  [
+                    "stat_var",
+                    "dcid:FamilyMemberA"
+                  ],
+                  [
+                    "time_period",
+                    "2020"
+                  ]
+                ],
+                "row_count": 1,
+                "time_period_max": "2020",
+                "time_period_min": "2020",
+                "value": 1000.0,
+                "value_period": null
+              },
+              "lowest": {
+                "group_key": [
+                  [
+                    "stat_var",
+                    "dcid:FamilyMemberA"
+                  ],
+                  [
+                    "time_period",
+                    "2020"
+                  ]
+                ],
+                "row_count": 1,
+                "time_period_max": "2020",
+                "time_period_min": "2020",
+                "value": 1000.0,
+                "value_period": null
+              }
+            },
+            {
+              "count": 1,
+              "first": {
+                "group_key": [
+                  [
+                    "stat_var",
+                    "dcid:FamilyMemberB"
+                  ],
+                  [
+                    "time_period",
+                    "2020"
+                  ]
+                ],
+                "row_count": 1,
+                "time_period_max": "2020",
+                "time_period_min": "2020",
+                "value": 500.0,
+                "value_period": null
+              },
+              "highest": {
+                "group_key": [
+                  [
+                    "stat_var",
+                    "dcid:FamilyMemberB"
+                  ],
+                  [
+                    "time_period",
+                    "2020"
+                  ]
+                ],
+                "row_count": 1,
+                "time_period_max": "2020",
+                "time_period_min": "2020",
+                "value": 500.0,
+                "value_period": null
+              },
+              "key": [
+                [
+                  "stat_var",
+                  "dcid:FamilyMemberB"
+                ]
+              ],
+              "latest": {
+                "group_key": [
+                  [
+                    "stat_var",
+                    "dcid:FamilyMemberB"
+                  ],
+                  [
+                    "time_period",
+                    "2020"
+                  ]
+                ],
+                "row_count": 1,
+                "time_period_max": "2020",
+                "time_period_min": "2020",
+                "value": 500.0,
+                "value_period": null
+              },
+              "lowest": {
+                "group_key": [
+                  [
+                    "stat_var",
+                    "dcid:FamilyMemberB"
+                  ],
+                  [
+                    "time_period",
+                    "2020"
+                  ]
+                ],
+                "row_count": 1,
+                "time_period_max": "2020",
+                "time_period_min": "2020",
+                "value": 500.0,
+                "value_period": null
+              }
+            }
+          ],
           "skipped_cell_count": 0,
           "warnings": []
         },
@@ -6671,6 +9011,162 @@
           "present_cell_count": 2,
           "realised_coverage_fraction": 1.0,
           "resolved_unit": "USD",
+          "series_points": [
+            {
+              "count": 1,
+              "first": {
+                "group_key": [
+                  [
+                    "stat_var",
+                    "dcid:FamilyMemberA"
+                  ],
+                  [
+                    "time_period",
+                    "2020"
+                  ]
+                ],
+                "row_count": 1,
+                "time_period_max": "2020",
+                "time_period_min": "2020",
+                "value": 1000.0,
+                "value_period": null
+              },
+              "highest": {
+                "group_key": [
+                  [
+                    "stat_var",
+                    "dcid:FamilyMemberA"
+                  ],
+                  [
+                    "time_period",
+                    "2020"
+                  ]
+                ],
+                "row_count": 1,
+                "time_period_max": "2020",
+                "time_period_min": "2020",
+                "value": 1000.0,
+                "value_period": null
+              },
+              "key": [
+                [
+                  "stat_var",
+                  "dcid:FamilyMemberA"
+                ]
+              ],
+              "latest": {
+                "group_key": [
+                  [
+                    "stat_var",
+                    "dcid:FamilyMemberA"
+                  ],
+                  [
+                    "time_period",
+                    "2020"
+                  ]
+                ],
+                "row_count": 1,
+                "time_period_max": "2020",
+                "time_period_min": "2020",
+                "value": 1000.0,
+                "value_period": null
+              },
+              "lowest": {
+                "group_key": [
+                  [
+                    "stat_var",
+                    "dcid:FamilyMemberA"
+                  ],
+                  [
+                    "time_period",
+                    "2020"
+                  ]
+                ],
+                "row_count": 1,
+                "time_period_max": "2020",
+                "time_period_min": "2020",
+                "value": 1000.0,
+                "value_period": null
+              }
+            },
+            {
+              "count": 1,
+              "first": {
+                "group_key": [
+                  [
+                    "stat_var",
+                    "dcid:FamilyMemberB"
+                  ],
+                  [
+                    "time_period",
+                    "2020"
+                  ]
+                ],
+                "row_count": 1,
+                "time_period_max": "2020",
+                "time_period_min": "2020",
+                "value": 500.0,
+                "value_period": null
+              },
+              "highest": {
+                "group_key": [
+                  [
+                    "stat_var",
+                    "dcid:FamilyMemberB"
+                  ],
+                  [
+                    "time_period",
+                    "2020"
+                  ]
+                ],
+                "row_count": 1,
+                "time_period_max": "2020",
+                "time_period_min": "2020",
+                "value": 500.0,
+                "value_period": null
+              },
+              "key": [
+                [
+                  "stat_var",
+                  "dcid:FamilyMemberB"
+                ]
+              ],
+              "latest": {
+                "group_key": [
+                  [
+                    "stat_var",
+                    "dcid:FamilyMemberB"
+                  ],
+                  [
+                    "time_period",
+                    "2020"
+                  ]
+                ],
+                "row_count": 1,
+                "time_period_max": "2020",
+                "time_period_min": "2020",
+                "value": 500.0,
+                "value_period": null
+              },
+              "lowest": {
+                "group_key": [
+                  [
+                    "stat_var",
+                    "dcid:FamilyMemberB"
+                  ],
+                  [
+                    "time_period",
+                    "2020"
+                  ]
+                ],
+                "row_count": 1,
+                "time_period_max": "2020",
+                "time_period_min": "2020",
+                "value": 500.0,
+                "value_period": null
+              }
+            }
+          ],
           "skipped_cell_count": 0,
           "warnings": []
         },
@@ -6865,6 +9361,162 @@
           "present_cell_count": 2,
           "realised_coverage_fraction": 1.0,
           "resolved_unit": "USD",
+          "series_points": [
+            {
+              "count": 1,
+              "first": {
+                "group_key": [
+                  [
+                    "stat_var",
+                    "dcid:FamilyMemberA"
+                  ],
+                  [
+                    "time_period",
+                    "2020"
+                  ]
+                ],
+                "row_count": 1,
+                "time_period_max": "2020",
+                "time_period_min": "2020",
+                "value": 1000.0,
+                "value_period": null
+              },
+              "highest": {
+                "group_key": [
+                  [
+                    "stat_var",
+                    "dcid:FamilyMemberA"
+                  ],
+                  [
+                    "time_period",
+                    "2020"
+                  ]
+                ],
+                "row_count": 1,
+                "time_period_max": "2020",
+                "time_period_min": "2020",
+                "value": 1000.0,
+                "value_period": null
+              },
+              "key": [
+                [
+                  "stat_var",
+                  "dcid:FamilyMemberA"
+                ]
+              ],
+              "latest": {
+                "group_key": [
+                  [
+                    "stat_var",
+                    "dcid:FamilyMemberA"
+                  ],
+                  [
+                    "time_period",
+                    "2020"
+                  ]
+                ],
+                "row_count": 1,
+                "time_period_max": "2020",
+                "time_period_min": "2020",
+                "value": 1000.0,
+                "value_period": null
+              },
+              "lowest": {
+                "group_key": [
+                  [
+                    "stat_var",
+                    "dcid:FamilyMemberA"
+                  ],
+                  [
+                    "time_period",
+                    "2020"
+                  ]
+                ],
+                "row_count": 1,
+                "time_period_max": "2020",
+                "time_period_min": "2020",
+                "value": 1000.0,
+                "value_period": null
+              }
+            },
+            {
+              "count": 1,
+              "first": {
+                "group_key": [
+                  [
+                    "stat_var",
+                    "dcid:FamilyMemberB"
+                  ],
+                  [
+                    "time_period",
+                    "2020"
+                  ]
+                ],
+                "row_count": 1,
+                "time_period_max": "2020",
+                "time_period_min": "2020",
+                "value": 500.0,
+                "value_period": null
+              },
+              "highest": {
+                "group_key": [
+                  [
+                    "stat_var",
+                    "dcid:FamilyMemberB"
+                  ],
+                  [
+                    "time_period",
+                    "2020"
+                  ]
+                ],
+                "row_count": 1,
+                "time_period_max": "2020",
+                "time_period_min": "2020",
+                "value": 500.0,
+                "value_period": null
+              },
+              "key": [
+                [
+                  "stat_var",
+                  "dcid:FamilyMemberB"
+                ]
+              ],
+              "latest": {
+                "group_key": [
+                  [
+                    "stat_var",
+                    "dcid:FamilyMemberB"
+                  ],
+                  [
+                    "time_period",
+                    "2020"
+                  ]
+                ],
+                "row_count": 1,
+                "time_period_max": "2020",
+                "time_period_min": "2020",
+                "value": 500.0,
+                "value_period": null
+              },
+              "lowest": {
+                "group_key": [
+                  [
+                    "stat_var",
+                    "dcid:FamilyMemberB"
+                  ],
+                  [
+                    "time_period",
+                    "2020"
+                  ]
+                ],
+                "row_count": 1,
+                "time_period_max": "2020",
+                "time_period_min": "2020",
+                "value": 500.0,
+                "value_period": null
+              }
+            }
+          ],
           "skipped_cell_count": 0,
           "warnings": []
         },
@@ -9583,6 +12235,65 @@
           "right_unmatched_key_count": 0,
           "right_unmatched_keys": [],
           "same_stat_var_cell_count": 1,
+          "series_points": [
+            {
+              "count": 1,
+              "first": {
+                "key": [
+                  [
+                    "recipient",
+                    "country/KEN"
+                  ]
+                ],
+                "left_value": 1500.0,
+                "right_value": 1500.0,
+                "time_period": "2020",
+                "value": 3000.0
+              },
+              "highest": {
+                "key": [
+                  [
+                    "recipient",
+                    "country/KEN"
+                  ]
+                ],
+                "left_value": 1500.0,
+                "right_value": 1500.0,
+                "time_period": "2020",
+                "value": 3000.0
+              },
+              "key": [
+                [
+                  "recipient",
+                  "country/KEN"
+                ]
+              ],
+              "latest": {
+                "key": [
+                  [
+                    "recipient",
+                    "country/KEN"
+                  ]
+                ],
+                "left_value": 1500.0,
+                "right_value": 1500.0,
+                "time_period": "2020",
+                "value": 3000.0
+              },
+              "lowest": {
+                "key": [
+                  [
+                    "recipient",
+                    "country/KEN"
+                  ]
+                ],
+                "left_value": 1500.0,
+                "right_value": 1500.0,
+                "time_period": "2020",
+                "value": 3000.0
+              }
+            }
+          ],
           "stat_var": "dcid:ops_b5efe485ca6886cbea18f99461e07767",
           "unit": "USD",
           "warnings": []
