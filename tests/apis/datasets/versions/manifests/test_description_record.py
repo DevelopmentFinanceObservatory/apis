@@ -21,7 +21,6 @@ import pytest
 from dfo_frame_grammar import Frame
 from pydantic import MISSING
 
-import dfo_apis.datasets.versions.manifests.description_record as description_record
 from dfo_apis.datasets.versions.manifests import description_facts
 from dfo_apis.datasets.versions.manifests.description_facts import (
     CHOICE_RANKING,
@@ -1209,7 +1208,7 @@ def test_a_publish_records_series_figures_equal_a_whole_frame_fold(
     whole = SeriesStatisticsSink(continuing=continued_series_of_entries(_CONTINUING))
     whole.write(compute_series_statistics_table(frame))
     slice_rows: list[int] = []
-    per_slice = description_record.compute_series_statistics_table
+    per_slice = description_facts.compute_series_statistics_table
 
     def recording(part: Frame) -> object:
         slice_rows.append(part.num_rows)
