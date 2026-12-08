@@ -15,6 +15,14 @@ from typing import Any
 import pytest
 
 from dfo_apis.maintenance import cli as maintenance
+from dfo_apis.maintenance import (
+    descriptions,
+    frame_facts_backfills,
+    references,
+    render_ahead,
+    upkeep,
+)
+from dfo_apis.maintenance.recipes import restore
 from dfo_apis.maintenance.warning_backfill import (
     PAGE_ROWS,
     Readers,
@@ -346,7 +354,7 @@ def _run(
         dry_run=dry_run,
         deadline=_NOW + timedelta(minutes=45),
         now=now,
-        clears_on_retry=maintenance._clears_on_retry,
+        clears_on_retry=descriptions._clears_on_retry,
     )
 
 
@@ -858,21 +866,35 @@ def test_the_task_without_a_graph_token_reads_the_store_and_with_no_row_opens_no
     monkeypatch, capsys
 ):
     monkeypatch.delenv("DATASETS_GRAPH_TOKEN", raising=False)
-    monkeypatch.setattr(maintenance, "shared_pool", lambda: None)
-    monkeypatch.setattr(maintenance, "close_shared_pool", lambda: None)
-    monkeypatch.setattr(maintenance, "LiveDatasetStore", lambda connections: _Store([]))
+    monkeypatch.setattr(descriptions, "shared_pool", lambda: None)
+    monkeypatch.setattr(restore, "shared_pool", lambda: None)
+    monkeypatch.setattr(references, "shared_pool", lambda: None)
+    monkeypatch.setattr(render_ahead, "shared_pool", lambda: None)
+    monkeypatch.setattr(upkeep, "shared_pool", lambda: None)
+    monkeypatch.setattr(descriptions, "close_shared_pool", lambda: None)
+    monkeypatch.setattr(restore, "close_shared_pool", lambda: None)
+    monkeypatch.setattr(references, "close_shared_pool", lambda: None)
+    monkeypatch.setattr(render_ahead, "close_shared_pool", lambda: None)
+    monkeypatch.setattr(upkeep, "close_shared_pool", lambda: None)
+    monkeypatch.setattr(descriptions, "LiveDatasetStore", lambda connections: _Store([]))
+    monkeypatch.setattr(restore, "LiveDatasetStore", lambda connections: _Store([]))
+    monkeypatch.setattr(references, "LiveDatasetStore", lambda connections: _Store([]))
+    monkeypatch.setattr(render_ahead, "LiveDatasetStore", lambda connections: _Store([]))
+    monkeypatch.setattr(upkeep, "LiveDatasetStore", lambda connections: _Store([]))
     selected: list[bool] = []
 
     def select_rows(store, *, new_format):
         selected.append(new_format)
         return []
 
-    monkeypatch.setattr(maintenance, "select_rows", select_rows)
+    monkeypatch.setattr(descriptions, "select_rows", select_rows)
 
     def no_release():
         raise AssertionError("the release was opened")
 
-    monkeypatch.setattr(maintenance, "get_release_service", no_release)
+    monkeypatch.setattr(descriptions, "get_release_service", no_release)
+    monkeypatch.setattr(frame_facts_backfills, "get_release_service", no_release)
+    monkeypatch.setattr(render_ahead, "get_release_service", no_release)
 
     assert maintenance.main(["backfill-warnings", "--dry-run"]) == 0
     assert selected == [True]

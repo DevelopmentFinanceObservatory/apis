@@ -18,7 +18,7 @@ from dfo_apis.datasets.versions.storage.version_store import (
     _fill_year_coverage,
     _refresh_reporter_verdict,
 )
-from dfo_apis.maintenance.cli import run_rewrite_warnings
+from dfo_apis.maintenance.upkeep import run_rewrite_warnings
 from dfo_apis.stores.database.pool import ConnectionPool
 from dfo_apis.stores.database.store import LiveDatasetStore
 from dfo_apis.stores.dataset_records import warning_formats

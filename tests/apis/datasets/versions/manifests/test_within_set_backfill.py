@@ -18,8 +18,8 @@ from typing import Any, cast
 import pytest
 
 from dfo_apis.datasets.versions.manifests.description_record import UnrecordedSets, unrecorded_sets
-from dfo_apis.maintenance import cli as maintenance
-from dfo_apis.maintenance.cli import run_backfill_within_sets
+from dfo_apis.maintenance import descriptions
+from dfo_apis.maintenance.descriptions import run_backfill_within_sets
 from dfo_data_tools.description.records.facts import SCHEMA_VERSION, DescriptionRecord
 from tests.apis.datasets._description_doubles import FAMILY_AXIS, read_record
 from tests.apis.datasets._version_record_store import FakeVersionRecordDatasetStore
@@ -179,7 +179,7 @@ def test_an_apply_a_concurrent_filler_beat_reports_no_fill(
     """A record another run filled between this run's read and its write gets no
     `datasets_within_set_backfill_filled` line, so the lines match the `filled` count."""
     store = _store()
-    monkeypatch.setattr(maintenance, "fill_late_fields", lambda tx, **_: [])
+    monkeypatch.setattr(descriptions, "fill_late_fields", lambda tx, **_: [])
 
     lines = _run(store, capsys, apply=True)
 
