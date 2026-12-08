@@ -367,6 +367,10 @@ format:
 typecheck:
     uv run {{SYNC_ARGS}} ty check
 
+# Check the layer contracts in .importlinter, as CI does
+lint-imports:
+    uv run {{SYNC_ARGS}} lint-imports
+
 # Builds the dfo-data-tools member at HEAD into fresh environments, as an
 # external consumer installs it, and checks which modules it carries
 # (scripts/smoke_package_install.sh, which ci.yml's package-install job runs).
@@ -414,6 +418,7 @@ check:
     just _spec-kit-pin-check "$dir"
     just lint
     just typecheck
+    just lint-imports
     just workflow-lint
     # -n auto lives here rather than in [tool.pytest.ini_options] addopts so
     # it never applies to a targeted `just test`, where it would interleave

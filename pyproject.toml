@@ -145,6 +145,8 @@ graph = [
 lint = [
     "ruff>=0.17.6",
     "pre-commit>=4.7.0",
+    # Enforces the layer contracts in .importlinter.
+    "import-linter>=2.17",
 ]
 typecheck = [
     "ty>=1.0.0",

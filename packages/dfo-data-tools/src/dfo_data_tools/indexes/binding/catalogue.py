@@ -14,10 +14,14 @@ from collections.abc import Callable, Generator, Iterable
 from contextlib import AbstractContextManager, contextmanager, nullcontext
 from contextvars import ContextVar, Token
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
 from dfo_data_tools.indexes.binding.release import served_origin_key
-from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import Catalogue
-from dfo_data_tools.indexes.origin_catalogue.serving.unit_hold import UnitHold
+
+if TYPE_CHECKING:
+    # Annotation-only, so binding a catalogue imports no catalogue reader.
+    from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import Catalogue
+    from dfo_data_tools.indexes.origin_catalogue.serving.unit_hold import UnitHold
 
 BOUND: ContextVar[Catalogue | None] = ContextVar("origin_catalogue", default=None)
 
