@@ -9,7 +9,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import replace
 from typing import Final, cast
 
-import dfo_data_tools.datacommons.graph.errors
+from dfo_data_tools.datacommons.graph import errors
 from dfo_data_tools.indexes.binding.catalogue import (
     current_catalogue,
     note_un_unserved,
@@ -87,8 +87,8 @@ logger = logging.getLogger(__name__)
 _UPSTREAM_FAILURES: Final = (
     EngineInfraError,
     TimeoutError,
-    dfo_data_tools.datacommons.graph.errors.GraphReadError,
-    dfo_data_tools.datacommons.graph.errors.GraphCapExceededError,
+    errors.GraphReadError,
+    errors.GraphCapExceededError,
 )
 
 _UN_LATE: Final = (

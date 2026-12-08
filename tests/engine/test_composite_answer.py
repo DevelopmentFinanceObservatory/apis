@@ -15,8 +15,8 @@ from typing import Any, cast
 
 import pytest
 
-import dfo_data_tools.datacommons.graph.errors
 from datasets_api.adapter import composite_components
+from dfo_data_tools.datacommons.graph import errors
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue, scoped_reads
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata
@@ -769,7 +769,7 @@ def _reads(coverage: Any = None) -> ComponentReads:
         ),
         pytest.param(
             "buffered-fresh",
-            dfo_data_tools.datacommons.graph.errors.GraphReadError("read"),
+            errors.GraphReadError("read"),
             "observations_probe_failed",
             id="fresh-upstream",
         ),
@@ -790,9 +790,7 @@ def _reads(coverage: Any = None) -> ComponentReads:
         ),
         pytest.param(
             "buffered-fresh",
-            dfo_data_tools.datacommons.graph.errors.GraphCapExceededError(
-                "cap", cap_kind="bytes", cap=1, observed=2
-            ),
+            errors.GraphCapExceededError("cap", cap_kind="bytes", cap=1, observed=2),
             "observations_probe_failed",
             id="fresh-cap-exceeded",
         ),

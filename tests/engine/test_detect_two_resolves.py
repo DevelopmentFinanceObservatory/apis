@@ -16,7 +16,7 @@ import pytest
 
 import dfo_data_tools.datacommons.graph.client as dc_graph_client
 import dfo_data_tools.datacommons.graph.reads.node_arcs as dc_graph_node_arcs
-import dfo_data_tools.datacommons.graph.transport
+from dfo_data_tools.datacommons.graph import transport
 from dfo_data_tools.indexes.binding.catalogue import note_un_blocked_places
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import IndexStamp, StatVarRow
@@ -243,7 +243,7 @@ class _Resolves:
 
     def post(
         self,
-        client: dfo_data_tools.datacommons.graph.transport.GraphTransport,
+        client: transport.GraphTransport,
         path: str,
         payload: dict,
         *,
@@ -265,7 +265,7 @@ class _Resolves:
 
 def _live(monkeypatch, resolves: _Resolves, **kwargs) -> LiveGraphClient:
     monkeypatch.setattr(
-        dfo_data_tools.datacommons.graph.transport.GraphTransport,
+        transport.GraphTransport,
         "post",
         lambda self, path, payload, *, deadline=None: resolves.post(
             self, path, payload, deadline=deadline
@@ -499,7 +499,7 @@ def test_a_un_resolve_that_expires_in_the_queue_sends_no_request(
         graph_client,
         dc_graph_client,
         dc_graph_node_arcs,
-        dfo_data_tools.datacommons.graph.transport,
+        transport,
     ):
         monkeypatch.setattr(module, "time", clock.time_module())
     client = LiveGraphClient(

@@ -20,7 +20,7 @@ from typing import Final, Literal, NamedTuple
 
 from dfo_spec_kit.units import Money, UnpricedMoney, parse_unit
 
-import dfo_data_tools.datacommons.graph.errors
+from dfo_data_tools.datacommons.graph import errors
 from dfo_data_tools.indexes.code_index.views.labels import PRICES_BY_QUALIFIER
 from dfo_data_tools.indexes.unit_words.currency_codes import ISO_4217_CODES
 from dfo_data_tools.indexes.unit_words.price_basis import PricesKind
@@ -58,7 +58,7 @@ def _graph_currency_read(
         return None, True
     try:
         return graph.currency_units(deadline=deadline).get(unit_dcid), True
-    except dfo_data_tools.datacommons.graph.errors.GraphDeadlineExceededError:
+    except errors.GraphDeadlineExceededError:
         raise
     except GraphInfraError as exc:
         logger.warning("currency units read failed; unit %s names no currency: %s", unit_dcid, exc)

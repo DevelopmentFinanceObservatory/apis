@@ -17,7 +17,7 @@ from typing import Any
 
 import pytest
 
-import dfo_data_tools.datacommons.graph.errors
+from dfo_data_tools.datacommons.graph import errors
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.indexes.code_index.model.composites import (
     CompositeNotServable,
@@ -725,12 +725,10 @@ def test_a_composite_whose_population_holds_no_row_answers_no_data_with_the_requ
     "error",
     [
         pytest.param(
-            dfo_data_tools.datacommons.graph.errors.GraphDeadlineExceededError("deadline"),
+            errors.GraphDeadlineExceededError("deadline"),
             id="deadline",
         ),
-        pytest.param(
-            dfo_data_tools.datacommons.graph.errors.GraphReadError("lost"), id="lost-read"
-        ),
+        pytest.param(errors.GraphReadError("lost"), id="lost-read"),
     ],
 )
 def test_a_read_within_the_population_that_raises_is_handled_as_any_table_read(

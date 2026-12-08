@@ -11,7 +11,7 @@ from collections.abc import Awaitable, Callable, Iterable, Mapping, Sequence
 from contextlib import ExitStack
 from typing import Final
 
-import dfo_data_tools.datacommons.graph.errors
+from dfo_data_tools.datacommons.graph import errors
 from dfo_data_tools.datacommons.sdmx.errors import SdmxCapExceededError
 from dfo_data_tools.indexes.binding.catalogue import (
     current_catalogue,
@@ -213,8 +213,8 @@ _UN_PASS_RESERVE_S: Final = 3.0
 _UPSTREAM_FAILURES: Final = (
     EngineInfraError,
     TimeoutError,
-    dfo_data_tools.datacommons.graph.errors.GraphReadError,
-    dfo_data_tools.datacommons.graph.errors.GraphCapExceededError,
+    errors.GraphReadError,
+    errors.GraphCapExceededError,
     SdmxCapExceededError,
 )
 
