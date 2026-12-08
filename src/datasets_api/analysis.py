@@ -4263,11 +4263,13 @@ def compute_analysis(
 # (`framed_reporters`), which no answer of format 12 states. Format 14 states a rank's block and
 # partition totals (`ranked_total`, `kept_total`, `negative_count`, `ranked_count`) where its
 # engine states `entities_summable` (`dfo_client_contract.analysis_summary`), which no answer
-# of format 13 states. The format is a member of every
+# of format 13 states. Format 15 states `series_points` beside a per-period list's cut
+# (`dfo_client_contract.analysis_summary`), which no answer of format 14 states, so a long
+# series stored under 14 is computed again. The format is a member of every
 # request key and of the derived facts stamp (`derived_facts_stamp`), so every stored answer,
 # of every verb, misses once and is computed again, and every derived frame's move facts record
 # is written again under the new stamp.
-ANSWER_FORMAT = "analysis_answer/14"
+ANSWER_FORMAT = "analysis_answer/15"
 
 
 def _keyed_tree(node: object) -> object:
