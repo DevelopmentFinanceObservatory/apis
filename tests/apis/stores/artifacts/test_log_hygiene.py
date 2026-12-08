@@ -58,7 +58,7 @@ def test_package_source_never_references_logging():
         )
 
 
-def test_inventory_write_failed_marker_is_stable_and_exported():
+def test_inventory_write_failed_marker_is_stable():
     # A caller surfacing ArtifactInventoryError keys its own reconciliation
     # event on this exact string -- pinning it here catches an accidental
     # rename that would silently break an alert policy keyed on it.
