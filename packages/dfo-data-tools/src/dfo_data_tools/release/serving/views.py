@@ -29,7 +29,7 @@ the same arguments, so the release service hands a release the served release's 
 their keys match (`dfo_data_tools.release.serving.service.ViewReuse`). What a view reads of the bound release at
 request time stays outside its key, and the view reads it from the release each request binds.
 The coverage index's exclusion filter, for one, maps each provenance to its dataset in the bound
-code index (`dfo_data_tools.indexes.series_coverage.index.CoverageIndex._held_facets`). The code index view's key
+code index (`dfo_data_tools.indexes.series_coverage.reads.held_cut.HeldBackCut.held_facets`). The code index view's key
 identifies the `code_index_blocks` part alone, so a swap that leaves the blocks equal keeps the served
 index object and every memo keyed by index (`dfo_data_tools.indexes.code_index.model.shared.per_index`).
 """
