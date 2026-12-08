@@ -651,7 +651,7 @@ def _decode_frame(
     row is decoded, then read by `read_canonical_frame_table`, the check Datasets reads one by,
     and a frame1 document through `dfo_data_tools.materialise.output.formats.read_frame1`, the one reader Datasets
     reads it by, which checks every cell. A frame1 document is not row-bounded: it predates
-    canonical frames, and `dfo_apis.maintenance.cli.run_backfill_frame1` gives such a version a
+    canonical frames, and `dfo_apis.maintenance.frame1_backfill.run_backfill_frame1` gives such a version a
     canonical frame when this load reads that frame. `_decoding` refuses what does not
     decode."""
     with _decoding(location):
@@ -1701,7 +1701,7 @@ class LiveFrameStore:
         """The records of the versions a computed version was computed from, in the order its
         record lists them, read in one batch, and whether that answer is final. An input
         without an id is left out, finally. An input with no record yet is left out, not final,
-        since the backfill (`dfo_apis.maintenance.cli.run_backfill_descriptions`) can write one
+        since the backfill (`dfo_apis.maintenance.descriptions.run_backfill_descriptions`) can write one
         later. An input record that is not settled (`_settled`) is kept for now, since a
         later publish fills its steps. A stored input record that fails validation is logged as an error and leaves
         none, finally. A failed read raises `DatasetsStoreUnavailable`."""

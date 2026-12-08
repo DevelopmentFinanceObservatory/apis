@@ -24,7 +24,7 @@ from dfo_apis.datasets.render.reporter_counts import overlapping_reporters
 from dfo_apis.datasets.render.reshape import stored_frame_location
 from dfo_apis.datasets.versions.storage.description_store import LiveDescriptionStore
 from dfo_apis.datasets.wire.warnings import reporters_combined_message
-from dfo_apis.maintenance.cli import (
+from dfo_apis.maintenance.frame_facts_backfills import (
     ReportersCombinedOutcome,
     _frame_reporters,
     _Transfer,

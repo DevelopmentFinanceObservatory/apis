@@ -11,7 +11,15 @@ from dataclasses import dataclass, replace
 from typing import Any
 
 from dfo_apis.maintenance import cli as maintenance
-from dfo_apis.maintenance.cli import run_backfill_party_kind_coverage
+from dfo_apis.maintenance import (
+    descriptions,
+    frame_facts_backfills,
+    references,
+    render_ahead,
+    upkeep,
+)
+from dfo_apis.maintenance.frame_facts_backfills import run_backfill_party_kind_coverage
+from dfo_apis.maintenance.recipes import restore
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from tests.apis.datasets._artifact_doubles import FakeArtifactStore
 from tests.apis.datasets.serving.reads import test_serve_party_totals as party_totals
@@ -281,7 +289,9 @@ def test_a_profile_changed_after_it_was_counted_is_left_to_the_writer_that_chang
             )
         return refreshed
 
-    monkeypatch.setattr(maintenance, "with_party_kind_coverage", recount_then_another_writer_lands)
+    monkeypatch.setattr(
+        frame_facts_backfills, "with_party_kind_coverage", recount_then_another_writer_lands
+    )
 
     run = _backfilled(version.rig, version.index, dry_run=False, capsys=capsys)
 
@@ -315,7 +325,7 @@ def test_a_version_that_fails_is_logged_and_left_alone_and_the_task_exits_1(monk
     def failing(*_args, **_kwargs):
         raise RuntimeError("frame unreadable")
 
-    monkeypatch.setattr(maintenance, "with_party_kind_coverage", failing)
+    monkeypatch.setattr(frame_facts_backfills, "with_party_kind_coverage", failing)
 
     run = _backfilled(version.rig, version.index, dry_run=False, capsys=capsys, failed=1)
     assert run["refreshed"] == 0
@@ -324,16 +334,41 @@ def test_a_version_that_fails_is_logged_and_left_alone_and_the_task_exits_1(monk
         version.earlier,
     )
 
-    monkeypatch.setattr(maintenance, "MaintenanceSettings", _Settings)
+    monkeypatch.setattr(upkeep, "MaintenanceSettings", _Settings)
     monkeypatch.setattr(
-        maintenance, "LiveDatasetStore", lambda connections: version.rig.version_store
+        descriptions, "LiveDatasetStore", lambda connections: version.rig.version_store
     )
-    monkeypatch.setattr(maintenance, "shared_pool", lambda: object())
-    monkeypatch.setattr(maintenance, "close_shared_pool", lambda: None)
-    monkeypatch.setattr(maintenance, "LiveArtifactStore", lambda **_: version.rig.artifact_store)
-    monkeypatch.setattr(maintenance, "get_release_service", lambda: None)
-    monkeypatch.setattr(maintenance, "bound_served_release", lambda _service: nullcontext())
-    monkeypatch.setattr(maintenance, "get_index", lambda: version.index)
+    monkeypatch.setattr(restore, "LiveDatasetStore", lambda connections: version.rig.version_store)
+    monkeypatch.setattr(
+        references, "LiveDatasetStore", lambda connections: version.rig.version_store
+    )
+    monkeypatch.setattr(
+        render_ahead, "LiveDatasetStore", lambda connections: version.rig.version_store
+    )
+    monkeypatch.setattr(upkeep, "LiveDatasetStore", lambda connections: version.rig.version_store)
+    monkeypatch.setattr(descriptions, "shared_pool", lambda: object())
+    monkeypatch.setattr(restore, "shared_pool", lambda: object())
+    monkeypatch.setattr(references, "shared_pool", lambda: object())
+    monkeypatch.setattr(render_ahead, "shared_pool", lambda: object())
+    monkeypatch.setattr(upkeep, "shared_pool", lambda: object())
+    monkeypatch.setattr(descriptions, "close_shared_pool", lambda: None)
+    monkeypatch.setattr(restore, "close_shared_pool", lambda: None)
+    monkeypatch.setattr(references, "close_shared_pool", lambda: None)
+    monkeypatch.setattr(render_ahead, "close_shared_pool", lambda: None)
+    monkeypatch.setattr(upkeep, "close_shared_pool", lambda: None)
+    monkeypatch.setattr(render_ahead, "LiveArtifactStore", lambda **_: version.rig.artifact_store)
+    monkeypatch.setattr(upkeep, "LiveArtifactStore", lambda **_: version.rig.artifact_store)
+    monkeypatch.setattr(descriptions, "get_release_service", lambda: None)
+    monkeypatch.setattr(frame_facts_backfills, "get_release_service", lambda: None)
+    monkeypatch.setattr(render_ahead, "get_release_service", lambda: None)
+    monkeypatch.setattr(descriptions, "bound_served_release", lambda _service: nullcontext())
+    monkeypatch.setattr(
+        frame_facts_backfills, "bound_served_release", lambda _service: nullcontext()
+    )
+    monkeypatch.setattr(render_ahead, "bound_served_release", lambda _service: nullcontext())
+    monkeypatch.setattr(descriptions, "get_index", lambda: version.index)
+    monkeypatch.setattr(frame_facts_backfills, "get_index", lambda: version.index)
+    monkeypatch.setattr(render_ahead, "get_index", lambda: version.index)
     capsys.readouterr()
 
     assert maintenance.main(["backfill-party-kind-coverage"]) == 1
