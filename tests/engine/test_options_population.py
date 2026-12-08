@@ -8,6 +8,7 @@ import time
 
 import pytest
 
+from dfo_data_tools.datacommons.graph.wire.records import UNRESOLVED_NODE
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.model.types import IndexStamp, StatVarRow
@@ -20,7 +21,7 @@ from dfo_data_tools.indexes.statvar_members.member_groups import (
     MultiValuedConstraint,
     NotAStatisticalVariable,
 )
-from dfo_data_tools.indexes.statvar_members.types import UNRESOLVED_NODE, FiveTuple
+from dfo_data_tools.indexes.statvar_members.types import FiveTuple
 from search.engine.errors import EngineInputError, classify_refusal
 from search.engine.options import population as population_module
 from search.engine.options.population import options_population
