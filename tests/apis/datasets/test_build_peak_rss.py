@@ -44,9 +44,9 @@ from fastapi.testclient import TestClient
 from dfo_apis.datasets.admission.ledger import rss_bytes
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 from dfo_apis.datasets.serving.operations.store import NullOperationStore
-from dfo_apis.stores.artifacts import StoredArtifact, Tier
-from dfo_apis.stores.specs import LiveSpecRegistry
+from dfo_apis.stores.artifacts.store import StoredArtifact, Tier
 from dfo_apis.stores.specs.reader import LiveSpecReader
+from dfo_apis.stores.specs.registry import LiveSpecRegistry
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
 from dfo_data_tools.materialise.vocabulary.ceiling import DEFAULT_SYNC_CEILING_ROWS

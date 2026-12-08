@@ -21,10 +21,10 @@ from dfo_apis.datasets.serving.operations.store import LiveOperationStore
 from dfo_apis.datasets.serving.operations.task_client import FakeTaskClient
 from dfo_apis.datasets.serving.reads.snapshots import build_snapshot_door
 from dfo_apis.datasets.wire.records.versions import NullHeadWriter
-from dfo_apis.stores.artifacts import Tier
-from dfo_apis.stores.specs import LiveSpecRegistry
+from dfo_apis.stores.artifacts.store import Tier
 from dfo_apis.stores.specs.identity import recompute_identity
 from dfo_apis.stores.specs.reader import LiveSpecReader
+from dfo_apis.stores.specs.registry import LiveSpecRegistry
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.materialise.run import finish as finish_module
 from tests.apis.datasets._app_factories import make_client, offline_allowances

@@ -16,10 +16,9 @@ from dfo_apis.datasets.doors.minting.register import RegistryBackpressure, build
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 from dfo_apis.datasets.serving.operations.store import NullOperationStore
 from dfo_apis.datasets.wire.models.register import RegisterRequest
-from dfo_apis.stores.specs import LiveSpecRegistry
 from dfo_apis.stores.specs.identity import _MAX_IDENTITY_DOCUMENT_BYTES, recompute_identity
 from dfo_apis.stores.specs.reader import LiveSpecReader
-from dfo_apis.stores.specs.registry import IDENTITY_COLLISION_QUARANTINED_MARKER
+from dfo_apis.stores.specs.registry import IDENTITY_COLLISION_QUARANTINED_MARKER, LiveSpecRegistry
 from tests.apis.datasets._app_factories import make_client
 from tests.apis.datasets._artifact_doubles import FakeArtifactStore
 from tests.apis.datasets._deps_doubles import fake_deps_cell, settings_with

@@ -37,15 +37,15 @@ from dfo_apis.datasets.versions.storage.version_store import LiveHeadStore, Live
 from dfo_apis.datasets.wire.models.manifest import Manifest, MissingYearCoverage
 from dfo_apis.datasets.wire.models.mint import MintOptions, Scope
 from dfo_apis.datasets.wire.records.versions import Trigger, VersionRecord
-from dfo_apis.stores.artifacts import LiveArtifactInventory
+from dfo_apis.stores.artifacts.inventory import LiveArtifactInventory
 from dfo_apis.stores.dataset_records.snapshot import (
     EVERY_FACTS_ROW,
     LiveSnapshotReader,
     ManifestFacts,
 )
-from dfo_apis.stores.specs import LiveSpecRegistry
 from dfo_apis.stores.specs.identity import recompute_identity
 from dfo_apis.stores.specs.reader import LiveSpecReader, StoredDefinition
+from dfo_apis.stores.specs.registry import LiveSpecRegistry
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.indexes.code_index.model.shared import get_index

@@ -87,17 +87,23 @@ from dfo_apis.datasets.wire.records.versions import (
     VersionRecord,
 )
 from dfo_apis.datasets.wire.refusals.store_errors import DatasetsStoreUnavailable
-from dfo_apis.stores.artifacts import (
-    ArtifactLocation,
+from dfo_apis.stores.artifacts.errors import (
     ArtifactNotFoundError,
+    ArtifactWriteError,
+)
+from dfo_apis.stores.artifacts.inventory import (
+    ArtifactLocation,
+    LiveArtifactInventory,
+)
+from dfo_apis.stores.artifacts.store import (
     ArtifactStore,
     CopyBounds,
+    StoredArtifact,
+    Tier,
 )
-from dfo_apis.stores.artifacts.errors import ArtifactWriteError
-from dfo_apis.stores.artifacts.inventory import LiveArtifactInventory
-from dfo_apis.stores.artifacts.store import StoredArtifact, Tier
-from dfo_apis.stores.database import ConnectionPool, LiveDatasetStore
 from dfo_apis.stores.database.migrate import MIGRATIONS_DIR, apply_pending
+from dfo_apis.stores.database.pool import ConnectionPool
+from dfo_apis.stores.database.store import LiveDatasetStore
 from dfo_apis.stores.dataset_records.snapshot import (
     EVERY_FACTS_ROW,
     NO_FACTS,
@@ -109,12 +115,18 @@ from dfo_apis.stores.dataset_records.snapshot import (
     VersionFactsMissing,
     read_servable_version,
 )
-from dfo_apis.stores.specs import (
+from dfo_apis.stores.specs.errors import (
     IdentityQuarantined,
-    LiveSpecReader,
-    LiveSpecRegistry,
     SpecRegistryStoreError,
+)
+from dfo_apis.stores.specs.identity import (
     recompute_identity,
+)
+from dfo_apis.stores.specs.reader import (
+    LiveSpecReader,
+)
+from dfo_apis.stores.specs.registry import (
+    LiveSpecRegistry,
 )
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.series_coverage.coverage_types import Estimate

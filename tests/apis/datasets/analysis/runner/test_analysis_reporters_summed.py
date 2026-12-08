@@ -60,7 +60,7 @@ from dfo_apis.datasets.versions.storage.version_store import LiveVersionLister
 from dfo_apis.datasets.wire.models.manifest import WarningModel
 from dfo_apis.datasets.wire.models.publish import MAX_RECIPE_BYTES
 from dfo_apis.datasets.wire.warnings import reporters_combined_message, reporters_summed_message
-from dfo_apis.stores.artifacts import LiveArtifactInventory
+from dfo_apis.stores.artifacts.inventory import LiveArtifactInventory
 from dfo_data_tools.description.records.facts import CaveatFact
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from tests.apis.datasets._analysis_doubles import (

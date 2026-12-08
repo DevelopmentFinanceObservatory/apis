@@ -137,9 +137,10 @@ from dfo_apis.datasets.wire.records.versions import ArtifactRecord
 from dfo_apis.datasets.wire.refusals.backpressure import Backpressure
 from dfo_apis.datasets.wire.refusals.classify import classify_datasets_refusal
 from dfo_apis.datasets.wire.refusals.mint import MintBackpressure
-from dfo_apis.stores.artifacts import ArtifactSigningError, Tier
+from dfo_apis.stores.artifacts.errors import ArtifactSigningError
 from dfo_apis.stores.artifacts.inventory import InventoryBatch
 from dfo_apis.stores.artifacts.signing import SIGNED_URL_REUSE_WINDOW
+from dfo_apis.stores.artifacts.store import Tier
 from dfo_apis.stores.dataset_records.snapshot import (
     ArtifactNotFound,
     ServableVersion,

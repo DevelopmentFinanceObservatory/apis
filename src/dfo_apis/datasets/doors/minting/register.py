@@ -34,7 +34,7 @@ from dfo_apis.datasets.wire.models.register import (
 )
 from dfo_apis.datasets.wire.refusals.backpressure import Backpressure
 from dfo_apis.datasets.wire.refusals.classify import classify_datasets_refusal
-from dfo_apis.stores.specs import (
+from dfo_apis.stores.specs.errors import (
     IdentityCollision,
     IdentityQuarantined,
     SpecIdMismatch,

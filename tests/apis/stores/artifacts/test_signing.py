@@ -14,8 +14,8 @@ from google.api_core.exceptions import PermissionDenied
 from google.auth.credentials import AnonymousCredentials
 from google.cloud import storage
 
-from dfo_apis.stores.artifacts import ArtifactInventory, LiveArtifactStore, Tier
 from dfo_apis.stores.artifacts.errors import ArtifactSigningError, StorageEmulatorRefused
+from dfo_apis.stores.artifacts.inventory import ArtifactInventory
 from dfo_apis.stores.artifacts.signing import (
     LOCAL_STACK_ENV,
     SIGNED_URL_TTL_CEILING,
@@ -24,6 +24,7 @@ from dfo_apis.stores.artifacts.signing import (
     STORAGE_EMULATOR_LINK_BASE_ENV,
     sign_get_url,
 )
+from dfo_apis.stores.artifacts.store import LiveArtifactStore, Tier
 
 _SA_EMAIL = "runtime-sa@dev-fin-observatory.iam.gserviceaccount.com"
 

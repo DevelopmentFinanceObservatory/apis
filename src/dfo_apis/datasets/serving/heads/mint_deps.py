@@ -22,11 +22,11 @@ from dfo_apis.datasets.wire.records.versions import (
     VersionLister,
     VersionRecordWriter,
 )
-from dfo_apis.stores.artifacts import ArtifactStore
+from dfo_apis.stores.artifacts.store import ArtifactStore
 from dfo_apis.stores.database.clock import Clock, utc_now
 from dfo_apis.stores.dataset_records.snapshot import SnapshotReader
-from dfo_apis.stores.specs import SpecRegistry
 from dfo_apis.stores.specs.reader import SpecReader
+from dfo_apis.stores.specs.registry import SpecRegistry
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.series_coverage.shared import ServedCoverage

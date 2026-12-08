@@ -224,9 +224,9 @@ from dfo_apis.datasets.wire.records.versions import (
 )
 from dfo_apis.datasets.wire.refusals.store_errors import DatasetsStoreUnavailable, read_stored_frame
 from dfo_apis.datasets.wire.warnings import REPORTER_CODES
-from dfo_apis.stores.artifacts import ArtifactSink, ArtifactStore, StoredArtifact, Tier
 from dfo_apis.stores.artifacts.errors import ArtifactIntegrityError, ArtifactNotFoundError
 from dfo_apis.stores.artifacts.inventory import InventoryBatch
+from dfo_apis.stores.artifacts.store import ArtifactSink, ArtifactStore, StoredArtifact, Tier
 from dfo_apis.stores.database.clock import Clock, utc_now
 from dfo_apis.stores.dataset_records.snapshot import (
     ManifestFacts,
@@ -236,8 +236,8 @@ from dfo_apis.stores.dataset_records.snapshot import (
     select_servable_locations,
     stamped_reader,
 )
-from dfo_apis.stores.specs import SpecRegistry
 from dfo_apis.stores.specs.reader import SpecReader, StoredDefinition
+from dfo_apis.stores.specs.registry import SpecRegistry
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.indexes.binding.release import bound_release_or_none, current_release
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex

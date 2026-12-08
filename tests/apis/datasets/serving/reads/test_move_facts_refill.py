@@ -75,7 +75,7 @@ from dfo_apis.datasets.wire.models.mint import MintOptions
 from dfo_apis.datasets.wire.records.versions import NO_PARTY_ROLE, ArtifactRecord
 from dfo_apis.datasets.wire.schema import OperationResource
 from dfo_apis.maintenance.recipes import replay as recipe_replay
-from dfo_apis.stores.artifacts import Tier
+from dfo_apis.stores.artifacts.store import Tier
 from dfo_apis.stores.dataset_records import snapshot as snapshot_module
 from dfo_apis.stores.dataset_records.snapshot import (
     EVERY_FACTS_ROW,

@@ -1096,8 +1096,8 @@ def _both_deployments(request: httpx.Request) -> httpx.Response:
     ],
 )
 def test_the_mint_door_refuses_a_superseded_or_excluded_variable(variable: str, code: str):
-    from dfo_apis.stores.specs import LiveSpecRegistry
     from dfo_apis.stores.specs.reader import LiveSpecReader
+    from dfo_apis.stores.specs.registry import LiveSpecRegistry
     from tests.apis.datasets import test_un_doors as doors
     from tests.apis.datasets._app_factories import make_client
     from tests.apis.datasets.support.fixtures import FakeDatasetStore

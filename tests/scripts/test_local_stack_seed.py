@@ -16,10 +16,10 @@ from pathlib import Path
 import pytest
 
 from dfo_apis.datasets.versions.storage.version_store import LiveVersionRecordWriter
-from dfo_apis.stores.artifacts import LiveArtifactInventory
+from dfo_apis.stores.artifacts.inventory import LiveArtifactInventory
 from dfo_apis.stores.dataset_records.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
-from dfo_apis.stores.specs import LiveSpecRegistry
 from dfo_apis.stores.specs.reader import LiveSpecReader
+from dfo_apis.stores.specs.registry import LiveSpecRegistry
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from tests.apis.datasets._app_factories import make_client
 from tests.apis.datasets._version_record_store import FakeVersionRecordDatasetStore

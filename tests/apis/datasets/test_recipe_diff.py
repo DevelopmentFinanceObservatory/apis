@@ -73,7 +73,7 @@ from dfo_apis.maintenance.cli import (
 from dfo_apis.maintenance.recipes import replay as recipe_replay
 from dfo_apis.maintenance.recipes.golden import CASE_FILE, cases
 from dfo_apis.maintenance.recipes.replay import StoredRootSource
-from dfo_apis.stores.artifacts import Tier
+from dfo_apis.stores.artifacts.store import Tier
 from dfo_apis.stores.dataset_records.snapshot import StoredArtifactLocation
 from dfo_data_tools.materialise.frames.frame_build import build_frame
 from dfo_data_tools.materialise.output.formats import (

@@ -16,11 +16,11 @@ from dfo_apis.datasets.runtime.shutdown import SHUTDOWN_BUDGET_SECONDS
 from dfo_apis.datasets.serving.operations.store import NullOperationStore
 from dfo_apis.datasets.serving.operations.task_client import FakeTaskClient
 from dfo_apis.datasets.wire.records.versions import NullHeadWriter, NullVersionRecordWriter
-from dfo_apis.stores.artifacts import Tier
+from dfo_apis.stores.artifacts.store import Tier
 from dfo_apis.stores.database import provider
 from dfo_apis.stores.database.pool import ConnectionPool
-from dfo_apis.stores.specs import LiveSpecRegistry
 from dfo_apis.stores.specs.identity import recompute_identity
+from dfo_apis.stores.specs.registry import LiveSpecRegistry
 from dfo_data_tools.materialise.facets import facet_profile, shared_profiles
 from dfo_data_tools.platform.generation.fake import FakeGeneration
 from dfo_data_tools.platform.web.app import create_app

@@ -17,9 +17,9 @@ import dfo_apis.datasets.doors.minting.definition as definition_module
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 from dfo_apis.datasets.wire.refusals.store_errors import DatasetsStoreUnavailable
 from dfo_apis.stores.dataset_records.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
-from dfo_apis.stores.specs import LiveSpecRegistry
 from dfo_apis.stores.specs.identity import recompute_identity
 from dfo_apis.stores.specs.reader import LiveSpecReader
+from dfo_apis.stores.specs.registry import LiveSpecRegistry
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
@@ -238,7 +238,7 @@ def _client(
     store = store if store is not None else FakeDatasetStore()
     if version_store is not None:
         from dfo_apis.datasets.versions.storage.version_store import LiveVersionRecordWriter
-        from dfo_apis.stores.artifacts import LiveArtifactInventory
+        from dfo_apis.stores.artifacts.inventory import LiveArtifactInventory
         from tests.apis.datasets.test_snapshot_lifecycle import _InventoryRecordingArtifactStore
 
         if version_writer is None:

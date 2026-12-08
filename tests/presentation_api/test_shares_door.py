@@ -34,7 +34,7 @@ from dfo_apis.datasets.admission.retention_admission import (
     copy_to_pinned,
 )
 from dfo_apis.maintenance import cli as maintenance
-from dfo_apis.stores.artifacts import Tier
+from dfo_apis.stores.artifacts.store import Tier
 from dfo_data_tools.assembler.core.ports import FrameRef, FrameUnavailable
 from dfo_data_tools.assembler.core.write_token import (
     SHARE_WRITE_TOKEN_PREFIX,
