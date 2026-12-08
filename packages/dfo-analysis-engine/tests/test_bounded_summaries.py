@@ -1,7 +1,8 @@
 """A call's summary states its result bounded (`dfo_analysis_engine.summary`): exactly what
 the client contract's `bound_result` gives from the full summary, over the cases
 analysis-mcp's fixtures were recorded from (`bounded_summary_cases`) and over seeded inputs
-whose measures tie at the cut, and built without serialising an entry it leaves out. The
+whose measures tie at the cut, and built without serialising an entry it leaves out but
+those its `series_points` name. The
 contract's table declares every field of every engine result, and a field it states whole
 has no list.
 
@@ -33,6 +34,7 @@ from dfo_client_contract.analysis_summary import (
     NAMED_CAP,
     PAIRED,
     PERIOD_CAP,
+    SERIES_POINTS_MEMBER,
     SUMMARY_TABLE,
     FieldBound,
     bound_result,
@@ -350,7 +352,7 @@ _BOUNDED_LISTS = {
 
 
 @pytest.mark.parametrize("name", sorted(_TIED))
-def test_a_summary_serialises_no_entry_it_leaves_out(
+def test_a_summary_serialises_only_the_entries_it_keeps_or_its_series_points_name(
     name: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     verb, case = _TIED[name]
@@ -368,7 +370,10 @@ def test_a_summary_serialises_no_entry_it_leaves_out(
 
     held = sum(len(stated.get(name, ())) for name in _BOUNDED_LISTS)
     whole = sum(stated.get(count, 0) for count in _BOUNDED_LISTS.values())
-    assert len(serialised) == held + ("first_share" in stated) + ("latest_share" in stated)
+    # The entries a list's `series_points` name are stated beside the cut, four per key.
+    points = 4 * len(stated.get(SERIES_POINTS_MEMBER, ()))
+    shares = ("first_share" in stated) + ("latest_share" in stated)
+    assert len(serialised) == held + shares + points
     assert held < whole
 
 
@@ -618,6 +623,58 @@ def test_a_join_summary_reads_rows_only_for_the_keys_it_keeps(
 
     assert stated["matched_key_count"] == 290
     assert asked == [LIST_CAP]
+
+
+def test_a_period_aggregate_states_its_series_points_beyond_its_cut() -> None:
+    """A sum by year over 30 years keeps its 20 largest sums, 2000 to 2019, and states the
+    list's first (1990), latest, lowest (2004, left out) and highest entries, the
+    highest tying in 2011 and 2016 and going to the earlier."""
+    years = [str(1990 + at) for at in range(30)]
+    values = {year: 100.0 + 10 * at for at, year in enumerate(years)}
+    values |= {"2004": 5.0, "2011": 900.0, "2016": 900.0}
+    frame = Frame.build(
+        role_keys=["reporter"],
+        rows=[
+            {
+                "stat_var": _ODA,
+                "reporter": "dcid:R00",
+                "time_period": year,
+                "value": value,
+                "unit": "USD",
+            }
+            for year, value in values.items()
+        ],
+    )
+    parameters = {"group_by": ["time_period"], "aggregation": "sum"}
+    served = json.loads(json.dumps(_call("aggregate", {"frame_ref": frame}, parameters).summary()))
+    check_wire_summary(served)
+    stated = served[BOUNDED_MEMBER]
+
+    def group(year: str) -> dict[str, Any]:
+        return {
+            "group_key": [["time_period", year]],
+            "value": values[year],
+            "row_count": 1,
+            "time_period_min": year,
+            "time_period_max": year,
+            "value_period": None,
+        }
+
+    kept = [entry["group_key"][0][1] for entry in stated["group_summaries"]]
+    assert stated["group_summary_count"] == 30
+    assert len(kept) == LIST_CAP
+    assert "1990" not in kept
+    assert "2004" not in kept
+    assert stated[SERIES_POINTS_MEMBER] == [
+        {
+            "key": [],
+            "count": 30,
+            "first": group("1990"),
+            "latest": group("2019"),
+            "lowest": group("2004"),
+            "highest": group("2011"),
+        }
+    ]
 
 
 def test_a_named_list_holds_its_head() -> None:

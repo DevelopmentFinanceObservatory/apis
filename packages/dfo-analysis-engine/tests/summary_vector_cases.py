@@ -18,7 +18,18 @@ import random
 from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
-from bounded_summary_cases import CASES, GNI, ODA, PAIRED_CASES, USD
+from bounded_summary_cases import (
+    AID,
+    CASES,
+    GDP,
+    GNI,
+    ODA,
+    PAIRED_CASES,
+    PAIRED_RECIPIENT,
+    PLACE,
+    USD,
+    paired_frame,
+)
 from dfo_frame_grammar import Frame
 
 from dfo_analysis_engine.calls import CarriedFacts
@@ -428,6 +439,98 @@ def _rank_totals_all_zero() -> tuple[dict[str, Frame], dict[str, Any]]:
     }
 
 
+def _years(first: int, count: int) -> list[str]:
+    return [str(first + at) for at in range(count)]
+
+
+def _wave(at: int, count: int) -> float:
+    """A tilted saw over `count` periods, whose lowest and highest entries sit mid-list,
+    away from the largest in magnitude."""
+    return float(1000 + (at * 37) % count * 10 - at * 3)
+
+
+def _aggregate_by_year_series(values: Sequence[float], first: int) -> Case:
+    """One reporter's `values`, one a year from `first`, averaged by year."""
+
+    def case() -> tuple[dict[str, Frame], dict[str, Any]]:
+        periods = _years(first, len(values))
+        rows = [
+            _row(_reporter(0), year, value) for year, value in zip(periods, values, strict=True)
+        ]
+        return {"frame_ref": _frame(rows)}, {"group_by": ["time_period"], "aggregation": "mean"}
+
+    return case
+
+
+_TIED_SERIES = (120.0, 150.0, 200.0, 90.0, 130.0, 50.0, 140.0, 200.0, 110.0, 50.0) * 3
+
+
+def _aggregate_by_reporter_and_year(
+    reporters: int, periods: Sequence[str], value: Callable[[int, int], float]
+) -> Case:
+    """`reporters` reporters' `value(reporter, period index)`, summed by reporter and year."""
+
+    def case() -> tuple[dict[str, Frame], dict[str, Any]]:
+        rows = [
+            _row(_reporter(k), year, value(k, at))
+            for k in range(reporters)
+            for at, year in enumerate(periods)
+        ]
+        return {"frame_ref": _frame(rows)}, {
+            "group_by": ["reporter", "time_period"],
+            "aggregation": "sum",
+        }
+
+    return case
+
+
+def _compare_one_period() -> tuple[dict[str, Frame], dict[str, Any]]:
+    left = _frame([_row(_reporter(0), "2020", 1000.0)])
+    right = _frame([_row(_reporter(1), "2020", 975.0)])
+    return {"frame_ref": left, "right_frame_ref": right}, {}
+
+
+def _sum_of_long() -> tuple[dict[str, Frame], dict[str, Any]]:
+    periods = _years(1900, 120)
+    left = _frame(
+        [_row(_reporter(0), year, _wave(at, 120) - 100.0) for at, year in enumerate(periods)]
+    )
+    right = _frame([_row(_reporter(0), year, 100.0, stat_var=GNI) for year in periods])
+    return {"frame_ref": left, "right_frame_ref": right}, {}
+
+
+def _two_sided_series(
+    keys: int, periods: Sequence[str], value: Callable[[int, int], float], denominator: float
+) -> tuple[dict[str, Frame], dict[str, Any]]:
+    """`keys` reporters' numerators `value(key, period index)` over a constant `denominator`,
+    keyed by reporter when there is more than one."""
+    numerator = [
+        _row(_reporter(k), year, value(k, at))
+        for k in range(keys)
+        for at, year in enumerate(periods)
+    ]
+    denominators = [
+        _row(_reporter(k), year, denominator, stat_var=GNI) for k in range(keys) for year in periods
+    ]
+    frames = {"frame_ref": _frame(numerator), "denominator_frame_ref": _frame(denominators)}
+    return frames, _KEYED if keys > 1 else {}
+
+
+def _paired_compare_series() -> tuple[dict[str, Frame], dict[str, Any]]:
+    """Three recipients over 30 years: GDP 1000 throughout, aid 1000 more than each cell's
+    value, so the cells' values run `_wave` from each member's offset."""
+    members = [f"country/C{m:02d}" for m in range(3)]
+    periods = _years(1990, 30)
+    aid = {
+        member: {year: 1000.0 + _wave(at + 5 * m, 30) - 1000.0 for at, year in enumerate(periods)}
+        for m, member in enumerate(members)
+    }
+    gdp = {member: dict.fromkeys(periods, 1000.0) for member in members}
+    left = paired_frame(GDP, PLACE, gdp)
+    right = paired_frame(AID, PAIRED_RECIPIENT, aid)
+    return {"frame_ref": left, "right_frame_ref": right}, {"on": {PAIRED_RECIPIENT: PLACE}}
+
+
 VECTOR_CASES: Mapping[str, tuple[str, Case]] = {
     **{name.replace("_", "-"): case for name, case in {**CASES, **PAIRED_CASES}.items()},
     "aggregate-ties": ("aggregate", _aggregate_ties),
@@ -459,6 +562,38 @@ VECTOR_CASES: Mapping[str, tuple[str, Case]] = {
     "rank-totals-partitioned-per-period": ("rank", _rank_totals_partitioned_per_period),
     "rank-totals-not-summable": ("rank", _rank_totals_not_summable),
     "rank-totals-all-zero": ("rank", _rank_totals_all_zero),
+    "aggregate-by-year-long": (
+        "aggregate",
+        _aggregate_by_year_series([_wave(at, 120) for at in range(120)], 1900),
+    ),
+    "aggregate-by-year-ties": ("aggregate", _aggregate_by_year_series(_TIED_SERIES, 1990)),
+    "aggregate-by-reporter-and-year": (
+        "aggregate",
+        _aggregate_by_reporter_and_year(
+            3, _years(1990, 30), lambda k, at: _wave(at + 7 * k, 30) * (k + 1)
+        ),
+    ),
+    "aggregate-by-reporter-and-year-wide": (
+        "aggregate",
+        _aggregate_by_reporter_and_year(21, _years(2019, 2), lambda k, at: 100.0 + k + at),
+    ),
+    "compare-one-period": ("compare", _compare_one_period),
+    "sum-of-long": ("sum_of", _sum_of_long),
+    "quotient-of-unkeyed-long": (
+        "quotient_of",
+        lambda: _two_sided_series(1, _years(1900, 120), lambda _, at: _wave(at, 120), 4.0),
+    ),
+    "quotient-of-keyed-series": (
+        "quotient_of",
+        lambda: _two_sided_series(3, _years(1990, 30), lambda k, at: _wave(at + 11 * k, 30), 4.0),
+    ),
+    "share-of-unkeyed-long": (
+        "share_of",
+        lambda: _two_sided_series(
+            1, _years(1900, 120), lambda _, at: _wave(at, 120) / 10.0, 1000.0
+        ),
+    ),
+    "paired-compare-series": ("compare", _paired_compare_series),
 }
 
 # The facts each case's frames are admitted with (`calls.admit`), by vector name: an
