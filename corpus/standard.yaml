@@ -193,7 +193,7 @@
       role: observationAbout
     definite:
       measure:
-        shape: {measured_property: income}
+        shape: {measured_property: income, stat_type: medianValue}
     candidates:
       measure:
         stat_vars: [Median_Income_Person, Median_Income_Household]
@@ -1320,8 +1320,8 @@
   tags:
     directional_flow: na
     conjunction: none
-  # Known failure: search refuses "agricultural" as a qualifier the data does not record.
-  known_failure: {issue: 706, checks: [disposition]}
+  # Known failure: search either refuses "agricultural" as a qualifier the data does not record, or drops it and serves the UN SDG total land area series.
+  known_failure: {issue: 706, checks: [disposition, measure]}
   expect:
     definite:
       measure:

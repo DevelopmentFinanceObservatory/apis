@@ -439,8 +439,8 @@
   query: gross and net disbursements from the UK to Kenya in 2022
   why: Gross and net disbursements are separate DAC2a measure partitions, so the query splits into one part each.
   tags: {theme: aid, entity: two_roles, direction: both, unit: default, time: year, operation: none, breakdown: commitment_vs_disbursement, door: raw_text, phrasing: technical}
-  # Known failure: search answers each part with one spec binding gross and net together.
-  known_failure: {issue: 652, checks: [measure, parts]}
+  # Known failure: search answers the net part from the CRS with the DAC2a aid type unbound, in place of the DAC2a bilateral net series.
+  known_failure: {issue: 652, checks: [measure, parts, provenance]}
   expect:
     parts:
       - definite:
