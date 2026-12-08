@@ -34,7 +34,7 @@ from dfo_apis.datasets.serving.operations.task_client import FakeTaskClient, Ret
 from dfo_apis.datasets.wire.models.publish import MAX_ROWS as _MATERIALISE_RAW_FETCH_GUARD_ROWS
 from dfo_apis.datasets.wire.records.versions import NullVersionRecordWriter
 from dfo_apis.datasets.wire.version import DATASETS_CAPABILITY_VERSION
-from dfo_apis.stores.artifacts import ArtifactStore
+from dfo_apis.stores.artifacts.store import ArtifactStore
 from dfo_apis.stores.dataset_records.snapshot import LiveSnapshotReader
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue

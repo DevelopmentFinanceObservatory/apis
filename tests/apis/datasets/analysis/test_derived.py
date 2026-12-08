@@ -50,9 +50,10 @@ from dfo_apis.datasets.render.reshape import (
 from dfo_apis.datasets.render.retention import WORKING_TIER_RETENTION
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 from dfo_apis.datasets.versions.storage.version_store import LiveVersionLister
-from dfo_apis.stores.artifacts import LiveArtifactInventory, Tier
+from dfo_apis.stores.artifacts.inventory import LiveArtifactInventory
+from dfo_apis.stores.artifacts.store import Tier
 from dfo_apis.stores.dataset_records.snapshot import ManifestFacts, StoredVersion
-from dfo_apis.stores.specs import LiveSpecRegistry
+from dfo_apis.stores.specs.registry import LiveSpecRegistry
 from dfo_data_tools.indexes.code_index.model.composites import DECLARED_COMPOSITES
 from dfo_data_tools.indexes.code_index.model.declarations import DAC2A_BILATERAL
 from dfo_data_tools.materialise.frames.frame_build import build_frame

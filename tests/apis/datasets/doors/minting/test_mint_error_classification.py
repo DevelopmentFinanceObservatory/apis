@@ -20,17 +20,19 @@ from dfo_apis.datasets.wire.codes.materialise import (
     RoleSignatureIncompatible,
 )
 from dfo_apis.datasets.wire.refusals.mint import classify_mint_exception
-from dfo_apis.stores.artifacts import (
+from dfo_apis.stores.artifacts.errors import (
     ARTIFACT_INVENTORY_WRITE_FAILED_MARKER,
     ArtifactInventoryError,
     ArtifactRecordConflictError,
     ArtifactSigningError,
     ArtifactWriteError,
+)
+from dfo_apis.stores.artifacts.store import (
     Tier,
 )
-from dfo_apis.stores.specs import LiveSpecRegistry
 from dfo_apis.stores.specs.identity import recompute_identity
 from dfo_apis.stores.specs.reader import LiveSpecReader
+from dfo_apis.stores.specs.registry import LiveSpecRegistry
 from dfo_data_tools.datacommons.sdmx.client import (
     SdmxClient,
 )

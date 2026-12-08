@@ -72,7 +72,7 @@ from dfo_apis.datasets.wire.records.versions import (
     rendering_stamp,
 )
 from dfo_apis.datasets.wire.refusals.store_errors import DatasetsStoreUnavailable
-from dfo_apis.stores.database import DatasetStore
+from dfo_apis.stores.database.store import DatasetStore
 from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
 from dfo_data_tools.platform.wire.store_errors import safe_diagnostics
 

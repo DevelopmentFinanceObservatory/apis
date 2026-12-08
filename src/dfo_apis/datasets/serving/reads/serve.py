@@ -149,8 +149,9 @@ from dfo_apis.datasets.wire.records.versions import (
     link_digest,
 )
 from dfo_apis.datasets.wire.warnings import REPORTER_CODES, with_verdict_in_place
-from dfo_apis.stores.artifacts import ArtifactStore, ArtifactStoreError
+from dfo_apis.stores.artifacts.errors import ArtifactStoreError
 from dfo_apis.stores.artifacts.inventory import InventoryBatch, InventoryEntry
+from dfo_apis.stores.artifacts.store import ArtifactStore
 from dfo_apis.stores.database.clock import utc_now
 from dfo_apis.stores.dataset_records.snapshot import (
     ManifestFacts,

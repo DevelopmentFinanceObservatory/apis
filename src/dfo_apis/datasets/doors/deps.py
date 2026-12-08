@@ -71,9 +71,11 @@ from dfo_apis.datasets.versions.storage.version_store import (
 )
 from dfo_apis.datasets.wire.models.publish import MAX_ROWS
 from dfo_apis.datasets.wire.records.versions import HeadStore, VersionLister, VersionRecordWriter
-from dfo_apis.stores.artifacts import ArtifactStore, LiveArtifactInventory, LiveArtifactStore, Tier
-from dfo_apis.stores.database import LiveDatasetStore, close_shared_pool, shared_pool
+from dfo_apis.stores.artifacts.inventory import LiveArtifactInventory
+from dfo_apis.stores.artifacts.store import ArtifactStore, LiveArtifactStore, Tier
 from dfo_apis.stores.database.clock import Clock, utc_now
+from dfo_apis.stores.database.provider import close_shared_pool, shared_pool
+from dfo_apis.stores.database.store import LiveDatasetStore
 from dfo_apis.stores.dataset_records.snapshot import (
     EVERY_FACTS_ROW,
     ArtifactReferenceWriter,
@@ -81,8 +83,8 @@ from dfo_apis.stores.dataset_records.snapshot import (
     SnapshotReader,
     stamped_reader,
 )
-from dfo_apis.stores.specs import LiveSpecRegistry, SpecRegistry
 from dfo_apis.stores.specs.reader import LiveSpecReader, SpecReader
+from dfo_apis.stores.specs.registry import LiveSpecRegistry, SpecRegistry
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.datacommons.sdmx.hedge import DATA_HEDGE_AFTER_SECONDS
 from dfo_data_tools.indexes.binding.release import current_release

@@ -25,11 +25,13 @@ from fastapi.testclient import TestClient
 
 from dfo_apis.datasets.serving.operations.store import NullOperationStore
 from dfo_apis.datasets.versions.storage.version_store import LiveHeadStore, LiveVersionRecordWriter
-from dfo_apis.stores.artifacts import LiveArtifactInventory, LiveArtifactStore, Tier
-from dfo_apis.stores.database import ConnectionPool, LiveDatasetStore
+from dfo_apis.stores.artifacts.inventory import LiveArtifactInventory
+from dfo_apis.stores.artifacts.store import LiveArtifactStore, Tier
+from dfo_apis.stores.database.pool import ConnectionPool
+from dfo_apis.stores.database.store import LiveDatasetStore
 from dfo_apis.stores.dataset_records.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
-from dfo_apis.stores.specs import LiveSpecRegistry
 from dfo_apis.stores.specs.reader import LiveSpecReader
+from dfo_apis.stores.specs.registry import LiveSpecRegistry
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
 from dfo_data_tools.materialise.reads.graph import Facet

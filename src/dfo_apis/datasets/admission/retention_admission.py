@@ -84,14 +84,16 @@ from dfo_apis.datasets.admission.allowance import (
     utc_day,
 )
 from dfo_apis.datasets.wire.refusals.store_errors import DatasetsStoreUnavailable
-from dfo_apis.stores.artifacts import (
+from dfo_apis.stores.artifacts.errors import (
     ArtifactNotFoundError,
+)
+from dfo_apis.stores.artifacts.store import (
     ArtifactStore,
     ExistsRead,
     StoredArtifact,
     Tier,
 )
-from dfo_apis.stores.database import TransactionBounds
+from dfo_apis.stores.database.bounds import TransactionBounds
 from dfo_apis.stores.database.clock import Clock
 from dfo_data_tools.platform.wire.caller import Caller
 from dfo_data_tools.platform.wire.problem import Refusal

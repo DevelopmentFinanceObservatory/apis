@@ -149,8 +149,9 @@ from dfo_apis.datasets.wire.codes.snapshot import ArtifactExpired, SpecNotFound
 from dfo_apis.datasets.wire.models.manifest import CitationModel, CoverageModel
 from dfo_apis.datasets.wire.models.mint import MintOptions
 from dfo_apis.datasets.wire.records.subject_ids import served_subject_ids
-from dfo_apis.stores.artifacts import ArtifactNotFoundError, ArtifactStore, StoredArtifact, Tier
+from dfo_apis.stores.artifacts.errors import ArtifactNotFoundError
 from dfo_apis.stores.artifacts.inventory import InventoryBatch
+from dfo_apis.stores.artifacts.store import ArtifactStore, StoredArtifact, Tier
 from dfo_apis.stores.dataset_records.snapshot import (
     ServableVersion,
     SnapshotRevoked,

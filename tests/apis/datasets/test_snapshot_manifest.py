@@ -51,8 +51,8 @@ from dfo_apis.datasets.wire.records.versions import (
     WrittenVersion,
 )
 from dfo_apis.datasets.wire.version import DATASETS_CAPABILITY_VERSION
-from dfo_apis.stores.artifacts import Tier
 from dfo_apis.stores.artifacts.inventory import InventoryEntry
+from dfo_apis.stores.artifacts.store import Tier
 from dfo_apis.stores.dataset_records.snapshot import (
     WORKING_TIER_RETENTION,
     Revocation,
@@ -61,7 +61,7 @@ from dfo_apis.stores.dataset_records.snapshot import (
     StoredArtifactLocation,
     StoredVersion,
 )
-from dfo_apis.stores.specs import IdentityQuarantined
+from dfo_apis.stores.specs.errors import IdentityQuarantined
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.materialise.frames.frame_build import build_frame
 from dfo_data_tools.materialise.output.formats import FRAME1_MEDIA_TYPE

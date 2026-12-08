@@ -19,7 +19,7 @@ from dfo_analysis_engine.refusal import AnalysisRefused, Refusal
 from dfo_apis.datasets.analysis.recipes import store as recipe_store
 from dfo_apis.maintenance import cli as maintenance
 from dfo_apis.maintenance.cli import run_restore_recipes, run_survey_recipes
-from dfo_apis.stores.database import LiveDatasetStore
+from dfo_apis.stores.database.store import LiveDatasetStore
 from dfo_apis.stores.dataset_records.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
 from dfo_data_tools.platform.wire.store_errors import extract_sqlstate
 from tests.apis.datasets._analysis_doubles import Stores

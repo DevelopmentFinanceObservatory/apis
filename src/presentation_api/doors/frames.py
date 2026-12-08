@@ -29,7 +29,7 @@ from fastapi.responses import JSONResponse
 from dfo_apis.datasets.admission.door_executor import DoorExecutor, build_door_executor
 from dfo_apis.datasets.runtime.shutdown import ShutdownBudget
 from dfo_apis.datasets.wire.refusals.store_errors import DatasetsStoreUnavailable
-from dfo_apis.stores.database import close_shared_pool as close_dataset_pool
+from dfo_apis.stores.database.provider import close_shared_pool as close_dataset_pool
 from dfo_apis.stores.specs.errors import SpecRegistryStoreError, SpecRegistryUnavailable
 from dfo_data_tools.assembler.core.errors import BindingInvalid, FrameUnavailable
 from dfo_data_tools.assembler.core.ports import FrameRef, FrameStore

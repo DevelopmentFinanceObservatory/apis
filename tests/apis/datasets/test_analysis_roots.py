@@ -76,7 +76,7 @@ from dfo_apis.datasets.wire.models.mint import GroupbyOptions, MintOptions
 from dfo_apis.datasets.wire.records.versions import NO_PARTY_ROLE, RENDER_FORMAT, SUM_RULE
 from dfo_apis.datasets.wire.refusals.store_errors import DatasetsStoreUnavailable
 from dfo_apis.datasets.wire.warnings import reporters_summed_message
-from dfo_apis.stores.artifacts import LiveArtifactInventory
+from dfo_apis.stores.artifacts.inventory import LiveArtifactInventory
 from dfo_apis.stores.dataset_records.snapshot import SnapshotRevoked
 from dfo_data_tools.materialise.frames.content_version import mint_version
 from dfo_data_tools.materialise.output.profile import ColumnProfile, OutputProfile

@@ -27,7 +27,8 @@ from dfo_apis.datasets.runtime.config import (
     stored_render_rows_fitting,
 )
 from dfo_apis.datasets.versions.storage.version_store import rendering_key
-from dfo_apis.stores.artifacts import LiveArtifactInventory, Tier
+from dfo_apis.stores.artifacts.inventory import LiveArtifactInventory
+from dfo_apis.stores.artifacts.store import Tier
 from dfo_apis.stores.specs.identity import recompute_identity
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames

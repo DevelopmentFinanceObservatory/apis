@@ -63,8 +63,8 @@ from dfo_apis.datasets.serving.operations.store import (
 )
 from dfo_apis.datasets.serving.operations.task_client import TaskClient
 from dfo_apis.datasets.versions.manifests.origin import catalogue_build_id
-from dfo_apis.stores.artifacts import RenewingArtifactStore, Tier
 from dfo_apis.stores.artifacts.errors import ArtifactCopyMismatchError, ArtifactNotFoundError
+from dfo_apis.stores.artifacts.store import RenewingArtifactStore, Tier
 from dfo_apis.stores.database.clock import Clock
 from dfo_apis.stores.dataset_records.snapshot import WORKING_TIER_RETENTION, StoredArtifactLocation
 from dfo_data_tools.indexes.series_coverage.index import Estimate

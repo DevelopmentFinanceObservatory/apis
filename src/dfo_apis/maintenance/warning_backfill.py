@@ -120,7 +120,7 @@ from dfo_apis.datasets.serving.operations.store import Clock
 from dfo_apis.datasets.versions.manifests.manifest import warning_model
 from dfo_apis.datasets.wire.codes.materialise import CompositeUnservable, CurrencyRoleUndeclared
 from dfo_apis.datasets.wire.models.manifest import WarningModel
-from dfo_apis.stores.database import DatasetStore
+from dfo_apis.stores.database.store import DatasetStore
 from dfo_apis.stores.dataset_records.warning_formats import (
     MEMBER_SENTENCE,
     MEMBER_SENTENCE_CODE,

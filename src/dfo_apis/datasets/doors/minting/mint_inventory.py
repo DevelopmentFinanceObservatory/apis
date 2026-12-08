@@ -28,13 +28,15 @@ from dfo_apis.datasets.wire.codes.materialise import (
 )
 from dfo_apis.datasets.wire.refusals.mint import MintBackpressure
 from dfo_apis.datasets.wire.refusals.store_errors import DatasetsStoreUnavailable
-from dfo_apis.stores.artifacts import (
+from dfo_apis.stores.artifacts.errors import (
     ArtifactInventoryError,
     ArtifactRecordConflictError,
     ArtifactWriteError,
+)
+from dfo_apis.stores.artifacts.store import (
     Tier,
 )
-from dfo_apis.stores.specs import SpecIdMismatch
+from dfo_apis.stores.specs.errors import SpecIdMismatch
 from dfo_data_tools.datacommons.sdmx.errors import (
     SdmxCapExceededError,
     SdmxContainmentFilterError,

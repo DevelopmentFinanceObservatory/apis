@@ -17,7 +17,7 @@ from dfo_apis.maintenance.cli import (
     frame_disposition,
     gcs_object_held,
 )
-from dfo_apis.stores.artifacts import Tier
+from dfo_apis.stores.artifacts.store import Tier
 from dfo_apis.stores.dataset_records.snapshot import FrameLineage, ManifestFacts
 from dfo_apis.stores.specs.reader import LiveSpecReader
 from dfo_data_tools.assembler.core.ports import FrameRef
