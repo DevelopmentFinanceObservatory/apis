@@ -20,13 +20,15 @@ import rfc8785
 from dfo_frame_grammar import frame_sha256
 from pydantic import BaseModel, Field, ValidationError, field_validator
 
-from dfo_apis.datasets.doors.computed import publish as publish_door_module
-from dfo_apis.datasets.doors.computed import publish_body
-from dfo_apis.datasets.doors.computed.publish import (
+from dfo_apis.datasets.analysis.published import (
     PublishBytesDiverge,
     PublishFrameInvalid,
     PublishLineageDiverge,
     PublishRecordMissing,
+)
+from dfo_apis.datasets.doors.computed import publish as publish_door_module
+from dfo_apis.datasets.doors.computed import publish_body
+from dfo_apis.datasets.doors.computed.publish import (
     build_publish_door,
     publish_frame,
 )

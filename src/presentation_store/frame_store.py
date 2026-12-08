@@ -199,9 +199,9 @@ from dfo_apis.datasets.admission.retention_admission import (
     copy_to_pinned,
 )
 from dfo_apis.datasets.analysis.derived import recipe_citation, served_run_warnings
+from dfo_apis.datasets.analysis.published import PUBLISH_MAX_ROWS
 from dfo_apis.datasets.analysis.recipes.forms import RecipeRecord
 from dfo_apis.datasets.analysis.recipes.store import RecipeReader
-from dfo_apis.datasets.doors.computed.publish import PUBLISH_MAX_ROWS
 from dfo_apis.datasets.render.recorded_rendering import RenderingNotRecorded, rendering_of
 from dfo_apis.datasets.render.reporter_counts import overlapping_reporters
 from dfo_apis.datasets.render.reshape import servable_frame_location
